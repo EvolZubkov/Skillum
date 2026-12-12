@@ -1,0 +1,169 @@
+/**
+ * @module server/routes/scenario-drafts
+ *
+ * «Сценарий в ИС», этап Э1, задача 14 (решение 102, план Э1-9 … Э1-13): адреса черновика сценария вопроса. Монтируется
+ * на `/api/questions`; логика — `server/services/sim/scenario-draft.ts`.
+ *
+ * | Адрес | Что делает | Ответы |
+ * | --- | --- | --- |
+ * | `GET /:id/scenario-draft` | Черновик или опубликованная версия, автокопия | 200, 403, 404 |
+ * | `PUT /:id/scenario-draft` | Сохранить `{ scenario, revision }`; проверки — в ответе | 200, 403, 404, 409, 422 |
+ * | `POST /:id/scenario-draft/publish` | Опубликовать `{ revision }` | 200, 403, 404, 409, 422 |
+ * | `DELETE /:id/scenario-draft` | Вернуть опубликованную версию | 204, 403, 404 |
+ * | `PUT /:id/scenario-draft/autosave` | Записать автокопию `{ scenario }` | 200, 403, 404, 422 |
+ * | `DELETE /:id/scenario-draft/autosave` | Стереть автокопию | 204, 403, 404 |
+ * | `GET /:id/scenario-draft/archive` | Архив из черновика (или опубликованной версии) | 200, 403, 404, 422 |
+ * | `POST /:id/scenario-draft/archive` | Загрузить архив в черновик, поле `revision` | 200, 403, 404, 409, 413, 422 |
+ *
+ * Право — правка вопроса: `questions.manage` и управление темой вопроса. Ошибки сценария в архиве — не сбой запроса:
+ * `200` с `ok: false` и перечнем, как у загрузки архива в ящике вопроса.
+ */
+import { Router, type Request, type Response } from "express";
+import multer from "multer";
+import { logger } from "../logger";
+import { requirePermission } from "../middleware/auth";
+import { asScenario, ScenarioReadError } from "@shared/sim/upgrade";
+import {
+  MAX_ARCHIVE_BYTES,
+  ScenarioArchiveError,
+  archiveFileName,
+  buildScenarioArchive,
+  importScenarioArchive,
+} from "../services/sim/scenario-archive";
+import {
+  ScenarioDraftError,
+  editableScenarioQuestion,
+  publishScenarioDraft,
+  readScenarioDraft,
+  saveArchiveAsDraft,
+  saveScenarioDraft,
+  writeScenarioAutosave,
+} from "../services/sim/scenario-draft";
+import { storage } from "../storage";
+
+const router = Router();
+
+/** Answer a failure: a known one with its status, anything else as 500 with `fallback`. */
+function fail(res: Response, error: unknown, fallback: string) {
+  if (error instanceof ScenarioDraftError) {
+    return res.status(error.status).json({ error: error.message, ...error.body });
+  }
+  logger.error(`${fallback}: ${(error as Error).message}`);
+  return res.status(500).json({ error: fallback });
+}
+
+const userOf = (req: Request) => req.currentUser?.id ?? "";
+
+router.get("/:id/scenario-draft", requirePermission("questions.manage"), async (req, res) => {
+  try {
+    const question = await editableScenarioQuestion(req, req.params.id);
+    res.json(await readScenarioDraft(question));
+  } catch (error) {
+    fail(res, error, "Не удалось прочитать черновик сценария");
+  }
+});
+
+router.put("/:id/scenario-draft", requirePermission("questions.manage"), async (req, res) => {
+  try {
+    const question = await editableScenarioQuestion(req, req.params.id);
+    res.json(await saveScenarioDraft(question, req.body ?? {}, userOf(req)));
+  } catch (error) {
+    fail(res, error, "Не удалось сохранить черновик сценария");
+  }
+});
+
+router.post("/:id/scenario-draft/publish", requirePermission("questions.manage"), async (req, res) => {
+  try {
+    const question = await editableScenarioQuestion(req, req.params.id);
+    res.json(await publishScenarioDraft(question, req.body ?? {}));
+  } catch (error) {
+    fail(res, error, "Не удалось опубликовать сценарий");
+  }
+});
+
+router.delete("/:id/scenario-draft", requirePermission("questions.manage"), async (req, res) => {
+  try {
+    const question = await editableScenarioQuestion(req, req.params.id);
+    await storage.deleteScenarioDraft(question.id);
+    res.status(204).end();
+  } catch (error) {
+    fail(res, error, "Не удалось вернуть опубликованную версию");
+  }
+});
+
+router.put("/:id/scenario-draft/autosave", requirePermission("questions.manage"), async (req, res) => {
+  try {
+    const question = await editableScenarioQuestion(req, req.params.id);
+    res.json(await writeScenarioAutosave(question, req.body ?? {}, userOf(req)));
+  } catch (error) {
+    fail(res, error, "Не удалось записать автокопию");
+  }
+});
+
+router.delete("/:id/scenario-draft/autosave", requirePermission("questions.manage"), async (req, res) => {
+  try {
+    const question = await editableScenarioQuestion(req, req.params.id);
+    await storage.clearScenarioAutosave(question.id);
+    res.status(204).end();
+  } catch (error) {
+    fail(res, error, "Не удалось стереть автокопию");
+  }
+});
+
+router.get("/:id/scenario-draft/archive", requirePermission("questions.manage"), async (req, res) => {
+  try {
+    const question = await editableScenarioQuestion(req, req.params.id);
+    const { scenario: raw } = await readScenarioDraft(question);
+    let scenario;
+    try {
+      scenario = asScenario(raw as never);
+    } catch (error) {
+      if (error instanceof ScenarioReadError) return res.status(422).json({ error: error.message });
+      throw error;
+    }
+    const archive = await buildScenarioArchive(scenario);
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="scenario.zip"; filename*=UTF-8''${encodeURIComponent(archiveFileName(scenario.meta.title))}`,
+    );
+    res.send(archive);
+  } catch (error) {
+    fail(res, error, "Не удалось собрать архив сценария");
+  }
+});
+
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_ARCHIVE_BYTES } });
+
+router.post(
+  "/:id/scenario-draft/archive",
+  requirePermission("questions.manage"),
+  (req: Request, res: Response, next) =>
+    upload.single("file")(req, res, (err: unknown) => {
+      if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
+        return res.status(413).json({ error: `Архив больше ${MAX_ARCHIVE_BYTES / 1024 / 1024} МБ`, maxBytes: MAX_ARCHIVE_BYTES });
+      }
+      next(err);
+    }),
+  async (req: Request, res: Response) => {
+    try {
+      const question = await editableScenarioQuestion(req, req.params.id);
+      if (!req.file) return res.status(400).json({ error: "Файл не передан" });
+      // Multipart fields are strings: the revision arrives as text.
+      const revision = typeof req.body?.revision === "string" && /^\d+$/.test(req.body.revision) ? Number(req.body.revision) : undefined;
+      // Checked before the import: a request without a revision must not take images into the library.
+      if (revision === undefined) return res.status(422).json({ error: "Не указана ревизия черновика" });
+      const inspection = await importScenarioArchive(req.file.buffer, userOf(req));
+      const saved = await saveArchiveAsDraft(question, inspection, revision, userOf(req));
+      const { dataJson: _stored, ...report } = inspection;
+      res.json({ ...report, ...(saved ?? {}) });
+    } catch (error) {
+      if (error instanceof ScenarioArchiveError) {
+        return res.status(422).json({ error: error.message, ok: false, errors: [error.message], warnings: [] });
+      }
+      fail(res, error, "Не удалось загрузить архив в черновик");
+    }
+  },
+);
+
+export default router;

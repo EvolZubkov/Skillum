@@ -16,7 +16,8 @@
 import { randomUUID } from "crypto";
 import { eq, inArray, and, sql } from "drizzle-orm";
 import { db } from "../db";
-import { questions, type Question, type InsertQuestion } from "@shared/schema";
+import { questions, scenarioDrafts, type Question, type InsertQuestion } from "@shared/schema";
+import { ScenarioDraftConflictError } from "./scenario-drafts-repository";
 import { computePsychoHash } from "@shared/questions/psycho-hash";
 import { touchTopics } from "./shared";
 import { questionReviewHash } from "../services/review-content-hash";
@@ -189,7 +190,24 @@ export class QuestionsRepository {
     });
   }
 
-  async updateQuestion(id: string, updates: Partial<InsertQuestion>): Promise<Question | undefined> {
+  /**
+   * Patch a question.
+   *
+   * «Сценарий в ИС» (plan Э1-11, Э1-13): a patch that writes `dataJson` of a scenario question replaces its published
+   * version, so the scenario draft goes in the same transaction — publication and an archive uploaded in the question
+   * drawer alike. `options.draftRevision` is the publication: the draft removed must be of that revision, otherwise
+   * someone saved in between, and nothing is written ({@link ScenarioDraftConflictError}).
+   *
+   * @param id question
+   * @param updates the fields to change
+   * @param options `draftRevision` — publication of the draft of this revision
+   * @throws ScenarioDraftConflictError when `draftRevision` is given and the draft is of another revision
+   */
+  async updateQuestion(
+    id: string,
+    updates: Partial<InsertQuestion>,
+    options: { draftRevision?: number } = {},
+  ): Promise<Question | undefined> {
     return db.transaction(async (tx) => {
       // The question's topic has to be read BEFORE the patch: a question can be
       // moved between topics, and the topic it LEAVES changed too — without this
@@ -236,6 +254,17 @@ export class QuestionsRepository {
       };
       const [updated] = await tx.update(questions).set(patch).where(eq(questions.id, id)).returning();
       if (!updated) return undefined;
+      if (updates.dataJson !== undefined && updated.type === "simulation") {
+        // The DELETE locks the row, so a save racing the publication either lands before it (and is caught here) or
+        // waits and then finds no draft of its revision.
+        const [gone] = await tx
+          .delete(scenarioDrafts)
+          .where(eq(scenarioDrafts.questionId, id))
+          .returning({ revision: scenarioDrafts.revision, savedBy: scenarioDrafts.savedBy, savedAt: scenarioDrafts.savedAt });
+        if (options.draftRevision !== undefined && (gone?.revision ?? 0) !== options.draftRevision) {
+          throw new ScenarioDraftConflictError({ revision: gone?.revision ?? 0, savedBy: gone?.savedBy ?? null, savedAt: gone?.savedAt ?? null });
+        }
+      }
       // Same id twice when the topic did not change — touchTopics dedupes.
       await touchTopics(tx, [before.topicId, updated.topicId]);
       return updated;

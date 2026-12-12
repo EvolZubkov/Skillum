@@ -21,7 +21,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { isAllocationFeasible } from "@shared/questions/allocation";
 import { isSimulation, isTextEntry } from "@shared/questions/question-type";
 import { ScenarioBlock, type ScenarioData } from "./scenario/scenario-block";
-import { scenarioOf } from "@shared/sim/upgrade";
+import { scenarioOf, unreadableScenarioReason } from "@shared/sim/upgrade";
 import { AnswerRulesBlock } from "./answer-rules/answer-rules-block";
 import { BlanksBlock } from "./answer-rules/blanks-block";
 import type { BlankRuleSet } from "@shared/questions/blanks-render";
@@ -196,6 +196,8 @@ export function QuestionEditorDrawer({
   const [longRequired, setLongRequired] = useState<boolean>(false);
   /** «Сценарий в ИС»: принятый сценарий — всё содержимое вопроса этого типа. */
   const [scenarioData, setScenarioData] = useState<ScenarioData | null>(null);
+  /** Why the stored scenario cannot be read (an old file format); cleared by a new upload. */
+  const [scenarioUnreadable, setScenarioUnreadable] = useState<string | null>(null);
   /** Поле текста задания: вставка разметки идёт В ПОЗИЦИЮ КУРСОРА. */
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
   /** FR-24g: предпросмотр — окно по кнопке подвала, а не постоянный блок в ящике. */
@@ -394,6 +396,7 @@ export function QuestionEditorDrawer({
     setLongRequired(false);
     setShortMaxLength(undefined);
     setScenarioData(null);
+    setScenarioUnreadable(null);
   };
 
   // Находки показываются там, где автор смотрит: тело ящика подводится к баннеру.
@@ -458,6 +461,7 @@ export function QuestionEditorDrawer({
         setShortMaxLength(typeof data?.maxLength === "number" ? data.maxLength : undefined);
       } else if (isSimulation(question.type)) {
         setScenarioData(scenarioOf(data) ? (data as ScenarioData) : null);
+        setScenarioUnreadable(unreadableScenarioReason(data));
       } else if (question.type === "scale") {
         setSingleOptions(data.options || ["", "", "", ""]);
         // Наличие correctIndex И ЕСТЬ положение переключателя (FR-03).
@@ -1102,8 +1106,10 @@ export function QuestionEditorDrawer({
           {isSimulation(selectedType) && (
             <ScenarioBlock
               value={scenarioData}
+              unreadable={scenarioUnreadable}
               onChange={(next) => {
                 setScenarioData(next);
+                if (next) setScenarioUnreadable(null);
                 // Задание сценария — подсказка для пустого текста задания; набранное автором
                 // не перетирается.
                 if (next && !(form.getValues("prompt") ?? "").trim()) {

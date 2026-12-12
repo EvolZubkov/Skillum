@@ -1,0 +1,259 @@
+/**
+ * @module tests/routes.scenario-drafts
+ * @description «Сценарий в ИС», этап Э1, задача 14: адреса черновика сценария вопроса (`server/routes/scenario-drafts`).
+ * Каждый ответ: чтение черновика и опубликованной версии, сохранение с ревизией и 409, публикация с 422 и 409, возврат
+ * опубликованной версии, автокопия, выгрузка и загрузка архива; 403 без права на тему вопроса, 404 для не сценария.
+ *
+ * Обвязка — как у соседних тестов маршрутов вопросов: подменённое хранилище, supertest и сессия с `x-test-user`.
+ */
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import request from "supertest";
+import express from "express";
+import session from "express-session";
+import { exampleE1 } from "./helpers/sim-example";
+
+vi.hoisted(() => {
+  process.env.DATABASE_URL = "postgresql://fake/test";
+});
+
+const { storageMock, archiveMock } = vi.hoisted(() => ({
+  storageMock: {
+    getQuestion: vi.fn(),
+    updateQuestion: vi.fn(),
+    getTopic: vi.fn(),
+    getUser: vi.fn(),
+    getUserRoles: vi.fn(),
+    getActiveTopicGrantsForGrantees: vi.fn(),
+    getScenarioDraft: vi.fn(),
+    saveScenarioDraft: vi.fn(),
+    writeScenarioAutosave: vi.fn(),
+    clearScenarioAutosave: vi.fn(),
+    deleteScenarioDraft: vi.fn(),
+  },
+  archiveMock: { importScenarioArchive: vi.fn(), buildScenarioArchive: vi.fn() },
+}));
+
+vi.mock("../server/storage", () => ({ storage: storageMock }));
+vi.mock("../server/services/media/usage-index", () => ({
+  canonicalizeEntityMedia: async (x: unknown) => x,
+  syncEntityUsages: async () => undefined,
+}));
+vi.mock("../server/services/sim/scenario-archive", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../server/services/sim/scenario-archive")>()),
+  importScenarioArchive: archiveMock.importScenarioArchive,
+  buildScenarioArchive: archiveMock.buildScenarioArchive,
+}));
+
+import router from "../server/routes/scenario-drafts";
+import { ScenarioDraftConflictError } from "../server/storage/scenario-drafts-repository";
+
+const user = (id: string) => ({
+  id, email: `${id}@test.com`, name: id === "author1" ? "Автор" : "Другой", role: "author", status: "active",
+  mustChangePassword: false, gdprConsent: true, passwordHash: "x", emailHash: "x", createdAt: new Date(), lastLoginAt: null, createdBy: null,
+});
+
+/** The example as a question stores it: images at media-library addresses. */
+const scenario = exampleE1();
+scenario.media.forEach((m, i) => { m.file = `/api/media/asset-${i + 1}`; });
+const published = { ...scenario, meta: { ...scenario.meta, title: "Опубликован" } };
+const question = { id: "q1", topicId: "t1", type: "simulation", prompt: "Задание", dataJson: { scenario: published }, correctJson: {} };
+const T1 = new Date("2026-12-12T10:00:00Z");
+const draftRow = (over: Record<string, unknown> = {}) => ({
+  questionId: "q1", scenario, revision: 3, savedBy: "author2", savedAt: T1, autosave: null, autosaveBy: null, autosaveAt: null, ...over,
+});
+
+function makeApp() {
+  const app = express();
+  app.use(express.json({ limit: "10mb" }));
+  app.use(session({ secret: "test", resave: false, saveUninitialized: false }));
+  app.use((req: any, _res: any, next: any) => {
+    const uid = req.headers["x-test-user"];
+    if (uid) req.session.userId = uid;
+    next();
+  });
+  app.use("/api/questions", router);
+  return app;
+}
+
+let app: express.Express;
+const as = (method: "get" | "put" | "post" | "delete", url: string) => request(app)[method](url).set("x-test-user", "author1");
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  storageMock.getUser.mockImplementation(async (id: string) => user(id));
+  storageMock.getUserRoles.mockResolvedValue(["author"]);
+  storageMock.getActiveTopicGrantsForGrantees.mockResolvedValue([]);
+  storageMock.getTopic.mockResolvedValue({ id: "t1", name: "Т", ownerId: "author1", visibility: "shared" });
+  storageMock.getQuestion.mockResolvedValue(question);
+  storageMock.getScenarioDraft.mockResolvedValue(undefined);
+  storageMock.updateQuestion.mockImplementation(async (id: string, patch: object) => ({ ...question, id, ...patch }));
+  app = makeApp();
+});
+
+describe("право и вопрос", () => {
+  it("403 — тема чужая и гранта нет", async () => {
+    storageMock.getTopic.mockResolvedValue({ id: "t1", name: "Т", ownerId: "someone", visibility: "shared" });
+    const res = await as("get", "/api/questions/q1/scenario-draft");
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: "content_forbidden", message: "Изменять или удалять этот элемент может его создатель или администратор" });
+  });
+
+  it("403 — нет роли правки вопросов", async () => {
+    storageMock.getUserRoles.mockResolvedValue(["learner"]);
+    expect((await as("put", "/api/questions/q1/scenario-draft").send({ scenario, revision: 0 })).status).toBe(403);
+  });
+
+  it("404 — нет вопроса или он не сценарий", async () => {
+    storageMock.getQuestion.mockResolvedValueOnce(undefined);
+    expect((await as("get", "/api/questions/q1/scenario-draft")).status).toBe(404);
+    storageMock.getQuestion.mockResolvedValueOnce({ ...question, type: "single" });
+    expect((await as("get", "/api/questions/q1/scenario-draft")).status).toBe(404);
+  });
+});
+
+describe("GET черновика", () => {
+  it("черновика нет — опубликованная версия, ревизия 0", async () => {
+    const res = await as("get", "/api/questions/q1/scenario-draft");
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ scenario: published, revision: 0, published: true, savedBy: null, savedAt: null, autosave: null });
+  });
+
+  it("черновик и автокопия — с тем, кто и когда", async () => {
+    storageMock.getScenarioDraft.mockResolvedValue(draftRow({ autosave: { x: 1 }, autosaveBy: "author1", autosaveAt: T1 }));
+    const res = await as("get", "/api/questions/q1/scenario-draft");
+    expect(res.body).toMatchObject({
+      revision: 3, published: false, savedBy: { id: "author2", name: "Другой" }, savedAt: T1.toISOString(),
+      autosave: { scenario: { x: 1 }, by: { id: "author1", name: "Автор" }, at: T1.toISOString() },
+    });
+    expect(res.body.scenario.meta.title).toBe(scenario.meta.title);
+  });
+});
+
+describe("PUT черновика", () => {
+  it("200 — новая ревизия и проверки; ошибки сохранению не мешают", async () => {
+    storageMock.saveScenarioDraft.mockResolvedValue({ ok: true, draft: draftRow({ revision: 1, savedBy: "author1" }) });
+    const broken = { ...scenario, goal: { checks: [] } };
+    const res = await as("put", "/api/questions/q1/scenario-draft").send({ scenario: broken, revision: 0 });
+    expect(res.status).toBe(200);
+    expect(res.body.revision).toBe(1);
+    expect(res.body.errors.length).toBeGreaterThan(0);
+    expect(storageMock.saveScenarioDraft).toHaveBeenCalledWith("q1", broken, 0, "author1", expect.any(Date));
+  });
+
+  it("409 — чужое сохранение: кто и когда", async () => {
+    storageMock.saveScenarioDraft.mockResolvedValue({ ok: false, conflict: { revision: 4, savedBy: "author2", savedAt: T1 } });
+    const res = await as("put", "/api/questions/q1/scenario-draft").send({ scenario, revision: 3 });
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ revision: 4, savedBy: { id: "author2", name: "Другой" }, savedAt: T1.toISOString() });
+  });
+
+  it("422 — нет сценария или ревизии", async () => {
+    expect((await as("put", "/api/questions/q1/scenario-draft").send({ revision: 0 })).status).toBe(422);
+    expect((await as("put", "/api/questions/q1/scenario-draft").send({ scenario })).status).toBe(422);
+    expect((await as("put", "/api/questions/q1/scenario-draft").send({ scenario, revision: -1 })).status).toBe(422);
+    expect(storageMock.saveScenarioDraft).not.toHaveBeenCalled();
+  });
+});
+
+describe("публикация", () => {
+  it("200 — черновик своей ревизии становится содержимым вопроса, публикация несёт ревизию", async () => {
+    storageMock.getScenarioDraft.mockResolvedValue(draftRow());
+    const res = await as("post", "/api/questions/q1/scenario-draft/publish").send({ revision: 3 });
+    expect(res.status).toBe(200);
+    expect(storageMock.updateQuestion).toHaveBeenCalledWith("q1", { dataJson: { scenario } }, { draftRevision: 3 });
+  });
+
+  it("422 — в черновике ошибки проверки; вопрос не меняется", async () => {
+    storageMock.getScenarioDraft.mockResolvedValue(draftRow({ scenario: { ...scenario, goal: { checks: [] } } }));
+    const res = await as("post", "/api/questions/q1/scenario-draft/publish").send({ revision: 3 });
+    expect(res.status).toBe(422);
+    expect(res.body.errors.length).toBeGreaterThan(0);
+    expect(storageMock.updateQuestion).not.toHaveBeenCalled();
+  });
+
+  it("422 — сохранённого черновика нет, только автокопия", async () => {
+    storageMock.getScenarioDraft.mockResolvedValue(draftRow({ scenario: null, revision: 0 }));
+    expect((await as("post", "/api/questions/q1/scenario-draft/publish").send({ revision: 0 })).status).toBe(422);
+  });
+
+  it("409 — ревизия не та, или кто-то сохранил в момент публикации", async () => {
+    storageMock.getScenarioDraft.mockResolvedValue(draftRow({ revision: 4 }));
+    const stale = await as("post", "/api/questions/q1/scenario-draft/publish").send({ revision: 3 });
+    expect(stale.status).toBe(409);
+    expect(stale.body).toMatchObject({ revision: 4, savedBy: { id: "author2" } });
+
+    storageMock.getScenarioDraft.mockResolvedValue(draftRow());
+    storageMock.updateQuestion.mockRejectedValueOnce(new ScenarioDraftConflictError({ revision: 5, savedBy: "author2", savedAt: T1 }));
+    const raced = await as("post", "/api/questions/q1/scenario-draft/publish").send({ revision: 3 });
+    expect(raced.status).toBe(409);
+    expect(raced.body.revision).toBe(5);
+  });
+});
+
+describe("возврат и автокопия", () => {
+  it("DELETE — черновик удалён, 204", async () => {
+    const res = await as("delete", "/api/questions/q1/scenario-draft");
+    expect(res.status).toBe(204);
+    expect(storageMock.deleteScenarioDraft).toHaveBeenCalledWith("q1");
+  });
+
+  it("PUT автокопии — 200 со временем; без сценария — 422", async () => {
+    storageMock.writeScenarioAutosave.mockResolvedValue(draftRow({ autosave: scenario, autosaveAt: T1 }));
+    const res = await as("put", "/api/questions/q1/scenario-draft/autosave").send({ scenario });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ at: T1.toISOString() });
+    expect((await as("put", "/api/questions/q1/scenario-draft/autosave").send({})).status).toBe(422);
+  });
+
+  it("DELETE автокопии — 204", async () => {
+    expect((await as("delete", "/api/questions/q1/scenario-draft/autosave")).status).toBe(204);
+    expect(storageMock.clearScenarioAutosave).toHaveBeenCalledWith("q1");
+  });
+});
+
+describe("архив", () => {
+  it("GET — архив из черновика под названием сценария", async () => {
+    storageMock.getScenarioDraft.mockResolvedValue(draftRow());
+    archiveMock.buildScenarioArchive.mockResolvedValue(Buffer.from("zip"));
+    const res = await as("get", "/api/questions/q1/scenario-draft/archive");
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toBe("application/zip");
+    expect(archiveMock.buildScenarioArchive.mock.calls[0][0].meta.title).toBe(scenario.meta.title);
+  });
+
+  it("GET — сценарий старого формата: 422 с причиной", async () => {
+    storageMock.getQuestion.mockResolvedValue({ ...question, dataJson: { scenario: { format: "skillum.sim-scenario", version: 2 } } });
+    const res = await as("get", "/api/questions/q1/scenario-draft/archive");
+    expect(res.status).toBe(422);
+    expect(res.body.error).toBe("Сценарий старого формата, загрузите его заново");
+  });
+
+  it("POST — принятый архив сохраняется черновиком от присланной ревизии", async () => {
+    archiveMock.importScenarioArchive.mockResolvedValue({ ok: true, errors: [], warnings: [], summary: null, mediaBytes: 1, dataJson: { scenario }, mediaCreated: 1, mediaReused: 0 });
+    storageMock.saveScenarioDraft.mockResolvedValue({ ok: true, draft: draftRow({ revision: 4 }) });
+    const res = await as("post", "/api/questions/q1/scenario-draft/archive").field("revision", "3").attach("file", Buffer.from("zip"), "a.scenario.zip");
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ ok: true, revision: 4 });
+    expect(res.body.dataJson).toBeUndefined();
+    expect(storageMock.saveScenarioDraft).toHaveBeenCalledWith("q1", scenario, 3, "author1", expect.any(Date));
+  });
+
+  it("POST — архив с ошибками: 200 с перечнем, черновик не пишется", async () => {
+    archiveMock.importScenarioArchive.mockResolvedValue({ ok: false, errors: ["Сценарий старого формата, загрузите его заново"], warnings: [], summary: null, mediaBytes: 0, mediaCreated: 0, mediaReused: 0 });
+    const res = await as("post", "/api/questions/q1/scenario-draft/archive").field("revision", "0").attach("file", Buffer.from("zip"), "a.zip");
+    expect(res.status).toBe(200);
+    expect(res.body.ok).toBe(false);
+    expect(storageMock.saveScenarioDraft).not.toHaveBeenCalled();
+  });
+
+  it("POST — 409 при чужом сохранении; 422 без ревизии — до разбора архива", async () => {
+    archiveMock.importScenarioArchive.mockResolvedValue({ ok: true, errors: [], warnings: [], summary: null, mediaBytes: 1, dataJson: { scenario }, mediaCreated: 1, mediaReused: 0 });
+    storageMock.saveScenarioDraft.mockResolvedValue({ ok: false, conflict: { revision: 5, savedBy: "author2", savedAt: T1 } });
+    const raced = await as("post", "/api/questions/q1/scenario-draft/archive").field("revision", "3").attach("file", Buffer.from("zip"), "a.zip");
+    expect(raced.status).toBe(409);
+    archiveMock.importScenarioArchive.mockClear();
+    const bare = await as("post", "/api/questions/q1/scenario-draft/archive").attach("file", Buffer.from("zip"), "a.zip");
+    expect(bare.status).toBe(422);
+    expect(archiveMock.importScenarioArchive).not.toHaveBeenCalled();
+  });
+});

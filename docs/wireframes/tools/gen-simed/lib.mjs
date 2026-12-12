@@ -10,8 +10,13 @@ import path from 'node:path';
 /** Repository root, passed as the first CLI argument. */
 export const ROOT = process.argv[2];
 
-/** Reference scenario (version 2). */
-export const SC = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs/specs/sim-scenario/example/scenario.json'), 'utf8'));
+/**
+ * The illustration data of the sketch: the reference scenario as the accepted states were drawn from it (version 2,
+ * owner 2026-12-12). It is the sketch's own data, not the contract: the contract example of version 3 lives in
+ * `docs/specs/sim-scenario/example/scenario.json` and models the same screens by menus and hidden elements, so drawing
+ * from it would change accepted states. Images are shared with the contract example.
+ */
+export const SC = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs/wireframes/tools/gen-simed/example-illustration.json'), 'utf8'));
 // Roles of zones and key bindings are gone (decision 71): the example file may still carry them, the sketch ignores them.
 for (const v of SC.variants) for (const sc of v.scenes) for (const a of [...(sc.zones ?? []), ...(sc.keys ?? [])]) delete a.role;
 /** Desktop variant. */

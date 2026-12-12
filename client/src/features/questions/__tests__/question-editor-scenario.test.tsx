@@ -27,16 +27,23 @@ const topics = [{ id: "t1", name: "Работа в СЭД" }] as unknown as Topi
 
 const scenario = {
   format: "skillum.sim-scenario",
-  version: 1,
+  version: 3,
+  kind: "control",
   meta: { title: "Регистрация входящего письма", task: "Зарегистрируйте письмо", system: "СЭД" },
-  settings: { stage: { w: 1920, h: 1200 }, limitSeconds: 300 },
-  media: [{ id: "home", file: "/api/media/a1", w: 1920, h: 1200 }],
+  settings: { limitSeconds: 300 },
+  media: [{ id: "home", title: "home", file: "/api/media/a1", w: 1920, h: 1200 }],
   fields: [],
-  start: "home",
-  scenes: [
-    { id: "home", title: "Главная", elements: [{ id: "bg", media: "home", x: 0, y: 0 }], zones: [{ id: "go", x: 0, y: 0, w: 10, h: 10, role: "path", effects: [{ goto: "done" }] }] },
-    { id: "done", title: "Готово", elements: [], goal: { outcome: "success" } },
-  ],
+  operations: [],
+  goal: { checks: [] },
+  variants: [{
+    id: "d", title: "Монитор", preset: "monitor-wuxga", type: "desktop", screen: { w: 1920, h: 1200 },
+    start: "home",
+    scenes: [
+      { id: "home", title: "Главная", elements: [{ id: "bg", media: "home", x: 0, y: 0 }], zones: [{ id: "go", x: 0, y: 0, w: 10, h: 10, branches: [{ effects: [{ goto: "done" }] }] }] },
+      { id: "done", title: "Готово", onEnter: { branches: [{ effects: [{ finish: {} }] }] } },
+    ],
+    routes: [],
+  }],
 };
 
 const accepted = { ok: true, errors: [], warnings: ["Сцена «Сирота» недостижима от старта"], summary: null, mediaBytes: 1153433, dataJson: { scenario } };
@@ -144,5 +151,18 @@ describe("ящик вопроса «Сценарий»", () => {
     const card = screen.getByTestId("scenario-accepted");
     expect(within(card).getByText("Регистрация входящего письма")).toBeInTheDocument();
     expect(within(card).getByLabelText("Скачать архив")).toBeInTheDocument();
+  });
+
+  it("сохранённый вопрос со сценарием старого формата называет причину и предлагает загрузить заново", () => {
+    const question = {
+      id: "q-old", topicId: "t1", type: "simulation", prompt: "Задание",
+      dataJson: { scenario: { format: "skillum.sim-scenario", version: 1, scenes: [] } }, correctJson: {},
+      mediaUrl: null, mediaType: null, shuffleAnswers: true, difficulty: null, feedbackMode: "general",
+      feedback: null, feedbackCorrect: null, feedbackIncorrect: null, tags: [],
+    } as unknown as Question;
+    renderDrawer({ question });
+    expect(screen.getByTestId("scenario-unreadable")).toHaveTextContent("Сценарий старого формата, загрузите его заново");
+    expect(screen.getByTestId("scenario-uploader")).toBeInTheDocument();
+    expect(screen.queryByTestId("scenario-accepted")).not.toBeInTheDocument();
   });
 });

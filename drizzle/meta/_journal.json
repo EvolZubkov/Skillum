@@ -505,6 +505,13 @@
       "when": 1796976041394,
       "tag": "0071_lms_import_batch_attempts",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1797107247465,
+      "tag": "0072_scenario_drafts",
+      "breakpoints": true
     }
   ]
 }

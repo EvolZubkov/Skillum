@@ -11,7 +11,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it, expect } from "vitest";
-import { createRun } from "@shared/sim/engine";
 import type { Scenario, SimResult } from "@shared/sim/contract";
 import {
   CHUNK_SIZE,
@@ -23,32 +22,28 @@ import {
   protocolChunks,
 } from "@shared/sim/protocol-codec";
 import { parseLmsExport } from "@shared/lms-export/parse";
-import example from "./fixtures/sim/scenario-v1.json";
+import { exampleE1 } from "./helpers/sim-example";
+import { fillCard, saveAndConfirm, startRun, toCardByButton } from "./helpers/sim-drive";
 import { importedSimAnswer } from "../server/services/sim/imported-run";
 import { decodeResultShare } from "@shared/lms-export/response-codec";
 import { buildSimulationStats } from "../server/services/analytics/simulation-stats";
 
-const scenario = example as unknown as Scenario;
+const scenario = exampleE1();
 const read = (p: string) => readFileSync(resolve(process.cwd(), p), "utf8");
 
 /** Успех с промахами, одним из них — при открытом сообщении об ошибке. */
 function successRun(): SimResult {
-  let clock = 0;
-  const run = createRun(scenario, { now: () => (clock += 1234) });
-  run.click(170, 366);
-  run.click(130, 180);
-  run.click(900, 276);
-  run.key("Ctrl+S");
-  run.click(900, 276);
-  run.click(1430, 276);
-  run.click(900, 624);
-  run.click(1094, 984);
-  run.commitField("num", "ВХ-1183");
-  run.commitField("topic", "Запрос коммерческого предложения");
-  run.click(1430, 708);
-  run.click(900, 852);
-  run.click(190, 126);
-  run.click(970, 690);
+  const { run, clock } = startRun(scenario);
+  toCardByButton(run);
+  clock.advance(1234);
+  run.click(900, 276);                 // промах: клик по самому полю «Корреспондент»
+  run.key("Ctrl+S");                   // отказ: сообщение об ошибке
+  clock.advance(1234);
+  run.click(900, 276);                 // промах при открытом сообщении
+  clock.advance(3000);
+  fillCard(run);
+  clock.advance(1234);
+  saveAndConfirm(run);
   return run.result();
 }
 
@@ -66,7 +61,8 @@ describe("кодек протокола", () => {
   it("пишет только входные события и повторяется в тот же прогон", () => {
     const original = successRun();
     const encoded = encodeProtocol(original.events, original.durationMs);
-    expect(encoded.startsWith("1;")).toBe(true);
+    // Ctrl+S is an action by keyboard — a letter of version 3, the lowest version that holds it.
+    expect(encoded.startsWith("3;")).toBe(true);
     // Значения с пробелами и кириллицей не рвут разбор: пробел экранирован.
     expect(encoded).not.toMatch(/\s/);
     expect(encoded).toContain("ВХ-1183");
@@ -181,7 +177,7 @@ describe("выгрузка отчёта LMS", () => {
     expect(importedSimAnswer(scenario, stepsOf(original), null)).toEqual({ answer: stepsOf(original), restored: false, rejected: false });
     // Сценарий правили после сборки пакета: действия «Создать» больше нет — повтор расходится.
     const edited = JSON.parse(JSON.stringify(scenario)) as Scenario;
-    for (const scene of edited.scenes) scene.zones = (scene.zones ?? []).filter((z) => z.id !== "list-create");
+    for (const scene of edited.variants[0].scenes) scene.zones = (scene.zones ?? []).filter((z) => z.id !== "list-create");
     const rejected = importedSimAnswer(edited, stepsOf(original), encoded);
     expect(rejected).toMatchObject({ answer: stepsOf(original), restored: false, rejected: true });
     expect(importedSimAnswer(scenario, "не шаги", encoded).answer).toBeNull();

@@ -33,6 +33,7 @@ import {
 } from "./storage/analytics-repository";
 import { SlicesRepository } from "./storage/slices-repository";
 import { SavedFiltersRepository } from "./storage/saved-filters-repository";
+import { ScenarioDraftsRepository, type ScenarioDraftSave } from "./storage/scenario-drafts-repository";
 import { AttemptsRepository } from "./storage/attempts-repository";
 import { ScalesVariablesRepository } from "./storage/scales-variables-repository";
 import { TestsRepository, type TestUsageRef, type TestDeleteImpact } from "./storage/tests-repository";
@@ -86,7 +87,7 @@ import type {
   ScormAnswer, InsertScormAnswer,
   LmsImportBatch, InsertLmsImportBatch,
   AnalyticsSlice, InsertAnalyticsSlice,
-  SavedListFilter, InsertSavedListFilter, SavedFilterScope,
+  SavedListFilter, InsertSavedListFilter, SavedFilterScope, ScenarioDraft,
   Group, InsertGroup,
   UserGroup,
   TestAccessGrant, InsertTestAccessGrant, TestGrantSlot,
@@ -314,7 +315,8 @@ export interface IStorage {
   getQuestion(id: string): Promise<Question | undefined>;
   getQuestionsByIds(ids: string[]): Promise<Question[]>;
   createQuestion(question: InsertQuestion): Promise<Question>;
-  updateQuestion(id: string, question: Partial<InsertQuestion>): Promise<Question | undefined>;
+  /** `options.draftRevision` — publication of the scenario draft of that revision (plan Э1-11). */
+  updateQuestion(id: string, question: Partial<InsertQuestion>, options?: { draftRevision?: number }): Promise<Question | undefined>;
   deleteQuestion(id: string): Promise<boolean>;
   deleteQuestionsBulk(ids: string[]): Promise<number>;
   /** Duplicate a single question within its topic (prompt gets a « (копия)» suffix). */
@@ -440,6 +442,13 @@ export interface IStorage {
     patch: Partial<Pick<SavedListFilter, "name" | "conditionsJson">>,
   ): Promise<SavedListFilter | undefined>;
   deleteSavedFilter(id: string, ownerId: string): Promise<boolean>;
+
+  /** «Сценарий в ИС»: черновик сценария вопроса и автокопия (решение 102). */
+  getScenarioDraft(questionId: string): Promise<ScenarioDraft | undefined>;
+  saveScenarioDraft(questionId: string, scenario: unknown, baseRevision: number, userId: string, at: Date): Promise<ScenarioDraftSave>;
+  writeScenarioAutosave(questionId: string, autosave: unknown, userId: string, at: Date): Promise<ScenarioDraft>;
+  clearScenarioAutosave(questionId: string): Promise<void>;
+  deleteScenarioDraft(questionId: string): Promise<boolean>;
 
   createScormAttempt(attempt: InsertScormAttempt & { id: string }): Promise<ScormAttempt>;
   getScormAttempt(id: string): Promise<ScormAttempt | undefined>;
@@ -593,6 +602,7 @@ export class DatabaseStorage implements IStorage {
   private readonly analyticsRepo = new AnalyticsRepository();
   private readonly slicesRepo = new SlicesRepository();
   private readonly savedFiltersRepo = new SavedFiltersRepository();
+  private readonly scenarioDraftsRepo = new ScenarioDraftsRepository();
   private readonly attemptsRepo = new AttemptsRepository();
   private readonly scalesVariablesRepo = new ScalesVariablesRepository();
   private readonly testsRepo = new TestsRepository();
@@ -1148,8 +1158,8 @@ export class DatabaseStorage implements IStorage {
     return this.topicsRepo.duplicateTopicWithQuestions(id, createdBy);
   }
 
-  updateQuestion(id: string, updates: Partial<InsertQuestion>): Promise<Question | undefined> {
-    return this.questionsRepo.updateQuestion(id, updates);
+  updateQuestion(id: string, updates: Partial<InsertQuestion>, options?: { draftRevision?: number }): Promise<Question | undefined> {
+    return this.questionsRepo.updateQuestion(id, updates, options);
   }
 
   deleteQuestion(id: string): Promise<boolean> {
@@ -1472,6 +1482,26 @@ export class DatabaseStorage implements IStorage {
 
   deleteSavedFilter(id: string, ownerId: string): Promise<boolean> {
     return this.savedFiltersRepo.deleteSavedFilter(id, ownerId);
+  }
+
+  getScenarioDraft(questionId: string): Promise<ScenarioDraft | undefined> {
+    return this.scenarioDraftsRepo.getScenarioDraft(questionId);
+  }
+
+  saveScenarioDraft(questionId: string, scenario: unknown, baseRevision: number, userId: string, at: Date): Promise<ScenarioDraftSave> {
+    return this.scenarioDraftsRepo.saveScenarioDraft(questionId, scenario, baseRevision, userId, at);
+  }
+
+  writeScenarioAutosave(questionId: string, autosave: unknown, userId: string, at: Date): Promise<ScenarioDraft> {
+    return this.scenarioDraftsRepo.writeScenarioAutosave(questionId, autosave, userId, at);
+  }
+
+  clearScenarioAutosave(questionId: string): Promise<void> {
+    return this.scenarioDraftsRepo.clearScenarioAutosave(questionId);
+  }
+
+  deleteScenarioDraft(questionId: string): Promise<boolean> {
+    return this.scenarioDraftsRepo.deleteScenarioDraft(questionId);
   }
 
   getLatencyStats(questionIds: string[], testId: string, since: Date): Promise<Map<string, { medianMs: number; sampleSize: number }>> {

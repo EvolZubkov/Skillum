@@ -11,6 +11,9 @@
  *
  * «Сыграть» plays the scenario full-screen with the same player a learner gets (`shared/sim`);
  * the author's run is not recorded anywhere.
+ *
+ * A question whose stored scenario cannot be read (an old file format) shows the reason above the
+ * uploader, so the author knows why the block is empty and what to do: upload the archive again.
  */
 import { useRef, useState } from "react";
 import { Download, MonitorPlay, Play, Trash2, Upload } from "lucide-react";
@@ -44,12 +47,17 @@ export interface ScenarioBlockProps {
    * to download (a new question, or a scenario replaced and not saved yet).
    */
   downloadHref: string | null;
+  /**
+   * Why the stored scenario of the question cannot be read, or `null`: shown above the uploader
+   * until the author uploads a new archive.
+   */
+  unreadable?: string | null;
 }
 
 /**
  * The scenario block: upload, accepted scenario, rejected archive.
  */
-export function ScenarioBlock({ value, onChange, downloadHref }: ScenarioBlockProps) {
+export function ScenarioBlock({ value, onChange, downloadHref, unreadable = null }: ScenarioBlockProps) {
   const { push: toast } = useToast();
   const [uploading, setUploading] = useState(false);
   /** The last upload: its warnings stay with the accepted scenario, its errors replace it. */
@@ -119,6 +127,10 @@ export function ScenarioBlock({ value, onChange, downloadHref }: ScenarioBlockPr
         }}
         data-testid="scenario-replace-input"
       />
+
+      {!value && !rejected && unreadable && (
+        <Banner tone="warning" variant="subtle" title={unreadable} data-testid="scenario-unreadable" />
+      )}
 
       {!value && !rejected && (
         <FileUploader

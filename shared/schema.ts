@@ -3513,3 +3513,32 @@ export type MediaAsset = typeof mediaAssets.$inferSelect;
 export type InsertMediaAsset = typeof mediaAssets.$inferInsert;
 export type MediaUsage = typeof mediaUsages.$inferSelect;
 export type MediaEntityType = MediaUsage["entityType"];
+/**
+ * «Сценарий в ИС», этап Э1 (решение 102, план Э1-9 … Э1-13): черновик сценария вопроса.
+ *
+ * Опубликованная версия остаётся в `questions.data_json.scenario` — её читают тесты, снимки, дрейф PRD-15, книга и
+ * пакет. Здесь — то, что автор сохранил, но не опубликовал, и автокопия несохранённых правок.
+ *
+ * Строки нет — черновик совпадает с опубликованной версией (Э1-10). `scenario` пуст при непустой автокопии — то же:
+ * сохранённого черновика нет, есть только страховка. `revision` растёт на каждом сохранении; клиент шлёт ревизию, от
+ * которой правил, и чужое сохранение между ними даёт 409 (Э1-12). Публикация и любая другая запись
+ * `data_json.scenario` удаляют строку (Э1-11, Э1-13).
+ */
+export const scenarioDrafts = pgTable("scenario_drafts", {
+  questionId: varchar("question_id", { length: 36 })
+    .primaryKey()
+    .references(() => questions.id, { onDelete: "cascade" }),
+  /** Сохранённый черновик; NULL — совпадает с опубликованной версией. */
+  scenario: jsonb("scenario"),
+  /** Номер ревизии черновика; 0 — черновика не сохраняли. */
+  revision: integer("revision").notNull().default(0),
+  savedBy: varchar("saved_by", { length: 36 }),
+  savedAt: timestamp("saved_at"),
+  /** Автокопия несохранённых правок; NULL — её нет. */
+  autosave: jsonb("autosave"),
+  autosaveBy: varchar("autosave_by", { length: 36 }),
+  autosaveAt: timestamp("autosave_at"),
+});
+
+/** Черновик сценария, как его отдаёт база. */
+export type ScenarioDraft = typeof scenarioDrafts.$inferSelect;

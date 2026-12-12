@@ -19,6 +19,7 @@ import type { Outcome, Scene, SimEvent } from "@shared/sim/contract";
 import type { ScenarioInput } from "@shared/sim/upgrade";
 import { playable, type PlayableScenario } from "@shared/sim/variant";
 import { replayRun } from "@shared/sim/replay";
+import { actionLabel, mainPathScenes } from "@shared/sim/analysis";
 
 /** Прогон в том виде, в каком его читает аналитика. */
 export interface SimRunView {
@@ -175,28 +176,6 @@ function median(values: number[]): number | null {
   return quantile([...values].sort((a, b) => a - b), 0.5);
 }
 
-/** Сцены основного пути по порядку: от старта по переходам действий роли `path`. */
-function mainPath(scenario: PlayableScenario): string[] {
-  const byId = new Map(scenario.scenes.map((s) => [s.id, s]));
-  const order: string[] = [];
-  const queue = [scenario.start];
-  while (queue.length > 0) {
-    const id = queue.shift()!;
-    if (order.includes(id) || !byId.has(id)) continue;
-    order.push(id);
-    const scene = byId.get(id)!;
-    for (const action of [...(scene.zones ?? []), ...(scene.keys ?? [])]) {
-      if (action.role !== "path") continue;
-      for (const effect of action.effects ?? []) if ("goto" in effect) queue.push(effect.goto);
-    }
-  }
-  return order;
-}
-
-function actionOf(scene: Scene | undefined, id: string) {
-  return [...(scene?.zones ?? []), ...(scene?.keys ?? [])].find((a) => a.id === id);
-}
-
 /** Нормализованное значение поля — чтобы «1183» и « 1183 » были одной ошибкой. */
 function normalizeValue(value: string): string {
   return value.trim().replace(/\s+/g, " ").toLowerCase();
@@ -275,17 +254,17 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
       }
       if (event.type === "hint") { hinted.add(event.scene); continue; }
       if (event.type === "action" && (event.role === "trap" || event.role === "detour")) {
-        const action = actionOf(scenes.get(event.scene), event.id);
+        const action = actionLabel(scenario, event.scene, event.id);
         if (event.role === "trap") {
-          noteError(`trap:${event.id}`, { kind: "trap", text: event.error ?? action?.error ?? action?.title ?? event.id, where: titleOf(event.scene) });
+          noteError(`trap:${event.id}`, { kind: "trap", text: event.error ?? action?.title ?? event.id, where: titleOf(event.scene) });
         } else {
-          const target = action?.effects?.find((e): e is { goto: string } => "goto" in e)?.goto;
+          const target = action?.goto;
           noteError(`detour:${event.id}`, { kind: "detour", text: action?.title ?? (target ? `Ушли в «${titleOf(target)}»` : event.id), where: titleOf(event.scene) });
         }
         continue;
       }
       if (event.type === "blocked") {
-        const action = actionOf(scenes.get(event.scene), event.id);
+        const action = actionLabel(scenario, event.scene, event.id);
         noteError(`blocked:${event.id}`, { kind: "blocked", text: action?.title ?? event.id, where: titleOf(event.scene) });
         continue;
       }
@@ -325,7 +304,7 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
   }
 
   // Порядок сцен: основной путь, затем побывавшие вне его.
-  const path = mainPath(scenario).filter((id) => reached.has(id));
+  const path = mainPathScenes(scenario).filter((id) => reached.has(id));
   const off = [...reached.keys()].filter((id) => !path.includes(id));
   const totalMisses = [...sceneMisses.values()].reduce((a, b) => a + b, 0);
   const bottleneck = [...sceneMisses.entries()].sort((a, b) => b[1] - a[1])[0];
@@ -354,7 +333,7 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
     };
   };
 
-  const stage = scenario.settings?.stage ?? { w: 1920, h: 1080 };
+  const stage = scenario.stage;
   const mediaById = new Map(scenario.media.map((m) => [m.id, m]));
   // Подложка — у КАЖДОЙ сцены разбора, в его порядке: вид при входе есть всегда (рейл
   // переключает и на сцену без промахов — она показывается чистой), за ним — состояния с другими
@@ -362,7 +341,7 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
   // промахов (клиент).
   const sceneOrder = [...path, ...off];
   const layerName = (scene: Scene | undefined, id: string) => {
-    const el = scene?.elements.find((e) => e.id === id);
+    const el = (scene?.elements ?? []).find((e) => e.id === id);
     return (el && mediaById.get(el.media)?.title) || id;
   };
   const stateOf = (id: string, visible: string[], points: Array<[number, number]>, runsCount: number): MissMapScene => {
@@ -379,7 +358,7 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
       stateKey: `${id}|${visible.join(",")}`,
       title: titleOf(id),
       stateLabel: parts.length > 0 ? parts.join(" ") : null,
-      stage: scene?.size ?? stage,
+      stage,
       layers: (scene?.elements ?? [])
         .filter((el) => visible.includes(el.id))
         .flatMap((el) => {

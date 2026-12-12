@@ -1,272 +1,244 @@
 /**
  * @module tests/sim-optimum
- * @description The cheapest way through a scenario (v2-design.md section 2.2): Dijkstra over run
- * states, so conditions are honoured; traps never taken; a field typed by one action; a limit that
- * says «unknown» instead of guessing; route keys passed in order.
+ * @description `C(r)` and the optimum of contract version 3 (`shared/sim/optimum`; v2-design.md,
+ * subsection 2.2; decisions 82 and 86): Dijkstra over run states through the milestones of a route
+ * in the order of its arrows, to the finale with every goal check passed. Numbers of the reference
+ * example are counted by hand; small scenarios check one rule each — branch conditions, traps and
+ * arrows excluded, delays without cost, operations of the goal, fields of three kinds, a research
+ * target, the state limit, no routes, ties.
  */
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { cheapestPath, MAX_STATES } from "@shared/sim/optimum";
-import { playable } from "@shared/sim/variant";
-import type { Scenario, Scene } from "@shared/sim/contract";
+import { optimumOf, routeCost, type PathSearch } from "@shared/sim/optimum";
+import { playable, type PlayableScenario } from "@shared/sim/variant";
+import { SCENARIO_FORMAT, type FieldDef, type Goal, type Route, type Scenario, type Scene, type Settings } from "@shared/sim/contract";
+import { exampleE1, exampleFull } from "./helpers/sim-example";
 
-const v1 = JSON.parse(readFileSync(resolve(process.cwd(), "tests/fixtures/sim/scenario-v1.json"), "utf8"));
+const found = (s: PathSearch) => {
+  if (s.status !== "found") throw new Error(`ожидался путь, получено ${s.status}`);
+  return s;
+};
 
-function graph(scenes: Scene[], extra: Partial<Scenario> = {}): Scenario {
-  return {
-    format: "skillum.sim-scenario", version: 2, kind: "control",
-    meta: { title: "G", task: "T" }, media: [],
-    fields: [{ id: "f", fill: "keyboard" }],
-    goal: { checks: [] },
-    variants: [{ device: "desktop", stage: { w: 100, h: 100 }, start: scenes[0].id, scenes }],
-    ...extra,
-  };
+/** A one-device scenario of the given scenes; the first scene is the start. */
+function mini(scenes: Scene[], extra: {
+  routes?: Route[]; fields?: FieldDef[]; goal?: Goal; kind?: "control" | "research"; settings?: Settings;
+  operations?: Scenario["operations"];
+} = {}): PlayableScenario {
+  const kind = extra.kind ?? "control";
+  const s: Scenario = {
+    format: SCENARIO_FORMAT,
+    version: 3,
+    kind,
+    meta: { title: "Мини" },
+    ...(extra.settings ? { settings: extra.settings } : {}),
+    media: [],
+    fields: extra.fields ?? [],
+    ...(kind === "control" ? { operations: extra.operations ?? [], goal: extra.goal ?? { checks: [] } } : {}),
+    variants: [{
+      id: "d", title: "Монитор", preset: "custom", type: "desktop", screen: { w: 800, h: 600 },
+      start: scenes[0].id, scenes, routes: extra.routes ?? [],
+    }],
+  } as Scenario;
+  return playable(s);
 }
-const z = (id: string, effects: unknown[], more: Record<string, unknown> = {}) =>
-  ({ id, role: "path", x: 0, y: 0, w: 1, h: 1, effects, ...more }) as never;
 
-describe("оптимум", () => {
-  it("эталонный сценарий: путь найден, его стоимость конечна", () => {
-    const found = cheapestPath(playable(v1));
-    expect(found.status).toBe("found");
-    if (found.status === "found") {
-      expect(found.cost).toBeGreaterThan(0);
-      expect(found.scenes[0]).toBe(playable(v1).start);
-    }
-  });
+const z = (id: string, effects: unknown[], extra: Record<string, unknown> = {}) =>
+  ({ id, x: 0, y: 0, w: 50, h: 20, branches: [{ effects }], ...extra });
+const finishScene = (id = "end"): Scene => ({ id, onEnter: { branches: [{ effects: [{ finish: {} }] }] } } as Scene);
+const route = (id: string, milestones: Route["milestones"], extra: Partial<Route> = {}): Route =>
+  ({ id, title: id, rating: 1, milestones, ...extra });
 
-  it("выбирает дешёвый путь из двух", () => {
-    const s = graph([
-      { id: "a", title: "A", elements: [], zones: [z("long", [{ goto: "b" }]), z("short", [{ goto: "goal" }], { role: "alt", cost: 1.5 })] },
-      { id: "b", title: "B", elements: [], zones: [z("b-go", [{ goto: "goal" }])] },
-      { id: "goal", title: "Цель", elements: [], end: { outcome: "success" } },
+describe("пример «Регистрация входящего письма», срез Э1", () => {
+  // По кнопке «Создать»: «Входящие» 1, «Создать» 1, номер 1, тема 1, «…» у корреспондента 1,
+  // строка «ООО «Ромашка»» 1, «Выбрать» 1, исполнитель 1, «Сохранить и закрыть» 1, «Да» 1 — 10.
+  // По Ctrl+N то же, но сочетание стоит 0,5 вместо клика по «Создать» — 9,5.
+  it("C(r) маршрутов посчитаны вручную: 10 и 9,5; оптимум — Ctrl+N", () => {
+    const play = playable(exampleE1());
+    const o = optimumOf(play);
+    expect(o.routes.map((r) => [r.route, r.search.status === "found" ? r.search.cost : r.search.status])).toEqual([
+      ["toolbar", 10],
+      ["keys", 9.5],
     ]);
-    const found = cheapestPath(playable(s));
-    expect(found).toMatchObject({ status: "found", cost: 1.5, steps: [{ scene: "a", action: "short" }] });
+    expect(o.best).toMatchObject({ route: "keys", cost: 9.5 });
   });
 
-  it("условие зоны учитывается: сначала заполнить поле", () => {
-    const s = graph([
-      { id: "a", title: "A", elements: [], fields: [{ field: "f", x: 0, y: 0, w: 1, h: 1, editable: true }],
-        zones: [z("save", [{ goto: "goal" }], { when: { filled: ["f"] }, otherwise: [] })] },
-      { id: "goal", title: "Цель", elements: [], end: { outcome: "success" } },
-    ]);
-    expect(cheapestPath(playable(s))).toMatchObject({ status: "found", cost: 2, steps: [{ scene: "a", action: "field:f" }, { scene: "a", action: "save" }] });
+  it("путь маршрута «Кнопка «Создать»»: шаги, способы и сцены", () => {
+    const play = playable(exampleE1());
+    const walk = found(routeCost(play, play.routes[0]));
+    const fieldSteps = walk.steps.filter((s) => s.action.startsWith("field:"));
+    expect(fieldSteps.map((s) => s.action).sort()).toEqual(["field:exec", "field:num", "field:topic"]);
+    expect(fieldSteps.find((s) => s.action === "field:exec")?.value).toBe("petrova");
+    const actions = walk.steps.filter((s) => !s.action.startsWith("field:")).map((s) => s.action);
+    expect(actions).toEqual(["home-inbox", "list-create", "form-corr", "dir-row-2", "dir-choose", "form-save-close", "confirm-ok"]);
+    expect(walk.scenes[0]).toBe("home");
+    expect(walk.scenes[walk.scenes.length - 1]).toBe("done");
   });
 
-  it("ловушки не берутся, шаги в сторону можно исключить", () => {
-    const s = graph([
-      { id: "a", title: "A", elements: [], zones: [
-        z("trap", [{ goto: "goal" }], { role: "trap", error: "E", cost: 0 }),
-        z("side", [{ goto: "goal" }], { role: "detour" }),
-        z("main", [{ goto: "b" }]),
-      ] },
-      { id: "b", title: "B", elements: [], zones: [z("b-go", [{ goto: "goal" }])] },
-      { id: "goal", title: "Цель", elements: [], end: { outcome: "success" } },
-    ]);
-    expect(cheapestPath(playable(s))).toMatchObject({ status: "found", cost: 1 });
-    expect(cheapestPath(playable(s), { detours: false })).toMatchObject({ status: "found", cost: 2 });
+  it("веха пункта меню в Э1 не наступает: маршрут «Меню «Файл»» до финала не доходит", () => {
+    const play = playable(exampleFull());
+    const menu = play.routes.find((r) => r.id === "menu")!;
+    expect(routeCost(play, menu).status).toBe("none");
+    expect(optimumOf(play).best?.route).toBe("keys");
   });
 
-  it("цель с непрошедшей проверкой — не цель", () => {
-    const s = graph([
-      { id: "a", title: "A", elements: [], zones: [z("go", [{ set: "g", value: "нет" }, { goto: "goal" }])] },
-      { id: "goal", title: "Цель", elements: [], end: { outcome: "success" } },
-    ], { fields: [{ id: "g", fill: "effect", check: { rules: [{ kind: "equals", value: "да" }] } as never }], goal: { checks: [{ field: "g" }] } });
-    expect(cheapestPath(playable(s)).status).toBe("none");
-  });
-
-  it("ключевые действия маршрута проходятся по порядку", () => {
-    const s = graph([
-      { id: "a", title: "A", elements: [], zones: [z("short", [{ goto: "goal" }]), z("via", [{ goto: "b" }])] },
-      { id: "b", title: "B", elements: [], zones: [z("b-go", [{ goto: "goal" }])] },
-      { id: "goal", title: "Цель", elements: [], end: { outcome: "success" } },
-    ]);
-    expect(cheapestPath(playable(s), { keys: [{ scene: "a", action: "via" }] })).toMatchObject({ status: "found", cost: 2 });
-  });
-
-  it("предел состояний — «неизвестно», а не догадка", () => {
-    expect(cheapestPath(playable(v1), { maxStates: 2 }).status).toBe("limit");
-  });
-
-  it("исследовательский сценарий ищет путь до целевого финала", () => {
-    const s = graph([
-      { id: "a", title: "A", elements: [], zones: [z("x", [{ goto: "other" }]), z("y", [{ goto: "b" }])] },
-      { id: "b", title: "B", elements: [], zones: [z("b-go", [{ goto: "found" }])] },
-      { id: "other", title: "Не то", elements: [], end: { outcome: "finale", title: "Сдался" } },
-      { id: "found", title: "Нашёл", elements: [], end: { outcome: "finale", title: "Нашёл", target: true } },
-    ], { kind: "research", goal: undefined });
-    expect(cheapestPath(playable(s))).toMatchObject({ status: "found", cost: 2, scenes: ["a", "b", "found"] });
+  it("предел состояний: маршрут не считается, оптимум без него", () => {
+    const play = playable(exampleE1());
+    expect(routeCost(play, play.routes[0], { maxStates: 5 }).status).toBe("limit");
+    expect(optimumOf(play, { maxStates: 5 }).best).toBeNull();
   });
 });
 
-/** A text rule set the engine really evaluates: the value must be exactly `value`. */
-const equals = (value: string) =>
-  ({ answerKind: "text", join: "any", rules: [{ kind: "text", match: "wildcard", value }] }) as never;
-const goalScene = (): Scene => ({ id: "goal", title: "Цель", elements: [], end: { outcome: "success" } });
-
-describe("оптимум: случаи спецификации 2.2–2.3", () => {
-  it("два ключа маршрута: по порядку и с лишним действием между ними", () => {
-    const s = graph([
-      { id: "a", title: "A", elements: [], zones: [z("k1", [{ goto: "b" }]), z("direct", [{ goto: "goal" }])] },
-      { id: "b", title: "B", elements: [], zones: [z("mid", [{ goto: "c" }])] },
-      { id: "c", title: "C", elements: [], zones: [z("k2", [{ goto: "goal" }])] },
-      goalScene(),
-    ]);
-    const play = playable(s);
-    expect(cheapestPath(play)).toMatchObject({ status: "found", cost: 1, steps: [{ scene: "a", action: "direct" }] });
-    expect(cheapestPath(play, { keys: [{ scene: "a", action: "k1" }, { scene: "c", action: "k2" }] })).toMatchObject({
-      status: "found",
-      cost: 3,
-      steps: [{ scene: "a", action: "k1" }, { scene: "b", action: "mid" }, { scene: "c", action: "k2" }],
-      scenes: ["a", "b", "c", "goal"],
-    });
-    expect(cheapestPath(play, { keys: [{ scene: "c", action: "k2" }, { scene: "a", action: "k1" }] }).status).toBe("none");
+describe("правила поиска", () => {
+  it("маршрутов нет — оптимума нет", () => {
+    const play = mini([{ id: "a", zones: [z("go", [{ goto: "end" }])] } as Scene, finishScene()]);
+    expect(optimumOf(play)).toEqual({ routes: [], best: null });
   });
 
-  it("сочетание клавиш — действие пути и ключ маршрута, стоимость по виду key", () => {
-    const s = graph([
-      { id: "a", title: "A", elements: [], zones: [z("btn", [{ goto: "goal" }])],
-        keys: [{ id: "save", keys: "Ctrl+S", role: "path", effects: [{ goto: "goal" }] }] },
-      goalScene(),
-    ]);
-    expect(cheapestPath(playable(s))).toMatchObject({ status: "found", cost: 0.5, steps: [{ scene: "a", action: "save" }] });
-    expect(cheapestPath(playable(s), { keys: [{ scene: "a", action: "btn" }] })).toMatchObject({ status: "found", cost: 1 });
-    expect(cheapestPath(playable(s), { keys: [{ scene: "a", action: "save" }] })).toMatchObject({ status: "found", cost: 0.5 });
-    const dear = graph(s.variants[0].scenes, { settings: { costs: { key: 2 } } });
-    expect(cheapestPath(playable(dear))).toMatchObject({ status: "found", cost: 1, steps: [{ scene: "a", action: "btn" }] });
+  it("условие ветки: «Сохранить» работает только с заполненным полем — ввод входит в стоимость", () => {
+    const play = mini(
+      [{
+        id: "a",
+        zones: [{ id: "save", x: 0, y: 0, w: 50, h: 20, branches: [{ when: { filled: ["n"] }, effects: [{ goto: "end" }] }], otherwise: [] }],
+        fields: [{ field: "n", x: 0, y: 30, w: 100, h: 20 }],
+      } as Scene, finishScene()],
+      { fields: [{ id: "n", title: "Номер", kind: "text", fill: "keyboard" }], routes: [route("r", [{ id: "s", scene: "a", on: { zone: "save" } }])] },
+    );
+    const walk = found(routeCost(play, play.routes[0]));
+    expect(walk.cost).toBe(2);
+    expect(walk.steps.map((s) => s.action)).toEqual(["field:n", "save"]);
   });
 
-  it("toggle и visible: пункт меню доступен только после того, как меню открыто", () => {
-    const s = graph([
-      { id: "a", title: "A", elements: [{ id: "menu", media: "m", x: 0, y: 0, hidden: true }],
-        zones: [z("open", [{ toggle: "menu" }]), z("item", [{ goto: "goal" }], { when: { visible: "menu" }, otherwise: [] })] },
-      goalScene(),
-    ]);
-    expect(cheapestPath(playable(s))).toMatchObject({
-      status: "found", cost: 2, steps: [{ scene: "a", action: "open" }, { scene: "a", action: "item" }],
-    });
-  });
-
-  it("hide и not: переход открывается, когда баннер скрыт", () => {
-    const s = graph([
-      { id: "a", title: "A", elements: [{ id: "banner", media: "m", x: 0, y: 0 }],
-        zones: [z("close", [{ hide: "banner" }]), z("go", [{ goto: "goal" }], { when: { not: { visible: "banner" } }, otherwise: [] })] },
-      goalScene(),
-    ]);
-    expect(cheapestPath(playable(s))).toMatchObject({
-      status: "found", cost: 2, steps: [{ scene: "a", action: "close" }, { scene: "a", action: "go" }],
-    });
-  });
-
-  it("show и all: нужны и открытый диалог, и заполненное поле", () => {
-    const s = graph([
-      { id: "a", title: "A", elements: [{ id: "dlg", media: "m", x: 0, y: 0, hidden: true }],
-        fields: [{ field: "f", x: 0, y: 0, w: 1, h: 1, editable: true }],
-        zones: [z("show", [{ show: "dlg" }]), z("ok", [{ goto: "goal" }], { when: { all: [{ visible: "dlg" }, { filled: ["f"] }] }, otherwise: [] })] },
-      goalScene(),
-    ]);
-    expect(cheapestPath(playable(s))).toMatchObject({
-      status: "found", cost: 3,
-      steps: [{ scene: "a", action: "show" }, { scene: "a", action: "field:f" }, { scene: "a", action: "ok" }],
-    });
-  });
-
-  it("any: хватает одной ветки условия, если другую не выполнить", () => {
-    const s = graph([
-      { id: "a", title: "A", elements: [{ id: "x", media: "m", x: 0, y: 0, hidden: true }],
-        fields: [{ field: "f", x: 0, y: 0, w: 1, h: 1, editable: true }],
-        zones: [z("go", [{ goto: "goal" }], { when: { any: [{ visible: "x" }, { filled: ["f"] }] }, otherwise: [] })] },
-      goalScene(),
-    ]);
-    expect(cheapestPath(playable(s))).toMatchObject({
-      status: "found", cost: 2, steps: [{ scene: "a", action: "field:f" }, { scene: "a", action: "go" }],
-    });
-  });
-
-  it("условие field с проверкой: дешёвое неверное значение путь не открывает", () => {
-    const s = graph([
-      { id: "a", title: "A", elements: [], zones: [
-        z("bad", [{ set: "code", value: "нет" }]),
-        z("good", [{ set: "code", value: "да" }], { cost: 3 }),
-        z("go", [{ goto: "goal" }], { when: { field: "code", check: equals("да") }, otherwise: [] }),
-      ] },
-      goalScene(),
-    ], { fields: [{ id: "code", fill: "effect" }] });
-    expect(cheapestPath(playable(s))).toMatchObject({
-      status: "found", cost: 4, steps: [{ scene: "a", action: "good" }, { scene: "a", action: "go" }],
-    });
-  });
-
-  it("проверка цели по полю с клавиатуры: фиксация поля плюс переход", () => {
-    const s = graph([
-      { id: "a", title: "A", elements: [], fields: [{ field: "num", x: 0, y: 0, w: 1, h: 1, editable: true }],
-        zones: [z("submit", [{ goto: "goal" }])] },
-      goalScene(),
-    ], { fields: [{ id: "num", fill: "keyboard", check: equals("42") }], goal: { checks: [{ field: "num" }] } });
-    expect(cheapestPath(playable(s))).toMatchObject({
-      status: "found", cost: 2, steps: [{ scene: "a", action: "field:num" }, { scene: "a", action: "submit" }],
-    });
-  });
-
-  it("проверка цели по полю, заполняемому эффектом: годится только верное значение", () => {
-    const scenes = (value: string): Scene[] => [
-      { id: "a", title: "A", elements: [], zones: [z("go", [{ set: "g", value }, { goto: "goal" }])] },
-      goalScene(),
+  it("ловушка маршрута и стрелка исключают ход: обход дороже, но годится", () => {
+    const scenes = [
+      { id: "a", zones: [z("cheap", [{ goto: "end" }]), z("long", [{ goto: "b" }])] } as Scene,
+      { id: "b", zones: [z("on", [{ goto: "end" }])] } as Scene,
+      finishScene(),
     ];
-    const extra = { fields: [{ id: "g", fill: "effect" as const, check: equals("да") }], goal: { checks: [{ field: "g" }] } };
-    expect(cheapestPath(playable(graph(scenes("нет"), extra))).status).toBe("none");
-    expect(cheapestPath(playable(graph(scenes("да"), extra)))).toMatchObject({ status: "found", cost: 1 });
-  });
+    const withTrap = mini(scenes, { routes: [route("r", [], { traps: [{ scene: "a", on: { zone: "cheap" }, error: "Нельзя" }] })] });
+    expect(found(routeCost(withTrap, withTrap.routes[0])).cost).toBe(2);
 
-  it("концы: success в исследовательском и финал в контрольном — не цель; пустые проверки — цель", () => {
-    const research = graph([
-      { id: "a", title: "A", elements: [], zones: [z("go", [{ goto: "goal" }])] },
-      goalScene(),
-    ], { kind: "research", goal: undefined });
-    expect(cheapestPath(playable(research)).status).toBe("none");
-
-    const control = graph([
-      { id: "a", title: "A", elements: [], zones: [z("fin", [{ goto: "f" }]), z("go", [{ goto: "b" }])] },
-      { id: "b", title: "B", elements: [], zones: [z("b-go", [{ goto: "goal" }])] },
-      { id: "f", title: "Финал", elements: [], end: { outcome: "finale", title: "Финал", target: true } },
-      goalScene(),
-    ]);
-    expect(cheapestPath(playable(control))).toMatchObject({ status: "found", cost: 2, scenes: ["a", "b", "goal"] });
-
-    const direct = [{ id: "a", title: "A", elements: [], zones: [z("go", [{ goto: "goal" }])] }, goalScene()];
-    expect(cheapestPath(playable(graph(direct, { goal: { checks: [] } })))).toMatchObject({ status: "found", cost: 1 });
-    expect(cheapestPath(playable(graph(direct, { goal: undefined })))).toMatchObject({ status: "found", cost: 1 });
-  });
-
-  it("предел: maxStates — число раскрытых состояний, граница включительно; умолчание 100 000", () => {
-    const s = graph([
-      { id: "a", title: "A", elements: [], zones: [z("ab", [{ goto: "b" }])] },
-      { id: "b", title: "B", elements: [], zones: [z("bc", [{ goto: "c" }])] },
-      { id: "c", title: "C", elements: [], zones: [z("cg", [{ goto: "goal" }])] },
-      goalScene(),
-    ]);
-    // Three states are expanded (a, b, c); the target is taken off the heap without expanding it.
-    expect(cheapestPath(playable(s), { maxStates: 3 })).toMatchObject({ status: "found", cost: 3 });
-    expect(cheapestPath(playable(s), { maxStates: 2 }).status).toBe("limit");
-    expect(MAX_STATES).toBe(100_000);
-    expect(cheapestPath(playable(s))).toMatchObject({ status: "found", cost: 3 });
-  });
-
-  it("равная цена: путь всегда один и тот же — через первую по порядку зону", () => {
-    const scenes = (first: string, second: string): Scene[] => [
-      { id: "a", title: "A", elements: [], zones: [z(first, [{ goto: first === "p1" ? "b" : "c" }]), z(second, [{ goto: second === "p1" ? "b" : "c" }])] },
-      { id: "b", title: "B", elements: [], zones: [z("b-go", [{ goto: "goal" }])] },
-      { id: "c", title: "C", elements: [], zones: [z("c-go", [{ goto: "goal" }])] },
-      goalScene(),
-    ];
-    const once = cheapestPath(playable(graph(scenes("p1", "p2"))));
-    const again = cheapestPath(playable(graph(scenes("p1", "p2"))));
-    expect(once).toMatchObject({ status: "found", cost: 2, steps: [{ scene: "a", action: "p1" }, { scene: "b", action: "b-go" }] });
-    expect(again).toEqual(once);
-    expect(cheapestPath(playable(graph(scenes("p2", "p1"))))).toMatchObject({
-      status: "found", cost: 2, steps: [{ scene: "a", action: "p2" }, { scene: "c", action: "c-go" }],
+    // Веха m2 («on») обязана идти после m1 (вход в b); веха на «cheap» без стрелки — не мешает.
+    const arrows = mini(scenes, {
+      routes: [route("r", [{ id: "m1", scene: "b", on: "enter" }, { id: "m2", scene: "b", on: { zone: "on" } }], {
+        links: [{ from: "m1", to: "m2" }],
+      })],
     });
+    expect(found(routeCost(arrows, arrows.routes[0])).cost).toBe(2);
+  });
+
+  it("порядок вех задают стрелки: нарушить нельзя, поэтому путь идёт кругом", () => {
+    // Сцена a: зоны x и y; x → b, y остаётся на a. Стрелка y → x: сначала y, потом x.
+    const scenes = [
+      { id: "a", zones: [z("x", [{ goto: "b" }]), z("y", [])] } as Scene,
+      { id: "b", zones: [z("fin", [{ goto: "end" }])] } as Scene,
+      finishScene(),
+    ];
+    const play = mini(scenes, {
+      routes: [route("r", [{ id: "mx", scene: "a", on: { zone: "x" } }, { id: "my", scene: "a", on: { zone: "y" } }], {
+        links: [{ from: "my", to: "mx" }],
+      })],
+    });
+    const walk = found(routeCost(play, play.routes[0]));
+    expect(walk.steps.map((s) => s.action)).toEqual(["y", "x", "fin"]);
+    expect(walk.cost).toBe(3);
+  });
+
+  it("отложенная реакция — переход без действия и без стоимости; «Провал» — тупик", () => {
+    const splash = mini([
+      { id: "s", onEnter: { branches: [{ effects: [{ goto: "a", delayMs: 1500 }] }] } } as Scene,
+      { id: "a", zones: [z("go", [{ goto: "end" }])] } as Scene,
+      finishScene(),
+    ], { routes: [route("r", [])] });
+    expect(found(routeCost(splash, splash.routes[0])).cost).toBe(1);
+
+    const doomed = mini([
+      { id: "a", zones: [z("go", [{ goto: "b" }])] } as Scene,
+      { id: "b", onEnter: { branches: [{ effects: [{ fail: { error: "Ошибка" }, delayMs: 800 }, { finish: {} }] }] } } as Scene,
+    ], { routes: [route("r", [])] });
+    expect(routeCost(doomed, doomed.routes[0]).status).toBe("none");
+  });
+
+  it("операция из цели: путь проходит через действие, которое её отмечает", () => {
+    const play = mini([
+      { id: "a", zones: [z("quick", [{ goto: "end" }]), z("mark", [{ operation: "op" }])] } as Scene,
+      finishScene(),
+    ], {
+      operations: [{ id: "op", title: "Сделано" }],
+      goal: { checks: [{ when: { operation: "op", done: true } }] },
+      routes: [route("r", [])],
+    });
+    const walk = found(routeCost(play, play.routes[0]));
+    expect(walk.steps.map((s) => s.action)).toEqual(["mark", "quick"]);
+    expect(walk.cost).toBe(2);
+  });
+
+  it("флажок и выбор: фиксация стоит 1, неверный выбор со сбоем — не ход", () => {
+    const play = mini([
+      {
+        id: "a",
+        zones: [z("go", [{ goto: "end" }])],
+        fields: [{ field: "c", x: 0, y: 30, w: 20, h: 20 }, { field: "ch", x: 0, y: 60, w: 100, h: 20 }],
+      } as Scene,
+      finishScene(),
+    ], {
+      fields: [
+        { id: "c", title: "Срочно", kind: "check" },
+        { id: "ch", title: "Исполнитель", kind: "choice", options: [{ value: "a", title: "А" }, { value: "b", title: "Б" }], correct: "b", inputFault: true },
+      ],
+      goal: { checks: [{ when: { field: "c", is: true } }, { when: { field: "ch", is: "b" } }] },
+      routes: [route("r", [])],
+    });
+    const walk = found(routeCost(play, play.routes[0]));
+    expect(walk.cost).toBe(3);
+    expect(walk.steps.filter((s) => s.action.startsWith("field:")).map((s) => [s.action, s.value]).sort()).toEqual([
+      ["field:c", true],
+      ["field:ch", "b"],
+    ]);
+  });
+
+  it("веха поля со способом «вставка»: шаг вставкой, без разрешения вставки маршрут не пройти", () => {
+    const scenes = [
+      { id: "a", zones: [z("go", [{ goto: "end" }])], fields: [{ field: "n", x: 0, y: 30, w: 100, h: 20 }] } as Scene,
+      finishScene(),
+    ];
+    const r = route("r", [{ id: "p", scene: "a", on: { field: "n" }, via: "paste" }]);
+    const ok = mini(scenes, { fields: [{ id: "n", title: "Номер", kind: "text", fill: "keyboard", allowPaste: true }], routes: [r] });
+    const walk = found(routeCost(ok, ok.routes[0]));
+    expect(walk.cost).toBe(2);
+    expect(walk.steps[0]).toMatchObject({ action: "field:n", via: "paste" });
+    const no = mini(scenes, { fields: [{ id: "n", title: "Номер", kind: "text", fill: "keyboard" }], routes: [r] });
+    expect(routeCost(no, no.routes[0]).status).toBe("none");
+  });
+
+  it("исследовательский сценарий: цель — только целевой финал", () => {
+    const play = mini([
+      { id: "a", zones: [z("near", [{ finish: { finale: "Не тот" } }]), z("far", [{ goto: "b" }])] } as Scene,
+      { id: "b", zones: [z("there", [{ finish: { finale: "Тот", target: true } }])] } as Scene,
+    ], { kind: "research", routes: [route("r", [])] });
+    const walk = found(routeCost(play, play.routes[0]));
+    expect(walk.steps.map((s) => s.action)).toEqual(["far", "there"]);
+  });
+
+  it("стоимость из настроек сценария и своя стоимость зоны", () => {
+    const play = mini([
+      { id: "a", keys: [{ id: "k", keys: "Ctrl+S", branches: [{ effects: [{ goto: "end" }] }] }], zones: [z("btn", [{ goto: "end" }], { cost: 0.2 })] } as Scene,
+      finishScene(),
+    ], { settings: { costs: { key: 0.3 } }, routes: [route("r", [])] });
+    const walk = found(routeCost(play, play.routes[0]));
+    expect(walk.cost).toBe(0.2);
+    expect(walk.steps[0]).toMatchObject({ action: "btn", via: "pointer" });
+  });
+
+  it("равная стоимость — выигрывает маршрут с большей оценкой", () => {
+    const scenes = [
+      { id: "a", zones: [z("one", [{ goto: "end" }]), z("two", [{ goto: "end" }])] } as Scene,
+      finishScene(),
+    ];
+    const play = mini(scenes, {
+      routes: [
+        route("low", [{ id: "m", scene: "a", on: { zone: "one" } }], { rating: 0.5 }),
+        route("high", [{ id: "m", scene: "a", on: { zone: "two" } }], { rating: 0.9 }),
+      ],
+    });
+    expect(optimumOf(play).best).toMatchObject({ route: "high", cost: 1 });
   });
 });

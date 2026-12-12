@@ -5,51 +5,33 @@
  * result, while a posted outcome its own protocol does not lead to is graded by the protocol.
  */
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { createRun, type SimRun } from "@shared/sim/engine";
-import { boundsOf } from "@shared/sim/geometry";
 import { replayRun } from "@shared/sim/replay";
 import { DEFAULT_SIM_PENALTIES, simulationRatio } from "@shared/sim/scoring";
 import { scoreAnswer } from "@shared/scoring/engine";
-import type { Scenario, Zone } from "@shared/sim/contract";
+import { exampleE1 } from "./helpers/sim-example";
+import { clickZone, manualClock } from "./helpers/sim-drive";
 
-const scenario = JSON.parse(
-  readFileSync(resolve(process.cwd(), "tests/fixtures/sim/scenario-v1.json"), "utf8"),
-) as Scenario;
+const scenario = exampleE1();
 
-function zone(id: string): Zone {
-  for (const s of scenario.scenes) {
-    const z = (s.zones ?? []).find((x) => x.id === id);
-    if (z) return z;
-  }
-  throw new Error(`no zone ${id}`);
-}
-
-function hit(run: SimRun, id: string, kind: "click" | "dblclick" = "click") {
-  const b = boundsOf(zone(id));
-  return run.click(b.x + b.w / 2, b.y + b.h / 2, kind);
-}
-
-/** The main path of the reference quest, with one miss and one wrong value on the way. */
+/** The route «Кнопка «Создать»» of the reference scenario, with one miss and one wrong value on the way. */
 function playSuccess(): ReturnType<SimRun["result"]> {
-  let now = 1000;
-  const run = createRun(scenario, { now: () => now });
-  hit(run, "home-inbox");
-  now += 2000;
-  run.click(5, 5); // a miss
-  hit(run, "list-create");
-  hit(run, "form-corr");
-  hit(run, "dir-2");
-  hit(run, "sel2-choose");
+  const clock = manualClock();
+  const run = createRun(scenario, { now: clock.now });
+  clickZone(run, "home-inbox");
+  clock.advance(2000);
+  run.click(1900, 1190); // a miss
+  clickZone(run, "list-create");
+  clickZone(run, "form-corr");
+  clickZone(run, "dir-row-2");
+  clickZone(run, "dir-choose");
   run.commitField("num", "1183"); // wrong: no prefix
   run.commitField("num", "ВХ-1183");
   run.commitField("topic", "Запрос коммерческого предложения");
-  hit(run, "form-exec");
-  hit(run, "exec-1");
-  hit(run, "form-save-close");
-  now += 30_000;
-  hit(run, "confirm-ok");
+  run.commitField("exec", "petrova");
+  clickZone(run, "form-save-close");
+  clock.advance(30_000);
+  clickZone(run, "confirm-ok");
   return run.result();
 }
 
@@ -111,7 +93,7 @@ describe("переигрывание протокола", () => {
 
   it("действие, которого на текущей сцене нет, — протокол не этого сценария", () => {
     const played = playSuccess();
-    const forged = { ...played, events: [played.events[0], { t: 10, type: "action", scene: "home", id: "confirm-ok", role: "path" }] };
+    const forged = { ...played, events: [played.events[0], { t: 10, type: "action", scene: "home", id: "confirm-ok" }] };
     expect(replayRun(scenario, forged).consistent).toBe(false);
   });
 });

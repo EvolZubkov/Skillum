@@ -9,17 +9,27 @@
  * replays the protocol (`events`) through the same engine on the stored scenario and grades the
  * result THAT produces. A forged outcome without a protocol leading to it grades as nothing.
  *
- * What the protocol records is enough to replay: actions and refusals by id, misses by
- * coordinates, committed values, «Я закончил», exit and timeout. Entering scenes, hints and goals are not
- * inputs — the engine derives them itself. Time is taken from the protocol, so durations and
- * trap times are reproduced.
+ * What the protocol records is enough to replay: actions and refusals by id and the way they were
+ * done (pointer or keyboard), misses by coordinates, committed values and whether they were
+ * pasted, «Я закончил», exit and timeout. Entering scenes, operations, hints and goals are not
+ * inputs — the engine derives them itself.
+ *
+ * Time. The protocol's timestamps are the run's clock: each input happens at its own `t`, and
+ * delayed reactions (`delayMs`) fire at the same moments as in the live run — the engine fires
+ * what is due at the start of every call. After the last input the replay lets the clock run on
+ * to the end of the run (`durationMs`), so a delayed «Провал» the participant waited for happens
+ * here too.
+ *
+ * The device played is the result's `device`; a result that names a device the scenario has not
+ * is not a result of this scenario.
  *
  * Pure and framework-free.
  */
 import { createRun } from "./engine";
-import type { SimEvent, SimResult } from "./contract";
+import type { FieldValue, SimEvent, SimResult } from "./contract";
+import type { RouteProgress } from "./routes";
 import type { ScenarioInput } from "./upgrade";
-import type { PlayableScenario } from "./variant";
+import { playable, type PlayableScenario } from "./variant";
 
 /** What a replay produced. */
 export interface ReplayVerdict {
@@ -31,6 +41,8 @@ export interface ReplayVerdict {
    * scenario.
    */
   consistent: boolean;
+  /** The declared routes with their progress at the end of the replayed run. */
+  routes: RouteProgress[];
 }
 
 /** A miss as the participant saw it: where, and which layers of the scene were open then. */
@@ -58,11 +70,20 @@ export interface ReplayObserver {
 export function replayRun(scenario: ScenarioInput | PlayableScenario, posted: unknown, observe?: ReplayObserver): ReplayVerdict {
   let clock = 0;
   const claimed = posted as Partial<SimResult> | null;
-  // The posted device decides which variant is replayed; a result of version 1 is desktop.
-  const device = claimed?.variant === "phone" ? "phone" : "desktop";
-  const run = createRun(scenario, { now: () => clock, device });
-  const events: SimEvent[] = Array.isArray(claimed?.events) ? (claimed!.events as SimEvent[]) : [];
   let consistent = true;
+  // The posted device decides which device is replayed; none named — the first one.
+  let play: PlayableScenario;
+  try {
+    play = playable(scenario, typeof claimed?.device === "string" ? claimed.device : undefined);
+  } catch {
+    play = playable(scenario);
+    consistent = false;
+  }
+  const run = createRun(play, { now: () => clock });
+  const events: SimEvent[] = Array.isArray(claimed?.events) ? (claimed!.events as SimEvent[]) : [];
+  const fieldKind = new Map(play.fields.map((f) => [f.id, f.kind]));
+  /** A value as the protocol wrote it, back in the field's own type. */
+  const valueOf = (field: string, text: string): FieldValue => (fieldKind.get(field) === "check" ? text === "true" : text);
 
   for (const event of events) {
     if (!event || typeof event !== "object" || typeof (event as { t?: unknown }).t !== "number") {
@@ -70,9 +91,9 @@ export function replayRun(scenario: ScenarioInput | PlayableScenario, posted: un
       break;
     }
     if (run.done()) {
-      // After the end only what the engine itself derives may follow (entering the goal
-      // scene, the goal); an INPUT after the end was never possible.
-      if (event.type === "enter" || event.type === "goal" || event.type === "hint") continue;
+      // After the end only what the engine itself derives may follow (the operation the ending
+      // action marked, entering the goal scene, the goal); an INPUT after the end was never possible.
+      if (event.type === "enter" || event.type === "goal" || event.type === "hint" || event.type === "op") continue;
       consistent = false;
       break;
     }
@@ -80,7 +101,7 @@ export function replayRun(scenario: ScenarioInput | PlayableScenario, posted: un
     switch (event.type) {
       case "action":
       case "blocked": {
-        const reaction = run.trigger(event.id);
+        const reaction = run.trigger(event.id, event.via === "keyboard" ? "keyboard" : "pointer");
         const expected = event.type === "blocked" ? "blocked" : null;
         if (!reaction || (expected === "blocked") !== (reaction.kind === "blocked")) consistent = false;
         break;
@@ -92,14 +113,16 @@ export function replayRun(scenario: ScenarioInput | PlayableScenario, posted: un
             scene: scene.id,
             x: event.x,
             y: event.y,
-            visible: scene.elements.filter((el) => run.isVisible(el.id)).map((el) => el.id),
+            visible: (scene.elements ?? []).filter((el) => run.isVisible(el.id)).map((el) => el.id),
           });
         }
         run.missAt(event.x, event.y);
         break;
-      case "value":
-        if (run.commitField(event.field, String(event.value)).kind === "none") consistent = false;
+      case "value": {
+        const reaction = run.commitField(event.field, valueOf(event.field, String(event.value)), event.via === "paste" ? "paste" : "type");
+        if (reaction.kind === "none") consistent = false;
         break;
+      }
       case "declare":
         run.declare();
         break;
@@ -113,6 +136,7 @@ export function replayRun(scenario: ScenarioInput | PlayableScenario, posted: un
       case "enter":
       case "hint":
       case "goal":
+      case "op":
       case "copy":
         break;
       default:
@@ -121,8 +145,17 @@ export function replayRun(scenario: ScenarioInput | PlayableScenario, posted: un
     if (!consistent) break;
   }
 
+  // The clock runs on to the end of the run: delayed reactions the participant waited for happen.
+  const end = typeof claimed?.durationMs === "number" && Number.isFinite(claimed.durationMs) ? claimed.durationMs : Infinity;
+  for (let due = run.nextDue(); consistent && !run.done() && due !== null && due <= end; due = run.nextDue()) {
+    clock = Math.max(clock, due);
+    run.tick();
+  }
   // A run the protocol leaves unfinished ended without a goal: the participant left.
-  if (!run.done()) run.exit();
+  if (!run.done()) {
+    if (Number.isFinite(end)) clock = Math.max(clock, end);
+    run.exit();
+  }
   const result = run.result();
   if (consistent && claimed) {
     const sameCounts = JSON.stringify(result.counts) === JSON.stringify(claimed.counts ?? null);
@@ -130,5 +163,5 @@ export function replayRun(scenario: ScenarioInput | PlayableScenario, posted: un
   }
   // The start time is the one fact a protocol cannot carry; keep the posted one when present.
   if (typeof claimed?.startedAt === "string") result.startedAt = claimed.startedAt;
-  return { result, consistent };
+  return { result, consistent, routes: run.routes() };
 }
