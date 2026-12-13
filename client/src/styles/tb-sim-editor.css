@@ -1,0 +1,85 @@
+/**
+ * Scenario editor window («Сценарий в ИС», plan Э2, decision Э2-2).
+ *
+ * The `tb-simed-*` rules of the accepted wireframe (docs/wireframes/sim-scenario-editor.html, its
+ * generator docs/wireframes/tools/gen-simed and docs/wireframes/tb-components.css) with their values
+ * unchanged; the wireframe's size variables are written out as pixels. The window frame — the grid of
+ * the panels, the dock — is the wireframe's `wf-simed*` scaffolding translated to `tb-simed-*` classes
+ * of the window, as the debug player did with its wireframe. Rules of later stages (canvas, map,
+ * gallery) come with their stages.
+ */
+
+/* ── Window frame ── */
+.tb-simed-window { height: 100vh; display: flex; flex-direction: column; background: var(--ou-bg-page); font-family: var(--ou-font-family-base); color: var(--ou-fg-default); overflow: hidden; }
+.tb-simed-body { --tb-left-w: 360px; --tb-right-w: 400px; position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: var(--tb-left-w) minmax(0, 1fr) var(--tb-right-w); }
+.tb-simed-body--noleft { grid-template-columns: minmax(0, 1fr) var(--tb-right-w); }
+.tb-simed-body--noright { grid-template-columns: var(--tb-left-w) minmax(0, 1fr); }
+.tb-simed-body--nopanels { grid-template-columns: minmax(0, 1fr); }
+.tb-simed-left, .tb-simed-right { min-height: 0; overflow: auto; background: var(--ou-bg-elevated); padding: var(--ou-space-6); display: flex; flex-direction: column; gap: var(--ou-space-4); }
+.tb-simed-left > *, .tb-simed-right > *, .tb-simed-center > * { flex: none; }
+.tb-simed-left { border-right: 1px solid var(--ou-border-soft); padding: 0; gap: 0; overflow: hidden; }
+.tb-simed-right { border-left: 1px solid var(--ou-border-soft); }
+.tb-simed-center { min-width: 0; min-height: 0; overflow: auto; padding: var(--ou-space-6); display: flex; flex-direction: column; gap: var(--ou-space-4); }
+.tb-simed-center > .tb-simed-view { flex: 1 1 0; min-height: 220px; }
+.tb-simed-view { display: flex; align-items: center; justify-content: center; }
+.tb-simed-dock { background: var(--ou-bg-elevated); border-top: 1px solid var(--ou-border-soft); }
+.tb-simed-docklist { flex: 1; min-height: 0; overflow: auto; }
+.tb-simed-docklist:has(> .ou-grid) { display: flex; flex-direction: column; gap: var(--ou-space-1); overflow: hidden; }
+.tb-simed-docklist > .ou-grid { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tb-simed-docklist > .ou-grid > .ou-grid__scroll { max-height: none; }
+.tb-simed-right .ou-stack:not(.ou-stack--row) > .ou-btn { align-self: flex-start; }
+.tb-simed-right .ou-formgroup > .ou-btn { justify-self: start; }
+
+/* ── Menu bar, toolbar, status bar ── */
+.tb-simed-menubar { display: flex; gap: 0; padding: var(--ou-space-1) var(--ou-space-4); background: var(--ou-bg-elevated); }
+.tb-simed-menubar__menu { position: fixed; z-index: 50; min-width: 280px; }
+.tb-simed-toolbar { display: flex; align-items: center; gap: var(--ou-space-1); padding: var(--ou-space-1) var(--ou-space-6); background: var(--ou-bg-elevated); border-bottom: 1px solid var(--ou-border-soft); }
+.tb-simed-toolbar > * { flex: none; }
+.tb-simed-toolbar .ou-iconbtn { font-size: 24px; }
+.tb-simed-toolbar > .ou-separator--vertical { align-self: stretch; margin: var(--ou-space-1) 0; }
+.tb-simed-problems { position: relative; display: flex; flex-direction: column; gap: var(--ou-space-1); height: var(--tb-dock-h, 280px); padding: var(--ou-space-1) var(--ou-space-6) var(--ou-space-4); border-top: 1px solid var(--ou-border-soft); border-bottom: 1px solid var(--ou-border-soft); box-sizing: border-box; }
+.tb-simed-statusbar { display: flex; align-items: center; gap: var(--ou-space-1); padding: 0 var(--ou-space-4); min-height: 36px; }
+.tb-simed-statusbar > .ou-separator--vertical { align-self: stretch; margin: var(--ou-space-2) var(--ou-space-1); }
+.tb-simed-problems .ou-grid__th { padding: var(--ou-space-1) var(--ou-space-3); }
+.tb-simed-problems .ou-grid__table tbody td { padding: var(--ou-space-1) var(--ou-space-3); }
+.tb-simed-goto { display: inline-flex; align-items: center; gap: var(--ou-space-1); color: var(--ou-accent-default); text-decoration: none; }
+.tb-simed-goto:hover { text-decoration: underline; }
+.tb-simed-phead__ico { display: inline-flex; flex: none; color: var(--ou-fg-muted); }
+
+/* ── Left panel: two foldable parts, as the side bar of VS Code ── */
+.tb-simed-pane { display: flex; flex-direction: column; min-height: 0; }
+.tb-simed-pane:first-child { flex: 1 1 0; }
+.tb-simed-pane__head { display: flex; align-items: center; gap: var(--ou-space-1); padding: var(--ou-space-2) var(--ou-space-4); }
+.tb-simed-pane__head > .ou-tabs { flex: 1; min-width: 0; }
+.tb-simed-pane__body { flex: 1 1 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--ou-space-4); padding: 0 var(--ou-space-6) var(--ou-space-4); }
+.tb-simed-pane__body > * { flex: none; }
+.tb-simed-pane--images { position: relative; flex: none; border-top: 1px solid var(--ou-border-soft); }
+.tb-simed-pane--images.is-open { height: var(--tb-images-h, 45%); }
+.tb-simed-pane--images .tb-simed-pane__body { gap: var(--ou-space-2); }
+.tb-simed-pane.is-collapsed { flex: none; }
+.tb-simed-pane--images.is-full { flex: 1 1 0; height: auto; }
+.tb-simed-thumb { flex: none; width: var(--ou-space-7); aspect-ratio: 16 / 10; object-fit: cover; border-radius: var(--ou-radius-xs); border: 1px solid var(--ou-border-soft); background: var(--ou-bg-surface-2); }
+
+/* ── Splitters ── */
+.tb-simed-splitter { position: absolute; top: 0; bottom: 0; width: var(--ou-space-2); z-index: 2; cursor: col-resize; }
+.tb-simed-splitter::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; transform: translateX(-50%); background: transparent; transition: background var(--ou-motion-fast); }
+.tb-simed-splitter:hover::after, .tb-simed-splitter:focus-visible::after { background: var(--ou-accent-default); }
+.tb-simed-splitter--left { left: calc(var(--tb-left-w) - var(--ou-space-1)); }
+.tb-simed-splitter--right { right: calc(var(--tb-right-w) - var(--ou-space-1)); }
+.tb-simed-splitter--top { top: calc(-1 * var(--ou-space-1)); bottom: auto; left: 0; right: 0; width: auto; height: var(--ou-space-2); cursor: row-resize; }
+.tb-simed-splitter--top::after { top: 50%; bottom: auto; left: 0; right: 0; width: auto; height: 2px; transform: translateY(-50%); }
+
+/* ── Tree ── */
+.tb-simed-dropline { position: relative; height: 2px; margin: -1px 0 -1px var(--ou-space-8); list-style: none; background: var(--ou-accent-default); }
+.tb-simed-dropline::before { content: ""; position: absolute; left: calc(-1 * var(--ou-space-2)); top: -3px; width: 8px; height: 8px; box-sizing: border-box; border: 2px solid var(--ou-accent-default); border-radius: 50%; background: var(--ou-bg-elevated); }
+.ou-tree__node.is-noplace .ou-tree__row { opacity: .4; cursor: not-allowed; }
+.tb-simed-placehint { display: flex; align-items: center; gap: var(--ou-space-2); margin-bottom: var(--ou-space-2); padding: var(--ou-space-2) var(--ou-space-3); border-radius: var(--ou-radius-s); background: var(--ou-accent-soft); color: var(--ou-fg-default); }
+.tb-simed-placehint > svg { flex: none; color: var(--ou-accent-default); }
+
+/* Banners under the toolbar: the restore banner (13.6) and an unreadable stored scenario. */
+.tb-simed-banner { padding: var(--ou-space-4) var(--ou-space-6) 0; }
+/* The screenshot of a scene in the «Сцена» view until the canvas of stage Э3. */
+.tb-simed-view { min-height: 0; overflow: hidden; }
+.tb-simed-shot { display: block; max-width: 100%; max-height: 100%; object-fit: contain; border: 1px solid var(--ou-border-soft); border-radius: var(--ou-radius-s); background: var(--ou-bg-elevated); }
+/* The page while the draft is read, or when it cannot be opened. */
+.tb-simed-window--center { align-items: center; justify-content: center; }

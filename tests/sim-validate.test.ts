@@ -25,7 +25,7 @@ const zone = (s: Scenario, sceneId: string, id: string): Zone => scene(s, sceneI
 
 describe("соблюдено: чистый пример этапа Э1", () => {
   it("без ошибок и предупреждений", () => {
-    expect(verdict()).toEqual({ errors: [], warnings: [] });
+    expect(verdict()).toMatchObject({ errors: [], warnings: [] });
   });
 
   it("сводка: система, сцена устройства, ловушки, проверки", () => {
@@ -44,7 +44,7 @@ describe("соблюдено: чистый пример этапа Э1", () => {
 
 describe("версия и форма файла", () => {
   it("версия 2 — старый формат, одной причиной", () => {
-    expect(validateScenario({ ...exampleE1(), version: 2 }, { mode: "stored" })).toEqual({ errors: [OLD_FORMAT_REASON], warnings: [] });
+    expect(validateScenario({ ...exampleE1(), version: 2 }, { mode: "stored" })).toMatchObject({ errors: [OLD_FORMAT_REASON], warnings: [] });
   });
 
   it("не объект JSON", () => {

@@ -20,7 +20,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { isAllocationFeasible } from "@shared/questions/allocation";
 import { isSimulation, isTextEntry } from "@shared/questions/question-type";
-import { ScenarioBlock, type ScenarioData } from "./scenario/scenario-block";
+import { ScenarioBlock, type ScenarioData, type ScenarioDraftInfo } from "./scenario/scenario-block";
 import { scenarioOf, unreadableScenarioReason } from "@shared/sim/upgrade";
 import { AnswerRulesBlock } from "./answer-rules/answer-rules-block";
 import { BlanksBlock } from "./answer-rules/blanks-block";
@@ -198,6 +198,15 @@ export function QuestionEditorDrawer({
   const [scenarioData, setScenarioData] = useState<ScenarioData | null>(null);
   /** Why the stored scenario cannot be read (an old file format); cleared by a new upload. */
   const [scenarioUnreadable, setScenarioUnreadable] = useState<string | null>(null);
+  /** A rejected archive is shown in the scenario block: the question is not saved then (s-sim-errors). */
+  const [scenarioRejected, setScenarioRejected] = useState(false);
+  /** The author agreed that the editor's draft goes when the question is saved (s-sim-replace-draft). */
+  const [dropScenarioDraft, setDropScenarioDraft] = useState(false);
+  /**
+   * The scenario as it was read: while the author has not replaced it, a newer published one — after
+   * «Опубликовать» in the editor window — replaces it when the author comes back to this tab (plan Э2, Э2-15).
+   */
+  const readScenarioRef = useRef<ScenarioData | null>(null);
   /** Поле текста задания: вставка разметки идёт В ПОЗИЦИЮ КУРСОРА. */
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
   /** FR-24g: предпросмотр — окно по кнопке подвала, а не постоянный блок в ящике. */
@@ -397,6 +406,9 @@ export function QuestionEditorDrawer({
     setShortMaxLength(undefined);
     setScenarioData(null);
     setScenarioUnreadable(null);
+    setScenarioRejected(false);
+    setDropScenarioDraft(false);
+    readScenarioRef.current = null;
   };
 
   // Находки показываются там, где автор смотрит: тело ящика подводится к баннеру.
@@ -461,6 +473,7 @@ export function QuestionEditorDrawer({
         setShortMaxLength(typeof data?.maxLength === "number" ? data.maxLength : undefined);
       } else if (isSimulation(question.type)) {
         setScenarioData(scenarioOf(data) ? (data as ScenarioData) : null);
+        readScenarioRef.current = scenarioOf(data) ? (data as ScenarioData) : null;
         setScenarioUnreadable(unreadableScenarioReason(data));
       } else if (question.type === "scale") {
         setSingleOptions(data.options || ["", "", "", ""]);
@@ -635,7 +648,13 @@ export function QuestionEditorDrawer({
     setModeSwitch(null);
   };
 
-  const onSubmit = (formData: any) => {
+  /**
+   * The body of a question save, or `null` when a media upload is not over or media is inline.
+   *
+   * @param formData The form values.
+   * @returns The body, or `null`.
+   */
+  const submitBody = (formData: any) => {
     const { dataJson, correctJson } = buildQuestionData();
     if (isUploadingMedia) {
       toast({
@@ -643,7 +662,7 @@ export function QuestionEditorDrawer({
         title: t.common.error,
         description: "Дождись окончания загрузки медиа.",
       });
-      return;
+      return null;
     }
 
     if (mediaUrl && isDataUrl(mediaUrl)) {
@@ -652,9 +671,9 @@ export function QuestionEditorDrawer({
         title: t.common.error,
         description: "Нельзя сохранять медиа как base64 в JSON. Используй кнопку \"Загрузить файл\".",
       });
-      return;
+      return null;
     }
-    const data = {
+    return {
       ...formData,
       // PRD-57 §4.3: формат едет вместе с текстом — иначе набранное тегами прочитается
       // как разметка, и участник увидит теги.
@@ -678,6 +697,11 @@ export function QuestionEditorDrawer({
         selectedType === "single" ? storedFromDrafts(singleOptions, singleOptionFeedback) : null,
       tags,
     };
+  };
+
+  const onSubmit = (formData: any) => {
+    const data = submitBody(formData);
+    if (!data) return;
 
     // Вопрос, созданный этим же ящиком и оставленный открытым ради диагностики, дальше
     // ПРАВИТСЯ: второе «Создать» завело бы в банке дубль с тем же текстом.
@@ -697,11 +721,88 @@ export function QuestionEditorDrawer({
         warnDescription: "Опубликованные тесты не пострадают, но есть последствия, о которых стоит знать.",
         confirmLabel: "Сохранить изменения",
         confirmVariant: "primary",
-        onDone: (result) => settleSave(result, false),
+        onDone: (result) => {
+          // s-sim-replace-draft: the editor's draft goes with the save the author agreed to.
+          if (dropScenarioDraft && isSimulation(selectedType)) {
+            void fetch(`/api/questions/${target.id}/scenario-draft`, { method: "DELETE", credentials: "include" }).catch(() => undefined);
+            setDropScenarioDraft(false);
+          }
+          settleSave(result, false);
+        },
       });
     } else {
       createMutation.mutate(data);
     }
+  };
+
+  /** The saved question of the drawer: the edited one, or the one this drawer created. */
+  const savedQuestionId = (question ?? createdQuestion)?.id ?? null;
+  /** The editor window of a question (plan Э2, Э2-1). */
+  const scenarioEditorHref = (id: string) => `/author/questions/${encodeURIComponent(id)}/scenario`;
+
+  /**
+   * The editor's draft of a saved «Сценарий» question; re-read when the author comes back to this tab
+   * from the editor window (plan Э2, Э2-15).
+   */
+  const { data: scenarioDraftView } = useQuery<{ published: boolean; savedBy: { name: string } | null; savedAt: string | null; publishedAt: string | null; publishedScenario?: unknown }>({
+    queryKey: [`/api/questions/${savedQuestionId}/scenario-draft`],
+    queryFn: async () => {
+      const res = await fetch(`/api/questions/${savedQuestionId}/scenario-draft`, { credentials: "include" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    },
+    enabled: open && Boolean(savedQuestionId) && isSimulation(selectedType),
+    refetchOnWindowFocus: true,
+    staleTime: 0,
+  });
+  const scenarioDraft: ScenarioDraftInfo | null = scenarioDraftView && !scenarioDraftView.published
+    ? { savedBy: scenarioDraftView.savedBy?.name ?? null, savedAt: scenarioDraftView.savedAt, publishedAt: scenarioDraftView.publishedAt }
+    : null;
+
+  // A scenario published in the editor window replaces the one read, unless the author replaced it here.
+  useEffect(() => {
+    if (!scenarioDraftView || !("publishedScenario" in scenarioDraftView)) return;
+    if (scenarioData !== readScenarioRef.current) return;
+    const fresh = scenarioDraftView.publishedScenario ?? null;
+    const current = readScenarioRef.current?.scenario ?? null;
+    if (JSON.stringify(fresh) === JSON.stringify(current)) return;
+    const next = fresh !== null && scenarioOf({ scenario: fresh }) ? ({ scenario: fresh } as ScenarioData) : null;
+    readScenarioRef.current = next;
+    setScenarioData(next);
+    setScenarioUnreadable(fresh !== null ? unreadableScenarioReason({ scenario: fresh }) : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scenarioDraftView]);
+
+  /**
+   * «Открыть редактор сценария» (s-sim-new): a saved question opens the window in a new tab; a new one is
+   * checked and saved as «Сохранить» saves it, the drawer stays open on it, then the window opens.
+   */
+  const openScenarioEditor = () => {
+    if (savedQuestionId) {
+      window.open(scenarioEditorHref(savedQuestionId), "_blank");
+      return;
+    }
+    if (validationErrors.length > 0) return;
+    // Opened at the click, so the browser does not take it for a popup; the address comes after the save.
+    const tab = window.open("about:blank", "_blank");
+    void form.handleSubmit(async (formData) => {
+      const data = submitBody(formData);
+      if (!data) { tab?.close(); return; }
+      try {
+        const res = await apiRequest("POST", "/api/questions", data);
+        const saved = (await res.json()) as Question;
+        setCreatedQuestion(saved);
+        setSavedPending(true);
+        queryClient.invalidateQueries({ queryKey: ["/api/questions"] });
+        queryClient.invalidateQueries({ queryKey: ["/api/topics"] });
+        toast({ tone: "success", title: t.questions.questionCreated, description: t.questions.questionCreatedDescription });
+        if (tab) tab.location.href = scenarioEditorHref(saved.id);
+        else window.open(scenarioEditorHref(saved.id), "_blank");
+      } catch {
+        tab?.close();
+        toast({ tone: "error", title: t.common.error, description: t.questions.failedToCreate });
+      }
+    }, () => tab?.close())();
   };
 
   // PRD-16 FR-31: live validation — errors shown as a banner, save blocked.
@@ -756,7 +857,8 @@ export function QuestionEditorDrawer({
         }
       }
     } else if (selectedType === "simulation") {
-      if (!scenarioData) errs.push("Загрузите архив сценария");
+      // Plan Э2, Э2-17: the question is saved without a scenario too; a rejected archive is not saved.
+      if (scenarioRejected) errs.push("Загрузите архив сценария");
     } else if (selectedType === "scale") {
       // Правильная градация обязательна ТОЛЬКО когда включён переключатель:
       // измерительный опросник валиден и без неё.
@@ -764,7 +866,7 @@ export function QuestionEditorDrawer({
       else if (scaleHasCorrect && !singleOptions[singleCorrect]?.trim()) errs.push(t.questions.scaleErrorNoCorrect);
     }
     return errs;
-  }, [watchedTopicId, watchedPrompt, selectedType, scenarioData, singleOptions, singleCorrect, scaleHasCorrect, allocBudget, allocMin, allocMax, multipleOptions, multipleCorrect, matchingLeft, matchingRight, matchingPairs, rankingItems]);
+  }, [watchedTopicId, watchedPrompt, selectedType, scenarioRejected, singleOptions, singleCorrect, scaleHasCorrect, allocBudget, allocMin, allocMax, multipleOptions, multipleCorrect, matchingLeft, matchingRight, matchingPairs, rankingItems]);
 
   /** Option/item texts of the active type — the list carried across type changes. */
   const currentOptionTexts = (): string[] => {
@@ -874,7 +976,7 @@ export function QuestionEditorDrawer({
                 Статистика
               </Button>
             )}
-            {/* У сценария проверка — «Сыграть» в его блоке: окно предпросмотра его не покажет. */}
+            {/* У сценария проверка — «Тестовый прогон» в его блоке: окно предпросмотра его не покажет. */}
             {!isSimulation(selectedType) && (
               <Button
                 variant="ghost"
@@ -1107,6 +1209,11 @@ export function QuestionEditorDrawer({
             <ScenarioBlock
               value={scenarioData}
               unreadable={scenarioUnreadable}
+              questionId={savedQuestionId}
+              onOpenEditor={openScenarioEditor}
+              draft={scenarioDraft}
+              onRejectedChange={setScenarioRejected}
+              onDropDraft={() => setDropScenarioDraft(true)}
               onChange={(next) => {
                 setScenarioData(next);
                 if (next) setScenarioUnreadable(null);

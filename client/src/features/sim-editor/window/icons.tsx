@@ -1,0 +1,41 @@
+/**
+ * @module features/sim-editor/window/icons
+ * @description The lucide icons of the editor window by the names the menu model and the wireframe use
+ * (`save`, `undo-2`, …). One table, so a pure module can name an icon without importing React.
+ */
+import type { ComponentType } from "react";
+import {
+  AppWindow, ArrowDown, ArrowUp, BookOpen, Bug, ChevronDown, ChevronRight, Circle, CircleCheck, CircleDot, CirclePlay, CircleStop, CircleX,
+  ClipboardList, ClipboardPaste, CloudCheck, CloudOff, CloudUpload, Copy, CopyPlus, Download, Ellipsis, FolderPlus, FolderSync, History, Image, Keyboard,
+  Layers, LayoutGrid, ListChecks, ListChevronsUpDown, Pencil, SquareCheck, Maximize, Minus, Monitor, MonitorPlay, MonitorSmartphone, MousePointer2, Palette, PanelLeft,
+  PanelRight, Pentagon, Plus, RectangleEllipsis, Redo2, Route, Save, Scissors, Settings2, Sparkles, Square, SquareDashed,
+  SquareDashedMousePointer, SquareMenu, SquareMousePointer, SquarePlay, Target, TextCursorInput, Trash2, TriangleAlert, Undo2,
+  Upload, Waypoints, X, FileUp, Replace, CircleHelp, RotateCcw, ArrowRight, type LucideProps,
+} from "lucide-react";
+
+const ICONS: Record<string, ComponentType<LucideProps>> = {
+  "app-window": AppWindow, "arrow-down": ArrowDown, "arrow-up": ArrowUp, "book-open": BookOpen, bug: Bug,
+  "chevron-down": ChevronDown, "chevron-right": ChevronRight, circle: Circle, "circle-check": CircleCheck, "circle-dot": CircleDot,
+  "circle-play": CirclePlay, "circle-stop": CircleStop, pencil: Pencil, "square-check": SquareCheck, "list-chevrons-up-down": ListChevronsUpDown, "circle-x": CircleX, "clipboard-list": ClipboardList, "clipboard-paste": ClipboardPaste,
+  "cloud-check": CloudCheck, "cloud-off": CloudOff, "cloud-upload": CloudUpload, copy: Copy, "copy-plus": CopyPlus,
+  download: Download, ellipsis: Ellipsis, "folder-plus": FolderPlus, "folder-sync": FolderSync, history: History, image: Image, keyboard: Keyboard, layers: Layers,
+  "layout-grid": LayoutGrid, "list-checks": ListChecks, maximize: Maximize, minus: Minus, monitor: Monitor,
+  "monitor-play": MonitorPlay, "monitor-smartphone": MonitorSmartphone, "mouse-pointer-2": MousePointer2, palette: Palette,
+  "panel-left": PanelLeft, "panel-right": PanelRight, pentagon: Pentagon, plus: Plus, "rectangle-ellipsis": RectangleEllipsis,
+  "redo-2": Redo2, route: Route, save: Save, scissors: Scissors, "settings-2": Settings2, sparkles: Sparkles, square: Square,
+  "square-dashed": SquareDashed, "square-dashed-mouse-pointer": SquareDashedMousePointer, "square-menu": SquareMenu,
+  "square-mouse-pointer": SquareMousePointer, "square-play": SquarePlay, target: Target, "text-cursor-input": TextCursorInput,
+  "trash-2": Trash2, "triangle-alert": TriangleAlert, "undo-2": Undo2, upload: Upload, waypoints: Waypoints, x: X,
+  "file-up": FileUp, replace: Replace, "circle-help": CircleHelp, "rotate-ccw": RotateCcw, "arrow-right": ArrowRight,
+};
+
+/**
+ * An icon of the window by its name.
+ *
+ * @param props - `name` and the size.
+ * @returns The icon, or nothing for an unknown name.
+ */
+export function Icon({ name, size = 16, ...rest }: { name: string; size?: number } & Omit<LucideProps, "size">) {
+  const C = ICONS[name];
+  return C ? <C size={size} aria-hidden="true" {...rest} /> : null;
+}

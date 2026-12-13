@@ -13,7 +13,8 @@
  * | `PUT /:id/scenario-draft/autosave` | Записать автокопию `{ scenario }` | 200, 403, 404, 422 |
  * | `DELETE /:id/scenario-draft/autosave` | Стереть автокопию | 204, 403, 404 |
  * | `GET /:id/scenario-draft/archive` | Архив из черновика (или опубликованной версии) | 200, 403, 404, 422 |
- * | `POST /:id/scenario-draft/archive` | Загрузить архив в черновик, поле `revision` | 200, 403, 404, 409, 413, 422 |
+ * | `POST /:id/scenario-draft/archive` | Прочитать архив для окна: медиа — в медиатеку, сценарий — в ответе, черновик не меняется (план Э2, Э2-10) | 200, 403, 404, 413, 422 |
+ * | `POST /:id/scenario-draft/archive/build` | Архив из документа окна `{ scenario }` (план Э2, Э2-11) | 200, 403, 404, 422 |
  *
  * Право — правка вопроса: `questions.manage` и управление темой вопроса. Ошибки сценария в архиве — не сбой запроса:
  * `200` с `ok: false` и перечнем, как у загрузки архива в ящике вопроса.
@@ -35,7 +36,6 @@ import {
   editableScenarioQuestion,
   publishScenarioDraft,
   readScenarioDraft,
-  saveArchiveAsDraft,
   saveScenarioDraft,
   writeScenarioAutosave,
 } from "../services/sim/scenario-draft";
@@ -114,20 +114,36 @@ router.get("/:id/scenario-draft/archive", requirePermission("questions.manage"),
   try {
     const question = await editableScenarioQuestion(req, req.params.id);
     const { scenario: raw } = await readScenarioDraft(question);
-    let scenario;
-    try {
-      scenario = asScenario(raw as never);
-    } catch (error) {
-      if (error instanceof ScenarioReadError) return res.status(422).json({ error: error.message });
-      throw error;
-    }
-    const archive = await buildScenarioArchive(scenario);
-    res.setHeader("Content-Type", "application/zip");
-    res.setHeader(
-      "Content-Disposition",
-      `attachment; filename="scenario.zip"; filename*=UTF-8''${encodeURIComponent(archiveFileName(scenario.meta.title))}`,
-    );
-    res.send(archive);
+    await sendArchive(res, raw);
+  } catch (error) {
+    fail(res, error, "Не удалось собрать архив сценария");
+  }
+});
+
+/** Send a scenario as a ZIP archive named after its title. */
+async function sendArchive(res: Response, raw: unknown) {
+  let scenario;
+  try {
+    scenario = asScenario(raw as never);
+  } catch (error) {
+    if (error instanceof ScenarioReadError) return res.status(422).json({ error: error.message });
+    throw error;
+  }
+  const archive = await buildScenarioArchive(scenario);
+  res.setHeader("Content-Type", "application/zip");
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="scenario.zip"; filename*=UTF-8''${encodeURIComponent(archiveFileName(scenario.meta.title))}`,
+  );
+  return res.send(archive);
+}
+
+router.post("/:id/scenario-draft/archive/build", requirePermission("questions.manage"), async (req, res) => {
+  try {
+    await editableScenarioQuestion(req, req.params.id);
+    const raw = req.body?.scenario;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return res.status(422).json({ error: "Сценарий не передан" });
+    await sendArchive(res, raw);
   } catch (error) {
     fail(res, error, "Не удалось собрать архив сценария");
   }
@@ -147,21 +163,17 @@ router.post(
     }),
   async (req: Request, res: Response) => {
     try {
-      const question = await editableScenarioQuestion(req, req.params.id);
+      await editableScenarioQuestion(req, req.params.id);
       if (!req.file) return res.status(400).json({ error: "Файл не передан" });
-      // Multipart fields are strings: the revision arrives as text.
-      const revision = typeof req.body?.revision === "string" && /^\d+$/.test(req.body.revision) ? Number(req.body.revision) : undefined;
-      // Checked before the import: a request without a revision must not take images into the library.
-      if (revision === undefined) return res.status(422).json({ error: "Не указана ревизия черновика" });
+      // The window takes the scenario as unsaved edits: the draft on the server does not change (Э2-10).
       const inspection = await importScenarioArchive(req.file.buffer, userOf(req));
-      const saved = await saveArchiveAsDraft(question, inspection, revision, userOf(req));
-      const { dataJson: _stored, ...report } = inspection;
-      res.json({ ...report, ...(saved ?? {}) });
+      const { dataJson, ...report } = inspection;
+      res.json(dataJson ? { ...report, scenario: dataJson.scenario } : report);
     } catch (error) {
       if (error instanceof ScenarioArchiveError) {
         return res.status(422).json({ error: error.message, ok: false, errors: [error.message], warnings: [] });
       }
-      fail(res, error, "Не удалось загрузить архив в черновик");
+      fail(res, error, "Не удалось прочитать архив сценария");
     }
   },
 );

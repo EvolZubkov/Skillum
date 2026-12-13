@@ -12,6 +12,11 @@ export interface ModalDialogProps {
   description?: React.ReactNode;
   size?: ModalSize;
   footer?: React.ReactNode;
+  /**
+   * How the footer places its actions: at the end (default), or spread to both edges —
+   * a way out on the left, the answers on the right.
+   */
+  footerAlign?: 'end' | 'between';
   /** Icon element in the header (with tone). */
   icon?: React.ReactNode;
   iconTone?: ModalIconTone;
@@ -91,7 +96,7 @@ const CloseIcon = () => (
 
 export const ModalDialog = forwardRef<HTMLDivElement, ModalDialogProps>(
   ({
-    open, onClose, title, description, size = 'm', footer,
+    open, onClose, title, description, size = 'm', footer, footerAlign = 'end',
     icon, iconTone, children,
     closeOnBackdrop = true, closeOnEsc = true, hideCloseButton, usePortal = true,
     className, ariaLabel, fill,
@@ -158,7 +163,7 @@ export const ModalDialog = forwardRef<HTMLDivElement, ModalDialogProps>(
             </header>
           )}
           <div className="ou-modal__body">{children}</div>
-          {footer && <footer className="ou-modal__foot">{footer}</footer>}
+          {footer && <footer className={cn('ou-modal__foot', footerAlign === 'between' && 'ou-modal__foot--between')}>{footer}</footer>}
         </div>
       </div>
     );

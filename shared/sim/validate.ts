@@ -85,11 +85,52 @@ export interface ValidateOptions {
   fonts?: Map<string, ArchiveFont>;
 }
 
-/** The verdict: errors block publication and import, warnings do not. */
+/**
+ * Where a problem is (plan Э2, Э2-6): the object the problems panel of the editor leads to. Ids are
+ * the scenario's own; a scene, its objects and a route are named together with their device.
+ */
+export type IssueWhere =
+  | { kind: "scenario" }
+  | { kind: "goal" }
+  | { kind: "goalCheck"; index: number }
+  | { kind: "field"; field: string }
+  | { kind: "operation"; operation: string }
+  | { kind: "media"; media: string }
+  | { kind: "mediaFolder"; folder: string }
+  | { kind: "font"; font: string }
+  | { kind: "look" }
+  | { kind: "stage"; stage: string }
+  | { kind: "device"; device: string }
+  | { kind: "scene"; device: string; scene: string }
+  | { kind: "element"; device: string; scene: string; element: string }
+  | { kind: "zone"; device: string; scene: string; zone: string }
+  | { kind: "key"; device: string; scene: string; key: string }
+  | { kind: "fieldPlace"; device: string; scene: string; field: string }
+  | { kind: "route"; device: string; route: string };
+
+/** One problem with its level and place. */
+export interface ValidationIssue {
+  level: "error" | "warning";
+  message: string;
+  where: IssueWhere;
+}
+
+/**
+ * The verdict: errors block publication and import, warnings do not. `errors` and `warnings` are
+ * the texts the integration layer has always read; `issues` holds the same problems, in the order
+ * they were found, each with its place.
+ */
 export interface ValidationResult {
   errors: string[];
   warnings: string[];
+  issues: ValidationIssue[];
 }
+
+/** The place of a problem about the scenario as a whole: the file, its shape, its version. */
+const SCENARIO: IssueWhere = { kind: "scenario" };
+
+/** Lists a new scenario has empty; the model check names them (card 2.1, decision 97). */
+const OPTIONAL_ITEMS = ["scenario.media", "variant.scenes", "goal.checks"] as const;
 
 /** Why a field of stage Э6 is refused (PLAN_sim_e1_model.md, Э1-4). */
 export const NEXT_RELEASE_REASON = "Меню, порядок обхода и несколько устройств появятся в следующем выпуске";
@@ -126,20 +167,23 @@ const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !
  * @returns Errors and warnings in Russian, in the order they were found.
  */
 export function validateScenario(input: unknown, options: ValidateOptions): ValidationResult {
-  if (!isObj(input)) return { errors: ["scenario.json — не объект JSON"], warnings: [] };
-  if (input.format !== SCENARIO_FORMAT || input.version !== CONTRACT_VERSION) {
-    return { errors: [OLD_FORMAT_REASON], warnings: [] };
-  }
+  if (!isObj(input)) return fileErrors(["scenario.json — не объект JSON"]);
+  if (input.format !== SCENARIO_FORMAT || input.version !== CONTRACT_VERSION) return fileErrors([OLD_FORMAT_REASON]);
 
   // ── Layer 2: the shape ──
   const errors = checkShape(input, options.mode);
   errors.push(...nextReleaseFields(input));
-  if (errors.length) return { errors, warnings: [] };
+  if (errors.length) return fileErrors(errors);
 
   // ── Layer 3: the model ──
   const check = new ModelCheck(input as unknown as Scenario, options);
   check.run();
-  return { errors: check.errors, warnings: check.warnings };
+  return { errors: check.errors, warnings: check.warnings, issues: check.issues };
+}
+
+/** Errors of the file as a whole: its form, version and shape. */
+function fileErrors(errors: string[]): ValidationResult {
+  return { errors, warnings: [], issues: errors.map((message) => ({ level: "error", message, where: SCENARIO })) };
 }
 
 // ── Layer 2 ──────────────────────────────────────────────────────────────────
@@ -163,6 +207,7 @@ function checkShape(input: Obj, mode: ValidateOptions["mode"]): string[] {
   }
   const control = input.kind === "control";
   errors.push(...checkSchema(doc, schema as unknown as SchemaDoc, {
+    optionalItems: OPTIONAL_ITEMS,
     rules: {
       "/allOf/0": control ? "У контрольного сценария нет проверок цели" : "У исследовательского сценария не бывает цели и операций",
       "field/allOf/0": "варианты (options) бывают только и обязательно у поля вида «Выбор»",
@@ -240,6 +285,9 @@ interface SceneScope {
 class ModelCheck {
   readonly errors: string[] = [];
   readonly warnings: string[] = [];
+  readonly issues: ValidationIssue[] = [];
+  /** The place problems found now are about; `within` sets it for a check. */
+  private at: IssueWhere = SCENARIO;
   private readonly fields = new Map<string, FieldDef>();
   private readonly operations = new Set<string>();
   private readonly media = new Set<string>();
@@ -269,46 +317,66 @@ class ModelCheck {
     if (!(v.routes ?? []).length) return;
     const play = playable(this.s, v.id);
     for (const r of play.routes) {
+      const where: IssueWhere = { kind: "route", device: v.id, route: r.id };
       const walk = routeCost(play, r);
       if (walk.status === "none") {
         this.err(this.control
           ? `Маршрут «${r.title}» не доходит до финала так, чтобы прошли все проверки цели — проверьте вехи, стрелки, ловушки и условия`
-          : `Маршрут «${r.title}» не доходит до целевого финала — проверьте вехи, стрелки, ловушки и условия`);
+          : `Маршрут «${r.title}» не доходит до целевого финала — проверьте вехи, стрелки, ловушки и условия`, where);
       } else if (walk.status === "limit") {
-        this.warn(`Маршрут «${r.title}»: слишком много состояний (больше ${MAX_STATES.toLocaleString("ru-RU")}) — стоимость маршрута не посчитана, в выборе оптимума он не участвует`);
+        this.warn(`Маршрут «${r.title}»: слишком много состояний (больше ${MAX_STATES.toLocaleString("ru-RU")}) — стоимость маршрута не посчитана, в выборе оптимума он не участвует`, where);
       }
     }
   }
 
-  private err(text: string): void {
+  private err(text: string, where: IssueWhere = this.at): void {
     this.errors.push(text);
+    this.issues.push({ level: "error", message: text, where });
   }
 
-  private warn(text: string): void {
+  private warn(text: string, where: IssueWhere = this.at): void {
     this.warnings.push(text);
+    this.issues.push({ level: "warning", message: text, where });
+  }
+
+  /** Run a check with problems placed at `where` unless they name another place. */
+  private within(where: IssueWhere, check: () => void): void {
+    const before = this.at;
+    this.at = where;
+    try {
+      check();
+    } finally {
+      this.at = before;
+    }
   }
 
   /** Ids unique within the scenario (exchange-format.md, section 2). */
   private checkUniqueIds(): void {
     const s = this.s;
-    const groups: [string, string[]][] = [
-      ["Изображение", s.media.map((m) => m.id)],
-      ["Папка галереи", (s.mediaFolders ?? []).map((f) => f.id)],
-      ["Шрифт", (s.fonts ?? []).map((f) => f.id)],
-      ["Поле", (s.fields ?? []).map((f) => f.id)],
-      ["Операция", (s.operations ?? []).map((o) => o.id)],
-      ["Этап", (s.stages ?? []).map((st) => st.id)],
-      ["Устройство", s.variants.map((v) => v.id)],
-      ["Сцена", s.variants.flatMap((v) => v.scenes.map((sc) => sc.id))],
-      ["Зона", s.variants.flatMap((v) => v.scenes.flatMap((sc) => (sc.zones ?? []).map((z) => z.id)))],
-      ["Сочетание клавиш", s.variants.flatMap((v) => v.scenes.flatMap((sc) => (sc.keys ?? []).map((k) => k.id)))],
-      ["Маршрут", s.variants.flatMap((v) => (v.routes ?? []).map((r) => r.id))],
+    type Placed = [id: string, where: IssueWhere];
+    const inScenes = (pick: (v: Variant, sc: Scene) => Placed[]): Placed[] =>
+      s.variants.flatMap((v) => v.scenes.flatMap((sc) => pick(v, sc)));
+    const groups: [string, Placed[]][] = [
+      ["Изображение", s.media.map((m) => [m.id, { kind: "media", media: m.id }])],
+      ["Папка галереи", (s.mediaFolders ?? []).map((f) => [f.id, { kind: "mediaFolder", folder: f.id }])],
+      ["Шрифт", (s.fonts ?? []).map((f) => [f.id, { kind: "font", font: f.id }])],
+      ["Поле", (s.fields ?? []).map((f) => [f.id, { kind: "field", field: f.id }])],
+      ["Операция", (s.operations ?? []).map((o) => [o.id, { kind: "operation", operation: o.id }])],
+      ["Этап", (s.stages ?? []).map((st) => [st.id, { kind: "stage", stage: st.id }])],
+      ["Устройство", s.variants.map((v) => [v.id, { kind: "device", device: v.id }])],
+      ["Сцена", inScenes((v, sc) => [[sc.id, { kind: "scene", device: v.id, scene: sc.id }]])],
+      ["Зона", inScenes((v, sc) => (sc.zones ?? []).map((z) => [z.id, { kind: "zone", device: v.id, scene: sc.id, zone: z.id }]))],
+      ["Сочетание клавиш", inScenes((v, sc) => (sc.keys ?? []).map((k) => [k.id, { kind: "key", device: v.id, scene: sc.id, key: k.id }]))],
+      ["Маршрут", s.variants.flatMap((v) => (v.routes ?? []).map((r): Placed => [r.id, { kind: "route", device: v.id, route: r.id }]))],
     ];
-    for (const [what, ids] of groups) {
-      for (const id of repeated(ids)) this.err(`${what} ${id}: идентификатор повторяется`);
+    for (const [what, placed] of groups) {
+      for (const id of repeated(placed.map(([x]) => x))) {
+        this.err(`${what} ${id}: идентификатор повторяется`, placed.filter(([x]) => x === id)[1][1]);
+      }
     }
     for (const title of repeated((s.operations ?? []).map((o) => o.title.trim()))) {
-      this.err(`Операция «${title}»: название повторяется`);
+      const second = (s.operations ?? []).filter((o) => o.title.trim() === title)[1];
+      this.err(`Операция «${title}»: название повторяется`, { kind: "operation", operation: second.id });
     }
     for (const op of s.operations ?? []) this.operations.add(op.id);
     for (const m of s.media) this.media.add(m.id);
@@ -319,25 +387,27 @@ class ModelCheck {
     const folders = new Map((this.s.mediaFolders ?? []).map((f) => [f.id, f]));
     for (const f of folders.values()) {
       if (f.parent === undefined) continue;
-      if (!folders.has(f.parent)) { this.err(`Папка галереи «${f.title}»: родительской папки ${f.parent} нет`); continue; }
+      const where: IssueWhere = { kind: "mediaFolder", folder: f.id };
+      if (!folders.has(f.parent)) { this.err(`Папка галереи «${f.title}»: родительской папки ${f.parent} нет`, where); continue; }
       const seen = new Set<string>([f.id]);
       let up = folders.get(f.parent);
       while (up) {
-        if (seen.has(up.id)) { this.err(`Папка галереи «${f.title}»: папки вложены по кругу`); break; }
+        if (seen.has(up.id)) { this.err(`Папка галереи «${f.title}»: папки вложены по кругу`, where); break; }
         seen.add(up.id);
         up = up.parent ? folders.get(up.parent) : undefined;
       }
     }
     for (const path of repeated(this.s.media.map((m) => m.file))) {
-      if (this.options.mode === "archive") this.err(`Файл ${path}: на него ссылаются два изображения библиотеки`);
+      const second = this.s.media.filter((m) => m.file === path)[1];
+      if (this.options.mode === "archive") this.err(`Файл ${path}: на него ссылаются два изображения библиотеки`, { kind: "media", media: second.id });
     }
-    for (const m of this.s.media) {
+    for (const m of this.s.media) this.within({ kind: "media", media: m.id }, () => {
       const what = `Изображение «${m.title}»`;
       if (m.folder !== undefined && !folders.has(m.folder)) this.err(`${what}: папки ${m.folder} нет`);
-      if (this.options.mode === "stored") continue;
+      if (this.options.mode === "stored") return;
       const found = this.options.files?.get(m.file);
-      if (!found) { this.err(`${what}: файла ${m.file} нет в архиве`); continue; }
-      if (!found.format) { this.err(`${what}: ${m.file} — не PNG, JPEG или WebP`); continue; }
+      if (!found) { this.err(`${what}: файла ${m.file} нет в архиве`); return; }
+      if (!found.format) { this.err(`${what}: ${m.file} — не PNG, JPEG или WebP`); return; }
       if (found.byteSize > MAX_IMAGE_BYTES) {
         this.err(`${what}: ${m.file} — ${megabytes(found.byteSize)}, тяжелее ${megabytes(MAX_IMAGE_BYTES)}`);
       }
@@ -347,7 +417,7 @@ class ModelCheck {
       if (found.width && found.height && (found.width !== m.w || found.height !== m.h)) {
         this.warn(`${what}: в файле ${found.width} × ${found.height}, в сценарии ${m.w} × ${m.h}`);
       }
-    }
+    });
     if (this.options.mode === "archive") {
       const used = new Set(this.s.media.map((m) => m.file));
       for (const path of this.options.files?.keys() ?? []) {
@@ -364,41 +434,48 @@ class ModelCheck {
       let total = 0;
       for (const f of fonts) {
         const what = `Шрифт ${f.id}`;
+        const where: IssueWhere = { kind: "font", font: f.id };
         const found = this.options.fonts?.get(f.file);
-        if (!found) { this.err(`${what}: файла ${f.file} нет в архиве`); continue; }
-        if (!found.format) { this.err(`${what}: ${f.file} — не WOFF2, WOFF, TTF или OTF`); continue; }
-        if (found.byteSize > MAX_FONT_BYTES) this.err(`${what}: ${f.file} — ${megabytes(found.byteSize)}, тяжелее ${megabytes(MAX_FONT_BYTES)}`);
+        if (!found) { this.err(`${what}: файла ${f.file} нет в архиве`, where); continue; }
+        if (!found.format) { this.err(`${what}: ${f.file} — не WOFF2, WOFF, TTF или OTF`, where); continue; }
+        if (found.byteSize > MAX_FONT_BYTES) this.err(`${what}: ${f.file} — ${megabytes(found.byteSize)}, тяжелее ${megabytes(MAX_FONT_BYTES)}`, where);
         total += found.byteSize;
       }
       if (total > MAX_FONTS_BYTES) this.err(`Шрифты сценария вместе — ${megabytes(total)}, больше ${megabytes(MAX_FONTS_BYTES)}`);
     }
     const used = new Set<string>();
-    const named: { font: string; where: string }[] = [];
-    const take = (style: { font?: string; fallbackFont?: string } | undefined, where: string) => {
+    const named: { font: string; label: string; where: IssueWhere }[] = [];
+    const take = (style: { font?: string; fallbackFont?: string } | undefined, label: string, where: IssueWhere) => {
       for (const font of [style?.font, style?.fallbackFont]) {
         if (!font) continue;
         used.add(font.toLowerCase());
-        named.push({ font, where });
+        named.push({ font, label, where });
       }
     };
-    take(this.s.look?.text, "Вид системы");
+    take(this.s.look?.text, "Вид системы", { kind: "look" });
     for (const v of this.s.variants) {
-      for (const sc of v.scenes) for (const p of sc.fields ?? []) take(p.style, `${sceneLabel(sc)}: место поля ${p.field}`);
+      for (const sc of v.scenes) {
+        for (const p of sc.fields ?? []) {
+          take(p.style, `${sceneLabel(sc)}: место поля ${p.field}`, { kind: "fieldPlace", device: v.id, scene: sc.id, field: p.field });
+        }
+      }
     }
-    for (const { font, where } of named) {
+    for (const { font, label, where } of named) {
       const key = font.toLowerCase();
       if (!families.has(key) && !WINDOWS_FONTS.has(key)) {
-        this.warn(`${where}: шрифта «${font}» нет в базовом наборе Windows — у кого его нет, текст будет запасным шрифтом`);
+        this.warn(`${label}: шрифта «${font}» нет в базовом наборе Windows — у кого его нет, текст будет запасным шрифтом`, where);
       }
     }
     for (const f of fonts) {
-      if (!used.has(f.family.toLowerCase())) this.warn(`Шрифт ${f.id} («${f.family}») нигде не используется — файл увеличивает пакет зря`);
+      if (!used.has(f.family.toLowerCase())) {
+        this.warn(`Шрифт ${f.id} («${f.family}») нигде не используется — файл увеличивает пакет зря`, { kind: "font", font: f.id });
+      }
     }
   }
 
   /** Field descriptions: values by kind. */
   private checkFields(): void {
-    for (const f of this.s.fields ?? []) {
+    for (const f of this.s.fields ?? []) this.within({ kind: "field", field: f.id }, () => {
       this.fields.set(f.id, f);
       const what = `Поле «${f.title || f.id}»`;
       if (f.kind === "choice") {
@@ -415,16 +492,17 @@ class ModelCheck {
           this.err(`${what}: верное значение — ${f.kind === "text" ? "правила ответа" : f.kind === "check" ? "true или false" : "значение одного из вариантов"}`);
         }
       }
-    }
+    });
   }
 
   /** Goal checks: only field values and operations. */
   private checkGoal(): void {
     if (!this.s.goal) return;
-    this.s.goal.checks.forEach((c, i) => {
+    if (this.control && !this.s.goal.checks.length) this.err("Нет проверок цели", { kind: "goal" });
+    this.s.goal.checks.forEach((c, i) => this.within({ kind: "goalCheck", index: i }, () => {
       const what = `Проверка цели «${c.title || `№${i + 1}`}»`;
       this.checkWhen(c.when, "goal", what, null);
-    });
+    }));
   }
 
   /** A goal or milestone condition: one atom or one level of `all` / `any`. */
@@ -491,40 +569,51 @@ class ModelCheck {
   // ── A device ──
 
   private checkVariant(v: Variant): void {
+    this.within({ kind: "device", device: v.id }, () => this.checkDevice(v));
+  }
+
+  private checkDevice(v: Variant): void {
     const size: Size = { w: Math.round(v.screen.w * (v.dpr ?? 1)), h: Math.round(v.screen.h * (v.dpr ?? 1)) };
     const scenes = new Map(v.scenes.map((sc) => [sc.id, sc]));
-    if (!scenes.has(v.start)) this.err(`Устройство «${v.title}»: стартовой сцены ${v.start} нет`);
+    const placeOf = (sc: Scene): IssueWhere => ({ kind: "scene", device: v.id, scene: sc.id });
+    // A new scenario has no scenes yet (card 2.1): its start names the first scene to come.
+    if (!v.scenes.length) this.err(`Устройство «${v.title}»: нет сцен`);
+    else if (!scenes.has(v.start)) this.err(`Устройство «${v.title}»: стартовой сцены ${v.start} нет`);
     if (v.scale && v.scale.min != null && v.scale.max != null && v.scale.min > v.scale.max) {
       this.err(`Устройство «${v.title}»: нижний предел масштаба больше верхнего`);
     }
     const stages = this.s.stages ?? [];
     if (stages.length) {
       for (const sc of v.scenes) {
-        if (sc.stage === undefined) this.err(`${sceneLabel(sc)}: не задан этап`);
-        else if (!stages.some((st) => st.id === sc.stage)) this.err(`${sceneLabel(sc)}: этапа ${sc.stage} нет`);
+        if (sc.stage === undefined) this.err(`${sceneLabel(sc)}: не задан этап`, placeOf(sc));
+        else if (!stages.some((st) => st.id === sc.stage)) this.err(`${sceneLabel(sc)}: этапа ${sc.stage} нет`, placeOf(sc));
       }
       for (const st of stages) {
-        if (!v.scenes.some((sc) => sc.stage === st.id)) this.err(`Этап «${st.title}»: на устройстве «${v.title}» в нём нет ни одной сцены`);
+        if (!v.scenes.some((sc) => sc.stage === st.id)) {
+          this.err(`Этап «${st.title}»: на устройстве «${v.title}» в нём нет ни одной сцены`, { kind: "stage", stage: st.id });
+        }
       }
     } else {
-      for (const sc of v.scenes) if (sc.stage !== undefined) this.err(`${sceneLabel(sc)}: этапа ${sc.stage} нет`);
+      for (const sc of v.scenes) if (sc.stage !== undefined) this.err(`${sceneLabel(sc)}: этапа ${sc.stage} нет`, placeOf(sc));
     }
 
     const graph = new SceneGraph();
-    for (const sc of v.scenes) this.checkScene(sc, size, scenes, graph);
+    for (const sc of v.scenes) this.within(placeOf(sc), () => this.checkScene(v, sc, size, scenes, graph));
     this.checkEnds(v, scenes, graph);
     this.checkOperationsMarked(v);
     this.checkRoutes(v, scenes, graph);
   }
 
-  private checkScene(sc: Scene, size: Size, scenes: Map<string, Scene>, graph: SceneGraph): void {
+  private checkScene(v: Variant, sc: Scene, size: Size, scenes: Map<string, Scene>, graph: SceneGraph): void {
     const where = sceneLabel(sc);
+    const at = { device: v.id, scene: sc.id };
     const elements = new Map((sc.elements ?? []).map((e) => [e.id, e]));
     for (const id of repeated((sc.elements ?? []).map((e) => e.id))) this.err(`${where}: элемент ${id} повторяется`);
     for (const e of sc.elements ?? []) {
-      if (!this.media.has(e.media)) { this.err(`${where}: элемент ${e.id} — изображения ${e.media} нет в библиотеке`); continue; }
+      const place: IssueWhere = { kind: "element", ...at, element: e.id };
+      if (!this.media.has(e.media)) { this.err(`${where}: элемент ${e.id} — изображения ${e.media} нет в библиотеке`, place); continue; }
       const m = this.s.media.find((x) => x.id === e.media)!;
-      if (outside({ x: e.x, y: e.y, w: e.w ?? m.w, h: e.h ?? m.h }, size)) this.err(`${where}: элемент ${e.id} выходит за пределы сцены`);
+      if (outside({ x: e.x, y: e.y, w: e.w ?? m.w, h: e.h ?? m.h }, size)) this.err(`${where}: элемент ${e.id} выходит за пределы сцены`, place);
     }
 
     const scope: SceneScope = {
@@ -535,7 +624,7 @@ class ModelCheck {
       fields: new Set((sc.fields ?? []).map((p) => p.field)),
     };
 
-    for (const z of sc.zones ?? []) {
+    for (const z of sc.zones ?? []) this.within({ kind: "zone", ...at, zone: z.id }, () => {
       const what = `${where}: зона ${z.id}`;
       this.checkZoneShape(z, size, what);
       if (z.element !== undefined && !elements.has(z.element)) this.err(`${what}: элемента ${z.element} на этой сцене нет`);
@@ -545,16 +634,18 @@ class ModelCheck {
       } else if (z.drop !== undefined) this.err(`${what}: drop бывает только у перетаскивания`);
       if (z.hoverMs !== undefined && z.action !== "hover") this.err(`${what}: задержка наведения бывает только у наведения`);
       this.checkReactions(z, "action", what, scope, scenes, graph);
-    }
+    });
     for (const id of repeated((sc.keys ?? []).map((k) => normKeys(k.keys)))) this.err(`${where}: сочетание ${id} объявлено дважды`);
-    for (const k of sc.keys ?? []) {
+    for (const k of sc.keys ?? []) this.within({ kind: "key", ...at, key: k.id }, () => {
       const what = `${where}: сочетание ${k.keys}`;
       if (!KEYS.test(k.keys)) this.err(`${what}: запись не по шаблону (Ctrl+S, Shift+F10, Escape)`);
       this.checkReactions(k, "action", what, scope, scenes, graph);
-    }
+    });
 
     for (const field of repeated((sc.fields ?? []).map((p) => p.field))) this.err(`${where}: поле ${field} стоит на сцене дважды`);
-    for (const p of sc.fields ?? []) this.checkFieldPlace(p, size, scope, elements, scenes, graph);
+    for (const p of sc.fields ?? []) {
+      this.within({ kind: "fieldPlace", ...at, field: p.field }, () => this.checkFieldPlace(p, size, scope, elements, scenes, graph));
+    }
 
     if (sc.onEnter) this.checkReactions(sc.onEnter, "enter", `${where}: вход на сцену`, scope, scenes, graph);
   }
@@ -702,7 +793,8 @@ class ModelCheck {
     }
     if (!scenes.has(v.start)) return;
     const reached = graph.reach(v.start);
-    for (const sc of v.scenes) if (!reached.has(sc.id)) this.warn(`${sceneLabel(sc)} недостижима от старта — в прогоне её не будет`);
+    const placeOf = (sc: Scene): IssueWhere => ({ kind: "scene", device: v.id, scene: sc.id });
+    for (const sc of v.scenes) if (!reached.has(sc.id)) this.warn(`${sceneLabel(sc)} недостижима от старта — в прогоне её не будет`, placeOf(sc));
     if (finishes.length === 0) return;
     const terminal = new Set([...graph.finishScenes, ...graph.failScenes]);
     const live = graph.canReach(terminal);
@@ -710,8 +802,8 @@ class ModelCheck {
       if (live.has(id)) continue;
       const sc = scenes.get(id)!;
       const text = `${sceneLabel(sc)}: тупик — отсюда не попасть ни на финал, ни в «Провал»`;
-      if (graph.onlyConditional(id)) this.warn(`${text}, если не выполнятся условия`);
-      else this.err(text);
+      if (graph.onlyConditional(id)) this.warn(`${text}, если не выполнятся условия`, placeOf(sc));
+      else this.err(text, placeOf(sc));
     }
   }
 
@@ -740,7 +832,7 @@ class ModelCheck {
     for (const id of read) {
       if (this.operations.has(id) && !marked.has(id)) {
         const op = this.s.operations!.find((o) => o.id === id)!;
-        this.err(`Операция «${op.title}» из проверок цели не отмечается ни одной реакцией на устройстве «${v.title}» — цель не выполнить`);
+        this.err(`Операция «${op.title}» из проверок цели не отмечается ни одной реакцией на устройстве «${v.title}» — цель не выполнить`, { kind: "operation", operation: id });
       }
     }
   }
@@ -754,9 +846,10 @@ class ModelCheck {
     for (const r of routes) {
       const sig = routeSignature(r);
       const twin = signatures.get(sig);
-      if (twin) this.err(`Маршруты «${twin}» и «${r.title}» совпадают вехами и стрелками`);
+      const where: IssueWhere = { kind: "route", device: v.id, route: r.id };
+      if (twin) this.err(`Маршруты «${twin}» и «${r.title}» совпадают вехами и стрелками`, where);
       else signatures.set(sig, r.title);
-      this.checkRoute(r, scenes, graph);
+      this.within(where, () => this.checkRoute(r, scenes, graph));
     }
   }
 

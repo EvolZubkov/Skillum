@@ -115,7 +115,7 @@ describe("GET черновика", () => {
   it("черновика нет — опубликованная версия, ревизия 0", async () => {
     const res = await as("get", "/api/questions/q1/scenario-draft");
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ scenario: published, revision: 0, published: true, savedBy: null, savedAt: null, autosave: null });
+    expect(res.body).toEqual({ scenario: published, revision: 0, published: true, savedBy: null, savedAt: null, everPublished: true, publishedAt: null, task: question.prompt, publishedScenario: published, autosave: null });
   });
 
   it("черновик и автокопия — с тем, кто и когда", async () => {
@@ -228,32 +228,39 @@ describe("архив", () => {
     expect(res.body.error).toBe("Сценарий старого формата, загрузите его заново");
   });
 
-  it("POST — принятый архив сохраняется черновиком от присланной ревизии", async () => {
+  it("POST — принятый архив возвращается окну, черновик не пишется (Э2-10)", async () => {
     archiveMock.importScenarioArchive.mockResolvedValue({ ok: true, errors: [], warnings: [], summary: null, mediaBytes: 1, dataJson: { scenario }, mediaCreated: 1, mediaReused: 0 });
-    storageMock.saveScenarioDraft.mockResolvedValue({ ok: true, draft: draftRow({ revision: 4 }) });
-    const res = await as("post", "/api/questions/q1/scenario-draft/archive").field("revision", "3").attach("file", Buffer.from("zip"), "a.scenario.zip");
+    const res = await as("post", "/api/questions/q1/scenario-draft/archive").attach("file", Buffer.from("zip"), "a.scenario.zip");
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ ok: true, revision: 4 });
+    expect(res.body).toMatchObject({ ok: true, scenario });
     expect(res.body.dataJson).toBeUndefined();
-    expect(storageMock.saveScenarioDraft).toHaveBeenCalledWith("q1", scenario, 3, "author1", expect.any(Date));
-  });
-
-  it("POST — архив с ошибками: 200 с перечнем, черновик не пишется", async () => {
-    archiveMock.importScenarioArchive.mockResolvedValue({ ok: false, errors: ["Сценарий старого формата, загрузите его заново"], warnings: [], summary: null, mediaBytes: 0, mediaCreated: 0, mediaReused: 0 });
-    const res = await as("post", "/api/questions/q1/scenario-draft/archive").field("revision", "0").attach("file", Buffer.from("zip"), "a.zip");
-    expect(res.status).toBe(200);
-    expect(res.body.ok).toBe(false);
     expect(storageMock.saveScenarioDraft).not.toHaveBeenCalled();
   });
 
-  it("POST — 409 при чужом сохранении; 422 без ревизии — до разбора архива", async () => {
-    archiveMock.importScenarioArchive.mockResolvedValue({ ok: true, errors: [], warnings: [], summary: null, mediaBytes: 1, dataJson: { scenario }, mediaCreated: 1, mediaReused: 0 });
-    storageMock.saveScenarioDraft.mockResolvedValue({ ok: false, conflict: { revision: 5, savedBy: "author2", savedAt: T1 } });
-    const raced = await as("post", "/api/questions/q1/scenario-draft/archive").field("revision", "3").attach("file", Buffer.from("zip"), "a.zip");
-    expect(raced.status).toBe(409);
-    archiveMock.importScenarioArchive.mockClear();
-    const bare = await as("post", "/api/questions/q1/scenario-draft/archive").attach("file", Buffer.from("zip"), "a.zip");
-    expect(bare.status).toBe(422);
-    expect(archiveMock.importScenarioArchive).not.toHaveBeenCalled();
+  it("POST — архив с ошибками: 200 с перечнем, без сценария", async () => {
+    archiveMock.importScenarioArchive.mockResolvedValue({ ok: false, errors: ["Сценарий старого формата, загрузите его заново"], warnings: [], summary: null, mediaBytes: 0, mediaCreated: 0, mediaReused: 0 });
+    const res = await as("post", "/api/questions/q1/scenario-draft/archive").attach("file", Buffer.from("zip"), "a.zip");
+    expect(res.status).toBe(200);
+    expect(res.body.ok).toBe(false);
+    expect(res.body.scenario).toBeUndefined();
+    expect(storageMock.saveScenarioDraft).not.toHaveBeenCalled();
+  });
+
+  it("POST build — архив из присланного документа окна (Э2-11); без сценария — 422", async () => {
+    archiveMock.buildScenarioArchive.mockResolvedValue(Buffer.from("zip"));
+    const edited = { ...scenario, meta: { ...scenario.meta, title: "Правка окна" } };
+    const res = await as("post", "/api/questions/q1/scenario-draft/archive/build").send({ scenario: edited });
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toBe("application/zip");
+    expect(res.headers["content-disposition"]).toContain(encodeURIComponent("Правка окна"));
+    expect(archiveMock.buildScenarioArchive.mock.calls[0][0].meta.title).toBe("Правка окна");
+    expect(storageMock.getScenarioDraft).not.toHaveBeenCalled();
+    expect((await as("post", "/api/questions/q1/scenario-draft/archive/build").send({})).status).toBe(422);
+  });
+
+  it("POST build — документ старого формата: 422 с причиной", async () => {
+    const res = await as("post", "/api/questions/q1/scenario-draft/archive/build").send({ scenario: { format: "skillum.sim-scenario", version: 2 } });
+    expect(res.status).toBe(422);
+    expect(res.body.error).toBe("Сценарий старого формата, загрузите его заново");
   });
 });

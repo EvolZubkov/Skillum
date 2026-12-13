@@ -49,6 +49,14 @@ export interface ScenarioDraftView {
   published: boolean;
   savedBy: { id: string; name: string } | null;
   savedAt: string | null;
+  /** Does the question have a published scenario (plan Э2, status line 5.1)? */
+  everPublished: boolean;
+  /** When the published version was published; `null` — the time is not stored. */
+  publishedAt: string | null;
+  /** The question's prompt: the task of a new scenario (card 2.1). */
+  task: string;
+  /** The published scenario, as stored; `null` — none. The question drawer re-reads it when the author returns to its tab. */
+  publishedScenario: unknown;
   /** Unsaved changes, if any. */
   autosave: { scenario: unknown; by: { id: string; name: string } | null; at: string | null } | null;
 }
@@ -105,6 +113,10 @@ export async function readScenarioDraft(question: Question): Promise<ScenarioDra
     published: !saved,
     savedBy: saved ? await person(row!.savedBy) : null,
     savedAt: saved ? row!.savedAt?.toISOString() ?? null : null,
+    everPublished: publishedOf(question) !== null,
+    publishedAt: null,
+    task: question.prompt ?? "",
+    publishedScenario: publishedOf(question),
     autosave: row?.autosave !== null && row?.autosave !== undefined
       ? { scenario: row.autosave, by: await person(row.autosaveBy), at: row.autosaveAt?.toISOString() ?? null }
       : null,
@@ -138,15 +150,16 @@ export async function saveScenarioDraft(
   question: Question,
   body: { scenario?: unknown; revision?: unknown },
   userId: string,
-): Promise<{ revision: number; savedAt: string } & ValidationResult> {
+): Promise<{ revision: number; savedAt: string } & Omit<ValidationResult, "issues">> {
   const scenario = scenarioBody(body.scenario);
   const revision = revisionOf(body.revision);
   const saved = await storage.saveScenarioDraft(question.id, scenario, revision, userId, new Date());
   if (!saved.ok) {
     throw new ScenarioDraftError(409, "Черновик сохранили после того, как вы его открыли", await conflictBody(saved.conflict));
   }
-  const checks = validateScenario(scenario, { mode: "stored" });
-  return { revision: saved.draft.revision, savedAt: saved.draft.savedAt!.toISOString(), ...checks };
+  // The window checks its own document with places (plan Э2, Э2-7); the answer keeps the texts only.
+  const { errors, warnings } = validateScenario(scenario, { mode: "stored" });
+  return { revision: saved.draft.revision, savedAt: saved.draft.savedAt!.toISOString(), errors, warnings };
 }
 
 /**

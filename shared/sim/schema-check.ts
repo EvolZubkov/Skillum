@@ -17,6 +17,8 @@
  *
  * Messages name the place by a path of ids (`variants › monitor › scenes › list › zones ›
  * list-create`), and the rules the schema expresses with `if` / `not` carry their own sentences.
+ * A list named in `optionalItems` may be empty: the caller's model check names that case in its
+ * own words (a new scenario without scenes and goal checks, plan Э2, task 1).
  * Written by hand: no validator dependency (the owner's rule on external dependencies).
  *
  * Pure and framework-free.
@@ -61,12 +63,18 @@ export type PatternMessages = Record<string, string>;
 export interface SchemaCheckOptions {
   rules?: RuleMessages;
   patterns?: PatternMessages;
+  /**
+   * Lists whose `minItems` is not checked when they are EMPTY, keyed `<def>.<property>` (`variant.scenes`,
+   * `goal.checks`; the root of the document is `scenario`); a non-empty list is checked as usual.
+   */
+  optionalItems?: readonly string[];
 }
 
 interface Ctx {
   doc: SchemaDoc;
   rules: RuleMessages;
   patterns: PatternMessages;
+  optionalItems: ReadonlySet<string>;
 }
 
 /** A path segment: a property name, or an array item named by its `id` when it has one. */
@@ -81,7 +89,9 @@ type Seg = string;
  * @returns The problems, each prefixed by the place; empty — the value fits the schema.
  */
 export function checkSchema(value: unknown, doc: SchemaDoc, options: SchemaCheckOptions = {}): string[] {
-  const ctx: Ctx = { doc, rules: options.rules ?? {}, patterns: options.patterns ?? {} };
+  const ctx: Ctx = {
+    doc, rules: options.rules ?? {}, patterns: options.patterns ?? {}, optionalItems: new Set(options.optionalItems ?? []),
+  };
   return check(value, doc as SchemaNode, [], ctx, "").map(render);
 }
 
@@ -185,6 +195,8 @@ function check(value: unknown, node: SchemaNode, path: Seg[], ctx: Ctx, def: str
     }
     for (const [key, item] of Object.entries(value)) {
       if (key in props) {
+        // An empty list the caller checks itself: nothing inside to check, and no `minItems`.
+        if (Array.isArray(item) && item.length === 0 && ctx.optionalItems.has(`${def || "scenario"}.${key}`)) continue;
         out.push(...check(item, props[key], [...path, key], ctx, def));
       } else if (node.additionalProperties === false) {
         at(`поле «${key}» не описано форматом`);

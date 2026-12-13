@@ -122,6 +122,9 @@ function shortAnswerConfigError(type: string | undefined, dataJson: unknown): st
  */
 function scenarioConfigError(type: string | undefined, dataJson: unknown): string | null {
   if (!isSimulation(type ?? "")) return null;
+  // Plan Э2, Э2-17 (owner, 2026-12-13): a «Сценарий» question is saved without a scenario too — it is begun in the
+  // editor window, and until it is published the participant sees «Задание недоступно».
+  if (!dataJson || typeof dataJson !== "object" || (dataJson as { scenario?: unknown }).scenario === undefined) return null;
   const errors = storedScenarioErrors(dataJson);
   return errors.length ? errors.join("; ") : null;
 }
