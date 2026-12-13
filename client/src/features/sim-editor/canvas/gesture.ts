@@ -5,26 +5,36 @@
  * objects, resizing a frame by a handle, dragging a vertex or the middle of a side, drawing a zone (`dragDocument`).
  * The window shows each frame of a drag as a preview and records the release as one edit (decision Э3-3); the line
  * over the canvas says what the author can do now (`statusLine`, the texts of the accepted wireframe).
+ *
+ * Stage Э4 adds the places of fields (decision Э4-7; cards 5.4–5.8): a place is hit by its frame, an option of a
+ * choice by its mark or hit area; the selected place of a check box or a choice has handles on the mark and the hit
+ * area of its current option, a list on the current row of its open list. The tool «Место поля» draws a frame for
+ * the field pick.
  */
 import type { Box, Scenario, Scene, Zone } from "@shared/sim/contract";
 import { boundsOf, contains, type Point } from "@shared/sim/geometry";
 import { addZone, frameOf, isSceneShot, moveObjects, setFrame, setZonePoints, type ObjectRef } from "../document/objects";
+import { setPlacePart } from "../document/fields";
+import { boxOf, partFrame, placeFrame, placeHasOwnFrame, type PlacePart } from "../document/place-geometry";
 import {
   axisLock, boxHandles, edgeMidpoint, hitEdge, hitMidpoint, hitVertex, insertVertex, movePoint, normalizedBox, resizeBox,
   MIN_SIZE, type Handle,
 } from "./geometry";
 import { plural } from "../window/save-status";
 
-/** A tool of the canvas (decision Э3-7). «Место поля» comes with stage Э4. */
-export type CanvasTool = "select" | "rect" | "ellipse" | "polygon";
+/** A tool of the canvas (decisions Э3-7, Э4-7). */
+export type CanvasTool = "select" | "rect" | "ellipse" | "polygon" | "field";
 
 /** What lies under a point of the canvas. */
 export type Hit =
   | { kind: "vertex"; zone: string; index: number }
   | { kind: "mid"; zone: string; edge: number }
   | { kind: "handle"; ref: ObjectRef; handle: Handle }
+  /** A handle of a part of the selected field place: a mark, a hit area, a row of the open list. */
+  | { kind: "part"; field: string; part: PlacePart; handle: Handle }
   | { kind: "edge"; zone: string; edge: number; point: Point }
-  | { kind: "object"; ref: ObjectRef }
+  /** An object; on a choice place also the option under the point. */
+  | { kind: "object"; ref: ObjectRef; option?: string }
   | { kind: "empty" };
 
 /** A drag in progress, from the press of the button to its release. */
@@ -34,6 +44,9 @@ export type Drag =
   | { kind: "vertex"; zone: string; index: number; points: Point[]; start: Point }
   | { kind: "mid"; zone: string; edge: number; points: Point[]; start: Point }
   | { kind: "draw"; shape: "rect" | "ellipse"; start: Point }
+  | { kind: "part"; field: string; part: PlacePart; handle: Handle; frame: Box; start: Point }
+  /** The tool «Место поля»: the frame of a new place, for the field pick (card 5.8). */
+  | { kind: "drawField"; start: Point }
   | { kind: "marquee"; start: Point; add: boolean };
 
 /** The objects of the scene the window has selected. */
@@ -42,6 +55,8 @@ export interface CanvasSelection {
   objects: ObjectRef[];
   /** The one selected object, when exactly one is selected. */
   single: ObjectRef | null;
+  /** The current option of the one selected choice place: its frames have the handles (card 5.5). */
+  option?: string | null;
 }
 
 /**
@@ -69,6 +84,10 @@ export const zoneOf = (scene: Scene, id: string): Zone | undefined => scene.zone
  * @returns `true` when the frame has handles.
  */
 export function hasHandles(scene: Scene, ref: ObjectRef): boolean {
+  if (ref.kind === "field") {
+    const p = scene.fields?.find((x) => x.field === ref.id);
+    return !!p && placeHasOwnFrame(p);
+  }
   if (ref.kind === "zone") {
     const z = zoneOf(scene, ref.id);
     return !!z && !isPolygon(z);
@@ -88,9 +107,19 @@ export function hasHandles(scene: Scene, ref: ObjectRef): boolean {
  * @param sel - The selection.
  * @returns What is hit.
  */
-export function hitAt(s: Scenario, scene: Scene, p: Point, tol: number, sel: CanvasSelection): Hit {
+export function hitAt(s: Scenario, scene: Scene, p: Point, tol: number, sel: CanvasSelection, fields = true): Hit {
   const [x, y] = p;
   const one = sel.single;
+  if (one?.kind === "field" && fields) {
+    const place = scene.fields?.find((f) => f.field === one.id);
+    for (const part of place ? editedParts(place, sel.option ?? null) : []) {
+      const r = partFrame(place!, part);
+      if (!r) continue;
+      for (const h of boxHandles(boxOf(r))) {
+        if (Math.abs(h.x - x) <= tol && Math.abs(h.y - y) <= tol) return { kind: "part", field: one.id, part, handle: h.handle };
+      }
+    }
+  }
   if (one?.kind === "zone") {
     const z = zoneOf(scene, one.id);
     if (z && isPolygon(z)) {
@@ -114,6 +143,25 @@ export function hitAt(s: Scenario, scene: Scene, p: Point, tol: number, sel: Can
   for (let i = zones.length - 1; i >= 0; i -= 1) {
     if (contains(zones[i], x, y)) return { kind: "object", ref: { kind: "zone", id: zones[i].id } };
   }
+  const places = fields ? scene.fields ?? [] : [];
+  for (let i = places.length - 1; i >= 0; i -= 1) {
+    const f = places[i];
+    const within = (r: readonly number[] | undefined) => !!r && x >= r[0] && y >= r[1] && x <= r[0] + r[2] && y <= r[1] + r[3];
+    const ref: ObjectRef = { kind: "field", id: f.field };
+    const selected = sel.objects.some((r) => r.kind === "field" && r.id === f.field);
+    if (f.view === "list" && selected) {
+      const row = f.list?.rows.find((r) => within([r.x, r.y, r.w, r.h]));
+      if (row) return { kind: "object", ref, option: row.value };
+      if (f.list && within([f.list.x, f.list.y, f.list.w ?? 0, f.list.h ?? 0])) return { kind: "object", ref };
+    }
+    const opt = f.view !== "list" ? f.options?.find((o) => within(o.mark) || within(o.hit)) : undefined;
+    if (opt) return { kind: "object", ref, option: opt.value };
+    if (f.view !== "list" && (within(f.mark) || within(f.hit))) return { kind: "object", ref };
+    if ((f.view === "list" || !f.options?.length) && !f.mark && placeHasOwnFrame(f)) {
+      const b = placeFrame(f)!;
+      if (within([b.x, b.y, b.w, b.h])) return { kind: "object", ref };
+    }
+  }
   const els = scene.elements ?? [];
   for (let i = els.length - 1; i >= 1; i -= 1) {
     const e = els[i];
@@ -123,6 +171,28 @@ export function hitAt(s: Scenario, scene: Scene, p: Point, tol: number, sel: Can
     if (f && x >= f.x && y >= f.y && x <= f.x + f.w && y <= f.y + f.h) return { kind: "object", ref: { kind: "element", id: e.id } };
   }
   return { kind: "empty" };
+}
+
+/**
+ * The parts of the selected field place that have handles: the mark and the hit area of a check box, of the current
+ * option of a choice (the first when none is chosen), the current row of an open list.
+ *
+ * @param p - The place.
+ * @param option - The current option.
+ * @returns The parts.
+ */
+export function editedParts(p: NonNullable<Scene["fields"]>[number], option: string | null): PlacePart[] {
+  if (p.view === "list") {
+    const rows = p.list?.rows ?? [];
+    const cur = rows.find((r) => r.value === option) ?? rows[0];
+    return cur ? [{ which: "row", option: cur.value }] : [];
+  }
+  if (p.options?.length) {
+    const cur = p.options.find((o) => o.value === option) ?? p.options[0];
+    return [{ which: "mark", option: cur.value }, { which: "hit", option: cur.value }];
+  }
+  if (p.mark && p.hit) return [{ which: "mark" }, { which: "hit" }];
+  return [];
 }
 
 /**
@@ -196,6 +266,10 @@ export function dragDocument(drag: Drag, s: Scenario, device: string, scene: str
       if (b.w < MIN_SIZE || b.h < MIN_SIZE) return null;
       return addZone(s, device, scene, { shape: drag.shape, ...b })?.scenario ?? null;
     }
+    case "part": {
+      const [dx, dy] = shiftOf(drag.start, at, false);
+      return setPlacePart(s, device, scene, drag.field, drag.part, resizeBox(drag.frame, drag.handle, dx, dy));
+    }
     default:
       return null;
   }
@@ -234,7 +308,11 @@ export type StatusFact =
   | { kind: "dropMedia"; scene: string }
   | { kind: "dropFile"; scene: string; element: string | null }
   /** A marquee drag: what the frame touches now (card 4.16). */
-  | { kind: "marquee"; zones: number; elements: number };
+  | { kind: "marquee"; zones: number; elements: number; fields?: number }
+  /** The frame of a new field place being drawn, or waiting for its field (card 5.8). */
+  | { kind: "fieldFrame"; w: number; h: number }
+  /** «Записать» of a key binding waits for the combination (card 7.10). */
+  | { kind: "keyRecord" };
 
 /**
  * The line over the canvas, in the words of the accepted wireframe (cards 4.3, 4.7–4.10, 4.12–4.14).
@@ -266,11 +344,16 @@ export function statusLine(f: StatusFact): string {
       const parts = [
         f.zones ? plural(f.zones, ["зона", "зоны", "зон"]) : "",
         f.elements ? plural(f.elements, ["элемент", "элемента", "элементов"]) : "",
+        f.fields ? plural(f.fields, ["место поля", "места полей", "мест полей"]) : "",
       ].filter(Boolean);
       return parts.length
         ? `Выделится: ${parts.join(", ")} · Shift — добавить к выделению · Esc — отменить`
         : "Рамка ничего не задевает · Esc — отменить";
     }
+    case "fieldFrame":
+      return `Место поля · ${f.w} × ${f.h}`;
+    case "keyRecord":
+      return "Нажмите сочетание · клик мимо или «Отмена» — оставить прежнее";
     case "dropFile":
       return f.element
         ? `Отпустите — изображение заменит элемент «${f.element}»`

@@ -130,6 +130,25 @@
 /* The selection frame of a drag over the empty place (decision Э3-4). */
 .tb-simed-marquee { border: 1px dashed var(--ou-accent-default); background: color-mix(in srgb, var(--ou-accent-default) 6%, transparent); pointer-events: none; z-index: 5; }
 
+/* ── Field places on the canvas (plan Э4, decision Э4-7; cards 5.4–5.8): the wireframe's rules ── */
+.tb-simed-field { border: 2px solid var(--ou-success-default); background: color-mix(in srgb, var(--ou-success-default) 10%, transparent); border-radius: var(--ou-radius-xs); }
+.tb-simed-field.is-selected { box-shadow: 0 0 0 2px var(--ou-bg-elevated), 0 0 0 4px var(--ou-success-default); z-index: 2; }
+.tb-simed-field--choice, .tb-simed-field--check { display: flex; align-items: center; justify-content: center; }
+.tb-simed-field--choice { border-radius: 50%; }
+.tb-simed-field--choice.is-on::after { content: ""; width: 45%; height: 45%; border-radius: 50%; background: var(--ou-accent-default); }
+.tb-simed-field--check.is-on::after { content: "✓"; font: 600 12px/1 var(--ou-font-sans, sans-serif); color: var(--ou-accent-default); }
+.tb-simed-hit { position: absolute; box-sizing: border-box; border: 1px dashed color-mix(in srgb, var(--ou-success-default) 60%, transparent); border-radius: var(--ou-radius-s); pointer-events: none; }
+.tb-simed-hit.is-selected { border-color: var(--ou-accent-default); background: color-mix(in srgb, var(--ou-accent-default) 6%, transparent); }
+.tb-simed-hit.is-current { border-style: solid; border-color: var(--ou-accent-default); }
+.tb-simed-field--list { display: flex; align-items: center; }
+.tb-simed-field__value { display: flex; align-items: center; width: 100%; height: 100%; padding-left: 12px; font-size: 9px; color: #1f2329; background: #fff; }
+.tb-simed-listimg { display: block; border: 1px solid #9aa1ab; box-shadow: 0 2px 6px rgb(0 0 0 / 0.2); z-index: 1; user-select: none; }
+.tb-simed-hit--row { z-index: 2; }
+.tb-simed-hit--row.is-on { background: color-mix(in srgb, #2f6fed 45%, transparent); }
+/* A row of an option in the inspector: the current one is framed (cards 5.5, 5.7). */
+.tb-simed-optrow { padding: var(--ou-space-2); border: 1px solid transparent; border-radius: var(--ou-radius-s); cursor: default; }
+.tb-simed-optrow.is-selected { border-color: var(--ou-accent-default); }
+
 /* ── The gallery, a file manager of the scenario's images (plan Э3, task 8; cards 12.3–12.9) ── */
 .tb-simed-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--ou-space-4); align-content: start; }
 .tb-simed-tile { cursor: default; width: auto; min-width: 0; user-select: none; }
@@ -175,3 +194,102 @@
 .tb-simed-el.is-droptarget { outline: 2px dashed var(--ou-accent-default); outline-offset: -1px; }
 /* The reason «Связать с папкой…» is off (card 12.19): one width, as drawn. */
 .tb-simed-linkoff .ou-tip__bubble { width: 240px; }
+
+/* ── Fields of the scenario (plan Э4, task 2; card 5.2) ── */
+/* The grip of a draggable row: the options of a choice field. */
+.tb-simed-rx__if { display: inline-flex; vertical-align: -2px; margin-right: 4px; color: var(--ou-fg-muted); }
+.tb-simed-rx__if[draggable="true"] { cursor: grab; }
+/* An option row a dragged option would land before. */
+.tb-simed-defopt.is-droptarget { box-shadow: inset 0 2px 0 var(--ou-accent-default); }
+
+/* ── The «Реакции» tab (plan Э4, task 4; cards 6.1–6.14), as the generator of the wireframe draws it ── */
+/* A branch row of the tab tree is two lines — the condition, then «→» and what happens; each line ends with an
+   ellipsis on its own. */
+.tb-simed-rx { display: flex; flex-direction: column; min-width: 0; }
+.tb-simed-rx > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-simed-rx__act { color: var(--ou-fg-muted); }
+.ou-tree__row:has(> .tb-simed-rx) { height: auto; align-items: flex-start; padding-top: 2px; padding-bottom: 2px; }
+/* An event's reactions read like a switch: «Если» blocks separated by a thin rule, «иначе» last. */
+.tb-simed-sw { display: flex; flex-direction: column; }
+.tb-simed-sw__case { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ou-space-1); padding: var(--ou-space-3) 0; border-top: 1px solid var(--ou-border-soft); }
+.tb-simed-sw__case:first-child { border-top: 0; padding-top: 0; }
+.tb-simed-sw__when { display: flex; align-items: center; gap: var(--ou-space-2); width: 100%; border-radius: var(--ou-radius-s); }
+.tb-simed-sw__when > .ou-text { flex: 1; }
+/* The ⑂ of a branch is its handle: on hover it turns into a grip. */
+.tb-simed-sw__handle { display: inline-flex; cursor: grab; }
+.tb-simed-sw__grip { display: none; }
+.tb-simed-sw__when:hover .tb-simed-sw__handle > .tb-simed-rx__if:first-child { display: none; }
+.tb-simed-sw__when:hover .tb-simed-sw__grip { display: inline-flex; }
+.tb-simed-sw__when:hover { background: var(--ou-bg-hover); }
+.tb-simed-sw__case.is-droptarget-zone { box-shadow: inset 0 2px 0 var(--ou-accent-default); }
+/* The content of «Если» / «иначе» is nested: indented under the branch icon with a guide line on the left. */
+.tb-simed-sw__body { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ou-space-1); width: 100%; box-sizing: border-box; margin-left: 7px; padding-left: var(--ou-space-4); border-left: 1px solid var(--ou-border-default); }
+/* A reaction line: the arrow is a column of its own, the buttons sit at the first line; on hover it lights up and the
+   pencil shows (card 6.9), the same in focus. */
+.tb-simed-sw__fx { display: flex; align-items: flex-start; gap: var(--ou-space-2); width: 100%; box-sizing: border-box; cursor: pointer; border-radius: var(--ou-radius-s); padding: 2px var(--ou-space-1) 2px 0; }
+.tb-simed-sw__fx > .ou-text { flex: 1; min-width: 0; }
+.tb-simed-sw__fx:hover, .tb-simed-sw__fx:focus-visible, .tb-simed-sw__fx.is-editing { background: var(--ou-bg-hover); outline: none; }
+.tb-simed-sw__fx.is-fixed { cursor: default; background: none; }
+.tb-simed-sw__arrow { flex-shrink: 0; font: var(--ou-text-body-s); color: var(--ou-fg-default); }
+.tb-simed-sw__fx > .ou-iconbtn, .tb-simed-sw__fx > .tb-simed-sw__edit { flex-shrink: 0; margin-top: -2px; }
+.tb-simed-sw__edit { visibility: hidden; }
+.tb-simed-sw__fx:hover .tb-simed-sw__edit, .tb-simed-sw__fx:focus-visible .tb-simed-sw__edit, .tb-simed-sw__fx.is-editing .tb-simed-sw__edit { visibility: visible; }
+/* A condition is a bordered list of rows of DS fields; «и» / «или» is a narrow select between rows; «не» is a small
+   switch at the row's start (variant «В», 2026-10-18). */
+.tb-simed-sw__terms { display: flex; flex-direction: column; width: 100%; box-sizing: border-box; border: 1px solid var(--ou-border-soft); border-radius: var(--ou-radius-m); }
+.tb-simed-sw__row { display: flex; flex-direction: column; gap: var(--ou-space-1); padding: var(--ou-space-2); }
+.tb-simed-sw__rowhead { display: flex; align-items: center; gap: var(--ou-space-2); }
+.tb-simed-sw__neg { flex-shrink: 0; }
+.tb-simed-sw__kind { position: relative; flex: 1; min-width: 0; --ou-select-min-width: 0; }
+.tb-simed-sw__params { display: flex; flex-direction: column; gap: var(--ou-space-1); align-items: stretch; --ou-select-min-width: 0; }
+.tb-simed-sw__params > .ou-btn { align-self: flex-start; }
+.tb-simed-sw__join { display: flex; align-items: center; gap: var(--ou-space-2); padding: 0 var(--ou-space-2); border-top: 1px solid var(--ou-border-soft); border-bottom: 1px solid var(--ou-border-soft); background: var(--ou-bg-surface-2); --ou-select-min-width: 0; }
+.tb-simed-sw__join .ou-select { width: 100px; }
+/* «Что проверяем»: the list shows the icon and the hint, the closed field the title alone (card 6.3). */
+.tb-simed-kindopt { display: inline-flex; align-items: center; gap: var(--ou-space-2); width: 100%; }
+.tb-simed-kindopt__ico { display: inline-flex; color: var(--ou-fg-muted); }
+.tb-simed-kindopt__title { flex: 1; white-space: nowrap; }
+/* The list of kinds is as wide as its longest line (card 6.3): wider than the trigger, never wrapping. */
+.tb-simed-sw__kind .ou-select__menu { min-width: max-content; }
+.tb-simed-kindopt__meta { color: var(--ou-fg-muted); font: var(--ou-text-caption); }
+.ou-select__value .tb-simed-kindopt__ico, .ou-select__value .tb-simed-kindopt__meta { display: none; }
+/* The popover of a reaction (card 6.5): the width of the wireframe. */
+.tb-simed-rxpop { width: 320px; }
+
+/* ── Key binding (cards 7.1, 7.10) ─────────────────────────────────────────── */
+/* «Сочетание»: the keys one by one with «Записать» at the right, or the recording field with «Отмена». */
+.tb-simed-keyrec { display: flex; align-items: center; gap: var(--ou-space-2); width: 100%; }
+.tb-simed-keyrec > .ou-field { flex: 1; min-width: 0; }
+.tb-simed-keyrec__keys { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ou-space-1); flex: 1; min-width: 0; }
+
+/* ---------- Two fields in a row (cards 8.1, 8.2) ---------- */
+.tb-simed-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ou-space-3); align-items: start; }
+.tb-simed-pair > * { min-width: 0; }
+.tb-simed-pair > .ou-formfield + .ou-formfield { margin-top: 0; }
+.tb-simed-pair .ou-select__trigger { min-width: 0; }
+
+/* ---------- Pipette lens (card 8.8) ---------- */
+.tb-simed-lens { position: absolute; z-index: 5; pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: var(--ou-space-1); transform: translate(-50%, -55px); }
+.tb-simed-lens__glass { display: block; width: 110px; height: 110px; border-radius: 50%; overflow: hidden; border: 2px solid var(--ou-bg-elevated); box-shadow: var(--ou-shadow-md); }
+.tb-simed-lens__glass canvas { display: block; }
+.tb-simed-lens__hex { padding: 0 var(--ou-space-1); border-radius: var(--ou-radius-xs); background: var(--ou-bg-elevated); font: var(--ou-text-caption); box-shadow: var(--ou-shadow-sm); }
+
+/* ---------- Fields as the participant sees them (decision Э4-22): stage pixels, scaled as one layer ---------- */
+.tb-simed-looks { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
+.tb-simed-look { position: absolute; box-sizing: border-box; display: flex; align-items: center; overflow: hidden; white-space: pre; line-height: 1.2; }
+.tb-simed-look--input { border-style: solid; }
+
+/* ---------- A column of fields: the gap only, without the DS margin between neighbouring fields ---------- */
+.tb-simed-stack { display: flex; flex-direction: column; gap: var(--ou-space-3); }
+.tb-simed-stack > .ou-formfield + .ou-formfield { margin-top: 0; }
+
+/* A scale sample of a device (card 9.1): a fragment of the start scene's screenshot at a limit of the scale. */
+.tb-simed-sample {
+  position: relative;
+  overflow: hidden;
+  height: 72px;
+  border: 1px solid var(--ou-border-soft);
+  border-radius: var(--ou-radius-s);
+  background: var(--ou-bg-surface-2);
+}
+.tb-simed-sample > img { position: absolute; max-width: none; }

@@ -10,7 +10,8 @@
  * files dropped on a folder row load into it. A double click opens a folder, or the folder of an image, in the gallery;
  * a right click on a folder opens its menu (card 12.23). «Связать с папкой…» links the gallery to a folder on the disk
  * (card 12.10): the part shows the link with «Завершить»; a link waiting for the browser's access shows «Возобновить»
- * and «Завершить» (card 12.26); where the browser cannot, the button is off with the reason (card 12.19). The «Реакции» tab comes with reactions (Э4).
+ * and «Завершить» (card 12.26); where the browser cannot, the button is off with the reason (card 12.19). The «Реакции»
+ * tab (plan Э4, task 4) lists the events of the scenes with their branches (cards 6.1–6.14).
  */
 import { useState, type ReactNode } from "react";
 import { Button, IconButton, Tabs, Text, Tooltip, Tree, type TreeNodeData } from "@skillum/ui-kit";
@@ -33,6 +34,11 @@ export interface LeftPanelProps {
   prefs: PanelPrefs;
   /** The «Структура» tab: the scenario tree. */
   structure: ReactNode;
+  /** The «Реакции» tab: the events of the scenes. */
+  reactions?: ReactNode;
+  /** The open tab. */
+  tab?: LeftTab;
+  onTab?: (tab: LeftTab) => void;
   /** Height of the open images part, as a CSS length. */
   imagesHeight?: string;
   onTogglePart: (part: "scenario" | "images") => void;
@@ -73,6 +79,9 @@ export interface LeftPanelProps {
     onFinish: () => void;
   };
 }
+
+/** The tabs of the scenario part. */
+export type LeftTab = "structure" | "reactions";
 
 /** The tip of an image row: where it can be dragged (card 12.1). */
 export const IMAGE_ROW_HINT = "Перетащите на холст — новый элемент; на сцену в дереве — новая сцена; на строку bg — заменить скриншот";
@@ -148,11 +157,12 @@ export function LeftPanel(p: LeftPanelProps) {
           align="stretch"
           hidePanel
           listAriaLabel="Сценарий"
-          value="structure"
-          items={[{ id: "structure", label: "Структура" }, { id: "reactions", label: "Реакции", disabled: true }]}
+          value={p.tab ?? "structure"}
+          onChange={(id: string) => p.onTab?.(id as LeftTab)}
+          items={[{ id: "structure", label: "Структура" }, { id: "reactions", label: "Реакции", disabled: !p.reactions }]}
         />
       </div>
-      <div className="tb-simed-pane__body">{p.structure}</div>
+      <div className="tb-simed-pane__body">{(p.tab ?? "structure") === "reactions" && p.reactions ? p.reactions : p.structure}</div>
     </section>
   );
 

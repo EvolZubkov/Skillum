@@ -33,22 +33,32 @@ import {
 } from "../document/commands";
 import { editorReducer, initEditorState, isDirty, selectedObjects, shownDocument, type EditorState } from "../document/editor-state";
 import {
-  addElement, addZone, bindZone, boundTo, copyObjects, deleteObjects, duplicateObjects, isSceneShot, moveLayer, moveObjects,
+  addElement, addZone, bindField, bindZone, boundTo, copyObjects, deleteObjects, duplicateObjects, fieldsAlreadyOn, isSceneShot, moveLayer, moveObjects,
   moveZoneInList, pasteObjects as pasteObjects0, renameElement, sceneOf, setHidden, setShadow, setZonePoints, setZoneProps, type LayerMove,
   type ObjectRef,
 } from "../document/objects";
 import { ID_PATTERN, SCENE_ID_ERRORS, renameSceneId, sceneIdError } from "../document/scene-id";
 import { insertVertex, nudgeStep, removeVertex } from "../canvas/geometry";
 import { isPolygon, zoneOf, type CanvasTool, type Hit, type StatusFact } from "../canvas/gesture";
-import { edgeMenu, elementDeleteText, elementRowMenu, emptyMenu, objectMenu, replaceItem, vertexMenu, zoneRowMenu } from "../canvas/menus";
+import {
+  edgeMenu, elementDeleteText, elementRowMenu, emptyMenu, fieldPickMenu, fieldPlaceMenu, objectMenu, ONCE_TIP, placeRefusalText, replaceItem, vertexMenu,
+  zoneRowMenu,
+} from "../canvas/menus";
 import { SceneCanvas, canvasSelection, selectionOf, type SceneCanvasHandle } from "../canvas/scene-canvas";
 import { redoLabel, undoLabel } from "../document/history";
 import { selectionKey, type Selection } from "../document/selection";
 import { KeysHelp } from "../help/keys-help";
 import { Inspector } from "../inspector/inspector";
+import { FieldNewDialog } from "../inspector/field-new-dialog";
+import { ReferencesDialog } from "../inspector/references-dialog";
+import { PresetDialog } from "../inspector/device-panel";
+import { presetChange, setDevicePreset, type PresetChange } from "../document/scenario-props";
+import { referenceLines, referencesLead } from "../inspector/field-facts";
+import { addField, addFieldPlace, addFieldWithPlace, removeOption, renameFieldId, setListImage, type FieldKind } from "../document/fields";
+import { referencesTo } from "../document/references";
 import { chordOf, isTextField, resolveKey } from "../keymap";
 import { ProblemsList } from "../problems/problems-panel";
-import { orderProblems, stepProblem } from "../problems/where";
+import { orderProblems, problemTarget, stepProblem } from "../problems/where";
 import { readDraft, DraftRequestError, type DraftView } from "../save/api";
 import { RestoreBanner, SaveDialogs } from "../save/save-dialogs";
 import { useSave } from "../save/use-save";
@@ -73,11 +83,18 @@ import {
   elementWithNew, pastedTitle, placeOfElement, replacedText, replaceMediaFile, replaceWith, replaceWithNew, sameSize,
   type FitMode,
 } from "../media/replace";
-import { sceneAddMenu, sceneRowMenu } from "../tree/row-menus";
+import { eventRowMenu, fieldAddMenu, goalCheckRowMenu, keyRowMenu, operationRowMenu, sceneAddMenu, sceneRowMenu } from "../tree/row-menus";
+import { addGoalCheck, addOperation, deleteOperation, newOperationTitle, removeGoalCheck, renameOperationId } from "../document/goal";
+import { firstGoalAtoms, type EventPlace } from "../inspector/goal-facts";
+import type { Pipette } from "../inspector/look-fields";
+import { addKey, removeKey } from "../document/keys";
+import { addBranch, reactionsOfEvent, withEvent } from "../document/reactions";
+import { EMPTY_WHEN } from "../document/conditions";
+import { eventOf, eventSelection, newEffect, reactionsTree, sourceSelection } from "../reactions/reactions-model";
 import { ScenarioTree } from "../tree/scenario-tree";
-import { buildTree, defaultExpanded, openByDefault, type TreeItem } from "../tree/tree-model";
+import { buildTree, defaultExpanded, openByDefault, thumbOf, type TreeItem } from "../tree/tree-model";
 import { Icon } from "./icons";
-import { LeftPanel } from "./left-panel";
+import { LeftPanel, type LeftTab } from "./left-panel";
 import { Menubar, type MenubarHandle } from "./menubar";
 import { editorMenus, type MenuCommand, type MenuDividerEntry, type MenuEntry } from "./menus";
 import { readPanels, togglePart, writePanels, type PanelPrefs } from "./panels";
@@ -194,6 +211,31 @@ interface OpenMenu {
   at: { x: number; y: number };
   /** A menu of the canvas: what the line over the canvas says while it is open. */
   status?: StatusFact;
+  /** A caption over the items (the field pick, card 5.8). */
+  heading?: string;
+  /** Esc in the menu: the field pick drops its frame (card 5.8). */
+  onCancel?: () => void;
+}
+
+/**
+ * Why copies of field places were not pasted: their fields already stand on the scene.
+ *
+ * @param doc - The document.
+ * @param fields - The field ids.
+ * @returns The message.
+ */
+function placeRefusal(doc: Scenario, fields: readonly string[]): string {
+  return placeRefusalText(fields.map((id) => doc.fields?.find((f) => f.id === id)?.title ?? id));
+}
+
+/** A new field place inserted from a menu: its size, scene pixels. */
+const NEW_FIELD_PLACE = { w: 300, h: 40 };
+
+/** A frame drawn for a new field place, waiting for its field (card 5.8). */
+interface PendingPlace {
+  device: string;
+  scene: string;
+  frame: Box;
 }
 
 /** A new zone inserted from a menu: its size, scene pixels (card 4.13: «с размером по умолчанию»). */
@@ -211,7 +253,8 @@ const LAYER_LABEL: Record<LayerMove, string> = {
  * @returns The scene and its objects, or `null` when none is a zone or an element.
  */
 function objectsOf(sel: readonly Selection[]): { device: string; scene: string; refs: ObjectRef[] } | null {
-  const first = sel.find((w) => w.kind === "zone" || w.kind === "element");
+  // A field place is an object of its scene as a zone is (decision Э4-7).
+  const first = sel.find((w) => w.kind === "zone" || w.kind === "element" || w.kind === "fieldPlace");
   if (!first || !("scene" in first)) return null;
   const c = canvasSelection(sel, first.device, first.scene);
   return c.objects.length ? { device: first.device, scene: first.scene, refs: c.objects } : null;
@@ -326,9 +369,49 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const canvas = useRef<SceneCanvasHandle>(null);
   const [tool, setTool] = useState<CanvasTool>("select");
   const [showZones, setShowZones] = useState(true);
+  const [showFields, setShowFields] = useState(true);
+  /** The current option of the selected choice place: its frames have the handles (card 5.5). */
+  const [fieldOption, setFieldOption] = useState<string | null>(null);
+  /** A frame drawn for a new field place, waiting for its field (card 5.8). */
+  const [pendingPlace, setPendingPlace] = useState<PendingPlace | null>(null);
+  /** «Записать» of a key binding (card 7.10): the binding being recorded, or `null` for a new one not written yet. */
+  const [keyRec, setKeyRec] = useState<{ device: string; scene: string; key: string | null } | null>(null);
+  // Another object selected: the recording of a binding ends with the old combination.
+  const selKeyNow = st.selection ? selectionKey(st.selection) : "";
+  useEffect(() => {
+    setKeyRec((kr) => (kr && kr.key !== null && selKeyNow !== selectionKey({ kind: "key", device: kr.device, scene: kr.scene, key: kr.key }) ? null : kr));
+  }, [selKeyNow]);
+  /**
+   * The pipette (card 8.8, decision Э4-25): the colour field it is on, what takes the colour, and the object whose
+   * properties stay in the inspector while the tree shows other scenes.
+   */
+  const [pipette, setPipette] = useState<{ key: string; take: (color: string) => void; sel: Selection | null } | null>(null);
+  const pipetteHost: Pipette = {
+    key: pipette?.key ?? null,
+    toggle: (key, take) => setPipette((p) => (p?.key === key ? null : { key, take, sel: stRef.current.selection })),
+  };
+  // Esc turns the pipette off before any other key of the window sees it.
+  useEffect(() => {
+    if (!pipette) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setPipette(null);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [pipette]);
+  /** The place whose open list takes an image from the gallery (card 5.7). */
+  const [listPick, setListPick] = useState<{ device: string; scene: string; field: string } | null>(null);
   const [scale, setScale] = useState(1);
   const [vertexMin, setVertexMin] = useState(false);
   const [folded, setFolded] = useState<string[]>([]);
+  /** The tab of the scenario part: «Структура» or «Реакции» (plan Э4, task 4). */
+  const [leftTab, setLeftTab] = useState<LeftTab>("structure");
+  /** The rows of the «Реакции» tab the author opened, and the ones open by default the author folded. */
+  const [rxOpen, setRxOpen] = useState<string[]>([]);
+  const [rxFolded, setRxFolded] = useState<string[]>([]);
   const [askElement, setAskElement] = useState<{ device: string; scene: string; element: string; text: string } | null>(null);
   // The gallery: the open folder (`undefined` — «Все изображения»), the folders «Назад» returns to, the preview size.
   const [gFolder, setGFolder] = useState<string | undefined>(undefined);
@@ -340,6 +423,16 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const [moving, setMoving] = useState<string | null>(null);
   /** The folder whose deletion waits for its name (card 12.25). */
   const [folderDel, setFolderDel] = useState<string | null>(null);
+  /** «Новое поле» of the given kind is open (card 5.10). */
+  const [newField, setNewField] = useState<FieldKind | null>(null);
+  /** The option whose deletion asks first: the scenario refers to it (card 5.9). */
+  const [optionDel, setOptionDel] = useState<{ field: string; value: string } | null>(null);
+  /** The operation whose «Удалить» waits for the dialog of its references (card 8.16). */
+  const [operationDel, setOperationDel] = useState<string | null>(null);
+  // A new preset whose screenshots stop matching waits for «Сменить» (decision Э4-19, card 9.10).
+  // A font problem opens «Шрифты» of the look (decision Э4-12): the count remounts the panel with that section open.
+  const [lookFonts, setLookFonts] = useState(0);
+  const [presetAsk, setPresetAsk] = useState<{ device: string; key: string; change: PresetChange } | null>(null);
   // The folder an upload of the library goes to; the input of «Загрузить изображения».
   const uploadFolder = useRef<string | undefined>(undefined);
   const libraryInput = useRef<HTMLInputElement>(null);
@@ -392,6 +485,10 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   useEffect(() => { document.title = present.meta.title || NEW_SCENARIO_TITLE; }, [present.meta.title]);
   // The tip «У зоны не может быть меньше трёх вершин» goes with the vertex it was shown at.
   useEffect(() => { setVertexMin(false); }, [st.vertex, sel]);
+  // A frame waiting for its field goes away when the author selects something else (card 5.8).
+  useEffect(() => {
+    setPendingPlace((pp) => (pp && !(sel?.kind === "scene" && sel.device === pp.device && sel.scene === pp.scene) ? null : pp));
+  }, [sel]);
 
   const apply = useCallback((label: string, run: (s: Scenario) => Scenario | null, select?: Selection | null) => {
     dispatch({ type: "apply", label, run, select });
@@ -759,10 +856,13 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     const dev = devOf(s.history.present, s.selection);
     if (!s.clipboard || !dev || !shownScene || view !== "scene") return;
     const r = pasteObjects0(s.history.present, dev, shownScene, s.clipboard);
+    const skipped = r?.skipped ?? fieldsAlreadyOn(s.history.present, dev, shownScene, s.clipboard);
     if (r) {
       apply("Вставить", () => r.scenario, null);
       dispatch({ type: "selectMany", items: r.created.map((c) => selectionOf(dev, shownScene, c)) });
     }
+    // A field stands on a scene at most once: a copy of its place is refused with the reason (card 5.4).
+    if (skipped.length) toast({ tone: "info", title: placeRefusal(s.history.present, skipped) });
   };
   /**
    * Ctrl+V and «Вставить»: an image of the system clipboard comes first, the objects of the window without one
@@ -803,11 +903,36 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
 
   /** «…» of a zone or element row (cards 3.13, 3.14). */
   const rowMenuAt = (w: Selection, at: { x: number; y: number }) => {
-    if (w.kind !== "zone" && w.kind !== "element") return;
-    const sc = sceneOf(stRef.current.history.present, w.device, w.scene);
+    if (w.kind === "event") {
+      const sc = sceneOf(stRef.current.history.present, w.device, w.scene);
+      const r = sc ? reactionsOfEvent(sc, eventOf(w.event)) : undefined;
+      const written = !!r && (r.branches !== undefined || r.otherwise !== undefined);
+      setMenu({ label: "Действия с событием", at, entries: eventRowMenu(written, w.event !== "enter") });
+      return;
+    }
+    if (w.kind === "operation") {
+      const o = stRef.current.history.present.operations?.find((x) => x.id === w.operation);
+      setMenu({ label: `Операция «${o?.title ?? w.operation}»`, at, entries: operationRowMenu() });
+      return;
+    }
+    if (w.kind === "goalCheck") {
+      setMenu({ label: "Действия с проверкой", at, entries: goalCheckRowMenu() });
+      return;
+    }
+    if (w.kind === "key") {
+      const k = sceneOf(stRef.current.history.present, w.device, w.scene)?.keys?.find((x) => x.id === w.key);
+      setMenu({ label: `Сочетание клавиш ${k?.keys ?? w.key}`, at, entries: keyRowMenu() });
+      return;
+    }
+    if (w.kind !== "zone" && w.kind !== "element" && w.kind !== "fieldPlace") return;
+    const doc = stRef.current.history.present;
+    const sc = sceneOf(doc, w.device, w.scene);
     if (!sc) return;
     const state = { canPaste: true };
-    if (w.kind === "zone") setMenu({ label: `Зона «${zoneOf(sc, w.zone)?.title ?? w.zone}»`, at, entries: zoneRowMenu(sc, w.zone, state) });
+    if (w.kind === "fieldPlace") {
+      const title = doc.fields?.find((f) => f.id === w.field)?.title ?? w.field;
+      setMenu({ label: `Действия с местом поля «${title}»`, at, entries: fieldPlaceMenu(sc, w.field, state) });
+    } else if (w.kind === "zone") setMenu({ label: `Зона «${zoneOf(sc, w.zone)?.title ?? w.zone}»`, at, entries: zoneRowMenu(sc, w.zone, state) });
     else setMenu({ label: `Элемент «${w.element}»`, at, entries: elementRowMenu(sc, w.element, state) });
   };
 
@@ -827,7 +952,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const inspectorMenuAt = (at: { x: number; y: number }) => {
     const cur = stRef.current.selection;
     if (cur?.kind === "media") mediaMenuAt(cur.media, at);
-    else if (cur?.kind === "zone" || cur?.kind === "element") rowMenuAt(cur, at);
+    else if (cur?.kind === "zone" || cur?.kind === "element" || cur?.kind === "fieldPlace" || cur?.kind === "event" || cur?.kind === "key" || cur?.kind === "operation" || cur?.kind === "goalCheck") rowMenuAt(cur, at);
     else sceneMenuAt(at);
   };
 
@@ -869,7 +994,9 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         return;
       }
     }
-    apply("Удалить", (d) => deleteObjects(d, dev, scene, own), { kind: "scene", device: dev, scene });
+    // Removing a field place keeps the field of the scenario (card 3.15).
+    const label = own.every((r) => r.kind === "field") ? "Убрать со сцены" : "Удалить";
+    apply(label, (d) => deleteObjects(d, dev, scene, own), { kind: "scene", device: dev, scene });
   };
 
   /**
@@ -903,6 +1030,47 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     if (r) apply("Добавить зону", () => r.scenario, selectionOf(dev, shownScene, r.created[0]));
   };
 
+  /**
+   * The field pick at a frame (card 5.8): the frame waits for its field, the scene stays selected, the list of the
+   * fields opens under the frame.
+   *
+   * @param pp - The frame.
+   */
+  const openFieldPick = (pp: PendingPlace) => {
+    const doc = stRef.current.history.present;
+    dispatch({ type: "select", where: { kind: "scene", device: pp.device, scene: pp.scene } });
+    setPendingPlace(pp);
+    const here = new Set((sceneOf(doc, pp.device, pp.scene)?.fields ?? []).map((p) => p.field));
+    const fields = (doc.fields ?? []).map((f) => ({ id: f.id, title: f.title ?? f.id, placed: here.has(f.id) }));
+    const at = canvas.current?.clientOf([pp.frame.x, pp.frame.y + pp.frame.h]) ?? { x: 320, y: 200 };
+    setMenu({
+      label: "Какое поле", heading: "Поля сценария", at: { x: at.x, y: at.y + 8 }, entries: fieldPickMenu(fields),
+      onCancel: () => setPendingPlace(null),
+    });
+  };
+
+  /** «Поле на сцене…» of «Вставка», of the «+» of a scene and of the empty place: a frame at the point or in the middle. */
+  const insertFieldPlaceAt = (at: Point | null) => {
+    const s = stRef.current;
+    const dev = devOf(s.history.present, s.selection);
+    if (!dev || !shownScene) return;
+    const c = at ?? canvas.current?.center() ?? [0, 0];
+    openFieldPick({ device: dev, scene: shownScene, frame: { x: Math.round(c[0]), y: Math.round(c[1]), ...NEW_FIELD_PLACE } });
+  };
+
+  /**
+   * Puts a field of the scenario into the waiting frame: one edit, the place selected (card 5.8).
+   *
+   * @param field - The field id.
+   */
+  const placePending = (field: string) => {
+    const pp = pendingPlace;
+    if (!pp) return;
+    setPendingPlace(null);
+    setTool("select");
+    apply("Поставить поле на сцену", (d) => addFieldPlace(d, pp.device, pp.scene, field, pp.frame), { kind: "fieldPlace", device: pp.device, scene: pp.scene, field });
+  };
+
   /** Opens the menu of what lies under a right click on the canvas: a vertex, a side, objects, the empty place. */
   const canvasMenu = (hit: Hit, at: { x: number; y: number }, point: Point) => {
     const s = stRef.current;
@@ -929,22 +1097,31 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       setMenu({ label: `Сцена «${sc.title ?? sc.id}»`, at, entries: emptyMenu(state), status: { kind: "emptyMenu", scene: sc.title ?? sc.id } });
       return;
     }
-    const ref: ObjectRef = hit.ref;
+    const ref: ObjectRef = hit.kind === "part" ? { kind: "field", id: hit.field } : hit.ref;
     const cur = canvasSelection(selectedObjects(s), dev, shownScene).objects;
     const refs = cur.some((r) => r.kind === ref.kind && r.id === ref.id) ? cur : [ref];
     const one = refs.length === 1 ? refs[0] : null;
     if (one?.kind === "element") menuHit.current = { ...menuHit.current, element: { device: dev, scene: shownScene, element: one.id } };
-    const label = !one ? `Объектов: ${refs.length}` : one.kind === "zone" ? `Зона «${zoneOf(sc, one.id)?.title ?? one.id}»` : `Элемент «${one.id}»`;
+    const fieldTitle = (id: string) => doc.fields?.find((f) => f.id === id)?.title ?? id;
+    const label = !one ? `Объектов: ${refs.length}`
+      : one.kind === "zone" ? `Зона «${zoneOf(sc, one.id)?.title ?? one.id}»`
+        : one.kind === "field" ? `Место поля «${fieldTitle(one.id)}»` : `Элемент «${one.id}»`;
     setMenu({ label, at, entries: objectMenu(sc, refs, state), status: { kind: "objectMenu", label } });
   };
 
+  // The link of a problem (decision Э4-12): the tab, the selection and, for a font, «Шрифты» of the look.
   const goProblem = useCallback((index: number | null) => {
     if (index === null) return;
     const issue = issues[index];
     if (!issue) return;
     setProblem(index);
-    dispatch({ type: "select", where: issue.where as Selection });
-  }, [issues]);
+    const t = problemTarget(issue.where);
+    if (t.tab === "reactions") { openEvent(t.select); return; }
+    setLeftTab("structure");
+    if (t.fonts) setLookFonts((n) => n + 1);
+    dispatch({ type: "select", where: t.select });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [issues, prefs]);
 
   const run = useCallback((cmd: MenuCommand, arg?: string) => {
     const s = stRef.current;
@@ -955,6 +1132,14 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     const one = obj && obj.refs.length === 1 ? obj.refs[0] : null;
     const hit = menuHit.current;
     if (cmd === "galleryView") { if (arg) setGSize(arg as TileSize); return; }
+    if (cmd === "newFieldText" || cmd === "newFieldCheck" || cmd === "newFieldChoice") {
+      setPendingPlace(null);
+      setNewField(cmd === "newFieldText" ? "text" : cmd === "newFieldCheck" ? "check" : "choice");
+      return;
+    }
+    if (cmd === "pickField") { if (arg) placePending(arg); return; }
+    // «Новое поле ▸» of the field pick: the window of card 5.10, the field stands in the waiting frame.
+    if (cmd === "pickNewField") { if (arg) setNewField(arg as FieldKind); return; }
     if (cmd === "escape" && !menu && view === "gallery") {
       if (renamingMedia) setRenamingMedia(null);
       else setView("scene");
@@ -1055,6 +1240,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         if (!dev || !sc || !shownScene) return;
         const refs: ObjectRef[] = [
           ...(sc.elements ?? []).filter((e) => !isSceneShot(sc, e.id)).map((e): ObjectRef => ({ kind: "element", id: e.id })),
+          ...(showFields ? sc.fields ?? [] : []).map((p): ObjectRef => ({ kind: "field", id: p.field })),
           ...(sc.zones ?? []).map((z): ObjectRef => ({ kind: "zone", id: z.id })),
         ];
         if (refs.length) dispatch({ type: "selectMany", items: refs.map((r) => selectionOf(dev, shownScene, r)) });
@@ -1063,7 +1249,9 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "toggleHidden":
         if (obj) {
           const sc = sceneOf(doc, obj.device, obj.scene);
-          const hidden = obj.refs.every((r) => (r.kind === "zone" ? sc?.zones?.find((z) => z.id === r.id)?.hidden : sc?.elements?.find((e) => e.id === r.id)?.hidden) === true);
+          const hidden = obj.refs.every((r) => (r.kind === "zone" ? sc?.zones?.find((z) => z.id === r.id)?.hidden
+            : r.kind === "field" ? sc?.fields?.find((p) => p.field === r.id)?.hidden
+              : sc?.elements?.find((e) => e.id === r.id)?.hidden) === true);
           apply(hidden ? "Показать" : "Скрыть", (d) => setHidden(d, obj.device, obj.scene, obj.refs, !hidden));
         }
         return;
@@ -1075,8 +1263,11 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         return;
       case "bindElement":
         if (obj) {
-          const zones = obj.refs.filter((r) => r.kind === "zone");
-          apply("Привязать к элементу", (d) => zones.reduce<Scenario | null>((acc, z) => bindZone(acc ?? d, obj.device, obj.scene, z.id, arg || undefined) ?? acc, null));
+          const zones = obj.refs.filter((r) => r.kind === "zone" || r.kind === "field");
+          const bind = (d: Scenario, r: ObjectRef) => (r.kind === "field"
+            ? bindField(d, obj.device, obj.scene, r.id, arg || undefined)
+            : bindZone(d, obj.device, obj.scene, r.id, arg || undefined));
+          apply("Привязать к элементу", (d) => zones.reduce<Scenario | null>((acc, z) => bind(acc ?? d, z) ?? acc, null));
         }
         return;
       case "layerFront":
@@ -1103,6 +1294,43 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "insertZoneRect": setView("scene"); insertZoneAt("rect", hit?.at ?? null); return;
       case "insertZoneEllipse": setView("scene"); insertZoneAt("ellipse", hit?.at ?? null); return;
       case "insertZonePolygon": setView("scene"); setTool("polygon"); return;
+      case "insertFieldPlace": setView("scene"); insertFieldPlaceAt(hit?.at ?? null); return;
+      case "toolField": setTool("field"); return;
+      case "showFields": setShowFields((v) => !v); return;
+      case "openFieldDef": if (cur?.kind === "fieldPlace") dispatch({ type: "select", where: { kind: "field", field: cur.field } }); return;
+      case "reactions":
+        if (cur?.kind === "zone") openEvent({ kind: "event", device: cur.device, scene: cur.scene, event: `zone:${cur.zone}` });
+        if (cur?.kind === "fieldPlace") openEvent({ kind: "event", device: cur.device, scene: cur.scene, event: `field:${cur.field}` });
+        if (cur?.kind === "key") openEvent({ kind: "event", device: cur.device, scene: cur.scene, event: `key:${cur.key}` });
+        return;
+      case "recordKey":
+        if (cur?.kind === "key") setKeyRec({ device: cur.device, scene: cur.scene, key: cur.key });
+        return;
+      case "insertKey": {
+        // A new binding opens in the recording; the first press writes it (decisions Э4-3, Э4-21).
+        const dev = devOf(doc, cur);
+        const at = cur && "scene" in cur && cur.device === dev ? cur.scene : shownScene;
+        if (!dev || !at) return;
+        setPendingPlace(null);
+        if (!prefs.right) setPrefs({ ...prefs, right: true });
+        setKeyRec({ device: dev, scene: at, key: null });
+        return;
+      }
+      case "rxAddEffect":
+      case "rxAddCase":
+      case "rxSource":
+      case "rxClear": {
+        if (cur?.kind !== "event") return;
+        const addr = { device: cur.device, scene: cur.scene, event: eventOf(cur.event) };
+        if (cmd === "rxSource") { setLeftTab("structure"); dispatch({ type: "select", where: sourceSelection(cur.device, cur.scene, addr.event) }); return; }
+        if (cmd === "rxClear") { apply("Убрать все реакции", (d) => withEvent(d, addr, () => ({}))); return; }
+        if (cmd === "rxAddCase") { apply("Добавить условие", (d) => addBranch(d, addr, { when: EMPTY_WHEN, effects: [] })?.scenario ?? null); return; }
+        const v = doc.variants.find((x) => x.id === cur.device);
+        const sc = sceneOf(doc, cur.device, cur.scene);
+        const e = v && sc ? newEffect(doc, v, sc, "goto") : null;
+        if (e) apply("Добавить реакцию", (d) => addBranch(d, addr, { effects: [e] })?.scenario ?? null);
+        return;
+      }
       case "toolSelect": setTool("select"); return;
       case "toolRect": setTool("rect"); return;
       case "toolEllipse": setTool("ellipse"); return;
@@ -1129,6 +1357,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
             apply("Дублировать", () => r.scenario, null);
             dispatch({ type: "selectMany", items: r.created.map((c) => selectionOf(obj.device, obj.scene, c)) });
           }
+          // A field stands on a scene once: there is no copy of its place to make here (card 3.15).
+          if (obj.refs.some((x) => x.kind === "field")) toast({ tone: "info", title: ONCE_TIP });
         } else if (scene) {
           const r = duplicateScene(doc, scene.device, scene.scene);
           if (r) apply("Дублировать сцену", () => r.scenario, { kind: "scene", device: scene.device, scene: r.created });
@@ -1143,6 +1373,9 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         break;
       }
       case "delete":
+        if (cur?.kind === "operation") { onDeleteOperation(cur.operation); break; }
+        if (cur?.kind === "goalCheck") { apply("Удалить проверку", (d) => removeGoalCheck(d, cur.index), { kind: "goal" }); break; }
+        if (cur?.kind === "key") { apply("Удалить сочетание клавиш", (d) => removeKey(d, cur.device, cur.scene, cur.key), { kind: "scene", device: cur.device, scene: cur.scene }); break; }
         if (removeSelectedVertex()) break;
         if (obj) deleteRefs(obj.device, obj.scene, obj.refs);
         else if (scene) setAskDelete({ device: scene.device, scene: scene.scene });
@@ -1189,12 +1422,13 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         const row = document.querySelector(".tb-simed-left .ou-tree__node.is-selected > .ou-tree__row");
         const r = row?.getBoundingClientRect();
         const at = r ? { x: r.left + 24, y: r.bottom + 4 } : { x: 320, y: 200 };
-        if (cur && (cur.kind === "zone" || cur.kind === "element")) rowMenuAt(cur, at);
+        if (cur && (cur.kind === "zone" || cur.kind === "element" || cur.kind === "fieldPlace" || cur.kind === "event" || cur.kind === "key")) rowMenuAt(cur, at);
         else sceneMenuAt(at);
         break;
       }
       case "escape":
-        if (menu) { closeMenu(); break; }
+        if (menu) { closeMenu(); if (pendingPlace) setPendingPlace(null); break; }
+        if (pendingPlace) { setPendingPlace(null); break; }
         if (canvas.current?.cancelDraw()) break;
         if (tool !== "select") { setTool("select"); break; }
         if (s.vertex !== null) { dispatch({ type: "selectVertex", index: null }); break; }
@@ -1203,7 +1437,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       default:
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status.canSave, status.canPublish, save, dirty, apply, prefs, issues, problem, goProblem, sceneMenuAt, view, shownScene, tool, menu, renamingMedia, openG, sceneOpen]);
+  }, [status.canSave, status.canPublish, save, dirty, apply, prefs, issues, problem, goProblem, sceneMenuAt, view, shownScene, tool, menu, renamingMedia, openG, sceneOpen, showFields, pendingPlace]);
 
   /**
    * Keys of the canvas the key map leaves to it: arrows move the selected objects or vertex by 1 px, with Shift by
@@ -1237,7 +1471,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     }
     if (e.key === "Enter") return canvas.current?.closeDraw() ?? false;
     if (e.shiftKey) return false;
-    const tools: Record<string, CanvasTool> = { KeyV: "select", KeyR: "rect", KeyE: "ellipse", KeyP: "polygon" };
+    const tools: Record<string, CanvasTool> = { KeyV: "select", KeyR: "rect", KeyE: "ellipse", KeyP: "polygon", KeyF: "field" };
     const t = tools[e.code];
     if (t && !noScenes) { setTool(t); return true; }
     return false;
@@ -1319,6 +1553,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     canPaste,
     sceneOpen,
     showZones,
+    showFields,
   });
 
   /** Drags a side panel's splitter. */
@@ -1367,7 +1602,65 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         setView("scene");
       }
       setMenu({ label: "Добавить", at, entries: sceneAddMenu() });
+    } else if (item.add === "fieldMenu") {
+      setMenu({ label: "Новое поле", at, entries: fieldAddMenu() });
+    } else if (item.add === "operation") {
+      const r = addOperation(present, newOperationTitle(present));
+      if (r) apply("Добавить операцию", () => r.scenario, { kind: "operation", operation: r.id });
+    } else if (item.add === "goalCheck") {
+      const r = addGoalCheck(present, firstGoalAtoms(present));
+      if (r) apply("Добавить проверку", () => r.scenario, { kind: "goalCheck", index: r.index });
+    } else if (item.add === "case" && item.sel.kind === "event") {
+      const w = item.sel;
+      apply("Добавить условие", (d) => addBranch(d, { device: w.device, scene: w.scene, event: eventOf(w.event) }, { when: EMPTY_WHEN, effects: [] })?.scenario ?? null, w);
     }
+  };
+
+  /** The event in the «Реакции» tab: «Добавить реакцию» and the arrows of the properties of a source (card 6.1). */
+  const openEvent = (where: Selection) => {
+    if (!prefs.left || prefs.scenarioFolded) setPrefs({ ...prefs, left: true, scenarioFolded: false });
+    setLeftTab("reactions");
+    dispatch({ type: "select", where });
+  };
+
+  /** «Убрать вариант» (decision 96): without references at once, else the dialog of card 5.9. */
+  const onRemoveOption = (field: string, value: string) => {
+    const doc = stRef.current.history.present;
+    if (referencesTo(doc, { kind: "option", field, value }).length) setOptionDel({ field, value });
+    else apply("Убрать вариант", (d) => removeOption(d, field, value));
+  };
+
+  /** A new id of an operation: every reference follows it, as with a field (card 8.2). */
+  const onOperationId = (operation: string, id: string): string | null => {
+    const r = renameOperationId(stRef.current.history.present, operation, id);
+    if (!r) return null;
+    apply("Изменить идентификатор операции", () => r.scenario, { kind: "operation", operation: id });
+    if (r.count > 0) toast({ tone: "info", title: `Ссылок обновлено: ${r.count}`, action: { label: "Отменить", onClick: () => dispatch({ type: "undo" }) } });
+    return null;
+  };
+
+  /** «Удалить операцию»: without references at once, else the dialog of card 8.16. */
+  const onDeleteOperation = (operation: string) => {
+    const doc = stRef.current.history.present;
+    if (referencesTo(doc, { kind: "operation", id: operation }).length) setOperationDel(operation);
+    else apply("Удалить операцию", (d) => deleteOperation(d, operation), { kind: "section", section: "operations" });
+  };
+
+  /** The chevron of a place: the scene for its entering, else the event in the «Реакции» tab. */
+  const onGoPlace = (place: EventPlace) => {
+    if (place.event === "enter") {
+      setLeftTab("structure");
+      dispatch({ type: "select", where: { kind: "scene", device: place.device, scene: place.scene } });
+    } else openEvent(eventSelection(place.device, place.scene, place.event));
+  };
+
+  /** A new id of a field: every reference follows it, the window says how many it rewrote. */
+  const onFieldId = (field: string, id: string): string | null => {
+    const r = renameFieldId(stRef.current.history.present, field, id);
+    if (!r) return null;
+    apply("Изменить идентификатор поля", () => r.scenario, { kind: "field", field: id });
+    if (r.count > 0) toast({ tone: "info", title: `Ссылок обновлено: ${r.count}`, action: { label: "Отменить", onClick: () => dispatch({ type: "undo" }) } });
+    return null;
   };
   const onTreeMenu = (item: TreeItem, at: { x: number; y: number }) => {
     if (!item.menu) return;
@@ -1378,6 +1671,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   };
   const onTreeHidden = (item: TreeItem) => {
     const w = item.sel;
+    if (w.kind === "fieldPlace") apply(item.hidden ? "Показать" : "Скрыть", (d) => setHidden(d, w.device, w.scene, [{ kind: "field", id: w.field }], !item.hidden));
     if (w.kind === "zone") apply(item.hidden ? "Показать" : "Скрыть", (d) => setHidden(d, w.device, w.scene, [{ kind: "zone", id: w.zone }], !item.hidden));
     if (w.kind === "element") apply(item.hidden ? "Показать" : "Скрыть", (d) => setHidden(d, w.device, w.scene, [{ kind: "element", id: w.element }], !item.hidden));
   };
@@ -1395,6 +1689,20 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     }
   };
   const treeExpanded = useMemo(() => [...expanded, ...autoOpen.filter((k) => !folded.includes(k))], [expanded, autoOpen, folded]);
+  // The «Реакции» tab: the scenes of the device shown, events and groups open unless folded (cards 6.1, 6.2).
+  const rxRoot = useMemo<TreeItem>(() => ({
+    key: "reactions-root",
+    sel: { kind: "scenario" },
+    label: "",
+    children: variant ? reactionsTree(present, variant, (sc) => thumbOf(present, sc)) : [],
+  }), [present, variant]);
+  const rxAuto = useMemo(() => openByDefault(rxRoot), [rxRoot]);
+  const rxExpanded = useMemo(() => [...rxOpen, ...rxAuto.filter((k) => !rxFolded.includes(k))], [rxOpen, rxAuto, rxFolded]);
+  const onRxExpanded = (keys: string[]) => {
+    const auto = new Set(rxAuto);
+    setRxOpen(keys.filter((k) => !auto.has(k)));
+    setRxFolded([...rxFolded.filter((k) => !auto.has(k)), ...rxAuto.filter((k) => !keys.includes(k))]);
+  };
   const onTreeExpanded = (keys: string[]) => {
     const auto = new Set(autoOpen);
     setExpanded(keys.filter((k) => !auto.has(k)));
@@ -1452,16 +1760,22 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         present={present}
         device={device}
         sceneId={shownScene}
-        selection={canvasSelection(objs, device, shownScene)}
+        selection={{ ...canvasSelection(sel?.kind === "event" ? [sourceSelection(sel.device, sel.scene, eventOf(sel.event))] : objs, device, shownScene), option: fieldOption }}
         vertex={st.vertex}
         tool={tool}
         showZones={showZones}
+        showFields={showFields}
+        onOption={setFieldOption}
+        onFieldFrame={(frame) => openFieldPick({ device, scene: shownScene, frame })}
+        pendingFrame={pendingPlace && pendingPlace.device === device && pendingPlace.scene === shownScene ? pendingPlace.frame : null}
         dispatch={dispatch}
         onToolDone={() => setTool("select")}
         onScale={setScale}
         onContextMenu={canvasMenu}
         onRemoveVertex={() => { removeSelectedVertex(); }}
-        status={menu?.status ?? null}
+        status={menu?.status ?? (keyRec ? { kind: "keyRecord" } : null)}
+        pipette={!!pipette}
+        onPick={(color) => { const pp = pipette; setPipette(null); pp?.take(color); }}
         vertexMin={vertexMin}
         onDropMedia={(media, at) => {
           const r = addElement(stRef.current.history.present, device, shownScene, media, at);
@@ -1488,11 +1802,12 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         canRedo={st.history.future.length > 0}
         undoLabel={undoLabel(st.history)}
         redoLabel={redoLabel(st.history)}
-        canDelete={selScene !== null || !!objects}
+        canDelete={selScene !== null || !!objects || sel?.kind === "key" || sel?.kind === "operation" || sel?.kind === "goalCheck"}
         canCut={!!objects}
         canPaste={canPaste}
         tool={tool}
         showZones={showZones}
+        showFields={showFields}
         scale={scale}
         onZoom={(z) => canvas.current?.zoomTo(z)}
         view={view}
@@ -1548,6 +1863,25 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
               link={{ ...linked, onLink: () => { void linked.link(); }, onResume: () => { void linked.resume(); }, onFinish: linked.finish }}
               imagesHeight={imagesH === null ? undefined : `${imagesH}px`}
               onImagesSplitter={dragImagesSplitter}
+              tab={leftTab}
+              onTab={setLeftTab}
+              reactions={(
+                <ScenarioTree
+                  root={rxRoot}
+                  hideRoot
+                  ariaLabel="Реакции сценария"
+                  selection={sel}
+                  expanded={rxExpanded}
+                  onExpandedChange={onRxExpanded}
+                  onSelect={(where) => dispatch({ type: "select", where })}
+                  onAdd={onTreeAdd}
+                  onRowMenu={onTreeMenu}
+                  renaming={null}
+                  onRename={() => undefined}
+                  onRenameEnd={() => undefined}
+                  mediaUrl={(f) => f}
+                />
+              )}
               structure={(
                 <ScenarioTree
                   root={root}
@@ -1583,16 +1917,50 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           <aside className="tb-simed-right">
             <Inspector
               scenario={present}
-              selection={sel}
+              selection={pipette ? pipette.sel : sel}
+              pipette={pipetteHost}
               onRenameScene={(d, x, title) => apply("Переименовать сцену", (doc) => renameScene(doc, d, x, title))}
               onMakeStart={(d, x) => apply("Сделать сцену стартовой", (doc) => setStartScene(doc, d, x))}
               onMenu={inspectorMenuAt}
               onSceneId={onSceneId}
               vertex={st.vertex}
               apply={apply}
+              applyMerged={(label, run, merge) => dispatch({ type: "apply", label, run, merge })}
+              onFieldKind={(field, kind) => dispatch({ type: "fieldKind", field, kind })}
+              onFieldId={onFieldId}
+              onRemoveOption={onRemoveOption}
               onSelect={(where) => dispatch({ type: "select", where })}
+              onGoSource={(where) => { setLeftTab("structure"); dispatch({ type: "select", where }); }}
+              onOpenEvent={openEvent}
               onReplace={(at) => setMenu({ label: "Заменить изображение", at, entries: replaceItem().children ?? [] })}
               image={imageActions}
+              fieldOption={fieldOption}
+              onFieldOption={setFieldOption}
+              onPickListImage={() => { if (sel?.kind === "fieldPlace") setListPick({ device: sel.device, scene: sel.scene, field: sel.field }); }}
+              pendingPlace={pendingPlace}
+              onPickPending={placePending}
+              onPendingFrame={(frame) => setPendingPlace((pp) => (pp ? { ...pp, frame } : pp))}
+              newKey={keyRec && keyRec.key === null ? keyRec : null}
+              onNewKey={(keys) => {
+                const kr = keyRec;
+                setKeyRec(null);
+                if (!kr) return;
+                const r = addKey(stRef.current.history.present, kr.device, kr.scene, keys);
+                if (r) apply("Добавить сочетание клавиш", () => r.scenario, { kind: "key", device: kr.device, scene: kr.scene, key: r.id });
+              }}
+              onCancelNewKey={() => setKeyRec(null)}
+              onOperationId={onOperationId}
+              onDeleteOperation={onDeleteOperation}
+              onGoPlace={onGoPlace}
+              lookFonts={sel?.kind === "look" ? lookFonts : 0}
+              onPreset={(device, key) => {
+                const change = presetChange(stRef.current.history.present, device, key);
+                if (!change) return;
+                if (change.scenes > 0) setPresetAsk({ device, key, change });
+                else apply("Сменить предустановку", (d) => setDevicePreset(d, device, key));
+              }}
+              recordingKey={!!keyRec && sel?.kind === "key" && keyRec.key === sel.key && keyRec.scene === sel.scene && keyRec.device === sel.device}
+              onRecordingKey={(on) => setKeyRec(on && sel?.kind === "key" ? { device: sel.device, scene: sel.scene, key: sel.key } : null)}
             />
           </aside>
         )}
@@ -1607,7 +1975,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         onCloseChecks={() => setPrefs({ ...prefs, checks: false })}
       />
 
-      {menu && <PopupMenu label={menu.label} entries={menu.entries} at={menu.at} onCommand={run} onClose={closeMenu} />}
+      {menu && <PopupMenu label={menu.label} heading={menu.heading} entries={menu.entries} at={menu.at} onCommand={run} onClose={closeMenu} onCancel={menu.onCancel} />}
 
       <ModalDialog
         open={askDelete !== null}
@@ -1690,6 +2058,92 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           onClose={() => setMoving(null)}
         />
       )}
+      {newField && (
+        <FieldNewDialog
+          scenario={present}
+          kind={newField}
+          sceneTitle={pendingPlace ? sceneOf(present, pendingPlace.device, pendingPlace.scene)?.title ?? pendingPlace.scene : undefined}
+          onClose={() => setNewField(null)}
+          onCreate={(title, fill) => {
+            const init = { title, kind: newField, fill: newField === "text" ? fill : undefined };
+            setNewField(null);
+            const pp = pendingPlace;
+            if (pp) {
+              // «Новое поле ▸» of the field pick: the field and its place on the scene are one edit (card 5.10).
+              const r = addFieldWithPlace(stRef.current.history.present, init, pp.device, pp.scene, pp.frame);
+              setPendingPlace(null);
+              setTool("select");
+              if (r) apply("Добавить поле", () => r.scenario, { kind: "fieldPlace", device: pp.device, scene: pp.scene, field: r.id });
+              return;
+            }
+            const r = addField(stRef.current.history.present, init);
+            if (r) apply("Добавить поле", () => r.scenario, { kind: "field", field: r.id });
+          }}
+        />
+      )}
+      {listPick && (
+        <PickDialog
+          scenario={present}
+          title="Изображение раскрытого списка"
+          description={`Поле «${present.fields?.find((f) => f.id === listPick.field)?.title ?? listPick.field}»`}
+          action="Выбрать"
+          actionIcon="image"
+          mediaUrl={(f) => f}
+          onPick={(media) => {
+            const t = listPick;
+            setListPick(null);
+            apply("Изображение списка", (d) => setListImage(d, t.device, t.scene, t.field, media));
+          }}
+          onClose={() => setListPick(null)}
+        />
+      )}
+      {optionDel && (() => {
+        const f = present.fields?.find((x) => x.id === optionDel.field);
+        const o = f?.options?.find((x) => x.value === optionDel.value);
+        if (!f || !o) return null;
+        const refs = referencesTo(present, { kind: "option", field: f.id, value: o.value });
+        return (
+          <ReferencesDialog
+            title={`Удалить вариант «${o.label}»?`}
+            description={referencesLead("вариант", refs.length)}
+            lines={referenceLines(present, refs)}
+            onClose={() => setOptionDel(null)}
+            onDelete={() => {
+              setOptionDel(null);
+              apply("Убрать вариант", (d) => removeOption(d, f.id, o.value));
+            }}
+          />
+        );
+      })()}
+      {presetAsk && (
+        <PresetDialog
+          preset={presetAsk.key}
+          change={presetAsk.change}
+          onClose={() => setPresetAsk(null)}
+          onChange={() => {
+            const { device, key } = presetAsk;
+            setPresetAsk(null);
+            apply("Сменить предустановку", (d) => setDevicePreset(d, device, key));
+          }}
+        />
+      )}
+      {operationDel && (() => {
+        const o = present.operations?.find((x) => x.id === operationDel);
+        if (!o) return null;
+        const refs = referencesTo(present, { kind: "operation", id: o.id });
+        return (
+          <ReferencesDialog
+            title={`Удалить операцию «${o.title}»?`}
+            description={referencesLead("операцию", refs.length)}
+            lines={referenceLines(present, refs, "operation")}
+            onClose={() => setOperationDel(null)}
+            onDelete={() => {
+              setOperationDel(null);
+              apply("Удалить операцию", (d) => deleteOperation(d, o.id), { kind: "section", section: "operations" });
+            }}
+          />
+        );
+      })()}
       {folderDel && folderOf(present, folderDel) && (() => {
         const c = folderContents(present, folderDel);
         return (

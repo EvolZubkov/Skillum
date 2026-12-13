@@ -6,7 +6,9 @@
  * `POST /upload` — accepts a file, moves it into the store under a checksum-derived key
  * and writes (or reuses) a registry row. The answer keeps its historical field names
  * (`url`, `mime`, `originalName`, `size`) because the editor reads them; `url` is now the
- * canonical `/api/media/<id>` instead of a path into a public static mount.
+ * canonical `/api/media/<id>` instead of a path into a public static mount. A font of a scenario
+ * (plan Э4, decision Э4-10) is recognised by its own bytes, held to the scenario's font limit and
+ * stored under the media type its bytes name, whatever the browser called it.
  */
 import { Router, type Request, type Response } from "express";
 import path from "node:path";
@@ -22,6 +24,8 @@ import { reindexAllUsages } from "../services/media/usage-index";
 import { isAdminOrSuper } from "../services/test-access";
 import { FOREIGN_KEY_VIOLATION, isUniqueViolation, pgErrorCode } from "../utils/pg-error";
 import type { MediaAsset } from "@shared/schema";
+import { MAX_FONT_BYTES } from "@shared/sim/limits";
+import { readFontInfo } from "../services/sim/font-info";
 
 const router = Router();
 
@@ -47,6 +51,21 @@ router.post("/upload", requireAuth, mediaUpload.single("file"), async (req: Requ
   // (e.g. Cyrillic) original name arrives mojibake — re-decode it to UTF-8.
   const originalName = Buffer.from(req.file.originalname, "latin1").toString("utf8");
 
+  let mimeType = req.file.mimetype;
+  if (/\.(woff2|woff|ttf|otf)$/i.test(originalName)) {
+    const head = Buffer.alloc(4);
+    const fd = fs.openSync(req.file.path, "r");
+    try { fs.readSync(fd, head, 0, 4, 0); } finally { fs.closeSync(fd); }
+    const font = readFontInfo(head);
+    const refusal = !font.mimeType ? { status: 415, error: "Not a WOFF2, WOFF, TTF or OTF font" }
+      : req.file.size > MAX_FONT_BYTES ? { status: 413, error: "Font is larger than 1 MB" } : null;
+    if (refusal) {
+      fs.rmSync(req.file.path, { force: true });
+      return res.status(refusal.status).json({ error: refusal.error });
+    }
+    mimeType = font.mimeType!;
+  }
+
   try {
     const ext = path.extname(originalName).toLowerCase();
     const stored = await mediaStore.putFile(req.file.path, ext);
@@ -58,9 +77,9 @@ router.post("/upload", requireAuth, mediaUpload.single("file"), async (req: Requ
         asset = await storage.createMediaAsset({
           checksum: stored.checksum,
           storageKey: stored.storageKey,
-          mimeType: req.file.mimetype,
+          mimeType,
           byteSize: stored.byteSize,
-          kind: kindOf(req.file.mimetype),
+          kind: kindOf(mimeType),
           originalName,
           title: originalName.replace(/\.[^.]+$/, "") || originalName,
           ownerId,

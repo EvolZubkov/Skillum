@@ -38,6 +38,12 @@ export const DESKTOP_PRESETS: readonly DevicePreset[] = [
   { key: "monitor-qhd", title: "Монитор QHD", type: "desktop", screen: { w: 2560, h: 1440 }, dpr: 1 },
 ];
 
+/**
+ * The id of the element that holds a scene's screenshot: a loaded screenshot becomes a scene whose element `bg`
+ * shows it at 0, 0 (decision 61). The checks compare it with the device's screen (decision Э4-19).
+ */
+export const SCREENSHOT_ELEMENT_ID = "bg";
+
 /** The preset a new scenario's device starts from (card 2.1). */
 export const DEFAULT_PRESET_KEY = "monitor-wuxga";
 

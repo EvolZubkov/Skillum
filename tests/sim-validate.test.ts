@@ -120,6 +120,18 @@ describe("модель: ветки и условия", () => {
     expect(errors.join("\n")).toContain("ветка без условия должна быть последней");
   });
 
+  it("ветка, у которой не осталось условий, — ошибка даже последней (карточка 5.9)", () => {
+    const { errors } = verdict((s) => {
+      zone(s, "home", "home-inbox").branches = [{ when: { all: [] }, effects: [{ goto: "list" }] }];
+    });
+    expect(errors).toEqual([expect.stringContaining("у ветки не осталось условий — задайте условие или уберите ветку")]);
+  });
+
+  it("проверка цели, у которой не осталось условий, — ошибка (карточка 8.16)", () => {
+    const { errors } = verdict((s) => { s.goal!.checks[0].when = { all: [] }; });
+    expect(errors).toEqual([expect.stringContaining("не осталось условий — задайте условие или удалите проверку")]);
+  });
+
   it("«иначе» при ветке без условия", () => {
     const { errors } = verdict((s) => { zone(s, "home", "home-inbox").otherwise = [{ goto: "list" }]; });
     expect(errors.join("\n")).toContain("при ветке без условия «иначе» не бывает");

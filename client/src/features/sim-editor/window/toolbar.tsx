@@ -6,7 +6,7 @@
  * the run device, the panel toggles. Tips carry the shortcut from the key map. Tools of later stages
  * stand in place and are disabled (plan Э2, decision Э2-9). Stage Э3 brings the canvas tools to life: «Выбор» and
  * the three zone shapes, «Показывать зоны действий», the scale (decisions Э3-6, Э3-7); the gallery view has neither
- * the canvas tools nor the scale (decision Э3-17).
+ * the canvas tools nor the scale (decision Э3-17). Stage Э4 brings «Место поля» and «Показывать поля» (decision Э4-7).
  */
 import { useState, type ReactNode } from "react";
 import { IconButton, Select, Separator, Tag } from "@skillum/ui-kit";
@@ -47,6 +47,8 @@ export interface ToolbarProps {
   onCommand: (command: MenuCommand) => void;
   tool?: CanvasTool;
   showZones?: boolean;
+  /** «Показывать поля» (decision Э4-7). */
+  showFields?: boolean;
   /** The scale of the canvas. */
   scale?: number;
   /** A scale picked in the list. */
@@ -132,11 +134,11 @@ export function Toolbar(p: ToolbarProps) {
             <Tool icon="square" label="Прямоугольная зона (R)" active={p.tool === "rect"} onClick={() => run("toolRect")} />
             <Tool icon="circle" label="Эллипс (E)" active={p.tool === "ellipse"} onClick={() => run("toolEllipse")} />
             <Tool icon="pentagon" label="Многоугольник (P)" active={p.tool === "polygon"} onClick={() => run("toolPolygon")} />
-            <Tool icon="text-cursor-input" label="Место поля (F)" disabled />
+            <Tool icon="text-cursor-input" label="Место поля (F)" active={p.tool === "field"} onClick={() => run("toolField")} />
           </Group>
           <Sep />
           <Group>
-            <Tool icon="rectangle-ellipsis" label="Показывать поля" disabled />
+            <Tool icon="rectangle-ellipsis" label="Показывать поля" active={p.showFields !== false} onClick={() => run("showFields")} />
             <Tool icon="square-dashed" label="Показывать зоны действий" active={p.showZones !== false} onClick={() => run("showZones")} />
           </Group>
           <Sep />

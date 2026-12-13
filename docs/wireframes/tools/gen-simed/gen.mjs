@@ -652,6 +652,13 @@ add('key', 'Р1', 'сочетание клавиш', state({
   center: sceneCenter('form', { fields: true, faded: new Set(S.form.zones.map((z) => z.id)) }, { fields: true }),
   right: keyPanel('form', 'form-ctrl-s'),
 }));
+// «Записать» (decision Э4-21): the box waits for the keys; Esc is recorded like any key, «Отмена» or a click outside
+// keeps Ctrl+S.
+add('key-record', 'Р1', 'сочетание клавиш: запись', state({
+  id: 'key-record', left: left(tree({ sel: { scene: 'form', kind: 'key', id: 'form-ctrl-s' } })),
+  center: sceneCenter('form', { fields: true, faded: new Set(S.form.zones.map((z) => z.id)) }, { fields: true, status: 'Нажмите сочетание · клик мимо или «Отмена» — оставить прежнее' }),
+  right: keyPanel('form', 'form-ctrl-s', { recording: true }),
+}));
 
 // Ends are reactions (owner, 2026-10-18): «Провал» on entering the scene «Документ удалён», and under a condition of
 // «Отмена»; «Завершить прогон» on entering «Документ зарегистрирован».
@@ -707,6 +714,16 @@ add('device', 'Р1', 'устройство', state({
   id: 'device', left: left(tree({ sel: { kind: 'device', id: 'wuxga' } })),
   center: sceneCenter('home'), right: deviceProps(),
 }));
+// A new preset for a device with scenes (decision Э4-19): the screenshots stop matching the screen, the markup stays.
+add('device-preset', 'Р1', 'устройство: сменить предустановку', state({
+  id: 'device-preset', left: left(tree({ sel: { kind: 'device', id: 'wuxga' } })),
+  center: sceneCenter('home'), right: deviceProps(),
+  overlay: dialog({
+    size: 'm', icon: 'monitor', tone: 'warning', title: 'Сменить экран на 1920 × 1080?',
+    desc: `Скриншоты ${Object.keys(SCENE_TITLE).length} сцен сделаны для 1920 × 1200 и перестанут совпадать с экраном. Зоны, элементы и места полей останутся на месте: замените скриншоты и проверьте разметку. Действие отменяется Ctrl+Z.`,
+    foot: `${btn('Отмена', { go: 'device' })}${btn('Сменить', { v: 'primary' })}`,
+  }),
+}));
 add('field-def', 'Р1', 'поле сценария', state({
   id: 'field-def', left: left(tree({ sel: { kind: 'field-def', id: 'num' } })),
   center: sceneCenter('form', { selField: 'num', fields: true, faded: new Set(S.form.zones.map((z) => z.id)) }, { fields: true }), right: fieldDefPanel('num'),
@@ -760,6 +777,18 @@ add('goal-check', 'Р1', 'проверка цели', state({
 add('operation-def', 'Р1', 'операция', state({
   id: 'operation-def', left: left(tree({ sel: { kind: 'operation', id: 'register' } })),
   center: sceneCenter('form-confirm'), right: operationPanel('register'),
+}));
+// Removing an operation the scenario refers to (decision Э4-17, as with an option — decision 96): the dialog names every
+// reference and what becomes of it; without references the operation goes at once.
+add('operation-delete', 'Р1', 'операция: удалить со ссылками', state({
+  id: 'operation-delete', left: left(tree({ sel: { kind: 'operation', id: 'register' } })),
+  center: sceneCenter('form-confirm'), right: operationPanel('register'),
+  overlay: dialog({
+    size: 'm', icon: 'trash-2', tone: 'warning', title: 'Удалить операцию «Зарегистрировать документ»?',
+    desc: 'На операцию ссылаются 2 объекта сценария. После удаления ссылки уберутся. Действие отменяется Ctrl+Z.',
+    body: col(`${refItem('Клик «ОК» на сцене «Карточка · подтверждение»', 'Реакция «Отметить операцию» уберётся; реакция «Перейти: Документ зарегистрирован» останется')}${refItem('Проверка цели «Зарегистрировать документ: выполнена»', 'Условие с операцией уберётся — проверка без условий станет ошибкой проверок')}`, 3),
+    foot: `${btn('Отмена', { go: 'operation-def' })}${btn('Удалить', { v: 'destructive', icon: 'trash-2' })}`,
+  }),
 }));
 add('reactions-op', 'Р1', 'реакции: отметить операцию', state({
   id: 'reactions-op', left: rLeft({ scene: 'form-confirm', source: 'confirm-ok' }),
@@ -2195,9 +2224,9 @@ const SECTIONS = [
   ['Холст', ['scene', 'zone', 'polygon', 'element', 'element-affects', 'zone-element', 'polygon-edit', 'polygon-vertex-drag', 'polygon-vertex-min', 'polygon-vertex-menu', 'element-delete', 'canvas-menu-object', 'canvas-menu-empty', 'polygon-edge-menu', 'canvas-menu-element', 'canvas-marquee', 'canvas-menu-insert', 'insert-gallery', 'element-error', 'canvas-drop-file']],
   ['Поля', ['field-def', 'field-def-choice', 'field-option-delete', 'field-def-check', 'field', 'field-choice', 'field-check', 'field-list', 'field-pick', 'field-new']],
   ['Реакции', ['reactions-add', 'zone-cond', 'reactions-kinds', 'reactions-add-case', 'reactions-edit-fx', 'reactions', 'field-commit', 'reactions-choice', 'reactions-hover', 'end-finish', 'end', 'end-cond', 'reactions-op', 'reactions-op-new']],
-  ['Клавиатура', ['key', 'focus-order', 'menu-bar', 'group', 'menu-pick', 'cost', 'menu-desc', 'menu-context', 'menu-frame-edit']],
-  ['Сценарий и цель', ['scenario', 'scenario-settings', 'scenario-settings-research', 'goal-check', 'research', 'stage', 'look', 'look-pick', 'look-fonts', 'look-font-pick', 'look-font-custom', 'field-inherit', 'operation-def', 'goal-check-multi', 'goal']],
-  ['Устройства', ['device', 'devices', 'device-start', 'devices-two', 'device-copy', 'device-copied', 'scene-mirror', 'paste-recalc', 'paste-clear']],
+  ['Клавиатура', ['key', 'focus-order', 'menu-bar', 'group', 'menu-pick', 'cost', 'menu-desc', 'menu-context', 'menu-frame-edit', 'key-record']],
+  ['Сценарий и цель', ['scenario', 'scenario-settings', 'scenario-settings-research', 'goal-check', 'research', 'stage', 'look', 'look-pick', 'look-fonts', 'look-font-pick', 'look-font-custom', 'field-inherit', 'operation-def', 'goal-check-multi', 'goal', 'operation-delete']],
+  ['Устройства', ['device', 'devices', 'device-start', 'devices-two', 'device-copy', 'device-copied', 'scene-mirror', 'paste-recalc', 'paste-clear', 'device-preset']],
   ['Маршруты и карта', ['routes', 'routes-empty', 'route-new', 'route-first-link', 'route-first-path', 'route-edit', 'map', 'map-select', 'map-link-sel', 'map-link', 'map-link-menu', 'map-opt', 'map-zoom', 'map-routes-off', 'scene-ms', 'scene-ms-place', 'scene-ms-trap', 'scene-ms-draw', 'scene-ms-enter', 'scene-ms-link', 'scene-ms-fail', 'scene-ms-menu', 'scene-ms-menu-folded', 'map-link-action', 'scene-ms-all', 'scene-ms-final', 'scene-ms-key', 'scene-ms-final-event']],
   ['Прогон', ['run-device', 'run', 'run-done', 'run-axes', 'run-research', 'route-record', 'run-context']],
   ['Изображения', ['images-open', 'images-drag', 'library', 'upload-drop', 'upload', 'library-view', 'library-small', 'library-menu', 'library-preview', 'library-folder', 'replace-menu', 'replace-size', 'fragment', 'fragment-menu', 'fragment-mark', 'library-move', 'replace-done', 'replace-gallery', 'library-folder-off', 'library-folder-synced', 'library-rename', 'images-folder-new', 'images-folder-menu', 'library-replaced', 'images-folder-delete', 'library-folder-paused']],

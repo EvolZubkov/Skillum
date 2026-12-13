@@ -178,4 +178,7 @@ export const ACCEPTED = Object.freeze({
   'library-replaced': '2026-12-13', // 12.24
   'images-folder-delete': '2026-12-13', // 12.25
   'library-folder-paused': '2026-12-13', // 12.26
+  'key-record': '2026-12-13', // 7.10
+  'operation-delete': '2026-12-13', // 8.16
+  'device-preset': '2026-12-13', // 9.10
 });

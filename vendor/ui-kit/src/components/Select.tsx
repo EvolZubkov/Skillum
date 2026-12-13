@@ -54,6 +54,16 @@ export interface SelectProps<T extends string = string>
   /** Shown instead of the list when the query matches nothing. */
   emptyMessage?: React.ReactNode;
   /**
+   * A searchable Select whose value may be outside the list: when the query
+   * matches nothing, an action row under the empty message takes the query as
+   * it is — a click on it or Enter calls `onCreate` and closes the menu.
+   */
+  createOption?: {
+    /** The text of the action row for a query, e.g. «Использовать „PT Sans“». */
+    label: (query: string) => React.ReactNode;
+    onCreate: (query: string) => void;
+  };
+  /**
    * Adds a reset button to the trigger, shown once a value is picked. The
    * component never invents an «empty value» of its own — clearing is whatever
    * the owner of the value does here.
@@ -126,7 +136,7 @@ function SelectInner<T extends string = string>(
   {
     label, hint, error, size = 'm', tone, options, value, defaultValue, onChange,
     placeholder = 'Выберите…', disabled, fullWidth,
-    searchable, searchPlaceholder = 'Поиск…', emptyMessage = 'Ничего не найдено',
+    searchable, searchPlaceholder = 'Поиск…', emptyMessage = 'Ничего не найдено', createOption,
     onClear, clearLabel = 'Очистить', portal = false, returnFocus = true, id, name, className,
     ...rest
   }: SelectProps<T>,
@@ -166,11 +176,15 @@ function SelectInner<T extends string = string>(
   // A fresh query makes the previous cursor meaningless.
   useEffect(() => { setActiveIdx(shown.length ? 0 : -1); }, [query, shown.length]);
 
+  // A portalled menu spends its first frame hidden while it is measured, and a
+  // hidden input cannot take focus: the search is focused once the menu is placed.
+  const placed = !portal || menuPos !== null;
+
   // The query belongs to one visit of the menu, not to the field.
   useEffect(() => {
-    if (open) searchRef.current?.focus();
+    if (open) { if (placed) searchRef.current?.focus(); }
     else setQuery('');
-  }, [open]);
+  }, [open, placed]);
 
   useEffect(() => {
     if (!open) return;
@@ -182,7 +196,9 @@ function SelectInner<T extends string = string>(
       setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { setOpen(false); if (returnFocus) triggerRef.current?.focus(); }
+      // The Escape is spent on the menu: marked so, a host's own Escape (dropping a
+      // selection, closing a panel) leaves it alone.
+      if (e.key === 'Escape') { e.preventDefault(); setOpen(false); if (returnFocus) triggerRef.current?.focus(); }
     };
     document.addEventListener('mousedown', close);
     document.addEventListener('keydown', onKey);
@@ -242,6 +258,14 @@ function SelectInner<T extends string = string>(
     if (returnFocus) triggerRef.current?.focus();
   };
 
+  const create = () => {
+    const q = query.trim();
+    if (!createOption || !q) return;
+    createOption.onCreate(q);
+    setOpen(false);
+    if (returnFocus) triggerRef.current?.focus();
+  };
+
   const onSearchKeyDown: React.KeyboardEventHandler<HTMLInputElement> = (e) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -253,6 +277,7 @@ function SelectInner<T extends string = string>(
       e.preventDefault();
       const opt = shown[activeIdx];
       if (opt) handleSelect(opt);
+      else if (!shown.length) create();
     }
   };
 
@@ -297,7 +322,22 @@ function SelectInner<T extends string = string>(
         </div>
       )}
       {searchable && shown.length === 0 ? (
-        <div className="ou-select__empty" aria-live="polite">{emptyMessage}</div>
+        <>
+          <div className="ou-select__empty" aria-live="polite">{emptyMessage}</div>
+          {createOption && query.trim() && (
+            <ul className="ou-select__list" id={menuId} role="listbox" aria-labelledby={fieldId}>
+              <li
+                id={`${fieldId}-create`}
+                role="option"
+                aria-selected="false"
+                className="ou-select__opt is-active"
+                onClick={create}
+              >
+                {createOption.label(query.trim())}
+              </li>
+            </ul>
+          )}
+        </>
       ) : (
         <ul
           className={cn(

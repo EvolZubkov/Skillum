@@ -19,6 +19,8 @@ export interface CommitInputProps {
   prefix?: string;
   /** Fixed width of the field. */
   width?: number;
+  /** What an empty field says. */
+  placeholder?: string;
   /** In-place renaming (F2): the field takes the focus with its text selected, and ends by `onDone`. */
   inPlace?: boolean;
   /** In place: the value was applied, Esc was pressed, or the field was left. */
@@ -56,6 +58,7 @@ export function CommitInput(p: CommitInputProps) {
       aria-label={p.label}
       value={draft}
       prefix={p.prefix}
+      placeholder={p.placeholder}
       error={error ?? undefined}
       fullWidth
       onChange={(e) => setDraft(e.target.value)}

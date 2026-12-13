@@ -361,15 +361,19 @@ ${acc(`${accItem('Основное', basics, { open: rest })}${accItem('Реак
 }
 
 /**
- * Key binding properties.
+ * Key binding properties. Recording (decision Э4-21): the combination box waits for the keys, «Записать» becomes «Отмена».
  * @param {string} sceneId
  * @param {string} keyId
+ * @param {{recording?: boolean}} [o]
  * @returns {string}
  */
-export function keyPanel(sceneId, keyId) {
+export function keyPanel(sceneId, keyId, o = {}) {
   const k = { ...S[sceneId].keys.find((x) => x.id === keyId), title: 'Сохранить' };
+  const combo = o.recording
+    ? row(`<div class="ou-field ou-field--s" style="flex:1 1 auto"><div class="ou-field__box" style="border-color:var(--ou-accent-default);box-shadow:var(--ou-shadow-focus)"><input class="ou-field__input" type="text" value="" placeholder="Нажмите сочетание клавиш…" aria-label="Сочетание" readonly /></div></div>${btn('Отмена', { v: 'secondary', s: 's', go: 'key' })}`)
+    : row(`<span class="ou-kbd">Ctrl</span>${txt('+')}<span class="ou-kbd">S</span>${grow}${btn('Записать', { v: 'secondary', s: 's', icon: 'keyboard', go: 'key-record' })}`);
   return `${phead(`${SCENE_TITLE[sceneId]} › Сочетание клавиш`, k.keys)}
-${ff('Сочетание', row(`<span class="ou-kbd">Ctrl</span>${txt('+')}<span class="ou-kbd">S</span>${grow}${btn('Записать', { v: 'secondary', s: 's', icon: 'keyboard' })}`))}
+${ff('Сочетание', combo, o.recording ? { desc: 'Нажмите клавиши так, как их нажмёт участник. Записывается первое нажатие с клавишей, кроме Ctrl, Shift и Alt, — в том числе Esc' } : {})}
 ${ff('Название', inp(k.title ?? k.keys, { label: 'Название' }))}
 ${acc(`${accItem('Реакции', reactionsLink(sceneId, keyId), { open: true })}${accItem('Подсказка', area('', { label: 'Подсказка' }), { open: false })}${accItem('Оценка', priceField('Цена нажатия', '', '0,5', 'Сколько стоит нажатие этого сочетания при оценке эффективности: прогон сравнивают с самым дешёвым маршрутом до цели. Пусто — цена нажатия клавиши из настроек сценария'), { open: true })}`)}`;
 }

@@ -4,7 +4,8 @@
  * the menu of an object (4.12) and of several (only what they share), of an element with its layer order (4.15), of
  * the empty place with «Вставка ▸» at the point of the click (4.13), of a side of the selected polygon (4.14), of a
  * vertex (4.10), and of the zone and element rows of the tree (3.13, 3.14). Items, order, labels and the tips of
- * disabled items are those of the accepted wireframe; items of later stages stand in place, disabled (Э2-9).
+ * disabled items are those of the accepted wireframe; items of later stages stand in place, disabled (Э2-9). Stage Э4
+ * adds the menu of a field place (3.15) — on the canvas and on its row — and the field pick (5.8).
  */
 import type { Scene } from "@shared/sim/contract";
 import { isSceneShot, layerMoves, type ObjectRef } from "../document/objects";
@@ -26,6 +27,9 @@ export const TOP_TIP = "Элемент уже верхний";
 export const BOTTOM_TIP = "Ниже только скриншот сцены";
 /** The tip of the items the screenshot of a scene does not have (card 3.14). */
 export const SHOT_TIP = "Скриншот сцены — всегда нижний слой";
+/** The tip of «Дублировать» of a field place (card 3.15, decision 100). */
+export const ONCE_TIP = "Поле стоит на сцене не больше одного раза";
+/** The tip of a link to a part of the editor not built yet (decision Э2-9). */
 
 /**
  * «Вырезать», «Копировать», «Вставить», «Дублировать».
@@ -34,12 +38,12 @@ export const SHOT_TIP = "Скриншот сцены — всегда нижни
  * @param rename - With «Переименовать» F2, as the tree rows have it.
  * @returns The entries.
  */
-function clipboardItems(s: CanvasMenuState, rename = false): Entries {
+function clipboardItems(s: CanvasMenuState, rename = false, once = false): Entries {
   return [
     item("cut", "Вырезать", "scissors"),
     item("copy", "Копировать", "copy"),
     item("paste", "Вставить", "clipboard-paste", { disabled: !s.canPaste }),
-    item("duplicate", "Дублировать", "copy-plus"),
+    item("duplicate", "Дублировать", "copy-plus", { disabled: once ? ONCE_TIP : false }),
     ...(rename ? [item("rename", "Переименовать", "pencil")] : []),
   ];
 }
@@ -74,7 +78,9 @@ export function layerItems(scene: Scene, element: string): Entries {
 function hiddenItem(scene: Scene, refs: readonly ObjectRef[]): MenuEntry {
   const hidden = refs.every((r) => (r.kind === "zone"
     ? scene.zones?.find((z) => z.id === r.id)?.hidden
-    : scene.elements?.find((e) => e.id === r.id)?.hidden) === true);
+    : r.kind === "field"
+      ? scene.fields?.find((p) => p.field === r.id)?.hidden
+      : scene.elements?.find((e) => e.id === r.id)?.hidden) === true);
   return item("toggleHidden", "Скрыто", undefined, { checked: hidden });
 }
 
@@ -82,11 +88,13 @@ function hiddenItem(scene: Scene, refs: readonly ObjectRef[]): MenuEntry {
  * «Привязать к элементу ▸»: «Сцене» and every element over the screenshot, the present one checked (decision 58).
  *
  * @param scene - The scene.
- * @param refs - The zones.
+ * @param refs - The zones and field places.
  * @returns The entry.
  */
 export function bindItem(scene: Scene, refs: readonly ObjectRef[]): MenuEntry {
-  const owners = new Set(refs.map((r) => scene.zones?.find((z) => z.id === r.id)?.element ?? ""));
+  const owners = new Set(refs.map((r) => (r.kind === "field"
+    ? scene.fields?.find((p) => p.field === r.id)?.element
+    : scene.zones?.find((z) => z.id === r.id)?.element) ?? ""));
   const one = owners.size === 1 ? [...owners][0] : null;
   const els = (scene.elements ?? []).filter((e) => !isSceneShot(scene, e.id));
   return item("bindElement", "Привязать к элементу", "link", {
@@ -124,9 +132,11 @@ export function replaceItem(): MenuEntry {
  * @returns The entries.
  */
 export function objectMenu(scene: Scene, refs: readonly ObjectRef[], s: CanvasMenuState): Entries {
-  const zones = refs.every((r) => r.kind === "zone");
+  const zones = refs.every((r) => r.kind === "zone" || r.kind === "field");
+  const once = refs.some((r) => r.kind === "field");
   const one = refs.length === 1 ? refs[0] : null;
   const del = item("delete", "Удалить", "trash-2", { danger: true });
+  if (one?.kind === "field") return fieldPlaceMenu(scene, one.id, s);
   if (one?.kind === "element") {
     return [
       ...clipboardItems(s), DIV,
@@ -136,10 +146,10 @@ export function objectMenu(scene: Scene, refs: readonly ObjectRef[], s: CanvasMe
     ];
   }
   return [
-    ...clipboardItems(s), DIV,
+    ...clipboardItems(s, false, once), DIV,
     hiddenItem(scene, refs),
     ...(zones ? [bindItem(scene, refs)] : []), DIV,
-    ...(one ? [item("reactions", "Реакции…", "zap", { disabled: true }), DIV] : []),
+    ...(one ? [item("reactions", "Реакции…", "zap"), DIV] : []),
     del,
   ];
 }
@@ -211,8 +221,8 @@ export function emptyMenu(s: CanvasMenuState): Entries {
       submenu: true,
       children: [
         ...insertObjectItems(),
-        item("insertFieldPlace", "Поле на сцене…", "rectangle-ellipsis", { disabled: later }),
-        item("insertKey", "Сочетание клавиш", "keyboard", { disabled: later }),
+        item("insertFieldPlace", "Поле на сцене…", "rectangle-ellipsis"),
+        item("insertKey", "Сочетание клавиш", "keyboard"),
         item("insertMenu", "Меню", "square-menu", { disabled: later }),
       ],
     }),
@@ -242,8 +252,59 @@ export function zoneRowMenu(scene: Scene, zone: string, s: CanvasMenuState): Ent
     item("moveDown", "Переместить вниз", "arrow-down", { disabled: at < 0 || at >= list.length - 1 }),
     DIV,
     hiddenItem(scene, refs), bindItem(scene, refs), DIV,
-    item("reactions", "Реакции…", "zap", { disabled: true }), DIV,
+    item("reactions", "Реакции…", "zap"), DIV,
     item("delete", "Удалить", "trash-2", { danger: true }),
+  ];
+}
+
+/**
+ * «…» of a field place row and the menu of a field place on the canvas (3.15): the place, not the field of the
+ * scenario (decision 100). The field stands on a scene once, so there is nothing to duplicate; removing the place
+ * keeps the field.
+ *
+ * @param scene - The scene.
+ * @param field - The field id.
+ * @param s - The state.
+ * @returns The entries.
+ */
+export function fieldPlaceMenu(scene: Scene, field: string, s: CanvasMenuState): Entries {
+  const refs: ObjectRef[] = [{ kind: "field", id: field }];
+  return [
+    ...clipboardItems(s, false, true), DIV,
+    hiddenItem(scene, refs), bindItem(scene, refs), DIV,
+    item("reactions", "Реакции на ввод…", "zap"),
+    item("openFieldDef", "Открыть поле сценария", "rectangle-ellipsis"), DIV,
+    item("delete", "Убрать со сцены", "trash-2", { danger: true }),
+  ];
+}
+
+/** A field of the scenario in the field pick. */
+export interface PickField {
+  id: string;
+  title: string;
+  /** It already stands on the scene (decision 100). */
+  placed: boolean;
+}
+
+/**
+ * The field pick (card 5.8): the fields of the scenario — those already on the scene unavailable, «уже на сцене» —
+ * then «Новое поле ▸ Текст, Флажок, Выбор».
+ *
+ * @param fields - The fields of the scenario.
+ * @returns The entries.
+ */
+export function fieldPickMenu(fields: readonly PickField[]): Entries {
+  return [
+    ...fields.map((f) => item("pickField", f.title, undefined, { arg: f.id, disabled: f.placed, meta: f.placed ? "уже на сцене" : undefined })),
+    ...(fields.length ? [DIV] : []),
+    item("pickNewField", "Новое поле", "plus", {
+      submenu: true,
+      children: [
+        item("pickNewField", "Текст", "text-cursor-input", { arg: "text" }),
+        item("pickNewField", "Флажок", "square-check", { arg: "check" }),
+        item("pickNewField", "Выбор", "circle-dot", { arg: "choice" }),
+      ],
+    }),
   ];
 }
 
@@ -291,6 +352,18 @@ export function counted(n: number, forms: [string, string, string]): string {
 export function quotedList(names: readonly string[]): string {
   const q = names.map((n) => `«${n}»`);
   return q.length <= 1 ? q.join("") : `${q.slice(0, -1).join(", ")} и ${q[q.length - 1]}`;
+}
+
+/**
+ * Why a copy of a field place is not pasted (card 5.4, decision 100).
+ *
+ * @param titles - Titles of the fields already on the scene.
+ * @returns The message.
+ */
+export function placeRefusalText(titles: readonly string[]): string {
+  return titles.length === 1
+    ? `Поле ${quotedList(titles)} уже стоит на этой сцене: поле стоит на сцене не больше одного раза`
+    : `Поля ${quotedList(titles)} уже стоят на этой сцене: поле стоит на сцене не больше одного раза`;
 }
 
 /**

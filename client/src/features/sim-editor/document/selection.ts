@@ -10,7 +10,10 @@ import type { IssueWhere } from "@shared/sim/validate";
 /** A section of the tree under the scenario root. */
 export type TreeSection = "fields" | "operations" | "menus" | "devices" | "routes" | "scenes";
 
-/** What can be selected. */
+/**
+ * What can be selected. An event of a scene in the «Реакции» tab (plan Э4, decisions Э4-3, Э4-12) — `enter`,
+ * `zone:<id>`, `key:<id>`, `field:<field>` — is a place of the checks too.
+ */
 export type Selection =
   | IssueWhere
   | { kind: "section"; section: TreeSection }

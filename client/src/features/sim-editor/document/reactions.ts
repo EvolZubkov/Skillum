@@ -1,0 +1,357 @@
+/**
+ * @module features/sim-editor/document/reactions
+ * @description The edit commands of stage Э4 on the reactions of the events of a scene (plan Э4, decisions Э4-1,
+ * Э4-3; decision 28 revised 2026-12-12, decision 31; cards 6.1–6.14).
+ *
+ * An event of a scene is addressed as in format v3 (`EventRef`): entering the scene, a zone, a key binding, a field
+ * place. Its reactions are ordered branches — an optional condition and the reactions — and «Иначе»; a branch without
+ * a condition is one at most and the last, and an event with one has no «Иначе» (v2-design.md, «Структура реакции»).
+ * The commands keep that order and refuse what breaks it.
+ *
+ * An empty event is not written (decision Э4-3): the first reaction or condition creates `branches` / `otherwise`,
+ * and the last one removed takes them away again.
+ */
+import type { Branch, Effect, Reactions, ReactionWhen, Scenario, Scene } from "@shared/sim/contract";
+import { withSceneOf, sceneOf } from "./objects";
+import type { BranchAt } from "./references";
+
+/** An event of a scene the reactions tab edits: entering it, a zone, a key binding, a field place. */
+export type SceneEvent = "enter" | { zone: string } | { key: string } | { field: string };
+
+/** The address of an event. */
+export interface EventAddr {
+  device: string;
+  scene: string;
+  event: SceneEvent;
+}
+
+/**
+ * The reactions of an event as the document stores them.
+ *
+ * @param scene - The scene.
+ * @param event - The event.
+ * @returns The reactions, `{}` for an event without them, or `undefined` when the scene has no such source.
+ */
+export function reactionsOfEvent(scene: Scene, event: SceneEvent): Reactions | undefined {
+  const pick = (r: Reactions | undefined): Reactions => ({
+    ...(r?.branches ? { branches: r.branches } : {}),
+    ...(r?.otherwise ? { otherwise: r.otherwise } : {}),
+  });
+  if (event === "enter") return pick(scene.onEnter);
+  if ("zone" in event) {
+    const z = scene.zones?.find((x) => x.id === event.zone);
+    return z && pick(z);
+  }
+  if ("key" in event) {
+    const k = scene.keys?.find((x) => x.id === event.key);
+    return k && pick(k);
+  }
+  const p = scene.fields?.find((x) => x.field === event.field);
+  return p && pick(p.onCommit);
+}
+
+/**
+ * Does the event have reactions — is it written in the document?
+ *
+ * @param scene - The scene.
+ * @param event - The event.
+ * @returns `true` when it has branches or «Иначе».
+ */
+export function hasReactions(scene: Scene, event: SceneEvent): boolean {
+  const r = reactionsOfEvent(scene, event);
+  return !!r && (r.branches !== undefined || r.otherwise !== undefined);
+}
+
+/**
+ * Brings reactions to the form the document keeps: a branch without a condition and without reactions goes, empty
+ * lists are not written; «Иначе» without branches is not written when it is empty.
+ *
+ * @param r - The reactions.
+ * @returns The reactions in the stored form.
+ */
+export function normalizeReactions(r: Reactions): Reactions {
+  const branches = (r.branches ?? []).filter((b) => b.when !== undefined || b.effects.length > 0);
+  const out: Reactions = {};
+  if (branches.length) out.branches = branches;
+  if (r.otherwise !== undefined && (branches.length || r.otherwise.length)) out.otherwise = r.otherwise;
+  return out;
+}
+
+/** Writes reactions into an object that carries them, removing what is not written. */
+function writeInto<T extends Reactions>(obj: T, r: Reactions): T {
+  const next = { ...obj } as T;
+  delete next.branches;
+  delete next.otherwise;
+  return { ...next, ...r };
+}
+
+/** Is the order of branches one the format accepts: no unconditional branch but the last, none with «Иначе»? */
+function orderHolds(r: Reactions): boolean {
+  const branches = r.branches ?? [];
+  const open = branches.findIndex((b) => b.when === undefined);
+  if (open < 0) return true;
+  return open === branches.length - 1 && r.otherwise === undefined;
+}
+
+/**
+ * Applies a change to the reactions of an event and writes them back in the stored form.
+ *
+ * @param s - The scenario.
+ * @param addr - The event.
+ * @param fn - Builds the new reactions; `null` — the command does not apply.
+ * @returns The new scenario or `null`, also when the result breaks the order of branches.
+ */
+export function withEvent(s: Scenario, addr: EventAddr, fn: (r: Reactions) => Reactions | null): Scenario | null {
+  return withSceneOf(s, addr.device, addr.scene, (sc) => {
+    const cur = reactionsOfEvent(sc, addr.event);
+    if (!cur) return null;
+    const changed = fn(cur);
+    if (!changed || !orderHolds(changed)) return null;
+    const r = normalizeReactions(changed);
+    const ev = addr.event;
+    if (ev === "enter") {
+      const { onEnter: _drop, ...rest } = sc;
+      return r.branches || r.otherwise ? { ...rest, onEnter: r } : rest;
+    }
+    if ("zone" in ev) return { ...sc, zones: sc.zones!.map((z) => (z.id === ev.zone ? writeInto(z, r) : z)) };
+    if ("key" in ev) return { ...sc, keys: sc.keys!.map((k) => (k.id === ev.key ? writeInto(k, r) : k)) };
+    return {
+      ...sc,
+      fields: sc.fields!.map((p) => {
+        if (p.field !== ev.field) return p;
+        const { onCommit: _drop, ...rest } = p;
+        return r.branches || r.otherwise ? { ...rest, onCommit: r } : rest;
+      }),
+    };
+  });
+}
+
+/**
+ * Adds a branch. A branch with a condition goes after the other conditional ones, before a branch without a
+ * condition; a branch without a condition goes last, if there is none yet and no «Иначе».
+ *
+ * @param s - The scenario.
+ * @param addr - The event.
+ * @param branch - The branch.
+ * @returns The new scenario and the index of the branch, or `null`.
+ */
+export function addBranch(s: Scenario, addr: EventAddr, branch: Branch): { scenario: Scenario; index: number } | null {
+  let index = -1;
+  const scenario = withEvent(s, addr, (r) => {
+    const branches = (r.branches ?? []).slice();
+    const open = branches.findIndex((b) => b.when === undefined);
+    if (branch.when === undefined) {
+      if (open >= 0 || r.otherwise !== undefined) return null;
+      index = branches.length;
+      branches.push(branch);
+    } else {
+      index = open >= 0 ? open : branches.length;
+      branches.splice(index, 0, branch);
+    }
+    return { ...r, branches };
+  });
+  return scenario && { scenario, index };
+}
+
+/**
+ * Removes a branch.
+ *
+ * @param s - The scenario.
+ * @param addr - The event.
+ * @param index - The branch.
+ * @returns The new scenario or `null`.
+ */
+export function removeBranch(s: Scenario, addr: EventAddr, index: number): Scenario | null {
+  return withEvent(s, addr, (r) => {
+    if (!r.branches?.[index]) return null;
+    const branches = r.branches.filter((_, i) => i !== index);
+    // «Иначе» goes with the last branch: alone it would be the only reaction of the event and is not one (6.2).
+    return branches.length ? { ...r, branches } : {};
+  });
+}
+
+/**
+ * Moves a branch: the branches are checked top down. A branch without a condition stays last.
+ *
+ * @param s - The scenario.
+ * @param addr - The event.
+ * @param from - The current index.
+ * @param to - The new index.
+ * @returns The new scenario or `null`.
+ */
+export function moveBranch(s: Scenario, addr: EventAddr, from: number, to: number): Scenario | null {
+  return withEvent(s, addr, (r) => {
+    const list = r.branches ?? [];
+    if (!list[from] || to < 0 || to >= list.length || to === from) return null;
+    const branches = list.slice();
+    const [b] = branches.splice(from, 1);
+    branches.splice(to, 0, b);
+    return { ...r, branches };
+  });
+}
+
+/**
+ * Sets the condition of a branch. Without a condition the branch must be the last and the event without «Иначе».
+ *
+ * @param s - The scenario.
+ * @param addr - The event.
+ * @param index - The branch.
+ * @param when - The condition; `undefined` — none.
+ * @returns The new scenario or `null`.
+ */
+export function setBranchWhen(s: Scenario, addr: EventAddr, index: number, when: ReactionWhen | undefined): Scenario | null {
+  return withEvent(s, addr, (r) => {
+    const b = r.branches?.[index];
+    if (!b) return null;
+    const branches = r.branches!.slice();
+    const next: Branch = { effects: b.effects };
+    if (when !== undefined) next.when = when;
+    branches[index] = next;
+    return { ...r, branches };
+  });
+}
+
+/**
+ * Turns «Иначе» on (empty) or off.
+ *
+ * @param s - The scenario.
+ * @param addr - The event.
+ * @param on - On or off.
+ * @returns The new scenario or `null` when nothing changes or the event has a branch without a condition.
+ */
+export function setOtherwise(s: Scenario, addr: EventAddr, on: boolean): Scenario | null {
+  return withEvent(s, addr, (r) => {
+    if (on === (r.otherwise !== undefined)) return null;
+    if (!on) {
+      const { otherwise: _drop, ...rest } = r;
+      return rest;
+    }
+    return { ...r, otherwise: [] };
+  });
+}
+
+function listOf(r: Reactions, at: BranchAt): Effect[] | undefined {
+  return at === "otherwise" ? r.otherwise : r.branches?.[at]?.effects;
+}
+
+function withList(r: Reactions, at: BranchAt, list: Effect[]): Reactions {
+  if (at === "otherwise") return { ...r, otherwise: list };
+  const branches = r.branches!.slice();
+  branches[at] = { ...branches[at], effects: list };
+  return { ...r, branches };
+}
+
+/**
+ * Adds a reaction. To an event without reactions «Добавить реакцию» adds a branch without a condition
+ * ({@link addBranch}); here the list exists: a branch or «Иначе».
+ *
+ * @param s - The scenario.
+ * @param addr - The event.
+ * @param at - The branch or «Иначе».
+ * @param effect - The reaction.
+ * @param index - Where; at the end by default.
+ * @returns The new scenario or `null`.
+ */
+export function addEffect(s: Scenario, addr: EventAddr, at: BranchAt, effect: Effect, index?: number): Scenario | null {
+  return withEvent(s, addr, (r) => {
+    const list = listOf(r, at);
+    if (!list) return null;
+    const next = list.slice();
+    next.splice(index ?? next.length, 0, effect);
+    return withList(r, at, next);
+  });
+}
+
+/**
+ * Adds a reaction to «Иначе», creating it: «Добавить реакцию» under «иначе» of an event whose «Иначе» is not written
+ * yet (for a zone or a key binding it is the refusal of the system all the same, card 6.2).
+ *
+ * @param s - The scenario.
+ * @param addr - The event.
+ * @param effect - The reaction.
+ * @returns The new scenario or `null` when the event has a branch without a condition or no branches.
+ */
+export function addToOtherwise(s: Scenario, addr: EventAddr, effect: Effect): Scenario | null {
+  return withEvent(s, addr, (r) => {
+    if (!(r.branches ?? []).length) return null;
+    return { ...r, otherwise: [...(r.otherwise ?? []), effect] };
+  });
+}
+
+/**
+ * Replaces a reaction (the reaction popover, card 6.4).
+ *
+ * @param s - The scenario.
+ * @param addr - The event.
+ * @param at - The branch or «Иначе».
+ * @param index - The reaction.
+ * @param effect - The new reaction.
+ * @returns The new scenario or `null`.
+ */
+export function setEffect(s: Scenario, addr: EventAddr, at: BranchAt, index: number, effect: Effect): Scenario | null {
+  return withEvent(s, addr, (r) => {
+    const list = listOf(r, at);
+    if (!list?.[index]) return null;
+    const next = list.slice();
+    next[index] = effect;
+    return withList(r, at, next);
+  });
+}
+
+/**
+ * Removes a reaction; a branch without a condition left without reactions goes with it.
+ *
+ * @param s - The scenario.
+ * @param addr - The event.
+ * @param at - The branch or «Иначе».
+ * @param index - The reaction.
+ * @returns The new scenario or `null`.
+ */
+export function removeEffect(s: Scenario, addr: EventAddr, at: BranchAt, index: number): Scenario | null {
+  return withEvent(s, addr, (r) => {
+    const list = listOf(r, at);
+    if (!list?.[index]) return null;
+    return withList(r, at, list.filter((_, i) => i !== index));
+  });
+}
+
+/**
+ * Moves a reaction within its list: the reactions run in order.
+ *
+ * @param s - The scenario.
+ * @param addr - The event.
+ * @param at - The branch or «Иначе».
+ * @param from - The current index.
+ * @param to - The new index.
+ * @returns The new scenario or `null`.
+ */
+export function moveEffect(s: Scenario, addr: EventAddr, at: BranchAt, from: number, to: number): Scenario | null {
+  return withEvent(s, addr, (r) => {
+    const list = listOf(r, at);
+    if (!list?.[from] || to < 0 || to >= list.length || to === from) return null;
+    const next = list.slice();
+    const [e] = next.splice(from, 1);
+    next.splice(to, 0, e);
+    return withList(r, at, next);
+  });
+}
+
+/**
+ * The events of a scene in the order of the reactions tab (decision 28 revised 2026-12-12): entering the scene, the
+ * zones, the key bindings, the field places.
+ *
+ * @param s - The scenario.
+ * @param device - The device id.
+ * @param scene - The scene id.
+ * @returns The events, or `[]` for no such scene.
+ */
+export function eventsOfScene(s: Scenario, device: string, scene: string): SceneEvent[] {
+  const sc = sceneOf(s, device, scene);
+  if (!sc) return [];
+  return [
+    "enter",
+    ...(sc.zones ?? []).filter((z) => z.copyText === undefined).map((z) => ({ zone: z.id })),
+    ...(sc.keys ?? []).map((k) => ({ key: k.id })),
+    ...(sc.fields ?? []).map((p) => ({ field: p.field })),
+  ];
+}

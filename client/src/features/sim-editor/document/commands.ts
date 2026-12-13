@@ -7,13 +7,14 @@
  * problems panel names them (decision 106 and the «Проблемы» section of editor-screens.md).
  */
 import type { Scenario, Scene, Variant } from "@shared/sim/contract";
+import { SCREENSHOT_ELEMENT_ID } from "@shared/sim/presets";
 import { allSceneIds, freeTitle, maxSerial, naturalCompare, nextMediaId, nextSceneId, suffixedId } from "./ids";
 
 /** The title of a scene added with «Добавить сцену». */
 export const NEW_SCENE_TITLE = "Новая сцена";
 
 /** The id of the background element a scene made from a screenshot gets. */
-export const BACKGROUND_ELEMENT_ID = "bg";
+export const BACKGROUND_ELEMENT_ID = SCREENSHOT_ELEMENT_ID;
 
 /** A screenshot already stored in the media library. */
 export interface Screenshot {

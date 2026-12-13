@@ -1,7 +1,8 @@
 /**
  * @module features/sim-editor/tree/row-menus
  * @description The menus of a tree row: «…» and the right click on a scene (card 3.4) and «+» of a
- * scene, «Добавить в сцену» (card 3.3). Items whose action belongs to a later stage stand in place,
+ * scene, «Добавить в сцену» (card 3.3), «+» of the «Поля» branch (plan Э4), «…» of an event of the «Реакции» tab
+ * (plan Э4, task 4), «…» of a key binding (plan Э4, task 5). Items whose action belongs to a later stage stand in place,
  * disabled (plan Э2, decision Э2-9); «Переместить вверх» of the first row and «вниз» of the last, and
  * «Сделать стартовой» of the start scene are disabled too.
  */
@@ -42,6 +43,70 @@ export function sceneRowMenu(s: SceneMenuState): (MenuEntry | MenuDividerEntry)[
 }
 
 /**
+ * «+» of the «Поля» branch: the kinds of a new field of the scenario (plan Э4, task 2), as «Новое поле ▸» of the choice
+ * of a field names them (card 5.8).
+ *
+ * @returns The entries.
+ */
+export function fieldAddMenu(): (MenuEntry | MenuDividerEntry)[] {
+  return [
+    item("newFieldText", "Текст", "text-cursor-input"),
+    item("newFieldCheck", "Флажок", "square-check"),
+    item("newFieldChoice", "Выбор", "circle-dot"),
+  ];
+}
+
+/**
+ * «…» of an event of the «Реакции» tab: what its panel does, and the source of the event.
+ *
+ * @param written - The event has reactions.
+ * @param source - The event has a source other than the scene (a zone, a key binding, a field place).
+ * @returns The entries.
+ */
+export function eventRowMenu(written: boolean, source: boolean): (MenuEntry | MenuDividerEntry)[] {
+  return [
+    item("rxAddEffect", "Добавить реакцию", "plus", { disabled: written }),
+    item("rxAddCase", "Добавить условие", "split"),
+    DIV,
+    item("rxSource", "Перейти к источнику", "arrow-right", { disabled: !source }),
+    DIV,
+    item("rxClear", "Убрать все реакции", "trash-2", { danger: true, disabled: !written }),
+  ];
+}
+
+/**
+ * «…» of a key binding row and of its inspector (card 7.1): record the combination, its reactions, remove it.
+ *
+ * @returns The entries.
+ */
+export function keyRowMenu(): (MenuEntry | MenuDividerEntry)[] {
+  return [
+    item("recordKey", "Записать сочетание", "keyboard"),
+    item("reactions", "Реакции…", "zap"),
+    DIV,
+    item("delete", "Удалить", "trash-2", { danger: true }),
+  ];
+}
+
+/**
+ * The menu of an operation row and of the «…» of its properties (plan Э4, task 6).
+ *
+ * @returns The entries.
+ */
+export function operationRowMenu(): (MenuEntry | MenuDividerEntry)[] {
+  return [item("delete", "Удалить операцию", "trash-2", { danger: true })];
+}
+
+/**
+ * The menu of a goal check row and of the «…» of its properties (plan Э4, task 6).
+ *
+ * @returns The entries.
+ */
+export function goalCheckRowMenu(): (MenuEntry | MenuDividerEntry)[] {
+  return [item("delete", "Удалить проверку", "trash-2", { danger: true })];
+}
+
+/**
  * «+» of a scene row: the types a scene holds (card 3.3); an element and a zone go into that scene (plan Э3, task 9).
  *
  * @returns The entries.
@@ -50,8 +115,8 @@ export function sceneAddMenu(): (MenuEntry | MenuDividerEntry)[] {
   const later = true;
   return [
     ...insertObjectItems(),
-    item("insertFieldPlace", "Поле на сцене…", "rectangle-ellipsis", { disabled: later }),
-    item("insertKey", "Сочетание клавиш", "keyboard", { disabled: later }),
+    item("insertFieldPlace", "Поле на сцене…", "rectangle-ellipsis"),
+    item("insertKey", "Сочетание клавиш", "keyboard"),
     item("insertMenu", "Меню", "square-menu", { submenu: true, disabled: later }),
   ];
 }

@@ -112,7 +112,11 @@ export const mediaUpload = multer({
       file.mimetype.startsWith("audio/") ||
       file.mimetype.startsWith("video/") ||
       // PRD-32: PDF-вложения обратной связи живут в том же реестре.
-      file.mimetype === "application/pdf";
+      file.mimetype === "application/pdf" ||
+      // Шрифты сценария (план Э4, решение Э4-10). Браузер называет тип шрифта как придётся —
+      // `font/woff2`, `application/font-woff`, а то и `application/octet-stream`, поэтому здесь
+      // пропускается расширение, а что это шрифт, маршрут проверяет по байтам самого файла.
+      /\.(woff2|woff|ttf|otf)$/i.test(file.originalname || "");
     cb(ok ? null : (new Error("Unsupported media type") as any), ok);
   },
 });

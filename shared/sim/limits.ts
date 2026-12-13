@@ -35,6 +35,23 @@ export type ImageFormat = "png" | "jpeg" | "webp";
 export type FontFormat = "woff2" | "woff" | "ttf" | "otf";
 
 /**
+ * The format of a font by its first four bytes: `wOF2`, `wOFF`, `OTTO`, TrueType 1.0 or `true`; `null` for any other
+ * file. One rule for the archive reader, the media upload and the editor's uploader.
+ *
+ * @param bytes At least the first four bytes of the file.
+ * @returns The format, or `null`.
+ */
+export function fontFormatOf(bytes: Uint8Array): FontFormat | null {
+  if (bytes.length < 4) return null;
+  const tag = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+  if (tag === "wOF2") return "woff2";
+  if (tag === "wOFF") return "woff";
+  if (tag === "OTTO") return "otf";
+  if ((bytes[0] === 0 && bytes[1] === 1 && bytes[2] === 0 && bytes[3] === 0) || tag === "true") return "ttf";
+  return null;
+}
+
+/**
  * A size in megabytes as the author reads it: one decimal, comma separator — `1,7 МБ`.
  *
  * @param bytes Size in bytes.

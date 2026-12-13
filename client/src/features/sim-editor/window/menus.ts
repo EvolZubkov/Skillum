@@ -18,14 +18,23 @@ export type MenuCommand =
   | "insertScene" | "insertStage" | "insertRoute" | "insertGoalCheck" | "insertDevice"
   | "runDevice" | "recordRoute" | "showOptimum" | "authorGuide"
   | "addScene" | "makeStart" | "makeFinal" | "moveToStage"
-  | "toolSelect" | "toolRect" | "toolEllipse" | "toolPolygon"
+  | "toolSelect" | "toolRect" | "toolEllipse" | "toolPolygon" | "toolField"
   | "toggleHidden" | "toggleShadow" | "bindElement" | "reactions" | "addVertex" | "removeVertex"
   | "insertZoneRect" | "insertZoneEllipse" | "insertZonePolygon"
   | "insertElementFile" | "insertElementGallery" | "insertElementClipboard"
   | "replaceFile" | "replaceGallery" | "replaceClipboard"
   | "mediaPreview" | "mediaRename" | "mediaMove" | "mediaFragment" | "mediaReplace" | "mediaCopy" | "mediaDelete"
   | "folderOpen" | "folderNew" | "folderUpload" | "folderRename" | "folderDelete"
-  | "galleryView";
+  | "galleryView"
+  | "newFieldText" | "newFieldCheck" | "newFieldChoice"
+  /** The field pick (card 5.8): a field of the scenario (`arg` — its id), or a new one (`arg` — its kind). */
+  | "pickField" | "pickNewField"
+  /** «Открыть поле сценария» of a field place (card 3.15). */
+  | "openFieldDef"
+  /** «…» of an event of the «Реакции» tab (plan Э4, task 4). */
+  | "rxAddEffect" | "rxAddCase" | "rxSource" | "rxClear"
+  /** «Записать сочетание» of a key binding (plan Э4, task 5). */
+  | "recordKey";
 
 /** An item of a menu. */
 export interface MenuEntry {
@@ -50,6 +59,8 @@ export interface MenuEntry {
   danger?: boolean;
   /** What the command acts on, when the item names it: the element a zone is bound to. */
   arg?: string;
+  /** A short note at the right of the item: «уже на сцене» (card 5.8). */
+  meta?: string;
   /** The items of the submenu the item opens. */
   children?: (MenuEntry | MenuDividerEntry)[];
 }
@@ -108,6 +119,8 @@ export interface MenuState {
   sceneOpen?: boolean;
   /** «Показывать зоны действий». */
   showZones?: boolean;
+  /** «Показывать поля» (decision Э4-7). */
+  showFields?: boolean;
 }
 
 export const DIV: MenuDividerEntry = { kind: "divider" };
@@ -174,7 +187,7 @@ export function editorMenus(s: MenuState): EditorMenu[] {
         item("viewMap", "Карта", "waypoints"),
         item("viewGallery", "Галерея изображений", "layout-grid"),
         DIV,
-        item("showFields", "Показывать поля", undefined, { checked: true, disabled: later }),
+        item("showFields", "Показывать поля", undefined, { checked: s.showFields !== false, disabled: !s.sceneOpen }),
         item("showZones", "Показывать зоны действий", undefined, { checked: s.showZones !== false, disabled: !s.sceneOpen }),
         item("showOrder", "Показывать порядок обхода", undefined, { checked: false, disabled: later }),
         item("showFocus", "Показывать вид в фокусе", undefined, { checked: false, disabled: later }),
@@ -190,9 +203,9 @@ export function editorMenus(s: MenuState): EditorMenu[] {
       title: "Вставка",
       entries: [
         ...insertObjectItems().map((e) => ({ ...e, disabled: !s.sceneOpen })),
-        item("insertFieldPlace", "Поле на сцене…", "rectangle-ellipsis", { disabled: later }),
+        item("insertFieldPlace", "Поле на сцене…", "rectangle-ellipsis", { disabled: !s.sceneOpen }),
         DIV,
-        item("insertKey", "Сочетание клавиш", "keyboard", { disabled: later }),
+        item("insertKey", "Сочетание клавиш", "keyboard", { disabled: !s.sceneOpen }),
         item("insertMenu", "Меню", "square-menu", { submenu: true, disabled: later }),
         DIV,
         item("insertScene", "Сцена", "square-mouse-pointer"),

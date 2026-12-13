@@ -6,6 +6,7 @@
  * its reason and «Выбрать другой файл», which puts the chosen file's scene where the refused one
  * would have stood (decision 94). The gallery (plan Э3, task 8) uses the same upload and report for a folder: the
  * report then names the folder and says nothing of scenes, and every file loading shows its share as a tile and a row.
+ * The fonts of «Вид информационной системы» (plan Э4, decision Э4-10) use the same report for their own upload.
  */
 import { useCallback, useRef, useState } from "react";
 import { Button, FileUploader, IconButton, Text } from "@skillum/ui-kit";
@@ -20,6 +21,12 @@ export const IMAGE_ACCEPT = "image/png,image/jpeg,image/webp";
 
 /** Formats and limits of images, as the wireframe words them. */
 const FORMATS = "PNG, JPEG или WebP · до 2 МБ и 3840 px по стороне";
+
+/** The font files the uploader of «Шрифты» takes (card 8.9). */
+export const FONT_ACCEPT = ".woff2,.woff,.ttf,.otf";
+
+/** Formats and limit of a font, as the wireframe words them. */
+export const FONT_FORMATS = "WOFF2, WOFF, TTF, OTF · до 1 МБ файл";
 
 /**
  * Stores a file in the media library. `XMLHttpRequest`, not `fetch`: only it tells how much of the file was sent.
@@ -151,6 +158,21 @@ export const DEFAULT_DEPS: Pick<BatchDeps, "prepare" | "store"> = { prepare: (f)
 /** What {@link useScreenshotUpload} returns. */
 export type ScreenshotUpload = ReturnType<typeof useScreenshotUpload>;
 
+/** What the upload report needs of an upload: the screenshots' or the fonts'. */
+export interface ReportedUpload {
+  report: UploadReportState | null;
+  repick: (index: number, file: File) => void | Promise<void>;
+  cancel: () => void;
+  close: () => void;
+}
+
+/** Props of {@link UploadReport}. */
+export interface UploadReportProps {
+  upload: ReportedUpload;
+  /** What the files are: scenes are made of screenshots only. */
+  of?: "screenshots" | "fonts";
+}
+
 /**
  * The plural of «файл».
  *
@@ -160,19 +182,20 @@ export type ScreenshotUpload = ReturnType<typeof useScreenshotUpload>;
 const filesWord = (n: number) => plural(n, ["файл", "файла", "файлов"]).replace(/^\d+ /, "");
 
 /**
- * The upload report above the view.
+ * The upload report above the view, or above the fonts.
  *
- * @param p - The upload.
+ * @param p - The upload and what its files are.
  * @returns The report, or nothing.
  */
-export function UploadReport({ upload }: { upload: ScreenshotUpload }) {
+export function UploadReport({ upload, of = "screenshots" }: UploadReportProps) {
+  const fonts = of === "fonts";
   const r = upload.report;
   const pick = useRef<HTMLInputElement>(null);
   const [picking, setPicking] = useState<number | null>(null);
   if (!r) return null;
   const n = r.refused.length;
   const title = r.over
-    ? `Загружено ${r.done}${r.folder === null ? `, создано сцен ${r.scenes}` : ""}${n ? `. Не загружено ${n} ${filesWord(n)}` : ""}`
+    ? `Загружено ${r.done}${r.folder === null && !fonts ? `, создано сцен ${r.scenes}` : ""}${n ? `. Не загружено ${n} ${filesWord(n)}` : ""}`
     : `Загрузка${r.folder ? ` в «${r.folder}»` : ""}: загружается ${r.total - r.refusing}${r.refusing ? `, не загружено ${r.refusing}` : ""}`;
   const tone = r.over ? (n ? "warning" : "success") : "info";
   const icon = r.over ? (n ? "triangle-alert" : "circle-check") : "upload";
@@ -203,7 +226,7 @@ export function UploadReport({ upload }: { upload: ScreenshotUpload }) {
                 </div>
               ))}
             </div>
-          ) : FORMATS}
+          ) : fonts ? FONT_FORMATS : FORMATS}
         </div>
       </div>
       {r.over ? (
@@ -219,7 +242,7 @@ export function UploadReport({ upload }: { upload: ScreenshotUpload }) {
         ref={pick}
         type="file"
         hidden
-        accept={IMAGE_ACCEPT}
+        accept={fonts ? FONT_ACCEPT : IMAGE_ACCEPT}
         aria-label="Выбрать другой файл"
         onChange={(e) => {
           const file = e.target.files?.[0];

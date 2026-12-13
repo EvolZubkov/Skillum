@@ -12,10 +12,16 @@ import {
   SquareDashedMousePointer, SquareMenu, SquareMousePointer, SquarePlay, Target, TextCursorInput, Trash2, TriangleAlert, Undo2,
   Upload, Waypoints, X, FileUp, Replace, CircleHelp, RotateCcw, ArrowRight, BringToFront, SendToBack, Link, Lock,
   MousePointerClick, Scan, Zap, Eye, EyeOff, Crop, FolderInput, Folder, FolderOpen, Images, ArrowLeft, List, ChevronLeft,
-  Loader, Check, type LucideProps,
+  Loader, Check, GripVertical, UserPen, AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal,
+  AlignCenterHorizontal, AlignEndHorizontal, AlignVerticalSpaceAround, Split, CornerDownRight, CircleDashed, ListX, Regex, Bold, Italic, TextAlignStart, TextAlignCenter, TextAlignEnd, Pipette, Type, RefreshCw,
+  type LucideProps,
 } from "lucide-react";
 
 const ICONS: Record<string, ComponentType<LucideProps>> = {
+  "grip-vertical": GripVertical, "user-pen": UserPen, "align-start-vertical": AlignStartVertical,
+  "align-center-vertical": AlignCenterVertical, "align-end-vertical": AlignEndVertical, "align-start-horizontal": AlignStartHorizontal,
+  "align-center-horizontal": AlignCenterHorizontal, "align-end-horizontal": AlignEndHorizontal,
+  "align-vertical-space-around": AlignVerticalSpaceAround,
   "app-window": AppWindow, "arrow-down": ArrowDown, "arrow-up": ArrowUp, "book-open": BookOpen, bug: Bug,
   "chevron-down": ChevronDown, "chevron-right": ChevronRight, circle: Circle, "circle-check": CircleCheck, "circle-dot": CircleDot,
   "circle-play": CirclePlay, "circle-stop": CircleStop, pencil: Pencil, "square-check": SquareCheck, "list-chevrons-up-down": ListChevronsUpDown, "circle-x": CircleX, "clipboard-list": ClipboardList, "clipboard-paste": ClipboardPaste,
@@ -31,7 +37,9 @@ const ICONS: Record<string, ComponentType<LucideProps>> = {
   "file-up": FileUp, replace: Replace, "circle-help": CircleHelp, "rotate-ccw": RotateCcw, "arrow-right": ArrowRight, "folder-input": FolderInput, folder: Folder, "folder-open": FolderOpen, images: Images,
   "arrow-left": ArrowLeft, list: List, "chevron-left": ChevronLeft, loader: Loader, check: Check,
   "bring-to-front": BringToFront, "send-to-back": SendToBack, link: Link, lock: Lock, "mouse-pointer-click": MousePointerClick,
-  scan: Scan, zap: Zap, eye: Eye, "eye-off": EyeOff, crop: Crop,
+  scan: Scan, zap: Zap, eye: Eye, "eye-off": EyeOff, crop: Crop, split: Split, "corner-down-right": CornerDownRight,
+  "circle-dashed": CircleDashed, "list-x": ListX, regex: Regex, bold: Bold, italic: Italic, "text-align-start": TextAlignStart,
+  "text-align-center": TextAlignCenter, "text-align-end": TextAlignEnd, pipette: Pipette, type: Type, "refresh-cw": RefreshCw,
 };
 
 /**

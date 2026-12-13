@@ -8,8 +8,9 @@
  * bottom, each element with the zones bound to it (decision 58) — and «Действия» with its free «Зоны» (cards 3.13,
  * 3.14, 4.6, 4.15); fields, keys and the rest of a scene come with stage Э4.
  */
-import type { FieldDef, Scenario, Scene, Variant } from "@shared/sim/contract";
+import type { FieldDef, FieldPlacement, Scenario, Scene, Variant } from "@shared/sim/contract";
 import { selectionKey, type Selection } from "../document/selection";
+import { goalCheckName } from "../document/goal";
 
 /** What «+» on a selected row does (decision 40). */
 export type TreeAdd =
@@ -17,6 +18,14 @@ export type TreeAdd =
   | "scene"
   /** Opens the menu of the types a scene holds. */
   | "sceneMenu"
+  /** Opens the menu of the kinds of a new field of the scenario (plan Э4, task 2). */
+  | "fieldMenu"
+  /** Adds a branch with a condition to an event of the «Реакции» tab (decision 31). */
+  | "case"
+  /** Adds «Новая операция» and selects it (plan Э4, task 6). */
+  | "operation"
+  /** Adds a goal check with a first condition and selects it (plan Э4, task 6). */
+  | "goalCheck"
   /** Adds an object of a later stage: stands in place, disabled. */
   | "later";
 
@@ -43,6 +52,12 @@ export interface TreeItem {
   locked?: boolean;
   /** The row has a «…» menu of its own. */
   menu?: boolean;
+  /** A field place the participant edits: the `user-pen` mark (card 3.15). */
+  editable?: boolean;
+  /** A muted row: an event of the «Реакции» tab without reactions (card 6.1). */
+  muted?: boolean;
+  /** A branch of an event in the «Реакции» tab: the condition, then «→» and its reactions (card 6.2). */
+  rx?: { mark?: { icon: string; tip: string }; cond?: string; acts: string[] };
   /** Open unless the author folded it: the branches inside a scene, an element with its zones. */
   open?: boolean;
   children?: TreeItem[];
@@ -58,6 +73,18 @@ export interface TreeItem {
 function fieldIcon(s: Scenario, f: FieldDef): string {
   const asList = s.variants.some((v) => v.scenes.some((sc) => (sc.fields ?? []).some((p) => p.field === f.id && p.view === "list")));
   if (asList) return "list-chevrons-up-down";
+  return f.kind === "choice" ? "circle-dot" : f.kind === "check" ? "square-check" : "text-cursor-input";
+}
+
+/**
+ * The icon of a field place: a choice shown as a list has its own.
+ *
+ * @param f - The field.
+ * @param view - The view of the place.
+ * @returns A lucide icon name.
+ */
+function placeIcon(f: FieldDef, view: FieldPlacement["view"]): string {
+  if (f.kind === "choice" && view === "list") return "list-chevrons-up-down";
   return f.kind === "choice" ? "circle-dot" : f.kind === "check" ? "square-check" : "text-cursor-input";
 }
 
@@ -87,14 +114,14 @@ function goalOperations(s: Scenario): Set<string> {
  * @param sc - The scene.
  * @returns The address, if any.
  */
-function thumbOf(s: Scenario, sc: Scene): string | undefined {
+export function thumbOf(s: Scenario, sc: Scene): string | undefined {
   const first = sc.elements?.[0];
   return first ? s.media.find((m) => m.id === first.media)?.file : undefined;
 }
 
 /**
- * The rows inside a scene: «Элементы» top layer first, each with the zones bound to it, and «Действия» › «Зоны»
- * with the zones bound to no element of the scene.
+ * The rows inside a scene: «Элементы» top layer first, each with the zones bound to it, «Поля», and «Действия» with
+ * «Зоны» — the zones bound to no element of the scene — and «Сочетания клавиш» (card 7.1).
  *
  * @param s - The scenario.
  * @param v - The device.
@@ -122,12 +149,30 @@ function sceneChildren(s: Scenario, v: Variant, sc: Scene): TreeItem[] {
     };
   }).reverse();
   const out: TreeItem[] = [{ key: `${at}|elements`, sel: own, label: "Элементы", meta: String(elements.length), open: true, children: elRows }];
-  const free = zones.filter((z) => !z.element || !ids.has(z.element)).map(zoneRow);
-  if (free.length) {
-    out.push({
-      key: `${at}|actions`, sel: own, label: "Действия", meta: String(zones.length), open: true,
-      children: [{ key: `${at}|zones`, sel: own, label: "Зоны", meta: String(zones.length), open: true, children: free }],
+  // The places of fields on the scene (decision Э4-7, card 3.15): the field's title and icon, the eye of «Скрыто».
+  const places = sc.fields ?? [];
+  if (places.length) {
+    const rows = places.map((pl): TreeItem => {
+      const sel: Selection = { kind: "fieldPlace", device: v.id, scene: sc.id, field: pl.field };
+      const def = s.fields?.find((f) => f.id === pl.field);
+      return {
+        key: selectionKey(sel), sel, label: def?.title ?? pl.field, icon: def ? placeIcon(def, pl.view) : "text-cursor-input",
+        hidden: pl.hidden === true, menu: true, ...(pl.editable !== false && def?.fill !== "effect" ? { editable: true } : {}),
+      };
     });
+    out.push({ key: `${at}|fields`, sel: own, label: "Поля", meta: String(places.length), open: true, children: rows });
+  }
+  const free = zones.filter((z) => !z.element || !ids.has(z.element)).map(zoneRow);
+  // Key bindings of the scene (card 7.1): the combination is the row.
+  const keys = (sc.keys ?? []).map((k): TreeItem => {
+    const sel: Selection = { kind: "key", device: v.id, scene: sc.id, key: k.id };
+    return { key: selectionKey(sel), sel, label: k.keys, icon: "keyboard", menu: true };
+  });
+  if (free.length || keys.length) {
+    const actions: TreeItem[] = [];
+    if (free.length) actions.push({ key: `${at}|zones`, sel: own, label: "Зоны", meta: String(zones.length), open: true, children: free });
+    if (keys.length) actions.push({ key: `${at}|keys`, sel: own, label: "Сочетания клавиш", meta: String(keys.length), open: true, children: keys });
+    out.push({ key: `${at}|actions`, sel: own, label: "Действия", meta: String(zones.length + keys.length), open: true, children: actions });
   }
   return out;
 }
@@ -178,13 +223,13 @@ export function buildTree(s: Scenario): TreeItem {
   const fields = s.fields ?? [];
   kids.push(section({ kind: "section", section: "fields" }, "Поля", "text-cursor-input", String(fields.length),
     fields.map((f) => { const sel: Selection = { kind: "field", field: f.id }; return { key: selectionKey(sel), sel, label: f.title ?? f.id, icon: fieldIcon(s, f) }; }),
-    "later"));
+    "fieldMenu"));
   if (control) {
     const inGoal = goalOperations(s);
     const ops = s.operations ?? [];
     kids.push(section({ kind: "section", section: "operations" }, "Операции", "list-checks", String(ops.length),
-      ops.map((o) => { const sel: Selection = { kind: "operation", operation: o.id }; return { key: selectionKey(sel), sel, label: o.title, icon: "list-checks", meta: inGoal.has(o.id) ? "в цели" : "не задействована" }; }),
-      "later"));
+      ops.map((o) => { const sel: Selection = { kind: "operation", operation: o.id }; return { key: selectionKey(sel), sel, label: o.title, icon: "list-checks", meta: inGoal.has(o.id) ? "в цели" : "не задействована", menu: true }; }),
+      "operation"));
   }
   if ((s.menus ?? []).length) {
     kids.push(section({ kind: "section", section: "menus" }, "Меню", "square-menu", String(s.menus!.length), [], "later"));
@@ -193,10 +238,12 @@ export function buildTree(s: Scenario): TreeItem {
     const checks = s.goal?.checks ?? [];
     const sel: Selection = { kind: "goal" };
     kids.push({
-      key: selectionKey(sel), sel, label: "Цель", icon: "target", meta: `проверок ${checks.length}`, add: "later",
+      key: selectionKey(sel), sel, label: "Цель", icon: "target", meta: `проверок ${checks.length}`,
+      // A check needs a first condition: an operation or a field to name.
+      add: (s.operations ?? []).length || fields.length ? "goalCheck" : undefined,
       children: checks.map((c, index) => {
         const cs: Selection = { kind: "goalCheck", index };
-        return { key: selectionKey(cs), sel: cs, label: c.title ?? `Проверка ${index + 1}`, icon: "circle-check", meta: `${c.critical !== false ? "критичная · " : ""}вес ${c.weight ?? 1}` };
+        return { key: selectionKey(cs), sel: cs, label: goalCheckName(s, c, index), icon: "circle-check", menu: true, meta: `${c.critical !== false ? "критичная · " : ""}вес ${c.weight ?? 1}` };
       }),
     });
   }

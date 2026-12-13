@@ -52,6 +52,7 @@ import {
   type ImageFormat,
 } from "./limits";
 import { MAX_STATES, routeCost } from "./optimum";
+import { SCREENSHOT_ELEMENT_ID } from "./presets";
 import { checkSchema, type SchemaDoc } from "./schema-check";
 import { OLD_FORMAT_REASON, type ScenarioInput } from "./upgrade";
 import { playable } from "./variant";
@@ -106,6 +107,11 @@ export type IssueWhere =
   | { kind: "zone"; device: string; scene: string; zone: string }
   | { kind: "key"; device: string; scene: string; key: string }
   | { kind: "fieldPlace"; device: string; scene: string; field: string }
+  /**
+   * An event of a scene, where its reactions and branches are (decision Э4-12): `enter`, `zone:<id>`, `key:<id>`,
+   * `field:<field>` — the «Реакции» tab of the editor.
+   */
+  | { kind: "event"; device: string; scene: string; event: string }
   | { kind: "route"; device: string; route: string };
 
 /** One problem with its level and place. */
@@ -129,8 +135,26 @@ export interface ValidationResult {
 /** The place of a problem about the scenario as a whole: the file, its shape, its version. */
 const SCENARIO: IssueWhere = { kind: "scenario" };
 
+/**
+ * The event whose reactions are checked at a place: a zone, a key binding, a field place, the entering of a scene.
+ *
+ * @param at - The place being checked.
+ * @returns The event, or the place itself when it is none of these.
+ */
+function eventPlace(at: IssueWhere): IssueWhere {
+  switch (at.kind) {
+    case "zone": return { kind: "event", device: at.device, scene: at.scene, event: `zone:${at.zone}` };
+    case "key": return { kind: "event", device: at.device, scene: at.scene, event: `key:${at.key}` };
+    case "fieldPlace": return { kind: "event", device: at.device, scene: at.scene, event: `field:${at.field}` };
+    case "scene": return { kind: "event", device: at.device, scene: at.scene, event: "enter" };
+    default: return at;
+  }
+}
+
 /** Lists a new scenario has empty; the model check names them (card 2.1, decision 97). */
-const OPTIONAL_ITEMS = ["scenario.media", "variant.scenes", "goal.checks"] as const;
+// `when.all` and `termsAll.all`: a condition the author emptied (an option or an operation it named was
+// deleted, cards 5.9 and 8.16) is kept as `{ all: [] }` and reported by the model check in plain words.
+const OPTIONAL_ITEMS = ["scenario.media", "variant.scenes", "goal.checks", "when.all", "termsAll.all"] as const;
 
 /** Why a field of stage Э6 is refused (PLAN_sim_e1_model.md, Э1-4). */
 export const NEXT_RELEASE_REASON = "Меню, порядок обхода и несколько устройств появятся в следующем выпуске";
@@ -138,15 +162,18 @@ export const NEXT_RELEASE_REASON = "Меню, порядок обхода и н�
 const STORED_FILE = /^\/api\/media\/[A-Za-z0-9-]+$/;
 
 /**
- * Fonts every Windows participant has (decision 54). A system font outside the set is a warning:
- * a participant without it sees the fallback.
+ * Fonts every Windows participant has (decision 54), as the editor lists them. A system font outside the set is a
+ * warning: a participant without it sees the fallback.
  */
-const WINDOWS_FONTS = new Set([
-  "arial", "arial black", "calibri", "cambria", "candara", "comic sans ms", "consolas", "constantia", "corbel",
-  "courier new", "georgia", "impact", "lucida console", "lucida sans unicode", "microsoft sans serif",
-  "palatino linotype", "segoe ui", "segoe ui semibold", "segoe ui light", "tahoma", "times new roman",
-  "trebuchet ms", "verdana",
-]);
+export const WINDOWS_FONT_NAMES: readonly string[] = [
+  "Arial", "Arial Black", "Calibri", "Cambria", "Candara", "Comic Sans MS", "Consolas", "Constantia", "Corbel",
+  "Courier New", "Georgia", "Impact", "Lucida Console", "Lucida Sans Unicode", "Microsoft Sans Serif",
+  "Palatino Linotype", "Segoe UI", "Segoe UI Semibold", "Segoe UI Light", "Tahoma", "Times New Roman",
+  "Trebuchet MS", "Verdana",
+];
+
+/** {@link WINDOWS_FONT_NAMES} in lower case, for the check. */
+const WINDOWS_FONTS = new Set(WINDOWS_FONT_NAMES.map((f) => f.toLowerCase()));
 
 /** A zone narrower than this is hard to hit at the lower scale limit of 60 %. */
 const MIN_ZONE_SIDE = 12;
@@ -443,6 +470,14 @@ class ModelCheck {
       }
       if (total > MAX_FONTS_BYTES) this.err(`Шрифты сценария вместе — ${megabytes(total)}, больше ${megabytes(MAX_FONTS_BYTES)}`);
     }
+    // One face of a family is one file (decision Э4-23): a second «Golos Text, 700, normal» is a repeat.
+    const faces = new Map<string, string>();
+    for (const f of fonts) {
+      const face = `${f.family.toLowerCase()}|${f.weight ?? 400}|${f.style ?? "normal"}`;
+      const first = faces.get(face);
+      if (first) this.err(`Шрифт ${f.id}: начертание «${f.family}» ${f.weight === 700 ? "полужирное" : "обычное"}${f.style === "italic" ? " курсивное" : ""} уже есть у шрифта ${first}`, { kind: "font", font: f.id });
+      else faces.set(face, f.id);
+    }
     const used = new Set<string>();
     const named: { font: string; label: string; where: IssueWhere }[] = [];
     const take = (style: { font?: string; fallbackFont?: string } | undefined, label: string, where: IssueWhere) => {
@@ -507,6 +542,10 @@ class ModelCheck {
 
   /** A goal or milestone condition: one atom or one level of `all` / `any`. */
   private checkWhen(when: unknown, place: CondPlace, what: string, scope: SceneScope | null, ownField?: string): void {
+    if (isEmptyAll(when)) {
+      this.err(`${what}: не осталось условий — задайте условие или ${place === "goal" ? "удалите проверку" : "уберите условие вехи"}`);
+      return;
+    }
     const w = when as Obj;
     const atoms = (Array.isArray(w.all) ? w.all : Array.isArray(w.any) ? w.any : [w]) as ConditionAtom[];
     for (const atom of atoms) this.checkAtom(atom, place, what, scope, ownField);
@@ -514,6 +553,10 @@ class ModelCheck {
 
   /** A reaction or trap condition: rows with «не», «и» groups inside «или». */
   private checkReactionWhen(when: unknown, place: CondPlace, what: string, scope: SceneScope, ownField?: string): void {
+    if (isEmptyAll(when)) {
+      this.err(`${what}: ${place === "trap" ? "у ловушки не осталось условий — задайте условие или уберите условие ловушки" : "у ветки не осталось условий — задайте условие или уберите ветку"}`);
+      return;
+    }
     const w = when as Obj;
     const rows: unknown[] = Array.isArray(w.any)
       ? w.any.flatMap((r) => (isObj(r) && Array.isArray(r.all) ? r.all : [r]))
@@ -614,6 +657,11 @@ class ModelCheck {
       if (!this.media.has(e.media)) { this.err(`${where}: элемент ${e.id} — изображения ${e.media} нет в библиотеке`, place); continue; }
       const m = this.s.media.find((x) => x.id === e.media)!;
       if (outside({ x: e.x, y: e.y, w: e.w ?? m.w, h: e.h ?? m.h }, size)) this.err(`${where}: элемент ${e.id} выходит за пределы сцены`, place);
+      // A screenshot left smaller than the screen by a new preset (decision Э4-19). A larger one is the error above;
+      // one fitted on purpose has its own size and is the author's choice.
+      else if (e.id === SCREENSHOT_ELEMENT_ID && e.w === undefined && e.h === undefined && (m.w !== size.w || m.h !== size.h)) {
+        this.warn(`${where}: скриншот ${m.w} × ${m.h} не совпадает с экраном ${size.w} × ${size.h} — замените скриншот`, place);
+      }
     }
 
     const scope: SceneScope = {
@@ -725,6 +773,13 @@ class ModelCheck {
     r: Reactions, event: "action" | "commit" | "enter", what: string, scope: SceneScope,
     scenes: Map<string, Scene>, graph: SceneGraph, ownField?: string,
   ): void {
+    this.within(eventPlace(this.at), () => this.checkEventReactions(r, event, what, scope, scenes, graph, ownField));
+  }
+
+  private checkEventReactions(
+    r: Reactions, event: "action" | "commit" | "enter", what: string, scope: SceneScope,
+    scenes: Map<string, Scene>, graph: SceneGraph, ownField?: string,
+  ): void {
     const branches = r.branches ?? [];
     const open = branches.findIndex((b) => b.when === undefined);
     if (open >= 0 && open !== branches.length - 1) this.err(`${what}: ветка без условия должна быть последней`);
@@ -771,6 +826,8 @@ class ModelCheck {
         graph.finish(sceneId);
       } else if ("fail" in e) {
         ended = true;
+        // An error without a name cannot be told from another in the analytics (decision Э4-16): a warning only.
+        if (!e.fail.error?.trim()) this.warn(`${what}: «Провал» без названия ошибки неразличим в аналитике`);
         graph.fail(sceneId);
       }
     }
@@ -1008,6 +1065,11 @@ function repeated(list: string[]): string[] {
   const twice = new Set<string>();
   for (const x of list) (seen.has(x) ? twice : seen).add(x);
   return [...twice];
+}
+
+/** A condition the author emptied: `{ all: [] }` (cards 5.9 and 8.16). */
+function isEmptyAll(when: unknown): boolean {
+  return isObj(when) && Array.isArray(when.all) && when.all.length === 0;
 }
 
 function arrOf(v: unknown): string[] {

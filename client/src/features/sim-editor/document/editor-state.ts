@@ -10,10 +10,16 @@
  * selected polygon zone; `clipboard` is the window's own clipboard of objects. While an object is dragged, its frames
  * go to `preview`, not into the history (decision Э3-3): the canvas draws {@link shownDocument}, and releasing the
  * pointer records the whole drag as one edit.
+ *
+ * Stage Э4: typing into one property — the rules of a field — is one edit, however many changes the typing makes: an
+ * edit with a `merge` key equal to the key of the edit just before replaces it instead of adding another (plan Э4,
+ * task 2). The kind of a field changes through its own action: what the former kind had goes to `kindStash`, which
+ * lives as long as the window (decision 95).
  */
 import type { Scenario } from "@shared/sim/contract";
 import { createHistory, pushHistory, redoHistory, undoHistory, type History } from "./history";
 import { allSceneIds, maxSerial } from "./ids";
+import { changeFieldKind, type FieldKind, type KindStash } from "./fields";
 import type { ObjectClipboard } from "./objects";
 import { sameSelection, type Selection } from "./selection";
 
@@ -33,12 +39,22 @@ export interface EditorState {
   clipboard: ObjectClipboard | null;
   /** The document as a drag in progress shows it; `null` — no drag. */
   preview: Scenario | null;
+  /** The `merge` key of the last edit, while nothing else has happened since; else `null`. */
+  mergeKey: string | null;
+  /** What the fields had in the kinds they left during the session (decision 95). */
+  kindStash: KindStash;
 }
 
 /** What the window can do to its state. */
 export type EditorAction =
   /** An edit: `run` builds the new document, `null` — the command does not apply. */
-  | { type: "apply"; label: string; run: (s: Scenario) => Scenario | null; select?: Selection | null; group?: Selection[] }
+  | {
+    type: "apply"; label: string; run: (s: Scenario) => Scenario | null; select?: Selection | null; group?: Selection[];
+    /** Edits with the same key in a row are one edit: the later replaces the earlier in the history. */
+    merge?: string;
+  }
+  /** Changes the kind of a field (decision 95): one edit, the former kind goes to the stash. */
+  | { type: "fieldKind"; field: string; kind: FieldKind }
   | { type: "undo" }
   | { type: "redo" }
   | { type: "select"; where: Selection | null }
@@ -76,6 +92,8 @@ export function initEditorState(scenario: Scenario, opts: { saved?: boolean } = 
     vertex: null,
     clipboard: null,
     preview: null,
+    mergeKey: null,
+    kindStash: {},
   };
 }
 
@@ -136,6 +154,16 @@ export function selectionExists(s: Scenario, w: Selection): boolean {
       return (scene?.fields ?? []).some((f) => f.field === w.field);
     case "route":
       return (device?.routes ?? []).some((r) => r.id === w.route);
+    case "event": {
+      if (!scene) return false;
+      if (w.event === "enter") return true;
+      const at = w.event.indexOf(":");
+      const id = w.event.slice(at + 1);
+      const kind = w.event.slice(0, at);
+      if (kind === "zone") return (scene.zones ?? []).some((z) => z.id === id);
+      if (kind === "key") return (scene.keys ?? []).some((k) => k.id === id);
+      return (scene.fields ?? []).some((f) => f.field === id);
+    }
   }
 }
 
@@ -203,7 +231,25 @@ function keepVertex(s: Scenario, w: Selection | null, vertex: number | null): nu
  * @returns The new state; the same object when nothing changed.
  */
 export function editorReducer(st: EditorState, a: EditorAction): EditorState {
+  const next = reduce(st, a);
+  if (a.type === "apply" && next !== st) return { ...next, mergeKey: a.merge ?? null };
+  return next.mergeKey === null || a.type === "apply" || a.type === "preview" || a.type === "endPreview" ? next : { ...next, mergeKey: null };
+}
+
+/**
+ * The reducer proper, without the bookkeeping of the `merge` key.
+ *
+ * @param st - The state.
+ * @param a - The action.
+ * @returns The new state; the same object when nothing changed.
+ */
+function reduce(st: EditorState, a: EditorAction): EditorState {
   switch (a.type) {
+    case "fieldKind": {
+      const r = changeFieldKind(st.history.present, a.field, a.kind, st.kindStash);
+      if (!r) return st;
+      return { ...st, history: pushHistory(st.history, r.scenario, "Изменить вид поля"), kindStash: r.stash, preview: null };
+    }
     case "apply": {
       const next = a.run(st.history.present);
       if (!next || next === st.history.present) return st.preview ? { ...st, preview: null } : st;
@@ -211,9 +257,11 @@ export function editorReducer(st: EditorState, a: EditorAction): EditorState {
       // When the primary object of a group is gone, the last one that survived becomes the primary.
       const selection = keepSelection(next, a.group?.length ? a.group[a.group.length - 1] : a.select === undefined ? st.selection : a.select)
         ?? group[group.length - 1] ?? null;
+      // Typing on in the same property: the edit replaces the one before it, the history does not grow.
+      const merged = a.merge !== undefined && a.merge === st.mergeKey && st.history.past.length > 0;
       return {
         ...st,
-        history: pushHistory(st.history, next, a.label),
+        history: merged ? { ...st.history, present: next, future: [] } : pushHistory(st.history, next, a.label),
         selection,
         sceneSerial: Math.max(st.sceneSerial, maxSerial(allSceneIds(next), "scene-")),
         group: asGroup(group),
@@ -262,6 +310,7 @@ export function editorReducer(st: EditorState, a: EditorAction): EditorState {
         ...initEditorState(a.scenario),
         sceneSerial: Math.max(st.sceneSerial, maxSerial(allSceneIds(a.scenario), "scene-")),
         clipboard: st.clipboard,
+        kindStash: st.kindStash,
       };
   }
 }

@@ -7,6 +7,10 @@
  * End. F2 renames in place: Enter or leaving the field applies, Esc returns the old name. The window's
  * key map handles F2, Delete, Alt+Shift+↑/↓ and Shift+F10 over the tree. An image of the images part dropped on a
  * scene row makes a new scene of it, on the row of a scene's screenshot replaces it (card 12.1).
+ *
+ * The same component draws the «Реакции» tab (plan Э4, task 4): its rows start at the scenes, without a root row
+ * (`hideRoot`); an event without reactions is a muted row, a branch of an event is two lines — the condition, then
+ * «→» and the reactions (cards 6.1, 6.2).
  */
 import { useEffect, useRef, useState } from "react";
 import { draggedMedia } from "../gallery/gallery-view";
@@ -18,6 +22,10 @@ import { ancestorsOf, visibleRows, type TreeItem } from "./tree-model";
 /** Props of {@link ScenarioTree}. */
 export interface ScenarioTreeProps {
   root: TreeItem;
+  /** The rows start at the children of the root (the «Реакции» tab). */
+  hideRoot?: boolean;
+  /** The accessible name of the tree; «Структура сценария» by default. */
+  ariaLabel?: string;
   selection: Selection | null;
   expanded: string[];
   onExpandedChange: (keys: string[]) => void;
@@ -106,7 +114,7 @@ export function ScenarioTree(p: ScenarioTreeProps) {
 
   const onKey = (e: React.KeyboardEvent<HTMLUListElement>) => {
     if (e.target !== e.currentTarget) return;
-    const rows = visibleRows(p.root, open);
+    const rows = p.hideRoot ? visibleRows(p.root, new Set([...open, p.root.key])).slice(1) : visibleRows(p.root, open);
     const at = rows.findIndex((r) => r.key === selKey);
     const cur = rows[at];
     const go = (i: number) => { const r = rows[Math.max(0, Math.min(rows.length - 1, i))]; if (r) p.onSelect(r.sel); };
@@ -141,12 +149,12 @@ export function ScenarioTree(p: ScenarioTreeProps) {
   return (
     <div ref={wrapRef}>
     <Tree<TreeItem>
-      aria-label="Структура сценария"
+      aria-label={p.ariaLabel ?? "Структура сценария"}
       density="compact"
       guides
       tabIndex={0}
       onKeyDown={onKey}
-      nodes={[toNode(p.root)]}
+      nodes={p.hideRoot ? (p.root.children ?? []).map(toNode) : [toNode(p.root)]}
       expandedKeys={p.expanded}
       onExpandChange={p.onExpandedChange}
       selectedKey={selKey}
@@ -196,11 +204,26 @@ export function ScenarioTree(p: ScenarioTreeProps) {
             </button>
             {it.thumb && <img className="tb-simed-thumb" src={p.mediaUrl(it.thumb)} alt="" />}
             {it.icon && <span className="ou-tree__ico"><Icon name={it.icon} /></span>}
-            {p.renaming === it.key ? (
+            {it.rx ? (
+              <span className="ou-tree__label tb-simed-rx">
+                {(it.rx.cond !== undefined || (it.rx.mark && it.rx.acts.length !== 1)) && (
+                  <span>
+                    {it.rx.mark && <span className="tb-simed-rx__if" role="img" aria-label={it.rx.mark.tip} title={it.rx.mark.tip}><Icon name={it.rx.mark.icon} size={14} /></span>}
+                    {it.rx.cond}
+                  </span>
+                )}
+                {it.rx.cond === undefined && it.rx.mark && it.rx.acts.length === 1 ? (
+                  <span>
+                    <span className="tb-simed-rx__if" role="img" aria-label={it.rx.mark.tip} title={it.rx.mark.tip}><Icon name={it.rx.mark.icon} size={14} /></span>
+                    <span className="tb-simed-rx__act">{`→ ${it.rx.acts[0]}`}</span>
+                  </span>
+                ) : it.rx.acts.map((a, i) => <span key={i} className="tb-simed-rx__act">{`→ ${a}`}</span>)}
+              </span>
+            ) : p.renaming === it.key ? (
               <RenameField item={it} onRename={(t) => p.onRename(it, t)} onEnd={p.onRenameEnd} />
             ) : (
               <span className="ou-tree__label" title={it.label}>
-                {it.placeholder ? <span className="ou-text ou-text--body-s ou-text--tone-muted">{it.label}</span>
+                {it.placeholder || it.muted ? <span className="ou-text ou-text--body-s ou-text--tone-muted">{it.label}</span>
                   : it.mono ? <span className="ou-text ou-text--mono-s">{it.label}</span> : it.label}
               </span>
             )}
@@ -210,6 +233,11 @@ export function ScenarioTree(p: ScenarioTreeProps) {
               </span>
             )}
             {it.meta !== undefined && !selected && <span className="ou-tree__meta">{it.meta}</span>}
+            {it.editable && (
+              <span className="ou-tree__meta" role="img" aria-label="Редактируется пользователем" title="Редактируется пользователем" style={{ display: "inline-flex" }}>
+                <Icon name="user-pen" size={14} />
+              </span>
+            )}
             {it.locked && (
               <span className="ou-tree__meta" role="img" aria-label="Скриншот сцены — всегда внизу" title="Скриншот сцены — всегда внизу" style={{ display: "inline-flex" }}>
                 <Icon name="lock" size={14} />

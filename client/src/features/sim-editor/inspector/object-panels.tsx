@@ -18,6 +18,7 @@ import {
   bindZone, frameOf, isSceneShot, setFrame, setHidden, setShadow, setZonePoints, setZoneProps, setZoneRadius, setZoneShape,
 } from "../document/objects";
 import type { Selection } from "../document/selection";
+import { eventOfSource, eventSelection, sourceSelection } from "../reactions/reactions-model";
 import { Icon } from "../window/icons";
 import {
   ACTION_TITLE, NO_AFFECTS, NO_MILESTONES, affectsOf, milestoneText, zoneEvents, zoneMilestones, type ReactionSource,
@@ -55,7 +56,7 @@ const SHAPES = [
 ] as const;
 
 /** A row «icon · text · arrow». */
-function LinkRow(p: { icon?: string; text: string; arrowLabel: string; onGo?: () => void }) {
+export function LinkRow(p: { icon?: string; text: string; arrowLabel: string; onGo?: () => void }) {
   return (
     <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1 ou-stack--full">
       {p.icon && <Icon name={p.icon} size={14} />}
@@ -82,6 +83,8 @@ export interface ZonePanelProps {
   /** The selected vertex of a polygon. */
   vertex: number | null;
   apply: ApplyEdit;
+  /** «Добавить реакцию» and the arrow of an event: the event in the «Реакции» tab (card 6.1). */
+  onOpenEvent?: (sel: Selection) => void;
 }
 
 /**
@@ -128,7 +131,7 @@ function VertexRow(p: { index: number; point: Point; active: boolean; min: boole
 }
 
 /** A text area applied on leaving it. */
-function HintArea(p: { value: string; onCommit: (v: string) => void }) {
+export function HintArea(p: { value: string; onCommit: (v: string) => void }) {
   const [draft, setDraft] = useState(p.value);
   useEffect(() => setDraft(p.value), [p.value]);
   return (
@@ -233,11 +236,27 @@ export function ZonePanel(p: ZonePanelProps) {
   const reactions = (
     <div className="ou-stack ou-stack--gap-1">
       {events.length
-        ? events.map((e) => <LinkRow key={e.title} icon="zap" text={e.title} arrowLabel="Открыть во вкладке «Реакции»" />)
+        ? events.map((e) => (
+          <LinkRow
+            key={e.title}
+            icon="zap"
+            text={e.title}
+            arrowLabel="Открыть во вкладке «Реакции»"
+            onGo={p.onOpenEvent && (() => p.onOpenEvent?.(eventSelection(d, sc, eventOfSource(e.source))))}
+          />
+        ))
         : <Text variant="body-s">Реакций нет</Text>}
       {!events.length && (
         <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
-          <Button variant="ghost" size="s" leadingIcon={<Icon name="plus" />} disabled title={LATER}>Добавить реакцию</Button>
+          <Button
+            variant="ghost"
+            size="s"
+            leadingIcon={<Icon name="plus" />}
+            disabled={!p.onOpenEvent}
+            onClick={() => p.onOpenEvent?.(eventSelection(d, sc, { zone: z.id }))}
+          >
+            Добавить реакцию
+          </Button>
         </div>
       )}
     </div>
@@ -290,7 +309,7 @@ export function ElementPanel(p: ElementPanelProps) {
   const media = scenario.media.find((m) => m.id === el.media);
   const box = frameOf(scenario, scene, { kind: "element", id: element });
   const lines = affectsOf(scenario, scene, element);
-  const go = (src: ReactionSource) => (src.kind === "zone" ? () => p.onSelect({ kind: "zone", device: d, scene: sc, zone: src.zone }) : undefined);
+  const go = (src: ReactionSource) => () => p.onSelect(sourceSelection(d, sc, eventOfSource(src)));
   return (
     <>
       <FormField label="Изображение">

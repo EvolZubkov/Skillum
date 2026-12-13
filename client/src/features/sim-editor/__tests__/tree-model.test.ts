@@ -40,10 +40,12 @@ describe("дерево «Структура»", () => {
     expect(root.children!.at(-1)!.meta).toBe("2");
   });
 
-  it("«+»: у «Сцен» и папки устройства — сцена, у сцены — меню типов, у прочих разделов — объект следующего этапа", () => {
+  it("«+»: у «Сцен» и папки устройства — сцена, у сцены — меню типов, у «Полей» — виды поля, у «Операций» — операция (Э4), у прочих разделов — объект следующего этапа", () => {
     const root = buildTree(withScenes("a"));
     const byLabel = Object.fromEntries(root.children!.map((c) => [c.label, c.add]));
-    expect(byLabel).toMatchObject({ Поля: "later", Операции: "later", Цель: "later", Устройства: "later", Сцены: "scene" });
+    expect(byLabel).toMatchObject({ Поля: "fieldMenu", Операции: "operation", Устройства: "later", Сцены: "scene" });
+    // No operation and no field: a goal check has nothing to name.
+    expect(byLabel["Цель"]).toBeUndefined();
     expect(byLabel["Вид информационной системы"]).toBeUndefined();
     const folder = root.children!.at(-1)!.children![0];
     expect(folder.add).toBe("scene");

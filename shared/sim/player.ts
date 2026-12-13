@@ -43,6 +43,7 @@ import { diffScenes, elementBox, fieldStacking } from "./diff";
 import { boundsOf, contains, radiusOf, svgPoints, type ZoneShape } from "./geometry";
 import { placeBox } from "./hints";
 import { applyMask, maskTemplate } from "./mask";
+import { frameCss, placeFrame, placeTextStyle, shadowFilter, textCss } from "./field-look";
 import type {
   Box,
   Device,
@@ -148,13 +149,6 @@ const CSS = `
 .tbsim__actions{display:flex;justify-content:flex-end;gap:8px}
 `;
 
-/** Defaults of the look inside the frame, under `look` (exchange-format.md, section 3.2). */
-const DEFAULT_TEXT: TextStyle = { color: "#16181D", align: "left", indent: 12 };
-const DEFAULT_FRAME: { normal: FrameState; focus: FrameState } = {
-  normal: { borderColor: "#9CA3AF", borderWidth: 2, background: "#FFFFFF" },
-  focus: { borderColor: "#2563EB", borderWidth: 2, background: "#FFFFFF" },
-};
-
 /** The root node a player lives in: the document itself or a shadow root inside it. */
 type PlayerScope = Document | ShadowRoot;
 
@@ -254,39 +248,14 @@ function mmss(ms: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-/** `rgba()` of a `#RRGGBB` colour with an opacity. */
-function rgba(hex: string | undefined, opacity: number): string {
-  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex ?? "#000000");
-  const [r, g, b] = m ? [m[1], m[2], m[3]].map((x) => parseInt(x, 16)) : [0, 0, 0];
-  return `rgba(${r},${g},${b},${opacity})`;
-}
-
-/** A CSS font-family list: the scenario's font, its fallback, then the player's. */
-function fontFamily(style: TextStyle): string {
-  const quote = (f: string) => `"${f.replace(/"/g, "")}"`;
-  const families = [style.font, style.fallbackFont].filter((f): f is string => !!f).map(quote);
-  return [...families, "\"Segoe UI\"", "Arial", "sans-serif"].join(",");
-}
-
-/** Apply a text style to a node: font, size, weight, slant, colour, alignment and indent. */
+/** Apply a text style to a node: font, size, weight, slant, colour, alignment and indent (`shared/sim/field-look`). */
 function applyText(el: HTMLElement, style: TextStyle, height: number): void {
-  el.style.fontFamily = fontFamily(style);
-  el.style.fontSize = `${style.size ?? Math.round(height * 0.34)}px`;
-  el.style.fontWeight = style.bold ? "700" : "400";
-  el.style.fontStyle = style.italic ? "italic" : "normal";
-  if (style.color) el.style.color = style.color;
-  el.style.textAlign = style.align ?? "left";
-  el.style.justifyContent = style.align === "center" ? "center" : style.align === "right" ? "flex-end" : "flex-start";
-  const indent = `${style.indent ?? 0}px`;
-  el.style.paddingLeft = indent;
-  el.style.paddingRight = indent;
+  Object.assign(el.style, textCss(style, height));
 }
 
 /** Apply one state of a frame: border and background. */
 function applyFrame(el: HTMLElement, frame: FrameState): void {
-  el.style.borderColor = frame.borderColor ?? "transparent";
-  el.style.borderWidth = `${frame.borderWidth ?? 0}px`;
-  el.style.background = frame.background ?? "transparent";
+  Object.assign(el.style, frameCss(frame));
 }
 
 /** The `@font-face` rules of the scenario's embedded fonts. */
@@ -439,10 +408,7 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     for (const el of scene.elements ?? []) {
       const n = nodes.get(el.id);
       if (!n) continue;
-      const s = look.shadow;
-      n.style.filter = el.shadow && s
-        ? `drop-shadow(${s.dx ?? 0}px ${s.dy ?? 8}px ${s.blur ?? 24}px ${rgba(s.color, s.opacity ?? 0.25)})`
-        : "";
+      n.style.filter = shadowFilter(look, el.shadow);
       // Re-append in the scene's layer order; moving a kept node does not reload its image.
       canvas.insertBefore(n, overlay);
     }
@@ -467,9 +433,8 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   let clipboard = "";
   let openList: { field: string; node: HTMLElement } | null = null;
 
-  const textStyle = (p: FieldPlacement): TextStyle => ({ ...DEFAULT_TEXT, ...look.text, ...p.style });
-  const frameOf = (p: FieldPlacement, state: "normal" | "focus"): FrameState =>
-    ({ ...DEFAULT_FRAME[state], ...look.frame?.[state], ...p.frame?.[state] });
+  const textStyle = (p: FieldPlacement): TextStyle => placeTextStyle(look, p);
+  const frameOf = (p: FieldPlacement, state: "normal" | "focus"): FrameState => placeFrame(look, p, state);
 
   function commitText(id: string, input: HTMLInputElement): void {
     if (committed.get(id) === input.value) return;

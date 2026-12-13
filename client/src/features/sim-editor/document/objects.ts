@@ -11,20 +11,27 @@
  *
  * The bottom element of a scene is its screenshot (card 4.15): no element goes below it, and it is neither raised
  * nor deleted from the menus — {@link isSceneShot} tells the menus so.
+ *
+ * Stage Э4 brings the places of fields onto the canvas (decision Э4-7): a place is an object of the scene like a zone,
+ * named by its field — a field stands on a scene at most once (decision 100) — so a copy of a place is refused on a
+ * scene that already has the field.
  */
 import type { Box, FieldPlacement, Scenario, Scene, SceneElement, Zone } from "@shared/sim/contract";
 import type { Point } from "@shared/sim/geometry";
 import { boundsOf } from "@shared/sim/geometry";
+import { placeFrame, placeHasOwnFrame, shiftPlace } from "./place-geometry";
 import { maxSerial, suffixedId } from "./ids";
 import { ID_PATTERN } from "./scene-id";
 
-/** An object of a scene the canvas selects. */
-export type ObjectRef = { kind: "zone"; id: string } | { kind: "element"; id: string };
+/** An object of a scene the canvas selects; a field place is named by its field. */
+export type ObjectRef = { kind: "zone"; id: string } | { kind: "element"; id: string } | { kind: "field"; id: string };
 
 /** The result of a command that creates objects. */
 export interface CreatedObjects {
   scenario: Scenario;
   created: ObjectRef[];
+  /** Fields of the clipboard left out: they already stand on the scene (decision 100). */
+  skipped?: string[];
 }
 
 /** The geometry of a new zone: a frame for a rectangle or an ellipse, the vertices for a polygon. */
@@ -195,6 +202,10 @@ export function addElement(s: Scenario, device: string, scene: string, media: st
  * @returns The frame, or `undefined` when there is no such object.
  */
 export function frameOf(s: Scenario, scene: Scene, ref: ObjectRef): Box | undefined {
+  if (ref.kind === "field") {
+    const p = scene.fields?.find((x) => x.field === ref.id);
+    return p ? placeFrame(p) : undefined;
+  }
   if (ref.kind === "zone") {
     const z = scene.zones?.find((x) => x.id === ref.id);
     return z ? boundsOf(z) : undefined;
@@ -219,19 +230,6 @@ function shiftZone(z: Zone, dx: number, dy: number): Zone {
 }
 
 /**
- * Shifts a field place that has a place.
- *
- * @param p - The field place.
- * @param dx - Along x.
- * @param dy - Along y.
- * @returns The moved place.
- */
-function shiftPlace(p: FieldPlacement, dx: number, dy: number): FieldPlacement {
-  if (p.x === undefined || p.y === undefined) return p;
-  return { ...p, x: Math.round(p.x + dx), y: Math.round(p.y + dy) };
-}
-
-/**
  * Moves objects of a scene by one shift — a drag or an arrow key (decision 73). The zones and field places bound
  * to a moved element go with it, unless they are moved themselves.
  *
@@ -248,6 +246,7 @@ export function moveObjects(s: Scenario, device: string, scene: string, refs: re
   return withSceneOf(s, device, scene, (x) => {
     const els = new Set(refs.filter((r) => r.kind === "element").map((r) => r.id));
     const zs = new Set(refs.filter((r) => r.kind === "zone").map((r) => r.id));
+    const fs = new Set(refs.filter((r) => r.kind === "field").map((r) => r.id));
     let changed = false;
     const zones = x.zones?.map((z) => {
       if (zs.has(z.id) || (z.element !== undefined && els.has(z.element))) {
@@ -261,7 +260,11 @@ export function moveObjects(s: Scenario, device: string, scene: string, refs: re
       changed = true;
       return { ...e, x: Math.round(e.x + dx), y: Math.round(e.y + dy) };
     });
-    const fields = x.fields?.map((p) => (p.element !== undefined && els.has(p.element) ? shiftPlace(p, dx, dy) : p));
+    const fields = x.fields?.map((p) => {
+      if (!fs.has(p.field) && !(p.element !== undefined && els.has(p.element))) return p;
+      changed = true;
+      return shiftPlace(p, dx, dy);
+    });
     if (!changed) return null;
     const next: Scene = { ...x };
     if (zones) next.zones = zones;
@@ -286,6 +289,15 @@ export function setFrame(s: Scenario, device: string, scene: string, ref: Object
   const f = { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) };
   if (f.w <= 0 || f.h <= 0) return null;
   return withSceneOf(s, device, scene, (x) => {
+    if (ref.kind === "field") {
+      const i = (x.fields ?? []).findIndex((p) => p.field === ref.id);
+      const p = x.fields?.[i];
+      if (!p || !placeHasOwnFrame(p)) return null;
+      if (p.x === f.x && p.y === f.y && p.w === f.w && p.h === f.h) return null;
+      const fields = x.fields!.slice();
+      fields[i] = { ...p, ...f };
+      return { ...x, fields };
+    }
     if (ref.kind === "zone") {
       const i = (x.zones ?? []).findIndex((z) => z.id === ref.id);
       const z = x.zones?.[i];
@@ -481,8 +493,16 @@ export function setHidden(s: Scenario, device: string, scene: string, refs: read
     };
     const zones = x.zones?.map((z) => flip(z, "zone"));
     const elements = x.elements?.map((e) => flip(e, "element"));
+    const fields = x.fields?.map((p) => {
+      if (!refs.some((r) => r.kind === "field" && r.id === p.field) || !!p.hidden === hidden) return p;
+      changed = true;
+      const next = { ...p };
+      if (hidden) next.hidden = true;
+      else delete next.hidden;
+      return next;
+    });
     if (!changed) return null;
-    return { ...x, ...(zones ? { zones } : {}), ...(elements ? { elements } : {}) };
+    return { ...x, ...(zones ? { zones } : {}), ...(elements ? { elements } : {}), ...(fields ? { fields } : {}) };
   });
 }
 
@@ -614,6 +634,31 @@ export function bindZone(s: Scenario, device: string, scene: string, zone: strin
 }
 
 /**
+ * Binds a field place to an element of its scene, or unbinds it (card 3.15, «Привязать к элементу ▸»).
+ *
+ * @param s - The scenario.
+ * @param device - The device id.
+ * @param scene - The scene id.
+ * @param field - The field id.
+ * @param element - The element id or `undefined`.
+ * @returns The new scenario or `null`.
+ */
+export function bindField(s: Scenario, device: string, scene: string, field: string, element: string | undefined): Scenario | null {
+  return withSceneOf(s, device, scene, (x) => {
+    if (element !== undefined && !(x.elements ?? []).some((e) => e.id === element)) return null;
+    const i = (x.fields ?? []).findIndex((p) => p.field === field);
+    const p = x.fields?.[i];
+    if (!p || p.element === element) return null;
+    const next = { ...p };
+    if (element === undefined) delete next.element;
+    else next.element = element;
+    const fields = x.fields!.slice();
+    fields[i] = next;
+    return { ...x, fields };
+  });
+}
+
+/**
  * What goes with an element when it is deleted (decision 77; card 4.11): the zones and field places bound to it.
  *
  * @param scene - The scene.
@@ -642,10 +687,11 @@ export function deleteObjects(s: Scenario, device: string, scene: string, refs: 
   return withSceneOf(s, device, scene, (x) => {
     const els = new Set(refs.filter((r) => r.kind === "element").map((r) => r.id));
     const zs = new Set(refs.filter((r) => r.kind === "zone").map((r) => r.id));
+    const fs = new Set(refs.filter((r) => r.kind === "field").map((r) => r.id));
     const zones = (x.zones ?? []).filter((z) => !zs.has(z.id) && !(z.element !== undefined && els.has(z.element)));
     const elements = (x.elements ?? []).filter((e) => !els.has(e.id));
-    const fields = (x.fields ?? []).filter((p) => !(p.element !== undefined && els.has(p.element)));
-    if (zones.length === (x.zones ?? []).length && elements.length === (x.elements ?? []).length) return null;
+    const fields = (x.fields ?? []).filter((p) => !fs.has(p.field) && !(p.element !== undefined && els.has(p.element)));
+    if (zones.length === (x.zones ?? []).length && elements.length === (x.elements ?? []).length && fields.length === (x.fields ?? []).length) return null;
     const next: Scene = { ...x };
     if (x.zones) next.zones = zones;
     if (x.elements) next.elements = elements;
@@ -723,10 +769,12 @@ export function renameElement(s: Scenario, device: string, scene: string, elemen
   });
 }
 
-/** What the clipboard of objects holds: copies of zones and elements of one scene (decision Э3-5). */
+/** What the clipboard of objects holds: copies of zones, elements and field places of one scene (decision Э3-5). */
 export interface ObjectClipboard {
   zones: Zone[];
   elements: SceneElement[];
+  /** Places of fields; absent in a clipboard without them. */
+  fields?: FieldPlacement[];
 }
 
 /**
@@ -746,7 +794,28 @@ export function copyObjects(scene: Scene, refs: readonly ObjectRef[]): ObjectCli
     if (copy.element !== undefined && !els.has(copy.element)) delete copy.element;
     return copy;
   });
-  return zones.length + elements.length === 0 ? null : { zones, elements };
+  const fs = new Set(refs.filter((r) => r.kind === "field").map((r) => r.id));
+  const fields = (scene.fields ?? []).filter((p) => fs.has(p.field)).map((p) => {
+    const copy = structuredClone(p);
+    if (copy.element !== undefined && !els.has(copy.element)) delete copy.element;
+    return copy;
+  });
+  if (zones.length + elements.length + fields.length === 0) return null;
+  return fields.length ? { zones, elements, fields } : { zones, elements };
+}
+
+/**
+ * The fields of a clipboard that already stand on a scene: a paste leaves them out (decision 100, card 5.4).
+ *
+ * @param s - The scenario.
+ * @param device - The device id.
+ * @param scene - The scene id.
+ * @param clip - The clipboard.
+ * @returns The field ids.
+ */
+export function fieldsAlreadyOn(s: Scenario, device: string, scene: string, clip: ObjectClipboard): string[] {
+  const here = new Set((sceneOf(s, device, scene)?.fields ?? []).map((p) => p.field));
+  return (clip.fields ?? []).map((p) => p.field).filter((f) => here.has(f));
 }
 
 /**
@@ -763,6 +832,7 @@ export function copyObjects(scene: Scene, refs: readonly ObjectRef[]): ObjectCli
  */
 export function pasteObjects(s: Scenario, device: string, scene: string, clip: ObjectClipboard, offset = PASTE_OFFSET): CreatedObjects | null {
   const created: ObjectRef[] = [];
+  const skipped = fieldsAlreadyOn(s, device, scene, clip);
   const scenario = withSceneOf(s, device, scene, (x) => {
     const elIds = new Set((x.elements ?? []).map((e) => e.id));
     const elMap = new Map<string, string>();
@@ -790,10 +860,19 @@ export function pasteObjects(s: Scenario, device: string, scene: string, clip: O
       created.push({ kind: "zone", id: zMap.get(z.id)! });
       return { ...shiftZone(copy, offset, offset), id: zMap.get(z.id)! };
     });
-    if (zones.length + elements.length === 0) return null;
-    return { ...x, elements: [...(x.elements ?? []), ...elements], zones: [...(x.zones ?? []), ...zones] };
+    const known = new Set((s.fields ?? []).map((f) => f.id));
+    const fields = (clip.fields ?? []).filter((p) => known.has(p.field) && !skipped.includes(p.field)).map((p) => {
+      const copy = remapRefs(p, zMap, elMap).value as FieldPlacement;
+      if (copy.element !== undefined && !elMap.has(p.element!)) delete copy.element;
+      created.push({ kind: "field", id: p.field });
+      return shiftPlace(copy, offset, offset);
+    });
+    if (zones.length + elements.length + fields.length === 0) return null;
+    const next: Scene = { ...x, elements: [...(x.elements ?? []), ...elements], zones: [...(x.zones ?? []), ...zones] };
+    if (fields.length) next.fields = [...(x.fields ?? []), ...fields];
+    return next;
   });
-  return scenario ? { scenario, created } : null;
+  return scenario ? { scenario, created, ...(skipped.length ? { skipped } : {}) } : null;
 }
 
 /**
@@ -813,7 +892,7 @@ export function duplicateObjects(s: Scenario, device: string, scene: string, ref
 
 /**
  * The objects of a scene that a selection frame touches (decision Э3-4), in drawing order: elements above the
- * screenshot, then zones.
+ * screenshot, then field places, then zones.
  *
  * @param s - The scenario.
  * @param scene - The scene.
@@ -828,6 +907,10 @@ export function objectsInFrame(s: Scenario, scene: Scene, frame: Box, intersects
     const b = frameOf(s, scene, { kind: "element", id: e.id });
     if (b && intersects(b, frame)) out.push({ kind: "element", id: e.id });
   });
+  for (const p of scene.fields ?? []) {
+    const b = placeFrame(p);
+    if (b && intersects(b, frame)) out.push({ kind: "field", id: p.field });
+  }
   for (const z of scene.zones ?? []) if (intersects(boundsOf(z), frame)) out.push({ kind: "zone", id: z.id });
   return out;
 }
