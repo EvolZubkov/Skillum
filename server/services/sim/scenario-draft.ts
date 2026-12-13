@@ -51,7 +51,7 @@ export interface ScenarioDraftView {
   savedAt: string | null;
   /** Does the question have a published scenario (plan Э2, status line 5.1)? */
   everPublished: boolean;
-  /** When the published version was published; `null` — the time is not stored. */
+  /** When the published version was published; `null` — unknown (published before migration `0073`) or none. */
   publishedAt: string | null;
   /** The question's prompt: the task of a new scenario (card 2.1). */
   task: string;
@@ -114,7 +114,7 @@ export async function readScenarioDraft(question: Question): Promise<ScenarioDra
     savedBy: saved ? await person(row!.savedBy) : null,
     savedAt: saved ? row!.savedAt?.toISOString() ?? null : null,
     everPublished: publishedOf(question) !== null,
-    publishedAt: null,
+    publishedAt: question.scenarioPublishedAt ? question.scenarioPublishedAt.toISOString() : null,
     task: question.prompt ?? "",
     publishedScenario: publishedOf(question),
     autosave: row?.autosave !== null && row?.autosave !== undefined

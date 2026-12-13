@@ -251,7 +251,7 @@ export function useSave(input: UseSaveInput) {
     try {
       await publishDraft(questionId, facts.revision);
       const after = await readDraft(questionId);
-      patch({ hasDraft: false, everPublished: true, publishedAt: new Date().toISOString(), revision: after.revision, offline: false });
+      patch({ hasDraft: false, everPublished: true, publishedAt: after.publishedAt ?? new Date().toISOString(), revision: after.revision, offline: false });
     } catch (e) {
       refused(e, "Сценарий не опубликован");
     } finally {

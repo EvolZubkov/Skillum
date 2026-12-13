@@ -118,6 +118,11 @@ describe("GET черновика", () => {
     expect(res.body).toEqual({ scenario: published, revision: 0, published: true, savedBy: null, savedAt: null, everPublished: true, publishedAt: null, task: question.prompt, publishedScenario: published, autosave: null });
   });
 
+  it("время публикации — из вопроса", async () => {
+    storageMock.getQuestion.mockResolvedValueOnce({ ...question, scenarioPublishedAt: T1 });
+    expect((await as("get", "/api/questions/q1/scenario-draft")).body.publishedAt).toBe(T1.toISOString());
+  });
+
   it("черновик и автокопия — с тем, кто и когда", async () => {
     storageMock.getScenarioDraft.mockResolvedValue(draftRow({ autosave: { x: 1 }, autosaveBy: "author1", autosaveAt: T1 }));
     const res = await as("get", "/api/questions/q1/scenario-draft");

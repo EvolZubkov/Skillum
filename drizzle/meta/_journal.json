@@ -512,6 +512,13 @@
       "when": 1797107247465,
       "tag": "0072_scenario_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1797141038874,
+      "tag": "0073_question_scenario_published_at",
+      "breakpoints": true
     }
   ]
 }

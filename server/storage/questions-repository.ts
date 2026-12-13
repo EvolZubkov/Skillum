@@ -20,7 +20,19 @@ import { questions, scenarioDrafts, type Question, type InsertQuestion } from "@
 import { ScenarioDraftConflictError } from "./scenario-drafts-repository";
 import { computePsychoHash } from "@shared/questions/psycho-hash";
 import { touchTopics } from "./shared";
-import { questionReviewHash } from "../services/review-content-hash";
+/**
+ * «Сценарий в ИС», plan Э2: the published scenario a simulation question carries in `data_json.scenario`.
+ *
+ * @param type the question type
+ * @param dataJson the question data
+ * @returns the scenario in canonical form (key order dropped, since jsonb reorders keys), `null` — none
+ */
+function publishedScenarioKey(type: string | null | undefined, dataJson: unknown): string | null {
+  if (type !== "simulation" || !dataJson || typeof dataJson !== "object") return null;
+  const scenario = (dataJson as Record<string, unknown>).scenario;
+  return scenario === null || scenario === undefined ? null : stable(scenario);
+}
+import { questionReviewHash, stable } from "../services/review-content-hash";
 
 /**
  * The PRD-66 FR-09a content stamp of a question, computed HERE and never taken from
@@ -141,6 +153,8 @@ export class QuestionsRepository {
         // absent value means «not set».
         orderIndex: question.orderIndex ?? null,
         createdBy: question.createdBy || null,
+        // «Сценарий в ИС», plan Э2: a question created with a scenario publishes it now.
+        scenarioPublishedAt: publishedScenarioKey(question.type, question.dataJson) === null ? null : new Date(),
       }).returning();
       // PRD-25 FR-20: the topic gained a question — that is a change to it.
       await touchTopics(tx, [newQuestion.topicId]);
@@ -184,6 +198,8 @@ export class QuestionsRepository {
         // group of equals right next to its source, which is where the author
         // expects to find a duplicate before re-indexing it.
         orderIndex: original.orderIndex,
+        // The copy carries the same published scenario, so it keeps its date.
+        scenarioPublishedAt: original.scenarioPublishedAt,
       }).returning();
       await touchTopics(tx, [newQuestion.topicId]);
       return newQuestion;
@@ -241,10 +257,16 @@ export class QuestionsRepository {
         feedback: updates.feedback !== undefined ? updates.feedback : before.feedback,
       });
 
+      const scenarioBefore = publishedScenarioKey(before.type, before.dataJson);
+      const scenarioAfter = publishedScenarioKey(updates.type ?? before.type, updates.dataJson ?? before.dataJson);
+
       const patch = {
         ...updates,
         // `undefined` is skipped by drizzle, so a value smuggled in `updates` is dropped as well.
         contentChangedAt: reviewedAfter !== reviewedBefore ? new Date() : undefined,
+        // «Сценарий в ИС», plan Э2: the published scenario moved — by a publication or by any other write of it.
+        // `undefined` leaves the date alone, which also drops a value smuggled in `updates`.
+        scenarioPublishedAt: scenarioAfter === scenarioBefore ? undefined : scenarioAfter === null ? null : new Date(),
         psychoHash: stampOf({
           type: updates.type ?? before.type,
           prompt: updates.prompt ?? before.prompt,

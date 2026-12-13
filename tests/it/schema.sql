@@ -210,6 +210,7 @@ CREATE TABLE "questions" (
 	"option_feedback_json" jsonb,
 	"content_hash" text,
 	"content_changed_at" timestamp,
+	"scenario_published_at" timestamp,
 	"psycho_hash" text,
 	"tags" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"created_by" varchar(36)
