@@ -89,6 +89,11 @@ export interface RunOptions {
   now?: () => number;
   /** The device to play (`variants[].id`); the first one by default. */
   device?: string;
+  /**
+   * The scene the run enters first instead of the scenario's start — the author's test run «from
+   * the selected scene». Fields start with their initial values; an unknown id falls back to the start.
+   */
+  startScene?: string;
 }
 
 /** The counters the participant may see (decision 121). */
@@ -211,7 +216,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
   const hintsOn = scenario.settings.hints?.enabled !== false;
   const hintAfter = scenario.settings.hints?.afterStalls ?? DEFAULT_HINT_AFTER;
 
-  let current = scenes.get(scenario.start) as Scene;
+  let current = (options.startScene !== undefined ? scenes.get(options.startScene) : undefined) ?? (scenes.get(scenario.start) as Scene);
   const values = new Map<string, FieldValue>();
   const wrong = new Set<string>();
   for (const f of fieldDefs.values()) {

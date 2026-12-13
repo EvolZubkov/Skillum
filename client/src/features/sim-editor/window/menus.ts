@@ -121,6 +121,10 @@ export interface MenuState {
   showZones?: boolean;
   /** «Показывать поля» (decision Э4-7). */
   showFields?: boolean;
+  /** Why the test run cannot start (check errors, no scenes); `null` or absent — it can (decision Э5-2). */
+  runHint?: string | null;
+  /** A scene is shown, so «Тестовый прогон с текущей сцены» has a scene to start on. */
+  sceneShown?: boolean;
 }
 
 export const DIV: MenuDividerEntry = { kind: "divider" };
@@ -218,8 +222,8 @@ export function editorMenus(s: MenuState): EditorMenu[] {
     {
       title: "Сценарий",
       entries: [
-        item("runFromStart", "Тестовый &прогон с начала", "monitor-play", { disabled: later }),
-        item("runFromScene", "Тестовый прогон с &текущей сцены", "square-play", { disabled: later }),
+        item("runFromStart", "Тестовый &прогон с начала", "monitor-play", { disabled: s.runHint ?? false }),
+        item("runFromScene", "Тестовый прогон с &текущей сцены", "square-play", { disabled: s.runHint ?? (s.sceneShown ? false : "Выделите сцену") }),
         ...(s.manyDevices ? [item("runDevice", "&Устройство прогона", "monitor-smartphone", { submenu: true, disabled: later })] : []),
         DIV,
         item("recordRoute", "&Записать маршрут…", "circle-dot", { disabled: later }),

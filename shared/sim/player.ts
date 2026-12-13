@@ -55,6 +55,7 @@ import type {
   Outcome,
   Rect4,
   Scene,
+  SimEvent,
   SimResult,
   TextStyle,
   Zone,
@@ -75,6 +76,24 @@ export interface PlayerOptions {
   mediaUrl: (file: string) => string;
   /** Called once when the run ends, before the result dialog shows. */
   onFinish?: (result: SimResult) => void;
+  /**
+   * The author's test run: the scene to start on instead of the scenario's start
+   * (`RunOptions.startScene`).
+   */
+  startScene?: string;
+  /**
+   * Called with the whole protocol so far after every change of the run, and once at the start —
+   * the author's test run shows it beside the player. The same events, in the same order, as the
+   * result's `events`.
+   */
+  onProtocol?: (events: readonly SimEvent[]) => void;
+  /** Outline the active zones and field places of the scene over it (the author's «Показать зоны»). */
+  showZones?: boolean;
+  /**
+   * Show the result dialog when the run ends. Default `true`; the author's test run shows the
+   * result beside the player and turns it off.
+   */
+  resultDialog?: boolean;
   /** Called when the participant closes the result dialog; `null` — the scenario could not be played. */
   onClose?: (result: SimResult | null) => void;
   /** Show time, errors and hints in the result dialog (the test's result policy decides). */
@@ -92,6 +111,8 @@ export interface PlayerOptions {
 export interface MountedPlayer {
   /** The run; `null` when the scenario could not be read. */
   run: SimRun | null;
+  /** Turn the outlines of zones and field places on or off without restarting the run. */
+  setShowZones(on: boolean): void;
   destroy(): void;
 }
 
@@ -139,6 +160,9 @@ const CSS = `
 .tbsim__hintbox.is-poly,.tbsim__sel.is-poly{border:0;border-radius:0;background:none;box-shadow:none}
 .tbsim__hintbox polygon{fill:rgba(217,154,0,.18);stroke:#d99a00;stroke-width:4;stroke-linejoin:round;filter:drop-shadow(0 0 6px rgba(217,154,0,.55))}
 .tbsim__sel polygon{fill:rgba(40,110,255,.28)}
+.tbsim__zonebox{position:absolute;box-sizing:border-box;border:2px dashed var(--tbsim-accent,#6b2bd9);background:rgba(107,43,217,.08);pointer-events:none}
+.tbsim__zonebox.is-poly{border:0;background:none}
+.tbsim__zonebox polygon{fill:rgba(107,43,217,.08);stroke:var(--tbsim-accent,#6b2bd9);stroke-width:2;stroke-dasharray:6 4}
 .tbsim__veil{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(22,24,29,.45);z-index:10}
 .tbsim__dialog{width:min(480px,calc(100% - 32px));padding:24px;border-radius:14px;background:#fff;box-shadow:0 12px 40px rgba(0,0,0,.3);display:flex;flex-direction:column;gap:16px}
 .tbsim__dialog h2{margin:0;font-size:20px}
@@ -313,7 +337,8 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   const look: Look = scenario.look;
   const clock = () => Date.now();
   const startedAt = clock();
-  const run = createRun(scenario, { now: clock });
+  const run = createRun(scenario, { now: clock, startScene: options.startScene });
+  let zonesShown = options.showZones === true;
   const counters = scenario.settings.counters ?? {};
   const limitMs = scenario.settings.limitSeconds ? scenario.settings.limitSeconds * 1000 : null;
   const fonts = scenario.fonts.length ? addStyle(scope, doc, `tbsim-fonts-${startedAt}`, fontFaces(scenario, options.mediaUrl)) : null;
@@ -694,7 +719,14 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
 
   // ── Overlay: hint, selection ──
   function drawOverlay(): void {
-    overlay.querySelectorAll(".tbsim__hintbox,.tbsim__hint,.tbsim__sel").forEach((n) => n.remove());
+    overlay.querySelectorAll(".tbsim__hintbox,.tbsim__hint,.tbsim__sel,.tbsim__zonebox").forEach((n) => n.remove());
+    if (zonesShown) {
+      for (const z of run.scene().zones ?? []) if (run.isActive(z)) overlay.append(outline(doc, "tbsim__zonebox", z));
+      for (const p of run.scene().fields ?? []) {
+        const box = placeBox(p);
+        if (box && run.isVisible(`field:${p.field}`)) overlay.append(outline(doc, "tbsim__zonebox", box));
+      }
+    }
     const hint = run.hint();
     if (hint) {
       for (const m of hint.marks) overlay.append(outline(doc, "tbsim__hintbox", m.shape));
@@ -730,6 +762,8 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     // Without routes there is no progress, so no steps without it (decision 121).
     if (counters.idle && scenario.routes.length) add("Лишних шагов", c.idle);
     exitBtn.hidden = run.done();
+    // A run that has ended has no time left to count (card 11.3, problem 1).
+    timerBox.hidden = run.done();
   }
 
   function render(): void {
@@ -739,6 +773,7 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     drawOverlay();
     drawBar();
     armDue();
+    options.onProtocol?.(run.result().events);
   }
 
   // ── Feedback ──
@@ -763,7 +798,7 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
       cancel(dueTimer);
       const result = run.result();
       options.onFinish?.(result);
-      showResult(result);
+      if (options.resultDialog !== false) showResult(result);
     }
   }
 
@@ -911,6 +946,10 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
 
   return {
     run,
+    setShowZones(on) {
+      zonesShown = on;
+      drawOverlay();
+    },
     destroy() {
       clearInterval(tick);
       timers.forEach((id) => clearTimeout(id));
@@ -943,5 +982,5 @@ function mountUnreadable(root: HTMLElement, doc: Document, options: PlayerOption
   shell.append(veil);
   root.append(shell);
   back.focus();
-  return { run: null, destroy: () => shell.remove() };
+  return { run: null, setShowZones: () => undefined, destroy: () => shell.remove() };
 }

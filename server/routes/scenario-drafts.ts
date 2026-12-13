@@ -15,6 +15,7 @@
  * | `GET /:id/scenario-draft/archive` | Архив из черновика (или опубликованной версии) | 200, 403, 404, 422 |
  * | `POST /:id/scenario-draft/archive` | Прочитать архив для окна: медиа — в медиатеку, сценарий — в ответе, черновик не меняется (план Э2, Э2-10) | 200, 403, 404, 413, 422 |
  * | `POST /:id/scenario-draft/archive/build` | Архив из документа окна `{ scenario }` (план Э2, Э2-11) | 200, 403, 404, 422 |
+ * | `POST /:id/scenario-draft/run-protocol` | Протокол тестового прогона в Excel `{ scenario, device, events, result }` (план Э5, Э5-8); ничего не сохраняется | 200, 403, 404, 422 |
  *
  * Право — правка вопроса: `questions.manage` и управление темой вопроса. Ошибки сценария в архиве — не сбой запроса:
  * `200` с `ok: false` и перечнем, как у загрузки архива в ящике вопроса.
@@ -39,6 +40,7 @@ import {
   saveScenarioDraft,
   writeScenarioAutosave,
 } from "../services/sim/scenario-draft";
+import { RunProtocolError, buildRunProtocolBook } from "../services/sim/run-protocol";
 import { storage } from "../storage";
 
 const router = Router();
@@ -146,6 +148,19 @@ router.post("/:id/scenario-draft/archive/build", requirePermission("questions.ma
     await sendArchive(res, raw);
   } catch (error) {
     fail(res, error, "Не удалось собрать архив сценария");
+  }
+});
+
+router.post("/:id/scenario-draft/run-protocol", requirePermission("questions.manage"), async (req, res) => {
+  try {
+    await editableScenarioQuestion(req, req.params.id);
+    const { buffer, fileName } = await buildRunProtocolBook(req.body ?? {});
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename="run-protocol.xlsx"; filename*=UTF-8''${encodeURIComponent(fileName)}`);
+    res.send(buffer);
+  } catch (error) {
+    if (error instanceof RunProtocolError) return res.status(error.status).json({ error: error.message });
+    fail(res, error, "Не удалось выгрузить протокол");
   }
 });
 

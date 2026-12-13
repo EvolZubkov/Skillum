@@ -571,7 +571,9 @@ class ModelCheck {
 
   private checkAtom(atom: ConditionAtom, place: CondPlace, what: string, scope: SceneScope | null, ownField?: string): void {
     const a = atom as Obj;
-    const kind = Object.keys(a).find((k) => k !== "field") ?? "field";
+    // `done` qualifies `operation`, `field` qualifies `check` / `is`: neither names the kind. Key order is not
+    // reliable — the draft comes back from a jsonb column with its keys sorted, `done` ahead of `operation`.
+    const kind = Object.keys(a).find((k) => k !== "field" && k !== "done") ?? "field";
     if (place === "goal" && !GOAL_ATOMS.has(kind)) {
       this.err(`${what}: в проверке цели — только условия по значению поля и операции`);
       return;

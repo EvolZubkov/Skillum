@@ -103,6 +103,8 @@ import { saveStatus } from "./save-status";
 import { Dock, scenarioSummary } from "./statusbar";
 import { Toolbar, type EditorView } from "./toolbar";
 import { useChecks } from "./use-checks";
+import { RunLayer, type RunStart } from "../run/run-layer";
+import { downloadRunProtocol } from "../run/export-protocol";
 
 /** The title of a new scenario. */
 export const NEW_SCENARIO_TITLE = "Новый сценарий";
@@ -357,6 +359,10 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const [rightW, setRightW] = useState(RIGHT_W.def);
   // The operation just added by «+» of «Операции»: its title takes the focus once (card 8.13).
   const [freshOperation, setFreshOperation] = useState<string | null>(null);
+  // The author's test run over the window (PLAN_sim_e5_run.md, task 3): where it starts; `null` — no run.
+  const [runOpen, setRunOpen] = useState<{ start: RunStart; scene?: string } | null>(null);
+  const runOpenRef = useRef(false);
+  runOpenRef.current = runOpen !== null;
 
   const root = useMemo(() => buildTree(present), [present]);
   const autoOpen = useMemo(() => openByDefault(root), [root]);
@@ -481,6 +487,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const selMedia = sel?.kind === "media" ? sel.media : null;
   const selFolder = sel?.kind === "mediaFolder" ? sel.folder : null;
   const noScenes = !variant || variant.scenes.length === 0;
+  // Why the test run cannot start (decision Э5-2): a broken scenario is not played.
+  const runHint = noScenes ? "В устройстве нет сцен" : errors > 0 ? "Исправьте ошибки, чтобы запустить прогон" : null;
   const objs = selectedObjects(st);
   const objects = objectsOf(objs);
   const sceneOpen = view === "scene" && !noScenes && !!device && !!shownScene;
@@ -1092,7 +1100,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     const sc = sceneOf(doc, dev, shownScene);
     if (!sc) return;
     menuHit.current = { at: point, edge: hit.kind === "edge" ? hit.edge : null };
-    const state = { canPaste: true };
+    const state = { canPaste: true, runHint };
     if (hit.kind === "vertex") {
       const z = zoneOf(sc, hit.zone);
       const n = z && isPolygon(z) ? z.points.length : 0;
@@ -1354,6 +1362,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       default:
     }
     switch (cmd) {
+      case "runFromStart": if (!runHint) setRunOpen({ start: "start", scene: shownScene }); break;
+      case "runFromScene": if (!runHint && shownScene) setRunOpen({ start: "scene", scene: shownScene }); break;
       case "save": if (status.canSave) void save.save(); break;
       case "publish": if (status.canPublish) void save.publish(); break;
       case "revert": if (save.facts.everPublished && (save.facts.hasDraft || dirty)) save.openRevert(); break;
@@ -1450,7 +1460,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       default:
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status.canSave, status.canPublish, save, dirty, apply, prefs, issues, problem, goProblem, sceneMenuAt, view, shownScene, tool, menu, renamingMedia, openG, sceneOpen, showFields, pendingPlace]);
+  }, [status.canSave, status.canPublish, save, dirty, apply, prefs, issues, problem, goProblem, sceneMenuAt, view, shownScene, tool, menu, renamingMedia, openG, sceneOpen, showFields, pendingPlace, runHint]);
 
   /**
    * Keys of the canvas the key map leaves to it: arrows move the selected objects or vertex by 1 px, with Shift by
@@ -1526,6 +1536,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   // The keys of the window (decision Э2-5): menus by Alt+letter, commands by the key map.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // In a test run the keyboard belongs to the player (card 11.2): no command of the window fires.
+      if (runOpenRef.current) return;
       if (e.defaultPrevented || menubar.current?.isOpen()) return;
       if (document.querySelector(".ou-modal-root")) return;
       if (galleryKey(e)) { e.preventDefault(); return; }
@@ -1567,6 +1579,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     sceneOpen,
     showZones,
     showFields,
+    runHint,
+    sceneShown: !!shownScene,
   });
 
   /** Drags a side panel's splitter. */
@@ -1841,6 +1855,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         devices={present.variants.map((v) => ({ id: v.id, title: v.title }))}
         leftPanel={prefs.left}
         rightPanel={prefs.right}
+        runHint={runHint}
         onCommand={run}
       />
       {opened.readError && (
@@ -2301,6 +2316,20 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           if (file) void save.readFile(file);
         }}
       />
+      {runOpen && device && (
+        <RunLayer
+          scenario={present}
+          device={device}
+          scene={runOpen.scene}
+          start={runOpen.start}
+          mediaUrl={(f) => f}
+          onBack={() => setRunOpen(null)}
+          onExport={(events, result) => {
+            downloadRunProtocol(questionId, { scenario: present, device, events, result }).catch((e: Error) =>
+              toast({ tone: "error", title: "Протокол не выгружен", description: e.message === "Failed to fetch" ? "Нет связи с сервером" : e.message }));
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -296,3 +296,51 @@
   background: var(--ou-bg-surface-2);
 }
 .tb-simed-sample > img { position: absolute; max-width: none; }
+
+/* ── The author's test run over the window (cards 11.2, 11.3; PLAN_sim_e5_run.md, task 3) ── */
+.tb-simed-run {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  background: var(--ou-bg-page);
+  font-family: var(--ou-font-family-base);
+  color: var(--ou-fg-default);
+}
+.tb-simed-run__bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--ou-space-4);
+  padding: var(--ou-space-3) var(--ou-space-6);
+  background: var(--ou-bg-elevated);
+  border-bottom: 1px solid var(--ou-border-soft);
+}
+.tb-simed-run__title { flex: 1 1 auto; display: flex; flex-direction: column; gap: var(--ou-space-1); min-width: 0; }
+.tb-simed-run__title > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-simed-run__grow { flex: 1 1 auto; }
+.tb-simed-run__body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 560px; }
+.tb-simed-run__center { min-width: 0; min-height: 0; padding: var(--ou-space-6); display: flex; flex-direction: column; }
+.tb-simed-run__player {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  border: 1px solid var(--ou-border-soft);
+  border-radius: var(--ou-radius-m);
+  overflow: hidden;
+  background: var(--ou-bg-elevated);
+}
+.tb-simed-run__player .tbsim:focus { outline: none; }
+.tb-simed-run__right {
+  min-height: 0;
+  overflow: auto;
+  padding: var(--ou-space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ou-space-4);
+  background: var(--ou-bg-elevated);
+  border-left: 1px solid var(--ou-border-soft);
+}
+.tb-simed-run__right > * { flex: none; }
+.tb-simed-run__result .ou-card__header > .ou-stack { flex: 1 1 auto; }

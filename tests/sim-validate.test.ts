@@ -177,6 +177,14 @@ describe("модель: ветки и условия", () => {
     expect(errors.join("\n")).toContain("в проверке цели — только условия по значению поля и операции");
   });
 
+  it("условие по операции — не ошибка при любом порядке ключей (jsonb ставит `done` раньше `operation`)", () => {
+    const { errors } = verdict((s) => {
+      s.operations = [{ id: "op-reg", title: "Документ зарегистрирован" }];
+      s.goal!.checks.push({ when: JSON.parse('{"done":true,"operation":"op-reg"}') });
+    });
+    expect(errors.join("\n")).not.toContain("в проверке цели — только условия");
+  });
+
   it("реакции после «Завершить прогон» — предупреждение", () => {
     const { errors, warnings } = verdict((s) => {
       scene(s, "done").onEnter = { branches: [{ effects: [{ finish: {} }, { goto: "home" }] }] };

@@ -53,6 +53,8 @@ export interface ToolbarProps {
   scale?: number;
   /** A scale picked in the list. */
   onZoom?: (scale: number) => void;
+  /** Why the test run cannot start; `null` or absent — it can (decision Э5-2). */
+  runHint?: string | null;
 }
 
 /**
@@ -152,7 +154,7 @@ export function Toolbar(p: ToolbarProps) {
         {p.warnings > 0 && <Tag tone="warning" size="s">{String(p.warnings)}</Tag>}
       </span>
       <Sep />
-      <Tool icon="monitor-play" label="Тестовый прогон" disabled />
+      <Tool icon="monitor-play" label="Тестовый прогон" title={p.runHint ?? tip("Тестовый прогон", "runFromStart")} disabled={!!p.runHint} onClick={() => run("runFromStart")} />
       <span style={{ position: "relative", display: "inline-flex", ["--ou-select-min-width" as string]: "150px" }}>
         <Select
           aria-label="Устройство прогона"

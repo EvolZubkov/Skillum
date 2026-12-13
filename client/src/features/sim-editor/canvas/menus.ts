@@ -19,6 +19,8 @@ export type Entries = (MenuEntry | MenuDividerEntry)[];
 export interface CanvasMenuState {
   /** The window's clipboard of objects holds something. */
   canPaste: boolean;
+  /** Why the test run cannot start; `null` or absent — it can (decision Э5-2). */
+  runHint?: string | null;
 }
 
 /** The tip of «Вперёд» and «На передний план» at the top layer. */
@@ -229,7 +231,7 @@ export function emptyMenu(s: CanvasMenuState): Entries {
     DIV,
     item("selectAll", "Выделить всё на сцене", "square-dashed-mouse-pointer"),
     DIV,
-    item("runFromScene", "Тестовый прогон с этой сцены", "square-play", { disabled: later }),
+    item("runFromScene", "Тестовый прогон с этой сцены", "square-play", { disabled: s.runHint ?? false }),
     item("fitWindow", "Вписать в окно", "scan"),
   ];
 }

@@ -262,3 +262,75 @@ describe("сценарий старого формата", () => {
     expect($(".tbsim__dialog p")!.textContent).toBe(NO_SCENARIO_REASON);
   });
 });
+
+describe("тестовый прогон автора (PLAN_sim_e5_run.md, задача 1)", () => {
+  it("startScene: прогон входит на указанную сцену, поля — с начальными значениями", () => {
+    mounted = mountPlayer(root, { scenario: exampleE1(), mediaUrl: (f) => `/m/${f}`, startScene: "form" });
+    expect(mounted.run!.scene().id).toBe("form");
+    expect(mounted.run!.value("urgent")).toBe("false");
+    expect(mounted.run!.value("num")).toBe("");
+    expect(inputOf("Рег. номер")).not.toBeNull();
+    expect(mounted.run!.result().events[0]).toEqual({ t: 0, type: "enter", scene: "form" });
+  });
+
+  it("неизвестная startScene — старт сценария", () => {
+    mounted = mountPlayer(root, { scenario: exampleE1(), mediaUrl: (f) => `/m/${f}`, startScene: "nope" });
+    expect(mounted.run!.scene().id).toBe("home");
+  });
+
+  it("onProtocol: весь протокол после каждого изменения, те же события, что в результате", () => {
+    const seen: number[] = [];
+    let last: readonly unknown[] = [];
+    mounted = mountPlayer(root, {
+      scenario: exampleE1(), mediaUrl: (f) => `/m/${f}`,
+      onProtocol: (events) => { seen.push(events.length); last = events; },
+    });
+    expect(seen[0]).toBe(1);
+    toCard(mounted);
+    clickStage(1, 1);
+    expect(seen.length).toBeGreaterThan(2);
+    expect(last).toEqual(mounted.run!.result().events);
+  });
+
+  it("showZones: контуры активных зон и мест полей; переключение без перезапуска", () => {
+    mounted = mountPlayer(root, { scenario: exampleE1(), mediaUrl: (f) => `/m/${f}`, startScene: "form", showZones: true });
+    const player = mounted;
+    const scene = player.run!.scene();
+    const zones = (scene.zones ?? []).filter((z) => player.run!.isActive(z)).length;
+    const places = (scene.fields ?? []).filter((p) => player.run!.isVisible(`field:${p.field}`)).length;
+    expect(zones + places).toBeGreaterThan(0);
+    expect($$(".tbsim__zonebox")).toHaveLength(zones + places);
+    const run = player.run;
+    player.setShowZones(false);
+    expect($$(".tbsim__zonebox")).toHaveLength(0);
+    expect(player.run).toBe(run);
+    player.setShowZones(true);
+    expect($$(".tbsim__zonebox")).toHaveLength(zones + places);
+  });
+
+  it("без showZones контуров нет", () => {
+    mount(exampleE1());
+    expect($$(".tbsim__zonebox")).toHaveLength(0);
+  });
+
+  it("resultDialog: false — окна итога нет, onFinish вызывается; таймер и «Выйти досрочно» уходят", () => {
+    const s = exampleE1();
+    s.settings = { ...s.settings, limitSeconds: 600 };
+    const onFinish = vi.fn();
+    mounted = mountPlayer(root, { scenario: s, mediaUrl: (f) => `/m/${f}`, resultDialog: false, onFinish });
+    expect($(".tbsim__timer")!.hidden).toBe(false);
+    $(".tbsim__bar .tbsim__btn")!.click();
+    [...root.querySelectorAll<HTMLButtonElement>(".tbsim__veil button")].find((b) => b.textContent === "Выйти")!.click();
+    expect(onFinish).toHaveBeenCalledTimes(1);
+    expect($(".tbsim__veil")).toBeNull();
+    expect($(".tbsim__timer")!.hidden).toBe(true);
+    expect($(".tbsim__bar .tbsim__btn")!.hidden).toBe(true);
+  });
+
+  it("без новых параметров окно итога на месте", () => {
+    mount(exampleE1());
+    $(".tbsim__bar .tbsim__btn")!.click();
+    [...root.querySelectorAll<HTMLButtonElement>(".tbsim__veil button")].find((b) => b.textContent === "Выйти")!.click();
+    expect($(".tbsim__veil h2")).not.toBeNull();
+  });
+});

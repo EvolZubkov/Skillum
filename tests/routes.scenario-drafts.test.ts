@@ -2,7 +2,8 @@
  * @module tests/routes.scenario-drafts
  * @description «Сценарий в ИС», этап Э1, задача 14: адреса черновика сценария вопроса (`server/routes/scenario-drafts`).
  * Каждый ответ: чтение черновика и опубликованной версии, сохранение с ревизией и 409, публикация с 422 и 409, возврат
- * опубликованной версии, автокопия, выгрузка и загрузка архива; 403 без права на тему вопроса, 404 для не сценария.
+ * опубликованной версии, автокопия, выгрузка и загрузка архива, протокол тестового прогона в Excel (этап Э5); 403 без
+ * права на тему вопроса, 404 для не сценария.
  *
  * Обвязка — как у соседних тестов маршрутов вопросов: подменённое хранилище, supertest и сессия с `x-test-user`.
  */
@@ -267,5 +268,69 @@ describe("архив", () => {
     const res = await as("post", "/api/questions/q1/scenario-draft/archive/build").send({ scenario: { format: "skillum.sim-scenario", version: 2 } });
     expect(res.status).toBe(422);
     expect(res.body.error).toBe("Сценарий старого формата, загрузите его заново");
+  });
+});
+
+describe("протокол тестового прогона в Excel (PLAN_sim_e5_run.md, задача 5)", () => {
+  const ExcelJS = () => import("exceljs").then((m) => m.default);
+  const events = [
+    { t: 0, type: "enter", scene: "home" },
+    { t: 3000, type: "action", scene: "home", id: "home-inbox", step: "idle" },
+    { t: 4000, type: "miss", scene: "list", x: 1, y: 1 },
+  ];
+  const binary = (res: request.Response, cb: (err: Error | null, body: Buffer) => void) => {
+    const chunks: Buffer[] = [];
+    res.on("data", (c: Buffer) => chunks.push(c));
+    res.on("end", () => cb(null, Buffer.concat(chunks)));
+  };
+
+  it("файл с теми же строками, что в окне; ничего не сохраняется", async () => {
+    const res = await as("post", "/api/questions/q1/scenario-draft/run-protocol")
+      .send({ scenario, device: scenario.variants[0].id, events })
+      .buffer(true)
+      .parse(binary);
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toContain("spreadsheetml");
+    expect(res.headers["content-disposition"]).toContain(encodeURIComponent("Протокол прогона"));
+    const book = new (await ExcelJS()).Workbook();
+    await book.xlsx.load(res.body as Buffer);
+    const sheet = book.getWorksheet("Протокол")!;
+    const values = [2, 3, 4].map((n) => (sheet.getRow(n).values as unknown[]).slice(1));
+    expect(values).toEqual([
+      ["0:00", "Вход: Рабочий стол", "", "", ""],
+      ["0:03", "«Входящие»", "", "мышь", "1"],
+      ["0:04", "Мимо зон", "промах", "мышь", "1"],
+    ]);
+    expect(storageMock.saveScenarioDraft).not.toHaveBeenCalled();
+    expect(storageMock.updateQuestion).not.toHaveBeenCalled();
+  });
+
+  it("с итогом — лист «Итог» с проверками и долей по весам", async () => {
+    const result = {
+      outcome: "partial", fields: { num: "ВХ-1183" }, operations: [],
+      goal: { scene: "done", share: 0.5, end: "final", checks: [
+        { title: "Номер", field: "num", passed: true, critical: false, weight: 1 },
+        { title: "Регистрация", field: "op:register", passed: false, critical: false, weight: 1 },
+      ] },
+    };
+    const res = await as("post", "/api/questions/q1/scenario-draft/run-protocol")
+      .send({ scenario, device: scenario.variants[0].id, events, result })
+      .buffer(true)
+      .parse(binary);
+    expect(res.status).toBe(200);
+    const book = new (await ExcelJS()).Workbook();
+    await book.xlsx.load(res.body as Buffer);
+    const rows = book.getWorksheet("Итог")!.getSheetValues().filter(Boolean).map((r) => (r as unknown[]).slice(1).filter((x) => x !== undefined));
+    expect(rows).toContainEqual(["Исход", "Цель достигнута частично"]);
+    expect(rows).toContainEqual(["Номер", "ВХ-1183", "да"]);
+    expect(rows).toContainEqual(["Регистрация", "не отмечена", "нет"]);
+    expect(rows).toContainEqual(["Доля по весам", "0,5"]);
+  });
+
+  it("422 — не сценарий или не протокол; 403 — чужая тема", async () => {
+    expect((await as("post", "/api/questions/q1/scenario-draft/run-protocol").send({ scenario: { format: "x" }, events })).status).toBe(422);
+    expect((await as("post", "/api/questions/q1/scenario-draft/run-protocol").send({ scenario, events: "нет" })).status).toBe(422);
+    storageMock.getTopic.mockResolvedValue({ id: "t1", name: "Т", ownerId: "someone", visibility: "shared" });
+    expect((await as("post", "/api/questions/q1/scenario-draft/run-protocol").send({ scenario, events })).status).toBe(403);
   });
 });
