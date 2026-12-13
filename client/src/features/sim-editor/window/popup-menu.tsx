@@ -1,8 +1,10 @@
 /**
  * @module features/sim-editor/window/popup-menu
  * @description A menu opened at a point or under a button: «+» and «…» of a tree row, the right click,
- * Shift+F10 (cards 3.3, 3.4). The same entries as the menu bar ({@link MenuEntry}); ↑ and ↓ walk the
- * items, Enter runs one, Esc and a click outside close the menu and give the focus back.
+ * Shift+F10 (cards 3.3, 3.4, 4.10, 4.12–4.15). The same entries as the menu bar ({@link MenuEntry}): check box
+ * items, and submenus that open beside their item on hover, on click and on →, as the submenus of the accepted
+ * wireframe do. ↑ and ↓ walk the items, Enter runs one, ← closes a submenu, Esc and a click outside close the menu and
+ * give the focus back.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -17,8 +19,137 @@ export interface PopupMenuProps {
   entries: (MenuEntry | MenuDividerEntry)[];
   /** Where the menu opens: a point in the viewport. */
   at: { x: number; y: number };
-  onCommand: (command: MenuCommand) => void;
+  onCommand: (command: MenuCommand, arg?: string) => void;
   onClose: () => void;
+  /** A class of the holder: the submenu of the menu bar marks itself so the bar keeps its menu open. */
+  className?: string;
+}
+
+/** Props of {@link MenuList}. */
+interface MenuListProps {
+  label: string;
+  entries: (MenuEntry | MenuDividerEntry)[];
+  run: (e: MenuEntry) => void;
+  close: () => void;
+  /** A submenu: ← closes it and gives the focus back to its item. */
+  onBack?: () => void;
+  className?: string;
+  style?: React.CSSProperties;
+  autoFocus?: boolean;
+}
+
+/**
+ * The items of one menu level.
+ *
+ * @param p - The entries and what they do.
+ * @returns The menu.
+ */
+function MenuList(p: MenuListProps) {
+  const [open, setOpen] = useState<number | null>(null);
+  const items = useRef<(HTMLButtonElement | null)[]>([]);
+  const own = () => items.current.filter((b): b is HTMLButtonElement => !!b);
+  const itemEntries = p.entries.filter((e): e is MenuEntry => e.kind === "item");
+
+  useLayoutEffect(() => {
+    if (p.autoFocus) own()[0]?.focus();
+  }, [p.autoFocus]);
+
+  const onKey = (ev: React.KeyboardEvent) => {
+    const list = own();
+    const at = list.indexOf(document.activeElement as HTMLButtonElement);
+    if (at < 0) return;
+    const entry = itemEntries[at];
+    if (ev.key === "Escape" || ev.key === "Tab") { ev.preventDefault(); ev.stopPropagation(); p.close(); return; }
+    if (ev.key === "ArrowDown") { ev.preventDefault(); ev.stopPropagation(); setOpen(null); list[(at + 1) % list.length]?.focus(); }
+    if (ev.key === "ArrowUp") { ev.preventDefault(); ev.stopPropagation(); setOpen(null); list[(at - 1 + list.length) % list.length]?.focus(); }
+    if (ev.key === "ArrowRight" && entry?.children && !entry.disabled) {
+      ev.preventDefault(); ev.stopPropagation();
+      setOpen(p.entries.indexOf(entry));
+    }
+    if (ev.key === "ArrowLeft" && p.onBack) { ev.preventDefault(); ev.stopPropagation(); p.onBack(); }
+  };
+
+  let n = -1;
+  return (
+    <Menu size="sm" aria-label={p.label} className={p.className} style={p.style} onKeyDown={onKey} onContextMenu={(e) => e.preventDefault()}>
+      {p.entries.map((e, i) => {
+        if (e.kind === "divider") return <MenuDivider key={`d${i}`} />;
+        n += 1;
+        const k = n;
+        const checkbox = e.checked !== undefined;
+        const button = (
+          <MenuItem
+            key={`${e.command}-${i}`}
+            ref={(el) => { items.current[k] = el; tipRef(e)(el); }}
+            role={checkbox ? (e.radio ? "menuitemradio" : "menuitemcheckbox") : "menuitem"}
+            aria-checked={checkbox ? e.checked : undefined}
+            aria-disabled={e.disabled ? true : undefined}
+            aria-haspopup={e.children ? "menu" : undefined}
+            aria-expanded={e.children ? open === i : undefined}
+            className={e.disabled ? "is-disabled" : undefined}
+            danger={e.danger}
+            checkSlot={checkbox}
+            selected={e.checked === true}
+            icon={!checkbox && e.icon ? <Icon name={e.icon} /> : undefined}
+            hasSubmenu={e.submenu}
+            shortcut={e.shortcut ? <span className="ou-menu__item-meta">{e.shortcut}</span> : undefined}
+            style={open === i ? { background: "var(--ou-bg-hover)" } : undefined}
+            onMouseEnter={() => setOpen(e.children && !e.disabled ? i : null)}
+            onClick={() => { if (e.children) { if (!e.disabled) setOpen(i); } else p.run(e); }}
+          >
+            {e.label}
+          </MenuItem>
+        );
+        if (!e.children) return button;
+        return (
+          <div key={`${e.command}-${i}`} style={{ position: "relative" }}>
+            {button}
+            {open === i && (
+              <Submenu>
+                <MenuList
+                  label={e.label}
+                  entries={e.children}
+                  run={p.run}
+                  close={p.close}
+                  autoFocus
+                  onBack={() => { setOpen(null); items.current[k]?.focus(); }}
+                  className="ou-menu__sub"
+                  style={{ whiteSpace: "nowrap", position: "relative", inset: "auto", margin: 0 }}
+                />
+              </Submenu>
+            )}
+          </div>
+        );
+      })}
+    </Menu>
+  );
+}
+
+/**
+ * The place of a submenu: to the right of its item, or to the left when the window has no room on the right; moved
+ * up when it would run past the bottom of the window.
+ *
+ * @param p - The submenu.
+ * @returns The positioned submenu.
+ */
+function Submenu(p: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<{ left: boolean; dy: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const r = (el.firstElementChild ?? el).getBoundingClientRect();
+    const margin = 8;
+    const left = r.right > window.innerWidth - margin;
+    const dy = Math.min(0, window.innerHeight - margin - r.bottom);
+    setPlace({ left, dy });
+  }, []);
+  const side: React.CSSProperties = place?.left ? { right: "100%", marginRight: 4 } : { left: "100%", marginLeft: 4 };
+  return (
+    <div ref={ref} style={{ position: "absolute", width: "max-content", top: -6 + (place?.dy ?? 0), zIndex: 1, opacity: place ? 1 : 0, ...side }}>
+      {p.children}
+    </div>
+  );
 }
 
 /** A menu at a point. */
@@ -28,7 +159,7 @@ export function PopupMenu(p: PopupMenuProps) {
   const back = useRef<Element | null>(typeof document === "undefined" ? null : document.activeElement);
 
   useLayoutEffect(() => {
-    const m = ref.current;
+    const m = ref.current?.firstElementChild as HTMLElement | null;
     if (!m) return;
     const r = m.getBoundingClientRect();
     const margin = 8;
@@ -36,7 +167,6 @@ export function PopupMenu(p: PopupMenuProps) {
       x: Math.max(margin, Math.min(p.at.x, window.innerWidth - r.width - margin)),
       y: Math.max(margin, Math.min(p.at.y, window.innerHeight - r.height - margin)),
     });
-    m.querySelector<HTMLButtonElement>(".ou-menu__item")?.focus();
   }, [p.at]);
 
   useEffect(() => {
@@ -51,42 +181,15 @@ export function PopupMenu(p: PopupMenuProps) {
   };
   const run = (e: MenuEntry) => {
     if (e.disabled || e.submenu) return;
+    // The command first: it may read what the menu was opened at, which closing forgets.
+    p.onCommand(e.command, e.arg);
     close();
-    p.onCommand(e.command);
-  };
-  const onKey = (ev: React.KeyboardEvent) => {
-    const items = [...(ref.current?.querySelectorAll<HTMLButtonElement>(".ou-menu__item") ?? [])];
-    const at = items.indexOf(document.activeElement as HTMLButtonElement);
-    if (ev.key === "Escape" || ev.key === "Tab") { ev.preventDefault(); ev.stopPropagation(); close(); return; }
-    if (ev.key === "ArrowDown") { ev.preventDefault(); ev.stopPropagation(); items[(at + 1) % items.length]?.focus(); }
-    if (ev.key === "ArrowUp") { ev.preventDefault(); ev.stopPropagation(); items[(at - 1 + items.length) % items.length]?.focus(); }
   };
 
   return createPortal(
-    <Menu
-      ref={ref}
-      size="sm"
-      aria-label={p.label}
-      style={{ position: "fixed", left: pos.x, top: pos.y, zIndex: 50, whiteSpace: "nowrap" }}
-      onKeyDown={onKey}
-      onContextMenu={(e) => e.preventDefault()}
-    >
-      {p.entries.map((e, i) => (e.kind === "divider" ? <MenuDivider key={`d${i}`} /> : (
-        <MenuItem
-          key={`${e.command}-${i}`}
-          aria-disabled={e.disabled ? true : undefined}
-          className={e.disabled ? "is-disabled" : undefined}
-          ref={tipRef(e)}
-          danger={e.danger}
-          icon={e.icon ? <Icon name={e.icon} /> : undefined}
-          hasSubmenu={e.submenu}
-          shortcut={e.shortcut ? <span className="ou-menu__item-meta">{e.shortcut}</span> : undefined}
-          onClick={() => run(e)}
-        >
-          {e.label}
-        </MenuItem>
-      )))}
-    </Menu>,
+    <div ref={ref} className={p.className} style={{ position: "fixed", left: pos.x, top: pos.y, zIndex: 51 }}>
+      <MenuList label={p.label} entries={p.entries} run={run} close={close} autoFocus style={{ whiteSpace: "nowrap" }} />
+    </div>,
     document.body,
   );
 }

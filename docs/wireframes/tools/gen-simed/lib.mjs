@@ -505,6 +505,7 @@ export const HANDLES = [[0, 0], [50, 0], [100, 0], [0, 50], [100, 50], [0, 100],
  * @param {Record<string, {n: string, kind?: string}>} [o.nums] badges on zones/fields
  * @param {Set<string>} [o.faded] zone ids drawn faded
  * @param {string} [o.errZone] zone drawn as an error
+ * @param {Set<string>} [o.selSet] zones drawn selected without a tag and handles: a selection of several objects
  * @param {boolean} [o.free] research: zones without role
  * @param {string} [o.extra] extra overlay markup
  * @param {Array<object>} [o.zoneList] override zone list
@@ -574,7 +575,7 @@ export function canvas(sceneId, o = {}) {
   }).join('');
   const zs = zones ? (o.zoneList ?? sc.zones ?? []).map((z) => {
     const isSel = z.id === o.selZone;
-    const cls = `tb-simed-zone${free ? ' tb-simed-zone--free' : ''}${z.shape === 'ellipse' ? ' tb-simed-zone--ellipse' : ''}${isSel ? ' is-selected' : ''}${faded.has(z.id) ? ' is-faded' : ''}${z.id === o.errZone ? ' is-error' : ''}`;
+    const cls = `tb-simed-zone${free ? ' tb-simed-zone--free' : ''}${z.shape === 'ellipse' ? ' tb-simed-zone--ellipse' : ''}${isSel || o.selSet?.has(z.id) ? ' is-selected' : ''}${faded.has(z.id) ? ' is-faded' : ''}${z.id === o.errZone ? ' is-error' : ''}`;
     const n = nums[z.id];
     const badge = n ? `<span class="tb-simed-num${n.kind ? ` tb-simed-num--${n.kind}` : ''}">${n.n}</span>` : '';
     const tg = isSel ? `<span class="tb-simed-zone__tag">${tag(zt(z.id), z.id === o.errZone ? 'error' : 'accent')}</span>${HANDLES}` : '';

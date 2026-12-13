@@ -2,21 +2,27 @@
  * @module features/sim-editor/inspector/inspector
  * @description The right panel of the editor window: the inspector of the selected object (subsection
  * 5.3 «Справа»). Its frame is the same for every object — the path of the parent, the kind icon, the
- * title and «…» — with sections the full width of the panel. Stage Э2 fills the scene: «Название»
- * (applied on leaving the field or Enter, Esc returns the old value), «Идентификатор» and «Размер
- * сцены» shown, «Положение в сценарии» with «Сделать стартовой» (decision 101). Sections of other
- * objects come with the stages of their cards; until then their inspector is the frame alone.
+ * title and «…» — with sections the full width of the panel. The scene (card 4.1): «Название»
+ * (applied on leaving the field or Enter, Esc returns the old value), «Идентификатор» (stage Э3,
+ * decision Э3-11: a taken or malformed id is a message under the field), «Размер сцены» shown,
+ * «Положение в сценарии» with «Сделать стартовой» (decision 101). A zone and an element (stage Э3) —
+ * `object-panels`. An image (card 12.3) — `gallery/image-panel`. Sections of other objects come with the stages of
+ * their cards; until then their inspector is the frame alone.
  */
-import { useEffect, useState } from "react";
-import { Button, FormField, IconButton, Input, Text } from "@skillum/ui-kit";
+import { Button, FormField, IconButton, Text } from "@skillum/ui-kit";
 import type { Scenario } from "@shared/sim/contract";
+import { sceneOf } from "../document/objects";
 import type { Selection, TreeSection } from "../document/selection";
 import { Icon } from "../window/icons";
+import { ImagePanel, imageParent, type ImageActions } from "../gallery/image-panel";
+import { folderOf, folderPath } from "../gallery/media-model";
+import { CommitInput } from "./fields";
+import { ElementPanel, ZonePanel, type ApplyEdit } from "./object-panels";
 
 /** The icon of an object kind by the last step of the parent path, as the tree gives it. */
 const KIND_ICON: Record<string, string> = {
   Сцена: "app-window", Поля: "text-cursor-input", Операции: "list-checks", Маршруты: "route", Этапы: "layers", Цель: "target",
-  Устройства: "monitor-smartphone",
+  Устройства: "monitor-smartphone", Зона: "mouse-pointer-click", Элемент: "image",
 };
 
 /** Titles of the tree sections. */
@@ -51,7 +57,24 @@ export function inspectorHead(s: Scenario, sel: Selection): InspectorHead {
     case "sceneFolder": return { parent: "Сценарий › Сцены", title: device?.title ?? sel.device };
     case "stage": return { parent: "Сценарий › Этапы", title: s.stages?.find((x) => x.id === sel.stage)?.title ?? sel.stage };
     case "scene": return { parent: `${device?.title ?? sel.device} › Сцена`, title: device?.scenes.find((x) => x.id === sel.scene)?.title ?? sel.scene };
+    case "zone": {
+      const sc = device?.scenes.find((x) => x.id === sel.scene);
+      const z = sc?.zones?.find((x) => x.id === sel.zone);
+      return { parent: `${sc?.title ?? sel.scene} › Зона`, title: z?.title ?? sel.zone };
+    }
+    case "element": {
+      const sc = device?.scenes.find((x) => x.id === sel.scene);
+      return { parent: `${sc?.title ?? sel.scene} › Элемент`, title: sel.element };
+    }
     case "route": return { parent: "Сценарий › Маршруты", title: device?.routes?.find((r) => r.id === sel.route)?.title ?? sel.route };
+    case "media": {
+      const m = s.media.find((x) => x.id === sel.media);
+      return m ? { parent: imageParent(s, m), title: m.title } : { parent: "Изображения", title: sel.media };
+    }
+    case "mediaFolder": {
+      const up = folderPath(s, sel.folder).slice(0, -1).map((f) => f.title);
+      return { parent: ["Изображения", ...up].join(" › "), title: folderOf(s, sel.folder)?.title ?? sel.folder };
+    }
     default: return { parent: "Сценарий", title: "" };
   }
 }
@@ -64,31 +87,28 @@ export interface InspectorProps {
   onMakeStart: (device: string, scene: string) => void;
   /** «…» of the heading: the menu of the object. */
   onMenu: (at: { x: number; y: number }) => void;
-}
-
-/** A text field applied on leaving it or Enter; Esc returns the stored value. */
-function CommitInput({ value, label, onCommit }: { value: string; label: string; onCommit: (v: string) => void }) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-  return (
-    <Input
-      size="s"
-      aria-label={label}
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => { if (draft !== value) onCommit(draft); }}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") { e.preventDefault(); onCommit(draft); }
-        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setDraft(value); }
-      }}
-    />
-  );
+  /** Changes the id of a scene; returns the message under the field when the id is not accepted. */
+  onSceneId: (device: string, scene: string, id: string) => string | null;
+  /** The selected vertex of a polygon zone. */
+  vertex: number | null;
+  /** One named change of the document. */
+  apply: ApplyEdit;
+  /** Selects another object: the source of a reaction. */
+  onSelect: (sel: Selection) => void;
+  /** «Заменить» of an element. */
+  onReplace: (at: { x: number; y: number }) => void;
+  /** What the panel of an image does. */
+  image?: ImageActions;
 }
 
 /** The inspector. */
 export function Inspector(p: InspectorProps) {
   if (!p.selection) return null;
   const sel = p.selection;
+  if (sel.kind === "media" && p.image) {
+    const m = p.scenario.media.find((x) => x.id === sel.media);
+    if (m) return <ImagePanel scenario={p.scenario} media={m} actions={p.image} />;
+  }
   const head = inspectorHead(p.scenario, sel);
   const kind = KIND_ICON[head.parent.split(" › ").pop() ?? ""];
   const heading = (
@@ -103,12 +123,36 @@ export function Inspector(p: InspectorProps) {
           aria-label="Действия"
           title="Действия"
           size="s"
-          disabled={sel.kind !== "scene"}
+          disabled={sel.kind !== "scene" && sel.kind !== "zone" && sel.kind !== "element"}
           onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); p.onMenu({ x: r.right - 220, y: r.bottom + 4 }); }}
         />
       </div>
     </div>
   );
+  if (sel.kind === "zone" || sel.kind === "element") {
+    const variant = p.scenario.variants.find((v) => v.id === sel.device);
+    const scene = sceneOf(p.scenario, sel.device, sel.scene);
+    const zone = sel.kind === "zone" ? scene?.zones?.find((z) => z.id === sel.zone) : undefined;
+    return (
+      <div className="ou-formgroup ou-formgroup--one">
+        {heading}
+        {variant && scene && zone && (
+          <ZonePanel scenario={p.scenario} variant={variant} scene={scene} zone={zone} vertex={p.vertex} apply={p.apply} />
+        )}
+        {variant && scene && sel.kind === "element" && (
+          <ElementPanel
+            scenario={p.scenario}
+            variant={variant}
+            scene={scene}
+            element={sel.element}
+            apply={p.apply}
+            onSelect={p.onSelect}
+            onReplace={p.onReplace}
+          />
+        )}
+      </div>
+    );
+  }
   if (sel.kind !== "scene") return <div className="ou-formgroup ou-formgroup--one">{heading}</div>;
 
   const device = p.scenario.variants.find((v) => v.id === sel.device);
@@ -127,7 +171,7 @@ export function Inspector(p: InspectorProps) {
         label="Идентификатор"
         hint="Назначается при добавлении сцены, его можно изменить. Должен быть уникальным в сценарии: повтор система не принимает. При смене ссылки на сцену переписываются сами"
       >
-        <Input size="s" aria-label="Идентификатор" value={scene.id} disabled readOnly />
+        <CommitInput value={scene.id} label="Идентификатор" onCommit={(id) => p.onSceneId(device.id, scene.id, id.trim())} />
       </FormField>
       <FormField label="Размер сцены" hint={`Размер задаёт устройство «${device.title}»; здесь он только показан`}>
         <Text variant="body-s">{size}</Text>

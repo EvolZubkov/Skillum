@@ -10,7 +10,9 @@ import {
   Layers, LayoutGrid, ListChecks, ListChevronsUpDown, Pencil, SquareCheck, Maximize, Minus, Monitor, MonitorPlay, MonitorSmartphone, MousePointer2, Palette, PanelLeft,
   PanelRight, Pentagon, Plus, RectangleEllipsis, Redo2, Route, Save, Scissors, Settings2, Sparkles, Square, SquareDashed,
   SquareDashedMousePointer, SquareMenu, SquareMousePointer, SquarePlay, Target, TextCursorInput, Trash2, TriangleAlert, Undo2,
-  Upload, Waypoints, X, FileUp, Replace, CircleHelp, RotateCcw, ArrowRight, type LucideProps,
+  Upload, Waypoints, X, FileUp, Replace, CircleHelp, RotateCcw, ArrowRight, BringToFront, SendToBack, Link, Lock,
+  MousePointerClick, Scan, Zap, Eye, EyeOff, Crop, FolderInput, Folder, FolderOpen, Images, ArrowLeft, List, ChevronLeft,
+  Loader, Check, type LucideProps,
 } from "lucide-react";
 
 const ICONS: Record<string, ComponentType<LucideProps>> = {
@@ -26,8 +28,21 @@ const ICONS: Record<string, ComponentType<LucideProps>> = {
   "square-dashed": SquareDashed, "square-dashed-mouse-pointer": SquareDashedMousePointer, "square-menu": SquareMenu,
   "square-mouse-pointer": SquareMousePointer, "square-play": SquarePlay, target: Target, "text-cursor-input": TextCursorInput,
   "trash-2": Trash2, "triangle-alert": TriangleAlert, "undo-2": Undo2, upload: Upload, waypoints: Waypoints, x: X,
-  "file-up": FileUp, replace: Replace, "circle-help": CircleHelp, "rotate-ccw": RotateCcw, "arrow-right": ArrowRight,
+  "file-up": FileUp, replace: Replace, "circle-help": CircleHelp, "rotate-ccw": RotateCcw, "arrow-right": ArrowRight, "folder-input": FolderInput, folder: Folder, "folder-open": FolderOpen, images: Images,
+  "arrow-left": ArrowLeft, list: List, "chevron-left": ChevronLeft, loader: Loader, check: Check,
+  "bring-to-front": BringToFront, "send-to-back": SendToBack, link: Link, lock: Lock, "mouse-pointer-click": MousePointerClick,
+  scan: Scan, zap: Zap, eye: Eye, "eye-off": EyeOff, crop: Crop,
 };
+
+/**
+ * Whether the window knows an icon by this name.
+ *
+ * @param name - The lucide name.
+ * @returns `true` when {@link Icon} draws it.
+ */
+export function hasIcon(name: string): boolean {
+  return name in ICONS;
+}
 
 /**
  * An icon of the window by its name.

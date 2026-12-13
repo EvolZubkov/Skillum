@@ -151,6 +151,9 @@ export const ACCEPTED = Object.freeze({
   'field-new': '2026-12-12', // 5.10
   'library-move': '2026-12-12', // 12.16
   'replace-done': '2026-12-12', // 12.17
+  'replace-gallery': '2026-12-13', // 12.18
+  'library-folder-off': '2026-12-13', // 12.19
+  'library-folder-synced': '2026-12-13', // 12.20
   'load-confirm': '2026-12-12', // 13.9
   'load-error': '2026-12-12', // 13.10
   'scenario': '2026-12-12', // 8.1
@@ -164,4 +167,15 @@ export const ACCEPTED = Object.freeze({
   'canvas-menu-element': '2026-12-12', // 4.15
   'scenario-settings': '2026-12-12', // 8.2
   'scenario-settings-research': '2026-12-12', // 8.3
+  'canvas-marquee': '2026-12-13', // 4.16
+  'canvas-menu-insert': '2026-12-13', // 4.17
+  'insert-gallery': '2026-12-13', // 4.18
+  'element-error': '2026-12-13', // 4.19
+  'canvas-drop-file': '2026-12-13', // 4.20
+  'library-rename': '2026-12-13', // 12.21
+  'images-folder-new': '2026-12-13', // 12.22
+  'images-folder-menu': '2026-12-13', // 12.23
+  'library-replaced': '2026-12-13', // 12.24
+  'images-folder-delete': '2026-12-13', // 12.25
+  'library-folder-paused': '2026-12-13', // 12.26
 });

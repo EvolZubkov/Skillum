@@ -4,7 +4,8 @@
  * scenes and the upload report above the view. The report counts the files while they are stored,
  * then says how many were loaded and how many scenes were made; each refused file stays in it with
  * its reason and «Выбрать другой файл», which puts the chosen file's scene where the refused one
- * would have stood (decision 94).
+ * would have stood (decision 94). The gallery (plan Э3, task 8) uses the same upload and report for a folder: the
+ * report then names the folder and says nothing of scenes, and every file loading shows its share as a tile and a row.
  */
 import { useCallback, useRef, useState } from "react";
 import { Button, FileUploader, IconButton, Text } from "@skillum/ui-kit";
@@ -12,7 +13,7 @@ import { prepareScenarioImage } from "@/features/questions/scenario/compress-ima
 import type { Screenshot } from "../document/commands";
 import { Icon } from "../window/icons";
 import { plural } from "../window/save-status";
-import { runBatch, type BatchDeps, type RefusedFile } from "./batch";
+import { runBatch, sizeLabel, type BatchDeps, type RefusedFile } from "./batch";
 
 /** The image types the drop area takes. */
 export const IMAGE_ACCEPT = "image/png,image/jpeg,image/webp";
@@ -21,18 +22,40 @@ export const IMAGE_ACCEPT = "image/png,image/jpeg,image/webp";
 const FORMATS = "PNG, JPEG или WebP · до 2 МБ и 3840 px по стороне";
 
 /**
- * Stores a file in the media library.
+ * Stores a file in the media library. `XMLHttpRequest`, not `fetch`: only it tells how much of the file was sent.
  *
  * @param file - The prepared file.
+ * @param onProgress - Gets the share sent, 0–100.
  * @returns The library address.
  */
-export async function storeMedia(file: File): Promise<string> {
-  const form = new FormData();
-  form.append("file", file);
-  const res = await fetch("/api/media/upload", { method: "POST", body: form, credentials: "include" });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const body = (await res.json()) as { url: string };
-  return body.url;
+export function storeMedia(file: File, onProgress?: (pct: number) => void): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const form = new FormData();
+    form.append("file", file);
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/media/upload");
+    xhr.withCredentials = true;
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(Math.round((e.loaded / e.total) * 100)); };
+    xhr.onload = () => {
+      if (xhr.status < 200 || xhr.status >= 300) { reject(new Error(`HTTP ${xhr.status}`)); return; }
+      try {
+        resolve((JSON.parse(xhr.responseText) as { url: string }).url);
+      } catch (e) {
+        reject(e);
+      }
+    };
+    xhr.onerror = () => reject(new Error("network"));
+    xhr.send(form);
+  });
+}
+
+/** A file of the batch on its way to the library: its tile and row. */
+export interface LoadingFile {
+  name: string;
+  /** Size label; after preparing, with the recompression. */
+  size: string;
+  /** The share sent, 0–100. */
+  pct: number;
 }
 
 /** The state of the upload report. */
@@ -49,6 +72,10 @@ export interface UploadReportState {
   refused: RefusedFile[];
   /** The title of the batch's first scene, for a file chosen instead of a refused first one. */
   first: string | null;
+  /** The files not yet stored or refused, in the order of the batch. */
+  loading: LoadingFile[];
+  /** The gallery folder the files go to, its title; `null` — a new scenario. */
+  folder: string | null;
 }
 
 /** Where a file chosen instead of a refused one goes. */
@@ -66,24 +93,31 @@ export interface ShotPlace {
  */
 export function useScreenshotUpload(
   addShots: (shots: Screenshot[], place?: ShotPlace) => void,
-  deps: Pick<BatchDeps, "prepare" | "store"> = { prepare: (f) => prepareScenarioImage(f), store: storeMedia },
+  deps: Pick<BatchDeps, "prepare" | "store"> = DEFAULT_DEPS,
 ) {
   const [report, setReport] = useState<UploadReportState | null>(null);
   const cancelled = useRef(false);
 
-  const load = useCallback(async (files: File[]) => {
+  const load = useCallback(async (files: File[], folder: string | null = null) => {
     if (!files.length) return;
     cancelled.current = false;
-    setReport({ over: false, total: files.length, done: 0, refusing: 0, scenes: 0, refused: [], first: null });
+    const loading = files.map((f): LoadingFile => ({ name: f.name, size: sizeLabel(f.size), pct: 0 }));
+    setReport({ over: false, total: files.length, done: 0, refusing: 0, scenes: 0, refused: [], first: null, loading, folder });
     const r = await runBatch(files, {
       ...deps,
       cancelled: () => cancelled.current,
       onProgress: (done, refusing) => setReport((p) => (p ? { ...p, done, refusing } : p)),
+      onFile: (name, ev) => setReport((p) => p && {
+        ...p,
+        loading: ev.stage === "refused"
+          ? p.loading.filter((x) => x.name !== name)
+          : p.loading.map((x) => (x.name !== name ? x : ev.stage === "prepared" ? { ...x, size: ev.size } : { ...x, pct: ev.stage === "stored" ? 100 : ev.pct })),
+      }),
     });
     if (r.shots.length) addShots(r.shots);
     setReport({
       over: true, total: files.length, done: r.shots.length, refusing: r.refused.length, scenes: r.shots.length, refused: r.refused,
-      first: r.shots[0]?.title ?? null,
+      first: r.shots[0]?.title ?? null, loading: [], folder,
     });
   }, [addShots, deps]);
 
@@ -111,6 +145,9 @@ export function useScreenshotUpload(
   };
 }
 
+/** Preparing in the browser and storing on the server. */
+export const DEFAULT_DEPS: Pick<BatchDeps, "prepare" | "store"> = { prepare: (f) => prepareScenarioImage(f), store: storeMedia };
+
 /** What {@link useScreenshotUpload} returns. */
 export type ScreenshotUpload = ReturnType<typeof useScreenshotUpload>;
 
@@ -135,8 +172,8 @@ export function UploadReport({ upload }: { upload: ScreenshotUpload }) {
   if (!r) return null;
   const n = r.refused.length;
   const title = r.over
-    ? `Загружено ${r.done}, создано сцен ${r.scenes}${n ? `. Не загружено ${n} ${filesWord(n)}` : ""}`
-    : `Загрузка: загружается ${r.total - r.refusing}${r.refusing ? `, не загружено ${r.refusing}` : ""}`;
+    ? `Загружено ${r.done}${r.folder === null ? `, создано сцен ${r.scenes}` : ""}${n ? `. Не загружено ${n} ${filesWord(n)}` : ""}`
+    : `Загрузка${r.folder ? ` в «${r.folder}»` : ""}: загружается ${r.total - r.refusing}${r.refusing ? `, не загружено ${r.refusing}` : ""}`;
   const tone = r.over ? (n ? "warning" : "success") : "info";
   const icon = r.over ? (n ? "triangle-alert" : "circle-check") : "upload";
   return (

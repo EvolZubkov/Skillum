@@ -4,11 +4,18 @@
  * document, the version last saved (to tell unsaved edits), the one selection the tree, the canvas,
  * the inspector and the problems panel share, and the largest scene number issued in the session
  * (decision 61). A pure reducer: the React window keeps it in `useReducer`.
+ *
+ * Stage Э3 (decisions Э3-4, Э3-5): several objects of one scene can be selected at once — `group` holds them all,
+ * the primary `selection` among them is the one the inspector shows; `vertex` is the selected vertex of the
+ * selected polygon zone; `clipboard` is the window's own clipboard of objects. While an object is dragged, its frames
+ * go to `preview`, not into the history (decision Э3-3): the canvas draws {@link shownDocument}, and releasing the
+ * pointer records the whole drag as one edit.
  */
 import type { Scenario } from "@shared/sim/contract";
 import { createHistory, pushHistory, redoHistory, undoHistory, type History } from "./history";
 import { allSceneIds, maxSerial } from "./ids";
-import type { Selection } from "./selection";
+import type { ObjectClipboard } from "./objects";
+import { sameSelection, type Selection } from "./selection";
 
 /** The window state. */
 export interface EditorState {
@@ -18,15 +25,34 @@ export interface EditorState {
   selection: Selection | null;
   /** The largest `scene-N` number issued in this session. */
   sceneSerial: number;
+  /** Every selected object when more than one is selected, the primary `selection` among them; else empty. */
+  group: Selection[];
+  /** The selected vertex of the selected polygon zone, or `null`. */
+  vertex: number | null;
+  /** The clipboard of objects: what «Копировать» and «Вырезать» put there. */
+  clipboard: ObjectClipboard | null;
+  /** The document as a drag in progress shows it; `null` — no drag. */
+  preview: Scenario | null;
 }
 
 /** What the window can do to its state. */
 export type EditorAction =
   /** An edit: `run` builds the new document, `null` — the command does not apply. */
-  | { type: "apply"; label: string; run: (s: Scenario) => Scenario | null; select?: Selection | null }
+  | { type: "apply"; label: string; run: (s: Scenario) => Scenario | null; select?: Selection | null; group?: Selection[] }
   | { type: "undo" }
   | { type: "redo" }
   | { type: "select"; where: Selection | null }
+  /** Several objects of one scene: a selection frame, «Выделить всё на сцене»; the last one is the primary. */
+  | { type: "selectMany"; items: Selection[] }
+  /** Shift-click: adds the object to the selection or takes it out. */
+  | { type: "toggleSelect"; where: Selection }
+  /** A vertex of the selected polygon zone, or none. */
+  | { type: "selectVertex"; index: number | null }
+  | { type: "setClipboard"; clip: ObjectClipboard | null }
+  /** A frame of a drag: `run` builds it from the present document; it is shown, not recorded. */
+  | { type: "preview"; run: (s: Scenario) => Scenario | null }
+  /** The drag was cancelled (Esc): back to the present document. */
+  | { type: "endPreview" }
   /** The document was saved as the draft: it becomes the baseline. */
   | { type: "saved"; scenario: Scenario }
   /** A document read from the server: the history starts over. */
@@ -46,6 +72,10 @@ export function initEditorState(scenario: Scenario, opts: { saved?: boolean } = 
     baseline: opts.saved === false ? { ...scenario } : scenario,
     selection: null,
     sceneSerial: maxSerial(allSceneIds(scenario), "scene-"),
+    group: [],
+    vertex: null,
+    clipboard: null,
+    preview: null,
   };
 }
 
@@ -121,6 +151,51 @@ function keepSelection(s: Scenario, w: Selection | null): Selection | null {
 }
 
 /**
+ * The document the window shows: the frame of a drag in progress, or the present document.
+ *
+ * @param st - The state.
+ * @returns The document.
+ */
+export function shownDocument(st: EditorState): Scenario {
+  return st.preview ?? st.history.present;
+}
+
+/**
+ * Every selected object: the group, or the one selection.
+ *
+ * @param st - The state.
+ * @returns The selected objects, the primary last.
+ */
+export function selectedObjects(st: EditorState): Selection[] {
+  if (st.group.length > 0) return st.group;
+  return st.selection ? [st.selection] : [];
+}
+
+/**
+ * A group as the state keeps it: one object or none is no group.
+ *
+ * @param items - The objects.
+ * @returns The group.
+ */
+function asGroup(items: Selection[]): Selection[] {
+  return items.length > 1 ? items : [];
+}
+
+/**
+ * The vertex index while it still names a vertex of the selected polygon zone.
+ *
+ * @param s - The document.
+ * @param w - The selection.
+ * @param vertex - The index.
+ * @returns The index or `null`.
+ */
+function keepVertex(s: Scenario, w: Selection | null, vertex: number | null): number | null {
+  if (vertex === null || !w || w.kind !== "zone") return null;
+  const z = s.variants.find((v) => v.id === w.device)?.scenes.find((x) => x.id === w.scene)?.zones?.find((x) => x.id === w.zone);
+  return z && z.shape === "polygon" && vertex < z.points.length ? vertex : null;
+}
+
+/**
  * The reducer of the window state.
  *
  * @param st - The state.
@@ -131,25 +206,62 @@ export function editorReducer(st: EditorState, a: EditorAction): EditorState {
   switch (a.type) {
     case "apply": {
       const next = a.run(st.history.present);
-      if (!next || next === st.history.present) return st;
+      if (!next || next === st.history.present) return st.preview ? { ...st, preview: null } : st;
+      const group = (a.group ?? (a.select === undefined ? st.group : [])).filter((w) => selectionExists(next, w));
+      // When the primary object of a group is gone, the last one that survived becomes the primary.
+      const selection = keepSelection(next, a.group?.length ? a.group[a.group.length - 1] : a.select === undefined ? st.selection : a.select)
+        ?? group[group.length - 1] ?? null;
       return {
         ...st,
         history: pushHistory(st.history, next, a.label),
-        selection: keepSelection(next, a.select === undefined ? st.selection : a.select),
+        selection,
         sceneSerial: Math.max(st.sceneSerial, maxSerial(allSceneIds(next), "scene-")),
+        group: asGroup(group),
+        vertex: a.select === undefined && !a.group ? keepVertex(next, selection, st.vertex) : null,
+        preview: null,
       };
     }
     case "undo":
     case "redo": {
       const history = a.type === "undo" ? undoHistory(st.history) : redoHistory(st.history);
       if (history === st.history) return st;
-      return { ...st, history, selection: keepSelection(history.present, st.selection) };
+      const survivors = st.group.filter((w) => selectionExists(history.present, w));
+      const selection = keepSelection(history.present, st.selection) ?? survivors[survivors.length - 1] ?? null;
+      return {
+        ...st, history, selection, preview: null,
+        group: asGroup(survivors),
+        vertex: keepVertex(history.present, selection, st.vertex),
+      };
     }
     case "select":
-      return { ...st, selection: a.where };
+      return { ...st, selection: a.where, group: [], vertex: null };
+    case "selectMany": {
+      const items = a.items.filter((w, i) => a.items.findIndex((x) => sameSelection(x, w)) === i);
+      return { ...st, selection: items[items.length - 1] ?? null, group: asGroup(items), vertex: null };
+    }
+    case "toggleSelect": {
+      const now = selectedObjects(st);
+      const has = now.some((w) => sameSelection(w, a.where));
+      const items = has ? now.filter((w) => !sameSelection(w, a.where)) : [...now, a.where];
+      return { ...st, selection: items[items.length - 1] ?? null, group: asGroup(items), vertex: null };
+    }
+    case "selectVertex":
+      return { ...st, vertex: keepVertex(st.history.present, st.selection, a.index) };
+    case "setClipboard":
+      return { ...st, clipboard: a.clip };
+    case "preview": {
+      const frame = a.run(st.history.present);
+      return { ...st, preview: frame && frame !== st.history.present ? frame : null };
+    }
+    case "endPreview":
+      return st.preview ? { ...st, preview: null } : st;
     case "saved":
       return { ...st, baseline: a.scenario };
     case "load":
-      return { ...initEditorState(a.scenario), sceneSerial: Math.max(st.sceneSerial, maxSerial(allSceneIds(a.scenario), "scene-")) };
+      return {
+        ...initEditorState(a.scenario),
+        sceneSerial: Math.max(st.sceneSerial, maxSerial(allSceneIds(a.scenario), "scene-")),
+        clipboard: st.clipboard,
+      };
   }
 }

@@ -44,7 +44,9 @@ export function folderTree(cur) {
  * Content of the images part of the left panel: folders open as a tree, each image a row with its thumbnail;
  * images outside any folder lie at the root. A row is dragged onto the canvas (a new element), onto a scene row of
  * the structure tree (a new scene) or onto its «bg» row (replace the screenshot).
- * @param {{folder?: string, sel?: string, open?: string[], banner?: string, uploads?: {name: string, kb: string, pct?: number, err?: string}[]}} [o]
+ * @param {{folder?: string, sel?: string, open?: string[], banner?: string, uploads?: {name: string, kb: string, pct?: number, err?: string}[], newFolder?: {parent: string, value: string, msg?: string}, extra?: {title: string, count: number, sel?: boolean}}} [o]
+ *   `newFolder` — a folder just made in `parent`, its name edited in place, with the message under the field;
+ *   `extra` — a closed folder at the root that only this state has, with its image count (`sel` selects it)
  * @returns {string}
  */
 export function imagesPane(o = {}) {
@@ -54,9 +56,21 @@ export function imagesPane(o = {}) {
   const img = (id) => node({ label: TITLES[id], thumb: IMG(id), meta: `сцен ${used(id)}`, sel: id === o.sel, title: hint });
   const filed = new Set(FOLDERS.flatMap((f) => f.items));
   const kidsOf = (parent) => FOLDERS.filter((f) => f.parent === parent)
-    .map((f) => node({ label: f.title, title: 'Двойной клик — открыть папку в галерее', icon: open.includes(f.id) ? 'folder-open' : 'folder', meta: String(f.items.length), sel: o.folder === f.id && !o.sel, open: open.includes(f.id), kids: `${kidsOf(f.id)}${f.items.map(img).join('')}${f.id === (o.folder ?? 'screens') ? (o.uploads ?? []).filter((u) => !u.err).map((u) => node({ label: u.name, icon: 'loader', meta: `${u.pct} %`, sel: u.name === o.sel, title: 'Загружается' })).join('') : ''}` })).join('');
+    .map((f) => node({ label: f.title, title: 'Двойной клик — открыть папку в галерее', icon: open.includes(f.id) ? 'folder-open' : 'folder', meta: String(f.items.length), sel: o.folder === f.id && !o.sel && o.newFolder?.parent !== f.id, open: open.includes(f.id), kids: `${o.newFolder?.parent === f.id ? newFolderNode(o.newFolder) : ''}${kidsOf(f.id)}${f.items.map(img).join('')}${f.id === (o.folder ?? 'screens') ? (o.uploads ?? []).filter((u) => !u.err).map((u) => node({ label: u.name, icon: 'loader', meta: `${u.pct} %`, sel: u.name === o.sel, title: 'Загружается' })).join('') : ''}` })).join('');
   const loose = Object.keys(MEDIA).filter((id) => !filed.has(id)).map(img).join('');
-  return `${o.banner ?? ''}<ul class="ou-tree ou-tree--guides ou-tree--compact" role="tree" aria-label="Изображения">${kidsOf(undefined)}${loose}</ul>`;
+  const extra = o.extra ? node({ label: o.extra.title, icon: 'folder', meta: String(o.extra.count), sel: o.extra.sel, kids: ' ' }) : '';
+  return `${o.banner ?? ''}<ul class="ou-tree ou-tree--guides ou-tree--compact" role="tree" aria-label="Изображения">${kidsOf(undefined)}${extra}${loose}</ul>`;
+}
+
+/**
+ * A folder just made by «Новая папка»: selected, its name edited in place with the text selected, the message of a
+ * wrong name under the field.
+ * @param {{value: string, msg?: string}} f
+ * @returns {string}
+ */
+function newFolderNode(f) {
+  const field = `<div class="ou-field ou-field--s${f.msg ? ' ou-field--error' : ''} tb-simed-rename"><div class="ou-field__box"><input class="ou-field__input" type="text" value="${f.value}" aria-label="Имя папки" /></div>${f.msg ? `<div class="ou-field__msg ou-field__msg--error">${f.msg}</div>` : ''}</div>`;
+  return `<li class="ou-tree__node is-leaf is-selected" role="treeitem"><div class="ou-tree__row"><button type="button" class="ou-tree__toggle" aria-label="Развернуть">${ic('chevron-right', 12)}</button><span class="ou-tree__ico">${ic('folder', 16)}</span>${field}</div></li>`;
 }
 
 /**
@@ -138,6 +152,19 @@ export function galleryTiles(folderId, selId, o = {}) {
 }
 
 /**
+ * The Russian word for «scene» agreeing with a count: 1 сцена, 3 сцены, 6 сцен.
+ *
+ * @param n - The count.
+ * @returns The word.
+ */
+function scenesWord(n) {
+  const d = n % 10, h = n % 100;
+  if (d === 1 && h !== 11) return 'сцена';
+  if (d >= 2 && d <= 4 && (h < 12 || h > 14)) return 'сцены';
+  return 'сцен';
+}
+
+/**
  * Properties of the selected image, without a second copy of the picture.
  * @param {string} id image id
  * @param {string} folder folder title
@@ -152,7 +179,7 @@ export function galleryImagePanel(id, folder, kb) {
 ${txt(`${m.w} × ${m.h} · ${kb} КБ · PNG`, 'body-s tone-muted')}
 <div class="ou-formfield"><span class="ou-formfield__lbl">Имя</span>${inp(TITLES[id], { label: 'Имя' })}</div>
 <div class="ou-formfield"><span class="ou-formfield__lbl">Папка</span>${sel(folder, all, { label: 'Папка' })}</div>
-<div class="ou-formfield"><span class="ou-formfield__lbl">Используется: ${used.length} ${used.length === 1 ? 'сцена' : 'сцены'}</span><div class="ou-stack ou-stack--gap-1 ou-stack--ai-start">${used.map((s) => btn(SCENE_TITLE[s.id], { v: 'ghost', s: 's', icon: 'square-mouse-pointer' })).join('')}</div></div>
+<div class="ou-formfield"><span class="ou-formfield__lbl">Используется: ${used.length} ${scenesWord(used.length)}</span><div class="ou-stack ou-stack--gap-1 ou-stack--ai-start">${used.map((s) => btn(SCENE_TITLE[s.id], { v: 'ghost', s: 's', icon: 'square-mouse-pointer' })).join('')}</div></div>
 ${row(`${btn('Вырезать фрагмент', { v: 'secondary', s: 's', icon: 'crop', go: 'fragment' })}${btn('Заменить файл', { v: 'ghost', s: 's', icon: 'replace' })}`)}
 ${btn('Удалить', { v: 'ghost', s: 's', icon: 'trash-2', dis: true })}`;
 }

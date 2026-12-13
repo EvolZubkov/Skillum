@@ -14,12 +14,33 @@ import { naturalCompare } from "../document/ids";
 /** How a file is prepared and stored. */
 export interface BatchDeps {
   prepare: (file: File) => Promise<PreparedImage>;
-  /** Stores the prepared file in the media library and returns its address. */
-  store: (file: File) => Promise<string>;
+  /** Stores the prepared file in the media library and returns its address; `onProgress` gets 0–100. */
+  store: (file: File, onProgress?: (pct: number) => void) => Promise<string>;
   /** The author cancelled the upload: files not yet stored are dropped. */
   cancelled?: () => boolean;
   /** Called after each file, for the progress of the report. */
   onProgress?: (done: number, refused: number) => void;
+  /** What happens to one file, for its tile and row: prepared (the size label), the share sent, stored or refused. */
+  onFile?: (name: string, ev: FileEvent) => void;
+}
+
+/** A step of one file of a batch. */
+export type FileEvent =
+  | { stage: "prepared"; size: string }
+  | { stage: "progress"; pct: number }
+  | { stage: "stored" }
+  | { stage: "refused" };
+
+/**
+ * The size label of a prepared file: «214 КБ», or «3,4 МБ → 1,7 МБ, сжат без потери качества» when a heavy PNG was
+ * recompressed (decision 51).
+ *
+ * @param before - The size of the file chosen.
+ * @param after - The size of the prepared file.
+ * @returns The label.
+ */
+export function preparedLabel(before: number, after: number): string {
+  return after < before ? `${sizeLabel(before)} → ${sizeLabel(after)}, сжат без потери качества` : sizeLabel(before);
 }
 
 /** A file the editor did not take. */
@@ -77,14 +98,18 @@ export async function runBatch(files: readonly File[], deps: BatchDeps): Promise
     const prepared = await deps.prepare(file);
     if (!prepared.ok) {
       refused.push({ name: file.name, size: sizeLabel(file.size), reason: prepared.reason, after });
+      deps.onFile?.(file.name, { stage: "refused" });
     } else {
+      deps.onFile?.(file.name, { stage: "prepared", size: preparedLabel(file.size, prepared.file.size) });
       try {
-        const address = await deps.store(prepared.file);
+        const address = await deps.store(prepared.file, (pct) => deps.onFile?.(file.name, { stage: "progress", pct }));
         const title = titleOf(file.name);
         shots.push({ title, file: address, w: prepared.width, h: prepared.height });
         after = title;
+        deps.onFile?.(file.name, { stage: "stored" });
       } catch {
         refused.push({ name: file.name, size: sizeLabel(file.size), reason: "Не удалось загрузить на сервер", after });
+        deps.onFile?.(file.name, { stage: "refused" });
       }
     }
     deps.onProgress?.(shots.length, refused.length);

@@ -4,8 +4,9 @@
  * scenario root with its sections — «Поля», «Операции», «Меню», «Цель», «Вид информационной системы»,
  * «Устройства», «Маршруты», «Сцены» — and in «Сцены» the stages, when there are some, the folder of each
  * device and its scenes. A pure model: the tree component draws it, the window moves the selection
- * over its visible rows. Stage Э2 gives scenes no children: elements, zones and the rest come with the
- * canvas (Э3).
+ * over its visible rows. A scene holds «Элементы» — the layers, the top one first, the screenshot locked at the
+ * bottom, each element with the zones bound to it (decision 58) — and «Действия» with its free «Зоны» (cards 3.13,
+ * 3.14, 4.6, 4.15); fields, keys and the rest of a scene come with stage Э4.
  */
 import type { FieldDef, Scenario, Scene, Variant } from "@shared/sim/contract";
 import { selectionKey, type Selection } from "../document/selection";
@@ -34,6 +35,16 @@ export interface TreeItem {
   /** A muted placeholder row: «Сцен пока нет». */
   placeholder?: boolean;
   add?: TreeAdd;
+  /** The label is an id, set in a monospace face. */
+  mono?: boolean;
+  /** The eye of «Скрыто»: `true` — hidden (decision 75). */
+  hidden?: boolean;
+  /** The screenshot of a scene: a lock instead of the eye, always the bottom layer. */
+  locked?: boolean;
+  /** The row has a «…» menu of its own. */
+  menu?: boolean;
+  /** Open unless the author folded it: the branches inside a scene, an element with its zones. */
+  open?: boolean;
   children?: TreeItem[];
 }
 
@@ -82,6 +93,46 @@ function thumbOf(s: Scenario, sc: Scene): string | undefined {
 }
 
 /**
+ * The rows inside a scene: «Элементы» top layer first, each with the zones bound to it, and «Действия» › «Зоны»
+ * with the zones bound to no element of the scene.
+ *
+ * @param s - The scenario.
+ * @param v - The device.
+ * @param sc - The scene.
+ * @returns The rows.
+ */
+function sceneChildren(s: Scenario, v: Variant, sc: Scene): TreeItem[] {
+  const own: Selection = { kind: "scene", device: v.id, scene: sc.id };
+  const at = selectionKey(own);
+  const elements = sc.elements ?? [];
+  const zones = sc.zones ?? [];
+  const ids = new Set(elements.map((e) => e.id));
+  const zoneRow = (z: (typeof zones)[number]): TreeItem => {
+    const sel: Selection = { kind: "zone", device: v.id, scene: sc.id, zone: z.id };
+    return { key: selectionKey(sel), sel, label: z.title ?? z.id, icon: "mouse-pointer-click", hidden: z.hidden === true, menu: true };
+  };
+  const elRows = elements.map((e, i): TreeItem => {
+    const sel: Selection = { kind: "element", device: v.id, scene: sc.id, element: e.id };
+    const bound = zones.filter((z) => z.element === e.id).map(zoneRow);
+    return {
+      key: selectionKey(sel), sel, label: e.id, mono: true, thumb: s.media.find((m) => m.id === e.media)?.file,
+      meta: bound.length ? `зон ${bound.length}` : undefined, menu: true,
+      ...(i === 0 ? { locked: true } : { hidden: e.hidden === true }),
+      ...(bound.length ? { children: bound, open: true } : {}),
+    };
+  }).reverse();
+  const out: TreeItem[] = [{ key: `${at}|elements`, sel: own, label: "Элементы", meta: String(elements.length), open: true, children: elRows }];
+  const free = zones.filter((z) => !z.element || !ids.has(z.element)).map(zoneRow);
+  if (free.length) {
+    out.push({
+      key: `${at}|actions`, sel: own, label: "Действия", meta: String(zones.length), open: true,
+      children: [{ key: `${at}|zones`, sel: own, label: "Зоны", meta: String(zones.length), open: true, children: free }],
+    });
+  }
+  return out;
+}
+
+/**
  * Scene rows of a device.
  *
  * @param s - The scenario.
@@ -99,7 +150,7 @@ function sceneRows(s: Scenario, v: Variant, scenes: Scene[]): TreeItem[] {
     const zones = sc.zones?.length ?? 0;
     return {
       key: selectionKey(sel), sel, label: sc.title ?? sc.id, thumb: thumbOf(s, sc), meta: zones ? String(zones) : undefined,
-      start: v.start === sc.id, add: "sceneMenu",
+      start: v.start === sc.id, add: "sceneMenu", menu: true, children: sceneChildren(s, v, sc),
     };
   });
 }
@@ -254,8 +305,24 @@ export function defaultExpanded(root: TreeItem): string[] {
     out.push(scenes.key);
     for (const c of scenes.children ?? []) {
       out.push(c.key);
-      for (const g of c.children ?? []) if (g.children?.length) out.push(g.key);
+      for (const g of c.children ?? []) if (g.sel.kind === "sceneFolder" && g.children?.length) out.push(g.key);
     }
   }
+  return out;
+}
+
+/**
+ * The keys of the rows open by default (`open`): the window shows them open unless the author folded them.
+ *
+ * @param root - The root row.
+ * @returns The keys.
+ */
+export function openByDefault(root: TreeItem): string[] {
+  const out: string[] = [];
+  const walk = (it: TreeItem) => {
+    if (it.open) out.push(it.key);
+    it.children?.forEach(walk);
+  };
+  walk(root);
   return out;
 }

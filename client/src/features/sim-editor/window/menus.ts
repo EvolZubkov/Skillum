@@ -7,6 +7,7 @@
  * efficiency threshold, tablets and phones) do not appear at all.
  */
 import { shortcutOf, type KeyCommand } from "../keymap";
+import { insertObjectItems } from "../canvas/menus";
 
 /** What an item runs. Key commands share their names with the key map. */
 export type MenuCommand =
@@ -16,7 +17,15 @@ export type MenuCommand =
   | "insertElement" | "insertZone" | "insertFieldPlace" | "insertKey" | "insertMenu"
   | "insertScene" | "insertStage" | "insertRoute" | "insertGoalCheck" | "insertDevice"
   | "runDevice" | "recordRoute" | "showOptimum" | "authorGuide"
-  | "addScene" | "makeStart" | "makeFinal" | "moveToStage";
+  | "addScene" | "makeStart" | "makeFinal" | "moveToStage"
+  | "toolSelect" | "toolRect" | "toolEllipse" | "toolPolygon"
+  | "toggleHidden" | "toggleShadow" | "bindElement" | "reactions" | "addVertex" | "removeVertex"
+  | "insertZoneRect" | "insertZoneEllipse" | "insertZonePolygon"
+  | "insertElementFile" | "insertElementGallery" | "insertElementClipboard"
+  | "replaceFile" | "replaceGallery" | "replaceClipboard"
+  | "mediaPreview" | "mediaRename" | "mediaMove" | "mediaFragment" | "mediaReplace" | "mediaCopy" | "mediaDelete"
+  | "folderOpen" | "folderNew" | "folderUpload" | "folderRename" | "folderDelete"
+  | "galleryView";
 
 /** An item of a menu. */
 export interface MenuEntry {
@@ -33,10 +42,16 @@ export interface MenuEntry {
   disabled?: boolean | string;
   /** A check box item and its state. */
   checked?: boolean;
+  /** The check item is one of a group of choices: a radio item. */
+  radio?: boolean;
   /** Opens a submenu. */
   submenu?: boolean;
   /** A destructive action, drawn red. */
   danger?: boolean;
+  /** What the command acts on, when the item names it: the element a zone is bound to. */
+  arg?: string;
+  /** The items of the submenu the item opens. */
+  children?: (MenuEntry | MenuDividerEntry)[];
 }
 
 /**
@@ -85,6 +100,14 @@ export interface MenuState {
   checksPanel: boolean;
   /** The scenario has more than one device. */
   manyDevices: boolean;
+  /** Zones or elements of a scene are selected (cut, copy, duplicate, delete). */
+  objectsSelected?: boolean;
+  /** The window's clipboard of objects holds something and a scene is open to paste into. */
+  canPaste?: boolean;
+  /** A scene is open on the canvas: «Выделить всё на сцене», «Вписать в окно», the objects of «Вставка». */
+  sceneOpen?: boolean;
+  /** «Показывать зоны действий». */
+  showZones?: boolean;
 }
 
 export const DIV: MenuDividerEntry = { kind: "divider" };
@@ -135,13 +158,13 @@ export function editorMenus(s: MenuState): EditorMenu[] {
         item("undo", "Отменить", "undo-2", { disabled: !s.canUndo }),
         item("redo", "Повторить", "redo-2", { disabled: !s.canRedo }),
         DIV,
-        item("cut", "Вырезать", "scissors", { disabled: later }),
-        item("copy", "Копировать", "copy", { disabled: later }),
-        item("paste", "Вставить", "clipboard-paste", { disabled: later }),
-        item("duplicate", "Дублировать", "copy-plus", { disabled: !s.sceneSelected }),
-        item("delete", "Удалить", "trash-2", { disabled: !s.sceneSelected }),
+        item("cut", "Вырезать", "scissors", { disabled: !s.objectsSelected }),
+        item("copy", "Копировать", "copy", { disabled: !s.objectsSelected }),
+        item("paste", "Вставить", "clipboard-paste", { disabled: !s.canPaste }),
+        item("duplicate", "Дублировать", "copy-plus", { disabled: !s.sceneSelected && !s.objectsSelected }),
+        item("delete", "Удалить", "trash-2", { disabled: !s.sceneSelected && !s.objectsSelected }),
         DIV,
-        item("selectAll", "Выделить всё на сцене", "square-dashed-mouse-pointer", { disabled: later }),
+        item("selectAll", "Выделить всё на сцене", "square-dashed-mouse-pointer", { disabled: !s.sceneOpen }),
       ],
     },
     {
@@ -152,11 +175,11 @@ export function editorMenus(s: MenuState): EditorMenu[] {
         item("viewGallery", "Галерея изображений", "layout-grid"),
         DIV,
         item("showFields", "Показывать поля", undefined, { checked: true, disabled: later }),
-        item("showZones", "Показывать зоны действий", undefined, { checked: true, disabled: later }),
+        item("showZones", "Показывать зоны действий", undefined, { checked: s.showZones !== false, disabled: !s.sceneOpen }),
         item("showOrder", "Показывать порядок обхода", undefined, { checked: false, disabled: later }),
         item("showFocus", "Показывать вид в фокусе", undefined, { checked: false, disabled: later }),
         DIV,
-        item("fitWindow", "Вписать в окно", "maximize", { disabled: later }),
+        item("fitWindow", "Вписать в окно", "maximize", { disabled: !s.sceneOpen }),
         DIV,
         item("toggleLeft", "Левая панель", undefined, { checked: s.leftPanel }),
         item("toggleRight", "Панель свойств", undefined, { checked: s.rightPanel }),
@@ -166,8 +189,7 @@ export function editorMenus(s: MenuState): EditorMenu[] {
     {
       title: "Вставка",
       entries: [
-        item("insertElement", "Элемент", "image", { submenu: true, disabled: later }),
-        item("insertZone", "Зона", "square-dashed", { submenu: true, disabled: later }),
+        ...insertObjectItems().map((e) => ({ ...e, disabled: !s.sceneOpen })),
         item("insertFieldPlace", "Поле на сцене…", "rectangle-ellipsis", { disabled: later }),
         DIV,
         item("insertKey", "Сочетание клавиш", "keyboard", { disabled: later }),

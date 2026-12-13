@@ -4,11 +4,13 @@
  * a click opens a menu, the pointer moving to another title switches menus while one is open, ← and →
  * go between menus, ↑ and ↓ between items, a letter runs the item whose access key it is, Esc closes.
  * Alt and a letter opens a menu (the window's key handler calls {@link MenubarHandle.openByLetter}). A
- * disabled item stays focusable and shows why in its tip, as in the wireframe.
+ * disabled item stays focusable and shows why in its tip, as in the wireframe. An item with a submenu («Вставка ›
+ * Элемент ▸», «Зона ▸») opens it beside itself on hover, on click and on →.
  */
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { Button, Menu, MenuDivider, MenuItem } from "@skillum/ui-kit";
 import { Icon } from "./icons";
+import { PopupMenu } from "./popup-menu";
 import { entryByAccessKey, letterOf, menuByLetter, tipRef, type EditorMenu, type MenuCommand, type MenuEntry } from "./menus";
 
 /** What the window can ask of the menu bar. */
@@ -22,7 +24,7 @@ export interface MenubarHandle {
 /** Props of {@link Menubar}. */
 export interface MenubarProps {
   menus: EditorMenu[];
-  onCommand: (command: MenuCommand) => void;
+  onCommand: (command: MenuCommand, arg?: string) => void;
 }
 
 /**
@@ -44,10 +46,12 @@ export const Menubar = forwardRef<MenubarHandle, MenubarProps>(function Menubar(
   const barRef = useRef<HTMLElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const titleRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const [sub, setSub] = useState<{ entry: MenuEntry; at: { x: number; y: number } } | null>(null);
 
   const close = useCallback((refocus = false) => {
     const was = open;
     setOpen(null);
+    setSub(null);
     if (refocus && was !== null) titleRefs.current[was]?.focus();
   }, [open]);
 
@@ -75,16 +79,25 @@ export const Menubar = forwardRef<MenubarHandle, MenubarProps>(function Menubar(
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node;
       if (menuRef.current?.contains(t) || barRef.current?.contains(t)) return;
+      if ((t as Element).closest?.(".tb-simed-menubar__sub")) return;
       setOpen(null);
+      setSub(null);
     };
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
   }, [open]);
 
-  const run = (e: MenuEntry) => {
+  const openSub = (e: MenuEntry, el: Element | null) => {
+    if (!e.children || e.disabled || !el) { setSub(null); return; }
+    const r = el.getBoundingClientRect();
+    setSub({ entry: e, at: { x: r.right + 4, y: r.top - 6 } });
+  };
+  const run = (e: MenuEntry, el?: Element | null) => {
+    if (e.children) { openSub(e, el ?? null); return; }
     if (e.disabled || e.submenu) return;
     setOpen(null);
-    onCommand(e.command);
+    setSub(null);
+    onCommand(e.command, e.arg);
   };
 
   const onMenuKey = (ev: React.KeyboardEvent) => {
@@ -96,7 +109,13 @@ export const Menubar = forwardRef<MenubarHandle, MenubarProps>(function Menubar(
       case "Escape": stop(); close(true); return;
       case "ArrowDown": stop(); items[(at + 1) % items.length]?.focus(); return;
       case "ArrowUp": stop(); items[(at - 1 + items.length) % items.length]?.focus(); return;
-      case "ArrowRight": stop(); setOpen((open + 1) % menus.length); return;
+      case "ArrowRight": {
+        stop();
+        const entry = menus[open].entries.filter((x): x is MenuEntry => x.kind === "item")[at];
+        if (entry?.children && !entry.disabled) openSub(entry, items[at]);
+        else setOpen((open + 1) % menus.length);
+        return;
+      }
       case "ArrowLeft": stop(); setOpen((open - 1 + menus.length) % menus.length); return;
       case "Tab": stop(); close(true); return;
       default: {
@@ -149,12 +168,23 @@ export const Menubar = forwardRef<MenubarHandle, MenubarProps>(function Menubar(
               selected={e.checked === true}
               hasSubmenu={e.submenu}
               shortcut={e.shortcut ? <span className="ou-menu__item-meta">{e.shortcut}</span> : undefined}
-              onClick={() => run(e)}
+              onClick={(ev) => run(e, ev.currentTarget)}
+              onMouseEnter={(ev) => (e.children ? openSub(e, ev.currentTarget) : setSub(null))}
             >
               {labelOf(e)}
             </MenuItem>
           )))}
         </Menu>
+      )}
+      {menu && sub && (
+        <PopupMenu
+          className="tb-simed-menubar__sub"
+          label={sub.entry.label}
+          entries={sub.entry.children ?? []}
+          at={sub.at}
+          onCommand={(c, a) => { setOpen(null); setSub(null); onCommand(c, a); }}
+          onClose={() => setSub(null)}
+        />
       )}
     </>
   );

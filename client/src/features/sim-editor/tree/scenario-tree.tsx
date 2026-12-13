@@ -5,9 +5,11 @@
  * added to it and «…» with its actions, a right click opens the same «…». The keyboard walks the
  * visible rows: ↑ and ↓, → opens or goes to the first child, ← closes or goes to the parent, Home and
  * End. F2 renames in place: Enter or leaving the field applies, Esc returns the old name. The window's
- * key map handles F2, Delete, Alt+Shift+↑/↓ and Shift+F10 over the tree.
+ * key map handles F2, Delete, Alt+Shift+↑/↓ and Shift+F10 over the tree. An image of the images part dropped on a
+ * scene row makes a new scene of it, on the row of a scene's screenshot replaces it (card 12.1).
  */
 import { useEffect, useRef, useState } from "react";
+import { draggedMedia } from "../gallery/gallery-view";
 import { IconButton, Input, Tree, type TreeNodeData } from "@skillum/ui-kit";
 import { Icon } from "../window/icons";
 import { selectionKey, type Selection } from "../document/selection";
@@ -29,6 +31,12 @@ export interface ScenarioTreeProps {
   onRename: (item: TreeItem, title: string) => void;
   onRenameEnd: () => void;
   mediaUrl: (file: string) => string;
+  /** The eye of a zone or element row: «Скрыто — показать», «Видно — скрыть» (decision 75). */
+  onToggleHidden?: (item: TreeItem) => void;
+  /** Whether an image dragged from the images part can be dropped on a row. */
+  canDropMedia?: (item: TreeItem) => boolean;
+  /** An image dropped on a row. */
+  onDropMedia?: (item: TreeItem, media: string) => void;
 }
 
 /**
@@ -85,6 +93,7 @@ export function ScenarioTree(p: ScenarioTreeProps) {
   const list = () => wrapRef.current?.querySelector<HTMLUListElement>("ul.ou-tree") ?? null;
   const selKey = p.selection ? selectionKey(p.selection) : null;
   const open = new Set(p.expanded);
+  const [dropKey, setDropKey] = useState<string | null>(null);
 
   // A selection made elsewhere (problems panel, menus) opens its branch and scrolls to its row.
   useEffect(() => {
@@ -147,7 +156,21 @@ export function ScenarioTree(p: ScenarioTreeProps) {
         const leaf = !it.children?.length;
         return (
           <div
-            className="ou-tree__row"
+            className={`ou-tree__row${dropKey === it.key ? " is-droptarget" : ""}`}
+            onDragOver={(e) => {
+              if (!draggedMedia() || !p.canDropMedia?.(it)) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "copy";
+              setDropKey(it.key);
+            }}
+            onDragLeave={() => setDropKey((k) => (k === it.key ? null : k))}
+            onDrop={(e) => {
+              const media = draggedMedia();
+              setDropKey(null);
+              if (!media || !p.canDropMedia?.(it)) return;
+              e.preventDefault();
+              p.onDropMedia?.(it, media);
+            }}
             onClick={(e) => {
               if ((e.target as HTMLElement).closest(".ou-tree__toggle, .ou-iconbtn, .ou-field")) return;
               if (it.placeholder) return;
@@ -177,7 +200,8 @@ export function ScenarioTree(p: ScenarioTreeProps) {
               <RenameField item={it} onRename={(t) => p.onRename(it, t)} onEnd={p.onRenameEnd} />
             ) : (
               <span className="ou-tree__label" title={it.label}>
-                {it.placeholder ? <span className="ou-text ou-text--body-s ou-text--tone-muted">{it.label}</span> : it.label}
+                {it.placeholder ? <span className="ou-text ou-text--body-s ou-text--tone-muted">{it.label}</span>
+                  : it.mono ? <span className="ou-text ou-text--mono-s">{it.label}</span> : it.label}
               </span>
             )}
             {it.start && (
@@ -186,6 +210,20 @@ export function ScenarioTree(p: ScenarioTreeProps) {
               </span>
             )}
             {it.meta !== undefined && !selected && <span className="ou-tree__meta">{it.meta}</span>}
+            {it.locked && (
+              <span className="ou-tree__meta" role="img" aria-label="Скриншот сцены — всегда внизу" title="Скриншот сцены — всегда внизу" style={{ display: "inline-flex" }}>
+                <Icon name="lock" size={14} />
+              </span>
+            )}
+            {it.hidden !== undefined && (
+              <IconButton
+                icon={<Icon name={it.hidden ? "eye-off" : "eye"} size={14} />}
+                aria-label={it.hidden ? "Скрыто — показать" : "Видно — скрыть"}
+                title={it.hidden ? "Скрыто — показать" : "Видно — скрыть"}
+                size="xs"
+                onClick={(e) => { e.stopPropagation(); p.onToggleHidden?.(it); }}
+              />
+            )}
             {selected && it.add && (
               <IconButton
                 icon={<Icon name="plus" size={14} />}
@@ -202,7 +240,7 @@ export function ScenarioTree(p: ScenarioTreeProps) {
                 aria-label="Действия"
                 title="Действия"
                 size="xs"
-                disabled={it.sel.kind !== "scene"}
+                disabled={!it.menu}
                 onClick={(e) => { e.stopPropagation(); p.onRowMenu(it, below(e.currentTarget)); }}
               />
             )}

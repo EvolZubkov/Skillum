@@ -18,7 +18,7 @@ export type KeyCommand =
   | "viewScene" | "viewMap" | "viewGallery" | "fitWindow" | "toggleLeft" | "toggleRight"
   | "runFromStart" | "runFromScene" | "nextProblem" | "prevProblem" | "scenarioProps"
   | "layerForward" | "layerBackward" | "layerFront" | "layerBack" | "contextMenu" | "moveUp" | "moveDown" | "escape"
-  | "keysHelp";
+  | "keysHelp" | "zoomIn" | "zoomOut";
 
 /** One combination and the command it runs. */
 export interface KeyBinding {
@@ -86,7 +86,14 @@ export const KEY_GROUPS: readonly KeyGroup[] = [
     rows: [
       { title: "Сдвинуть выделенное", keys: "←→↑↓", bind: [] },
       { title: "Сдвинуть крупнее", keys: "Shift+←→↑↓", bind: [] },
-      { title: "Масштаб холста", keys: "Ctrl+колесо мыши", bind: [] },
+      // Ctrl+«+» and Ctrl+«−» step the scale too (decision Э3-6); the row shows the wheel, as card 3.18 does.
+      {
+        title: "Масштаб холста", keys: "Ctrl+колесо мыши",
+        bind: [
+          { chord: "Ctrl+=", command: "zoomIn" }, { chord: "Ctrl+Shift+=", command: "zoomIn" }, { chord: "Ctrl++", command: "zoomIn" },
+          { chord: "Ctrl+-", command: "zoomOut" },
+        ],
+      },
       one("Элемент вперёд на слой", "Ctrl+]", "layerForward"), one("Элемент назад на слой", "Ctrl+[", "layerBackward"),
       one("Элемент на передний план", "Ctrl+Shift+]", "layerFront"),
       one("Элемент на задний план", "Ctrl+Shift+[", "layerBack"),
@@ -145,6 +152,7 @@ const CODE_KEYS: Record<string, string> = {
   ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Escape: "Esc", Enter: "Enter", NumpadEnter: "Enter",
   Delete: "Delete", Backspace: "Backspace", Tab: "Tab", Space: "Space", Home: "Home", End: "End",
   PageUp: "PageUp", PageDown: "PageDown", Insert: "Insert", ContextMenu: "ContextMenu",
+  NumpadAdd: "+", NumpadSubtract: "-",
 };
 
 /**

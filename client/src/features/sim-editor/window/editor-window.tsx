@@ -3,14 +3,21 @@
  * @description The scenario editor window (plan Э2, decisions Э2-1 … Э2-15; subsections 5.1 and 5.3
  * of v2-design): a full-screen page of its own tab at `/author/questions/:id/scenario`, without the
  * author layout. It holds one document and its history; the menu bar, the toolbar, the tree, the
- * inspector, the keys and the problems panel all run the same named commands on it. Stage Э2 has no
- * canvas yet: the «Сцена» view shows the scene's screenshot, «Карта» and «Галерея изображений» stand
- * as stubs of their stages.
+ * inspector, the keys and the problems panel all run the same named commands on it. Stage Э3 brings the
+ * canvas of the «Сцена» view (plan Э3): zones and elements are selected, moved, drawn and edited there, by the
+ * menus of the canvas and of the tree, by the keys of the window; «Карта» stands as a stub of its stage. The
+ * «Галерея» view and the images part of the left panel are a file manager of the scenario's images (plan Э3, task 8):
+ * folders, upload into a folder with its report, the menu and the properties of an image, the preview, moving into
+ * a folder, dragging an image onto the canvas (a new element) and onto a scene of the tree (a new scene). Replacing an
+ * image (plan Э3, task 9; decisions Э3-5, Э3-10, Э3-15): «Заменить изображение ▸» from a file, the gallery or the
+ * clipboard, a file dropped on an element, Ctrl+V with an image; a size that does not match asks how to fit it. The
+ * gallery links to a folder on the disk (task 10, decision Э3-9): a file saved there replaces its image in every scene.
  */
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useParams } from "wouter";
 import { Button, EmptyState, ModalDialog, Spinner, Text, useToast } from "@skillum/ui-kit";
-import type { Scenario } from "@shared/sim/contract";
+import type { Box, Scenario } from "@shared/sim/contract";
+import type { Point } from "@shared/sim/geometry";
 import { emptyScenario } from "@shared/sim/presets";
 import { ScenarioReadError, asScenario } from "@shared/sim/upgrade";
 import "@/styles/tb-sim-editor.css";
@@ -24,7 +31,17 @@ import {
   setStartScene,
   type Screenshot,
 } from "../document/commands";
-import { editorReducer, initEditorState, isDirty, type EditorState } from "../document/editor-state";
+import { editorReducer, initEditorState, isDirty, selectedObjects, shownDocument, type EditorState } from "../document/editor-state";
+import {
+  addElement, addZone, bindZone, boundTo, copyObjects, deleteObjects, duplicateObjects, isSceneShot, moveLayer, moveObjects,
+  moveZoneInList, pasteObjects as pasteObjects0, renameElement, sceneOf, setHidden, setShadow, setZonePoints, setZoneProps, type LayerMove,
+  type ObjectRef,
+} from "../document/objects";
+import { ID_PATTERN, SCENE_ID_ERRORS, renameSceneId, sceneIdError } from "../document/scene-id";
+import { insertVertex, nudgeStep, removeVertex } from "../canvas/geometry";
+import { isPolygon, zoneOf, type CanvasTool, type Hit, type StatusFact } from "../canvas/gesture";
+import { edgeMenu, elementDeleteText, elementRowMenu, emptyMenu, objectMenu, replaceItem, vertexMenu, zoneRowMenu } from "../canvas/menus";
+import { SceneCanvas, canvasSelection, selectionOf, type SceneCanvasHandle } from "../canvas/scene-canvas";
 import { redoLabel, undoLabel } from "../document/history";
 import { selectionKey, type Selection } from "../document/selection";
 import { KeysHelp } from "../help/keys-help";
@@ -35,11 +52,30 @@ import { orderProblems, stepProblem } from "../problems/where";
 import { readDraft, DraftRequestError, type DraftView } from "../save/api";
 import { RestoreBanner, SaveDialogs } from "../save/save-dialogs";
 import { useSave } from "../save/use-save";
-import { placeOf } from "../start/batch";
-import { StartUploader, UploadReport, useScreenshotUpload, type ShotPlace } from "../start/start-view";
+import { placeOf, runBatch } from "../start/batch";
+import { DEFAULT_DEPS, IMAGE_ACCEPT, StartUploader, UploadReport, useScreenshotUpload, type ShotPlace } from "../start/start-view";
+import { GalleryView } from "../gallery/gallery-view";
+import type { ImageActions } from "../gallery/image-panel";
+import {
+  addFolder, addMedia, deleteFolder, deleteMedia, FOLDER_NAME_ERRORS, folderContents, folderNameError, folderOf, imagesIn,
+  mediaNameError, mediaUses,
+  moveMedia, NAME_ERRORS, renameFolder, renameMedia, ROOT_TITLE, sceneFromMedia,
+} from "../gallery/media-model";
+import { FolderDeleteDialog } from "../gallery/folder-delete-dialog";
+import { folderMenu, imageMenu, TILE_SIZES, type TileSize } from "../gallery/menus";
+import { MoveDialog } from "../gallery/move-dialog";
+import { PreviewModal } from "../gallery/preview-modal";
+import { copyImageToClipboard, imageFileOf, PASTE_NONE, pasteRefusal, readClipboardImage } from "../media/clipboard";
+import { FitDialog, STAY_WARNING } from "../media/fit-dialog";
+import { PickDialog } from "../media/pick-dialog";
+import { useLinkedFolder } from "../media/use-linked-folder";
+import {
+  elementWithNew, pastedTitle, placeOfElement, replacedText, replaceMediaFile, replaceWith, replaceWithNew, sameSize,
+  type FitMode,
+} from "../media/replace";
 import { sceneAddMenu, sceneRowMenu } from "../tree/row-menus";
 import { ScenarioTree } from "../tree/scenario-tree";
-import { buildTree, defaultExpanded, type TreeItem } from "../tree/tree-model";
+import { buildTree, defaultExpanded, openByDefault, type TreeItem } from "../tree/tree-model";
 import { Icon } from "./icons";
 import { LeftPanel } from "./left-panel";
 import { Menubar, type MenubarHandle } from "./menubar";
@@ -56,6 +92,9 @@ export const NEW_SCENARIO_TITLE = "Новый сценарий";
 
 /** The session key of the chosen view. */
 const VIEW_KEY = "tb.simEditor.view";
+
+/** The session key of the preview size of the gallery. */
+const SIZE_KEY = "tb.simEditor.gallerySize";
 
 /** Widths of the side panels, px: default, least, most. */
 const LEFT_W = { def: 360, min: 240, max: 640 };
@@ -134,40 +173,90 @@ function readView(): EditorView {
   }
 }
 
+/**
+ * Reads the preview size of the gallery kept in this tab.
+ *
+ * @returns The size; «Крупные значки» by default.
+ */
+function readSize(): TileSize {
+  try {
+    const v = sessionStorage.getItem(SIZE_KEY);
+    return TILE_SIZES.some(([k]) => k === v) ? (v as TileSize) : "l";
+  } catch {
+    return "l";
+  }
+}
+
 /** A popup menu open in the window. */
 interface OpenMenu {
   label: string;
   entries: (MenuEntry | MenuDividerEntry)[];
   at: { x: number; y: number };
+  /** A menu of the canvas: what the line over the canvas says while it is open. */
+  status?: StatusFact;
 }
 
+/** A new zone inserted from a menu: its size, scene pixels (card 4.13: «с размером по умолчанию»). */
+const NEW_ZONE = { w: 200, h: 60 };
+
+/** Labels of the layer commands in the history. */
+const LAYER_LABEL: Record<LayerMove, string> = {
+  front: "На передний план", forward: "Переместить вперёд", backward: "Переместить назад", back: "На задний план",
+};
+
 /**
- * The screenshot of a scene in the «Сцена» view, until the canvas of stage Э3.
+ * The objects of a scene among the selected ones of the window.
  *
- * @param p - The document and the scene.
- * @returns The view.
+ * @param sel - The selected objects of the window.
+ * @returns The scene and its objects, or `null` when none is a zone or an element.
  */
-function ScenePreview({ scenario, device, scene }: { scenario: Scenario; device: string; scene: string }) {
-  const v = scenario.variants.find((x) => x.id === device);
-  const sc = v?.scenes.find((x) => x.id === scene);
-  if (!v || !sc) return null;
-  const bg = sc.elements?.[0];
-  const media = bg ? scenario.media.find((m) => m.id === bg.media) : undefined;
-  const dpr = v.dpr ?? 1;
-  const size = `${Math.round(v.screen.w * dpr)} × ${Math.round(v.screen.h * dpr)}`;
-  return (
-    <>
-      <div className="tb-simed-view">
-        {media ? <img className="tb-simed-shot" src={media.file} alt={sc.title ?? sc.id} /> : <Text variant="body-s" tone="muted">Изображения у сцены нет</Text>}
-      </div>
-      <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
-        <Text variant="body-s" tone="muted">
-          {sc.title ?? sc.id} · <span className="ou-text ou-text--mono-s">{sc.id}</span>
-          {` · ${size} · зон ${sc.zones?.length ?? 0} · полей ${sc.fields?.length ?? 0} · сочетаний ${sc.keys?.length ?? 0}`}
-        </Text>
-      </div>
-    </>
-  );
+function objectsOf(sel: readonly Selection[]): { device: string; scene: string; refs: ObjectRef[] } | null {
+  const first = sel.find((w) => w.kind === "zone" || w.kind === "element");
+  if (!first || !("scene" in first)) return null;
+  const c = canvasSelection(sel, first.device, first.scene);
+  return c.objects.length ? { device: first.device, scene: first.scene, refs: c.objects } : null;
+}
+
+/** The element whose image is replaced. */
+interface ReplaceTarget {
+  device: string;
+  scene: string;
+  element: string;
+}
+
+/** Where a new element goes: a scene and a point, `null` for the middle of the view. */
+interface InsertPlace {
+  device: string;
+  scene: string;
+  at: Point | null;
+}
+
+/** An image that does not match its place, waiting for the way to fit it (card 12.12). */
+interface FitAsk {
+  place: Box;
+  image: { w: number; h: number; name: string; src: string };
+  sceneShot: boolean;
+  done: (mode: FitMode) => void;
+}
+
+/** What the window of a picked file or a gallery pick is for. */
+type PickFor = { kind: "replace"; t: ReplaceTarget } | { kind: "insert"; p: InsertPlace } | { kind: "media"; media: string };
+
+/**
+ * The size of an image file.
+ *
+ * @param file - The file.
+ * @returns Its size, or `null` when the browser cannot read it.
+ */
+async function imageSize(file: File): Promise<{ w: number; h: number } | null> {
+  try {
+    const b = await createImageBitmap(file);
+    const size = { w: b.width, h: b.height };
+    b.close();
+    return size;
+  } catch {
+    return null;
+  }
 }
 
 /** Props of {@link EditorWindow}. */
@@ -189,6 +278,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     selection: initialSelection(o.scenario),
   }));
   const present = st.history.present;
+  const shown = shownDocument(st);
   const dirty = isDirty(st);
   const stRef = useRef(st);
   stRef.current = st;
@@ -224,6 +314,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const [rightW, setRightW] = useState(RIGHT_W.def);
 
   const root = useMemo(() => buildTree(present), [present]);
+  const autoOpen = useMemo(() => openByDefault(root), [root]);
   const [expanded, setExpanded] = useState<string[]>(() => defaultExpanded(buildTree(opened.scenario)));
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<OpenMenu | null>(null);
@@ -232,18 +323,75 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const [problem, setProblem] = useState<number | null>(null);
   const menubar = useRef<MenubarHandle>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const canvas = useRef<SceneCanvasHandle>(null);
+  const [tool, setTool] = useState<CanvasTool>("select");
+  const [showZones, setShowZones] = useState(true);
+  const [scale, setScale] = useState(1);
+  const [vertexMin, setVertexMin] = useState(false);
+  const [folded, setFolded] = useState<string[]>([]);
+  const [askElement, setAskElement] = useState<{ device: string; scene: string; element: string; text: string } | null>(null);
+  // The gallery: the open folder (`undefined` — «Все изображения»), the folders «Назад» returns to, the preview size.
+  const [gFolder, setGFolder] = useState<string | undefined>(undefined);
+  const [gBack, setGBack] = useState<(string | undefined)[]>([]);
+  const [gSize, setGSizeState] = useState<TileSize>(readSize);
+  const [renamingMedia, setRenamingMedia] = useState<string | null>(null);
+  const [renamingFolder, setRenamingFolder] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ ids: string[]; index: number } | null>(null);
+  const [moving, setMoving] = useState<string | null>(null);
+  /** The folder whose deletion waits for its name (card 12.25). */
+  const [folderDel, setFolderDel] = useState<string | null>(null);
+  // The folder an upload of the library goes to; the input of «Загрузить изображения».
+  const uploadFolder = useRef<string | undefined>(undefined);
+  const libraryInput = useRef<HTMLInputElement>(null);
+  // The scene the «Сцена» view showed last: an image or a folder selected in the images part keeps it on the canvas.
+  const lastPlace = useRef<{ device: string; scene: string } | null>(null);
+  // Where the open menu of the canvas was opened: the point «Вставка ▸» puts an object at, the side «Добавить вершину»
+  // takes. Forgotten when the menu closes.
+  const menuHit = useRef<{ at: Point; edge: number | null; element?: ReplaceTarget } | null>(null);
+  // Replacing and inserting images: the window of the way to fit, the gallery pick, the target of the file input.
+  const [fit, setFit] = useState<FitAsk | null>(null);
+  const [picking, setPicking] = useState<Exclude<PickFor, { kind: "media" }> | null>(null);
+  const pickFor = useRef<PickFor | null>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
+  // The picture Ctrl+C of an element wrote into the system clipboard along with the objects: Ctrl+V of that same
+  // picture pastes the objects. Forgotten when the window loses focus — the clipboard may change outside.
+  const ownImage = useRef<{ w: number; h: number; clip: unknown } | null>(null);
 
   const sel = st.selection;
   const selScene = sel?.kind === "scene" ? sel : null;
-  const device = deviceOf(present, sel);
+  if (sel && "scene" in sel) lastPlace.current = { device: sel.device, scene: sel.scene };
+  const last = lastPlace.current && present.variants.find((v) => v.id === lastPlace.current?.device)?.scenes.some((x) => x.id === lastPlace.current?.scene)
+    ? lastPlace.current : null;
+  /**
+   * The device of a selection; a selection without one (an image, a folder) keeps the device shown last.
+   *
+   * @param doc - The document.
+   * @param w - The selection.
+   * @returns The device id.
+   */
+  const devOf = (doc: Scenario, w: Selection | null) => (w && "device" in w ? w.device : undefined) ?? lastPlace.current?.device ?? deviceOf(doc, w);
+  const device = devOf(present, sel);
   const variant = present.variants.find((v) => v.id === device);
-  // The scene the «Сцена» view shows: the selected one, else the one of the selected object, else the start.
-  const shownScene = sel && "scene" in sel ? sel.scene : variant ? (variant.scenes.find((x) => x.id === variant.start) ?? variant.scenes[0])?.id : undefined;
+  // The scene the «Сцена» view shows: the selected one, else the one of the selected object, else the one shown last,
+  // else the start.
+  const shownScene = sel && "scene" in sel ? sel.scene
+    : !(sel && "device" in sel) && last && last.device === device ? last.scene
+      : variant ? (variant.scenes.find((x) => x.id === variant.start) ?? variant.scenes[0])?.id : undefined;
+  const openG = gFolder !== undefined && folderOf(present, gFolder) ? gFolder : undefined;
+  const selMedia = sel?.kind === "media" ? sel.media : null;
+  const selFolder = sel?.kind === "mediaFolder" ? sel.folder : null;
   const noScenes = !variant || variant.scenes.length === 0;
+  const objs = selectedObjects(st);
+  const objects = objectsOf(objs);
+  const sceneOpen = view === "scene" && !noScenes && !!device && !!shownScene;
+  // «Вставить» stays available with a scene open: the browser does not show the system clipboard beforehand (4.13).
+  const canPaste = sceneOpen;
   // A new scenario shows where dropped screenshots go: the images part is open (card 2.1).
   const shownPrefs = noScenes && present.media.length === 0 ? { ...prefs, imagesOpen: true } : prefs;
 
   useEffect(() => { document.title = present.meta.title || NEW_SCENARIO_TITLE; }, [present.meta.title]);
+  // The tip «У зоны не может быть меньше трёх вершин» goes with the vertex it was shown at.
+  useEffect(() => { setVertexMin(false); }, [st.vertex, sel]);
 
   const apply = useCallback((label: string, run: (s: Scenario) => Scenario | null, select?: Selection | null) => {
     dispatch({ type: "apply", label, run, select });
@@ -252,7 +400,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const addShots = useCallback((shots: Screenshot[], place?: ShotPlace) => {
     const s = stRef.current;
     const doc = s.history.present;
-    const dev = deviceOf(doc, s.selection);
+    const dev = devOf(doc, s.selection);
     const v = doc.variants.find((x) => x.id === dev);
     if (!dev || !v) return;
     const at = place ? placeOf(v.scenes.map((x) => x.title ?? x.id), place.after, place.first) : undefined;
@@ -265,6 +413,423 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apply]);
   const upload = useScreenshotUpload(addShots);
+
+  // Files loaded into a gallery folder: images, no scenes; the whole batch is one edit (decision 94).
+  const addToLibrary = useCallback((shots: Screenshot[]) => {
+    const r = addMedia(stRef.current.history.present, uploadFolder.current, shots);
+    if (r.created.length) dispatch({ type: "apply", label: "Загрузить изображения", run: () => r.scenario });
+  }, []);
+  const libUpload = useScreenshotUpload(addToLibrary);
+
+  const setGSize = (v: TileSize) => {
+    setGSizeState(v);
+    try { sessionStorage.setItem(SIZE_KEY, v); } catch { /* the size stays for this render */ }
+  };
+  /** Opens a folder in the gallery; «Назад» returns to the one open before. */
+  const openFolder = (f: string | undefined) => {
+    if (view !== "gallery") setView("gallery");
+    if (f === openG && view === "gallery") return;
+    setGBack((b) => [...b, openG]);
+    setGFolder(f);
+  };
+  const galleryBack = () => {
+    if (!gBack.length) return;
+    setGFolder(gBack[gBack.length - 1]);
+    setGBack(gBack.slice(0, -1));
+  };
+  const galleryUp = () => { if (openG !== undefined) openFolder(folderOf(present, openG)?.parent); };
+
+  /** The folder «Новая папка» and «Загрузить» act in: the selected folder, the folder of the selected image, the open one. */
+  const targetFolder = (): string | undefined => {
+    const doc = stRef.current.history.present;
+    const cur = stRef.current.selection;
+    if (cur?.kind === "mediaFolder" && folderOf(doc, cur.folder)) return cur.folder;
+    if (cur?.kind === "media") return doc.media.find((m) => m.id === cur.media)?.folder;
+    return view === "gallery" ? openG : undefined;
+  };
+  /** Loads files into a folder of the gallery: the gallery opens on it with the report over the tiles. */
+  const loadLibrary = (files: File[], folder: string | undefined) => {
+    if (!files.length) return;
+    uploadFolder.current = folder;
+    openFolder(folder);
+    void libUpload.load(files, folderOf(stRef.current.history.present, folder)?.title ?? ROOT_TITLE);
+  };
+  /**
+   * Makes a folder «Новая папка».
+   *
+   * @param parent - The folder it goes into.
+   * @param select - Select the new folder.
+   * @returns The new folder id.
+   */
+  const newFolder = (parent: string | undefined, select = true): string | null => {
+    const r = addFolder(stRef.current.history.present, parent);
+    if (!r) return null;
+    apply("Новая папка", () => r.scenario, select ? { kind: "mediaFolder", folder: r.created } : undefined);
+    return r.created;
+  };
+  const renameFolderTo = (folder: string, title: string): string | null => {
+    const err = folderNameError(stRef.current.history.present, folder, title);
+    if (err) return FOLDER_NAME_ERRORS[err];
+    apply("Переименовать папку", (d) => renameFolder(d, folder, title));
+    return null;
+  };
+  const renameMediaTo = (media: string, title: string): string | null => {
+    const err = mediaNameError(stRef.current.history.present, media, title);
+    if (err) return NAME_ERRORS[err];
+    apply("Переименовать изображение", (d) => renameMedia(d, media, title));
+    return null;
+  };
+  const moveMediaTo = (media: string, folder: string | undefined) => apply("Переместить в папку", (d) => moveMedia(d, media, folder));
+  // An image some scene uses is not deleted (decision Э3-16); an unused one goes without asking, Ctrl+Z returns it.
+  const deleteMediaNow = (media: string) => {
+    if (mediaUses(stRef.current.history.present, media).length) return;
+    apply("Удалить изображение", (d) => deleteMedia(d, media), null);
+  };
+  const previewMedia = (media: string) => {
+    const doc = stRef.current.history.present;
+    const m = doc.media.find((x) => x.id === media);
+    if (!m) return;
+    const ids = imagesIn(doc, m.folder).map((x) => x.id);
+    setPreview({ ids, index: Math.max(0, ids.indexOf(media)) });
+  };
+  const copyMedia = async (media: string) => {
+    const m = stRef.current.history.present.media.find((x) => x.id === media);
+    if (m && !(await copyImageToClipboard(m.file))) toast({ tone: "error", title: "Изображение не скопировано: браузер не дал доступ к буферу обмена" });
+  };
+  /** The menu of an image (card 12.8). */
+  const mediaMenuAt = (media: string, at: { x: number; y: number }) => {
+    const doc = stRef.current.history.present;
+    const m = doc.media.find((x) => x.id === media);
+    if (!m) return;
+    setMenu({ label: `Изображение «${m.title}»`, at, entries: imageMenu(mediaUses(doc, media).length) });
+  };
+  /** The menu of a folder (card 12.23): the folder gets selected, so «Новая папка» and «Загрузить» act in it. */
+  const folderMenuAt = (folder: string, at: { x: number; y: number }) => {
+    const doc = stRef.current.history.present;
+    const f = folderOf(doc, folder);
+    if (!f) return;
+    dispatch({ type: "select", where: { kind: "mediaFolder", folder } });
+    setMenu({ label: `Папка «${f.title}»`, at, entries: folderMenu(folderContents(doc, folder).used) });
+  };
+  /**
+   * Deletes a folder (cards 12.23, 12.25): an empty one at once, one with images after its name is typed; one with an
+   * image some scene uses stays (decision Э3-16).
+   */
+  const deleteFolderAsk = (folder: string) => {
+    const doc = stRef.current.history.present;
+    if (!folderOf(doc, folder)) return;
+    const c = folderContents(doc, folder);
+    if (c.used > 0) return;
+    if (c.images + c.folders === 0) apply("Удалить папку", (d) => deleteFolder(d, folder), null);
+    else setFolderDel(folder);
+  };
+  /** Opens the folder of an image in the gallery with the image selected. */
+  const showInGallery = (media: string) => {
+    const m = stRef.current.history.present.media.find((x) => x.id === media);
+    if (!m) return;
+    openFolder(m.folder);
+    dispatch({ type: "select", where: { kind: "media", media } });
+  };
+  const imageActions: ImageActions = {
+    mediaUrl: (f) => f,
+    preview: previewMedia,
+    rename: renameMediaTo,
+    move: moveMediaTo,
+    replace: (media) => pickFile({ kind: "media", media }),
+    remove: deleteMediaNow,
+    goScene: (d, x) => { dispatch({ type: "select", where: { kind: "scene", device: d, scene: x } }); setView("scene"); },
+    menu: mediaMenuAt,
+  };
+
+  /**
+   * Stores one image file the way an upload does (the limits, the compression); a refused file is told by a message.
+   *
+   * @param file - The file.
+   * @param title - The name of the new image; the file name without extension by default.
+   * @returns The stored file, or `null`.
+   */
+  const storeImage = async (file: File, title?: string): Promise<Screenshot | null> => {
+    const r = await runBatch([file], DEFAULT_DEPS);
+    const shot = r.shots[0];
+    if (!shot) {
+      toast({ tone: "error", title: `Файл «${file.name}» не загружен`, description: r.refused[0]?.reason });
+      return null;
+    }
+    return title ? { ...shot, title } : shot;
+  };
+  /** Opens the file choice for a replacement, a new element or the file of a gallery image. */
+  const pickFile = (what: PickFor) => {
+    pickFor.current = what;
+    imageInput.current?.click();
+  };
+  /**
+   * The element «Заменить изображение» acts on: the one of the open canvas menu, the one selected element, else the
+   * screenshot of the selected scene.
+   *
+   * @returns The element, or `null`.
+   */
+  const replaceTarget = (): ReplaceTarget | null => {
+    if (menuHit.current?.element) return menuHit.current.element;
+    const o = curObjects();
+    if (o && o.refs.length === 1 && o.refs[0].kind === "element") return { device: o.device, scene: o.scene, element: o.refs[0].id };
+    const cur = stRef.current.selection;
+    if (cur?.kind !== "scene") return null;
+    const shot = sceneOf(stRef.current.history.present, cur.device, cur.scene)?.elements?.[0];
+    return shot ? { device: cur.device, scene: cur.scene, element: shot.id } : null;
+  };
+  /**
+   * The folder of the image an element shows now: a new image for it goes there.
+   *
+   * @param t - The element.
+   * @returns The folder id.
+   */
+  const folderOfTarget = (t: ReplaceTarget): string | undefined => {
+    const doc = stRef.current.history.present;
+    const el = sceneOf(doc, t.device, t.scene)?.elements?.find((e) => e.id === t.element);
+    return doc.media.find((m) => m.id === el?.media)?.folder;
+  };
+  /**
+   * Replaces the image of an element: at once when the size matches, else after the window of the way to fit (Э3-10).
+   * The message after it offers the undo (card 12.17).
+   *
+   * @param t - The element.
+   * @param image - The new image: its size, name and address.
+   * @param make - Makes the new document for a way of fitting.
+   */
+  const replaceBy = (t: ReplaceTarget, image: FitAsk["image"], make: (mode?: FitMode) => { scenario: Scenario; media: string } | null) => {
+    const doc = stRef.current.history.present;
+    const place = placeOfElement(doc, t.device, t.scene, t.element);
+    const sc = sceneOf(doc, t.device, t.scene);
+    if (!place || !sc) return;
+    const done = (mode?: FitMode) => {
+      const r = make(mode);
+      if (!r) return;
+      apply("Заменить изображение", () => r.scenario);
+      toast({
+        tone: "success",
+        title: "Изображение заменено",
+        description: replacedText(r.scenario, t.device, t.scene, t.element, r.media),
+        action: { label: "Отменить", onClick: () => dispatch({ type: "undo" }) },
+      });
+    };
+    if (sameSize(place, image)) done();
+    else setFit({ place, image, sceneShot: isSceneShot(sc, t.element), done });
+  };
+  /** Replaces the image of an element with an image of the gallery. */
+  const replaceByMedia = (t: ReplaceTarget, media: string) => {
+    const m = stRef.current.history.present.media.find((x) => x.id === media);
+    if (!m) return;
+    replaceBy(t, { w: m.w, h: m.h, name: m.title, src: m.file }, (mode) => {
+      const next = replaceWith(stRef.current.history.present, t.device, t.scene, t.element, media, mode);
+      return next ? { scenario: next, media } : null;
+    });
+  };
+  /** Replaces the image of an element with a file: it is stored and becomes an image of the gallery. */
+  const replaceByFile = async (t: ReplaceTarget, file: File, title?: string) => {
+    const shot = await storeImage(file, title);
+    if (!shot) return;
+    replaceBy(t, { w: shot.w, h: shot.h, name: shot.title, src: shot.file }, (mode) => replaceWithNew(stRef.current.history.present, t.device, t.scene, t.element, shot, mode));
+  };
+  /**
+   * The top left corner that puts an image in the middle of the view.
+   *
+   * @param w - Its width.
+   * @param h - Its height.
+   * @returns The corner.
+   */
+  const centeredAt = (w: number, h: number): Point => {
+    const c = canvas.current?.center() ?? [0, 0];
+    return [Math.round(c[0] - w / 2), Math.round(c[1] - h / 2)];
+  };
+  /** A new element from a file: the file is stored, becomes an image of the gallery and an element of the scene. */
+  const insertFile = async (p: InsertPlace, file: File, title?: string) => {
+    const shot = await storeImage(file, title);
+    if (!shot) return;
+    const r = elementWithNew(stRef.current.history.present, p.device, p.scene, shot, p.at ?? centeredAt(shot.w, shot.h));
+    if (r) apply("Добавить элемент", () => r.scenario, selectionOf(p.device, p.scene, r.created[0]));
+  };
+  /** A new element from an image of the gallery. */
+  const insertMedia = (p: InsertPlace, media: string) => {
+    const doc = stRef.current.history.present;
+    const m = doc.media.find((x) => x.id === media);
+    if (!m) return;
+    const r = addElement(doc, p.device, p.scene, media, p.at ?? centeredAt(m.w, m.h));
+    if (r) apply("Добавить элемент", () => r.scenario, selectionOf(p.device, p.scene, r.created[0]));
+  };
+  /** «Заменить файл…» of a gallery image: the image keeps its id, so every scene that shows it shows the new file. */
+  const replaceMediaBy = async (media: string, file: File) => {
+    const shot = await storeImage(file);
+    if (!shot) return;
+    const doc = stRef.current.history.present;
+    const old = doc.media.find((m) => m.id === media);
+    const next = old ? replaceMediaFile(doc, media, shot) : null;
+    if (!old || !next) return;
+    apply("Заменить файл изображения", () => next);
+    // Card 12.24: how many scenes the new file reached; a new size warns that the markup stays (decision Э3-15).
+    const n = mediaUses(doc, media).length;
+    const resized = old.w !== shot.w || old.h !== shot.h;
+    const what = [resized ? `${old.w} × ${old.h} → ${shot.w} × ${shot.h}` : "", n ? `во всех сценах, где оно стоит: ${n}` : ""].filter(Boolean).join(", ");
+    toast({
+      tone: resized && n ? "warning" : "success",
+      title: "Файл изображения заменён",
+      description: `«${old.title}»${what ? ` — ${what}` : ""}${resized && n ? `. ${STAY_WARNING}` : ""}`,
+      action: { label: "Отменить", onClick: () => dispatch({ type: "undo" }) },
+    });
+  };
+  // The linked folder: a changed file replaces the file of its image in every scene as one edit (card 12.20), a new
+  // file becomes an image of the gallery folder its subfolder names.
+  const linked = useLinkedFolder({
+    questionId,
+    scenario: () => stRef.current.history.present,
+    onChanged: async (media, file) => {
+      const shot = await storeImage(file);
+      if (!shot) return;
+      const doc = stRef.current.history.present;
+      const old = doc.media.find((m) => m.id === media);
+      const next = old ? replaceMediaFile(doc, media, shot) : null;
+      if (!old || !next) return;
+      apply("Обновить из папки", () => next);
+      const n = mediaUses(doc, media).length;
+      const resized = old.w !== shot.w || old.h !== shot.h;
+      toast({
+        tone: "info",
+        icon: <Icon16 name="folder-sync" size={20} />,
+        title: "Изображение обновлено из папки",
+        description: `«${old.title}» — во всех сценах, где оно стоит: ${n}${resized && n ? `. ${STAY_WARNING}` : ""}`,
+        action: { label: "Отменить", onClick: () => dispatch({ type: "undo" }) },
+      });
+    },
+    onAdded: async (folder, file, title) => {
+      const shot = await storeImage(file, title);
+      if (!shot) return null;
+      const r = addMedia(stRef.current.history.present, folder, [shot]);
+      const id = r.created[0];
+      if (!id) return null;
+      apply("Добавить из папки", () => r.scenario);
+      toast({ tone: "info", icon: <Icon16 name="folder-sync" size={20} />, title: "Изображение добавлено из папки", description: `«${r.scenario.media.find((m) => m.id === id)?.title ?? title}»` });
+      return id;
+    },
+    onError: (title) => toast({ tone: "error", title }),
+  });
+
+  /** Reads an image from the system clipboard for a menu item «Из буфера обмена». */
+  const fromClipboard = async (use: (file: File) => void) => {
+    const r = await readClipboardImage();
+    if ("file" in r) use(r.file);
+    else if ("none" in r) toast({ tone: "info", title: "В буфере обмена нет изображения" });
+    else toast({ tone: "error", title: "Браузер не дал доступ к буферу обмена" });
+  };
+  /** Where a new element from «Вставка ▸ Элемент» goes: the point of the canvas menu, else the middle of the view. */
+  const insertPlace = (): InsertPlace | null => {
+    const dev = devOf(stRef.current.history.present, stRef.current.selection);
+    return dev && shownScene && sceneOpen ? { device: dev, scene: shownScene, at: menuHit.current?.at ?? null } : null;
+  };
+  /**
+   * Pastes an image (rule Э3-5): in the open gallery — a new image of the open folder; on the one selected element —
+   * its new image; on the canvas otherwise — a new element in the middle of the view. Each is named «Изображение N».
+   *
+   * @param file - The image.
+   */
+  const pasteImage = (file: File) => {
+    const doc = stRef.current.history.present;
+    if (view === "gallery") {
+      const folder = openG;
+      void storeImage(file, pastedTitle(doc, folder)).then((shot) => {
+        if (!shot) return;
+        const r = addMedia(stRef.current.history.present, folder, [shot]);
+        if (r.created.length) apply("Вставить изображение", () => r.scenario, { kind: "media", media: r.created[0] });
+      });
+      return;
+    }
+    if (!sceneOpen) return;
+    const o = curObjects();
+    if (o && o.refs.length === 1 && o.refs[0].kind === "element") {
+      const t = { device: o.device, scene: o.scene, element: o.refs[0].id };
+      void replaceByFile(t, file, pastedTitle(doc, folderOfTarget(t)));
+      return;
+    }
+    const p = insertPlace();
+    if (p) void insertFile({ ...p, at: null }, file, pastedTitle(doc, undefined));
+  };
+  /**
+   * Pastes the objects of the window into the shown scene.
+   */
+  const pasteObjects = () => {
+    const s = stRef.current;
+    const dev = devOf(s.history.present, s.selection);
+    if (!s.clipboard || !dev || !shownScene || view !== "scene") return;
+    const r = pasteObjects0(s.history.present, dev, shownScene, s.clipboard);
+    if (r) {
+      apply("Вставить", () => r.scenario, null);
+      dispatch({ type: "selectMany", items: r.created.map((c) => selectionOf(dev, shownScene, c)) });
+    }
+  };
+  /**
+   * Ctrl+V and «Вставить»: an image of the system clipboard comes first, the objects of the window without one
+   * (rule Э3-5). The picture Ctrl+C of an element wrote there itself pastes the objects.
+   *
+   * @param file - The image of the clipboard, or `null`.
+   */
+  const pasteFrom = async (file: File | null) => {
+    if (!file && !stRef.current.clipboard) { toast({ tone: "info", title: PASTE_NONE }); return; }
+    const own = ownImage.current;
+    if (file && own && own.clip === stRef.current.clipboard) {
+      const size = await imageSize(file);
+      if (size && size.w === own.w && size.h === own.h) { pasteObjects(); return; }
+    }
+    if (file) pasteImage(file);
+    else pasteObjects();
+  };
+  const pasteRef = useRef(pasteFrom);
+  pasteRef.current = pasteFrom;
+  // Ctrl+V comes as the `paste` event, which carries the clipboard without asking the author for access.
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (isTextField(document.activeElement) || document.querySelector(".ou-modal-root")) return;
+      e.preventDefault();
+      void pasteRef.current(imageFileOf(e.clipboardData));
+    };
+    const onBlur = () => { ownImage.current = null; };
+    window.addEventListener("paste", onPaste);
+    window.addEventListener("blur", onBlur);
+    return () => { window.removeEventListener("paste", onPaste); window.removeEventListener("blur", onBlur); };
+  }, []);
+
+  /** Closes the open menu and forgets where a menu of the canvas was opened. */
+  const closeMenu = () => {
+    setMenu(null);
+    menuHit.current = null;
+  };
+
+  /** «…» of a zone or element row (cards 3.13, 3.14). */
+  const rowMenuAt = (w: Selection, at: { x: number; y: number }) => {
+    if (w.kind !== "zone" && w.kind !== "element") return;
+    const sc = sceneOf(stRef.current.history.present, w.device, w.scene);
+    if (!sc) return;
+    const state = { canPaste: true };
+    if (w.kind === "zone") setMenu({ label: `Зона «${zoneOf(sc, w.zone)?.title ?? w.zone}»`, at, entries: zoneRowMenu(sc, w.zone, state) });
+    else setMenu({ label: `Элемент «${w.element}»`, at, entries: elementRowMenu(sc, w.element, state) });
+  };
+
+  // A new id of a scene rewrites every reference to it in one change (decision Э3-11); the message offers the undo.
+  const onSceneId = (d: string, x: string, id: string): string | null => {
+    const doc = stRef.current.history.present;
+    const err = sceneIdError(doc, x, id);
+    if (err) return SCENE_ID_ERRORS[err];
+    const r = renameSceneId(doc, d, x, id);
+    if (!r) return null;
+    apply("Изменить идентификатор сцены", () => r.scenario, { kind: "scene", device: d, scene: id });
+    if (r.count > 0) toast({ tone: "info", title: `Ссылок обновлено: ${r.count}`, action: { label: "Отменить", onClick: () => dispatch({ type: "undo" }) } });
+    return null;
+  };
+
+  // «…» of the inspector heading: the menu of the scene, or the row menu of a zone or an element.
+  const inspectorMenuAt = (at: { x: number; y: number }) => {
+    const cur = stRef.current.selection;
+    if (cur?.kind === "media") mediaMenuAt(cur.media, at);
+    else if (cur?.kind === "zone" || cur?.kind === "element") rowMenuAt(cur, at);
+    else sceneMenuAt(at);
+  };
 
   const sceneMenuAt = useCallback((at: { x: number; y: number }) => {
     const s = stRef.current;
@@ -282,6 +847,97 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     });
   }, []);
 
+  /**
+   * The present objects of the window: the selected zones and elements of one scene.
+   *
+   * @returns The scene and the objects, or `null`.
+   */
+  const curObjects = () => objectsOf(selectedObjects(stRef.current));
+
+  /** Deletes zones and elements; an element with bound zones or field places asks first (card 4.11). */
+  const deleteRefs = (dev: string, scene: string, refs: ObjectRef[]) => {
+    const doc = stRef.current.history.present;
+    const sc = sceneOf(doc, dev, scene);
+    if (!sc) return;
+    const own = refs.filter((r) => !(r.kind === "element" && isSceneShot(sc, r.id)));
+    if (!own.length) return;
+    if (own.length === 1 && own[0].kind === "element") {
+      const b = boundTo(sc, own[0].id);
+      if (b.zones.length || b.fields.length) {
+        const fieldTitle = (id: string) => doc.fields?.find((f) => f.id === id)?.title ?? id;
+        setAskElement({ device: dev, scene, element: own[0].id, text: elementDeleteText(b.zones.map((z) => z.title ?? z.id), b.fields.map((f) => fieldTitle(f.field))) });
+        return;
+      }
+    }
+    apply("Удалить", (d) => deleteObjects(d, dev, scene, own), { kind: "scene", device: dev, scene });
+  };
+
+  /**
+   * Removes the selected vertex; at three vertices shows why it cannot (card 4.9).
+   *
+   * @returns `true` when a vertex was selected.
+   */
+  const removeSelectedVertex = () => {
+    const s = stRef.current;
+    const cur = s.selection;
+    if (cur?.kind !== "zone" || s.vertex === null) return false;
+    const sc = sceneOf(s.history.present, cur.device, cur.scene);
+    const z = sc ? zoneOf(sc, cur.zone) : undefined;
+    if (!z || !isPolygon(z)) return false;
+    const next = removeVertex(z.points, s.vertex);
+    if (!next) { setVertexMin(true); return true; }
+    const index = s.vertex;
+    apply("Удалить вершину", (d) => setZonePoints(d, cur.device, cur.scene, cur.zone, next));
+    dispatch({ type: "selectVertex", index: Math.min(index, next.length - 1) });
+    return true;
+  };
+
+  /** Puts a new zone of the given shape at a point of the shown scene, or in the middle of the view. */
+  const insertZoneAt = (shape: "rect" | "ellipse", at: Point | null) => {
+    const s = stRef.current;
+    const doc = s.history.present;
+    const dev = devOf(doc, s.selection);
+    if (!dev || !shownScene) return;
+    const c = at ?? canvas.current?.center() ?? [0, 0];
+    const r = addZone(doc, dev, shownScene, { shape, x: Math.round(c[0]), y: Math.round(c[1]), ...NEW_ZONE });
+    if (r) apply("Добавить зону", () => r.scenario, selectionOf(dev, shownScene, r.created[0]));
+  };
+
+  /** Opens the menu of what lies under a right click on the canvas: a vertex, a side, objects, the empty place. */
+  const canvasMenu = (hit: Hit, at: { x: number; y: number }, point: Point) => {
+    const s = stRef.current;
+    const doc = s.history.present;
+    const dev = devOf(doc, s.selection);
+    if (!dev || !shownScene) return;
+    const sc = sceneOf(doc, dev, shownScene);
+    if (!sc) return;
+    menuHit.current = { at: point, edge: hit.kind === "edge" ? hit.edge : null };
+    const state = { canPaste: true };
+    if (hit.kind === "vertex") {
+      const z = zoneOf(sc, hit.zone);
+      const n = z && isPolygon(z) ? z.points.length : 0;
+      setMenu({ label: `Вершина ${hit.index + 1}`, at, entries: vertexMenu(n), status: { kind: "vertexMenu", index: hit.index } });
+      return;
+    }
+    if (hit.kind === "edge") {
+      const z = zoneOf(sc, hit.zone);
+      const n = z && isPolygon(z) ? z.points.length : 0;
+      setMenu({ label: `Контур: ${z?.title ?? hit.zone}`, at, entries: edgeMenu(sc, hit.zone, state), status: { kind: "edgeMenu", edge: hit.edge, vertices: n } });
+      return;
+    }
+    if (hit.kind === "empty" || hit.kind === "mid") {
+      setMenu({ label: `Сцена «${sc.title ?? sc.id}»`, at, entries: emptyMenu(state), status: { kind: "emptyMenu", scene: sc.title ?? sc.id } });
+      return;
+    }
+    const ref: ObjectRef = hit.ref;
+    const cur = canvasSelection(selectedObjects(s), dev, shownScene).objects;
+    const refs = cur.some((r) => r.kind === ref.kind && r.id === ref.id) ? cur : [ref];
+    const one = refs.length === 1 ? refs[0] : null;
+    if (one?.kind === "element") menuHit.current = { ...menuHit.current, element: { device: dev, scene: shownScene, element: one.id } };
+    const label = !one ? `Объектов: ${refs.length}` : one.kind === "zone" ? `Зона «${zoneOf(sc, one.id)?.title ?? one.id}»` : `Элемент «${one.id}»`;
+    setMenu({ label, at, entries: objectMenu(sc, refs, state), status: { kind: "objectMenu", label } });
+  };
+
   const goProblem = useCallback((index: number | null) => {
     if (index === null) return;
     const issue = issues[index];
@@ -290,11 +946,173 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     dispatch({ type: "select", where: issue.where as Selection });
   }, [issues]);
 
-  const run = useCallback((cmd: MenuCommand) => {
+  const run = useCallback((cmd: MenuCommand, arg?: string) => {
     const s = stRef.current;
     const doc = s.history.present;
     const cur = s.selection;
     const scene = cur?.kind === "scene" ? cur : null;
+    const obj = curObjects();
+    const one = obj && obj.refs.length === 1 ? obj.refs[0] : null;
+    const hit = menuHit.current;
+    if (cmd === "galleryView") { if (arg) setGSize(arg as TileSize); return; }
+    if (cmd === "escape" && !menu && view === "gallery") {
+      if (renamingMedia) setRenamingMedia(null);
+      else setView("scene");
+      return;
+    }
+    if (cur?.kind === "media") {
+      const media = cur.media;
+      switch (cmd) {
+        case "copy": case "mediaCopy": void copyMedia(media); return;
+        case "rename": case "mediaRename":
+          if (view !== "gallery") showInGallery(media);
+          setRenamingMedia(media);
+          return;
+        case "delete": case "mediaDelete": deleteMediaNow(media); return;
+        case "mediaPreview": previewMedia(media); return;
+        case "mediaMove": setMoving(media); return;
+        case "mediaReplace": pickFile({ kind: "media", media }); return;
+        case "contextMenu": {
+          const row = document.querySelector(".tb-simed-left .ou-tree__node.is-selected > .ou-tree__row, .tb-simed-tile.is-selected");
+          if (!row) break;
+          const r = row.getBoundingClientRect();
+          mediaMenuAt(media, { x: r.left + 24, y: r.bottom + 4 });
+          return;
+        }
+        default:
+      }
+    }
+    if (cur?.kind === "mediaFolder") {
+      const folder = cur.folder;
+      switch (cmd) {
+        case "folderOpen": openFolder(folder); return;
+        case "folderNew": {
+          if (!prefs.left || !prefs.imagesOpen) setPrefs({ ...prefs, left: true, imagesOpen: true });
+          const id = newFolder(folder);
+          if (id) setRenamingFolder(id);
+          return;
+        }
+        case "folderUpload": libraryInput.current?.click(); return;
+        case "rename": case "folderRename":
+          if (!prefs.left || !prefs.imagesOpen) setPrefs({ ...prefs, left: true, imagesOpen: true });
+          setRenamingFolder(folder);
+          return;
+        case "delete": case "folderDelete": deleteFolderAsk(folder); return;
+        case "contextMenu": {
+          const row = document.querySelector(".tb-simed-left .ou-tree__node.is-selected > .ou-tree__row, .tb-simed-tile.is-selected");
+          const r = row?.getBoundingClientRect();
+          folderMenuAt(folder, r ? { x: r.left + 24, y: r.bottom + 4 } : { x: 320, y: 200 });
+          return;
+        }
+        default:
+      }
+    }
+    switch (cmd) {
+      case "cut":
+      case "copy":
+        if (obj) {
+          const sc = sceneOf(doc, obj.device, obj.scene);
+          if (!sc) break;
+          // A cut element takes its bound zones along (card 4.11), so the clipboard holds them too.
+          const refs = cmd === "cut"
+            ? [...obj.refs, ...obj.refs.filter((r) => r.kind === "element").flatMap((r) => boundTo(sc, r.id).zones.map((z): ObjectRef => ({ kind: "zone", id: z.id })))]
+              .filter((r, i, a) => a.findIndex((x) => x.kind === r.kind && x.id === r.id) === i)
+            : obj.refs;
+          const clip = copyObjects(sc, refs);
+          if (clip) dispatch({ type: "setClipboard", clip });
+          // The one copied element also puts its picture into the system clipboard (rule Э3-5, subsection 5.2).
+          const el = cmd === "copy" && one?.kind === "element" ? sc.elements?.find((e) => e.id === one.id) : undefined;
+          const m = el ? doc.media.find((x) => x.id === el.media) : undefined;
+          ownImage.current = null;
+          if (m && clip) void copyImageToClipboard(m.file).then((ok) => { if (ok) ownImage.current = { w: m.w, h: m.h, clip }; });
+          if (cmd === "cut") apply("Вырезать", (d) => deleteObjects(d, obj.device, obj.scene, refs.filter((r) => !(r.kind === "element" && isSceneShot(sc, r.id)))), { kind: "scene", device: obj.device, scene: obj.scene });
+        }
+        return;
+      case "paste":
+        void readClipboardImage().then((r) => {
+          const refusal = pasteRefusal(r, !!stRef.current.clipboard);
+          if (refusal) toast({ tone: "denied" in r ? "error" : "info", title: refusal });
+          else void pasteFrom("file" in r ? r.file : null);
+        });
+        return;
+      case "replaceFile": { const t = replaceTarget(); if (t) pickFile({ kind: "replace", t }); return; }
+      case "replaceGallery": { const t = replaceTarget(); if (t) setPicking({ kind: "replace", t }); return; }
+      case "replaceClipboard": {
+        const t = replaceTarget();
+        if (t) void fromClipboard((f) => { void replaceByFile(t, f, pastedTitle(stRef.current.history.present, folderOfTarget(t))); });
+        return;
+      }
+      case "insertElementFile": { const p = insertPlace(); if (p) pickFile({ kind: "insert", p }); return; }
+      case "insertElementGallery": { const p = insertPlace(); if (p) setPicking({ kind: "insert", p }); return; }
+      case "insertElementClipboard": {
+        const p = insertPlace();
+        if (p) void fromClipboard((f) => { void insertFile(p, f, pastedTitle(stRef.current.history.present, undefined)); });
+        return;
+      }
+      case "selectAll": {
+        const dev = devOf(doc, cur);
+        const sc = dev && shownScene ? sceneOf(doc, dev, shownScene) : undefined;
+        if (!dev || !sc || !shownScene) return;
+        const refs: ObjectRef[] = [
+          ...(sc.elements ?? []).filter((e) => !isSceneShot(sc, e.id)).map((e): ObjectRef => ({ kind: "element", id: e.id })),
+          ...(sc.zones ?? []).map((z): ObjectRef => ({ kind: "zone", id: z.id })),
+        ];
+        if (refs.length) dispatch({ type: "selectMany", items: refs.map((r) => selectionOf(dev, shownScene, r)) });
+        return;
+      }
+      case "toggleHidden":
+        if (obj) {
+          const sc = sceneOf(doc, obj.device, obj.scene);
+          const hidden = obj.refs.every((r) => (r.kind === "zone" ? sc?.zones?.find((z) => z.id === r.id)?.hidden : sc?.elements?.find((e) => e.id === r.id)?.hidden) === true);
+          apply(hidden ? "Показать" : "Скрыть", (d) => setHidden(d, obj.device, obj.scene, obj.refs, !hidden));
+        }
+        return;
+      case "toggleShadow":
+        if (one?.kind === "element" && obj) {
+          const el = sceneOf(doc, obj.device, obj.scene)?.elements?.find((e) => e.id === one.id);
+          apply("Тень", (d) => setShadow(d, obj.device, obj.scene, one.id, !el?.shadow));
+        }
+        return;
+      case "bindElement":
+        if (obj) {
+          const zones = obj.refs.filter((r) => r.kind === "zone");
+          apply("Привязать к элементу", (d) => zones.reduce<Scenario | null>((acc, z) => bindZone(acc ?? d, obj.device, obj.scene, z.id, arg || undefined) ?? acc, null));
+        }
+        return;
+      case "layerFront":
+      case "layerForward":
+      case "layerBackward":
+      case "layerBack":
+        if (one?.kind === "element" && obj) {
+          const move: LayerMove = cmd === "layerFront" ? "front" : cmd === "layerForward" ? "forward" : cmd === "layerBackward" ? "backward" : "back";
+          apply(LAYER_LABEL[move], (d) => moveLayer(d, obj.device, obj.scene, one.id, move));
+        }
+        return;
+      case "addVertex":
+        if (cur?.kind === "zone" && hit && hit.edge !== null) {
+          const sc = sceneOf(doc, cur.device, cur.scene);
+          const z = sc ? zoneOf(sc, cur.zone) : undefined;
+          const edge = hit.edge;
+          if (z && isPolygon(z)) {
+            apply("Добавить вершину", (d) => setZonePoints(d, cur.device, cur.scene, cur.zone, insertVertex(z.points, edge, hit.at)));
+            dispatch({ type: "selectVertex", index: edge + 1 });
+          }
+        }
+        return;
+      case "removeVertex": removeSelectedVertex(); return;
+      case "insertZoneRect": setView("scene"); insertZoneAt("rect", hit?.at ?? null); return;
+      case "insertZoneEllipse": setView("scene"); insertZoneAt("ellipse", hit?.at ?? null); return;
+      case "insertZonePolygon": setView("scene"); setTool("polygon"); return;
+      case "toolSelect": setTool("select"); return;
+      case "toolRect": setTool("rect"); return;
+      case "toolEllipse": setTool("ellipse"); return;
+      case "toolPolygon": setTool("polygon"); return;
+      case "showZones": setShowZones((v) => !v); return;
+      case "fitWindow": canvas.current?.fit(); return;
+      case "zoomIn": canvas.current?.zoom(1); return;
+      case "zoomOut": canvas.current?.zoom(-1); return;
+      default:
+    }
     switch (cmd) {
       case "save": if (status.canSave) void save.save(); break;
       case "publish": if (status.canPublish) void save.publish(); break;
@@ -305,25 +1123,41 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "undo": dispatch({ type: "undo" }); break;
       case "redo": dispatch({ type: "redo" }); break;
       case "duplicate":
-        if (scene) {
+        if (obj) {
+          const r = duplicateObjects(doc, obj.device, obj.scene, obj.refs);
+          if (r) {
+            apply("Дублировать", () => r.scenario, null);
+            dispatch({ type: "selectMany", items: r.created.map((c) => selectionOf(obj.device, obj.scene, c)) });
+          }
+        } else if (scene) {
           const r = duplicateScene(doc, scene.device, scene.scene);
           if (r) apply("Дублировать сцену", () => r.scenario, { kind: "scene", device: scene.device, scene: r.created });
         }
         break;
-      case "rename":
-        if (scene) {
+      case "rename": {
+        const target = scene ?? (one && cur && (cur.kind === "zone" || cur.kind === "element") ? cur : null);
+        if (target) {
           if (!prefs.left || prefs.scenarioFolded) setPrefs({ ...prefs, left: true, scenarioFolded: false });
-          setRenaming(selectionKey(scene));
+          setRenaming(selectionKey(target));
         }
         break;
-      case "delete": if (scene) setAskDelete({ device: scene.device, scene: scene.scene }); break;
+      }
+      case "delete":
+        if (removeSelectedVertex()) break;
+        if (obj) deleteRefs(obj.device, obj.scene, obj.refs);
+        else if (scene) setAskDelete({ device: scene.device, scene: scene.scene });
+        break;
       case "moveUp":
       case "moveDown":
-        if (scene) apply(cmd === "moveUp" ? "Переместить сцену вверх" : "Переместить сцену вниз", (d) => moveScene(d, scene.device, scene.scene, cmd === "moveUp" ? -1 : 1));
+        if (one && obj) {
+          if (one.kind === "zone") apply(cmd === "moveUp" ? "Переместить зону вверх" : "Переместить зону вниз", (d) => moveZoneInList(d, obj.device, obj.scene, one.id, cmd === "moveUp" ? -1 : 1));
+          // The rows of «Элементы» stand top layer first: up is forward (card 4.15).
+          else apply(cmd === "moveUp" ? LAYER_LABEL.forward : LAYER_LABEL.backward, (d) => moveLayer(d, obj.device, obj.scene, one.id, cmd === "moveUp" ? "forward" : "backward"));
+        } else if (scene) apply(cmd === "moveUp" ? "Переместить сцену вверх" : "Переместить сцену вниз", (d) => moveScene(d, scene.device, scene.scene, cmd === "moveUp" ? -1 : 1));
         break;
       case "addScene":
       case "insertScene": {
-        const dev = deviceOf(doc, cur);
+        const dev = devOf(doc, cur);
         if (!dev) break;
         const r = addScene(doc, dev, { after: scene?.scene, serial: s.sceneSerial });
         if (r) { apply("Добавить сцену", () => r.scenario, { kind: "scene", device: dev, scene: r.created }); setView("scene"); }
@@ -342,22 +1176,115 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "authorGuide": window.open("/api/docs/test-authoring", "_blank", "noopener"); break;
       case "scenarioProps": dispatch({ type: "select", where: { kind: "scenario" } }); break;
       case "contextMenu": {
+        const inTree = !!document.activeElement?.closest(".tb-simed-left");
+        const stage = document.querySelector(".tb-simed-stage");
+        if (!inTree && stage && view === "scene") {
+          const r = stage.getBoundingClientRect();
+          const at = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+          const center = canvas.current?.center() ?? [0, 0];
+          if (obj) canvasMenu({ kind: "object", ref: obj.refs[obj.refs.length - 1] }, at, center);
+          else canvasMenu({ kind: "empty" }, at, center);
+          break;
+        }
         const row = document.querySelector(".tb-simed-left .ou-tree__node.is-selected > .ou-tree__row");
         const r = row?.getBoundingClientRect();
-        sceneMenuAt(r ? { x: r.left + 24, y: r.bottom + 4 } : { x: 320, y: 200 });
+        const at = r ? { x: r.left + 24, y: r.bottom + 4 } : { x: 320, y: 200 };
+        if (cur && (cur.kind === "zone" || cur.kind === "element")) rowMenuAt(cur, at);
+        else sceneMenuAt(at);
         break;
       }
-      case "escape": setMenu(null); break;
+      case "escape":
+        if (menu) { closeMenu(); break; }
+        if (canvas.current?.cancelDraw()) break;
+        if (tool !== "select") { setTool("select"); break; }
+        if (s.vertex !== null) { dispatch({ type: "selectVertex", index: null }); break; }
+        if (obj) dispatch({ type: "select", where: { kind: "scene", device: obj.device, scene: obj.scene } });
+        break;
       default:
     }
-  }, [status.canSave, status.canPublish, save, dirty, apply, prefs, issues, problem, goProblem, sceneMenuAt]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status.canSave, status.canPublish, save, dirty, apply, prefs, issues, problem, goProblem, sceneMenuAt, view, shownScene, tool, menu, renamingMedia, openG, sceneOpen]);
+
+  /**
+   * Keys of the canvas the key map leaves to it: arrows move the selected objects or vertex by 1 px, with Shift by
+   * 10 px (decision 73); Enter closes the figure being drawn; V, R, E, P pick a tool (decision Э3-7). The tree keeps
+   * its arrows, a text field keeps every key.
+   *
+   * @param e - The key.
+   * @returns `true` when the canvas took it.
+   */
+  const canvasKey = (e: KeyboardEvent): boolean => {
+    if (isTextField(document.activeElement) || document.activeElement?.closest(".tb-simed-left, .tb-simed-right, .tb-simed-dock")) return false;
+    if (view !== "scene" || e.ctrlKey || e.metaKey || e.altKey) return false;
+    const step = nudgeStep(e.key, e.shiftKey);
+    const s = stRef.current;
+    if (step) {
+      const cur = s.selection;
+      if (cur?.kind === "zone" && s.vertex !== null) {
+        const sc = sceneOf(s.history.present, cur.device, cur.scene);
+        const z = sc ? zoneOf(sc, cur.zone) : undefined;
+        const v = s.vertex;
+        if (z && isPolygon(z) && z.points[v]) {
+          const pts = z.points.map((p, i): Point => (i === v ? [p[0] + step[0], p[1] + step[1]] : p));
+          apply("Переместить вершину", (d) => setZonePoints(d, cur.device, cur.scene, cur.zone, pts));
+          return true;
+        }
+      }
+      const o = curObjects();
+      if (!o) return false;
+      apply("Переместить", (d) => moveObjects(d, o.device, o.scene, o.refs, step[0], step[1]));
+      return true;
+    }
+    if (e.key === "Enter") return canvas.current?.closeDraw() ?? false;
+    if (e.shiftKey) return false;
+    const tools: Record<string, CanvasTool> = { KeyV: "select", KeyR: "rect", KeyE: "ellipse", KeyP: "polygon" };
+    const t = tools[e.code];
+    if (t && !noScenes) { setTool(t); return true; }
+    return false;
+  };
+
+  /**
+   * Keys of the gallery (card 12.3): Alt+← back, Alt+↑ up a level; over the tiles ← and → walk the images, Enter
+   * opens the selected folder or the preview, Space the preview. A text field keeps every key.
+   *
+   * @param e - The key.
+   * @returns `true` when the gallery took it.
+   */
+  const galleryKey = (e: KeyboardEvent): boolean => {
+    if (view !== "gallery" || isTextField(document.activeElement)) return false;
+    if (e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey) {
+      if (e.key === "ArrowLeft") { galleryBack(); return true; }
+      if (e.key === "ArrowUp") { galleryUp(); return true; }
+      return false;
+    }
+    if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false;
+    if (document.activeElement?.closest(".tb-simed-left, .tb-simed-right, .tb-simed-dock, .ou-menubar, .tb-simed-toolbar")) return false;
+    const cur = stRef.current.selection;
+    if (e.key === " " || e.key === "Enter") {
+      if (cur?.kind === "media") { previewMedia(cur.media); return true; }
+      if (e.key === "Enter" && cur?.kind === "mediaFolder") { openFolder(cur.folder); return true; }
+      return false;
+    }
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      const ids = imagesIn(stRef.current.history.present, openG).map((m) => m.id);
+      if (!ids.length) return false;
+      const at = cur?.kind === "media" ? ids.indexOf(cur.media) : -1;
+      const next = ids[Math.max(0, Math.min(ids.length - 1, at < 0 ? 0 : at + (e.key === "ArrowRight" ? 1 : -1)))];
+      dispatch({ type: "select", where: { kind: "media", media: next } });
+      return true;
+    }
+    return false;
+  };
 
   // The keys of the window (decision Э2-5): menus by Alt+letter, commands by the key map.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || menubar.current?.isOpen()) return;
       if (document.querySelector(".ou-modal-root")) return;
+      if (galleryKey(e)) { e.preventDefault(); return; }
       const command = resolveKey(chordOf(e), isTextField(document.activeElement));
+      // Ctrl+V is left to the browser: its `paste` event brings the clipboard (rule Э3-5).
+      if (command === "paste") return;
       if (command) {
         e.preventDefault();
         run(command);
@@ -365,11 +1292,14 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       }
       if (e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey && /^Key[A-Z]$/.test(e.code) && menubar.current?.openByLetter(e.code)) {
         e.preventDefault();
+        return;
       }
+      if (canvasKey(e)) e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [run]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run, view, noScenes, openG, gBack]);
 
   const menus = editorMenus({
     canSave: status.canSave,
@@ -385,6 +1315,10 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     rightPanel: prefs.right,
     checksPanel: prefs.checks,
     manyDevices: present.variants.length > 1,
+    objectsSelected: !!objects,
+    canPaste,
+    sceneOpen,
+    showZones,
   });
 
   /** Drags a side panel's splitter. */
@@ -427,14 +1361,44 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       const r = addScene(present, dev, { serial: st.sceneSerial });
       if (r) apply("Добавить сцену", () => r.scenario, { kind: "scene", device: dev, scene: r.created });
     } else if (item.add === "sceneMenu") {
+      // «+» of a scene row inserts into that scene: it becomes the shown one.
+      if (item.sel.kind === "scene") {
+        dispatch({ type: "select", where: item.sel });
+        setView("scene");
+      }
       setMenu({ label: "Добавить", at, entries: sceneAddMenu() });
     }
   };
   const onTreeMenu = (item: TreeItem, at: { x: number; y: number }) => {
-    if (item.sel.kind !== "scene") return;
+    if (!item.menu) return;
     dispatch({ type: "select", where: item.sel });
-    stRef.current = { ...stRef.current, selection: item.sel };
-    sceneMenuAt(at);
+    stRef.current = { ...stRef.current, selection: item.sel, group: [], vertex: null };
+    if (item.sel.kind === "scene") sceneMenuAt(at);
+    else rowMenuAt(item.sel, at);
+  };
+  const onTreeHidden = (item: TreeItem) => {
+    const w = item.sel;
+    if (w.kind === "zone") apply(item.hidden ? "Показать" : "Скрыть", (d) => setHidden(d, w.device, w.scene, [{ kind: "zone", id: w.zone }], !item.hidden));
+    if (w.kind === "element") apply(item.hidden ? "Показать" : "Скрыть", (d) => setHidden(d, w.device, w.scene, [{ kind: "element", id: w.element }], !item.hidden));
+  };
+  const onTreeRename = (item: TreeItem, title: string) => {
+    const w = item.sel;
+    if (w.kind === "scene") apply("Переименовать сцену", (doc) => renameScene(doc, w.device, w.scene, title));
+    if (w.kind === "zone") apply("Переименовать зону", (doc) => setZoneProps(doc, w.device, w.scene, w.zone, { title }));
+    if (w.kind === "element") {
+      const id = title.trim();
+      if (id === w.element) return;
+      if (!ID_PATTERN.test(id)) { toast({ tone: "error", title: SCENE_ID_ERRORS.format }); return; }
+      const r = renameElement(present, w.device, w.scene, w.element, id);
+      if (!r) { toast({ tone: "error", title: "Такой идентификатор уже есть на сцене" }); return; }
+      apply("Переименовать элемент", () => r, { kind: "element", device: w.device, scene: w.scene, element: id });
+    }
+  };
+  const treeExpanded = useMemo(() => [...expanded, ...autoOpen.filter((k) => !folded.includes(k))], [expanded, autoOpen, folded]);
+  const onTreeExpanded = (keys: string[]) => {
+    const auto = new Set(autoOpen);
+    setExpanded(keys.filter((k) => !auto.has(k)));
+    setFolded([...folded.filter((k) => !auto.has(k)), ...autoOpen.filter((k) => !keys.includes(k))]);
   };
 
   const bodyClass = [
@@ -450,11 +1414,69 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   if (view === "map") {
     center = <EmptyState title="Карта" description="Карта сцен и маршрутов появится на следующих этапах редактора" />;
   } else if (view === "gallery") {
-    center = <EmptyState title="Галерея изображений" description="Галерея с папками появится на следующих этапах редактора; изображения сценария — в левой панели" />;
+    center = (
+      <GalleryView
+        scenario={present}
+        folder={openG}
+        selected={selMedia}
+        selectedFolder={selFolder}
+        size={gSize}
+        canBack={gBack.length > 0}
+        renaming={renamingMedia}
+        loading={libUpload.report && !libUpload.report.over && uploadFolder.current === openG ? libUpload.report.loading : []}
+        report={<UploadReport upload={libUpload} />}
+        mediaUrl={(f) => f}
+        onSize={setGSize}
+        onBack={galleryBack}
+        onUp={galleryUp}
+        onOpenFolder={openFolder}
+        onClose={() => setView("scene")}
+        onSelect={(media) => dispatch({ type: "select", where: { kind: "media", media } })}
+        onSelectFolder={(folder) => dispatch({ type: "select", where: { kind: "mediaFolder", folder } })}
+        onPreview={previewMedia}
+        onMenu={mediaMenuAt}
+        onFolderMenu={folderMenuAt}
+        onRename={renameMediaTo}
+        onRenameEnd={() => setRenamingMedia(null)}
+        onMove={moveMediaTo}
+        onFiles={loadLibrary}
+      />
+    );
   } else if (noScenes) {
     center = <StartUploader upload={upload} />;
   } else if (device && shownScene) {
-    center = <ScenePreview scenario={present} device={device} scene={shownScene} />;
+    center = (
+      <SceneCanvas
+        ref={canvas}
+        shown={shown}
+        present={present}
+        device={device}
+        sceneId={shownScene}
+        selection={canvasSelection(objs, device, shownScene)}
+        vertex={st.vertex}
+        tool={tool}
+        showZones={showZones}
+        dispatch={dispatch}
+        onToolDone={() => setTool("select")}
+        onScale={setScale}
+        onContextMenu={canvasMenu}
+        onRemoveVertex={() => { removeSelectedVertex(); }}
+        status={menu?.status ?? null}
+        vertexMin={vertexMin}
+        onDropMedia={(media, at) => {
+          const r = addElement(stRef.current.history.present, device, shownScene, media, at);
+          if (r) apply("Добавить элемент", () => r.scenario, selectionOf(device, shownScene, r.created[0]));
+        }}
+        onDropFiles={(files, at, element) => {
+          const file = files.find((f) => f.type.startsWith("image/")) ?? files[0];
+          if (!file) return;
+          // Several files: the first image is taken, and the author is told (card 4.20).
+          if (files.length > 1) toast({ tone: "info", title: "Взят первый файл", description: `«${file.name}»` });
+          if (element) void replaceByFile({ device, scene: shownScene, element }, file);
+          else void insertFile({ device, scene: shownScene, at }, file);
+        }}
+      />
+    );
   }
 
   return (
@@ -466,9 +1488,15 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         canRedo={st.history.future.length > 0}
         undoLabel={undoLabel(st.history)}
         redoLabel={redoLabel(st.history)}
-        canDelete={selScene !== null}
+        canDelete={selScene !== null || !!objects}
+        canCut={!!objects}
+        canPaste={canPaste}
+        tool={tool}
+        showZones={showZones}
+        scale={scale}
+        onZoom={(z) => canvas.current?.zoomTo(z)}
         view={view}
-        sceneOpen={view === "scene" && !noScenes}
+        sceneOpen={sceneOpen}
         errors={errors}
         warnings={warnings}
         checksOpen={prefs.checks}
@@ -503,26 +1531,46 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
               prefs={shownPrefs}
               onTogglePart={(part) => setPrefs(togglePart(shownPrefs, part))}
               onOpenGallery={() => setView("gallery")}
+              selected={selMedia ? { kind: "media", id: selMedia } : selFolder ? { kind: "folder", id: selFolder } : null}
+              loading={libUpload.report && !libUpload.report.over ? { folder: uploadFolder.current, files: libUpload.report.loading } : undefined}
+              renamingFolder={renamingFolder}
+              onSelectMedia={(media) => dispatch({ type: "select", where: { kind: "media", media } })}
+              onSelectFolder={(folder) => dispatch({ type: "select", where: { kind: "mediaFolder", folder } })}
+              onOpenFolder={(folder) => openFolder(folder)}
+              onFolderMenu={folderMenuAt}
+              onOpenMedia={showInGallery}
+              onNewFolder={() => { const id = newFolder(targetFolder()); if (id) setRenamingFolder(id); }}
+              onUpload={() => libraryInput.current?.click()}
+              onMoveMedia={moveMediaTo}
+              onFiles={loadLibrary}
+              onRenameFolder={renameFolderTo}
+              onRenameFolderEnd={() => setRenamingFolder(null)}
+              link={{ ...linked, onLink: () => { void linked.link(); }, onResume: () => { void linked.resume(); }, onFinish: linked.finish }}
               imagesHeight={imagesH === null ? undefined : `${imagesH}px`}
               onImagesSplitter={dragImagesSplitter}
               structure={(
                 <ScenarioTree
                   root={root}
                   selection={sel}
-                  expanded={expanded}
-                  onExpandedChange={setExpanded}
+                  expanded={treeExpanded}
+                  onExpandedChange={onTreeExpanded}
                   onSelect={(where) => dispatch({ type: "select", where })}
                   onAdd={onTreeAdd}
                   onRowMenu={onTreeMenu}
                   renaming={renaming}
-                  onRename={(item, title) => {
-                    if (item.sel.kind === "scene") {
-                      const { device: d, scene: x } = item.sel;
-                      apply("Переименовать сцену", (doc) => renameScene(doc, d, x, title));
-                    }
-                  }}
+                  onRename={onTreeRename}
+                  onToggleHidden={onTreeHidden}
                   onRenameEnd={() => setRenaming(null)}
                   mediaUrl={(f) => f}
+                  canDropMedia={(item) => item.sel.kind === "scene" || item.sel.kind === "element"}
+                  onDropMedia={(item, media) => {
+                    const w = item.sel;
+                    // On an element row the image replaces the element's own (its screenshot row included).
+                    if (w.kind === "element") { replaceByMedia({ device: w.device, scene: w.scene, element: w.element }, media); return; }
+                    if (w.kind !== "scene") return;
+                    const r = sceneFromMedia(stRef.current.history.present, w.device, w.scene, media, stRef.current.sceneSerial);
+                    if (r) apply("Добавить сцену", () => r.scenario, { kind: "scene", device: w.device, scene: r.created });
+                  }}
                 />
               )}
             />
@@ -538,7 +1586,13 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
               selection={sel}
               onRenameScene={(d, x, title) => apply("Переименовать сцену", (doc) => renameScene(doc, d, x, title))}
               onMakeStart={(d, x) => apply("Сделать сцену стартовой", (doc) => setStartScene(doc, d, x))}
-              onMenu={sceneMenuAt}
+              onMenu={inspectorMenuAt}
+              onSceneId={onSceneId}
+              vertex={st.vertex}
+              apply={apply}
+              onSelect={(where) => dispatch({ type: "select", where })}
+              onReplace={(at) => setMenu({ label: "Заменить изображение", at, entries: replaceItem().children ?? [] })}
+              image={imageActions}
             />
           </aside>
         )}
@@ -553,7 +1607,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         onCloseChecks={() => setPrefs({ ...prefs, checks: false })}
       />
 
-      {menu && <PopupMenu label={menu.label} entries={menu.entries} at={menu.at} onCommand={run} onClose={() => setMenu(null)} />}
+      {menu && <PopupMenu label={menu.label} entries={menu.entries} at={menu.at} onCommand={run} onClose={closeMenu} />}
 
       <ModalDialog
         open={askDelete !== null}
@@ -580,8 +1634,155 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           </>
         )}
       />
+      <ModalDialog
+        open={askElement !== null}
+        onClose={() => setAskElement(null)}
+        size="m"
+        icon={<Icon16 name="trash-2" size={20} />}
+        iconTone="warning"
+        title={askElement ? `Удалить элемент «${askElement.element}»?` : ""}
+        description={askElement?.text}
+        footer={(
+          <>
+            <Button variant="secondary" onClick={() => setAskElement(null)}>Отмена</Button>
+            <Button
+              variant="destructive"
+              leadingIcon={<Icon16 name="trash-2" />}
+              autoFocus
+              onClick={() => {
+                const t = askElement;
+                setAskElement(null);
+                if (t) apply("Удалить", (doc) => deleteObjects(doc, t.device, t.scene, [{ kind: "element", id: t.element }]), { kind: "scene", device: t.device, scene: t.scene });
+              }}
+            >
+              Удалить
+            </Button>
+          </>
+        )}
+      />
+      {preview && (
+        <PreviewModal
+          items={preview.ids.map((id) => present.media.find((m) => m.id === id)).filter((m): m is NonNullable<typeof m> => !!m)}
+          index={preview.index}
+          folder={folderOf(present, present.media.find((m) => m.id === preview.ids[preview.index])?.folder)?.title ?? ROOT_TITLE}
+          mediaUrl={(f) => f}
+          onIndex={(index) => {
+            setPreview({ ...preview, index });
+            const id = preview.ids[index];
+            if (id) dispatch({ type: "select", where: { kind: "media", media: id } });
+          }}
+          onClose={() => setPreview(null)}
+        />
+      )}
+      {moving && present.media.some((m) => m.id === moving) && (
+        <MoveDialog
+          scenario={present}
+          media={present.media.find((m) => m.id === moving)!}
+          onNewFolder={(parent) => newFolder(parent, false)}
+          onRenameFolder={renameFolderTo}
+          onMove={(folder) => {
+            const id = moving;
+            setMoving(null);
+            moveMediaTo(id, folder);
+            openFolder(folder);
+            dispatch({ type: "select", where: { kind: "media", media: id } });
+          }}
+          onClose={() => setMoving(null)}
+        />
+      )}
+      {folderDel && folderOf(present, folderDel) && (() => {
+        const c = folderContents(present, folderDel);
+        return (
+          <FolderDeleteDialog
+            title={folderOf(present, folderDel)!.title}
+            images={c.images}
+            folders={c.folders}
+            onDelete={() => {
+              const folder = folderDel;
+              setFolderDel(null);
+              apply("Удалить папку", (d) => deleteFolder(d, folder), null);
+            }}
+            onClose={() => setFolderDel(null)}
+          />
+        );
+      })()}
+      {fit && (
+        <FitDialog
+          place={fit.place}
+          image={fit.image}
+          sceneShot={fit.sceneShot}
+          onReplace={(mode) => { const f = fit; setFit(null); f.done(mode); }}
+          onClose={() => setFit(null)}
+        />
+      )}
+      {picking && (() => {
+        if (picking.kind === "insert") {
+          const sc = sceneOf(present, picking.p.device, picking.p.scene);
+          return (
+            <PickDialog
+              scenario={present}
+              title="Вставить элемент из галереи"
+              description={`Сцена «${sc?.title ?? picking.p.scene}»`}
+              action="Вставить"
+              actionIcon="plus"
+              insertWhere={picking.p.at ? "в точке клика" : "в середине видимой части"}
+              mediaUrl={(f) => f}
+              onPick={(media) => { const p = picking.p; setPicking(null); insertMedia(p, media); }}
+              onClose={() => setPicking(null)}
+            />
+          );
+        }
+        const t = picking.t;
+        const sc = sceneOf(present, t.device, t.scene);
+        const place = placeOfElement(present, t.device, t.scene, t.element);
+        const shot = sc ? isSceneShot(sc, t.element) : false;
+        return (
+          <PickDialog
+            scenario={present}
+            title={shot ? "Заменить скриншот из галереи" : "Заменить изображение из галереи"}
+            description={shot ? `Сцена «${sc?.title ?? t.scene}» · ${place?.w ?? 0} × ${place?.h ?? 0}` : `Элемент «${t.element}» · ${place?.w ?? 0} × ${place?.h ?? 0}`}
+            current={sc?.elements?.find((e) => e.id === t.element)?.media}
+            place={place ? { w: place.w, h: place.h } : undefined}
+            placeWord={shot ? "сценой" : "элементом"}
+            action="Заменить"
+            mediaUrl={(f) => f}
+            onPick={(media) => { setPicking(null); replaceByMedia(t, media); }}
+            onClose={() => setPicking(null)}
+          />
+        );
+      })()}
       <KeysHelp open={keysOpen} onClose={() => setKeysOpen(false)} />
       <SaveDialogs save={save} onPickFile={() => fileInput.current?.click()} />
+      <input
+        ref={libraryInput}
+        type="file"
+        hidden
+        multiple
+        accept={IMAGE_ACCEPT}
+        aria-label="Загрузить изображения"
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? []);
+          e.target.value = "";
+          loadLibrary(files, targetFolder());
+        }}
+      />
+      <input
+        ref={imageInput}
+        type="file"
+        hidden
+        accept={IMAGE_ACCEPT}
+        aria-label="Выбрать изображение"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          const what = pickFor.current;
+          pickFor.current = null;
+          if (!file || !what) return;
+          if (what.kind === "replace") void replaceByFile(what.t, file);
+          else if (what.kind === "insert") void insertFile(what.p, file);
+          else void replaceMediaBy(what.media, file);
+        }}
+      />
       <input
         ref={fileInput}
         type="file"

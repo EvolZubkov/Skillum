@@ -334,9 +334,11 @@ export const DEVICES = [
  * @param {string} inner content of the scenario part under its tabs
  * @param {'scenes'|'reactions'} [tab]
  * @param {boolean} [actions=true] show create actions under the tree
- * @param {{images?: string, topCollapsed?: boolean, imagesCount?: number}} [o] content of the expanded images part (absent — collapsed); the
+ * @param {{images?: string, topCollapsed?: boolean, imagesCount?: number, linkOff?: string, linkPaused?: boolean}} [o] content of the expanded images part (absent — collapsed); the
  *   scenario part collapsed to its header — the images part then takes the whole height; `imagesCount` overrides the
- *   number of images in its header (a new scenario has none)
+ *   number of images in its header (a new scenario has none); `linkOff` — «Связать с папкой…» is disabled, its
+ *   tooltip open with this text (a browser without the File System Access API); `linkPaused` — it is disabled, the
+ *   folder is still chosen and the link waits for the browser's permission
  * @returns {string}
  */
 export function left(inner, tab = 'scenes', actions = true, o = {}) {
@@ -350,7 +352,7 @@ export function left(inner, tab = 'scenes', actions = true, o = {}) {
   // No «+ Сцена» above the tree (decision 21): the «+» of the row that holds scenes («Сцены», stage or device) adds one.
   const act = '';
   const open = !!o.images;
-  const imgHead = `<div class="tb-simed-pane__head">${ibtn(open ? 'chevron-down' : 'chevron-right', open ? 'Свернуть изображения' : 'Развернуть изображения', { s: 'xs', go: open ? 'scene' : 'images-open' })}${txt('Изображения', 'body-s w-semibold')}<span class="ou-tree__meta">${o.imagesCount ?? Object.keys(MEDIA).length}</span>${grow}${open ? `${ibtn('folder-plus', 'Новая папка', { s: 'xs' })}${ibtn('folder-sync', 'Связать с папкой…', { s: 'xs', go: 'library-folder' })}` : ''}${ibtn('upload', 'Загрузить изображения', { s: 'xs', go: 'upload' })}${ibtn('layout-grid', 'Открыть галерею (Alt+3)', { s: 'xs', go: 'library' })}</div>`;
+  const imgHead = `<div class="tb-simed-pane__head">${ibtn(open ? 'chevron-down' : 'chevron-right', open ? 'Свернуть изображения' : 'Развернуть изображения', { s: 'xs', go: open ? 'scene' : 'images-open' })}${txt('Изображения', 'body-s w-semibold')}<span class="ou-tree__meta">${o.imagesCount ?? Object.keys(MEDIA).length}</span>${grow}${open ? `${ibtn('folder-plus', 'Новая папка', { s: 'xs' })}${o.linkOff ? `<span class="ou-tip is-open" data-placement="left">${ibtn('folder-sync', 'Связать с папкой…', { s: 'xs', dis: true })}<span class="ou-tip__bubble ou-tip__bubble--wrap" role="tooltip" style="width:var(--wf-size-240)">${o.linkOff}</span></span>` : ibtn('folder-sync', 'Связать с папкой…', { s: 'xs', go: 'library-folder', dis: o.linkPaused })}` : ''}${ibtn('upload', 'Загрузить изображения', { s: 'xs', go: 'upload' })}${ibtn('layout-grid', 'Открыть галерею (Alt+3)', { s: 'xs', go: 'library' })}</div>`;
   const images = `<section class="tb-simed-pane tb-simed-pane--images${open ? ' is-open' : ''}${o.topCollapsed ? ' is-full' : ''}" aria-label="Изображения">${open && !o.topCollapsed ? '<div class="tb-simed-splitter tb-simed-splitter--top" role="separator" aria-orientation="horizontal" aria-label="Высота панели изображений" tabindex="0"></div>' : ''}${imgHead}${open ? `<div class="tb-simed-pane__body">${o.images}</div>` : ''}</section>`;
   const scenario = o.topCollapsed ? topCollapsed : `<section class="tb-simed-pane" aria-label="Сценарий">${top}<div class="tb-simed-pane__body">${act}${inner}</div></section>`;
   return `<aside class="wf-simed__left wf-simed__left--panes">${scenario}${images}</aside>`;

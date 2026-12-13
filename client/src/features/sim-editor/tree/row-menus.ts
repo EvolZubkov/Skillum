@@ -5,6 +5,7 @@
  * disabled (plan Э2, decision Э2-9); «Переместить вверх» of the first row and «вниз» of the last, and
  * «Сделать стартовой» of the start scene are disabled too.
  */
+import { insertObjectItems } from "../canvas/menus";
 import { DIV, item, type MenuDividerEntry, type MenuEntry } from "../window/menus";
 
 /** What the scene menu depends on. */
@@ -41,15 +42,14 @@ export function sceneRowMenu(s: SceneMenuState): (MenuEntry | MenuDividerEntry)[
 }
 
 /**
- * «+» of a scene row: the types a scene holds (card 3.3), each of the canvas stage.
+ * «+» of a scene row: the types a scene holds (card 3.3); an element and a zone go into that scene (plan Э3, task 9).
  *
  * @returns The entries.
  */
 export function sceneAddMenu(): (MenuEntry | MenuDividerEntry)[] {
   const later = true;
   return [
-    item("insertElement", "Элемент", "image", { submenu: true, disabled: later }),
-    item("insertZone", "Зона", "square-dashed", { submenu: true, disabled: later }),
+    ...insertObjectItems(),
     item("insertFieldPlace", "Поле на сцене…", "rectangle-ellipsis", { disabled: later }),
     item("insertKey", "Сочетание клавиш", "keyboard", { disabled: later }),
     item("insertMenu", "Меню", "square-menu", { submenu: true, disabled: later }),

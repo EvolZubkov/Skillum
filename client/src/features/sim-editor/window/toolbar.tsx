@@ -4,7 +4,9 @@
  * 102): «Сохранить» and «Опубликовать» first, undo and redo, the clipboard and delete, the three views,
  * the canvas tools while a scene is open, «Проверки» coloured by the problems, «Тестовый прогон» with
  * the run device, the panel toggles. Tips carry the shortcut from the key map. Tools of later stages
- * stand in place and are disabled (plan Э2, decision Э2-9).
+ * stand in place and are disabled (plan Э2, decision Э2-9). Stage Э3 brings the canvas tools to life: «Выбор» and
+ * the three zone shapes, «Показывать зоны действий», the scale (decisions Э3-6, Э3-7); the gallery view has neither
+ * the canvas tools nor the scale (decision Э3-17).
  */
 import { useState, type ReactNode } from "react";
 import { IconButton, Select, Separator, Tag } from "@skillum/ui-kit";
@@ -12,6 +14,11 @@ import { shortcutOf, type KeyCommand } from "../keymap";
 import { Icon } from "./icons";
 import type { MenuCommand } from "./menus";
 import type { SaveStatus } from "./save-status";
+import type { CanvasTool } from "../canvas/gesture";
+import { scaleLabel } from "../canvas/scene-canvas";
+
+/** The scales of the zoom list besides «Вписать в окно». */
+const ZOOM_PRESETS = [0.5, 1, 1.5, 2];
 
 /** The view of the centre. */
 export type EditorView = "scene" | "map" | "gallery";
@@ -25,6 +32,9 @@ export interface ToolbarProps {
   undoLabel: string | null;
   redoLabel: string | null;
   canDelete: boolean;
+  /** Zones or elements are selected: cut and copy. */
+  canCut?: boolean;
+  canPaste?: boolean;
   view: EditorView;
   /** A scene is open in the «Сцена» view, so the canvas tools stand on the bar. */
   sceneOpen: boolean;
@@ -35,6 +45,12 @@ export interface ToolbarProps {
   leftPanel: boolean;
   rightPanel: boolean;
   onCommand: (command: MenuCommand) => void;
+  tool?: CanvasTool;
+  showZones?: boolean;
+  /** The scale of the canvas. */
+  scale?: number;
+  /** A scale picked in the list. */
+  onZoom?: (scale: number) => void;
 }
 
 /**
@@ -97,9 +113,9 @@ export function Toolbar(p: ToolbarProps) {
       </Group>
       <Sep />
       <Group>
-        <Tool icon="scissors" label="Вырезать" title={tip("Вырезать", "cut")} disabled />
-        <Tool icon="copy" label="Копировать" title={tip("Копировать", "copy")} disabled />
-        <Tool icon="clipboard-paste" label="Вставить" title={tip("Вставить", "paste")} disabled />
+        <Tool icon="scissors" label="Вырезать" title={tip("Вырезать", "cut")} disabled={!p.canCut} onClick={() => run("cut")} />
+        <Tool icon="copy" label="Копировать" title={tip("Копировать", "copy")} disabled={!p.canCut} onClick={() => run("copy")} />
+        <Tool icon="clipboard-paste" label="Вставить" title={tip("Вставить", "paste")} disabled={!p.canPaste} onClick={() => run("paste")} />
         <Tool icon="trash-2" label="Удалить" title={tip("Удалить", "delete")} disabled={!p.canDelete} onClick={() => run("delete")} />
       </Group>
       <Sep />
@@ -112,26 +128,19 @@ export function Toolbar(p: ToolbarProps) {
       {p.sceneOpen && (
         <>
           <Group>
-            <Tool icon="mouse-pointer-2" label="Выбор (V)" active disabled />
-            <Tool icon="square" label="Прямоугольная зона (R)" disabled />
-            <Tool icon="circle" label="Эллипс (E)" disabled />
-            <Tool icon="pentagon" label="Многоугольник (P)" disabled />
+            <Tool icon="mouse-pointer-2" label="Выбор (V)" active={p.tool === "select"} onClick={() => run("toolSelect")} />
+            <Tool icon="square" label="Прямоугольная зона (R)" active={p.tool === "rect"} onClick={() => run("toolRect")} />
+            <Tool icon="circle" label="Эллипс (E)" active={p.tool === "ellipse"} onClick={() => run("toolEllipse")} />
+            <Tool icon="pentagon" label="Многоугольник (P)" active={p.tool === "polygon"} onClick={() => run("toolPolygon")} />
             <Tool icon="text-cursor-input" label="Место поля (F)" disabled />
           </Group>
           <Sep />
           <Group>
             <Tool icon="rectangle-ellipsis" label="Показывать поля" disabled />
-            <Tool icon="square-dashed" label="Показывать зоны действий" active disabled />
+            <Tool icon="square-dashed" label="Показывать зоны действий" active={p.showZones !== false} onClick={() => run("showZones")} />
           </Group>
           <Sep />
-          <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
-            <Tool icon="minus" label="Уменьшить" disabled />
-            <span style={{ display: "inline-flex", ["--ou-select-min-width" as string]: "100px" }}>
-              <Select aria-label="Масштаб" options={[{ value: "fit", label: "Вписать в окно" }]} value="fit" disabled />
-            </span>
-            <Tool icon="plus" label="Увеличить" disabled />
-            <Tool icon="maximize" label="Вписать в окно" disabled />
-          </div>
+          <ZoomControl scale={p.scale ?? 1} onCommand={run} onZoom={p.onZoom} />
           <Sep />
         </>
       )}
@@ -155,6 +164,39 @@ export function Toolbar(p: ToolbarProps) {
         <Tool icon="panel-left" label={tip("Панель «Структура»", "toggleLeft")} active={p.leftPanel} onClick={() => run("toggleLeft")} />
         <Tool icon="panel-right" label={tip("Панель свойств", "toggleRight")} active={p.rightPanel} onClick={() => run("toggleRight")} />
       </Group>
+    </div>
+  );
+}
+
+/**
+ * The scale of the canvas: out, the present scale with the presets, in, fit to the window (decision Э3-6).
+ *
+ * @param p - The scale and what to do.
+ * @returns The control.
+ */
+function ZoomControl(p: { scale: number; onCommand: (c: MenuCommand) => void; onZoom?: (scale: number) => void }) {
+  const preset = ZOOM_PRESETS.find((z) => Math.abs(z - p.scale) < 1e-6);
+  const options = [
+    { value: "fit", label: "Вписать в окно" },
+    ...(preset === undefined ? [{ value: "cur", label: scaleLabel(p.scale) }] : []),
+    ...ZOOM_PRESETS.map((z) => ({ value: String(z), label: scaleLabel(z) })),
+  ];
+  return (
+    <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
+      <Tool icon="minus" label="Уменьшить" onClick={() => p.onCommand("zoomOut")} />
+      <span style={{ display: "inline-flex", ["--ou-select-min-width" as string]: "100px" }}>
+        <Select
+          aria-label="Масштаб"
+          options={options}
+          value={preset === undefined ? "cur" : String(preset)}
+          onChange={(v) => {
+            if (v === "fit") p.onCommand("fitWindow");
+            else if (v !== "cur") p.onZoom?.(Number(v));
+          }}
+        />
+      </span>
+      <Tool icon="plus" label="Увеличить" onClick={() => p.onCommand("zoomIn")} />
+      <Tool icon="maximize" label="Вписать в окно" onClick={() => p.onCommand("fitWindow")} />
     </div>
   );
 }
