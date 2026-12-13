@@ -22,6 +22,21 @@ export type ScenarioInput = Scenario;
 /** Why a scenario of another version is not read — in the words the author sees. */
 export const OLD_FORMAT_REASON = "Сценарий старого формата, загрузите его заново";
 
+/** Why there is nothing to play: the question has no scenario (plan Э2 — it can be saved without one). */
+export const NO_SCENARIO_REASON = "В вопросе нет сценария";
+
+/**
+ * Why a scenario the player was handed cannot be played, in the words the participant sees.
+ *
+ * @param input what a host passed for the scenario: the SCORM package passes `{}` and the web host
+ *   `null` or `undefined` when the question has no scenario
+ * @returns {@link NO_SCENARIO_REASON} for no scenario, {@link OLD_FORMAT_REASON} for anything else
+ */
+export function unplayableReason(input: unknown): string {
+  const empty = input === null || input === undefined || (isObj(input) && Object.keys(input).length === 0);
+  return empty ? NO_SCENARIO_REASON : OLD_FORMAT_REASON;
+}
+
 /** A scenario that cannot be read as the current version. */
 export class ScenarioReadError extends Error {
   constructor(message: string) {

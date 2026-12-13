@@ -58,7 +58,7 @@ import type {
   TextStyle,
   Zone,
 } from "./contract";
-import { OLD_FORMAT_REASON, type ScenarioInput } from "./upgrade";
+import { unplayableReason, type ScenarioInput } from "./upgrade";
 import { playable, type PlayableScenario } from "./variant";
 
 /** Options of a mounted player. */
@@ -967,7 +967,7 @@ function mountUnreadable(root: HTMLElement, doc: Document, options: PlayerOption
   const veil = h(doc, "div", "tbsim__veil");
   const box = h(doc, "div", "tbsim__dialog");
   box.setAttribute("role", "alertdialog");
-  box.append(h(doc, "h2", "", "Задание недоступно"), h(doc, "p", "", OLD_FORMAT_REASON));
+  box.append(h(doc, "h2", "", "Задание недоступно"), h(doc, "p", "", unplayableReason(options.scenario)));
   const actions = h(doc, "div", "tbsim__actions");
   const back = h(doc, "button", "tbsim__btn tbsim__btn--primary", options.closeLabel ?? "Вернуться к вопросу");
   back.type = "button";

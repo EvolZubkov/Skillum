@@ -7,7 +7,7 @@ import { describe, it, expect } from "vitest";
 import type { Scenario } from "@shared/sim/contract";
 import { DEFAULT_SIM_PENALTIES } from "@shared/sim/scoring";
 import { renderSimCover, renderSimRulesDialog, simCoverShot, simCoverState, simRules, simRunReplaces } from "@shared/sim/cover";
-import { OLD_FORMAT_REASON } from "@shared/sim/upgrade";
+import { NO_SCENARIO_REASON, OLD_FORMAT_REASON } from "@shared/sim/upgrade";
 import { exampleE1 } from "./helpers/sim-example";
 
 const scenario: Scenario = exampleE1();
@@ -108,6 +108,11 @@ describe("сценарий старого формата", () => {
     const old = { format: "skillum.sim-scenario", version: 2, variants: [] };
     expect(simCoverShot(old as never)).toBeNull();
     expect(simRules(old as never, null).items).toEqual([OLD_FORMAT_REASON]);
+  });
+
+  it("сценария нет — так и сказано", () => {
+    expect(simRules({} as never, null).items).toEqual([NO_SCENARIO_REASON]);
+    expect(simRules(null as never, null).items).toEqual([NO_SCENARIO_REASON]);
   });
   it("финал и «Я закончил» — задание завершено", () => {
     expect(simCoverState({ outcome: "finale" })).toBe("done");

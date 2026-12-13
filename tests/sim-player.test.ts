@@ -9,7 +9,7 @@
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { mountPlayer, type MountedPlayer } from "@shared/sim/player";
-import { OLD_FORMAT_REASON } from "@shared/sim/upgrade";
+import { NO_SCENARIO_REASON, OLD_FORMAT_REASON } from "@shared/sim/upgrade";
 import type { Scenario, SimResult } from "@shared/sim/contract";
 import { exampleE1 } from "./helpers/sim-example";
 
@@ -244,5 +244,11 @@ describe("сценарий старого формата", () => {
     expect($(".tbsim__dialog p")!.textContent).toBe(OLD_FORMAT_REASON);
     $<HTMLButtonElement>(".tbsim__dialog button")!.click();
     expect(onClose).toHaveBeenCalledWith(null);
+  });
+
+  it("сценария нет — так и сказано (пакет передаёт пустой объект)", () => {
+    const p = mount({} as unknown as Scenario);
+    expect(p.run).toBeNull();
+    expect($(".tbsim__dialog p")!.textContent).toBe(NO_SCENARIO_REASON);
   });
 });

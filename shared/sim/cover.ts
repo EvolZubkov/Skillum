@@ -13,7 +13,7 @@
  * the same under every design template, including those living in their own repositories, and a
  * template that never heard of scenarios must not draw a broken cover.
  */
-import { OLD_FORMAT_REASON, type ScenarioInput } from "./upgrade";
+import { unplayableReason, type ScenarioInput } from "./upgrade";
 import { playable, type PlayableScenario } from "./variant";
 import type { SimPenalties } from "./scoring";
 
@@ -164,7 +164,7 @@ export function simRules(scenario: ScenarioInput | PlayableScenario, penalties: 
   try {
     play = playable(scenario);
   } catch {
-    return { title: "Практическое задание", description: "", items: [OLD_FORMAT_REASON] };
+    return { title: "Практическое задание", description: "", items: [unplayableReason(scenario)] };
   }
   const settings = play.settings;
   const items = ["Задание откроется на весь экран. Выполните действия в окне системы так, как делаете это в работе."];
