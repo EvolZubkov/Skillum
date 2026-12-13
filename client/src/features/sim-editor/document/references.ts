@@ -1,7 +1,7 @@
 /**
  * @module features/sim-editor/document/references
- * @description References to an option of a field, to an operation and to the correct value of a field (plan Э4,
- * decision Э4-2; decisions 96, 99; decision Э4-17).
+ * @description References to an option of a field, to an operation, to a field and to the correct value of a field
+ * (plan Э4, decision Э4-2; decisions 96, 99; decision Э4-17; card 5.12).
  *
  * One walk over the scenario, {@link sweep}, both finds the references and clears them, so the list the deletion
  * dialogs show (cards 5.9, 8.16) and what the deletion does can never part. What a deletion does:
@@ -12,7 +12,10 @@
  *   (decision Э4-15), a correct value naming it becomes «не задано» and «Неверный ввод — сбой» goes off with it
  *   (decision 99);
  * - an operation: the reactions `{ operation }` leave the branches, the other reactions of the branch stay; the
- *   conditions `{ operation, done }` leave every condition.
+ *   conditions `{ operation, done }` leave every condition;
+ * - a field of the scenario (owner, 2026-12-13, card 5.12): its places leave the scenes with their reactions; the
+ *   conditions on it leave every condition, «Поля заполнены» and «Поля пустые» only lose the field; the reactions
+ *   `set`, `clear`, and showing or hiding its place leave the branches.
  *
  * A condition with nothing left becomes `{ all: [] }` (`EMPTY_WHEN` of the conditions module): the branch, the check, the milestone or
  * the trap stays and the checks report it.
@@ -24,12 +27,13 @@
 import type {
   ConditionAtom, Effect, EventRef, FieldDef, FieldPlacement, Reactions, Scenario, Scene, Variant,
 } from "@shared/sim/contract";
-import { atomsOf, groupsOf, trimReactionWhen, trimWhen, type ConditionChange } from "./conditions";
+import { atomsOf, groupsOf, trimReactionWhen, trimWhen, type ConditionChange, type ConditionDrop } from "./conditions";
 
 /** What the references are looked for. */
 export type RefTarget =
   | { kind: "option"; field: string; value: string }
   | { kind: "operation"; id: string }
+  | { kind: "field"; field: string }
   | { kind: "correct"; field: string };
 
 /** Which list of an event a reference sits in: a branch by its index, or «иначе». */
@@ -68,14 +72,18 @@ export interface Reference {
   frames?: number;
   /** The values of the field description that are reset. */
   values?: ("initial" | "correct")[];
+  /** The place leaves the scene: the field it shows is deleted. */
+  gone?: true;
 }
 
 /** What a deletion takes away; every part is optional. */
 interface Rule {
-  atom?: (a: ConditionAtom) => boolean;
+  atom?: ConditionDrop;
   effect?: (e: Effect) => boolean;
   place?: (p: FieldPlacement) => { place: FieldPlacement; frames: number } | null;
   field?: (f: FieldDef) => { def: FieldDef; values: ("initial" | "correct")[] } | null;
+  /** The place leaves the scene. */
+  dropPlace?: (p: FieldPlacement) => boolean;
 }
 
 /** An event holder of a scene and the event it is. */
@@ -123,6 +131,12 @@ function sweepScene(v: Variant, sc: Scene, rule: Rule, refs: Reference[]): Scene
   const ev = (event: EventRef) => (branch: BranchAt): RefPlace => ({ kind: "event", device: v.id, scene: sc.id, event, branch });
   let next = sc;
   const set = <K extends keyof Scene>(k: K, val: Scene[K]) => { next = { ...next, [k]: val }; };
+  // Places that leave the scene are named first, as the dialog lists them (card 5.12); their reactions go with them.
+  const places = sc.fields?.filter((p) => {
+    if (!rule.dropPlace?.(p)) return true;
+    refs.push({ where: { kind: "place", device: v.id, scene: sc.id, field: p.field }, gone: true });
+    return false;
+  });
 
   if (sc.onEnter) {
     const r = sweepReactions({ r: sc.onEnter, at: ev("enter") }, rule, refs);
@@ -148,9 +162,9 @@ function sweepScene(v: Variant, sc: Scene, rule: Rule, refs: Reference[]): Scene
     });
     if (hit) set("keys", keys);
   }
-  if (sc.fields) {
-    let hit = false;
-    const fields = sc.fields.map((p) => {
+  if (sc.fields && places) {
+    let hit = places.length !== sc.fields.length;
+    const fields = places.map((p) => {
       let place = p;
       const framed = rule.place?.(p);
       if (framed) {
@@ -323,6 +337,38 @@ function operationRule(id: string): Rule {
   };
 }
 
+/** The rule of deleting a field of the scenario. */
+function fieldRule(field: string): Rule {
+  const own = `field:${field}`;
+  return {
+    atom: (a) => {
+      if ("filled" in a || "empty" in a) {
+        const list = "filled" in a ? a.filled : a.empty;
+        if (!list.includes(field)) return false;
+        const rest = list.filter((f) => f !== field);
+        if (!rest.length) return true;
+        return "filled" in a ? { filled: rest } : { empty: rest };
+      }
+      return "field" in a && a.field === field;
+    },
+    effect: (e) => ("set" in e && e.set === field) || ("clear" in e && e.clear === field)
+      || ("show" in e && e.show === own) || ("hide" in e && e.hide === own) || ("toggle" in e && e.toggle === own),
+    dropPlace: (p) => p.field === field,
+  };
+}
+
+/**
+ * The rule of a deletion target.
+ *
+ * @param target - The option, the operation or the field.
+ * @returns The rule.
+ */
+function ruleOf(target: Exclude<RefTarget, { kind: "correct" }>): Rule {
+  if (target.kind === "option") return optionRule(target.field, target.value);
+  if (target.kind === "field") return fieldRule(target.field);
+  return operationRule(target.id);
+}
+
 /** The readers of a field's correct value; nothing is cleared. */
 function correctReaders(s: Scenario, field: string): Reference[] {
   const refs: Reference[] = [];
@@ -354,7 +400,7 @@ function correctReaders(s: Scenario, field: string): Reference[] {
 }
 
 /**
- * The references to an option, an operation or a correct value (decision Э4-2): what the deletion dialogs list and
+ * The references to an option, an operation, a field or a correct value (decision Э4-2): what the deletion dialogs list and
  * what the description of a field names under its correct value.
  *
  * @param s - The scenario.
@@ -363,17 +409,17 @@ function correctReaders(s: Scenario, field: string): Reference[] {
  */
 export function referencesTo(s: Scenario, target: RefTarget): Reference[] {
   if (target.kind === "correct") return correctReaders(s, target.field);
-  return sweep(s, target.kind === "option" ? optionRule(target.field, target.value) : operationRule(target.id)).refs;
+  return sweep(s, ruleOf(target)).refs;
 }
 
 /**
- * Clears every reference to an option or an operation — the part of their deletion outside their own list.
+ * Clears every reference to an option, an operation or a field — the part of their deletion outside their own list.
  *
  * @param s - The scenario.
- * @param target - The option or the operation.
+ * @param target - The option, the operation or the field.
  * @returns The cleared scenario.
  */
 export function clearReferences(s: Scenario, target: Exclude<RefTarget, { kind: "correct" }>): Scenario {
-  return sweep(s, target.kind === "option" ? optionRule(target.field, target.value) : operationRule(target.id)).scenario;
+  return sweep(s, ruleOf(target)).scenario;
 }
 

@@ -190,6 +190,8 @@ export interface OperationPanelProps {
   onDelete: () => void;
   /** The chevron of «Где отмечается»: the event in the «Реакции» tab. */
   onGoEvent: (place: EventPlace) => void;
+  /** Just added by «+» of «Операции»: «Название» takes the focus with its text selected (card 8.13). */
+  fresh?: boolean;
 }
 
 /**
@@ -210,6 +212,7 @@ export function OperationPanel(p: OperationPanelProps) {
         <CommitInput
           value={op.title}
           label="Название"
+          focusOnMount={p.fresh}
           onCommit={(t) => {
             const err = operationTitleError(s, t, op.id);
             if (err) return OPERATION_TITLE_ERRORS[err];
@@ -226,7 +229,7 @@ export function OperationPanel(p: OperationPanelProps) {
           <div className="ou-stack ou-stack--gap-1">
             {marks.map((m, i) => <PlaceRow key={i} text={m.text} label="Открыть во вкладке «Реакции»" onGo={() => p.onGoEvent(m)} />)}
           </div>
-        ) : <Text variant="body-s">Нигде не отмечается</Text>}
+        ) : <Text variant="body-s" tone="muted">Ни одна реакция не отмечает операцию</Text>}
       </FormField>
       <FormField label="В условиях цели">
         {inGoal.length ? (
@@ -235,9 +238,13 @@ export function OperationPanel(p: OperationPanelProps) {
               <Text key={i} variant="body-s">{`«${goalCheckName(s, c, i)}» — ${c.critical !== false ? "критичная, " : ""}вес ${formatWeight(c.weight ?? 1)}`}</Text>
             ))}
           </div>
-        ) : <Text variant="body-s">Не задействована</Text>}
+        ) : <Text variant="body-s" tone="muted">Не участвует</Text>}
       </FormField>
-      <Text variant="caption" tone="muted">Операция в условиях цели должна отмечаться на каждом устройстве, иначе цель там не выполнить</Text>
+      <Text variant="caption" tone="muted">
+        {marks.length || inGoal.length
+          ? "Операция в условиях цели должна отмечаться на каждом устройстве, иначе цель там не выполнить"
+          : "Операцию можно объявить и нигде не задействовать — это не ошибка"}
+      </Text>
       <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
         <Button variant="ghost" size="s" leadingIcon={<Icon name="trash-2" />} onClick={p.onDelete}>Удалить операцию</Button>
       </div>
@@ -433,7 +440,7 @@ export function GoalCheckPanel(p: GoalCheckPanelProps) {
           width={120}
           onCommit={(v) => {
             const n = Number(v.trim().replace(",", "."));
-            if (!(n > 0)) return "Вес — число больше нуля";
+            if (!(n > 0)) return "Число больше нуля";
             apply("Вес проверки", (d) => setGoalCheck(d, index, { weight: n === 1 ? undefined : n }));
             return null;
           }}

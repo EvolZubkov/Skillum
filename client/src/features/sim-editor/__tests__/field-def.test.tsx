@@ -11,7 +11,7 @@ import type { Scenario } from "@shared/sim/contract";
 import { emptyScenario } from "@shared/sim/presets";
 import { loadScreenshots } from "../document/commands";
 import { editorReducer, initEditorState } from "../document/editor-state";
-import { fieldOf, setFieldProps } from "../document/fields";
+import { deleteField, fieldOf, setFieldProps } from "../document/fields";
 import { referencesTo } from "../document/references";
 import { FieldDefPanel } from "../inspector/field-def-panel";
 import { readersText, referenceLines, referencesLead } from "../inspector/field-facts";
@@ -123,6 +123,49 @@ describe("диалог удаления варианта (5.9)", () => {
   it("«Новое поле» из дерева и с холста", () => {
     expect(fieldNewDesc("Карточка документа")).toBe("Поле станет общим для сценария и встанет в нарисованную рамку на сцене «Карточка документа»");
     expect(fieldNewDesc()).toMatch(/^Поле станет общим для сценария\./);
+  });
+});
+
+describe("удаление поля сценария (5.12)", () => {
+  /** The example with the field «рег. номер» placed and referred to by a key binding and a goal check. */
+  function withNum(): Scenario {
+    const s = example();
+    const sc = s.variants[0].scenes[0];
+    sc.fields = [
+      ...(sc.fields ?? []),
+      { field: "num", x: 0, y: 100, w: 300, h: 40, onCommit: { branches: [{ when: { valid: true }, effects: [{ hide: "courier-note" }] }] } },
+    ];
+    sc.keys = [{
+      id: "ctrl-s", keys: "Ctrl+S",
+      branches: [
+        { when: { all: [{ filled: ["num", "delivery"] }, { not: { field: "urgent", is: true } }] }, effects: [{ goto: sc.id }] },
+        { when: { field: "num", check: { answerKind: "text", join: "any", rules: [] } }, effects: [{ set: "num", value: "1" }, { show: "field:num" }, { finish: {} }] },
+      ],
+    }];
+    return s;
+  }
+
+  it("место, строка условия и условие цели — в диалоге словами эскиза", () => {
+    const s = withNum();
+    const refs = referencesTo(s, { kind: "field", field: "num" });
+    expect(referencesLead("поле", refs.length)).toBe("На поле ссылаются 4 объекта сценария. После удаления ссылки уберутся. Действие отменяется Ctrl+Z.");
+    const lines = referenceLines(s, refs, "field");
+    expect(lines[0]).toEqual({ title: "Место поля на сцене «Карточка документа»", desc: "Место уберётся со сцены" });
+    expect(lines[1].desc).toBe("Строка условия с полем уберётся; ветка и её реакции останутся");
+    expect(lines[2].desc).toMatch(/^Условие с полем уберётся — ветка без условий станет ошибкой проверок; Реакции .+ уберутся; реакция «Завершить прогон» останется$/);
+    expect(lines[3].desc).toBe("Условие с полем уберётся — проверка без условий станет ошибкой проверок");
+  });
+
+  it("одна правка: описание, места, ссылки; «Поля заполнены» теряет только это поле", () => {
+    const next = deleteField(withNum(), "num")!;
+    expect(next.fields!.map((f) => f.id)).toEqual(["delivery", "urgent"]);
+    const sc = next.variants[0].scenes[0];
+    expect(sc.fields!.map((p) => p.field)).toEqual(["delivery"]);
+    const [first, second] = sc.keys![0].branches!;
+    expect(first.when).toEqual({ all: [{ filled: ["delivery"] }, { not: { field: "urgent", is: true } }] });
+    expect(second).toEqual({ when: { all: [] }, effects: [{ finish: {} }] });
+    expect(next.goal!.checks[0].when).toEqual({ all: [] });
+    expect(deleteField(next, "num")).toBeNull();
   });
 });
 

@@ -25,6 +25,7 @@
  * Pure and framework-free: the server runs it on upload, save and publication, tests directly.
  */
 import schema from "../../docs/specs/sim-scenario/scenario.schema.json";
+import { unreachableBranches } from "./branch-reach";
 import {
   CONTRACT_VERSION,
   SCENARIO_FORMAT,
@@ -111,7 +112,8 @@ export type IssueWhere =
    * An event of a scene, where its reactions and branches are (decision Э4-12): `enter`, `zone:<id>`, `key:<id>`,
    * `field:<field>` — the «Реакции» tab of the editor.
    */
-  | { kind: "event"; device: string; scene: string; event: string }
+  /** `branch` — the branch the problem is about, from 0 (a branch that never fires). */
+  | { kind: "event"; device: string; scene: string; event: string; branch?: number }
   | { kind: "route"; device: string; route: string };
 
 /** One problem with its level and place. */
@@ -791,6 +793,13 @@ class ModelCheck {
       this.checkEffects(b.effects, at, scope, scenes, graph, b.when !== undefined);
     });
     if (r.otherwise) this.checkEffects(r.otherwise, `${what}, иначе`, scope, scenes, graph, true);
+    // Branches that never fire (owner, 2026-12-13): the link of the warning leads to the branch itself.
+    for (const u of unreachableBranches(r)) {
+      const place: IssueWhere = this.at.kind === "event" ? { ...this.at, branch: u.branch } : this.at;
+      this.warn(u.reason === "never"
+        ? `${what}: условие ветки ${u.branch + 1} не выполняется никогда`
+        : `${what}: ветка ${u.branch + 1} не сработает никогда — ветка ${u.by + 1} выше шире`, place);
+    }
   }
 
   private checkEffects(

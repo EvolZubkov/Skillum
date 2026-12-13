@@ -2,7 +2,8 @@
  * @module features/sim-editor/tree/row-menus
  * @description The menus of a tree row: «…» and the right click on a scene (card 3.4) and «+» of a
  * scene, «Добавить в сцену» (card 3.3), «+» of the «Поля» branch (plan Э4), «…» of an event of the «Реакции» tab
- * (plan Э4, task 4), «…» of a key binding (plan Э4, task 5). Items whose action belongs to a later stage stand in place,
+ * (plan Э4, task 4), «…» of a key binding (plan Э4, task 5), of a field, an operation and a goal check (cards 3.20, 3.22,
+ * 3.23). Items whose action belongs to a later stage stand in place,
  * disabled (plan Э2, decision Э2-9); «Переместить вверх» of the first row and «вниз» of the last, and
  * «Сделать стартовой» of the start scene are disabled too.
  */
@@ -65,7 +66,7 @@ export function fieldAddMenu(): (MenuEntry | MenuDividerEntry)[] {
  */
 export function eventRowMenu(written: boolean, source: boolean): (MenuEntry | MenuDividerEntry)[] {
   return [
-    item("rxAddEffect", "Добавить реакцию", "plus", { disabled: written }),
+    item("rxAddEffect", "Добавить реакцию", "plus", { disabled: written ? "У события уже есть реакции: добавляйте их в ветку" : false }),
     item("rxAddCase", "Добавить условие", "split"),
     DIV,
     item("rxSource", "Перейти к источнику", "arrow-right", { disabled: !source }),
@@ -104,6 +105,15 @@ export function operationRowMenu(): (MenuEntry | MenuDividerEntry)[] {
  */
 export function goalCheckRowMenu(): (MenuEntry | MenuDividerEntry)[] {
   return [item("delete", "Удалить проверку", "trash-2", { danger: true })];
+}
+
+/**
+ * The menu of a field row of the «Поля» branch and of the «…» of its properties (card 3.20).
+ *
+ * @returns The entries.
+ */
+export function fieldRowMenu(): (MenuEntry | MenuDividerEntry)[] {
+  return [item("delete", "Удалить поле", "trash-2", { danger: true })];
 }
 
 /**

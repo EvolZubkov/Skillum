@@ -411,7 +411,11 @@ export function reactionsTree(s: Scenario, v: Variant, thumbOf: (sc: Scene) => s
       const rows = branchRows(s, v, sc, r!, refusal);
       return {
         key: selectionKey(sel), sel, label: title, icon, menu: true, add: "case", open: true,
-        children: rows.map((rx, i) => ({ key: `${selectionKey(sel)}|row=${i}`, sel, label: rx.cond ?? rx.acts.join(", "), rx })),
+        // A row of a branch leads to the branch in the panel (decision Э4-12); «иначе» — to the event.
+        children: rows.map((rx, i) => {
+          const at: Selection = i < (r!.branches?.length ?? 0) ? { ...sel, branch: i } : sel;
+          return { key: at === sel ? `${selectionKey(sel)}|row=${i}` : selectionKey(at), sel: at, label: rx.cond ?? rx.acts.join(", "), rx };
+        }),
       };
     };
     const group = (label: string, icon: string, events: SceneEvent[]): TreeItem[] => {
@@ -613,6 +617,9 @@ export function newEffect(s: Scenario, v: Variant, scene: Scene, kind: EffectKin
 /** The highest delay of a reaction (exchange-format.md, section 6.1). */
 export const MAX_DELAY = 60000;
 
+/** The message under «Задержка, мс» for anything but a whole number in range. */
+export const DELAY_ERROR = "Целое число от 0 до 60 000";
+
 /**
  * The check of a delay typed into «Задержка, мс».
  *
@@ -622,7 +629,6 @@ export const MAX_DELAY = 60000;
 export function delayError(text: string): string | null {
   const t = text.trim();
   if (!t) return null;
-  if (!/^\d+$/.test(t)) return "Введите целое число миллисекунд";
-  if (Number(t) > MAX_DELAY) return "Задержка — от 0 до 60 000 мс";
-  return null;
+  // One text for both cases, as the other number fields of the editor (owner, 2026-12-13).
+  return /^\d+$/.test(t) && Number(t) <= MAX_DELAY ? null : DELAY_ERROR;
 }

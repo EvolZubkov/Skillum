@@ -54,7 +54,7 @@ import { ReferencesDialog } from "../inspector/references-dialog";
 import { PresetDialog } from "../inspector/device-panel";
 import { presetChange, setDevicePreset, type PresetChange } from "../document/scenario-props";
 import { referenceLines, referencesLead } from "../inspector/field-facts";
-import { addField, addFieldPlace, addFieldWithPlace, removeOption, renameFieldId, setListImage, type FieldKind } from "../document/fields";
+import { addField, addFieldPlace, addFieldWithPlace, deleteField, removeOption, renameFieldId, setListImage, type FieldKind } from "../document/fields";
 import { referencesTo } from "../document/references";
 import { chordOf, isTextField, resolveKey } from "../keymap";
 import { ProblemsList } from "../problems/problems-panel";
@@ -83,14 +83,14 @@ import {
   elementWithNew, pastedTitle, placeOfElement, replacedText, replaceMediaFile, replaceWith, replaceWithNew, sameSize,
   type FitMode,
 } from "../media/replace";
-import { eventRowMenu, fieldAddMenu, goalCheckRowMenu, keyRowMenu, operationRowMenu, sceneAddMenu, sceneRowMenu } from "../tree/row-menus";
+import { eventRowMenu, fieldAddMenu, fieldRowMenu, goalCheckRowMenu, keyRowMenu, operationRowMenu, sceneAddMenu, sceneRowMenu } from "../tree/row-menus";
 import { addGoalCheck, addOperation, deleteOperation, newOperationTitle, removeGoalCheck, renameOperationId } from "../document/goal";
 import { firstGoalAtoms, type EventPlace } from "../inspector/goal-facts";
 import type { Pipette } from "../inspector/look-fields";
 import { addKey, removeKey } from "../document/keys";
-import { addBranch, reactionsOfEvent, withEvent } from "../document/reactions";
+import { addBranch, makeFinale, reactionsOfEvent, withEvent } from "../document/reactions";
 import { EMPTY_WHEN } from "../document/conditions";
-import { eventOf, eventSelection, newEffect, reactionsTree, sourceSelection } from "../reactions/reactions-model";
+import { eventOf, eventSelection, eventTitle, newEffect, reactionsTree, sourceSelection } from "../reactions/reactions-model";
 import { ScenarioTree } from "../tree/scenario-tree";
 import { buildTree, defaultExpanded, openByDefault, thumbOf, type TreeItem } from "../tree/tree-model";
 import { Icon } from "./icons";
@@ -355,6 +355,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const [leftW, setLeftW] = useState(LEFT_W.def);
   const [imagesH, setImagesH] = useState<number | null>(null);
   const [rightW, setRightW] = useState(RIGHT_W.def);
+  // The operation just added by «+» of «Операции»: its title takes the focus once (card 8.13).
+  const [freshOperation, setFreshOperation] = useState<string | null>(null);
 
   const root = useMemo(() => buildTree(present), [present]);
   const autoOpen = useMemo(() => openByDefault(root), [root]);
@@ -380,6 +382,9 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const selKeyNow = st.selection ? selectionKey(st.selection) : "";
   useEffect(() => {
     setKeyRec((kr) => (kr && kr.key !== null && selKeyNow !== selectionKey({ kind: "key", device: kr.device, scene: kr.scene, key: kr.key }) ? null : kr));
+  }, [selKeyNow]);
+  useEffect(() => {
+    setFreshOperation((f) => (f && selKeyNow !== selectionKey({ kind: "operation", operation: f }) ? null : f));
   }, [selKeyNow]);
   /**
    * The pipette (card 8.8, decision Э4-25): the colour field it is on, what takes the colour, and the object whose
@@ -429,6 +434,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const [optionDel, setOptionDel] = useState<{ field: string; value: string } | null>(null);
   /** The operation whose «Удалить» waits for the dialog of its references (card 8.16). */
   const [operationDel, setOperationDel] = useState<string | null>(null);
+  // A field of the scenario asked to be deleted: the dialog of its references (card 5.12).
+  const [fieldDel, setFieldDel] = useState<string | null>(null);
   // A new preset whose screenshots stop matching waits for «Сменить» (decision Э4-19, card 9.10).
   // A font problem opens «Шрифты» of the look (decision Э4-12): the count remounts the panel with that section open.
   const [lookFonts, setLookFonts] = useState(0);
@@ -907,7 +914,12 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       const sc = sceneOf(stRef.current.history.present, w.device, w.scene);
       const r = sc ? reactionsOfEvent(sc, eventOf(w.event)) : undefined;
       const written = !!r && (r.branches !== undefined || r.otherwise !== undefined);
-      setMenu({ label: "Действия с событием", at, entries: eventRowMenu(written, w.event !== "enter") });
+      setMenu({ label: sc ? `Действия с событием «${eventTitle(stRef.current.history.present, sc, eventOf(w.event))}»` : "Действия с событием", at, entries: eventRowMenu(written, w.event !== "enter") });
+      return;
+    }
+    if (w.kind === "field") {
+      const f = stRef.current.history.present.fields?.find((x) => x.id === w.field);
+      setMenu({ label: `Действия с полем «${f?.title ?? w.field}»`, at, entries: fieldRowMenu() });
       return;
     }
     if (w.kind === "operation") {
@@ -952,7 +964,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const inspectorMenuAt = (at: { x: number; y: number }) => {
     const cur = stRef.current.selection;
     if (cur?.kind === "media") mediaMenuAt(cur.media, at);
-    else if (cur?.kind === "zone" || cur?.kind === "element" || cur?.kind === "fieldPlace" || cur?.kind === "event" || cur?.kind === "key" || cur?.kind === "operation" || cur?.kind === "goalCheck") rowMenuAt(cur, at);
+    else if (cur?.kind === "zone" || cur?.kind === "element" || cur?.kind === "fieldPlace" || cur?.kind === "event" || cur?.kind === "key" || cur?.kind === "operation" || cur?.kind === "goalCheck" || cur?.kind === "field") rowMenuAt(cur, at);
     else sceneMenuAt(at);
   };
 
@@ -1374,6 +1386,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       }
       case "delete":
         if (cur?.kind === "operation") { onDeleteOperation(cur.operation); break; }
+        if (cur?.kind === "field") { onDeleteField(cur.field); break; }
         if (cur?.kind === "goalCheck") { apply("Удалить проверку", (d) => removeGoalCheck(d, cur.index), { kind: "goal" }); break; }
         if (cur?.kind === "key") { apply("Удалить сочетание клавиш", (d) => removeKey(d, cur.device, cur.scene, cur.key), { kind: "scene", device: cur.device, scene: cur.scene }); break; }
         if (removeSelectedVertex()) break;
@@ -1606,8 +1619,11 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       setMenu({ label: "Новое поле", at, entries: fieldAddMenu() });
     } else if (item.add === "operation") {
       const r = addOperation(present, newOperationTitle(present));
-      if (r) apply("Добавить операцию", () => r.scenario, { kind: "operation", operation: r.id });
-    } else if (item.add === "goalCheck") {
+      if (r) {
+        setFreshOperation(r.id);
+        apply("Добавить операцию", () => r.scenario, { kind: "operation", operation: r.id });
+      }
+    } else if (item.add === "goalCheck" && !item.addOff) {
       const r = addGoalCheck(present, firstGoalAtoms(present));
       if (r) apply("Добавить проверку", () => r.scenario, { kind: "goalCheck", index: r.index });
     } else if (item.add === "case" && item.sel.kind === "event") {
@@ -1644,6 +1660,13 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     const doc = stRef.current.history.present;
     if (referencesTo(doc, { kind: "operation", id: operation }).length) setOperationDel(operation);
     else apply("Удалить операцию", (d) => deleteOperation(d, operation), { kind: "section", section: "operations" });
+  };
+
+  /** «Удалить поле»: without references at once, else the dialog of card 5.12. */
+  const onDeleteField = (field: string) => {
+    const doc = stRef.current.history.present;
+    if (referencesTo(doc, { kind: "field", field }).length) setFieldDel(field);
+    else apply("Удалить поле", (d) => deleteField(d, field), { kind: "section", section: "fields" });
   };
 
   /** The chevron of a place: the scene for its entering, else the event in the «Реакции» tab. */
@@ -1866,21 +1889,31 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
               tab={leftTab}
               onTab={setLeftTab}
               reactions={(
-                <ScenarioTree
-                  root={rxRoot}
-                  hideRoot
-                  ariaLabel="Реакции сценария"
-                  selection={sel}
-                  expanded={rxExpanded}
-                  onExpandedChange={onRxExpanded}
-                  onSelect={(where) => dispatch({ type: "select", where })}
-                  onAdd={onTreeAdd}
-                  onRowMenu={onTreeMenu}
-                  renaming={null}
-                  onRename={() => undefined}
-                  onRenameEnd={() => undefined}
-                  mediaUrl={(f) => f}
-                />
+                // The tab lists the scenes of the current device only: its caption says which (card 6.1).
+                <div className="ou-stack ou-stack--gap-1">
+                  {variant && (
+                    <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
+                      <span className="ou-tree__ico"><Icon name="monitor" size={16} /></span>
+                      <Text variant="body-s" weight="semibold">{variant.title}</Text>
+                      <Text variant="caption" tone="muted">{`${variant.screen.w} × ${variant.screen.h}`}</Text>
+                    </div>
+                  )}
+                  <ScenarioTree
+                    root={rxRoot}
+                    hideRoot
+                    ariaLabel="Реакции сценария"
+                    selection={sel}
+                    expanded={rxExpanded}
+                    onExpandedChange={onRxExpanded}
+                    onSelect={(where) => dispatch({ type: "select", where })}
+                    onAdd={onTreeAdd}
+                    onRowMenu={onTreeMenu}
+                    renaming={null}
+                    onRename={() => undefined}
+                    onRenameEnd={() => undefined}
+                    mediaUrl={(f) => f}
+                  />
+                </div>
               )}
               structure={(
                 <ScenarioTree
@@ -1921,6 +1954,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
               pipette={pipetteHost}
               onRenameScene={(d, x, title) => apply("Переименовать сцену", (doc) => renameScene(doc, d, x, title))}
               onMakeStart={(d, x) => apply("Сделать сцену стартовой", (doc) => setStartScene(doc, d, x))}
+              onMakeFinale={(d, x) => apply("Сделать сцену финальной", (doc) => makeFinale(doc, d, x))}
               onMenu={inspectorMenuAt}
               onSceneId={onSceneId}
               vertex={st.vertex}
@@ -1951,6 +1985,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
               onCancelNewKey={() => setKeyRec(null)}
               onOperationId={onOperationId}
               onDeleteOperation={onDeleteOperation}
+              freshOperation={freshOperation}
               onGoPlace={onGoPlace}
               lookFonts={sel?.kind === "look" ? lookFonts : 0}
               onPreset={(device, key) => {
@@ -2111,6 +2146,23 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
             onDelete={() => {
               setOptionDel(null);
               apply("Убрать вариант", (d) => removeOption(d, f.id, o.value));
+            }}
+          />
+        );
+      })()}
+      {fieldDel && (() => {
+        const f = present.fields?.find((x) => x.id === fieldDel);
+        if (!f) return null;
+        const refs = referencesTo(present, { kind: "field", field: f.id });
+        return (
+          <ReferencesDialog
+            title={`Удалить поле «${f.title ?? f.id}»?`}
+            description={referencesLead("поле", refs.length)}
+            lines={referenceLines(present, refs, "field")}
+            onClose={() => setFieldDel(null)}
+            onDelete={() => {
+              setFieldDel(null);
+              apply("Удалить поле", (d) => deleteField(d, f.id), { kind: "section", section: "fields" });
             }}
           />
         );

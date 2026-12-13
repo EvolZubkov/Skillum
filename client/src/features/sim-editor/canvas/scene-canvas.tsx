@@ -638,11 +638,10 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
     const f = frameOf(shown, scene, { kind: "element", id: el.id });
     const media = shown.media.find((m) => m.id === el.media);
     if (!f || !media) return null;
-    // The shadow of «Вид информационной системы», at the scale of the view (decision Э4-22); without one the editor
-    // still marks an element that casts it.
-    const look = shown.look?.shadow;
-    const filter = el.shadow && look ? shadowFilter({ shadow: { ...look, dx: (look.dx ?? 0) * scale, dy: (look.dy ?? 8) * scale, blur: (look.blur ?? 24) * scale } }, true) : "";
-    const cls = ["tb-simed-el", selected ? "is-selected" : "", fileOver?.element === el.id ? "is-droptarget" : "", el.hidden ? "is-hidden-el" : "", el.shadow && !filter ? "tb-simed-el--shadow" : ""].filter(Boolean).join(" ");
+    // The shadow of «Вид информационной системы» at the scale of the view (decision Э4-22), the player's default
+    // when the scenario sets none.
+    const filter = shadowFilter(shown.look, el.shadow, scale);
+    const cls = ["tb-simed-el", selected ? "is-selected" : "", fileOver?.element === el.id ? "is-droptarget" : "", el.hidden ? "is-hidden-el" : ""].filter(Boolean).join(" ");
     return (
       <ElementView key={el.id} cls={cls} src={media.file} style={filter ? { ...boxStyle(f), filter } : boxStyle(f)} handles={selected && single?.kind === "element" && hasHandles(scene, single) ? <span style={boxStyle(f)}>{handles(f)}</span> : null} />
     );

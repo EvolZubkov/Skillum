@@ -10,7 +10,7 @@
  *
  * Every change is a named command of `document/reactions` (decision Э4-1); an empty event is not written (Э4-3).
  */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, FormField, IconButton, Text } from "@skillum/ui-kit";
 import type { Effect, ReactionWhen, Scenario, Scene, Variant } from "@shared/sim/contract";
 import { EMPTY_WHEN } from "../document/conditions";
@@ -82,6 +82,17 @@ export function EventPanel(p: EventPanelProps) {
   const [drag, setDrag] = useState<number | null>(null);
   const anchor = useRef<HTMLDivElement | null>(null);
   const source = sourceText(s, sc, event);
+  // A branch named by the selection (a problem link, a branch row of the tree): scrolled to and lit for a moment.
+  const caseEls = useRef(new Map<number, HTMLDivElement>());
+  const [lit, setLit] = useState<number | null>(null);
+  const target = p.sel.branch;
+  useEffect(() => {
+    if (target === undefined) return;
+    caseEls.current.get(target)?.scrollIntoView?.({ block: "nearest" });
+    setLit(target);
+    const t = window.setTimeout(() => setLit(null), 1600);
+    return () => window.clearTimeout(t);
+  }, [target]);
 
   const firstEffect = (): Effect => newEffect(s, v, sc, "goto") ?? { finish: {} };
   /** Adds a reaction to a list and opens its popover. */
@@ -125,7 +136,9 @@ export function EventPanel(p: EventPanelProps) {
     return (
       <div
         key={i}
-        className={`tb-simed-sw__case${drag !== null && drag !== i ? " is-droptarget-zone" : ""}`}
+        ref={(el) => { if (el) caseEls.current.set(i, el); else caseEls.current.delete(i); }}
+        data-branch={i + 1}
+        className={`tb-simed-sw__case${drag !== null && drag !== i ? " is-droptarget-zone" : ""}${lit === i ? " is-lit" : ""}`}
         onDragOver={(e) => { if (drag !== null) e.preventDefault(); }}
         onDrop={(e) => {
           e.preventDefault();

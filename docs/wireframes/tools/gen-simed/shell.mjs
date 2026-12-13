@@ -122,7 +122,7 @@ export const fieldIcon = (id) => (Object.values(S).some((s) => (s.fields ?? []).
 export function node(o) {
   const { label, meta = '', tags = '', thumb, sel, open, kids, icon, mono } = o;
   const leaf = !kids;
-  return `<li class="ou-tree__node${leaf ? ' is-leaf' : ''}${open ? ' is-open' : ''}${sel ? ' is-selected' : ''}${o.cls ? ` ${o.cls}` : ''}" role="treeitem"><div class="ou-tree__row"${o.go ? ` onclick="showState(null,'${o.go}')"` : ''}><button type="button" class="ou-tree__toggle"${open ? ' aria-expanded="true"' : ''} aria-label="${open ? 'Свернуть' : 'Развернуть'}">${ic('chevron-right', 12)}</button>${thumb ? `<img class="tb-simed-thumb" src="${thumb}" alt="" />` : ''}${icon ? `<span class="ou-tree__ico"${o.iconColor ? ` style="color:${o.iconColor}"` : ''}>${ic(icon, 16)}</span>` : ''}<span class="ou-tree__label" title="${String(label).replace(/<[^>]*>/g, '').replace(/"/g, '&quot;')}">${mono ? `<span class="ou-text ou-text--mono-s">${label}</span>` : label}</span>${tags}${meta && !sel ? `<span class="ou-tree__meta">${meta}</span>` : ''}${o.trail ?? ''}${sel ? `${(!leaf || o.canAdd) && !o.noAdd ? ibtn('plus', 'Добавить', { s: 'xs' }) : ''}${ibtn('ellipsis', 'Действия', { s: 'xs' })}` : ''}</div>${kids ? `<ul class="ou-tree__children" role="group">${kids}</ul>` : ''}</li>`;
+  return `<li class="ou-tree__node${leaf ? ' is-leaf' : ''}${open ? ' is-open' : ''}${sel ? ' is-selected' : ''}${o.cls ? ` ${o.cls}` : ''}" role="treeitem"><div class="ou-tree__row"${o.go ? ` onclick="showState(null,'${o.go}')"` : ''}><button type="button" class="ou-tree__toggle"${open ? ' aria-expanded="true"' : ''} aria-label="${open ? 'Свернуть' : 'Развернуть'}">${ic('chevron-right', 12)}</button>${thumb ? `<img class="tb-simed-thumb" src="${thumb}" alt="" />` : ''}${icon ? `<span class="ou-tree__ico"${o.iconColor ? ` style="color:${o.iconColor}"` : ''}>${ic(icon, 16)}</span>` : ''}<span class="ou-tree__label" title="${String(label).replace(/<[^>]*>/g, '').replace(/"/g, '&quot;')}">${mono ? `<span class="ou-text ou-text--mono-s">${label}</span>` : label}</span>${tags}${meta && !sel ? `<span class="ou-tree__meta">${meta}</span>` : ''}${o.trail ?? ''}${sel ? `${o.addOff ? `<span class="ou-tip is-open" data-placement="left">${ibtn('plus', 'Добавить', { s: 'xs', dis: true })}<span class="ou-tip__bubble ou-tip__bubble--wrap" role="tooltip" style="width:var(--wf-size-240)">${o.addOff}</span></span>` : (!leaf || o.canAdd) && !o.noAdd ? ibtn('plus', 'Добавить', { s: 'xs' }) : ''}${ibtn('ellipsis', 'Действия', { s: 'xs' })}` : ''}</div>${kids ? `<ul class="ou-tree__children" role="group">${kids}</ul>` : ''}</li>`;
 }
 
 /**
@@ -290,7 +290,8 @@ export function tree(o = {}) {
     stageNodes = stageBody(ids, 'all');
   }
   const fieldKids = empty ? '' : SC.fields.map((f) => node({ label: f.title, icon: fieldIcon(f.id), sel: sel.kind === 'field-def' && sel.id === f.id })).join('');
-  const fields = node({ label: 'Поля', icon: 'text-cursor-input', meta: String(empty ? 0 : SC.fields.length), open: sel.kind === 'field-def', kids: fieldKids, cls: noPlace });
+  // «+» of «Поля» opens the kinds of a new field (owner, 2026-12-13): the field is created in the scenario, without a place.
+  const fields = node({ label: 'Поля', icon: 'text-cursor-input', meta: String(empty ? 0 : SC.fields.length), open: sel.kind === 'field-def', sel: sel.kind === 'fields', canAdd: true, kids: fieldKids, cls: noPlace });
   const menus = o.menus ? node({ label: 'Меню', icon: 'square-menu', meta: '3', open: true, sel: sel.kind === 'menus', kids: o.menus, cls: noPlace }) : '';
   // Operations (decision 86): common to every device, under the fields; the meta says whether the goal checks one.
   const goalOps = o.goalOps ?? [];
@@ -299,7 +300,8 @@ export function tree(o = {}) {
   const operations = o.research ? '' : node({ label: 'Операции', icon: 'list-checks', meta: String(empty ? 0 : OPERATIONS.length), open: sel.kind === 'operation', kids: opKids, cls: noPlace });
   // A goal check is a condition over fields and operations (decision 86): named after its field or operation.
   const checkKids = empty ? '' : SC.goal.checks.map((c) => node({ label: checkName(c), icon: 'circle-check', meta: `${c.critical ? 'критичная · ' : ''}вес ${c.weight}`, sel: sel.kind === 'check' && sel.id === checkKey(c) })).join('');
-  const goal = o.research ? '' : node({ label: 'Цель', icon: 'target', meta: `проверок ${empty ? 0 : SC.goal.checks.length + goalOps.length}`, open: sel.kind === 'check' || sel.kind === 'goal', sel: sel.kind === 'goal', kids: checkKids, cls: noPlace });
+  // With neither fields nor operations a goal check has nothing to name: «+» is unavailable and says why (owner, 2026-12-13).
+  const goal = o.research ? '' : node({ label: 'Цель', icon: 'target', meta: `проверок ${empty ? 0 : SC.goal.checks.length + goalOps.length}`, open: sel.kind === 'check' || sel.kind === 'goal', sel: sel.kind === 'goal', canAdd: true, addOff: empty && sel.kind === 'goal' ? 'Сначала добавьте поле или операцию: условию проверки нужно, что проверять' : undefined, kids: checkKids, cls: noPlace });
   // «Вид информационной системы» (decision 48): the look inside the frame and the scenario's fonts, one node of the common part.
   const look = node({ label: 'Вид информационной системы', icon: 'palette', meta: empty ? '' : 'Golos Text', sel: sel.kind === 'look', go: sel.kind === 'look' || o.place ? undefined : 'look', cls: noPlace });
   const deviceKids = devs.map((d) => node({ label: d.title, icon: d.icon, meta: d.size, sel: sel.kind === 'device' && sel.id === d.id })).join('');

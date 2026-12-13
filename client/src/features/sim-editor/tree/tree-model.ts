@@ -29,6 +29,9 @@ export type TreeAdd =
   /** Adds an object of a later stage: stands in place, disabled. */
   | "later";
 
+/** Why «+» of «Цель» is unavailable in a scenario without fields and operations (card 8.17). */
+export const GOAL_ADD_OFF = "Сначала добавьте поле или операцию: условию проверки нужно, что проверять";
+
 /** A row of the tree. */
 export interface TreeItem {
   key: string;
@@ -44,6 +47,8 @@ export interface TreeItem {
   /** A muted placeholder row: «Сцен пока нет». */
   placeholder?: boolean;
   add?: TreeAdd;
+  /** «+» stands disabled with this tip: what to do first (card 8.17). */
+  addOff?: string;
   /** The label is an id, set in a monospace face. */
   mono?: boolean;
   /** The eye of «Скрыто»: `true` — hidden (decision 75). */
@@ -222,7 +227,7 @@ export function buildTree(s: Scenario): TreeItem {
 
   const fields = s.fields ?? [];
   kids.push(section({ kind: "section", section: "fields" }, "Поля", "text-cursor-input", String(fields.length),
-    fields.map((f) => { const sel: Selection = { kind: "field", field: f.id }; return { key: selectionKey(sel), sel, label: f.title ?? f.id, icon: fieldIcon(s, f) }; }),
+    fields.map((f) => { const sel: Selection = { kind: "field", field: f.id }; return { key: selectionKey(sel), sel, label: f.title ?? f.id, icon: fieldIcon(s, f), menu: true }; }),
     "fieldMenu"));
   if (control) {
     const inGoal = goalOperations(s);
@@ -239,8 +244,9 @@ export function buildTree(s: Scenario): TreeItem {
     const sel: Selection = { kind: "goal" };
     kids.push({
       key: selectionKey(sel), sel, label: "Цель", icon: "target", meta: `проверок ${checks.length}`,
-      // A check needs a first condition: an operation or a field to name.
-      add: (s.operations ?? []).length || fields.length ? "goalCheck" : undefined,
+      // A check needs a first condition: an operation or a field to name; until then «+» says so (card 8.17).
+      add: "goalCheck",
+      addOff: (s.operations ?? []).length || fields.length ? undefined : GOAL_ADD_OFF,
       children: checks.map((c, index) => {
         const cs: Selection = { kind: "goalCheck", index };
         return { key: selectionKey(cs), sel: cs, label: goalCheckName(s, c, index), icon: "circle-check", menu: true, meta: `${c.critical !== false ? "критичная · " : ""}вес ${c.weight ?? 1}` };

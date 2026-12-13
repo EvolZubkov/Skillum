@@ -44,8 +44,9 @@ describe("дерево «Структура»", () => {
     const root = buildTree(withScenes("a"));
     const byLabel = Object.fromEntries(root.children!.map((c) => [c.label, c.add]));
     expect(byLabel).toMatchObject({ Поля: "fieldMenu", Операции: "operation", Устройства: "later", Сцены: "scene" });
-    // No operation and no field: a goal check has nothing to name.
-    expect(byLabel["Цель"]).toBeUndefined();
+    // No operation and no field: a goal check has nothing to name, «+» stands disabled with a tip (card 8.17).
+    expect(byLabel["Цель"]).toBe("goalCheck");
+    expect(root.children!.find((c) => c.label === "Цель")?.addOff).toMatch(/^Сначала добавьте поле или операцию/);
     expect(byLabel["Вид информационной системы"]).toBeUndefined();
     const folder = root.children!.at(-1)!.children![0];
     expect(folder.add).toBe("scene");

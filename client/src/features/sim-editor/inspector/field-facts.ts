@@ -63,6 +63,9 @@ export function readersText(s: Scenario, f: FieldDef): string {
   return unset ? `Не задано — поле никогда не бывает неверным. ${readers} — пока значение не задано, это ошибки проверок` : readers;
 }
 
+/** What a deletion dialog deletes: the texts of an option, an operation and a field differ (cards 5.9, 8.16, 5.12). */
+export type RefWhat = "option" | "operation" | "field";
+
 /** One line of the deletion dialog: where the reference is and what becomes of it. */
 export interface RefLine {
   title: string;
@@ -121,14 +124,18 @@ export function referencePlace(s: Scenario, r: Reference): string {
  * @param what - What is deleted.
  * @returns The description of the line.
  */
-export function referenceChange(s: Scenario, r: Reference, what: "option" | "operation" = "option"): string {
+export function referenceChange(s: Scenario, r: Reference, what: RefWhat = "option"): string {
   const out: string[] = [];
+  if (r.gone) return "Место уберётся со сцены";
   if (r.frames) out.push(r.frames === 1 ? "Рамки отметки и зоны нажатия варианта удалятся" : "Рамки и строки списка варианта удалятся");
   if (r.values?.includes("initial")) out.push("Начальное значение станет «не выбрано»");
   if (r.values?.includes("correct")) out.push("Верное значение станет «не задано», «Неверный ввод — сбой» выключится");
   const owner = r.where.kind === "goalCheck" ? "проверка" : r.where.kind === "milestone" ? "веха" : r.where.kind === "trap" ? "ловушка" : "ветка";
-  const subject = what === "operation" ? "Условие с операцией уберётся" : "Условие очистится";
-  if (r.condition === "cleared") out.push(`${subject} — ${owner} без ${what === "operation" ? "условий" : "условия"} станет ошибкой проверок`);
+  const subject = what === "operation" ? "Условие с операцией уберётся" : what === "field" ? "Условие с полем уберётся" : "Условие очистится";
+  if (r.condition === "cleared") out.push(`${subject} — ${owner} без ${what === "option" ? "условия" : "условий"} станет ошибкой проверок`);
+  // A branch that only loses a row of its condition stays with its reactions (card 5.12).
+  const rowOnly = what === "field" && r.condition === "trimmed" && owner === "ветка" && !r.removed?.length;
+  if (rowOnly) return "Строка условия с полем уберётся; ветка и её реакции останутся";
   if (r.condition === "trimmed") out.push(`${subject === "Условие очистится" ? "Условие с вариантом уберётся" : subject}, остальные условия останутся`);
   // An operation needs no name inside its own dialog: «Отметить операцию».
   const fx = (e: Effect) => `«${"operation" in e ? "Отметить операцию" : describeEffect(s, e)}»`;
@@ -145,17 +152,17 @@ export function referenceChange(s: Scenario, r: Reference, what: "option" | "ope
  *
  * @param s - The scenario.
  * @param refs - The references.
- * @param what - What is deleted: the texts of an option and of an operation differ (cards 5.9, 8.16).
+ * @param what - What is deleted: the texts of an option, an operation and a field differ (cards 5.9, 8.16, 5.12).
  * @returns The lines, in document order.
  */
-export function referenceLines(s: Scenario, refs: readonly Reference[], what: "option" | "operation" = "option"): RefLine[] {
+export function referenceLines(s: Scenario, refs: readonly Reference[], what: RefWhat = "option"): RefLine[] {
   return refs.map((r) => ({ title: referencePlace(s, r), desc: referenceChange(s, r, what) }));
 }
 
 /**
  * «На вариант ссылаются N объектов сценария» with the number agreeing.
  *
- * @param what - «вариант» or «операцию».
+ * @param what - «вариант», «операцию» or «поле»: the references of an option are cleared, the others removed.
  * @param n - The number of references.
  * @returns The sentence.
  */
@@ -164,5 +171,5 @@ export function referencesLead(what: string, n: number): string {
   const ones = n % 10;
   const verb = ones === 1 && tens !== 11 ? "ссылается" : "ссылаются";
   const noun = ones === 1 && tens !== 11 ? "объект" : ones >= 2 && ones <= 4 && (tens < 12 || tens > 14) ? "объекта" : "объектов";
-  return `На ${what} ${verb} ${n} ${noun} сценария. После удаления ссылки ${what === "операцию" ? "уберутся" : "очистятся"}. Действие отменяется Ctrl+Z.`;
+  return `На ${what} ${verb} ${n} ${noun} сценария. После удаления ссылки ${what === "вариант" ? "очистятся" : "уберутся"}. Действие отменяется Ctrl+Z.`;
 }

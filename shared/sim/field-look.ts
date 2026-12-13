@@ -25,12 +25,6 @@ export const DEFAULT_SELECTION = { background: "#2563EB", color: "#FFFFFF" } as 
 /** Defaults of the shadow of elements with `shadow` (decision 109). */
 export const DEFAULT_SHADOW = { color: "#000000", opacity: 0.25, dx: 0, dy: 8, blur: 24 } as const;
 
-/**
- * Defaults of the player's focus ring. The player does not draw the ring yet; these are what the editor shows for a
- * scenario that sets none.
- */
-export const DEFAULT_FOCUS_RING = { color: "#2563EB", width: 3, offset: 2 } as const;
-
 /** Fonts every player falls back to after the scenario's own. */
 const PLAYER_FONTS = ["\"Segoe UI\"", "Arial", "sans-serif"];
 
@@ -124,14 +118,16 @@ export function rgba(color: Color | undefined, opacity: number): string {
 }
 
 /**
- * The CSS filter of the shadow of an element with `shadow`, or an empty string.
+ * The CSS filter of the shadow of an element with `shadow`, or an empty string. A scenario without `look.shadow` casts
+ * `DEFAULT_SHADOW`: the player and the editor canvas draw one and the same default (owner, 2026-12-13).
  *
  * @param look - The look of the scenario.
  * @param casts - Whether the element casts the shadow.
+ * @param scale - The scale of the view: offsets and blur grow with it; 1 in the player.
  * @returns The filter.
  */
-export function shadowFilter(look: Look | undefined, casts: boolean | undefined): string {
-  const s = look?.shadow;
-  if (!casts || !s) return "";
-  return `drop-shadow(${s.dx ?? 0}px ${s.dy ?? 8}px ${s.blur ?? 24}px ${rgba(s.color, s.opacity ?? 0.25)})`;
+export function shadowFilter(look: Look | undefined, casts: boolean | undefined, scale = 1): string {
+  if (!casts) return "";
+  const s = { ...DEFAULT_SHADOW, ...look?.shadow };
+  return `drop-shadow(${s.dx * scale}px ${s.dy * scale}px ${s.blur * scale}px ${rgba(s.color, s.opacity)})`;
 }

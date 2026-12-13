@@ -7,9 +7,9 @@
  * «иначе»; the texts of reactions and conditions; the first values of the kinds; the checks warn of reactions after
  * the end of a run.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { useState } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { Scenario } from "@shared/sim/contract";
 import { emptyScenario } from "@shared/sim/presets";
 import { validateScenario } from "@shared/sim/validate";
@@ -105,6 +105,9 @@ describe("дерево вкладки «Реакции»", () => {
     expect(rows[1]).toEqual({ mark: { icon: "corner-down-right", tip: "Иначе" }, acts: ["отказ системы", "показать save-error"] });
     // The event row selects the event; «+» adds a branch; «…» has its menu.
     expect(save).toMatchObject({ sel: eventSelection(D, S1, { zone: "save" }), add: "case", menu: true });
+    // A branch row leads to its branch (decision Э4-12); «иначе» — to the event.
+    expect(save.children![0].sel).toEqual({ ...eventSelection(D, S1, { zone: "save" }), branch: 0 });
+    expect(save.children![1].sel).toEqual(eventSelection(D, S1, { zone: "save" }));
   });
 
   it("ветка без условия — одна строка реакций", () => {
@@ -153,8 +156,8 @@ describe("тексты и адреса событий", () => {
   it("задержка — целое число от 0 до 60 000", () => {
     expect(delayError("")).toBeNull();
     expect(delayError("300")).toBeNull();
-    expect(delayError("60001")).toBe("Задержка — от 0 до 60 000 мс");
-    expect(delayError("0,3")).toBe("Введите целое число миллисекунд");
+    expect(delayError("60001")).toBe("Целое число от 0 до 60 000");
+    expect(delayError("0,3")).toBe("Целое число от 0 до 60 000");
   });
 });
 
@@ -202,11 +205,13 @@ describe("раскладка панели события", () => {
     const flags = (w: boolean, src: boolean) => eventRowMenu(w, src).filter((e): e is MenuEntry => e.kind === "item").map((e) => [e.label, !!e.disabled]);
     expect(flags(false, false)).toEqual([["Добавить реакцию", false], ["Добавить условие", false], ["Перейти к источнику", true], ["Убрать все реакции", true]]);
     expect(flags(true, true)).toEqual([["Добавить реакцию", true], ["Добавить условие", false], ["Перейти к источнику", false], ["Убрать все реакции", false]]);
+    // A disabled item says why (card 6.15).
+    expect(eventRowMenu(true, true)[0]).toMatchObject({ disabled: "У события уже есть реакции: добавляйте их в ветку" });
   });
 });
 
 /** The panel over a scenario it edits, as the window does. */
-function Harness(p: { start: Scenario; event: string; onDoc?: (s: Scenario) => void }) {
+function Harness(p: { start: Scenario; event: string; branch?: number; onDoc?: (s: Scenario) => void }) {
   const [doc, setDoc] = useState(p.start);
   const sc = sceneOf(doc, D, S1)!;
   return (
@@ -214,7 +219,7 @@ function Harness(p: { start: Scenario; event: string; onDoc?: (s: Scenario) => v
       scenario={doc}
       variant={doc.variants[0]}
       scene={sc}
-      sel={{ kind: "event", device: D, scene: S1, event: p.event }}
+      sel={{ kind: "event", device: D, scene: S1, event: p.event, ...(p.branch !== undefined ? { branch: p.branch } : {}) }}
       apply={(_label, run) => { const next = run(doc); if (next) { setDoc(next); p.onDoc?.(next); } }}
       onGoSource={() => undefined}
     />
@@ -252,6 +257,19 @@ describe("панель события", () => {
     fireEvent.click(screen.getByRole("button", { name: "Убрать условие" }));
     // «Иначе» goes with the last branch.
     expect(reactionsOfEvent(scene1(last!), { zone: "save" })).toEqual({});
+  });
+
+  it("ветка, названная выделением, подсвечена на миг", () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<Harness start={example()} event="zone:save" branch={0} />);
+      const lit = container.querySelector(".tb-simed-sw__case.is-lit");
+      expect(lit?.getAttribute("data-branch")).toBe("1");
+      act(() => { vi.advanceTimersByTime(2000); });
+      expect(container.querySelector(".is-lit")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("событие ввода: условия по значению в «Что проверяем»", () => {

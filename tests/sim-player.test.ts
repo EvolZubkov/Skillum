@@ -170,6 +170,16 @@ describe("элементы, шрифты, время", () => {
     expect(bg.style.filter).toBe("");
   });
 
+  it("тень элемента без look.shadow — умолчание плеера, как на холсте редактора", () => {
+    const s = exampleE1();
+    s.look = { ...s.look, shadow: undefined };
+    const p = mount(s);
+    clickZone(p, "home-inbox");
+    clickZone(p, "list-delete");
+    const dialog = $$(".tbsim__el").find((img) => img.getAttribute("src") === "/m/media/delete-dialog.png")!;
+    expect(dialog.style.filter).toBe("drop-shadow(0px 8px 24px rgba(0,0,0,0.25))");
+  });
+
   it("встроенные шрифты — @font-face с адресом файла; снимаются вместе с плеером", () => {
     const s = exampleE1();
     s.fonts = [{ id: "pt", family: "PT Sans", weight: 700, file: "fonts/pt-bold.woff2" }];

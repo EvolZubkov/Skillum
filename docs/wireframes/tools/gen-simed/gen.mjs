@@ -221,11 +221,13 @@ const add = (id, step, label, html) => STATES.push({ id, step, label, html: step
 // A new scenario: the images part is open and empty, so the author sees where dropped screenshots go — into the
 // library, each of them also a scene (decision 39, the exception for a scenario without scenes).
 const IMAGES_EMPTY = `<ul class="ou-tree ou-tree--guides ou-tree--compact" role="tree" aria-label="Изображения">${node({ label: '<span class="ou-text ou-text--body-s ou-text--tone-muted">Изображений пока нет</span>' })}</ul>`;
+/** The canvas of a scenario without scenes: the drop area of the screenshots. */
+const EMPTY_CENTER = `<!--wf-ctx:--><div class="ou-uploader" role="button" tabindex="0" aria-label="Загрузить изображения" onclick="showState(null,'empty-loaded')"><span class="ou-uploader__icon">${ic('upload', 24)}</span><span class="ou-uploader__title">Перетащите скриншоты системы</span><span class="ou-uploader__sub">PNG, JPEG или WebP · до 2 МБ и 3840 px по стороне, тяжёлый PNG сжимается без потери качества · скриншоты лягут в галерею, и каждый станет сценой</span><span class="ou-uploader__cta" aria-hidden="true">Выбрать файлы</span></div>`;
 add('empty', 'Р1', 'новый', state({
   // Checks per decision 97: errors — no scenes, no «Завершить прогон» reaction, no goal checks.
   id: 'empty', head: header({ sub: 'Контрольный · Монитор WUXGA · сцен нет', empty: true, noCanvas: true, warn: 0, err: 3, save: 'fresh' }),
   left: left(tree({ sel: { kind: 'device', id: 'wuxga' }, only: [] }), 'scenes', true, { images: IMAGES_EMPTY, imagesCount: 0 }),
-  center: `<!--wf-ctx:--><div class="ou-uploader" role="button" tabindex="0" aria-label="Загрузить изображения" onclick="showState(null,'empty-loaded')"><span class="ou-uploader__icon">${ic('upload', 24)}</span><span class="ou-uploader__title">Перетащите скриншоты системы</span><span class="ou-uploader__sub">PNG, JPEG или WebP · до 2 МБ и 3840 px по стороне, тяжёлый PNG сжимается без потери качества · скриншоты лягут в галерею, и каждый станет сценой</span><span class="ou-uploader__cta" aria-hidden="true">Выбрать файлы</span></div>`,
+  center: EMPTY_CENTER,
   right: deviceProps({ empty: true }),
   dock: dock({ err: 3, warn: 0 }),
 }));
@@ -2000,6 +2002,53 @@ add('tree-menu-field', 'Р1', 'дерево: меню строки места п
     cmItem('trash-2', 'Убрать со сцены', { meta: 'Delete', danger: true }),
   ]),
 }));
+// «…» of an event in the «Реакции» tab (owner, 2026-12-13): what its panel does, and its source; «Убрать все реакции» empties
+// the event in one edit.
+add('reactions-event-menu', 'Р1', 'реакции: меню строки события', state({
+  id: 'reactions-event-menu', left: rLeft({ scene: 'form', source: 'form-ctrl-s' }, { scrollToSel: true }),
+  center: sceneCenter('form', { fields: true }, { fields: true }),
+  right: eventPanel('form', 'form-ctrl-s', ALL_OVER),
+  overlay: rowMenu('Действия с событием «Ctrl+S»', [
+    cmOff('plus', 'Добавить реакцию', 'У события уже есть реакции: добавляйте их в ветку'), cmItem('split', 'Добавить условие'), cmDiv,
+    cmItem('arrow-right', 'Перейти к источнику', { go: 'key' }), cmDiv,
+    cmItem('trash-2', 'Убрать все реакции', { danger: true }),
+  ]),
+}));
+// «…» of a key binding (owner, 2026-12-13): record the keys again, its reactions, remove it. Nothing to duplicate: the same
+// keys twice on a scene are an error.
+add('tree-menu-key', 'Р1', 'дерево: меню строки сочетания', state({
+  id: 'tree-menu-key', left: left(tree({ sel: { scene: 'form', kind: 'key', id: 'form-ctrl-s' }, scrollToSel: true })),
+  center: sceneCenter('form', { fields: true, faded: new Set(S.form.zones.map((z) => z.id)) }, { fields: true }),
+  right: keyPanel('form', 'form-ctrl-s'),
+  overlay: rowMenu('Действия с сочетанием «Ctrl+S»', [
+    cmItem('keyboard', 'Записать сочетание', { go: 'key-record' }), cmItem('zap', 'Реакции…', { go: 'reactions' }), cmDiv,
+    cmItem('trash-2', 'Удалить', { meta: 'Delete', danger: true }),
+  ]),
+}));
+// «…» of an operation and of a goal check (owner, 2026-12-13): one item each; an operation the scenario refers to asks first.
+add('tree-menu-operation', 'Р1', 'дерево: меню строки операции', state({
+  id: 'tree-menu-operation', left: left(tree({ sel: { kind: 'operation', id: 'register' }, scrollToSel: true })),
+  center: sceneCenter('form-confirm'), right: operationPanel('register'),
+  overlay: rowMenu('Действия с операцией «Зарегистрировать документ»', [cmItem('trash-2', 'Удалить операцию', { meta: 'Delete', danger: true, go: 'operation-delete' })]),
+}));
+add('tree-menu-check', 'Р1', 'дерево: меню строки проверки цели', state({
+  id: 'tree-menu-check', left: left(tree({ sel: { kind: 'check', id: 'corr' }, scrollToSel: true })),
+  center: sceneCenter('done'), right: goalCheckPanel('corr'),
+  overlay: rowMenu('Действия с проверкой «корреспондент»', [cmItem('trash-2', 'Удалить проверку', { meta: 'Delete', danger: true })]),
+}));
+// A new scenario: a goal check has nothing to name yet, so «+» of «Цель» is unavailable and says why (owner, 2026-12-13).
+add('goal-empty', 'Р1', 'цель: проверять нечего', state({
+  id: 'goal-empty', head: header({ sub: 'Контрольный · Монитор WUXGA · сцен нет', empty: true, noCanvas: true, warn: 0, err: 3, save: 'fresh' }),
+  left: left(tree({ sel: { kind: 'goal' }, only: [] }), 'scenes', true, { images: IMAGES_EMPTY, imagesCount: 0 }),
+  center: EMPTY_CENTER, right: goalPanel({ empty: true }),
+  dock: dock({ err: 3, warn: 0 }),
+}));
+// A font row open for correction (decision Э4-23): the family and the face come from the file name and are fixed here.
+add('look-font-edit', 'Р1', 'вид информационной системы: семейство и начертание шрифта', state({
+  id: 'look-font-edit', head: header({ warn: WARN_ROWS.length }), left: left(tree({ sel: { kind: 'look' } })),
+  center: LOOK_CENTER(), right: lookPanel({ open: 'fonts', fontEdit: 1, fontFamily: 'GolosText' }),
+  dock: dock({ err: 0, warn: WARN_ROWS.length }),
+}));
 // «…» of a route row (Р2): rename, copy, order of the list, the map and recording (decision 103).
 add('tree-menu-route', 'Р2', 'дерево: меню строки маршрута', state({
   id: 'tree-menu-route', head: r2head({ mode: 'map' }), left: left(tree({ sel: { kind: 'route', id: 'file' }, stages: true, focus: true, scrollToSel: true })),
@@ -2067,6 +2116,50 @@ add('field-new', 'Р1', 'поле на сцене: новое поле', state({
 ${ff2('Кто заполняет', seg(['Участник с клавиатуры', 'Реакция сценария'], 0, { stretch: true, label: 'Кто заполняет' }))}
 ${txt('Верное значение, маску ввода и подсказку задают потом в свойствах поля.', 'body-s tone-muted')}`, 4),
     foot: `${btn('Отмена', { go: 'field-pick' })}${btn('Создать', { v: 'primary', icon: 'plus' })}`,
+  }),
+}));
+// «+» of the «Поля» branch (owner, 2026-12-13): the kinds of a new field; the field is created in the scenario only, its
+// places are put on the scenes afterwards with the tool «Место поля».
+const FIELDS_SEL = { kind: 'fields' };
+const fieldsPanel = phead('Сценарий', 'Поля');
+add('tree-add-field', 'Р1', 'дерево: «+» у ветки «Поля»', state({
+  id: 'tree-add-field', left: left(tree({ sel: FIELDS_SEL, scrollToSel: true })),
+  center: sceneCenter('form', { fields: true }, { fields: true }), right: fieldsPanel,
+  overlay: rowMenu('Новое поле', [
+    cmItem('text-cursor-input', 'Текст', { go: 'field-new-tree' }), cmItem('square-check', 'Флажок', { go: 'field-new-tree' }),
+    cmItem('circle-dot', 'Выбор', { go: 'field-new-tree' }),
+  ]),
+}));
+// The window «Новое поле» opened from the tree: no frame was drawn, so the line under the title says where the place comes
+// from; a «Флажок» has no «Кто заполняет», its note names what is set later (owner, 2026-12-13: a text per kind).
+add('field-new-tree', 'Р1', 'поле сценария: новое из дерева', state({
+  id: 'field-new-tree', left: left(tree({ sel: FIELDS_SEL, scrollToSel: true })),
+  center: sceneCenter('form', { fields: true }, { fields: true }), right: fieldsPanel,
+  overlay: dialog({
+    size: 'm', title: 'Новое поле: флажок', desc: 'Поле станет общим для сценария. На сцену его ставит инструмент «Место поля»',
+    body: col(`${ff2('Название', inp('с уведомлением', { s: 'm', label: 'Название' }))}
+${txt('Верное значение и подсказку задают потом в свойствах поля.', 'body-s tone-muted')}`, 4),
+    foot: `${btn('Отмена', { go: 'tree-add-field' })}${btn('Создать', { v: 'primary', icon: 'plus' })}`,
+  }),
+}));
+// «…» of a field of the scenario (owner, 2026-12-13): removing it, as an operation is removed (8.16).
+add('tree-menu-field-def', 'Р1', 'дерево: меню строки поля сценария', state({
+  id: 'tree-menu-field-def', left: left(tree({ sel: { kind: 'field-def', id: 'num' }, scrollToSel: true })),
+  center: sceneCenter('form', { selField: 'num', fields: true, faded: new Set(S.form.zones.map((z) => z.id)) }, { fields: true }),
+  right: fieldDefPanel('num'),
+  overlay: rowMenu('Действия с полем «рег. номер»', [cmItem('trash-2', 'Удалить поле', { meta: 'Delete', danger: true, go: 'field-delete' })]),
+}));
+// Removing a field the scenario refers to (owner, 2026-12-13): the references are listed and cleaned up in the same edit,
+// as with an option (5.9) and an operation (8.16).
+add('field-delete', 'Р1', 'поле сценария: удалить со ссылками', state({
+  id: 'field-delete', left: left(tree({ sel: { kind: 'field-def', id: 'num' }, scrollToSel: true })),
+  center: sceneCenter('form', { selField: 'num', fields: true, faded: new Set(S.form.zones.map((z) => z.id)) }, { fields: true }),
+  right: fieldDefPanel('num'),
+  overlay: dialog({
+    size: 'm', icon: 'trash-2', tone: 'warning', title: 'Удалить поле «рег. номер»?',
+    desc: 'На поле ссылаются 3 объекта сценария. После удаления ссылки уберутся. Действие отменяется Ctrl+Z.',
+    body: col(`${refItem('Место поля на сцене «Карточка документа»', 'Место уберётся со сцены')}${refItem('Ctrl+S на сцене «Карточка документа», ветка 1', 'Строка условия с полем уберётся; ветка и её реакции останутся')}${refItem('Проверка цели «рег. номер»', 'Условие с полем уберётся — проверка без условий станет ошибкой проверок')}`, 3),
+    foot: `${btn('Отмена', { go: 'tree-menu-field-def' })}${btn('Удалить', { v: 'destructive', icon: 'trash-2' })}`,
   }),
 }));
 
@@ -2220,12 +2313,12 @@ ${txt('Сценарий в окне не изменился.', 'body-s tone-mute
 
 const SECTIONS = [
   ['Начало', ['empty', 'empty-loaded']],
-  ['Окно и дерево', ['panels-hidden', 'pane-collapsed', 'tree-add', 'tree-menu', 'tree-drag', 'menu-file', 'menu-edit', 'menu-view', 'menu-insert', 'insert-place-scene', 'insert-place-stage', 'menu-scenario', 'tree-menu-zone', 'tree-menu-element', 'tree-menu-field', 'tree-menu-route', 'menu-help', 'keys-help']],
+  ['Окно и дерево', ['panels-hidden', 'pane-collapsed', 'tree-add', 'tree-menu', 'tree-drag', 'menu-file', 'menu-edit', 'menu-view', 'menu-insert', 'insert-place-scene', 'insert-place-stage', 'menu-scenario', 'tree-menu-zone', 'tree-menu-element', 'tree-menu-field', 'tree-menu-route', 'menu-help', 'keys-help', 'tree-add-field', 'tree-menu-field-def', 'tree-menu-key', 'tree-menu-operation', 'tree-menu-check']],
   ['Холст', ['scene', 'zone', 'polygon', 'element', 'element-affects', 'zone-element', 'polygon-edit', 'polygon-vertex-drag', 'polygon-vertex-min', 'polygon-vertex-menu', 'element-delete', 'canvas-menu-object', 'canvas-menu-empty', 'polygon-edge-menu', 'canvas-menu-element', 'canvas-marquee', 'canvas-menu-insert', 'insert-gallery', 'element-error', 'canvas-drop-file']],
-  ['Поля', ['field-def', 'field-def-choice', 'field-option-delete', 'field-def-check', 'field', 'field-choice', 'field-check', 'field-list', 'field-pick', 'field-new']],
-  ['Реакции', ['reactions-add', 'zone-cond', 'reactions-kinds', 'reactions-add-case', 'reactions-edit-fx', 'reactions', 'field-commit', 'reactions-choice', 'reactions-hover', 'end-finish', 'end', 'end-cond', 'reactions-op', 'reactions-op-new']],
+  ['Поля', ['field-def', 'field-def-choice', 'field-option-delete', 'field-def-check', 'field', 'field-choice', 'field-check', 'field-list', 'field-pick', 'field-new', 'field-new-tree', 'field-delete']],
+  ['Реакции', ['reactions-add', 'zone-cond', 'reactions-kinds', 'reactions-add-case', 'reactions-edit-fx', 'reactions', 'field-commit', 'reactions-choice', 'reactions-hover', 'end-finish', 'end', 'end-cond', 'reactions-op', 'reactions-op-new', 'reactions-event-menu']],
   ['Клавиатура', ['key', 'focus-order', 'menu-bar', 'group', 'menu-pick', 'cost', 'menu-desc', 'menu-context', 'menu-frame-edit', 'key-record']],
-  ['Сценарий и цель', ['scenario', 'scenario-settings', 'scenario-settings-research', 'goal-check', 'research', 'stage', 'look', 'look-pick', 'look-fonts', 'look-font-pick', 'look-font-custom', 'field-inherit', 'operation-def', 'goal-check-multi', 'goal', 'operation-delete']],
+  ['Сценарий и цель', ['scenario', 'scenario-settings', 'scenario-settings-research', 'goal-check', 'research', 'stage', 'look', 'look-pick', 'look-fonts', 'look-font-pick', 'look-font-custom', 'field-inherit', 'operation-def', 'goal-check-multi', 'goal', 'operation-delete', 'goal-empty', 'look-font-edit']],
   ['Устройства', ['device', 'devices', 'device-start', 'devices-two', 'device-copy', 'device-copied', 'scene-mirror', 'paste-recalc', 'paste-clear', 'device-preset']],
   ['Маршруты и карта', ['routes', 'routes-empty', 'route-new', 'route-first-link', 'route-first-path', 'route-edit', 'map', 'map-select', 'map-link-sel', 'map-link', 'map-link-menu', 'map-opt', 'map-zoom', 'map-routes-off', 'scene-ms', 'scene-ms-place', 'scene-ms-trap', 'scene-ms-draw', 'scene-ms-enter', 'scene-ms-link', 'scene-ms-fail', 'scene-ms-menu', 'scene-ms-menu-folded', 'map-link-action', 'scene-ms-all', 'scene-ms-final', 'scene-ms-key', 'scene-ms-final-event']],
   ['Прогон', ['run-device', 'run', 'run-done', 'run-axes', 'run-research', 'route-record', 'run-context']],
@@ -2293,7 +2386,7 @@ const JOURNEY = [
   ['Загрузить скриншоты', ['Начало', 'Изображения'], 'Скриншоты системы становятся сценами; галерея хранит изображения сценария'],
   ['Разметить сцены', ['Холст'], 'На скриншоте отмечают зоны — куда можно кликнуть — и элементы: окна, сообщения, раскрытые меню'],
   ['Поставить поля', ['Поля'], 'Поля, которые участник заполняет: текст, флажок, выбор; описание общее, место — на каждой сцене'],
-  ['Задать реакции', ['Реакции', 'Клавиатура'], 'Что происходит на клик, клавиши, ввод и вход на сцену: переходы, показ и скрытие, отказ системы, конец прогона'],
+  ['Задать реакции', ['Реакции', 'Клавиатура'], 'Что происходит на клик, клавиши, ввод и вход на сцену: переходы, показ и скрытие, отметка операции, конец прогона'],
   ['Задать цель', ['Сценарий и цель'], 'Задание, настройки, операции и проверки цели — по ним решается исход прогона'],
   ['Проложить маршруты', ['Маршруты и карта'], 'Правильные пути к цели с оценкой: вехи и порядок на карте сцен; самый дешёвый маршрут — оптимум'],
   ['Тестовый прогон', ['Прогон'], 'Автор играет сценарий как участник и видит оси оценки, распознанный маршрут и протокол'],

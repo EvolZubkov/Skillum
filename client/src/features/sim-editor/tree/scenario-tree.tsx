@@ -14,7 +14,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { draggedMedia } from "../gallery/gallery-view";
-import { IconButton, Input, Tree, type TreeNodeData } from "@skillum/ui-kit";
+import { IconButton, Input, Tooltip, Tree, type TreeNodeData } from "@skillum/ui-kit";
 import { Icon } from "../window/icons";
 import { selectionKey, type Selection } from "../document/selection";
 import { ancestorsOf, visibleRows, type TreeItem } from "./tree-model";
@@ -252,7 +252,12 @@ export function ScenarioTree(p: ScenarioTreeProps) {
                 onClick={(e) => { e.stopPropagation(); p.onToggleHidden?.(it); }}
               />
             )}
-            {selected && it.add && (
+            {selected && it.add && it.addOff && (
+              <Tooltip content={it.addOff} wrap placement="left" className="tb-simed-addoff">
+                <IconButton icon={<Icon name="plus" size={14} />} aria-label="Добавить" size="xs" disabled />
+              </Tooltip>
+            )}
+            {selected && it.add && !it.addOff && (
               <IconButton
                 icon={<Icon name="plus" size={14} />}
                 aria-label="Добавить"

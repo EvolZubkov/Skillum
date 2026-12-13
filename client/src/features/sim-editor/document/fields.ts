@@ -148,6 +148,19 @@ export function fieldIdError(s: Scenario, field: string, id: string): SceneIdErr
 }
 
 /**
+ * Deletes a field of the scenario with its places and every reference to it, as one edit (card 5.12, as an option
+ * and an operation are deleted).
+ *
+ * @param s - The scenario.
+ * @param field - The field id.
+ * @returns The new scenario or `null` when there is no such field.
+ */
+export function deleteField(s: Scenario, field: string): Scenario | null {
+  if (!s.fields?.some((f) => f.id === field)) return null;
+  return clearReferences({ ...s, fields: s.fields.filter((f) => f.id !== field) }, { kind: "field", field });
+}
+
+/**
  * Adds a field description (card 5.10): a choice starts with no options, the checks warn about it.
  *
  * @param s - The scenario.

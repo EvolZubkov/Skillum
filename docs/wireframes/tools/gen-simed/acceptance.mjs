@@ -180,5 +180,15 @@ export const ACCEPTED = Object.freeze({
   'library-folder-paused': '2026-12-13', // 12.26
   'key-record': '2026-12-13', // 7.10
   'operation-delete': '2026-12-13', // 8.16
+  'tree-add-field': '2026-12-14', // 3.19
+  'tree-menu-field-def': '2026-12-14', // 3.20
+  'tree-menu-key': '2026-12-14', // 3.21
+  'tree-menu-operation': '2026-12-14', // 3.22
+  'tree-menu-check': '2026-12-14', // 3.23
+  'field-new-tree': '2026-12-14', // 5.11
+  'field-delete': '2026-12-14', // 5.12
+  'reactions-event-menu': '2026-12-14', // 6.15
+  'goal-empty': '2026-12-14', // 8.17
+  'look-font-edit': '2026-12-14', // 8.18
   'device-preset': '2026-12-13', // 9.10
 });

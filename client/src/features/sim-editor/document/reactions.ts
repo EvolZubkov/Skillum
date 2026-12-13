@@ -355,3 +355,28 @@ export function eventsOfScene(s: Scenario, device: string, scene: string): Scene
     ...(sc.fields ?? []).map((p) => ({ field: p.field })),
   ];
 }
+
+/**
+ * «Сделать финальной» (card 4.1, decision 101): puts «Завершить прогон» on entering the scene — an ordinary reaction
+ * the author may move to another event of the same scene later. It joins the branch without a condition, else
+ * «Иначе», else a new branch without a condition. The caller offers it only to a device without a finale: a device
+ * finishes on one scene (decision 86).
+ *
+ * @param s - The scenario.
+ * @param device - The device.
+ * @param scene - The scene.
+ * @returns The new scenario or `null`.
+ */
+export function makeFinale(s: Scenario, device: string, scene: string): Scenario | null {
+  const finish: Effect = { finish: {} };
+  return withEvent(s, { device, scene, event: "enter" }, (r) => {
+    const branches = (r.branches ?? []).slice();
+    const open = branches.findIndex((b) => b.when === undefined);
+    if (open >= 0) {
+      branches[open] = { ...branches[open], effects: [...branches[open].effects, finish] };
+      return { ...r, branches };
+    }
+    if (r.otherwise !== undefined) return { ...r, otherwise: [...r.otherwise, finish] };
+    return { ...r, branches: [...branches, { effects: [finish] }] };
+  });
+}

@@ -56,8 +56,9 @@ export function textToggles() {
 
 /**
  * Inspector of the «Вид информационной системы» node: field text, frame and background, selection, the player's focus frame, fonts.
- * @param {{open?: string, picking?: string, rejected?: boolean}} [o] open: 'look' — the look sections, 'fonts' — only
- *   «Шрифты»; picking: label of the colour row whose pipette is on; rejected: «Шрифты» show the report of an upload with refused files
+ * @param {{open?: string, picking?: string, rejected?: boolean, fontEdit?: number, fontFamily?: string}} [o] open: 'look' — the
+ *   look sections, 'fonts' — only «Шрифты»; picking: label of the colour row whose pipette is on; rejected: «Шрифты» show
+ *   the report of an upload with refused files; fontEdit, fontFamily — a font row open for correction (see fontsBody)
  * @returns {string}
  */
 export function lookPanel(o = {}) {
@@ -78,20 +79,24 @@ ${two(ff('Смещение по X, px', inp(LOOK.shadowX, { label: 'Смещен
 ${ff('Размытие, px', inp(LOOK.shadowBlur, { label: 'Размытие тени' }), { desc: 'Тень отбрасывают элементы с включённой «Тенью» — окна и меню поверх скриншота' })}`, 4);
   const back = look ? undefined : 'look';
   return `${phead('Сценарий', 'Вид информационной системы')}
-${acc(`${accItem('Текст поля', text, { open: look, go: back })}${accItem('Рамка и фон поля', frame, { open: look, go: back })}${accItem('Выделение строки и пункта меню', selection, { open: look, go: back })}${accItem('Рамка фокуса плеера', ring, { open: look, go: back })}${accItem('Тень элементов', shadow, { open: look, go: back })}${accItem('Шрифты', fontsBody({ rejected: o.rejected }), { open: !look, sub: '1 семейство · 2 начертания', go: look ? 'look-fonts' : undefined })}`)}`;
+${acc(`${accItem('Текст поля', text, { open: look, go: back })}${accItem('Рамка и фон поля', frame, { open: look, go: back })}${accItem('Выделение строки и пункта меню', selection, { open: look, go: back })}${accItem('Рамка фокуса плеера', ring, { open: look, go: back })}${accItem('Тень элементов', shadow, { open: look, go: back })}${accItem('Шрифты', fontsBody({ rejected: o.rejected, edit: o.fontEdit, family: o.fontFamily }), { open: !look, sub: '1 семейство · 2 начертания', go: look ? 'look-fonts' : undefined })}`)}`;
 }
 
 /**
  * Body of the «Шрифты» section: the report of the last upload, files of the scenario's fonts, the uploader.
- * @param {{rejected?: boolean}} [o] rejected — the report of an upload that refused two files
+ * @param {{rejected?: boolean, edit?: number, family?: string}} [o] rejected — the report of an upload that refused two
+ *   files; edit — index of the row whose family and face are open for correction (decision Э4-23), family — the family
+ *   that row carries, as the file name gave it
  * @returns {string}
  */
 export function fontsBody(o = {}) {
-  const item = (f) => {
+  const item = (f0, i) => {
+    const editing = o.edit === i;
+    const f = editing && o.family ? { ...f0, family: o.family } : f0;
     const meta = f.used
       ? `WOFF2 · ${f.kb} КБ · ${f.used}`
       : `WOFF2 · ${f.kb} КБ · <span class="ou-text ou-text--tone-warning">не используется</span>`;
-    return `<div class="ou-file"><div class="ou-file__thumb ou-file__thumb--default">${ic('type', 16)}</div><div class="ou-file__main"><div class="ou-file__name" title="${f.file}">${f.family} — ${f.face}</div><div class="ou-file__meta">${meta}</div></div><div class="ou-file__actions"><button type="button" class="ou-file__btn" aria-label="Заменить файл">${ic('refresh-cw', 14)}</button><button type="button" class="ou-file__btn ou-file__btn--danger" aria-label="Удалить шрифт">${ic('trash-2', 14)}</button></div></div>`;
+    return `<div class="ou-file"><div class="ou-file__thumb ou-file__thumb--default">${ic('type', 16)}</div><div class="ou-file__main"><div class="ou-file__name" title="${f.file}">${f.family} — ${f.face}</div><div class="ou-file__meta"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${meta}</span></div></div><div class="ou-file__actions"><button type="button" class="ou-file__btn"${editing ? ' aria-pressed="true" style="background:var(--ou-bg-hover);color:var(--ou-fg-default)"' : ''} aria-label="Семейство и начертание" title="Семейство и начертание">${ic('pencil', 14)}</button><button type="button" class="ou-file__btn" aria-label="Заменить файл">${ic('refresh-cw', 14)}</button><button type="button" class="ou-file__btn ou-file__btn--danger" aria-label="Удалить шрифт">${ic('trash-2', 14)}</button></div></div>${editing ? `<div class="ou-stack ou-stack--gap-2">${two(ff('Семейство', inp(f.family, { label: 'Семейство' })), ff('Начертание', sel(f.face, ['обычный', 'курсив', 'полужирный', 'полужирный курсив'], { label: 'Начертание' }).replace('ou-field--s', 'ou-field--s ou-field--full')))}</div>` : ''}`;
   };
   // Refused files live only in the upload report, as in the gallery (decision 50): they are not fonts of the scenario.
   const rejected = o.rejected
@@ -105,7 +110,7 @@ export function fontsBody(o = {}) {
     })
     : '';
   const uploader = `<div class="ou-uploader" role="button" tabindex="0" aria-label="Загрузить шрифты"><span class="ou-uploader__icon">${ic('upload', 20)}</span><span class="ou-uploader__title">Перетащите файлы шрифтов или выберите</span><span class="ou-uploader__sub">WOFF2, WOFF, TTF, OTF · до 1 МБ файл · занято 150 КБ из 4 МБ</span></div>`;
-  return col(`${rejected}<div class="ou-stack ou-stack--gap-2">${FONTS.map(item).join('')}</div>
+  return col(`${rejected}<div class="ou-stack ou-stack--gap-2">${FONTS.map((f, i) => `<div class="ou-stack ou-stack--gap-2">${item(f, i)}</div>`).join('')}</div>
 <div class="ou-formfield">${uploader}<div class="ou-formfield__desc">Встраивайте шрифт, только если его лицензия разрешает передавать его участникам</div></div>`, 4);
 }
 

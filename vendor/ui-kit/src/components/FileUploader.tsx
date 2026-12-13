@@ -153,6 +153,8 @@ export interface FileItemAction {
   ariaLabel: string;
   /** Красный акцент для danger-действий. */
   danger?: boolean;
+  /** Кнопка-переключатель во включённом состоянии: `aria-pressed` и подсветка. */
+  pressed?: boolean;
   onClick?: () => void;
 }
 
@@ -213,8 +215,9 @@ export const FileItem = forwardRef<HTMLDivElement, FileItemProps>(
               <button
                 key={i}
                 type="button"
-                className={cn('ou-file__btn', a.danger && 'ou-file__btn--danger')}
+                className={cn('ou-file__btn', a.danger && 'ou-file__btn--danger', a.pressed && 'is-pressed')}
                 aria-label={a.ariaLabel}
+                aria-pressed={a.pressed === undefined ? undefined : a.pressed}
                 onClick={a.onClick}
               >{a.icon}</button>
             ))}

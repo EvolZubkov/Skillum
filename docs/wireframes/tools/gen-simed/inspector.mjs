@@ -129,14 +129,15 @@ ${txt(`Вес всех проверок ${total} · проверки одни д
  * The node «Цель» (decisions 86, 89): what the tree does not show — how the outcome is decided, the weights in total,
  * where each device's finale is and so where the checks run («Проверка достижения»). The checks themselves are the node's children in the
  * tree and are not repeated here (decision 21).
+ * @param {{empty?: boolean}} [o] empty — a new scenario: no checks and no finale yet
  * @returns {string}
  */
-export function goalPanel() {
-  const checks = SC.goal.checks;
+export function goalPanel(o = {}) {
+  const checks = o.empty ? [] : SC.goal.checks;
   const sum = (list) => list.reduce((s, x) => s + x.weight, 0);
   const crit = checks.filter((x) => x.critical);
   const rest = checks.filter((x) => !x.critical);
-  const finale = `<div class="tb-simed-routescene" onclick="showState(null,'scene-ms-final')" role="button" tabindex="0"><span class="tb-simed-routescene__ico">${ic('monitor', 14)}</span>${txt('Монитор WUXGA: вход на сцену «Документ зарегистрирован»', 'body-s')}${grow}${ic('chevron-right', 14)}</div>`;
+  const finale = o.empty ? txt('Монитор WUXGA: реакции «Завершить прогон» нет', 'body-s') : `<div class="tb-simed-routescene" onclick="showState(null,'scene-ms-final')" role="button" tabindex="0"><span class="tb-simed-routescene__ico">${ic('monitor', 14)}</span>${txt('Монитор WUXGA: вход на сцену «Документ зарегистрирован»', 'body-s')}${grow}${ic('chevron-right', 14)}</div>`;
   return `${phead('Сценарий', 'Цель')}
 ${ff('Исход прогона', col(`${txt('Все проверки прошли — успех', 'body-s')}${txt('Не прошли только некритичные — частичный успех', 'body-s')}${txt('Не прошла критичная — провал', 'body-s')}`, 1), { desc: 'Проверки выполняются в момент финала. «Провал» по реакции заканчивает прогон сразу, без проверок' })}
 ${ff('Проверки', kvRows([['Всего', `${checks.length} · вес ${sum(checks)}`], ['Критичные', `${crit.length} · вес ${sum(crit)}`], ['Некритичные', `${rest.length} · вес ${sum(rest)}`]]), { desc: 'При частичном успехе балл — доля веса прошедших проверок. Засчитывать ли частичное выполнение, решают настройки оценки теста' })}

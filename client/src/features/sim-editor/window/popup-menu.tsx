@@ -100,7 +100,8 @@ function MenuList(p: MenuListProps) {
             selected={e.checked === true}
             icon={!checkbox && e.icon ? <Icon name={e.icon} /> : undefined}
             hasSubmenu={e.submenu}
-            shortcut={e.shortcut || e.meta ? <span className="ou-menu__item-meta">{e.shortcut ?? e.meta}</span> : undefined}
+            shortcut={e.shortcut ? <span className="ou-menu__item-meta">{e.shortcut}</span> : undefined}
+            trailing={e.meta ? <span className="ou-menu__item-meta">{e.meta}</span> : undefined}
             style={open === i ? { background: "var(--ou-bg-hover)" } : undefined}
             onMouseEnter={() => setOpen(e.children && !e.disabled ? i : null)}
             onClick={() => { if (e.children) { if (!e.disabled) setOpen(i); } else p.run(e); }}

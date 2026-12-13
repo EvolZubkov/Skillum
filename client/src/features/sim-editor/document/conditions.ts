@@ -143,25 +143,33 @@ export function goalWhenOf(atoms: readonly ConditionAtom[], join: GoalJoin): Whe
 export type ConditionChange = "cleared" | "trimmed";
 
 /**
+ * What a deletion does to one condition: `true` — it goes, `false` — it stays, a condition — it is rewritten so
+ * («Поля заполнены» loses one of its fields).
+ */
+export type ConditionDrop = (a: ConditionAtom) => boolean | ConditionAtom;
+
+/**
  * Drops the conditions a deletion takes away from a reaction condition; groups left empty go, and «или» between the
- * groups that stay is kept.
+ * groups that stay is kept. A rewritten condition keeps its «не».
  *
  * @param when - The condition.
- * @param drop - Does a condition go?
- * @returns The new condition and what happened, or `null` when no condition goes. A condition with nothing left is
+ * @param drop - Does a condition go, or what does it become?
+ * @returns The new condition and what happened, or `null` when no condition changes. A condition with nothing left is
  * {@link EMPTY_WHEN}.
  */
 export function trimReactionWhen(
-  when: ReactionWhen | undefined, drop: (a: ConditionAtom) => boolean,
+  when: ReactionWhen | undefined, drop: ConditionDrop,
 ): { when: ReactionWhen; change: ConditionChange } | null {
   const groups = groupsOf(when);
-  let dropped = false;
-  const kept = groups.map((g) => g.filter((t) => {
-    const out = drop(termOf(t).atom);
-    if (out) dropped = true;
-    return !out;
+  let changed = false;
+  const kept = groups.map((g) => g.flatMap((t) => {
+    const term = termOf(t);
+    const out = drop(term.atom);
+    if (out === false) return [t];
+    changed = true;
+    return out === true ? [] : [termFrom({ atom: out, not: term.not })];
   }));
-  if (!dropped) return null;
+  if (!changed) return null;
   const next = whenOfGroups(kept);
   return next === undefined ? { when: { all: [] }, change: "cleared" } : { when: next, change: "trimmed" };
 }
@@ -170,12 +178,18 @@ export function trimReactionWhen(
  * Drops the conditions a deletion takes away from a goal check or a milestone condition.
  *
  * @param when - The condition.
- * @param drop - Does a condition go?
- * @returns The new condition and what happened, or `null` when no condition goes.
+ * @param drop - Does a condition go, or what does it become?
+ * @returns The new condition and what happened, or `null` when no condition changes.
  */
-export function trimWhen(when: When, drop: (a: ConditionAtom) => boolean): { when: When; change: ConditionChange } | null {
+export function trimWhen(when: When, drop: ConditionDrop): { when: When; change: ConditionChange } | null {
   const { atoms, join } = atomsOf(when);
-  const kept = atoms.filter((a) => !drop(a));
-  if (kept.length === atoms.length) return null;
+  let changed = false;
+  const kept = atoms.flatMap((a) => {
+    const out = drop(a);
+    if (out === false) return [a];
+    changed = true;
+    return out === true ? [] : [out];
+  });
+  if (!changed) return null;
   return { when: goalWhenOf(kept, join), change: kept.length ? "trimmed" : "cleared" };
 }

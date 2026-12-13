@@ -23,6 +23,8 @@ export interface CommitInputProps {
   placeholder?: string;
   /** In-place renaming (F2): the field takes the focus with its text selected, and ends by `onDone`. */
   inPlace?: boolean;
+  /** The field takes the focus with its text selected when it appears: the title of a just added object. */
+  focusOnMount?: boolean;
   /** In place: the value was applied, Esc was pressed, or the field was left. */
   onDone?: () => void;
 }
@@ -39,6 +41,8 @@ export function CommitInput(p: CommitInputProps) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => { setDraft(p.value); setError(null); }, [p.value]);
   useEffect(() => { if (p.inPlace) { ref.current?.focus(); ref.current?.select(); } }, [p.inPlace]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the field appears
+  useEffect(() => { if (p.focusOnMount) { ref.current?.focus(); ref.current?.select(); } }, []);
   /**
    * Applies the typed value.
    *

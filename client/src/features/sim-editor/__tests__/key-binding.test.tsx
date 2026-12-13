@@ -79,6 +79,7 @@ describe("дерево и меню", () => {
     const add = sceneAddMenu().find((e) => e.kind === "item" && e.command === "insertKey");
     expect(add && add.kind === "item" && !add.disabled).toBe(true);
     expect(keyRowMenu().filter((e) => e.kind === "item").map((e) => e.kind === "item" && e.label)).toEqual(["Записать сочетание", "Реакции…", "Удалить"]);
+    expect(keyRowMenu().find((e) => e.kind === "item" && e.label === "Удалить")).toMatchObject({ shortcut: "Delete", danger: true });
   });
 });
 

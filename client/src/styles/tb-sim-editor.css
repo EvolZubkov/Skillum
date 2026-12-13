@@ -93,7 +93,6 @@
 .tb-simed-el { display: block; user-select: none; }
 .tb-simed-el.is-selected { outline: 2px solid var(--ou-accent-default); }
 .tb-simed-el.is-hidden-el { opacity: .45; outline: 2px dashed var(--ou-fg-muted); }
-.tb-simed-el--shadow { box-shadow: 0 3px 10px rgb(0 0 0 / 35%); }
 .tb-simed-zone { --tb-zc: var(--ou-accent-default); border: 2px solid var(--tb-zc); background: color-mix(in srgb, var(--tb-zc) 12%, transparent); border-radius: var(--ou-radius-xs); }
 .tb-simed-zone.is-selected { box-shadow: 0 0 0 2px var(--ou-bg-elevated), 0 0 0 4px var(--tb-zc); z-index: 2; }
 .tb-simed-zone.is-error { --tb-zc: var(--ou-error-default); border-style: solid; }
@@ -194,6 +193,7 @@
 .tb-simed-el.is-droptarget { outline: 2px dashed var(--ou-accent-default); outline-offset: -1px; }
 /* The reason «Связать с папкой…» is off (card 12.19): one width, as drawn. */
 .tb-simed-linkoff .ou-tip__bubble { width: 240px; }
+.tb-simed-addoff .ou-tip__bubble { width: 240px; }
 
 /* ── Fields of the scenario (plan Э4, task 2; card 5.2) ── */
 /* The grip of a draggable row: the options of a choice field. */
@@ -222,6 +222,9 @@
 .tb-simed-sw__when:hover .tb-simed-sw__grip { display: inline-flex; }
 .tb-simed-sw__when:hover { background: var(--ou-bg-hover); }
 .tb-simed-sw__case.is-droptarget-zone { box-shadow: inset 0 2px 0 var(--ou-accent-default); }
+/* A branch reached by a problem link or a branch row of the tree: lit for a moment (decision Э4-12). */
+.tb-simed-sw__case.is-lit { animation: tb-simed-lit 1.6s ease-out; }
+@keyframes tb-simed-lit { from { background: var(--ou-accent-soft); } to { background: transparent; } }
 /* The content of «Если» / «иначе» is nested: indented under the branch icon with a guide line on the left. */
 .tb-simed-sw__body { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ou-space-1); width: 100%; box-sizing: border-box; margin-left: 7px; padding-left: var(--ou-space-4); border-left: 1px solid var(--ou-border-default); }
 /* A reaction line: the arrow is a column of its own, the buttons sit at the first line; on hover it lights up and the

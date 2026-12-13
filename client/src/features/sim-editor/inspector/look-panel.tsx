@@ -1,15 +1,16 @@
 /**
  * @module features/sim-editor/inspector/look-panel
  * @description The look of the information system (plan Э4, task 7). The node «Вид информационной системы» (card
- * 8.7): the text of a field, its frame and background, the selection of a row and a menu item, the player's focus
- * ring, the shadow of elements, and the embedded fonts (card 8.9, decisions Э4-10, Э4-23). A field place (cards 8.10 –
+ * 8.7): the text of a field, its frame and background, the selection of a row and a menu item, the shadow of elements,
+ * and the embedded fonts (card 8.9, decisions Э4-10, Э4-23). The player's focus ring stays in the file but is not shown
+ * until step Р2 (Р-8). A field place (cards 8.10 –
  * 8.12, decision Э4-8): «Текст в поле» and «Рамка и фон» show the scenario's values with «как в сценарии»; a value of
  * the place's own gets «Вернуть как в сценарии». Every colour has the pipette (card 8.8).
  */
 import { Accordion, AccordionItem, FileItem, FileUploader, FormField, Input, Select, Text } from "@skillum/ui-kit";
 import { useEffect, useRef, useState } from "react";
 import type { FieldPlacement, FontDef, FrameState, Scenario, TextStyle } from "@shared/sim/contract";
-import { DEFAULT_FOCUS_RING, DEFAULT_FRAME, DEFAULT_SELECTION, DEFAULT_SHADOW, DEFAULT_TEXT, placeFrame, placeTextStyle } from "@shared/sim/field-look";
+import { DEFAULT_FRAME, DEFAULT_SELECTION, DEFAULT_SHADOW, DEFAULT_TEXT, placeFrame, placeTextStyle } from "@shared/sim/field-look";
 import { MAX_FONTS_BYTES } from "@shared/sim/limits";
 import { addFonts, familyUsed, removeFont, setFont, setLook, setPlaceLook, type LookPatch, type PlaceLookPatch } from "../document/look";
 import { sizeLabel } from "../start/batch";
@@ -128,7 +129,6 @@ export function LookPanel(p: LookPanelProps) {
   const normal: FrameState = { ...DEFAULT_FRAME.normal, ...look.frame?.normal };
   const focus: FrameState = { ...DEFAULT_FRAME.focus, ...look.frame?.focus };
   const sel = { ...DEFAULT_SELECTION, ...look.selection };
-  const ring = { ...DEFAULT_FOCUS_RING, ...look.focusRing };
   const shadow = { ...DEFAULT_SHADOW, ...look.shadow };
   const set = (label: string, patch: LookPatch) => apply(label, (d) => setLook(d, patch));
   const color = (label: string, key: string, value: string, patch: (c: string) => LookPatch, ariaLabel?: string) => (
@@ -147,7 +147,7 @@ export function LookPanel(p: LookPanelProps) {
             <OptNumberField label="Размер, px" ariaLabel="Размер" value={look.text?.size} placeholder="по высоте поля" min={6} max={200} onCommit={(size) => set("Изменить размер текста", { text: { size } })} />
           </div>
           <FormField label="Запасной шрифт">
-            <FontSelect scenario={s} label="Запасной шрифт" systemOnly value={look.text?.fallbackFont} placeholder="не задан" onChange={(fallbackFont) => set("Изменить запасной шрифт", { text: { fallbackFont } })} />
+            <FontSelect scenario={s} label="Запасной шрифт" systemOnly value={look.text?.fallbackFont} placeholder="Segoe UI · как в плеере" onChange={(fallbackFont) => set("Изменить запасной шрифт", { text: { fallbackFont } })} />
           </FormField>
           <FaceAlign style={text} onChange={(x) => set("Изменить начертание", { text: lookFace(x) })} />
           <div className="tb-simed-pair">
@@ -181,15 +181,6 @@ export function LookPanel(p: LookPanelProps) {
         <div className="tb-simed-pair">
           {color("Заливка", "selBackground", sel.background, (c) => ({ selection: { background: c } }))}
           {color("Текст", "selColor", sel.color, (c) => ({ selection: { color: c } }))}
-        </div>
-      </AccordionItem>
-      <AccordionItem value="ring" title="Рамка фокуса плеера">
-        <div className="tb-simed-stack">
-          {color("Цвет", "ring", ring.color, (c) => ({ focusRing: { color: c } }), "Цвет рамки фокуса")}
-          <div className="tb-simed-pair">
-            <OptNumberField label="Толщина, px" ariaLabel="Толщина рамки фокуса" value={ring.width} min={1} max={20} onCommit={(width) => set("Изменить рамку фокуса", { focusRing: { width } })} />
-            <OptNumberField label="Отступ от зоны, px" ariaLabel="Отступ рамки фокуса от зоны" value={ring.offset} min={0} max={20} onCommit={(offset) => set("Изменить рамку фокуса", { focusRing: { offset } })} />
-          </div>
         </div>
       </AccordionItem>
       <AccordionItem value="shadow" title="Тень элементов">
@@ -257,7 +248,7 @@ function FontsSection({ scenario: s, apply }: { scenario: Scenario; apply: Apply
                     </>
                   )}
                   actions={[
-                    { icon: <Icon name="pencil" size={14} />, ariaLabel: "Семейство и начертание", onClick: () => setEditing(editing === f.id ? null : f.id) },
+                    { icon: <Icon name="pencil" size={14} />, ariaLabel: "Семейство и начертание", pressed: editing === f.id, onClick: () => setEditing(editing === f.id ? null : f.id) },
                     { icon: <Icon name="refresh-cw" size={14} />, ariaLabel: "Заменить файл", onClick: () => { setReplacing(f.id); replaceRef.current?.click(); } },
                     { icon: <Icon name="trash-2" size={14} />, ariaLabel: "Удалить шрифт", danger: true, onClick: () => apply("Удалить шрифт", (d) => removeFont(d, f.id)) },
                   ]}

@@ -17,7 +17,9 @@ import { LOOK, colorRow, textToggles, fontMenu } from './look.mjs';
 
 const SCENE_OPTS = Object.values(SCENE_TITLE);
 // Show, hide and toggle reach elements and field placements alike (decision 25 of 2026-10-18).
-const EFFECTS = ['Перейти на сцену', 'Показать', 'Скрыть', 'Переключить видимость', 'Отказ системы', 'Вписать значение', 'Очистить поле', 'Отметить операцию', 'Завершить прогон', 'Провал'];
+// No «Отказ системы» here (owner, 2026-12-13, decision 29 revised): the refusal is «иначе» of an action of a zone or a key
+// binding, a fixed line «→ отказ системы», not a reaction to pick.
+const EFFECTS = ['Перейти на сцену', 'Показать', 'Скрыть', 'Переключить видимость', 'Вписать значение', 'Очистить поле', 'Отметить операцию', 'Завершить прогон', 'Провал'];
 const ACTIONS = ['Клик', 'Двойной клик', 'Правый клик', 'Наведение', 'Перетаскивание'];
 const ACT = { click: 'Клик', dblclick: 'Двойной клик', rightclick: 'Правый клик', hover: 'Наведение', drag: 'Перетаскивание' };
 
@@ -754,6 +756,7 @@ export function eventsOf(sceneId, over = {}) {
  * @param {{scene?: string, source?: string}} [o.sel]
  * @param {Record<string, object>} [o.over]
  * @param {string} [o.sceneSel] scene row selected (its «+» shown)
+ * @param {boolean} [o.scrollToSel] the tree opens scrolled to its selected row (a row menu stands at it)
  * @returns {string}
  */
 export function reactionsTree(o = {}) {
@@ -796,7 +799,10 @@ export function reactionsTree(o = {}) {
       open, sel: o.sceneSel === id, noAdd: true, kids: open ? kids : ' ',
     });
   }).join('');
-  return `<ul class="ou-tree ou-tree--guides ou-tree--compact" role="tree" aria-label="Реакции сценария">${scenes}</ul>`;
+  // The tab shows the device whose scene is on the canvas (owner, 2026-12-13): its name heads the tree, so the author
+  // knows whose reactions these are; another device's scene on the canvas switches the tab to it.
+  const device = row(`<span class="ou-tree__ico">${ic('monitor', 16)}</span>${txt('Монитор WUXGA', 'body-s w-semibold')}${txt('1920 × 1200', 'caption tone-muted')}`, 'ou-stack--gap-2');
+  return `<div class="ou-stack ou-stack--gap-1">${device}<ul class="ou-tree ou-tree--guides ou-tree--compact" role="tree" aria-label="Реакции сценария"${o.scrollToSel ? ' data-wf-scrollsel' : ''}>${scenes}</ul></div>`;
 }
 
 /**

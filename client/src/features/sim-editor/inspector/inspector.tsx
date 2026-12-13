@@ -29,10 +29,10 @@ import type { FieldKind } from "../document/fields";
 import { EventPanel } from "../reactions/event-panel";
 import { KeyPanel, NewKeyPanel } from "./key-panel";
 import { LookPanel } from "./look-panel";
-import { DevicePanel } from "./device-panel";
+import { DevicePanel, LATER_HINT } from "./device-panel";
 import type { Pipette } from "./look-fields";
 import { GoalCheckPanel, GoalPanel, OperationPanel, ScenarioPanel } from "./scenario-panels";
-import type { EventPlace } from "./goal-facts";
+import { finishPlaces, type EventPlace } from "./goal-facts";
 import { goalCheckName } from "../document/goal";
 import { eventOf, eventSelection, eventTitle, sourceSelection } from "../reactions/reactions-model";
 
@@ -121,6 +121,8 @@ export interface InspectorProps {
   selection: Selection | null;
   onRenameScene: (device: string, scene: string, title: string) => void;
   onMakeStart: (device: string, scene: string) => void;
+  /** «Сделать финальной»: «Завершить прогон» on entering the scene of a device without a finale (decision 101). */
+  onMakeFinale?: (device: string, scene: string) => void;
   /** «…» of the heading: the menu of the object. */
   onMenu: (at: { x: number; y: number }) => void;
   /** Changes the id of a scene; returns the message under the field when the id is not accepted. */
@@ -171,6 +173,8 @@ export interface InspectorProps {
   onOperationId?: (operation: string, id: string) => string | null;
   /** «Удалить операцию». */
   onDeleteOperation?: (operation: string) => void;
+  /** The operation just added by «+» of «Операции»: its «Название» takes the focus (card 8.13). */
+  freshOperation?: string | null;
   /** An event where an operation is marked or a device finishes: in the «Реакции» tab, the scene for its entering. */
   onGoPlace?: (place: EventPlace) => void;
   /** Not 0: a font problem was gone to — the look opens with «Шрифты»; each new value opens it again (decision Э4-12). */
@@ -207,9 +211,9 @@ export function Inspector(p: InspectorProps) {
         <IconButton
           icon={<Icon name="ellipsis" size={14} />}
           aria-label="Действия"
-          title="Действия"
+          title={sel.kind === "device" && !pending && !newKey ? LATER_HINT : "Действия"}
           size="s"
-          disabled={!!pending || !!newKey || (sel.kind !== "scene" && sel.kind !== "zone" && sel.kind !== "element" && sel.kind !== "fieldPlace" && sel.kind !== "event" && sel.kind !== "key" && sel.kind !== "operation" && sel.kind !== "goalCheck")}
+          disabled={!!pending || !!newKey || (sel.kind !== "scene" && sel.kind !== "zone" && sel.kind !== "element" && sel.kind !== "fieldPlace" && sel.kind !== "event" && sel.kind !== "key" && sel.kind !== "operation" && sel.kind !== "goalCheck" && sel.kind !== "field")}
           onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); p.onMenu({ x: r.right - 220, y: r.bottom + 4 }); }}
         />
       </div>
@@ -252,6 +256,7 @@ export function Inspector(p: InspectorProps) {
             onOperationId={(id) => p.onOperationId?.(op.id, id) ?? null}
             onDelete={() => p.onDeleteOperation?.(op.id)}
             onGoEvent={(place) => p.onGoPlace?.(place)}
+            fresh={p.freshOperation === op.id}
           />
         )}
       </div>
@@ -414,6 +419,8 @@ export function Inspector(p: InspectorProps) {
   const scene = device?.scenes.find((x) => x.id === sel.scene);
   if (!device || !scene) return <div className="ou-formgroup ou-formgroup--one">{heading}</div>;
   const isStart = device.start === scene.id;
+  const finale = finishPlaces(p.scenario).find((x) => x.device === device.id)?.scene;
+  const finaleTitle = finale ? device.scenes.find((x) => x.id === finale)?.title ?? finale : "";
   const entered = scene.onEnter !== undefined;
   const enterSel = eventSelection(device.id, scene.id, "enter");
   const dpr = device.dpr ?? 1;
@@ -447,12 +454,29 @@ export function Inspector(p: InspectorProps) {
               </Button>
             </div>
           )}
-          <div className="ou-stack ou-stack--gap-1">
-            <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
-              <Button variant="secondary" size="s" leadingIcon={<Icon name="circle-stop" />} disabled>Сделать финальной</Button>
+          {finale === scene.id ? (
+            <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
+              <Icon name="circle-stop" />
+              <Text variant="body-s">Финал устройства: здесь стоит «Завершить прогон»</Text>
             </div>
-            <Text variant="caption" tone="muted">Ставит реакцию «Завершить прогон» на вход в сцену</Text>
-          </div>
+          ) : (
+            <div className="ou-stack ou-stack--gap-1">
+              <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
+                <Button
+                  variant="secondary"
+                  size="s"
+                  leadingIcon={<Icon name="circle-stop" />}
+                  disabled={!!finale}
+                  onClick={() => p.onMakeFinale?.(device.id, scene.id)}
+                >
+                  Сделать финальной
+                </Button>
+              </div>
+              <Text variant="caption" tone="muted">
+                {finale ? `Финал устройства — сцена «${finaleTitle}»: финал у устройства один` : "Ставит реакцию «Завершить прогон» на вход в сцену"}
+              </Text>
+            </div>
+          )}
         </div>
       </FormField>
       <FormField label="Реакции" hint={SCENE_REACTIONS_HINT}>
