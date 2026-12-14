@@ -52,7 +52,7 @@ describe("свойства устройства (9.1)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Монитор WUXGA · 1920 × 1200" }));
     const options = screen.getAllByRole("option").map((o) => o.textContent);
     expect(options).toEqual([
-      "Ноутбук · 1366 × 768", "Ноутбук HD+ · 1536 × 864", "Монитор Full HD · 1920 × 1080", "Монитор WUXGA · 1920 × 1200",
+      "Ноутбук WXGA · 1280 × 800", "Ноутбук · 1366 × 768", "Ноутбук WXGA+ · 1440 × 900", "Ноутбук HD+ · 1536 × 864", "Монитор Full HD · 1920 × 1080", "Монитор WUXGA · 1920 × 1200",
       "Монитор QHD · 2560 × 1440", "Своё устройство…",
     ]);
     const custom = screen.getByRole("option", { name: "Своё устройство…" });

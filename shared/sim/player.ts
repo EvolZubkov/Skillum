@@ -23,6 +23,21 @@
  * - the counters the scenario lets the participant see (decision 121): «Действий», «Ошибок»
  *   (refusals and wrong values), «Лишних шагов» (steps without progress; only with routes).
  *
+ * Keyboard and menus (stage Э6, PLAN_sim_e6_model.md, task 10): keys go to the run with the character
+ * they type, so access keys match on any layout; Tab and Shift+Tab never leave the stage — the run
+ * moves focus, the player follows it into a text input or out of it; Enter and Tab in an input commit
+ * it first. Alt pressed and released alone highlights the menu bar; Alt with a key opens an item. The
+ * focused zone shows its own image in focus (`focusMedia`) or the player's ring (`look.focusRing`); a
+ * check box or a choice in focus gets the ring too, a text input its focus frame. Open menu levels are
+ * their pictures over the scene; the highlighted item is recoloured (`menu.look.recolor`,
+ * `shared/sim/recolor` on a `canvas`) or, without recolouring, filled with the selection colours and
+ * its title. A pointer resting on an item with a submenu opens it. The hint has a × that closes it.
+ *
+ * Device and scale (decisions Э6-9 — Э6-11): without a device id the player chooses the device for the
+ * container once (`shared/sim/devices`) and keeps it for the run. The scene is scaled within the
+ * device's limits: above the upper one it stops growing, below the lower one it stays there and the
+ * player area scrolls.
+ *
  * Time: delayed reactions fire while the participant waits — the player arms a timer for the
  * run's `nextDue()` and calls `tick()`. Hover zones fire after `hoverMs`; a drag zone fires when
  * released over its `drop` zone.
@@ -38,7 +53,9 @@
  * same way it does in the package document. The player's own stylesheet, focus checks and key
  * targets therefore go through the container's root node, never straight through `document`.
  */
-import { createRun, type Reaction, type SimRun } from "./engine";
+import { createRun, type MenuView, type Reaction, type SimRun } from "./engine";
+import { chooseDevice, deviceFit } from "./devices";
+import { recolorPixels } from "./recolor";
 import { diffScenes, elementBox, fieldStacking } from "./diff";
 import { boundsOf, contains, radiusOf, svgPoints, type ZoneShape } from "./geometry";
 import { placeBox } from "./hints";
@@ -47,6 +64,9 @@ import { frameCss, placeFrame, placeTextStyle, shadowFilter, textCss } from "./f
 import type {
   Box,
   Device,
+  SceneElement,
+  MenuDef,
+  MenuItemPlace,
   FieldDef,
   FieldPlacement,
   FrameState,
@@ -60,8 +80,8 @@ import type {
   TextStyle,
   Zone,
 } from "./contract";
-import { unplayableReason, type ScenarioInput } from "./upgrade";
-import { playable, type PlayableScenario } from "./variant";
+import { asScenario, unplayableReason, type ScenarioInput } from "./upgrade";
+import { isPlayable, playable, type PlayableScenario } from "./variant";
 
 /** Options of a mounted player. */
 export interface PlayerOptions {
@@ -69,7 +89,7 @@ export interface PlayerOptions {
   scenario: ScenarioInput | PlayableScenario;
   /**
    * The device to play: a device id of the scenario (`variants[].id`); a device TYPE or nothing —
-   * the first device.
+   * chosen for the container (`shared/sim/devices`).
    */
   device?: Device | string;
   /** URL of a media or font file given its path (`media/x.png`, a media-library address). */
@@ -119,6 +139,15 @@ export interface MountedPlayer {
 /** Default delay of a hover zone, ms. */
 const DEFAULT_HOVER_MS = 500;
 
+/** Padding of the player area around the stage, CSS pixels (as `.tbsim__wrap`), on both sides. */
+const WRAP_PADDING = 48;
+
+/** Height the bar takes before it is laid out: the device is chosen before the player is built. */
+const BAR_ESTIMATE = 72;
+
+/** The player's focus ring when the scenario sets none. */
+const DEFAULT_RING = { color: "#2563EB", width: 2, offset: 2 };
+
 const CSS = `
 .tbsim{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--tbsim-bg,#eef0f3);color:var(--tbsim-fg,#16181d);font:14px/1.4 var(--tbsim-font,-apple-system,"Segoe UI",Roboto,Arial,sans-serif);user-select:none}
 .tbsim__bar{flex:none;display:flex;align-items:center;gap:16px;padding:12px 24px;background:var(--tbsim-bar,#fff);border-bottom:1px solid #dfe3e8}
@@ -132,8 +161,9 @@ const CSS = `
 .tbsim__btn{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid #c9ced6;background:#fff;color:#16181d;cursor:pointer;white-space:nowrap}
 .tbsim__btn--primary{background:var(--tbsim-accent,#6b2bd9);border-color:var(--tbsim-accent,#6b2bd9);color:#fff}
 .tbsim__btn--danger{background:#b3261e;border-color:#b3261e;color:#fff}
-.tbsim__wrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:24px;overflow:hidden}
-.tbsim__frame{position:relative;flex:none;box-shadow:0 2px 12px rgba(0,0,0,.12)}
+.tbsim__wrap{flex:1;min-height:0;display:flex;padding:24px;overflow:hidden}
+.tbsim__wrap.is-scroll{overflow:auto}
+.tbsim__frame{position:relative;flex:none;margin:auto;box-shadow:0 2px 12px rgba(0,0,0,.12)}
 .tbsim__canvas{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;background:#fff}
 .tbsim__el{position:absolute;display:block;pointer-events:none;-webkit-user-drag:none}
 .tbsim__val{position:absolute;box-sizing:border-box;display:flex;align-items:center;padding:0;pointer-events:none;white-space:nowrap;overflow:hidden}
@@ -154,7 +184,16 @@ const CSS = `
 @keyframes tbsim-miss{from{opacity:1;transform:scale(.6)}to{opacity:0;transform:scale(1.4)}}
 .tbsim__hintbox{position:absolute;box-sizing:border-box;border:4px solid #d99a00;border-radius:8px;background:rgba(217,154,0,.18);box-shadow:0 0 0 8px rgba(217,154,0,.25);pointer-events:none}
 .tbsim__hint{position:absolute;max-width:520px;padding:16px 20px;border-radius:12px;background:#fff;box-shadow:0 8px 28px rgba(0,0,0,.2);pointer-events:none}
-.tbsim__hint b{display:block;margin-bottom:6px}
+.tbsim__hint b{display:block;margin-bottom:6px;padding-right:40px}
+.tbsim__hintx{position:absolute;top:8px;right:8px;width:40px;height:40px;padding:8px;border:0;border-radius:8px;background:none;color:#5b6270;cursor:pointer;pointer-events:auto}
+.tbsim__hintx:hover{background:#eef0f3}
+.tbsim__hintx svg{display:block;width:100%;height:100%}
+.tbsim__focus{position:absolute;box-sizing:border-box;pointer-events:none;outline-style:solid}
+.tbsim__focus.is-poly{outline:0}
+.tbsim__focus polygon{fill:none}
+.tbsim__focusimg{position:absolute;display:block;pointer-events:none}
+.tbsim__menu{position:absolute;display:block;pointer-events:none}
+.tbsim__menusel{position:absolute;box-sizing:border-box;display:flex;align-items:center;padding:0 12px;pointer-events:none;white-space:nowrap;overflow:hidden;background:var(--tbsim-sel-bg,#2563eb);color:var(--tbsim-sel-fg,#fff)}
 .tbsim__sel{position:absolute;background:rgba(40,110,255,.28);pointer-events:none}
 .tbsim__shape{position:absolute;inset:0;overflow:visible}
 .tbsim__hintbox.is-poly,.tbsim__sel.is-poly{border:0;border-radius:0;background:none;box-shadow:none}
@@ -293,6 +332,7 @@ export function comboOf(e: KeyboardEvent): string | null {
   if (/^Key[A-Z]$/.test(e.code)) key = e.code.slice(3);
   else if (/^Digit[0-9]$/.test(e.code)) key = e.code.slice(5);
   else if (/^(F([1-9]|1[0-2])|Enter|Escape|Tab|Delete|Backspace|Space|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End|PageUp|PageDown)$/.test(e.code)) key = e.code;
+  else if (e.code === "ContextMenu" || e.key === "ContextMenu") key = "ContextMenu";
   else if (e.key === "Escape" || e.key === "Enter" || e.key === "Tab") key = e.key;
   if (!key) return null;
   const mods = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Meta"].filter(Boolean);
@@ -325,8 +365,13 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
 
   let scenario: PlayableScenario;
   try {
-    // A device TYPE (the hosts of version 2 passed one) means the first device.
-    const device = options.device === "desktop" || options.device === "tablet" || options.device === "phone" ? undefined : options.device;
+    // A device TYPE (the hosts of version 2 passed one) or nothing: chosen for the container, once.
+    let device = options.device === "desktop" || options.device === "tablet" || options.device === "phone" ? undefined : options.device;
+    if (device === undefined && !isPlayable(options.scenario)) {
+      const r = root.getBoundingClientRect();
+      const area = { w: r.width - WRAP_PADDING, h: r.height - BAR_ESTIMATE - WRAP_PADDING };
+      device = chooseDevice(asScenario(options.scenario), area)?.deviceId;
+    }
     scenario = playable(options.scenario, device);
   } catch {
     return mountUnreadable(root, doc, options);
@@ -374,9 +419,11 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   function fit(): void {
     const stage = run.stage();
     const r = wrap.getBoundingClientRect();
-    const availW = Math.max(1, r.width - 48);
-    const availH = Math.max(1, r.height - 48);
-    scale = Math.min(availW / stage.w, availH / stage.h);
+    const area = { w: Math.max(1, r.width - WRAP_PADDING), h: Math.max(1, r.height - WRAP_PADDING) };
+    // The limits are of the device screen; the screenshot is that screen times its DPR.
+    const shown = deviceFit({ id: scenario.deviceId, screen: scenario.screen, scale: scenario.scale }, area);
+    scale = shown.scale / scenario.dpr;
+    wrap.classList.toggle("is-scroll", shown.scroll);
     frame.style.width = `${stage.w * scale}px`;
     frame.style.height = `${stage.h * scale}px`;
     canvas.style.width = `${stage.w}px`;
@@ -454,7 +501,8 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   const fieldNodes = new Map<string, HTMLElement[]>();
   const inputs = new Map<string, HTMLInputElement>();
   const committed = new Map<string, string>();
-  const pasted = new Set<string>();
+  /** The text last pasted into a field since its last commit. */
+  const pasted = new Map<string, string>();
   let clipboard = "";
   let openList: { field: string; node: HTMLElement } | null = null;
 
@@ -464,17 +512,13 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   function commitText(id: string, input: HTMLInputElement): void {
     if (committed.get(id) === input.value) return;
     committed.set(id, input.value);
-    const via = pasted.has(id) ? "paste" : "type";
+    // A value is pasted when it holds the pasted text whole; otherwise the participant typed it (Э6-4).
+    const text = pasted.get(id);
+    const via = text && input.value.includes(text) ? "paste" : "type";
     pasted.delete(id);
     react(run.commitField(id, input.value, via));
   }
 
-  function focusNext(from: string): void {
-    const editable = (run.scene().fields ?? []).filter((p) => p.editable !== false && inputs.has(p.field));
-    const i = editable.findIndex((p) => p.field === from);
-    const next = editable[i + 1];
-    if (next) inputs.get(next.field)?.focus();
-  }
 
   function makeInput(p: FieldPlacement): HTMLInputElement {
     const def = fieldDefs.get(p.field);
@@ -498,21 +542,30 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     input.addEventListener("dblclick", (e) => e.stopPropagation());
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === "Tab") {
+        // Commit first, then the key is the run's: Tab moves focus along its order, Enter does the
+        // scene's default button.
         e.preventDefault();
         e.stopPropagation();
         commitText(p.field, input);
-        if (e.key === "Tab") focusNext(p.field);
+        if (run.done()) return;
+        const r = run.key(e.key === "Tab" && e.shiftKey ? "Shift+Tab" : e.key);
+        if (r.kind !== "none") react(r);
       }
     });
-    input.addEventListener("focus", () => applyFrame(input, frameOf(currentPlace(p.field) ?? p, "focus")));
+    input.addEventListener("focus", () => {
+      run.focusField(p.field);
+      applyFrame(input, frameOf(currentPlace(p.field) ?? p, "focus"));
+      drawFocus();
+    });
     input.addEventListener("blur", () => {
       applyFrame(input, frameOf(currentPlace(p.field) ?? p, "normal"));
       commitText(p.field, input);
     });
     input.addEventListener("paste", (e) => {
       if (def?.allowPaste !== true) { e.preventDefault(); return; }
-      pasted.add(p.field);
       const text = e.clipboardData?.getData("text") ?? "";
+      const raw = text || clipboard;
+      pasted.set(p.field, mask ? applyMask(mask, raw) : raw);
       if (!text && clipboard) {
         e.preventDefault();
         input.setRangeText(clipboard, input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length, "end");
@@ -719,7 +772,9 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
 
   // ── Overlay: hint, selection ──
   function drawOverlay(): void {
-    overlay.querySelectorAll(".tbsim__hintbox,.tbsim__hint,.tbsim__sel,.tbsim__zonebox").forEach((n) => n.remove());
+    overlay.querySelectorAll(".tbsim__hintbox,.tbsim__hint,.tbsim__sel,.tbsim__zonebox,.tbsim__menu,.tbsim__menusel").forEach((n) => n.remove());
+    const view = run.menuView();
+    if (view) drawMenu(view);
     if (zonesShown) {
       for (const z of run.scene().zones ?? []) if (run.isActive(z)) overlay.append(outline(doc, "tbsim__zonebox", z));
       for (const p of run.scene().fields ?? []) {
@@ -731,7 +786,7 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     if (hint) {
       for (const m of hint.marks) overlay.append(outline(doc, "tbsim__hintbox", m.shape));
       const bubble = h(doc, "div", "tbsim__hint");
-      bubble.append(h(doc, "b", "", "Подсказка"), h(doc, "span", "", hint.text));
+      bubble.append(h(doc, "b", "", "Подсказка"), h(doc, "span", "", hint.text), closeButton());
       const stage = run.stage();
       bubble.style.fontSize = `${Math.round(stage.h / 45)}px`;
       const first = hint.marks[0]?.box;
@@ -751,6 +806,190 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
       const z = (run.scene().zones ?? []).find((x) => x.id === sel);
       if (z) overlay.append(outline(doc, "tbsim__sel", z));
     }
+    drawFocus();
+  }
+
+  /** The × of the hint: the participant closes it (Э6-13). */
+  function closeButton(): HTMLButtonElement {
+    const b = h(doc, "button", "tbsim__hintx");
+    b.type = "button";
+    b.setAttribute("aria-label", "Закрыть подсказку");
+    const svg = doc.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    for (const d of ["M18 6 6 18", "m6 6 12 12"]) {
+      const path = doc.createElementNS(SVG_NS, "path");
+      path.setAttribute("d", d);
+      path.setAttribute("fill", "none");
+      path.setAttribute("stroke", "currentColor");
+      path.setAttribute("stroke-width", "2");
+      path.setAttribute("stroke-linecap", "round");
+      svg.appendChild(path);
+    }
+    b.append(svg);
+    b.addEventListener("click", (e) => { e.stopPropagation(); react(run.closeHint()); });
+    return b;
+  }
+
+  // ── Focus ──
+  /**
+   * The focused object: a zone's own image in focus, or the player's ring in the zone's shape; a check
+   * box or a choice gets the ring around its place; a text input shows its own focus frame.
+   */
+  function drawFocus(): void {
+    overlay.querySelectorAll(".tbsim__focus,.tbsim__focusimg").forEach((n) => n.remove());
+    const f = run.focused();
+    if (!f || run.done() || run.menuView()) return;
+    const scene = run.scene();
+    if (f.startsWith("zone:")) {
+      const z = (scene.zones ?? []).find((x) => x.id === f.slice(5));
+      if (!z || !run.isActive(z)) return;
+      const m = z.focusMedia !== undefined ? media.get(z.focusMedia) : undefined;
+      if (m) {
+        const img = h(doc, "img", "tbsim__focusimg");
+        img.alt = "";
+        img.draggable = false;
+        img.src = options.mediaUrl(m.file);
+        place(img, boundsOf(z));
+        overlay.append(img);
+        return;
+      }
+      overlay.append(focusRing(z));
+      return;
+    }
+    const p = (scene.fields ?? []).find((x) => x.field === f.slice(6));
+    const def = p ? fieldDefs.get(p.field) : undefined;
+    const box = p ? placeBox(p) : null;
+    if (!p || !def || !box || def.kind === "text") return;
+    overlay.append(focusRing(box));
+  }
+
+  /** The player's focus ring in a shape (`look.focusRing`). */
+  function focusRing(shape: ZoneShape): HTMLElement {
+    const r = { ...DEFAULT_RING, ...look.focusRing };
+    const el = outline(doc, "tbsim__focus", shape);
+    el.style.outlineColor = r.color;
+    el.style.outlineWidth = `${r.width}px`;
+    el.style.outlineOffset = `${r.offset}px`;
+    const poly = el.querySelector("polygon");
+    if (poly) {
+      poly.setAttribute("stroke", r.color);
+      poly.setAttribute("stroke-width", String(r.width));
+    }
+    return el;
+  }
+
+  /** Re-focus the text input the run has focus on; take focus off an input it has left. */
+  function syncFocus(): void {
+    if (run.done()) return;
+    const f = run.focused();
+    const want = f?.startsWith("field:") && !run.menuView() ? inputs.get(f.slice(6)) : undefined;
+    const active = scope.activeElement as HTMLElement | null;
+    if (want) {
+      if (active !== want && want.style.visibility !== "hidden" && want.tabIndex >= 0 && want.isConnected) want.focus();
+    } else if (active?.classList?.contains("tbsim__input")) {
+      active.blur();
+    }
+  }
+
+  // ── Menus ──
+  const menuById = new Map<string, MenuDef>(scenario.menus.map((m) => [m.id, m]));
+  /** Recoloured item pictures, by source and frame: a level is redrawn on every change of the run. */
+  const recolored = new Map<string, HTMLCanvasElement>();
+
+  /** The open menu: the pictures of its levels and the highlighted items. */
+  function drawMenu(view: MenuView): void {
+    if (view.root !== null) {
+      const frame = view.rootItems.find((f) => f.item === view.root);
+      const under = frame ? elementUnder(frame) : null;
+      if (frame) highlight(view.menu, frame, under ? { media: under.media, ...elementBox(under, media) } : null);
+    }
+    for (const level of view.levels) {
+      const m = media.get(level.media);
+      if (!m) continue;
+      const img = h(doc, "img", "tbsim__menu");
+      img.alt = "";
+      img.draggable = false;
+      img.src = options.mediaUrl(m.file);
+      place(img, { x: level.x, y: level.y, w: m.w, h: m.h });
+      overlay.append(img);
+      const frame = level.highlight !== null ? level.items.find((f) => f.item === level.highlight) : undefined;
+      if (frame) highlight(level.menu, frame, { media: level.media, x: level.x, y: level.y, w: m.w, h: m.h });
+    }
+  }
+
+  /** The topmost visible element of the scene under a frame: the picture a bar item is cut from. */
+  function elementUnder(frame: Box): SceneElement | null {
+    const els = [...(run.scene().elements ?? [])].reverse();
+    return els.find((el) => {
+      if (!run.isVisible(el.id)) return false;
+      const b = elementBox(el, media);
+      return frame.x >= b.x && frame.y >= b.y && frame.x + frame.w <= b.x + b.w && frame.y + frame.h <= b.y + b.h;
+    }) ?? null;
+  }
+
+  /**
+   * The highlighted item: recoloured from its picture when the menu says how, otherwise filled with
+   * the selection colours and its title.
+   */
+  function highlight(menuId: string, frame: MenuItemPlace, source: ({ media: string } & Box) | null): void {
+    const def = menuById.get(menuId);
+    const pairs = def?.look?.recolor ?? [];
+    const src = source ? media.get(source.media) : undefined;
+    if (pairs.length && source && src) {
+      const key = `${source.media}|${source.x},${source.y}|${frame.x},${frame.y},${frame.w},${frame.h}`;
+      let c = recolored.get(key);
+      if (!c) {
+        c = h(doc, "canvas", "tbsim__menu");
+        c.width = frame.w;
+        c.height = frame.h;
+        const target = c;
+        const img = h(doc, "img");
+        img.crossOrigin = "anonymous";
+        img.addEventListener("load", () => {
+          const ctx = target.getContext("2d");
+          if (!ctx) return;
+          const kx = img.naturalWidth / source.w || 1;
+          const ky = img.naturalHeight / source.h || 1;
+          ctx.drawImage(img, (frame.x - source.x) * kx, (frame.y - source.y) * ky, frame.w * kx, frame.h * ky, 0, 0, frame.w, frame.h);
+          try {
+            const data = ctx.getImageData(0, 0, frame.w, frame.h);
+            recolorPixels(data.data, pairs, def?.look?.tolerance);
+            ctx.putImageData(data, 0, 0);
+          } catch {
+            // A picture from another origin cannot be read back: the item keeps the selection colours.
+            recolored.delete(key);
+            target.replaceWith(selectionBox(def, frame));
+          }
+        });
+        img.src = options.mediaUrl(src.file);
+        place(c, frame);
+        recolored.set(key, c);
+      }
+      overlay.append(c);
+      return;
+    }
+    overlay.append(selectionBox(def, frame));
+  }
+
+  /** A highlighted item without recolouring: the selection colours and the item's title. */
+  function selectionBox(def: MenuDef | undefined, frame: MenuItemPlace): HTMLElement {
+    const title = def?.items.find((i) => i.id === frame.item)?.title ?? "";
+    const el = h(doc, "div", "tbsim__menusel", title);
+    place(el, frame);
+    el.style.fontSize = `${Math.round(frame.h * 0.45)}px`;
+    return el;
+  }
+
+  /** The menu item under a stage point: the top level first, then the bar or scene-double. */
+  function menuItemAt(view: MenuView, x: number, y: number): { menu: string; item: string; root: boolean } | null {
+    const inside = (f: Box) => x >= f.x && y >= f.y && x < f.x + f.w && y < f.y + f.h;
+    for (let i = view.levels.length - 1; i >= 0; i--) {
+      const f = view.levels[i].items.find(inside);
+      if (f) return { menu: view.levels[i].menu, item: f.item, root: false };
+    }
+    const f = view.rootItems.find(inside);
+    return f ? { menu: view.menu, item: f.item, root: true } : null;
   }
 
   function drawBar(): void {
@@ -772,6 +1011,7 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     drawFields();
     drawOverlay();
     drawBar();
+    syncFocus();
     armDue();
     options.onProtocol?.(run.result().events);
   }
@@ -885,6 +1125,17 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   canvas.addEventListener("mousemove", (e) => {
     if (run.done()) return;
     const p = stagePoint(e);
+    const view = run.menuView();
+    if (view) {
+      // Resting on an item with a submenu opens it; on the bar — only once a menu is pulled down.
+      const at = menuItemAt(view, p.x, p.y);
+      const item = at ? menuById.get(at.menu)?.items.find((i) => i.id === at.item) : undefined;
+      if (at && item?.submenu !== undefined && !view.levels.some((l) => l.item === at.item) && (!at.root || view.levels.length > 0)) {
+        const r = run.openMenu(at.menu, at.item, "pointer");
+        if (r) react(r);
+      }
+      return;
+    }
     const z = zoneAt(p.x, p.y, "hover");
     if (hovered && hovered.id === z?.id) return;
     if (hovered) cancel(hovered.timer);
@@ -912,23 +1163,39 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     }
   });
 
+  /** Alt pressed with no other key before it is released highlights the menu bar. */
+  let altAlone = false;
   const onKey = (e: KeyboardEvent) => {
     if (run.done() || shell.querySelector(".tbsim__veil")) return;
+    if (e.key === "Alt") { altAlone = true; e.preventDefault(); return; }
+    altAlone = false;
     const combo = comboOf(e);
     if (!combo) return;
     if (combo === "Escape" && openList) { closeList(); e.preventDefault(); return; }
     // The listener sits on the document, where an event from a shadow tree is retargeted to the
     // shadow host: the real target is the first node of the composed path.
     const target = (e.composedPath?.()[0] ?? e.target) as HTMLElement | null;
-    const inInput = target?.classList?.contains("tbsim__input");
+    // An open menu takes the keys even from a field.
+    const inInput = target?.classList?.contains("tbsim__input") && !run.menuView();
     // Inside a field only shortcuts reach the scenario; plain typing stays in the field.
     if (inInput && !/^(Ctrl|Alt|Meta)\+/.test(combo) && combo !== "Escape") return;
     if (inInput && /^(Ctrl|Meta)\+[CVXAZ]$/.test(combo)) return;
     if (/^(Ctrl|Meta)\+S$/.test(combo)) e.preventDefault();
-    const reaction = run.key(combo);
+    // Focus never leaves the stage for the browser's controls: Tab is the run's.
+    if (combo === "Tab" || combo === "Shift+Tab" || combo === "F10" || combo === "Shift+F10" || combo === "ContextMenu") e.preventDefault();
+    const reaction = run.key(combo, e.key.length === 1 ? e.key : undefined);
     if (reaction.kind !== "none") { e.preventDefault(); react(reaction); }
   };
+  const onKeyUp = (e: KeyboardEvent) => {
+    if (e.key !== "Alt" || !altAlone) return;
+    altAlone = false;
+    if (run.done() || shell.querySelector(".tbsim__veil")) return;
+    e.preventDefault();
+    const reaction = run.key("Alt");
+    if (reaction.kind !== "none") react(reaction);
+  };
   doc.addEventListener("keydown", onKey);
+  doc.addEventListener("keyup", onKeyUp);
 
   // ── Timer ──
   const tick = setInterval(() => {
@@ -955,6 +1222,7 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
       timers.forEach((id) => clearTimeout(id));
       timers.clear();
       doc.removeEventListener("keydown", onKey);
+      doc.removeEventListener("keyup", onKeyUp);
       doc.defaultView?.removeEventListener("resize", onResize);
       fonts?.remove();
       shell.remove();

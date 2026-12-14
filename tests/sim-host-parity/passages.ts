@@ -289,6 +289,20 @@ export function passages(): Passage[] {
         { do: "finish" },
       ],
     },
+    ...(["keyboard", "menu"] as SimRunKind[]).map((run) => ({
+      // Stage Э6: focus steps, menu levels and keyed values travel through both hosts — the web
+      // replays the posted protocol, the package encodes it for the LMS — and grade the same.
+      name: `11. сценарий ${run === "keyboard" ? "только с клавиатуры" : "через меню «Файл»"}: засчитан целиком`,
+      options: {},
+      steps: [
+        { do: "start" },
+        ...topic("A", true),
+        ...scenario(run),
+        ...topic("B", true),
+        { do: "finish" },
+        scenarioResult("прогон засчитан целиком", (s) => s.earned === 1 && s.passed === true),
+      ] as Step[],
+    })),
   ];
 }
 

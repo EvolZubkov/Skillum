@@ -32,6 +32,25 @@
  *   `hints.afterStalls` steps without progress in a row the run raises a hint (`./hints`);
  * - element visibility is kept per element id for the whole run (the same id on neighbouring
  *   scenes is one thing); zones and field places — per scene.
+ *
+ * Keyboard and menus (stage Э6, PLAN_sim_e6_model.md, tasks 2 and 3; v2-design.md, subsection 1.1):
+ * - a binding of `scene.keys` is stronger than focus and menus — scenarios built before focus behave
+ *   as they did;
+ * - focus walks the `./focus` order with Tab and Shift+Tab: a focus step costs `focus`, is written as
+ *   the event `focus`, is not an action (`counts.actions`) and not a step without progress; a click on
+ *   a zone of the order or a commit of a field moves focus there for free;
+ * - Enter or Space on a focused zone does it from the keyboard; Enter in a field (the host commits a
+ *   text first) does the default zone `focus.default`; Space on a check box flips it and an arrow in
+ *   a choice chooses the neighbour option — commits by key (`fieldKey`, value `via: "key"`);
+ * - menus are opened and closed by the run (`./menus`): Alt or F10 highlight the bar, Alt+access key
+ *   opens its item, arrows walk the open row, Enter or the access key does the highlighted item, Esc
+ *   closes one level, Alt and a click outside the open levels close all (the click goes no further);
+ *   a right click, Shift+F10 or the menu key open a context menu. Opening a level costs a click or a
+ *   key, is written as the event `menu` and may count a milestone on an item with a submenu; closing
+ *   costs a click or `focus` and is an idle step, never a miss. Doing an item with no submenu closes
+ *   everything and runs its reactions (`override` of the place, else the description's) as an action
+ *   of that item;
+ * - the participant may close a hint (`closeHint`): not an action, it resets the stall counter.
  */
 import {
   RESULT_FORMAT,
@@ -44,6 +63,8 @@ import {
   type FieldPlacement,
   type FieldValue,
   type KeyBinding,
+  type MenuItemPlace,
+  type MenuPlace,
   type Outcome,
   type Reactions,
   type Scene,
@@ -56,10 +77,14 @@ import {
   type Zone,
 } from "./contract";
 import { checkField, checkTitle, holds, isBlank, isCorrect, type Commit, type ConditionState } from "./conditions";
-import { actionCost, fieldCost, missCost } from "./costs";
+import { actionCost, fieldCost, kindCost, missCost } from "./costs";
+import { arrowBack, focusOrder, isArrow, keyboardZone, nextFocus, nextOption } from "./focus";
 import { boundsOf, contains, type ZoneShape } from "./geometry";
 import { createRouteTracker, type RouteProgress, type RouteTracker } from "./routes";
-import { findHint, type Hint } from "./hints";
+import { findHint, placeBox, type Hint } from "./hints";
+import {
+  barPlace, contextPlace, doublePlace, isDouble, itemOf, itemReactions, levelOf, menuDefs, placeAt, shifted,
+} from "./menus";
 import { applyMask } from "./mask";
 import type { ScenarioInput } from "./upgrade";
 import { playable, type PlayableScenario } from "./variant";
@@ -78,7 +103,41 @@ export type Reaction =
   | { kind: "value"; field: string; correct: boolean | null }
   | { kind: "select"; id: string; text: string }
   | { kind: "copy"; text: string }
+  /** A focus step: where focus went (`null` — nowhere), or a menu item highlighted. */
+  | { kind: "focus"; target: string | null }
+  /** A menu level opened or closed. */
+  | { kind: "menu"; open: boolean }
+  /** The participant closed the hint. */
+  | { kind: "hintclose" }
   | { kind: "done"; outcome: Outcome };
+
+/** A level of an open menu as the host draws it. */
+export interface MenuLevelView {
+  /** The menu shown at this level. */
+  menu: string;
+  /** The item that opened it; the menu itself for the root of a context menu. */
+  item: string;
+  /** The picture of the open level and where it stands, stage pixels. */
+  media: string;
+  x: number;
+  y: number;
+  /** Frames of its items, stage pixels. */
+  items: MenuItemPlace[];
+  /** The highlighted item, if any. */
+  highlight: string | null;
+}
+
+/** The open menu of the scene: what the host draws over it. */
+export interface MenuView {
+  /** The menu of the place: a bar, a scene-double drop menu or a context menu. */
+  menu: string;
+  kind: "bar" | "drop" | "context";
+  /** The highlighted item of the bar or of the scene-double. */
+  root: string | null;
+  /** Frames of the bar or scene-double items; none for a context menu. */
+  rootItems: MenuItemPlace[];
+  levels: MenuLevelView[];
+}
 
 /** The mouse actions the host reports by clicks. */
 export type ClickKind = "click" | "dblclick" | "rightclick";
@@ -129,6 +188,10 @@ export interface SimRun {
   selection(): string | null;
   /** The active hint, if any. */
   hint(): Hint | null;
+  /** The focused object: `zone:<id>`, `field:<field>`, or `null`. */
+  focused(): string | null;
+  /** The open menu, or `null` when no menu is open on the scene. */
+  menuView(): MenuView | null;
   /** The counters the participant may see. */
   counters(): ParticipantCounters;
   /** The declared routes with their progress: candidates, passed milestones, the dropped ones. */
@@ -140,7 +203,33 @@ export interface SimRun {
   /** Fire the delayed reactions that are due; `true` when something changed. */
   tick(): boolean;
   click(x: number, y: number, kind?: ClickKind): Reaction;
-  key(combo: string): Reaction;
+  /**
+   * A key combination as `Ctrl+S`, `Shift+Tab`, `Alt`, `F10`; `char` — the character the key types on
+   * the participant's layout, which access keys of menus are matched against.
+   */
+  key(combo: string, char?: string): Reaction;
+  /** A field took focus by a click: free, not a step (the host's input got focus). */
+  focusField(fieldId: string): void;
+  /** The participant closed the hint with its ×. */
+  closeHint(): Reaction;
+  /**
+   * Replay: a focus step by `key` that put focus on `target` (`zone:<id>`, `field:<field>`,
+   * `menu:<menu>/<item>`, `null` — nowhere). `null` — the step does not fit the run.
+   */
+  focusStep(key: string, target: string | null): Reaction | null;
+  /**
+   * Open the level of a menu item (`item`), or without an item the root of a menu: the bar highlighted
+   * by Alt or F10, a context menu on the object `on`. Replay, and a hover over an item with a submenu.
+   * `null` — the opening does not fit the run.
+   */
+  openMenu(menu: string, item: string | undefined, via: Via, on?: string): Reaction | null;
+  /** Replay: do a menu item, as a click, Enter or its access key did. `null` — no such item open. */
+  chooseItem(menu: string, item: string, via: Via): Reaction | null;
+  /**
+   * Replay: close menu levels — the menu of the place closes everything, the menu of the top level
+   * closes that level. `null` — no menu is open.
+   */
+  closeMenu(menu: string, via: Via): Reaction | null;
   /**
    * Commit a field of the current scene: text — typed or pasted; a check — `true` / `false`; a
    * choice — an option's value.
@@ -190,6 +279,67 @@ interface Pending {
   source: string;
 }
 
+/** An open level of a menu: the menu, the item that opened it, its shift and highlight. */
+interface OpenLevel {
+  menu: string;
+  item: string;
+  /** Shift of the authored level: a context menu opens where it was asked for. */
+  dx: number;
+  dy: number;
+  highlight: string | null;
+}
+
+/** The open menu of a scene. */
+interface OpenMenu {
+  place: MenuPlace;
+  /** The highlighted item of the bar or the scene-double row. */
+  root: string | null;
+  levels: OpenLevel[];
+  /** The object a context menu was opened on. */
+  on?: string;
+}
+
+/** Who acts: a zone, a key binding or a menu item. */
+interface Doer {
+  id: string;
+  on: EventRef;
+  reactions: Reactions;
+  cost: number;
+  /** The menu of an item. */
+  menu?: string;
+}
+
+/** A row of an open menu the keys walk: the top level, or the bar or scene-double row. */
+interface Row {
+  menu: string;
+  items: string[];
+  vertical: boolean;
+  highlight: string | null;
+  level: OpenLevel | null;
+}
+
+/** Is a point inside a box? */
+const inBox = (b: Box, x: number, y: number) => x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h;
+
+/** Cyrillic letters by the Latin key they sit on (ЙЦУКЕН over QWERTY): the access key «Ф» is the key A. */
+const RU_KEYS: Record<string, string> = {
+  й: "Q", ц: "W", у: "E", к: "R", е: "T", н: "Y", г: "U", ш: "I", щ: "O", з: "P", ф: "A", ы: "S", в: "D", а: "F",
+  п: "G", р: "H", о: "J", л: "K", д: "L", я: "Z", ч: "X", с: "C", м: "V", и: "B", т: "N", ь: "M",
+};
+
+/**
+ * Does a pressed key match an access key: by the character typed, or by the physical key of the letter?
+ *
+ * @param access The access key of an item, one character.
+ * @param key The key of the combination without modifiers: `A`, `F`.
+ * @param char The character the key typed, if the host knows it.
+ */
+export function accessKeyMatches(access: string, key: string, char: string | undefined): boolean {
+  const a = access.toLocaleLowerCase("ru");
+  if (char !== undefined && char.toLocaleLowerCase("ru") === a) return true;
+  return key === a.toUpperCase() || key === RU_KEYS[a];
+}
+
 /** How the run ended. */
 interface Finished {
   outcome: Outcome;
@@ -237,6 +387,12 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
   let finished: Finished | null = null;
   let pending: Pending[] = [];
   let seq = 0;
+  const defs = menuDefs(scenario.menus);
+  const mediaById = new Map(scenario.media.map((m) => [m.id, m]));
+  /** The focused object of the scene. */
+  let focus: string | null = null;
+  /** The open menu; a scene-double drop menu is open while its scene is shown. */
+  let menu: OpenMenu | null = null;
 
   const t = () => Math.max(0, Math.round(now() - t0));
   const key = (scene: string, target: string) => `${scene}/${target}`;
@@ -387,6 +543,8 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     pending = pending.filter((p) => p.scene !== left);
     current = next;
     selected = null;
+    focus = next.focus?.initial ?? null;
+    menu = sceneMenu(next);
     events.push({ t: t(), type: "enter", scene: id });
     if (observe({ scene: id, on: "enter" }) === "progress") { stalls = 0; hintOn = null; }
     if (finished) return;
@@ -435,7 +593,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     if (step === "foul") return;
     stalls += 1;
     if (hintsOn && !hintOn && !finished && stalls >= hintAfter) {
-      hintOn = findHint({ scenario, scene: current, tracker, values, wrong, isVisible, isActive, placeActive });
+      hintOn = findHint({ scenario, scene: current, tracker, values, wrong, isVisible, isActive, placeActive, menuMark });
       if (hintOn) {
         counts.hints += 1;
         events.push({ t: t(), type: "hint", scene: current.id, target: hintOn.target });
@@ -445,36 +603,387 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
 
   // ── Actions ──
 
-  function act(a: Zone | KeyBinding, via: Via): Reaction {
-    const isKey = "keys" in a;
-    const on: EventRef = isKey ? { key: a.id } : { zone: a.id };
+  /** A zone or key binding as the one who acts. */
+  function doer(a: Zone | KeyBinding, via: Via): Doer {
+    return { id: a.id, on: "keys" in a ? { key: a.id } : { zone: a.id }, reactions: a, cost: actionCost(a, costs, via) };
+  }
+
+  function act(d: Doer, via: Via): Reaction {
     const scene = current.id;
-    const { effects, refused } = choose(a);
+    const extra = { ...(d.menu !== undefined ? { menu: d.menu } : {}), ...(via === "keyboard" ? { via } : {}) };
+    const { effects, refused } = choose(d.reactions);
     if (refused) {
       counts.blocked += 1;
-      events.push({ t: t(), type: "blocked", scene, id: a.id, ...(via === "keyboard" ? { via } : {}) });
-      apply(effects, a.id);
+      events.push({ t: t(), type: "blocked", scene, id: d.id, ...extra });
+      apply(effects, d.id);
       stepped("fault");
-      return finished ? { kind: "done", outcome: (finished as Finished).outcome } : { kind: "blocked", id: a.id };
+      return finished ? ended() : { kind: "blocked", id: d.id };
     }
     counts.actions += 1;
-    cost += actionCost(a, costs, via);
+    cost += d.cost;
     const index = events.length;
-    events.push({ t: t(), type: "action", scene, id: a.id, ...(via === "keyboard" ? { via } : {}) });
-    const step = observe({ scene, on, via });
+    events.push({ t: t(), type: "action", scene, id: d.id, ...extra });
+    const step = observe({ scene, on: d.on, via });
     const ends = effects.find((e) => !e.delayMs && "fail" in e);
     const finalStep: Step = finished || ends ? "foul" : step;
     const error = finished ? traps[traps.length - 1]?.error : ends && "fail" in ends ? ends.fail.error : undefined;
     events[index] = withStep(events[index], finalStep, error);
     if (!finished) {
-      const moved = apply(effects, a.id);
+      const moved = apply(effects, d.id);
       stepped(finalStep);
-      if (finished) return { kind: "done", outcome: (finished as Finished).outcome };
-      return { kind: "action", id: a.id, step: finalStep, sceneChanged: moved };
+      if (finished) return ended();
+      return { kind: "action", id: d.id, step: finalStep, sceneChanged: moved };
     }
+    return ended();
+  }
+
+  function ended(): Reaction {
     return { kind: "done", outcome: (finished as Finished).outcome };
   }
 
+  // ── Focus ──
+
+  /** Can a target of the order take focus now: shown, active, editable, used from the keyboard? */
+  function usable(target: string): boolean {
+    if (target.startsWith("zone:")) {
+      const z = (current.zones ?? []).find((x) => x.id === target.slice(5));
+      return !!z && keyboardZone(z) && isActive(z);
+    }
+    const p = (current.fields ?? []).find((x) => x.field === target.slice(6));
+    return !!p && p.editable !== false && placeActive(p);
+  }
+
+  /** A focus step: costs `focus`, written as the event `focus`; not an action, not a stall. */
+  function focusEvent(key: string, target: string | null): Reaction {
+    cost += kindCost("focus", costs);
+    events.push({ t: t(), type: "focus", scene: current.id, key, ...(target !== null ? { target } : {}) });
+    return { kind: "focus", target };
+  }
+
+  /** The keys of the scene outside menus: Tab, Enter and Space on focus, the keys of a field, opening menus. */
+  function sceneKey(combo: string, char: string | undefined): Reaction {
+    if (combo === "Tab" || combo === "Shift+Tab") {
+      const to = nextFocus(focusOrder(current), focus, combo === "Shift+Tab", usable);
+      if (to === null) return { kind: "none" };
+      focus = to;
+      return focusEvent(combo, to);
+    }
+    const bar = barPlace(current, defs);
+    if ((combo === "Alt" || combo === "F10") && bar) return highlightBar(bar);
+    const alt = /^Alt\+(.+)$/.exec(combo);
+    if (alt && bar) {
+      const item = defs.get(bar.menu)?.items.find((i) => i.key !== undefined && accessKeyMatches(i.key, alt[1], char));
+      if (!item) return { kind: "none" };
+      menu = { place: bar, root: null, levels: [] };
+      const r = activate(bar.menu, item.id, "keyboard");
+      if (r.kind === "none") menu = sceneMenu(current);
+      return r;
+    }
+    if (combo === "Shift+F10" || combo === "ContextMenu") {
+      for (const on of [focus, "scene"]) {
+        if (on === null) continue;
+        const place = contextPlace(current, defs, on);
+        if (place) return openContext(place, on, cornerOf(on, place), "keyboard");
+      }
+      return { kind: "none" };
+    }
+    if (focus === null) return { kind: "none" };
+    if (focus.startsWith("zone:")) {
+      const id = focus.slice(5);
+      const z = (current.zones ?? []).find((x) => x.id === id);
+      if ((combo === "Enter" || combo === "Space") && z && keyboardZone(z) && isActive(z)) return act(doer(z, "keyboard"), "keyboard");
+      return { kind: "none" };
+    }
+    const fieldId = focus.slice(6);
+    const def = fieldDefs.get(fieldId);
+    if (!def) return { kind: "none" };
+    if (combo === "Enter") {
+      const id = current.focus?.default;
+      const z = id === undefined ? undefined : (current.zones ?? []).find((x) => x.id === id);
+      return z && isActive(z) ? act(doer(z, "keyboard"), "keyboard") : { kind: "none" };
+    }
+    if (def.kind === "check" && combo === "Space") return run.commitField(fieldId, values.get(fieldId) !== true, "key");
+    if (def.kind === "choice") {
+      if (combo === "Space" && values.get(fieldId) === undefined && def.options?.length) return run.commitField(fieldId, def.options[0].value, "key");
+      if (isArrow(combo)) {
+        const v = nextOption(def, values.get(fieldId), arrowBack(combo));
+        if (v !== null && v !== values.get(fieldId)) return run.commitField(fieldId, v, "key");
+      }
+    }
+    return { kind: "none" };
+  }
+
+  /** The bottom left corner of an object a context menu opens on from the keyboard. */
+  function cornerOf(on: string, place: MenuPlace): { x: number; y: number } {
+    if (on.startsWith("zone:")) {
+      const z = (current.zones ?? []).find((x) => x.id === on.slice(5));
+      if (z) { const b = boundsOf(z); return { x: b.x, y: b.y + b.h }; }
+    }
+    if (on.startsWith("field:")) {
+      const p = (current.fields ?? []).find((x) => x.field === on.slice(6));
+      const b = p ? placeBox(p) : null;
+      if (b) return { x: b.x, y: b.y + b.h };
+    }
+    const level = levelOf(place, place.menu);
+    return { x: level?.x ?? 0, y: level?.y ?? 0 };
+  }
+
+  // ── Menus ──
+
+  /** The menu a scene shows open by itself: its scene-double drop menu. */
+  function sceneMenu(sc: Scene): OpenMenu | null {
+    const place = doublePlace(sc, defs);
+    return place ? { place, root: null, levels: [] } : null;
+  }
+
+  /** The picture box of an open level, stage pixels. */
+  function levelBox(m: OpenMenu, l: OpenLevel): Box | null {
+    const level = levelOf(m.place, l.item);
+    if (!level) return null;
+    const img = mediaById.get(level.media);
+    return { x: level.x + l.dx, y: level.y + l.dy, w: img?.w ?? 0, h: img?.h ?? 0 };
+  }
+
+  /** The item frames of an open level, stage pixels. */
+  function levelItems(m: OpenMenu, l: OpenLevel): MenuItemPlace[] {
+    return (levelOf(m.place, l.item)?.items ?? []).map((f) => shifted(f, l.dx, l.dy));
+  }
+
+  /** The row the keys walk: the top open level, else the bar or the scene-double row. */
+  function row(): Row | null {
+    if (!menu) return null;
+    const top = menu.levels[menu.levels.length - 1];
+    if (top) return { menu: top.menu, items: (defs.get(top.menu)?.items ?? []).map((i) => i.id), vertical: true, highlight: top.highlight, level: top };
+    const def = defs.get(menu.place.menu);
+    if (!def || def.kind === "context") return null;
+    return { menu: def.id, items: def.items.map((i) => i.id), vertical: def.kind !== "bar", highlight: menu.root, level: null };
+  }
+
+  /** Alt or F10: the first item of the bar is highlighted, nothing opens. */
+  function highlightBar(bar: MenuPlace): Reaction {
+    menu = { place: bar, root: defs.get(bar.menu)?.items[0]?.id ?? null, levels: [] };
+    cost += kindCost("focus", costs);
+    events.push({ t: t(), type: "menu", scene: current.id, menu: bar.menu, open: true, via: "keyboard" });
+    return { kind: "menu", open: true };
+  }
+
+  /** Open a context menu on an object, its root level at the point (decision 60). */
+  function openContext(place: MenuPlace, on: string, point: { x: number; y: number }, via: Via): Reaction {
+    const def = defs.get(place.menu);
+    const level = levelOf(place, place.menu);
+    if (!def || !level) return { kind: "none" };
+    const img = mediaById.get(level.media);
+    const at = placeAt(point, { w: img?.w ?? 0, h: img?.h ?? 0 }, scenario.stage);
+    menu = {
+      place, root: null, on,
+      levels: [{ menu: def.id, item: def.id, dx: at.x - level.x, dy: at.y - level.y, highlight: via === "keyboard" ? def.items[0]?.id ?? null : null }],
+    };
+    cost += kindCost(via === "keyboard" ? "key" : "rightclick", costs);
+    events.push({ t: t(), type: "menu", scene: current.id, menu: def.id, open: true, via, on });
+    return { kind: "menu", open: true };
+  }
+
+  /** Open the level of an item of `menuId` — the place's row or an open level. */
+  function openLevel(menuId: string, itemId: string, via: Via): Reaction {
+    const m = menu;
+    if (!m) return { kind: "none" };
+    const item = itemOf(defs, menuId, itemId);
+    if (item?.submenu === undefined || !levelOf(m.place, itemId)) return { kind: "none" };
+    const depth = m.levels.findIndex((l) => l.menu === menuId);
+    const parent = depth >= 0 ? m.levels[depth] : null;
+    m.levels = m.levels.slice(0, depth + 1);
+    if (parent) parent.highlight = itemId;
+    else m.root = itemId;
+    const sub = defs.get(item.submenu);
+    m.levels.push({
+      menu: item.submenu, item: itemId, dx: parent?.dx ?? 0, dy: parent?.dy ?? 0,
+      highlight: via === "keyboard" ? sub?.items[0]?.id ?? null : null,
+    });
+    cost += kindCost(via === "keyboard" ? "key" : "click", costs);
+    events.push({ t: t(), type: "menu", scene: current.id, menu: menuId, item: itemId, open: true, via });
+    // An item with a submenu may be a milestone: it is done by opening (subsection 2.3).
+    const step = observe({ scene: current.id, on: { menu: menuId, item: itemId }, via });
+    if (finished) return ended();
+    if (step !== "idle") stepped(step);
+    return { kind: "menu", open: true };
+  }
+
+  /** Do an item: open its level, or close every menu and run its reactions as its action. */
+  function activate(menuId: string, itemId: string, via: Via): Reaction {
+    const m = menu;
+    const item = itemOf(defs, menuId, itemId);
+    if (!m || !item) return { kind: "none" };
+    if (item.submenu !== undefined) return openLevel(menuId, itemId, via);
+    menu = sceneMenu(current);
+    return act({
+      id: itemId, on: { menu: menuId, item: itemId }, reactions: itemReactions(m.place, item),
+      cost: kindCost(via === "keyboard" ? "key" : "click", costs), menu: menuId,
+    }, via);
+  }
+
+  /**
+   * Close menus: `all` — every level (Alt, a click outside), else the top level (Esc, Left). Closing the
+   * last level of a context menu closes it all; the bar keeps its item highlighted when its level closes
+   * by Esc; closing a scene-double runs the place's `close` reactions. An idle step, never a miss.
+   */
+  function closeMenus(all: boolean, via: Via): Reaction {
+    const m = menu;
+    if (!m) return { kind: "none" };
+    const def = defs.get(m.place.menu);
+    let closed = m.place.menu;
+    let closesDouble = false;
+    if (!all && m.levels.length && !(def?.kind === "context" && m.levels.length === 1)) {
+      const top = m.levels.pop()!;
+      closed = top.menu;
+      if (m.levels.length) m.levels[m.levels.length - 1].highlight = top.item;
+      else if (def?.kind === "bar") m.root = top.item;
+    } else {
+      closesDouble = isDouble(def, m.place);
+      menu = closesDouble ? null : sceneMenu(current);
+    }
+    cost += kindCost(via === "keyboard" ? "focus" : "click", costs);
+    events.push({ t: t(), type: "menu", scene: current.id, menu: closed, open: false, via });
+    if (closesDouble && m.place.close) apply(choose(m.place.close).effects, `close:${closed}`);
+    stepped("idle");
+    if (finished) return ended();
+    return { kind: "menu", open: false };
+  }
+
+  /** Move to the neighbouring item of the bar and open its level: Left and Right in an open level. */
+  function switchBar(back: boolean): Reaction {
+    const m = menu;
+    const def = m ? defs.get(m.place.menu) : undefined;
+    if (!m || def?.kind !== "bar" || !m.levels.length) return { kind: "none" };
+    const items = def.items;
+    const at = items.findIndex((i) => i.id === m.levels[0].item);
+    const next = items[(at + (back ? -1 : 1) + items.length) % items.length];
+    if (next.submenu !== undefined && levelOf(m.place, next.id)) return openLevel(def.id, next.id, "keyboard");
+    m.levels = [];
+    m.root = next.id;
+    return focusEvent(back ? "ArrowLeft" : "ArrowRight", `menu:${def.id}/${next.id}`);
+  }
+
+  /** The keys of an open menu. */
+  function menuKey(combo: string, char: string | undefined): Reaction {
+    if (combo === "Alt" || combo === "F10") return closeMenus(true, "keyboard");
+    if (combo === "Escape") return closeMenus(false, "keyboard");
+    const r = row();
+    if (!r) return { kind: "none" };
+    const def = defs.get(r.menu);
+    const forward = r.vertical ? "ArrowDown" : "ArrowRight";
+    const backward = r.vertical ? "ArrowUp" : "ArrowLeft";
+    if (combo === forward || combo === backward || (r.vertical && (combo === "Home" || combo === "End"))) {
+      const n = r.items.length;
+      if (!n) return { kind: "none" };
+      const at = r.highlight === null ? -1 : r.items.indexOf(r.highlight);
+      const wrap = def?.wrap === true || def?.kind === "bar";
+      let to: number;
+      if (combo === "Home") to = 0;
+      else if (combo === "End") to = n - 1;
+      else if (at < 0) to = combo === forward ? 0 : n - 1;
+      else {
+        to = at + (combo === forward ? 1 : -1);
+        if (to < 0 || to >= n) to = wrap ? (to + n) % n : at;
+      }
+      const id = r.items[to];
+      if (id === r.highlight) return { kind: "none" };
+      if (r.level) r.level.highlight = id;
+      else menu!.root = id;
+      return focusEvent(combo, `menu:${r.menu}/${id}`);
+    }
+    if (combo === "Enter" || (!r.vertical && combo === "ArrowDown")) {
+      return r.highlight === null ? { kind: "none" } : activate(r.menu, r.highlight, "keyboard");
+    }
+    if (r.vertical && combo === "ArrowRight") {
+      const item = r.highlight === null ? undefined : itemOf(defs, r.menu, r.highlight);
+      if (item?.submenu !== undefined) return activate(r.menu, item.id, "keyboard");
+      return switchBar(false);
+    }
+    if (r.vertical && combo === "ArrowLeft") {
+      if (menu!.levels.length > 1) return closeMenus(false, "keyboard");
+      return switchBar(true);
+    }
+    const key = /^(?:Alt\+)?(.+)$/.exec(combo)![1];
+    const access = def?.items.find((i) => i.key !== undefined && accessKeyMatches(i.key, key, char));
+    return access ? activate(r.menu, access.id, "keyboard") : { kind: "none" };
+  }
+
+  /** A click while a menu is open, or on the bar; `null` — the menus let the click through. */
+  function menuClick(x: number, y: number, kind: ClickKind): Reaction | null {
+    if (!menu) {
+      const bar = barPlace(current, defs);
+      const f = kind === "click" ? bar?.items?.find((fr) => inBox(fr, x, y)) : undefined;
+      if (!bar || !f) return null;
+      menu = { place: bar, root: null, levels: [] };
+      const r = activate(bar.menu, f.item, "pointer");
+      if (r.kind === "none") menu = sceneMenu(current);
+      return r;
+    }
+    const m = menu;
+    for (let i = m.levels.length - 1; i >= 0; i -= 1) {
+      const l = m.levels[i];
+      const box = levelBox(m, l);
+      if (!box || !inBox(box, x, y)) continue;
+      const f = kind === "click" ? levelItems(m, l).find((fr) => inBox(fr, x, y)) : undefined;
+      // A gap between items, an item whose level is already open: nothing happens.
+      if (!f || m.levels[i + 1]?.item === f.item) return { kind: "none" };
+      return activate(l.menu, f.item, "pointer");
+    }
+    const def = defs.get(m.place.menu);
+    if (def && def.kind !== "context" && kind === "click") {
+      const f = m.place.items?.find((fr) => inBox(fr, x, y));
+      if (f) {
+        if (def.kind === "bar" && m.levels[0]?.item === f.item) return closeMenus(true, "pointer");
+        return activate(def.id, f.item, "pointer");
+      }
+    }
+    // Outside every open level: the menu closes and the click goes no further, as in Windows.
+    return closeMenus(true, "pointer");
+  }
+
+  /** The object of a right click that has a context menu: a zone, a field place, an element, the scene. */
+  function contextAt(x: number, y: number): { place: MenuPlace; on: string } | null {
+    const objects: string[] = [];
+    for (const z of current.zones ?? []) if (isActive(z) && contains(z, x, y)) objects.push(`zone:${z.id}`);
+    for (const p of current.fields ?? []) {
+      const b = placeBox(p);
+      if (b && placeActive(p) && inBox(b, x, y)) objects.push(`field:${p.field}`);
+    }
+    for (const e of (current.elements ?? []).slice().reverse()) {
+      const img = mediaById.get(e.media);
+      if (isVisible(e.id) && inBox({ x: e.x, y: e.y, w: e.w ?? img?.w ?? 0, h: e.h ?? img?.h ?? 0 }, x, y)) objects.push(`element:${e.id}`);
+    }
+    objects.push("scene");
+    for (const on of objects) {
+      const place = contextPlace(current, defs, on);
+      if (place) return { place, on };
+    }
+    return null;
+  }
+
+  /** The frame a hint outlines for a menu item: in an open level, on the open row, else the bar item it opens from. */
+  function menuMark(menuId: string, itemId: string): Box | null {
+    const m = menu;
+    if (m) {
+      for (const l of m.levels) if (l.menu === menuId) return levelItems(m, l).find((f) => f.item === itemId) ?? null;
+      if (m.place.menu === menuId) return m.place.items?.find((f) => f.item === itemId) ?? null;
+    }
+    const bar = barPlace(current, defs);
+    const def = bar ? defs.get(bar.menu) : undefined;
+    if (!bar || !def) return null;
+    const opener = bar.menu === menuId
+      ? def.items.find((i) => i.id === itemId)
+      : def.items.find((i) => i.submenu !== undefined && opens(i.submenu, menuId, new Set()));
+    return opener ? bar.items?.find((f) => f.item === opener.id) ?? null : null;
+  }
+
+  /** Does a menu open `target`: it is the target, or one of its submenus does? */
+  function opens(from: string, target: string, seen: Set<string>): boolean {
+    if (from === target) return true;
+    if (seen.has(from)) return false;
+    seen.add(from);
+    return (defs.get(from)?.items ?? []).some((i) => i.submenu !== undefined && opens(i.submenu, target, seen));
+  }
   function miss(x: number, y: number): Reaction {
     counts.misses += 1;
     cost += missCost(costs);
@@ -496,6 +1005,25 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     isDone: (id) => operations.some((o) => o.id === id),
     selection: () => selected,
     hint: () => hintOn,
+    focused: () => focus,
+    menuView(): MenuView | null {
+      const m = menu;
+      const def = m ? defs.get(m.place.menu) : undefined;
+      if (!m || !def) return null;
+      return {
+        menu: def.id,
+        kind: def.kind,
+        root: m.root,
+        rootItems: def.kind === "context" ? [] : (m.place.items ?? []).slice(),
+        levels: m.levels.map((l) => {
+          const box = levelBox(m, l);
+          return {
+            menu: l.menu, item: l.item, media: levelOf(m.place, l.item)?.media ?? "",
+            x: box?.x ?? 0, y: box?.y ?? 0, items: levelItems(m, l), highlight: l.highlight,
+          };
+        }),
+      };
+    },
     counters: () => ({ actions: counts.actions, errors: counts.blocked + counts.wrongValues, idle: idleSteps }),
     routes: () => tracker.progress(),
     done: () => !!finished,
@@ -505,6 +1033,9 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     click(x, y, kind = "click") {
       settle();
       if (finished) return { kind: "none" };
+      // An open menu takes the click first: inside it a level or an item, outside it a closing.
+      const byMenu = menuClick(x, y, kind);
+      if (byMenu) return byMenu;
       // Overlap is resolved among the zones that take this kind of click: a single click over a
       // double-click zone still reaches the click zone beneath it.
       const under = (current.zones ?? []).filter((z) => isActive(z) && contains(z, x, y));
@@ -514,7 +1045,12 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
           selected = zone.id;
           return { kind: "select", id: zone.id, text: zone.copyText };
         }
-        return act(zone, "pointer");
+        if (keyboardZone(zone) && focusOrder(current).includes(`zone:${zone.id}`)) focus = `zone:${zone.id}`;
+        return act(doer(zone, "pointer"), "pointer");
+      }
+      if (kind === "rightclick") {
+        const ctx = contextAt(x, y);
+        if (ctx) return openContext(ctx.place, ctx.on, { x, y }, "pointer");
       }
       // The two clicks of a double click were already judged one by one; a click on a zone that
       // waits for another action (double click, hover, drag) is not a miss either.
@@ -522,11 +1058,11 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
       return miss(x, y);
     },
 
-    key(combo) {
+    key(combo, char) {
       settle();
       if (finished) return { kind: "none" };
       const binding = (current.keys ?? []).find((k) => k.keys === combo);
-      if (binding) return act(binding, "keyboard");
+      if (binding) return act(doer(binding, "keyboard"), "keyboard");
       if ((combo === "Ctrl+C" || combo === "Meta+C") && selected) {
         const zone = (current.zones ?? []).find((z) => z.id === selected);
         if (zone?.copyText !== undefined) {
@@ -534,8 +1070,85 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
           return { kind: "copy", text: zone.copyText };
         }
       }
+      if (menu) return menuKey(combo, char);
       // An undescribed combination does nothing: it may have been pressed out of habit.
-      return { kind: "none" };
+      return sceneKey(combo, char);
+    },
+
+    focusField(fieldId) {
+      const p = (current.fields ?? []).find((x) => x.field === fieldId);
+      if (!finished && p && p.editable !== false && placeActive(p)) focus = `field:${fieldId}`;
+    },
+
+    closeHint() {
+      settle();
+      if (finished || !hintOn) return { kind: "none" };
+      hintOn = null;
+      stalls = 0;
+      events.push({ t: t(), type: "hintclose", scene: current.id });
+      return { kind: "hintclose" };
+    },
+
+    focusStep(key, target) {
+      settle();
+      if (finished) return null;
+      if (target !== null && target.startsWith("menu:")) {
+        const m = menu;
+        if (!m) return null;
+        const [menuId, item] = target.slice(5).split("/");
+        const at = m.levels.findIndex((l) => l.menu === menuId);
+        if (at >= 0) {
+          m.levels = m.levels.slice(0, at + 1);
+          m.levels[at].highlight = item;
+        } else if (m.place.menu === menuId) {
+          m.levels = [];
+          m.root = item;
+        } else return null;
+      } else focus = target;
+      return focusEvent(key, target);
+    },
+
+    openMenu(menuId, item, via, on) {
+      settle();
+      if (finished) return null;
+      const def = defs.get(menuId);
+      if (item === undefined) {
+        if (def?.kind === "bar") {
+          const bar = barPlace(current, defs);
+          return bar?.menu === menuId ? highlightBar(bar) : null;
+        }
+        if (def?.kind !== "context") return null;
+        const place = on !== undefined ? contextPlace(current, defs, on) : (current.menus ?? []).find((p) => p.menu === menuId);
+        if (!place || place.menu !== menuId) return null;
+        return openContext(place, on ?? place.on?.[0] ?? "scene", cornerOf("scene", place), via);
+      }
+      if (!menu) {
+        const bar = barPlace(current, defs);
+        if (bar?.menu !== menuId) return null;
+        menu = { place: bar, root: null, levels: [] };
+      }
+      if (menu.place.menu !== menuId && !menu.levels.some((l) => l.menu === menuId)) return null;
+      const r = openLevel(menuId, item, via);
+      return r.kind === "none" ? null : r;
+    },
+
+    chooseItem(menuId, item, via) {
+      settle();
+      if (finished) return null;
+      if (!menu) {
+        const bar = barPlace(current, defs);
+        if (bar?.menu !== menuId) return null;
+        menu = { place: bar, root: null, levels: [] };
+      }
+      if (menu.place.menu !== menuId && !menu.levels.some((l) => l.menu === menuId)) return null;
+      if (!itemOf(defs, menuId, item)) return null;
+      return activate(menuId, item, via);
+    },
+
+    closeMenu(menuId, via) {
+      settle();
+      if (finished || !menu) return null;
+      return closeMenus(menuId === menu.place.menu, via);
     },
 
     commitField(fieldId, value, via) {
@@ -551,15 +1164,16 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
       // A masked text field stores its value with the constants; the checks judge that form.
       if (def.kind === "text" && def.mask && typeof value === "string") value = applyMask(def.mask, value);
       counts.actions += 1;
-      cost += fieldCost(costs);
+      cost += fieldCost(costs, via === "key");
       values.set(fieldId, value);
+      focus = `field:${fieldId}`;
       const blankText = def.kind === "text" && isBlank(value);
       const correct = blankText ? null : isCorrect(def, value);
       if (correct === false) wrong.add(fieldId);
       else wrong.delete(fieldId);
       events.push({
         t: t(), type: "value", scene: current.id, field: fieldId, value: valueText(value), correct,
-        ...(via === "paste" ? { via } : {}),
+        ...(via === "paste" || via === "key" ? { via } : {}),
       });
       const commit: Commit = { field: fieldId, value, correct };
       const fault = def.inputFault === true && correct === false;
@@ -577,9 +1191,9 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
       settle();
       if (finished) return null;
       const zone = (current.zones ?? []).find((z) => z.id === id);
-      if (zone) return zone.copyText === undefined && isActive(zone) ? act(zone, via) : null;
+      if (zone) return zone.copyText === undefined && isActive(zone) ? act(doer(zone, via), via) : null;
       const binding = (current.keys ?? []).find((k) => k.id === id);
-      return binding ? act(binding, "keyboard") : null;
+      return binding ? act(doer(binding, "keyboard"), "keyboard") : null;
     },
 
     missAt(x, y) {
@@ -635,6 +1249,8 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     },
   };
 
+  focus = current.focus?.initial ?? null;
+  menu = sceneMenu(current);
   events.push({ t: 0, type: "enter", scene: current.id });
   if (observe({ scene: current.id, on: "enter" }) === "progress") stalls = 0;
   if (!finished && current.onEnter) apply(choose(current.onEnter).effects, `enter:${current.id}`);

@@ -73,17 +73,93 @@ describe("пример «Регистрация входящего письма�
     expect(walk.scenes[walk.scenes.length - 1]).toBe("done");
   });
 
-  it("веха пункта меню в Э1 не наступает: маршрут «Меню «Файл»» до финала не доходит", () => {
+  it("предел состояний считается и на полном примере", () => {
     const play = playable(exampleFull());
-    const menu = play.routes.find((r) => r.id === "menu")!;
-    expect(routeCost(play, menu).status).toBe("none");
-    expect(optimumOf(play).best?.route).toBe("keys");
+    expect(routeCost(play, play.routes[0], { maxStates: 5 }).status).toBe("limit");
   });
 
   it("предел состояний: маршрут не считается, оптимум без него", () => {
     const play = playable(exampleE1());
     expect(routeCost(play, play.routes[0], { maxStates: 5 }).status).toBe("limit");
     expect(optimumOf(play, { maxStates: 5 }).best).toBeNull();
+  });
+});
+
+describe("полный пример: фокус и меню в поиске (Э6)", () => {
+  // Клавиатура дешевле там, где фокус уже стоит: после «Выбрать» карточка открывается с фокусом на номере,
+  // Enter в поле задействует кнопку по умолчанию «Сохранить и закрыть» за 0,5 вместо клика; диалог
+  // подтверждения открывается с фокусом на «ОК», Enter — 0,5. Каждый маршрут дешевле среза Э1 на 1.
+  // Меню: Alt+Ф 0,5 и «С» 0,5 — столько же, сколько клик по «Создать».
+  it("C(r) трёх маршрутов: 9, 9 и 8,5; оптимум — Ctrl+N", () => {
+    const o = optimumOf(playable(exampleFull()));
+    expect(o.routes.map((r) => [r.route, r.search.status === "found" ? r.search.cost : r.search.status])).toEqual([
+      ["toolbar", 9],
+      ["menu", 9],
+      ["keys", 8.5],
+    ]);
+    expect(o.best).toMatchObject({ route: "keys", cost: 8.5 });
+  });
+
+  it("путь маршрута «Меню «Файл»»: пункт с подменю и пункт клавишами доступа, Enter в поле и на «ОК»", () => {
+    const play = playable(exampleFull());
+    const walk = found(routeCost(play, play.routes.find((r) => r.id === "menu")!));
+    const steps = walk.steps.filter((s) => !s.action.startsWith("field:")).map((s) => `${s.action}:${s.via}`);
+    expect(steps).toEqual([
+      "home-inbox:pointer", "menu:main/file:keyboard", "menu:file/create:keyboard",
+      "form-corr:pointer", "dir-row-2:pointer", "dir-choose:pointer", "form-save-close:keyboard", "confirm-ok:keyboard",
+    ]);
+  });
+
+  it("Tab, Tab, Enter дороже клика: без фокуса при входе кнопка — мышью", () => {
+    const s = exampleFull();
+    for (const sc of s.variants[0].scenes) delete sc.focus;
+    const o = optimumOf(playable(s));
+    expect(o.routes.map((r) => [r.route, r.search.status === "found" ? r.search.cost : r.search.status])).toEqual([
+      ["toolbar", 10],
+      ["menu", 10],
+      ["keys", 9.5],
+    ]);
+  });
+
+  it("стрелка в выборе и пробел на флажке — фиксации по 0,5 после Tab", () => {
+    const fields: FieldDef[] = [
+      { id: "c", kind: "choice", options: [{ label: "A", value: "a" }, { label: "B", value: "b" }], correct: "b" },
+      { id: "f", kind: "check", correct: true },
+    ];
+    const play = mini([
+      {
+        id: "a",
+        fields: [
+          { field: "c", view: "options", options: [{ value: "a", mark: [0, 0, 10, 10], hit: [0, 0, 10, 10] }, { value: "b", mark: [0, 20, 10, 10], hit: [0, 20, 10, 10] }] },
+          { field: "f", mark: [0, 40, 10, 10], hit: [0, 40, 10, 10] },
+        ],
+        zones: [z("ok", [{ finish: {} }])],
+        focus: { order: ["field:c", "field:f", "zone:ok"], initial: "field:c", default: "ok" },
+      } as Scene,
+    ], {
+      fields,
+      // A click on an option or the box costs 2 here: the keys win outright, no tie to break.
+      settings: { costs: { field: 2 } },
+      goal: { checks: [{ when: { field: "c", is: "b" } }, { when: { field: "f", is: true } }] },
+      routes: [route("r", [{ id: "m", scene: "a", on: { zone: "ok" } }])],
+    });
+    const walk = found(routeCost(play, play.routes[0]));
+    // ↓ в выборе 0,5 (фокус при входе на нём, без отмеченного — со второго варианта), Tab 0,5, пробел 0,5, Enter 0,5.
+    expect(walk.cost).toBe(2);
+    expect(walk.steps.map((s) => `${s.action}:${s.via ?? ""}`)).toEqual(["field:c:key", "focus:Tab:", "field:f:key", "ok:keyboard"]);
+  });
+
+  it("контекстное меню: правый клик и пункт — веха на пункте без сцены засчитывается", () => {
+    const s = exampleFull();
+    s.menus!.push({ id: "row", title: "Строка", kind: "context", items: [{ id: "new", title: "Создать", branches: [{ effects: [{ goto: "form" }] }] }] });
+    const list = s.variants[0].scenes.find((x) => x.id === "list")!;
+    list.menus!.push({ menu: "row", on: ["scene"], levels: [{ item: "row", media: "file-menu", x: 19, y: 132, items: [{ item: "new", x: 29, y: 138, w: 384, h: 60 }] }] });
+    const r = s.variants[0].routes!.find((x) => x.id === "menu")!;
+    r.milestones[0] = { id: "create", on: { menu: "row", item: "new" } };
+    const play = playable(s);
+    const walk = found(routeCost(play, play.routes.find((x) => x.id === "menu")!));
+    expect(walk.steps.slice(0, 3).map((x) => `${x.action}:${x.via}`)).toEqual(["home-inbox:pointer", "context:row:keyboard", "menu:row/new:pointer"]);
+    expect(walk.cost).toBe(9.5);
   });
 });
 

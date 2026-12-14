@@ -2,11 +2,11 @@
  * @module tests/sim-validate
  * @description The checks of scenario contract version 3 (`shared/sim/validate`, PLAN_sim_e1_model.md,
  * task 2): every check has a «violated» case built from the reference example; the clean example
- * of stage Э1 is the «held» case of all of them at once. Fields of stage Э6 are refused (Э1-4),
- * the limits come from `shared/sim/limits` (Э1-14).
+ * of stage Э1 is the «held» case of the model checks, the full example — of the keyboard, menu and
+ * device checks of stage Э6 (PLAN_sim_e6_model.md, task 1); the limits come from `shared/sim/limits` (Э1-14).
  */
 import { describe, it, expect } from "vitest";
-import { NEXT_RELEASE_REASON, summarizeScenario, validateScenario, type ValidateOptions } from "@shared/sim/validate";
+import { summarizeScenario, validateScenario, type ValidateOptions } from "@shared/sim/validate";
 import { OLD_FORMAT_REASON } from "@shared/sim/upgrade";
 import { MAX_IMAGE_BYTES } from "@shared/sim/limits";
 import type { Scenario, Scene, Zone } from "@shared/sim/contract";
@@ -68,29 +68,68 @@ describe("версия и форма файла", () => {
   });
 });
 
-describe("поля этапа Э6 отклоняются (Э1-4)", () => {
-  it("полный пример: меню, фокус, рамка фокуса, веха на пункте меню", () => {
+describe("клавиатура, меню, устройства (Э6)", () => {
+  /** Validates the full example after `mutate`, as the archive reader would. */
+  function full(mutate: Mutate = () => {}) {
     const s = exampleFull();
-    const { errors } = validateScenario(s, { mode: "archive", files: archiveFilesOf(s) });
-    expect(errors.length).toBeGreaterThan(0);
-    expect(errors.every((e) => e.endsWith(NEXT_RELEASE_REASON))).toBe(true);
-    expect(errors).toContain(`menus: ${NEXT_RELEASE_REASON}`);
-    expect(errors).toContain(`variants › monitor-wuxga › scenes › form › focus: ${NEXT_RELEASE_REASON}`);
-    expect(errors).toContain(`variants › monitor-wuxga › routes › menu › milestones › create: ${NEXT_RELEASE_REASON}`);
+    mutate(s);
+    return validateScenario(s, { mode: "archive", files: archiveFilesOf(s) });
+  }
+  const listBar = (s: Scenario) => scene(s, "list").menus![0];
+  const fileMenu = (s: Scenario) => s.menus!.find((m) => m.id === "file")!;
+  const contextMenu = (s: Scenario, id: string, on: string[]) => {
+    s.menus!.push({ id, title: `Контекст ${id}`, kind: "context", items: [{ id: `${id}-del`, title: "Удалить", branches: [{ effects: [{ goto: "list-delete" }] }] }] });
+    scene(s, "list").menus!.push({
+      menu: id, on,
+      levels: [{ item: id, media: "file-menu", x: 19, y: 132, items: [{ item: `${id}-del`, x: 29, y: 138, w: 384, h: 60 }] }],
+    });
+  };
+
+  it("соблюдено: полный пример без ошибок и предупреждений", () => {
+    expect(full()).toMatchObject({ errors: [], warnings: [] });
   });
 
-  it.each<[string, Mutate]>([
-    ["второе устройство", (s) => { s.variants.push({ ...structuredClone(s.variants[0]), id: "laptop" }); }],
-    ["стоимость шага фокуса", (s) => { s.settings!.costs = { focus: 1 }; }],
-    ["своё изображение зоны в фокусе", (s) => { zone(s, "home", "home-inbox").focusMedia = "home"; }],
-    ["способ «мышью» у вехи зоны", (s) => { s.variants[0].routes![0].milestones[0].via = "pointer"; }],
-  ])("%s", (_name, mutate) => {
-    expect(verdict(mutate).errors.join("\n")).toContain(NEXT_RELEASE_REASON);
+  it.each<[string, Mutate, string]>([
+    ["порядок обхода: зоны нет на сцене", (s) => { scene(s, "home").focus!.order!.push("zone:nope"); }, "в порядке обхода зона nope, а её на этой сцене нет"],
+    ["порядок обхода: зона не по клику", (s) => { zone(s, "home", "home-outgoing").action = "hover"; }, "её не задействовать с клавиатуры"],
+    ["порядок обхода: поле не редактируется", (s) => { scene(s, "form").focus!.order!.push("field:corr"); }, "в порядке обхода поле corr, а оно не редактируется"],
+    ["порядок обхода: повтор", (s) => { scene(s, "home").focus!.order!.push("zone:home-inbox"); }, "zone:home-inbox в порядке обхода дважды"],
+    ["фокус при входе не из порядка", (s) => { scene(s, "home").focus!.initial = "zone:nope"; }, "фокус при входе zone:nope — не из порядка обхода"],
+    ["кнопка по умолчанию не из порядка", (s) => { scene(s, "form").focus!.default = "form-save"; }, "кнопка по умолчанию form-save — не из порядка обхода"],
+    ["изображения в фокусе нет", (s) => { zone(s, "home", "home-inbox").focusMedia = "nope"; }, "изображения в фокусе nope нет в библиотеке"],
+    ["клавиша доступа у двух пунктов", (s) => { const m = fileMenu(s); m.items[1].key = m.items[0].key!.toLowerCase(); }, "у двух пунктов"],
+    ["подменю нет", (s) => { s.menus!.find((m) => m.id === "main")!.items[0].submenu = "nope"; }, "подменю nope нет"],
+    ["подменю — не выпадающее", (s) => { s.menus!.find((m) => m.id === "main")!.items[0].submenu = "main"; }, "подменю — не выпадающее меню"],
+    ["подменю по кругу", (s) => { fileMenu(s).items[1].submenu = "file"; }, "подменю вложены по кругу"],
+    ["две строки меню на сцене", (s) => { scene(s, "list").menus!.push(structuredClone(listBar(s))); }, "больше одной строки меню"],
+    ["нет рамки пункта строки меню", (s) => { listBar(s).items = []; }, "нет рамки пункта «Файл»"],
+    ["рамка пункта за картинкой уровня", (s) => { listBar(s).levels![0].items[0].w = 500; }, "рамка пункта create выходит за картинку уровня file"],
+    ["пункт с подменю без уровня", (s) => { listBar(s).levels = []; }, "с подменю нет уровня"],
+    ["переопределён несуществующий пункт", (s) => { listBar(s).override = { nope: { branches: [{ effects: [{ goto: "form" }] }] } }; }, "переопределён пункт nope"],
+    ["веха на несуществующем пункте", (s) => { const on = s.variants[0].routes![1].milestones[0].on as { item: string }; on.item = "nope"; }, "нет пункта nope"],
+    ["веха меню на сцене без меню", (s) => { s.variants[0].routes![1].milestones[0].scene = "home"; }, "нет меню «Файл»"],
+    ["с клавиатуры — зона вне порядка обхода", (s) => {
+      scene(s, "list").focus!.order = ["zone:list-delete", "zone:list-new"];
+      s.variants[0].routes![0].milestones[0].via = "keyboard";
+    }, "зону list-create не задействовать с клавиатуры"],
+    ["мышью — у вехи поля", (s) => { s.variants[0].routes![0].milestones[1].via = "pointer"; }, "бывает у зоны, сочетания клавиш и пункта меню"],
+    ["контекстное меню на зоне с правым кликом", (s) => {
+      zone(s, "list", "list-copy-number").action = "rightclick";
+      contextMenu(s, "row", ["zone:list-copy-number"]);
+    }, "у зоны list-copy-number своё действие «правый клик»"],
+    ["два контекстных меню на одном объекте", (s) => { contextMenu(s, "row", ["scene"]); contextMenu(s, "row2", ["scene"]); }, "на объекте scene уже открывается другое контекстное меню"],
+    ["три пары перекраски", (s) => {
+      fileMenu(s).look = { recolor: [{ from: "#FFFFFF", to: "#000000" }, { from: "#000000", to: "#FFFFFF" }, { from: "#FF0000", to: "#00FF00" }] };
+    }, "допустимо не больше 2, сейчас 3"],
+    ["цвет перекраски не #RRGGBB", (s) => { fileMenu(s).look = { recolor: [{ from: "white", to: "#000000" }] }; }, "не по шаблону"],
+    ["одна предустановка у двух устройств", (s) => { s.variants.push({ ...structuredClone(s.variants[0]), id: "twin", title: "Двойник" }); }, "одна предустановка monitor-wuxga"],
+  ])("%s", (_name, mutate, text) => {
+    expect(full(mutate).errors.join("\n")).toContain(text);
   });
 
-  it("способ «с клавиатуры» у вехи сочетания — не поле Э6", () => {
-    expect(verdict().errors).toEqual([]);
-    expect(exampleE1().variants[0].routes!.some((r) => r.milestones.some((m) => m.via === "keyboard"))).toBe(true);
+  it("способ «с клавиатуры» у вехи сочетания допустим", () => {
+    expect(exampleFull().variants[0].routes!.some((r) => r.milestones.some((m) => m.via === "keyboard"))).toBe(true);
+    expect(full().errors).toEqual([]);
   });
 });
 

@@ -154,6 +154,10 @@ export function selectionExists(s: Scenario, w: Selection): boolean {
       return (scene?.fields ?? []).some((f) => f.field === w.field);
     case "route":
       return (device?.routes ?? []).some((r) => r.id === w.route);
+    case "menu":
+      return (s.menus ?? []).some((m) => m.id === w.menu);
+    case "menuPlace":
+      return (scene?.menus ?? []).some((m) => m.menu === w.menu);
     case "event": {
       if (!scene) return false;
       if (w.event === "enter") return true;

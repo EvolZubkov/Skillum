@@ -83,7 +83,16 @@ export interface RouteTracker {
   allowedNext(routeId: string): Milestone[];
 }
 
-const sameOn = (a: EventRef, b: EventRef) => JSON.stringify(a) === JSON.stringify(b);
+/**
+ * Two events are one: compared field by field, because a scenario stored in `jsonb` comes back with its
+ * keys sorted (`{ item, menu }`), so their text order says nothing.
+ */
+export function sameOn(a: EventRef, b: EventRef): boolean {
+  if (a === "enter" || b === "enter") return a === b;
+  const ka = Object.keys(a).sort();
+  const kb = Object.keys(b).sort();
+  return ka.length === kb.length && ka.every((k, i) => k === kb[i] && (a as Record<string, string>)[k] === (b as Record<string, string>)[k]);
+}
 const links = (r: Route): RouteLink[] => r.links ?? [];
 
 /** The state of a route at the start of a run. */

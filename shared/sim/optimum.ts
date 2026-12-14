@@ -21,16 +21,29 @@
  * - a check box commits its other state, a choice — each of its other options; a commit that is a
  *   fault («Неверный ввод — сбой») is never a move;
  * - a refused action and a miss are never moves; a «Провал» reaction is a dead end;
- * - a delayed reaction happens at once, without an action and without cost.
+ * - a delayed reaction happens at once, without an action and without cost;
+ * - focus is part of the state (stage Э6): Tab and Shift+Tab move it at the cost of a focus step,
+ *   Enter or Space on a focused zone does it from the keyboard, Enter in a field does the default zone,
+ *   Space and the arrows commit a check box or a choice at the `fieldKey` cost — so a mouse click and
+ *   «Tab, Tab, Enter» are compared by themselves. The Tab presses are no moves of their own: a keyboard
+ *   move carries the cheapest run of Tab or Shift+Tab to its object, and focus changes only with an
+ *   action — otherwise every focus position of every state would be a state, and a route that cannot
+ *   reach the finale would run into the state limit before the search knew it;
+ * - so are the open menu levels: a bar item, a level item or a context menu opens by a click (a right
+ *   click) or from the keyboard by its access key or Shift+F10; an item is done by a click or its
+ *   access key; a scene-double closes by Esc and runs its `close`. Walking a menu with arrows is left
+ *   out: with an access key it is never cheaper, and items without one are reached by the mouse.
  *
  * The search stops after {@link MAX_STATES} expanded states and says so: `C(r)` is then unknown,
  * not guessed, and the route takes no part in choosing the optimum.
  *
  * Pure and framework-free.
  */
-import type { Condition, Effect, EventRef, FieldDef, FieldValue, KeyBinding, Reactions, Route, Scene, Zone } from "./contract";
+import type { Condition, Effect, EventRef, FieldDef, FieldValue, KeyBinding, MenuPlace, Reactions, Route, Scene, Zone } from "./contract";
 import { atomsOf, fieldsOf, holds, isCorrect, type Commit, type ConditionState } from "./conditions";
-import { actionCost, fieldCost } from "./costs";
+import { actionCost, fieldCost, kindCost } from "./costs";
+import { focusOrder, keyboardZone, nextFocus, nextOption } from "./focus";
+import { isDouble, itemOf, itemReactions, levelOf, menuDefs, menuOnScene } from "./menus";
 import { routeStart, stepRoute, type RouteState } from "./routes";
 import type { PlayableScenario } from "./variant";
 
@@ -43,12 +56,16 @@ export const FIELD_STEP = "field:";
 /** The committed value of a «typed» text field: not blank, and `typed` makes it pass every check. */
 const TYPED = "\u0000typed";
 
-/** One move of a walk: an action of a scene, or `field:<id>` — committing that field. */
+/**
+ * One move of a walk: an action of a scene (a zone or key binding id), `field:<id>` — committing that
+ * field, `menu:<menu>/<item>` — opening or doing a menu item, `focus:<key>` — a focus step,
+ * `context:<menu>` — opening a context menu, `close:<menu>` — closing a scene-double.
+ */
 export interface PathStep {
   scene: string;
   action: string;
-  /** How: `pointer` / `keyboard` for actions, `type` / `paste` for text fields. */
-  via?: "pointer" | "keyboard" | "type" | "paste";
+  /** How: `pointer` / `keyboard` for actions, `type` / `paste` / `key` for fields. */
+  via?: "pointer" | "keyboard" | "type" | "paste" | "key";
   /** The committed value of a check box or a choice; a text field is «typed» and has none. */
   value?: FieldValue;
 }
@@ -89,6 +106,10 @@ interface State {
   /** Operations marked (only those some condition reads). */
   done: Set<string>;
   route: RouteState;
+  /** The focused object of the scene, `zone:<id>` / `field:<field>`. */
+  focus: string | null;
+  /** The open menu: the place's index on the scene and the items whose levels are open; `null` — none. */
+  menu: { place: number; levels: string[] } | null;
 }
 
 /** How applying a move ended. */
@@ -165,7 +186,8 @@ function keyOf(s: State, ordering: Set<string>): string {
     r.visit.passed.length ? 1 : 0,
     r.visit.closed ? 1 : 0,
   ].join(";");
-  return `${s.scene}|${vis}|${val}|${[...s.typed].sort().join(",")}|${[...s.done].sort().join(",")}|${route}`;
+  const menu = s.menu ? `${s.menu.place}:${s.menu.levels.join("/")}` : "";
+  return `${s.scene}|${vis}|${val}|${[...s.typed].sort().join(",")}|${[...s.done].sort().join(",")}|${route}|${s.focus ?? ""}|${menu}`;
 }
 
 const clone = (s: State): State => ({
@@ -175,6 +197,8 @@ const clone = (s: State): State => ({
   typed: new Set(s.typed),
   done: new Set(s.done),
   route: s.route,
+  focus: s.focus,
+  menu: s.menu ? { place: s.menu.place, levels: s.menu.levels.slice() } : null,
 });
 
 /** What the device ever reads: only these parts of a run enter the search state. */
@@ -220,6 +244,13 @@ function readsOf(play: PlayableScenario): Reads {
       if (p.element !== undefined) out.visibility.add(p.element);
     }
   }
+  for (const sc of play.scenes) {
+    for (const place of sc.menus ?? []) {
+      for (const r of Object.values(place.override ?? {})) reactions(r);
+      reactions(place.close);
+    }
+  }
+  for (const m of play.menus) for (const i of m.items) reactions(i);
   for (const r of play.routes) {
     for (const m of r.milestones) { visit(m.when as Condition | undefined); onField(m.on); }
     for (const t of r.traps ?? []) { visit(t.when as Condition | undefined); onField(t.on); }
@@ -227,21 +258,29 @@ function readsOf(play: PlayableScenario): Reads {
   return out;
 }
 
-/** Can the event of a milestone happen at all in this stage: its scene has it? Menus come in Э6. */
+/** Can the event of a milestone happen at all: its scene has it; a menu item without a scene — some scene? */
 function possible(play: PlayableScenario, on: EventRef, sceneId: string | undefined): boolean {
+  if (typeof on === "object" && "menu" in on) {
+    const defs = menuDefs(play.menus);
+    if (!itemOf(defs, on.menu, on.item)) return false;
+    const where = sceneId === undefined ? play.scenes : play.scenes.filter((x) => x.id === sceneId);
+    return where.some((sc) => menuOnScene(sc, defs, on.menu));
+  }
   const sc = play.scenes.find((x) => x.id === sceneId);
   if (!sc) return false;
   if (on === "enter") return true;
   if ("zone" in on) return (sc.zones ?? []).some((z) => z.id === on.zone && z.copyText === undefined);
   if ("key" in on) return (sc.keys ?? []).some((k) => k.id === on.key);
-  if ("field" in on) return (sc.fields ?? []).some((p) => p.field === on.field && p.editable !== false);
-  return false;
+  return (sc.fields ?? []).some((p) => p.field === on.field && p.editable !== false);
 }
 
-/** The cheapest single move of the device: the A* estimate counts one per milestone still ahead. */
+/**
+ * The cheapest single move of the device that may pass a milestone: the A* estimate counts one per
+ * milestone still ahead. A focus step passes none and is left out; a key and a commit by key are in.
+ */
 function cheapestMove(play: PlayableScenario): number {
   const costs = play.settings.costs;
-  let min = fieldCost(costs);
+  let min = Math.min(fieldCost(costs), fieldCost(costs, true), kindCost("key", costs), kindCost("click", costs), kindCost("rightclick", costs));
   for (const sc of play.scenes) {
     for (const z of sc.zones ?? []) min = Math.min(min, actionCost(z, costs, "pointer"));
     for (const k of sc.keys ?? []) min = Math.min(min, actionCost(k, costs, "keyboard"));
@@ -258,8 +297,27 @@ function cheapestMove(play: PlayableScenario): number {
  * @returns The walk, «none» when the route cannot reach the finale, «limit» when the search gave up.
  */
 export function routeCost(play: PlayableScenario, route: Route, options: PathOptions = {}): PathSearch {
+  // Without focus every keyboard move is open at once: a superset of the real walks in a much smaller
+  // space. When even it cannot reach the finale, neither can the route — said at once, without
+  // exhausting the focus positions of every state; when it can, the real search is goal-directed.
+  const loose = search(play, route, options, true);
+  return loose.status === "found" ? search(play, route, options, false) : loose;
+}
+
+/**
+ * The search behind {@link routeCost}.
+ *
+ * @param play The scenario as one device plays it.
+ * @param route A route of that device.
+ * @param options The state limit.
+ * @param loose Focus is ignored: every usable object of the Tab order takes a keyboard move with no
+ * Tab before it, and no state remembers focus.
+ * @returns The walk, «none» or «limit».
+ */
+function search(play: PlayableScenario, route: Route, options: PathOptions, loose: boolean): PathSearch {
   const scenes = new Map(play.scenes.map((s) => [s.id, s]));
   const defs = new Map<string, FieldDef>(play.fields.map((f) => [f.id, f]));
+  const menus = menuDefs(play.menus);
   const costs = play.settings.costs;
   const limit = options.maxStates ?? MAX_STATES;
   const reads = readsOf(play);
@@ -345,11 +403,19 @@ export function routeCost(play: PlayableScenario, route: Route, options: PathOpt
     return null;
   };
 
+  /** The menu a scene shows open by itself: its scene-double. */
+  const sceneMenu = (scene: Scene): State["menu"] => {
+    const at = (scene.menus ?? []).findIndex((p) => isDouble(menus.get(p.menu), p));
+    return at >= 0 ? { place: at, levels: [] } : null;
+  };
+
   /** Enter a scene: the route sees the entry, then the scene's `onEnter` runs. */
   const enter = (s: State, id: string): Verdict => {
     const scene = scenes.get(id);
     if (!scene) return "dead";
     s.scene = id;
+    s.focus = scene.focus?.initial ?? null;
+    s.menu = sceneMenu(scene);
     if (!observe(s, "enter")) return "dead";
     const effects = choose(scene.onEnter, s);
     return effects ? apply(effects, s) : null;
@@ -363,6 +429,8 @@ export function routeCost(play: PlayableScenario, route: Route, options: PathOpt
     typed: new Set(),
     done: new Set(),
     route: routeStart(play.start),
+    focus: null,
+    menu: null,
   };
   for (const f of play.fields) {
     if (f.initial !== undefined) initial.values.set(f.id, f.initial);
@@ -371,9 +439,10 @@ export function routeCost(play: PlayableScenario, route: Route, options: PathOpt
   const startVerdict = enter(initial, play.start);
   if (startVerdict === "target") return { status: "found", cost: 0, steps: [], scenes: [play.start] };
   if (startVerdict === "dead") return { status: "none" };
+  if (loose) initial.focus = null;
 
   const best = new Map<string, number>();
-  const parent = new Map<string, { prev: string; step: PathStep; scene: string } | null>();
+  const parent = new Map<string, { prev: string; steps: PathStep[]; scene: string } | null>();
   const targets = new Set<string>();
   const heap = new Heap<{ key: string; state: State; cost: number }>();
   const startKey = keyOf(initial, ordering);
@@ -382,13 +451,14 @@ export function routeCost(play: PlayableScenario, route: Route, options: PathOpt
   heap.push(estimate(initial), { key: startKey, state: initial, cost: 0 });
   let expanded = 0;
 
-  const relax = (from: string, cost: number, step: PathStep, next: State, verdict: Verdict): void => {
+  const relax = (from: string, cost: number, step: PathStep | PathStep[], next: State, verdict: Verdict): void => {
     if (verdict === "dead") return;
+    if (loose) next.focus = null;
     const key = verdict === "target" ? `target|${keyOf(next, ordering)}` : keyOf(next, ordering);
     const known = best.get(key);
     if (known !== undefined && known <= cost) return;
     best.set(key, cost);
-    parent.set(key, { prev: from, step, scene: next.scene });
+    parent.set(key, { prev: from, steps: Array.isArray(step) ? step : [step], scene: next.scene });
     if (verdict === "target") targets.add(key);
     heap.push(cost + (verdict === "target" ? 0 : estimate(next)), { key, state: next, cost });
   };
@@ -403,37 +473,151 @@ export function routeCost(play: PlayableScenario, route: Route, options: PathOpt
     const scene = scenes.get(state.scene);
     if (!scene) continue;
 
-    // Actions: zones by pointer (a zone from the keyboard needs focus — stage Э6), key bindings.
-    const actions: { a: Zone | KeyBinding; via: "pointer" | "keyboard" }[] = [
-      ...(scene.zones ?? []).filter((z) => z.copyText === undefined && isActive(state, z)).map((a) => ({ a, via: "pointer" as const })),
-      ...(scene.keys ?? []).map((a) => ({ a, via: "keyboard" as const })),
-    ];
-    for (const { a, via } of actions) {
-      const effects = choose(a, state);
-      if (!effects) continue;
+    const from = value.key;
+
+    /**
+     * One move that runs reactions: the route sees the event first, then its effects run. A refused
+     * action is never a move. `prepare` changes the copy before the event (focus, closing menus).
+     */
+    const react = (
+      r: Reactions | undefined, on: EventRef, via: string, moveCost: number, step: PathStep | PathStep[],
+      prepare?: (next: State) => void, commit?: Commit,
+    ): void => {
+      const pre = clone(state);
+      prepare?.(pre);
+      const effects = choose(r, pre, commit);
+      if (!effects) return;
+      if (!observe(pre, on, via, commit)) return;
+      relax(from, cost + moveCost, step, pre, apply(effects, pre));
+    };
+
+    /**
+     * A move the caller plays on a copy: a focus step, opening a level, closing a scene-double. `change`
+     * answers how the walk ended (`null` — it goes on) or `false` — not a move.
+     */
+    const quiet = (moveCost: number, step: PathStep | PathStep[], change: (next: State) => Verdict | false): void => {
       const next = clone(state);
-      const on: EventRef = "keys" in a ? { key: a.id } : { zone: a.id };
-      if (!observe(next, on, via)) continue;
-      relax(value.key, cost + actionCost(a, costs, via), { scene: state.scene, action: a.id, via }, next, apply(effects, next));
+      const verdict = change(next);
+      if (verdict === false) return;
+      relax(from, cost + moveCost, step, next, verdict);
+    };
+
+    // Key bindings are stronger than focus and menus (subsection 1.1).
+    for (const k of scene.keys ?? []) {
+      react(k, { key: k.id }, "keyboard", actionCost(k, costs, "keyboard"), { scene: state.scene, action: k.id, via: "keyboard" });
     }
+
+    if (state.menu) {
+      menuMoves(state, scene, react, quiet);
+      continue;
+    }
+
+    // Zones by pointer: focus follows a click on a zone of the order.
+    const order = focusOrder(scene);
+    for (const z of (scene.zones ?? []).filter((x) => x.copyText === undefined && isActive(state, x))) {
+      const takesFocus = keyboardZone(z) && order.includes(`zone:${z.id}`);
+      react(z, { zone: z.id }, "pointer", actionCost(z, costs, "pointer"), { scene: state.scene, action: z.id, via: "pointer" },
+        takesFocus ? (n) => { n.focus = `zone:${z.id}`; } : undefined);
+    }
+
+    // Focus: Tab and Shift+Tab; Enter or Space on a focused zone; Enter in a field does the default zone.
+    const usable = (target: string): boolean => {
+      if (target.startsWith("zone:")) {
+        const z = (scene.zones ?? []).find((x) => x.id === target.slice(5));
+        return !!z && keyboardZone(z) && isActive(state, z);
+      }
+      const p = (scene.fields ?? []).find((x) => x.field === target.slice(6));
+      return !!p && p.editable !== false && isVisible(state, `field:${p.field}`) && (p.element === undefined || isVisible(state, p.element));
+    };
+    // Every object focus can reach, with the cheapest run of Tab or Shift+Tab to it (forward wins a tie).
+    const reach = new Map<string, string[]>();
+    if (loose) for (const t of order) if (usable(t)) reach.set(t, []);
+    if (state.focus !== null && usable(state.focus)) reach.set(state.focus, []);
+    for (const back of loose ? [] : [false, true]) {
+      let at = state.focus;
+      const keys: string[] = [];
+      for (let i = 0; i < order.length; i++) {
+        const to = nextFocus(order, at, back, usable);
+        if (to === null || to === at) break;
+        keys.push(back ? "Shift+Tab" : "Tab");
+        const known = reach.get(to);
+        if (!known || known.length > keys.length) reach.set(to, [...keys]);
+        at = to;
+      }
+    }
+    const fc = kindCost("focus", costs);
+    const tabs = (keys: string[], step: PathStep): PathStep[] => [...keys.map((k) => ({ scene: state.scene, action: `focus:${k}` })), step];
+    const defaultZone = scene.focus?.default !== undefined ? (scene.zones ?? []).find((x) => x.id === scene.focus!.default) : undefined;
+    for (const [target, keys] of reach) {
+      const to = (n: State): void => { n.focus = target; };
+      if (target.startsWith("zone:")) {
+        const z = (scene.zones ?? []).find((x) => x.id === target.slice(5))!;
+        react(z, { zone: z.id }, "keyboard", actionCost(z, costs, "keyboard") + keys.length * fc, tabs(keys, { scene: state.scene, action: z.id, via: "keyboard" }), to);
+      } else if (defaultZone && isActive(state, defaultZone)) {
+        react(defaultZone, { zone: defaultZone.id }, "keyboard", actionCost(defaultZone, costs, "keyboard") + keys.length * fc,
+          tabs(keys, { scene: state.scene, action: defaultZone.id, via: "keyboard" }), to);
+      }
+    }
+
+    // Menus: a bar item by a click or Alt+access key; a context menu by a right click or Shift+F10.
+    (scene.menus ?? []).forEach((place, index) => {
+      const def = menus.get(place.menu);
+      if (def?.kind === "bar") {
+        for (const item of def.items) {
+          if (!(place.items ?? []).some((f) => f.item === item.id)) continue;
+          for (const via of item.key !== undefined ? ["pointer", "keyboard"] as const : ["pointer"] as const) {
+            doItem(state, scene, index, place.menu, item.id, via, react, quiet);
+          }
+        }
+      } else if (def?.kind === "context" && levelOf(place, def.id)) {
+        const shown = (o: string): boolean => {
+          if (o === "scene") return true;
+          if (o.startsWith("zone:")) return (scene.zones ?? []).some((z) => z.id === o.slice(5) && isActive(state, z));
+          return isVisible(state, o.startsWith("field:") ? o : o.slice(8));
+        };
+        const objects = (place.on ?? []).filter(shown);
+        if (!objects.length) return;
+        const open = (n: State): Verdict => { n.menu = { place: index, levels: [def.id] }; return null; };
+        quiet(kindCost("rightclick", costs), { scene: state.scene, action: `context:${def.id}`, via: "pointer" }, open);
+        const step: PathStep = { scene: state.scene, action: `context:${def.id}`, via: "keyboard" };
+        if (objects.includes("scene")) quiet(kindCost("key", costs), step, open);
+        else {
+          for (const o of objects) {
+            const keys = reach.get(o);
+            if (keys) quiet(kindCost("key", costs) + keys.length * fc, tabs(keys, step), (n) => { n.focus = o; return open(n); });
+          }
+        }
+      }
+    });
 
     // Field commits.
     for (const p of scene.fields ?? []) {
       const def = defs.get(p.field);
       if (!def || p.editable === false || !reads.fields.has(p.field)) continue;
       if (!isVisible(state, `field:${p.field}`) || (p.element !== undefined && !isVisible(state, p.element))) continue;
-      const commits: { value: FieldValue | null; via?: "type" | "paste" }[] = [];
+      const commits: { value: FieldValue | null; via?: "type" | "paste" | "key" }[] = [];
+      const tabbed = reach.get(`field:${p.field}`);
+      const focused = tabbed !== undefined;
       if (def.kind === "text") {
         if (def.fill === "effect") continue;
         commits.push({ value: null, via: "type" });
         if (def.allowPaste) commits.push({ value: null, via: "paste" });
       } else if (def.kind === "check") {
         commits.push({ value: state.values.get(p.field) !== true });
+        if (focused) commits.push({ value: state.values.get(p.field) !== true, via: "key" });
       } else {
         for (const o of def.options ?? []) if (state.values.get(p.field) !== o.value) commits.push({ value: o.value });
+        if (focused) {
+          const now = state.values.get(p.field);
+          const keyed = new Set<string>();
+          if (now === undefined && def.options?.length) keyed.add(def.options[0].value);
+          for (const back of [false, true]) { const v = nextOption(def, now, back); if (v !== null && v !== now) keyed.add(v); }
+          for (const v of keyed) commits.push({ value: v, via: "key" });
+        }
       }
       for (const c of commits) {
         const next = clone(state);
+        next.focus = `field:${p.field}`;
         let commit: Commit;
         if (c.value === null) {
           next.values.delete(p.field);
@@ -455,12 +639,78 @@ export function routeCost(play: PlayableScenario, route: Route, options: PathOpt
           ...(c.via ? { via: c.via } : {}),
           ...(c.value !== null ? { value: c.value } : {}),
         };
-        relax(value.key, cost + fieldCost(costs), step, next, verdict);
+        const keyed = c.via === "key" ? tabbed! : [];
+        relax(from, cost + fieldCost(costs, c.via === "key") + keyed.length * fc, tabs(keyed, step), next, verdict);
       }
     }
   }
   return { status: "none" };
+
+  /** The moves of an open menu: items of the top row by a click or an access key; Esc on a scene-double. */
+  function menuMoves(state: State, scene: Scene, react: ReactFn, quiet: QuietFn): void {
+    const open = state.menu!;
+    const place = (scene.menus ?? [])[open.place];
+    const def = place ? menus.get(place.menu) : undefined;
+    if (!place || !def) return;
+    // The menu of the top row: the last open level, else the place's own row (bar, scene-double).
+    const top = open.levels[open.levels.length - 1];
+    const rowMenu = top === undefined ? def.id : top === def.id ? def.id : levelMenu(place, open.levels);
+    if (rowMenu !== undefined) {
+      for (const item of menus.get(rowMenu)?.items ?? []) {
+        for (const via of item.key !== undefined ? ["pointer", "keyboard"] as const : ["pointer"] as const) {
+          doItem(state, scene, open.place, rowMenu, item.id, via, react, quiet);
+        }
+      }
+    }
+    if (isDouble(def, place) && !open.levels.length) {
+      quiet(kindCost("focus", costs), { scene: state.scene, action: `close:${def.id}`, via: "keyboard" }, (n) => {
+        n.menu = null;
+        const effects = choose(place.close, n);
+        return effects ? apply(effects, n) : false;
+      });
+    }
+  }
+
+  /** The menu shown by the deepest open level. */
+  function levelMenu(place: MenuPlace, levels: string[]): string | undefined {
+    let at: string = place.menu;
+    for (const opener of levels) {
+      if (opener === place.menu) continue;
+      const sub = itemOf(menus, at, opener)?.submenu;
+      if (sub === undefined) return undefined;
+      at = sub;
+    }
+    return at;
+  }
+
+  /** Open an item's level, or do the item: the route sees `{ menu, item }` either way. */
+  function doItem(state: State, scene: Scene, placeIndex: number, menuId: string, itemId: string, via: "pointer" | "keyboard", react: ReactFn, quiet: QuietFn): void {
+    const place = (scene.menus ?? [])[placeIndex];
+    const item = itemOf(menus, menuId, itemId);
+    if (!place || !item) return;
+    const moveCost = kindCost(via === "keyboard" ? "key" : "click", costs);
+    const step: PathStep = { scene: state.scene, action: `menu:${menuId}/${itemId}`, via };
+    if (item.submenu !== undefined) {
+      if (!levelOf(place, itemId)) return;
+      quiet(moveCost, step, (n) => {
+        const levels = n.menu && n.menu.place === placeIndex ? n.menu.levels : [];
+        n.menu = { place: placeIndex, levels: [...levels, itemId] };
+        return observe(n, { menu: menuId, item: itemId }, via) ? null : false;
+      });
+      return;
+    }
+    react(itemReactions(place, item), { menu: menuId, item: itemId }, via, moveCost, step, (n) => { n.menu = sceneMenu(scene); });
+  }
 }
+
+/** A move that runs reactions (see `react` inside {@link routeCost}). */
+type ReactFn = (
+  r: Reactions | undefined, on: EventRef, via: string, moveCost: number, step: PathStep | PathStep[],
+  prepare?: (next: State) => void, commit?: Commit,
+) => void;
+
+/** A move without reactions (see `quiet` inside {@link routeCost}). */
+type QuietFn = (moveCost: number, step: PathStep | PathStep[], change: (next: State) => Verdict | false) => void;
 
 /**
  * The optimum of a device: `C(r)` of every route and the cheapest one (decision 82). Of two
@@ -487,7 +737,7 @@ export function optimumOf(play: PlayableScenario, options: PathOptions = {}): Op
 /** Steps and visited scenes from the start to a target, read back through the parent links. */
 function trace(
   key: string,
-  parent: Map<string, { prev: string; step: PathStep; scene: string } | null>,
+  parent: Map<string, { prev: string; steps: PathStep[]; scene: string } | null>,
   start: string,
 ): { steps: PathStep[]; scenes: string[] } {
   const steps: PathStep[] = [];
@@ -496,7 +746,7 @@ function trace(
   while (at !== undefined) {
     const link = parent.get(at);
     if (!link) break;
-    steps.push(link.step);
+    for (let i = link.steps.length - 1; i >= 0; i--) steps.push(link.steps[i]);
     entered.push(link.scene);
     at = link.prev;
   }

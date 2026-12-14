@@ -567,8 +567,11 @@ export type EventRole = "path" | "alt" | "detour" | "trap";
 /** How an action was done. */
 export type Via = "pointer" | "keyboard";
 
-/** How a value was entered. */
-export type ValueVia = "type" | "paste";
+/**
+ * How a value was entered: typed, pasted, or with a key on a choice or a check box — an arrow, a space
+ * (stage Э6, `fieldKey` cost).
+ */
+export type ValueVia = "type" | "paste" | "key";
 
 /** How a run ended in the result's `goal`: by the checks, or aborted. */
 export type GoalEnd = "final" | "abort";
@@ -583,7 +586,11 @@ export type SimEvent =
   | { t: number; type: "hint"; scene: string; target: string }
   | { t: number; type: "hintclose"; scene: string }
   | { t: number; type: "focus"; scene: string; key: string; target?: string }
-  | { t: number; type: "menu"; scene: string; menu: string; item?: string; open: boolean; via: Via }
+  /**
+   * A menu level opened or closed. `item` — the item whose level opened; without it an opening is the bar
+   * highlighted by Alt or F10, or the root of a context menu, opened on the object `on`.
+   */
+  | { t: number; type: "menu"; scene: string; menu: string; item?: string; open: boolean; via: Via; on?: string }
   | { t: number; type: "op"; scene: string; id: string }
   | { t: number; type: "copy"; scene: string; id: string }
   | { t: number; type: "goal"; scene: string; outcome: Outcome; finale?: string; end?: GoalEnd; error?: string }
