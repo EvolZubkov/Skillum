@@ -37,7 +37,12 @@ export type MenuCommand =
   /** «Записать сочетание» of a key binding (plan Э4, task 5). */
   | "recordKey"
   /** Devices (plan Э7, task 6): a preset (`arg` — its key), «Своё устройство…», copying scenes, removing a device. */
-  | "addDevice" | "customDevice" | "copyFromDevice" | "deleteDevice";
+  | "addDevice" | "customDevice" | "copyFromDevice" | "deleteDevice"
+  /**
+   * The rows of menus (card 3.24): «Открыть описание» of a place or a level, «Расставить рамки» (`arg` — the item whose
+   * frame opens for edits), «Заменить картинку…» of a level, «Убрать рамку» (`arg` — the item).
+   */
+  | "openMenuDef" | "pickFrames" | "replaceLevelPicture" | "removeFrame";
 
 /** An item of a menu. */
 export interface MenuEntry {

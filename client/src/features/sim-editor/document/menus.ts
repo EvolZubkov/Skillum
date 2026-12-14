@@ -483,3 +483,84 @@ export function menuWhere(s: Scenario, menu: string): { device: string; scene: s
   }
   return out;
 }
+
+/** A place of a menu on a scene, as a selection names it. */
+export interface PlaceAt {
+  device: string;
+  scene: string;
+  menu: string;
+}
+
+/**
+ * The level whose frames «Расставить рамки» of a place sets: the screenshot of a menu bar (`undefined`), or the
+ * picture of a context menu — the root level named by the menu's own id (card 7.5).
+ *
+ * @param s - The scenario.
+ * @param menu - The description of the place.
+ * @returns The level, or `undefined`.
+ */
+export function placeLevel(s: Scenario, menu: string): string | undefined {
+  return menuOf(s, menu)?.kind === "context" ? menu : undefined;
+}
+
+/**
+ * Why «Расставить рамки» of a place or a level is unavailable (card 3.24): a description without items has nothing to
+ * frame, a context menu without its picture has nowhere to put the frames.
+ *
+ * @param s - The scenario.
+ * @param at - The place.
+ * @param level - The level, as {@link levelItems} takes it.
+ * @returns The reason, or `false`.
+ */
+export function framesBlocked(s: Scenario, at: PlaceAt, level: string | undefined): string | false {
+  if (!levelItems(s, at.menu, level).length) return "В описании меню нет пунктов";
+  if (level === undefined) return false;
+  const place = sceneMenus(s, at).find((p) => p.menu === at.menu);
+  return place?.levels?.some((l) => l.item === level) ? false : "Сначала выберите картинку меню";
+}
+
+/**
+ * The item «Расставить рамки» starts with (cards 7.5, 7.9, 3.24): the asked one, with its frame selected for edits when
+ * it has one; otherwise the first item without a frame, to be drawn, or — every item framed — the first one, for edits.
+ *
+ * @param s - The scenario.
+ * @param at - The place.
+ * @param level - The level, as {@link levelItems} takes it.
+ * @param item - The item asked for: the frame row the menu was opened on.
+ * @returns The item and whether its frame is edited, not drawn.
+ */
+export function framePick(s: Scenario, at: PlaceAt, level: string | undefined, item?: string): { item: string | null; edit: boolean } {
+  const place = sceneMenus(s, at).find((p) => p.menu === at.menu);
+  const list = level === undefined ? place?.items ?? [] : place?.levels?.find((l) => l.item === level)?.items ?? [];
+  const framed = new Set(list.map((x) => x.item));
+  const items = levelItems(s, at.menu, level);
+  const first = item !== undefined && items.some((it) => it.id === item)
+    ? item
+    : items.find((it) => !framed.has(it.id))?.id ?? items[0]?.id ?? null;
+  return { item: first, edit: first !== null && framed.has(first) };
+}
+
+/**
+ * The menu places of a scene.
+ *
+ * @param s - The scenario.
+ * @param at - The device and the scene.
+ * @returns The places; none for a missing scene.
+ */
+function sceneMenus(s: Scenario, at: { device: string; scene: string }): MenuPlace[] {
+  return s.variants.find((v) => v.id === at.device)?.scenes.find((sc) => sc.id === at.scene)?.menus ?? [];
+}
+
+/**
+ * The description a level shows (cards 7.4, 3.24): the submenu its item opens; for the root of a context menu — the
+ * menu itself.
+ *
+ * @param s - The scenario.
+ * @param menu - The description of the place.
+ * @param level - The item opening the level, or the menu id.
+ * @returns The description id, or `undefined` when the item opens nothing.
+ */
+export function levelMenu(s: Scenario, menu: string, level: string): string | undefined {
+  if (level === menu) return menu;
+  return (s.menus ?? []).flatMap((d) => d.items).find((it) => it.id === level)?.submenu;
+}

@@ -3,7 +3,8 @@
  * @description The menus of a tree row: «…» and the right click on a scene (card 3.4) and «+» of a
  * scene, «Добавить в сцену» (card 3.3), «+» of the «Поля» branch (plan Э4), «…» of an event of the «Реакции» tab
  * (plan Э4, task 4), «…» of a key binding (plan Э4, task 5), of a field, an operation and a goal check (cards 3.20, 3.22,
- * 3.23). Items whose action belongs to a later stage stand in place,
+ * 3.23), of the rows of menus — a description, a place, a level and an item frame (card 3.24). Items whose action
+ * belongs to a later stage stand in place,
  * disabled (plan Э2, decision Э2-9); «Переместить вверх» of the first row and «вниз» of the last, and
  * «Сделать стартовой» of the start scene are disabled too.
  */
@@ -208,6 +209,66 @@ export function routeRowMenu(s: { canMoveUp: boolean; canMoveDown: boolean }): (
 export function routeAddMenu(s: Scenario): (MenuEntry | MenuDividerEntry)[] {
   if (s.variants.length < 2) return [];
   return s.variants.map((v) => item("insertRoute", `В устройство: ${v.title}`, "monitor-smartphone", { arg: v.id }));
+}
+
+/**
+ * «…» of a menu description in the «Меню» node of the scenario (card 3.24): removing it takes its places off every
+ * scene in one change.
+ *
+ * @returns The entries.
+ */
+export function menuDefRowMenu(): (MenuEntry | MenuDividerEntry)[] {
+  return [
+    item("rename", "Переименовать", "pencil"),
+    DIV,
+    item("delete", "Удалить", "trash-2", { danger: true }),
+  ];
+}
+
+/**
+ * «…» of a menu bar or a context menu placed on a scene (card 3.24).
+ *
+ * @param pick - Why «Расставить рамки» is unavailable, or `false`.
+ * @returns The entries.
+ */
+export function menuPlaceRowMenu(pick: string | false): (MenuEntry | MenuDividerEntry)[] {
+  return [
+    item("openMenuDef", "Открыть описание", "arrow-right"),
+    item("pickFrames", "Расставить рамки", "square-dashed-mouse-pointer", { disabled: pick }),
+    DIV,
+    item("delete", "Убрать со сцены", "trash-2", { danger: true }),
+  ];
+}
+
+/**
+ * «…» of an expanded level of a menu place (card 3.24, drawn in `tree-menu-menu`).
+ *
+ * @param pick - Why «Расставить рамки» is unavailable, or `false`.
+ * @returns The entries.
+ */
+export function menuLevelRowMenu(pick: string | false): (MenuEntry | MenuDividerEntry)[] {
+  return [
+    item("openMenuDef", "Открыть описание", "arrow-right"),
+    DIV,
+    item("pickFrames", "Расставить рамки", "square-dashed-mouse-pointer", { disabled: pick }),
+    item("replaceLevelPicture", "Заменить картинку…", "image"),
+    DIV,
+    item("delete", "Удалить уровень", "trash-2", { danger: true }),
+  ];
+}
+
+/**
+ * «…» of the frame of a menu item (card 3.24): «Расставить рамки» opens the mode with this frame selected for edits.
+ *
+ * @param itemId - The item whose frame the row is.
+ * @returns The entries.
+ */
+export function menuFrameRowMenu(itemId: string): (MenuEntry | MenuDividerEntry)[] {
+  return [
+    item("pickFrames", "Расставить рамки", "square-dashed-mouse-pointer", { arg: itemId }),
+    DIV,
+    item("removeFrame", "Убрать рамку", "trash-2", { arg: itemId, shortcut: "Delete", danger: true }),
+  ];
 }
 
 /** Why «Своё устройство…» waits: its window is drawn, its code comes after the owner accepts it (decision Э7-2). */

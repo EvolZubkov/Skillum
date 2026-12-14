@@ -67,6 +67,11 @@ export interface TreeItem {
   locked?: boolean;
   /** The row has a «…» menu of its own. */
   menu?: boolean;
+  /**
+   * The row is the frame of a menu item: it selects its place or level, and its own menu names the item (card 3.24).
+   * `level` — the item opening the level, the menu id for the root of a context menu, absent on a bar's screenshot.
+   */
+  frame?: { level?: string; item: string };
   /** The colour of the icon: a route's colour on the map (owner, 2026-10-18). */
   iconColor?: string;
   /** A warning mark with this tip: a screenshot of another size (card 9.6). */
@@ -227,21 +232,21 @@ function menuPlaceRows(s: Scenario, v: Variant, sc: Scene): TreeItem[] {
     const def = s.menus?.find((m) => m.id === p.menu);
     const sel: Selection = { kind: "menuPlace", device: v.id, scene: sc.id, menu: p.menu };
     const at = selectionKey(sel);
-    const frames = (list: { item: string }[], key: string, own: Selection): TreeItem[] =>
-      list.map((f) => ({ key: `${key}|${f.item}`, sel: own, label: itemTitle(f.item), icon: "square-dashed-mouse-pointer" }));
-    const picture = (media: string, list: { item: string }[], key: string, own: Selection): TreeItem => ({
-      key: `${key}|pic`, sel: own, label: media, mono: true, thumb: s.media.find((m) => m.id === media)?.file, open: true, children: frames(list, key, own),
+    const frames = (list: { item: string }[], key: string, own: Selection, level?: string): TreeItem[] =>
+      list.map((f) => ({ key: `${key}|${f.item}`, sel: own, label: itemTitle(f.item), icon: "square-dashed-mouse-pointer", menu: true, frame: { level, item: f.item } }));
+    const picture = (media: string, list: { item: string }[], key: string, own: Selection, level: string): TreeItem => ({
+      key: `${key}|pic`, sel: own, label: media, mono: true, thumb: s.media.find((m) => m.id === media)?.file, open: true, children: frames(list, key, own, level),
     });
     if (def?.kind === "context") {
       const root = p.levels?.find((l) => l.item === p.menu);
       const on = p.on?.[0];
       out.push({
-        key: at, sel, label: `${title(p.menu)}${on ? ` · на «${contextObjectTitle(s, sc, on)}»` : ""}`, icon: MENU_ICON.context,
-        ...(root ? { children: [picture(root.media, root.items, at, sel)], open: true } : {}),
+        key: at, sel, label: `${title(p.menu)}${on ? ` · на «${contextObjectTitle(s, sc, on)}»` : ""}`, icon: MENU_ICON.context, menu: true,
+        ...(root ? { children: [picture(root.media, root.items, at, sel, p.menu)], open: true } : {}),
       });
     } else {
       out.push({
-        key: at, sel, label: title(p.menu), icon: MENU_ICON[def?.kind ?? "bar"], meta: `рамок ${(p.items ?? []).length}`,
+        key: at, sel, label: title(p.menu), icon: MENU_ICON[def?.kind ?? "bar"], meta: `рамок ${(p.items ?? []).length}`, menu: true,
         children: frames(p.items ?? [], at, sel),
       });
     }
@@ -251,7 +256,7 @@ function menuPlaceRows(s: Scenario, v: Variant, sc: Scene): TreeItem[] {
       const sub = s.menus?.flatMap((m) => m.items).find((it) => it.id === l.item)?.submenu;
       out.push({
         key: selectionKey(lsel), sel: lsel, label: `${sub ? title(sub) : itemTitle(l.item)} · уровень 1`, icon: MENU_ICON.drop,
-        open: true, children: [picture(l.media, l.items, selectionKey(lsel), lsel)],
+        open: true, menu: true, children: [picture(l.media, l.items, selectionKey(lsel), lsel, l.item)],
       });
     }
   }
@@ -346,7 +351,7 @@ export function buildTree(s: Scenario): TreeItem {
   kids.push(section({ kind: "section", section: "menus" }, "Меню", "square-menu", String((s.menus ?? []).length),
     (s.menus ?? []).map((m) => {
       const sel: Selection = { kind: "menu", menu: m.id };
-      return { key: selectionKey(sel), sel, label: m.title ?? m.id, icon: MENU_ICON[m.kind], meta: `пунктов ${m.items.length}` };
+      return { key: selectionKey(sel), sel, label: m.title ?? m.id, icon: MENU_ICON[m.kind], meta: `пунктов ${m.items.length}`, menu: true };
     }),
     "menuDef"));
   if (control) {

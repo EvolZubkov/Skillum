@@ -84,8 +84,8 @@ import {
   type FitMode,
 } from "../media/replace";
 import {
-  deviceAddMenu, deviceRowMenu, eventRowMenu, fieldAddMenu, fieldRowMenu, goalCheckRowMenu, keyRowMenu, menuDefAddMenu, operationRowMenu, placeMenuItems,
-  routeAddMenu, routeRowMenu, sceneAddMenu, sceneRowMenu,
+  deviceAddMenu, deviceRowMenu, eventRowMenu, fieldAddMenu, fieldRowMenu, goalCheckRowMenu, keyRowMenu, menuDefAddMenu, menuDefRowMenu,
+  menuFrameRowMenu, menuLevelRowMenu, menuPlaceRowMenu, operationRowMenu, placeMenuItems, routeAddMenu, routeRowMenu, sceneAddMenu, sceneRowMenu,
 } from "../tree/row-menus";
 import { addRoute, deleteRoute, duplicateRoute, moveRoute, setRouteProps } from "../document/routes";
 import { useOptimum } from "../routes/use-optimum";
@@ -98,7 +98,9 @@ import { firstGoalAtoms, type EventPlace } from "../inspector/goal-facts";
 import type { Pipette } from "../inspector/look-fields";
 import { addKey, removeKey } from "../document/keys";
 import { addToFocus } from "../document/focus-order";
-import { addMenuDef, levelItems, placeMenu, removeLevel, removeMenuDef, removeMenuPlace, setItemFrame, setLevel } from "../document/menus";
+import {
+  addMenuDef, framePick, framesBlocked, levelMenu, placeLevel, placeMenu, removeLevel, removeMenuDef, removeMenuPlace, setItemFrame, setLevel, setMenuDef,
+} from "../document/menus";
 import type { MenuPick, MenuView } from "../canvas/menu-layer";
 import { focusOrder } from "@shared/sim/focus";
 import { addBranch, makeFinale, reactionsOfEvent, withEvent } from "../document/reactions";
@@ -570,13 +572,10 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
    */
   const startMenuPick = (level?: string) => {
     if (sel?.kind !== "menuPlace" && sel?.kind !== "menuLevel") return;
-    const sc = sceneOf(present, sel.device, sel.scene);
-    const place = sc?.menus?.find((x) => x.menu === sel.menu);
-    const items = levelItems(present, sel.menu, level);
-    const framed = new Set((level ? place?.levels?.find((l) => l.item === level)?.items ?? [] : place?.items ?? []).map((x) => x.item));
-    const first = items.find((it) => !framed.has(it.id))?.id ?? items[0]?.id ?? null;
-    setMenuPick({ device: sel.device, scene: sel.scene, menu: sel.menu, level, item: first, edit: first !== null && framed.has(first) });
+    setMenuPick({ device: sel.device, scene: sel.scene, menu: sel.menu, level, ...framePick(present, sel, level) });
   };
+  /** The frame row whose «…» is open: frames select their place, so the item comes with the menu (card 3.24). */
+  const rowFrame = useRef<{ device: string; scene: string; menu: string; level?: string; item: string } | null>(null);
   // «Показывать вид в фокусе» (card 7.6): the selected zone or field place when it takes focus, else the focus on entering.
   // «Расставить рамки» ends when the selection leaves its place (card 7.5).
   const pickKey = menuPick ? `${menuPick.scene}/${menuPick.menu}` : null;
@@ -1059,6 +1058,18 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       const v = doc.variants.find((x) => x.id === w.device);
       setMenu({ label: `Устройство «${v?.title ?? w.device}»`, at, entries: deviceRowMenu(doc, w.device) });
       return;
+    }
+    // The rows of menus (card 3.24): a description, a place on a scene, an expanded level.
+    if (w.kind === "menu" || w.kind === "menuPlace" || w.kind === "menuLevel") {
+      const doc = stRef.current.history.present;
+      const title = (id: string) => doc.menus?.find((m) => m.id === id)?.title ?? id;
+      if (w.kind === "menu") setMenu({ label: `Действия с меню «${title(w.menu)}»`, at, entries: menuDefRowMenu() });
+      else if (w.kind === "menuPlace") {
+        setMenu({ label: `Действия с местом меню «${title(w.menu)}»`, at, entries: menuPlaceRowMenu(framesBlocked(doc, w, placeLevel(doc, w.menu))) });
+      } else {
+        const sub = doc.menus?.flatMap((m) => m.items).find((it) => it.id === w.level)?.submenu;
+        setMenu({ label: `Действия с уровнем «${sub ? title(sub) : w.level}»`, at, entries: menuLevelRowMenu(framesBlocked(doc, w, w.level)) });
+      }
     }
     if (w.kind !== "zone" && w.kind !== "element" && w.kind !== "fieldPlace") return;
     const doc = stRef.current.history.present;
@@ -1549,6 +1560,30 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         if (cur?.kind === "focusOrder" && arg) apply("Добавить в обход", (d) => addToFocus(d, cur.device, cur.scene, arg));
         return;
       case "openFieldDef": if (cur?.kind === "fieldPlace") dispatch({ type: "select", where: { kind: "field", field: cur.field } }); return;
+      // The rows of menus (card 3.24). A frame row brings its item: the menu was opened on it.
+      // A level opens the description it shows — the submenu, as «Открыть описание» of its properties does.
+      case "openMenuDef": {
+        const id = cur?.kind === "menuLevel" ? levelMenu(doc, cur.menu, cur.level) : cur?.kind === "menuPlace" ? cur.menu : undefined;
+        if (id) dispatch({ type: "select", where: { kind: "menu", menu: id } });
+        return;
+      }
+      case "pickFrames": {
+        const f = arg !== undefined ? rowFrame.current : null;
+        const at = f ?? (cur?.kind === "menuPlace" || cur?.kind === "menuLevel" ? cur : null);
+        if (!at) return;
+        const level = f ? f.level : cur?.kind === "menuLevel" ? cur.level : placeLevel(doc, at.menu);
+        if (!f && framesBlocked(doc, at, level)) return;
+        setMenuPick({ device: at.device, scene: at.scene, menu: at.menu, level, ...framePick(doc, at, level, f?.item) });
+        return;
+      }
+      case "replaceLevelPicture":
+        if (cur?.kind === "menuLevel") setLevelPick({ device: cur.device, scene: cur.scene, menu: cur.menu, level: cur.level });
+        return;
+      case "removeFrame": {
+        const f = rowFrame.current;
+        if (f && arg === f.item) apply("Убрать рамку", (d) => setItemFrame(d, f.device, f.scene, f.menu, f.level, f.item, null));
+        return;
+      }
       case "reactions":
         if (cur?.kind === "zone") openEvent({ kind: "event", device: cur.device, scene: cur.scene, event: `zone:${cur.zone}` });
         if (cur?.kind === "fieldPlace") openEvent({ kind: "event", device: cur.device, scene: cur.scene, event: `field:${cur.field}` });
@@ -1624,7 +1659,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         }
         break;
       case "rename": {
-        const target = scene ?? (one && cur && (cur.kind === "zone" || cur.kind === "element") ? cur : cur?.kind === "stage" || cur?.kind === "route" ? cur : null);
+        const target = scene ?? (one && cur && (cur.kind === "zone" || cur.kind === "element") ? cur : cur?.kind === "stage" || cur?.kind === "route" || cur?.kind === "menu" ? cur : null);
         if (target) {
           if (!prefs.left || prefs.scenarioFolded) setPrefs({ ...prefs, left: true, scenarioFolded: false });
           setRenaming(selectionKey(target));
@@ -1749,7 +1784,9 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         const row = document.querySelector(".tb-simed-left .ou-tree__node.is-selected > .ou-tree__row");
         const r = row?.getBoundingClientRect();
         const at = r ? { x: r.left + 24, y: r.bottom + 4 } : { x: 320, y: 200 };
-        if (cur && (cur.kind === "zone" || cur.kind === "element" || cur.kind === "fieldPlace" || cur.kind === "event" || cur.kind === "key")) rowMenuAt(cur, at);
+        rowFrame.current = null;
+        if (cur && (cur.kind === "zone" || cur.kind === "element" || cur.kind === "fieldPlace" || cur.kind === "event" || cur.kind === "key"
+          || cur.kind === "menu" || cur.kind === "menuPlace" || cur.kind === "menuLevel")) rowMenuAt(cur, at);
         else sceneMenuAt(at);
         break;
       }
@@ -2026,8 +2063,15 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     if (!item.menu) return;
     dispatch({ type: "select", where: item.sel });
     stRef.current = { ...stRef.current, selection: item.sel, group: [], vertex: null };
-    if (item.sel.kind === "scene") sceneMenuAt(at);
-    else rowMenuAt(item.sel, at);
+    const w = item.sel;
+    rowFrame.current = item.frame && (w.kind === "menuPlace" || w.kind === "menuLevel")
+      ? { device: w.device, scene: w.scene, menu: w.menu, level: item.frame.level, item: item.frame.item }
+      : null;
+    if (rowFrame.current) {
+      const it = present.menus?.flatMap((m) => m.items).find((x) => x.id === rowFrame.current?.item);
+      setMenu({ label: `Действия с рамкой «${it?.title ?? rowFrame.current.item}»`, at, entries: menuFrameRowMenu(rowFrame.current.item) });
+    } else if (w.kind === "scene") sceneMenuAt(at);
+    else rowMenuAt(w, at);
   };
   /**
    * Where a dragged row of the «Структура» tree lands (decision Э7-10): a scene among the scenes of its own device, at
@@ -2145,6 +2189,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     if (w.kind === "route" && title.trim()) apply("Переименовать маршрут", (doc) => setRouteProps(doc, w.device, w.route, { title: title.trim() }));
     if (w.kind === "scene") apply("Переименовать сцену", (doc) => renameScene(doc, w.device, w.scene, title));
     if (w.kind === "zone") apply("Переименовать зону", (doc) => setZoneProps(doc, w.device, w.scene, w.zone, { title }));
+    if (w.kind === "menu" && title.trim()) apply("Переименовать меню", (doc) => setMenuDef(doc, w.menu, { title: title.trim() }));
     if (w.kind === "element") {
       const id = title.trim();
       if (id === w.element) return;
@@ -2716,7 +2761,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         <PickDialog
           scenario={present}
           title="Картинка уровня меню"
-          description={present.menus?.find((m) => m.id === levelPick.menu)?.title ?? levelPick.menu}
+          description={present.menus?.find((m) => m.id === (levelMenu(present, levelPick.menu, levelPick.level) ?? levelPick.menu))?.title ?? levelPick.menu}
           action="Выбрать"
           actionIcon="image"
           mediaUrl={(f) => f}

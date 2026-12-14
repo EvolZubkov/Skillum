@@ -8,10 +8,19 @@ import type { Scenario, Scene } from "@shared/sim/contract";
 import { validateScenario } from "@shared/sim/validate";
 import { archiveFilesOf, exampleFull } from "../../../../../tests/helpers/sim-example";
 import {
-  addMenuDef, addMenuItem, levelItems, menuWhere, placeMenu, placeOf, removeMenuDef, removeMenuItem, removeMenuPlace,
-  setContextOn, setItemFrame, setLevel, setMenuDef, setMenuItem, setOverride,
+  addMenuDef, addMenuItem, framePick, framesBlocked, levelItems, levelMenu, menuWhere, placeLevel, placeMenu, placeOf, removeMenuDef,
+  removeMenuItem, removeMenuPlace, setContextOn, setItemFrame, setLevel, setMenuDef, setMenuItem, setOverride,
 } from "../document/menus";
 import { pictureAt } from "../canvas/menu-layer";
+import { buildTree, type TreeItem } from "../tree/tree-model";
+import { menuDefRowMenu, menuFrameRowMenu, menuLevelRowMenu, menuPlaceRowMenu } from "../tree/row-menus";
+import type { MenuDividerEntry, MenuEntry } from "../window/menus";
+
+/** The labels of the items of a menu, with the divider as «—». */
+const labels = (entries: (MenuEntry | MenuDividerEntry)[]) => entries.map((e) => (e.kind === "divider" ? "—" : e.label));
+
+/** Every row of a tree, depth first. */
+const rowsOf = (it: TreeItem): TreeItem[] => [it, ...(it.children ?? []).flatMap(rowsOf)];
 
 /** The scene holding the menu bar `main`. */
 function barScene(s: Scenario): { device: string; scene: string; sc: Scene } {
@@ -118,5 +127,66 @@ describe("двойной клик по картинке уровня (7.4, 7.5)"
     expect(pictureAt(s, sc, view, [lvl.x + media.w, lvl.y + media.h])).toEqual({ level: lvl.item });
     expect(pictureAt(s, sc, view, [lvl.x + media.w + 1, lvl.y])).toBeNull();
     expect(pictureAt(s, sc, { menu: "main" }, [lvl.x + 1, lvl.y + 1])).toBeNull();
+  });
+});
+
+describe("меню строк меню в дереве (карточка 3.24)", () => {
+  it("пункты меню описания, места, уровня и рамки; Delete — у последнего пункта", () => {
+    expect(labels(menuDefRowMenu())).toEqual(["Переименовать", "—", "Удалить"]);
+    expect(labels(menuPlaceRowMenu(false))).toEqual(["Открыть описание", "Расставить рамки", "—", "Убрать со сцены"]);
+    expect(labels(menuLevelRowMenu(false))).toEqual(["Открыть описание", "—", "Расставить рамки", "Заменить картинку…", "—", "Удалить уровень"]);
+    expect(labels(menuFrameRowMenu("open"))).toEqual(["Расставить рамки", "—", "Убрать рамку"]);
+    for (const m of [menuDefRowMenu(), menuPlaceRowMenu(false), menuLevelRowMenu(false), menuFrameRowMenu("open")]) {
+      const last = m.at(-1) as MenuEntry;
+      expect(last).toMatchObject({ shortcut: "Delete", danger: true });
+    }
+    expect(menuDefRowMenu()[0]).toMatchObject({ shortcut: "F2" });
+    const off = menuLevelRowMenu("В описании меню нет пунктов").find((e) => e.kind === "item" && e.command === "pickFrames");
+    expect(off).toMatchObject({ disabled: "В описании меню нет пунктов" });
+  });
+
+  it("строки описания, места, уровня и рамок открывают меню; рамка знает свой пункт и уровень", () => {
+    const s = exampleFull();
+    const { scene } = barScene(s);
+    const rows = rowsOf(buildTree(s));
+    expect(rows.find((r) => r.sel.kind === "menu" && r.sel.menu === "main")?.menu).toBe(true);
+    const place = rows.find((r) => r.sel.kind === "menuPlace" && r.sel.scene === scene && r.key.endsWith("menu=main"));
+    expect(place?.menu).toBe(true);
+    const level = rows.find((r) => r.sel.kind === "menuLevel" && r.sel.scene === scene && !r.key.includes("|pic"));
+    expect(level?.menu).toBe(true);
+    const lvl = placeOf(sceneIn(s, barScene(s).device, scene), "main")!.levels![0];
+    const levelFrames = rowsOf(level!).filter((r) => r.frame);
+    expect(levelFrames.map((r) => r.frame)).toEqual(lvl.items.map((f) => ({ level: lvl.item, item: f.item })));
+    expect(levelFrames.every((r) => r.menu)).toBe(true);
+    const barFrames = (place!.children ?? []).filter((r) => r.frame);
+    expect(barFrames.length).toBe((placeOf(sceneIn(s, barScene(s).device, scene), "main")!.items ?? []).length);
+    expect(barFrames.every((r) => r.frame!.level === undefined)).toBe(true);
+    // The picture row of a level has no menu of its own.
+    expect(rowsOf(level!).find((r) => r.key.endsWith("|pic"))?.menu).toBeUndefined();
+  });
+
+  it("«Расставить рамки»: уровень места, причины недоступности и пункт, с которого начинается режим", () => {
+    const s = exampleFull();
+    const { device, scene } = barScene(s);
+    const at = { device, scene, menu: "main" };
+    expect(placeLevel(s, "main")).toBeUndefined();
+    const ctx = addMenuDef(s, "context");
+    expect(placeLevel(ctx.scenario, ctx.id)).toBe(ctx.id);
+    expect(framesBlocked(ctx.scenario, { device, scene, menu: ctx.id }, ctx.id)).toBe("В описании меню нет пунктов");
+    const withItem = addMenuItem(ctx.scenario, ctx.id)!.scenario;
+    const placed = placeMenu(withItem, device, scene, ctx.id)!;
+    expect(framesBlocked(placed, { device, scene, menu: ctx.id }, ctx.id)).toBe("Сначала выберите картинку меню");
+    expect(framesBlocked(s, at, undefined)).toBe(false);
+    const lvl = placeOf(sceneIn(s, device, scene), "main")!.levels![0];
+    expect(framesBlocked(s, at, lvl.item)).toBe(false);
+    // The asked frame opens for edits; without one — the first unframed item is drawn.
+    const second = lvl.items[1].item;
+    expect(framePick(s, at, lvl.item, second)).toEqual({ item: second, edit: true });
+    const gone = setItemFrame(s, device, scene, "main", lvl.item, second, null)!;
+    expect(framePick(gone, at, lvl.item)).toEqual({ item: second, edit: false });
+    expect(framePick(s, at, lvl.item, "нет-такого")).toEqual({ item: lvl.items[0].item, edit: true });
+    // «Открыть описание» of a level: the submenu it shows; the root of a context menu — the menu itself.
+    expect(levelMenu(s, "main", lvl.item)).toBe("file");
+    expect(levelMenu(ctx.scenario, ctx.id, ctx.id)).toBe(ctx.id);
   });
 });
