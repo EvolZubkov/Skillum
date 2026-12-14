@@ -37,10 +37,15 @@ describe("route commands", { timeout: 20_000 }, () => {
     expect(addRoute(s, "nope")).toBeNull();
   });
 
-  it("an empty new route keeps the scenario valid: its milestones are laid on the map later", () => {
-    const s = addRoute(exampleFull(), MON)!.scenario;
-    const out = validateScenario(s, { mode: "archive", files: archiveFilesOf(s) });
+  it("an empty new route is a warning, not an error: any run reaching the goal would pass it", () => {
+    const r = addRoute(exampleFull(), MON)!;
+    const out = validateScenario(r.scenario, { mode: "archive", files: archiveFilesOf(r.scenario) });
     expect(out.errors).toEqual([]);
+    expect(out.issues).toContainEqual({
+      level: "warning",
+      message: "Маршрут «Маршрут 4»: нет вех — его засчитывает любой прогон, дошедший до цели",
+      where: { kind: "route", device: MON, route: r.id },
+    });
   });
 
   it("renames and rates a route; empty names and ratings outside (0; 1] are refused", () => {

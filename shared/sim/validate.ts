@@ -907,6 +907,9 @@ class ModelCheck {
 
   private checkRoute(r: Route, scenes: Map<string, Scene>, graph: SceneGraph): void {
     const what = `Маршрут «${r.title}»`;
+    // Without milestones a route accepts any run that reaches the goal (card 10.2): a warning, not an error — a new
+    // route is empty until its milestones are laid (owner's decision 2026-12-14).
+    if (!r.milestones.length) this.warn(`${what}: нет вех — его засчитывает любой прогон, дошедший до цели`);
     for (const id of repeated(r.milestones.map((m) => m.id))) this.err(`${what}: веха ${id} повторяется`);
     const ids = new Set(r.milestones.map((m) => m.id));
     for (const m of r.milestones) {
