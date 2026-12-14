@@ -11,6 +11,7 @@ import {
   addDevice, clearLayout, copyFromDevice, copyScenesTo, layoutCount, moveDevice, presetChoices, sameStage,
 } from "../document/devices";
 import { archiveFilesOf, exampleFull } from "../../../../../tests/helpers/sim-example";
+import { deviceRowMenu } from "../tree/row-menus";
 
 const MON = "monitor-wuxga";
 
@@ -57,8 +58,8 @@ describe("скопировать из устройства (9.5, 9.6)", { timeou
     expect(z1.x).toBe(Math.round(z0.x * 1366 / 1920));
     expect(z1.y).toBe(Math.round(z0.y * 768 / 1200));
     expect(copy.elements!.find((e) => e.id === "bg")).toEqual(src.elements!.find((e) => e.id === "bg"));
-    // A screenshot larger than the screen stays an error (decision Э4-19), though card 9.6 shows none: plan section 6.
-    expect(errors(r.scenario).filter((m) => !m.includes("элемент bg выходит за пределы сцены"))).toEqual([]);
+    // A screenshot larger than the screen is a warning, as card 9.6 shows (decision 114; plan Э7, discrepancy 11).
+    expect(errors(r.scenario)).toEqual([]);
   });
 
   it("пункт меню, ведущий на сцену-источник, получает переопределение на копию (Э7-5)", () => {
@@ -117,5 +118,13 @@ describe("сцены в другое устройство (9.7, 9.8)", { timeout
     const list = front.scenario.variants[1].scenes;
     expect(list[1]).toMatchObject({ id: front.scenes[0], stage: "find" });
     expect(copyScenesTo(first, MON, ["nope"], "laptop", "keep")).toBeNull();
+  });
+});
+
+describe("меню строки устройства (9.5; расхождение 13 плана Э7)", () => {
+  it("«Удалить устройство» подписано Delete и погашено у единственного устройства", () => {
+    const del = (s: Scenario, d: string) => deviceRowMenu(s, d).find((e) => e.kind === "item" && e.command === "deleteDevice");
+    expect(del(withLaptop(), MON)).toMatchObject({ shortcut: "Delete", danger: true, disabled: false });
+    expect(del(exampleFull(), MON)).toMatchObject({ disabled: "Единственное устройство удалить нельзя" });
   });
 });

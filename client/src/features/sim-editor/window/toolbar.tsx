@@ -41,8 +41,11 @@ export interface ToolbarProps {
   errors: number;
   warnings: number;
   checksOpen: boolean;
-  /** The devices; one without scenes stands disabled in the list of the run (decision Э7-11). */
-  devices: { id: string; title: string; scenes?: number }[];
+  /**
+   * The devices; one without scenes stands disabled in the list of the run (decision Э7-11). `size` is the screen,
+   * shown at the right of its option with the device icon at the left (card `run-device`).
+   */
+  devices: { id: string; title: string; scenes?: number; size?: string }[];
   /** The device of the run, remembered by the window. */
   runDevice?: string;
   onRunDevice?: (device: string) => void;
@@ -170,8 +173,8 @@ export function Toolbar(p: ToolbarProps) {
         <Select
           aria-label="Устройство прогона"
           options={p.devices.map((d) => (d.scenes === 0
-            ? { value: d.id, label: <span title={NO_SCENES}>{d.title}</span>, searchText: d.title, disabled: true }
-            : { value: d.id, label: d.title }))}
+            ? { value: d.id, label: <span title={NO_SCENES}>{d.title}</span>, searchText: d.title, disabled: true, icon: <Icon name="monitor" size={16} />, meta: d.size }
+            : { value: d.id, label: d.title, icon: <Icon name="monitor" size={16} />, meta: d.size }))}
           value={shownDevice}
           onChange={(v) => p.onRunDevice?.(v)}
         />

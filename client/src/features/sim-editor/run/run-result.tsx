@@ -33,14 +33,20 @@ const shareText = (n: number) => n.toFixed(2).replace(".", ",");
 /**
  * One tile of the axes: a number, or a muted word when there is none (card 11.4, problem 4).
  *
- * @param p - The head and the value; `muted` — a word instead of a number.
+ * @param p - The head and the value; `unit` — a small addition after the number (card 11.5);
+ *   `muted` — a word instead of a number.
  * @returns The tile.
  */
-function Tile(p: { head: string; value: string; muted?: boolean; title?: string }) {
+function Tile(p: { head: string; value: string; unit?: string; muted?: boolean; title?: string }) {
   return (
     <div className="ou-kpi" title={p.title}>
       <div className="ou-kpi__head">{p.head}</div>
-      {p.muted ? <Text variant="body-s" tone="muted">{p.value}</Text> : <div className="ou-kpi__value">{p.value}</div>}
+      {p.muted ? <Text variant="body-s" tone="muted">{p.value}</Text> : (
+        <div className="ou-kpi__value">
+          {p.value}
+          {p.unit && <span className="ou-kpi__value-unit">{p.unit}</span>}
+        </div>
+      )}
     </div>
   );
 }
@@ -71,19 +77,25 @@ export function RunAxes(p: { result: SimResult; scenario: PlayableScenario; fact
   if (p.facts.status === "error") return <Text variant="body-s" tone="muted">{`Оси не посчитаны: ${p.facts.reason}`}</Text>;
   const { analysis: a, entered, bestScenes } = p.facts.facts;
   const route = a.route ? `${a.route.title} · оценка ${costText(a.route.rating)}` : "не распознан";
-  const noEfficiency = "Нет маршрута и оптимума — эффективность не оценивается";
+  // An unfinished run is cheaper than the optimum, so the model gives it 1 — the window does not show that
+  // number (plan Э7, discrepancy 26); the model and the analytics keep their value.
+  const unfinished = p.result.outcome === "exited" || p.result.outcome === "timeout";
+  const noEfficiency = unfinished ? "Прогон не закончен — эффективность не оценивается" : "Нет маршрута и оптимума — эффективность не оценивается";
+  const judged = !unfinished && a.efficiency !== null;
   if (p.scenario.kind === "research") {
     const fin = p.result.finale;
     return (
       <>
         <div className="ou-lgrid ou-lgrid--cols-3 ou-lgrid--gap-1">
-          {a.efficiency === null ? <Tile head="Эффективность" value="не оценивается" muted title={noEfficiency} /> : <Tile head="Эффективность" value={shareText(a.efficiency)} />}
+          {judged ? <Tile head="Эффективность" value={shareText(a.efficiency ?? 0)} /> : <Tile head="Эффективность" value="не оценивается" muted title={noEfficiency} />}
           {a.lostness === null ? <Tile head="Потерянность" value="не оценивается" muted /> : <Tile head="Потерянность" value={shareText(a.lostness)} />}
-          <Tile head="Сцен" value={bestScenes === null ? String(entered) : `${entered} из ${bestScenes}`} />
+          <Tile
+            head="Входов в сцены"
+            value={String(entered)}
+            unit={bestScenes === null ? undefined : ` · лучший путь ${bestScenes}`}
+            title="Сколько раз участник входил в сцены, с повторами; рядом — число сцен лучшего пути"
+          />
         </div>
-        <Text variant="caption" tone="muted">
-          {bestScenes === null ? "Сцен — сколько раз участник входил в сцены" : "Сцен — сколько раз участник входил в сцены из числа сцен лучшего пути"}
-        </Text>
         <Pairs rows={[
           ["Финал", fin ? `${fin.title}${fin.target ? " · целевой" : ""}` : "—"],
           ["Маршрут", route],
@@ -100,7 +112,7 @@ export function RunAxes(p: { result: SimResult; scenario: PlayableScenario; fact
     <>
       <div className="ou-lgrid ou-lgrid--cols-2 ou-lgrid--gap-1">
         <Tile head="Результат" value={shareText(axes.result)} title={a.belowThreshold ? "Эффективность ниже порога — результат 0" : undefined} />
-        {a.efficiency === null ? <Tile head="Эффективность" value="не оценивается" muted title={noEfficiency} /> : <Tile head="Эффективность" value={shareText(axes.efficiency)} />}
+        {judged ? <Tile head="Эффективность" value={shareText(axes.efficiency)} /> : <Tile head="Эффективность" value="не оценивается" muted title={noEfficiency} />}
         <Tile head="Точность" value={shareText(axes.accuracy)} />
         {norm ? <Tile head="Время" value={shareText(axes.time)} /> : <Tile head="Время" value="выключена" muted title="У сценария нет нормы времени" />}
       </div>

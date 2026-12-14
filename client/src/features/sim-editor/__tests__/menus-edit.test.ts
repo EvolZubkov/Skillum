@@ -11,6 +11,7 @@ import {
   addMenuDef, addMenuItem, levelItems, menuWhere, placeMenu, placeOf, removeMenuDef, removeMenuItem, removeMenuPlace,
   setContextOn, setItemFrame, setLevel, setMenuDef, setMenuItem, setOverride,
 } from "../document/menus";
+import { pictureAt } from "../canvas/menu-layer";
 
 /** The scene holding the menu bar `main`. */
 function barScene(s: Scenario): { device: string; scene: string; sc: Scene } {
@@ -103,5 +104,19 @@ describe("место меню (7.3 – 7.5, 7.8)", () => {
     expect(placeOf(sceneIn(o, device, scene), "main")!.override).toBeDefined();
     expect(placeOf(sceneIn(setOverride(o, device, scene, "main", "file", null)!, device, scene), "main")!.override).toBeUndefined();
     expect(menuWhere(s, "file")).toEqual([{ device, scene, place: "main", level: "file" }]);
+  });
+});
+
+describe("двойной клик по картинке уровня (7.4, 7.5)", () => {
+  it("находит уровень под точкой картинки и молчит вне её и у строки меню", () => {
+    const s = exampleFull();
+    const { sc } = barScene(s);
+    const lvl = placeOf(sc, "main")!.levels![0];
+    const media = s.media.find((m) => m.id === lvl.media)!;
+    const view = { menu: "main", level: lvl.item };
+    expect(pictureAt(s, sc, view, [lvl.x + 1, lvl.y + 1])).toEqual({ level: lvl.item });
+    expect(pictureAt(s, sc, view, [lvl.x + media.w, lvl.y + media.h])).toEqual({ level: lvl.item });
+    expect(pictureAt(s, sc, view, [lvl.x + media.w + 1, lvl.y])).toBeNull();
+    expect(pictureAt(s, sc, { menu: "main" }, [lvl.x + 1, lvl.y + 1])).toBeNull();
   });
 });

@@ -205,7 +205,8 @@ const placeGrid = (head2, cells, o = {}) => grid(['Пункт', head2], cells, {
  */
 export function barPlacePanel() {
   const m = MENUS.bar;
-  const rows = m.items.map((it) => [txt(it.t, 'body-s'), tag('нарисована', 'success')]);
+  // An item with a submenu leads to the place of its level (decision 124, 2026-12-14).
+  const rows = m.items.map((it) => [it.sub ? row(`${txt(it.t, 'body-s')}${grow}${btn('Открыть уровень', { v: 'ghost', s: 's', icon: 'arrow-right', go: 'group' })}`) : txt(it.t, 'body-s'), tag('нарисована', 'success')]);
   return `${phead(`${SCENE_TITLE.list} › Место меню`, m.title)}
 ${ff('Описание', row(`${txt(`${m.title} · пунктов ${m.items.length}`, 'body-s')}${grow}${btn('Открыть описание', { v: 'ghost', s: 's', icon: 'arrow-right', go: 'menu-desc' })}`))}
 ${ff('Рамки пунктов на скриншоте', placeGrid('Рамка', rows))}

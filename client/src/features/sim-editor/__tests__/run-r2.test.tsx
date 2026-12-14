@@ -65,6 +65,21 @@ describe("итог прогона Р2", { timeout: 60_000 }, () => {
     expect(screen.getByRole("button", { name: "Показать оптимум на карте" })).toHaveProperty("disabled", true);
   });
 
+  it("досрочный выход и истёкшее время — эффективность «не оценивается», а не 1,00 модели", () => {
+    const s = exampleE1();
+    const done = play(s, toolbar);
+    for (const outcome of ["exited", "timeout"] as const) {
+      const r = { ...done, outcome, goal: null };
+      const facts = runFacts(s, r);
+      expect(facts.analysis.efficiency).not.toBeNull();
+      const { unmount } = render(<RunAxes result={r} scenario={playable(s, r.device)} facts={{ status: "done", facts }} />);
+      const tile = screen.getByText("Эффективность").parentElement;
+      expect(tile?.textContent).toContain("не оценивается");
+      expect(tile?.getAttribute("title")).toBe("Прогон не закончен — эффективность не оценивается");
+      unmount();
+    }
+  });
+
   it("пока факты считаются — «Считается…»", () => {
     const s = exampleE1();
     const r = play(s, toolbar);
@@ -72,7 +87,7 @@ describe("итог прогона Р2", { timeout: 60_000 }, () => {
     expect(screen.getByText("Считается…")).toBeTruthy();
   });
 
-  it("исследовательский итог: финал, эффективность, потерянность, сцен N из M с подписью", () => {
+  it("исследовательский итог: финал, эффективность, потерянность, входы в сцены рядом с числом сцен лучшего пути", () => {
     const s = exampleE1();
     const r = { ...play(s, toolbar), finale: { scene: "done", title: "Зарегистрировал документ", target: true } };
     const view = { ...playable(s, r.device), kind: "research" as const };
@@ -83,8 +98,8 @@ describe("итог прогона Р2", { timeout: 60_000 }, () => {
     };
     render(<RunAxes result={r} scenario={view} facts={{ status: "done", facts }} />);
     expect(screen.getByText("Потерянность").nextSibling?.textContent).toBe("0,19");
-    expect(screen.getByText("Сцен").nextSibling?.textContent).toBe("12 из 10");
-    expect(screen.getByText(/сцен лучшего пути/)).toBeTruthy();
+    expect(screen.getByText("Входов в сцены").nextSibling?.textContent).toBe("12 · лучший путь 10");
+    expect(screen.queryByText(/из числа сцен/)).toBeNull();
     expect(screen.getByText("Финал").nextSibling?.textContent).toBe("Зарегистрировал документ · целевой");
     expect(screen.getByText("C* оптимум").nextSibling?.textContent).toBe("10,5");
   });

@@ -6,7 +6,8 @@
  *   player or the recolouring of the highlight by up to two pairs with «Допуск», then «Пункты» as cards with «Подпись»,
  *   «Клавиша доступа», «Подменю», «Реакции пункта» and «Убрать пункт», «Добавить пункт», «Где стоит».
  * - The place of a menu bar (7.3): «Описание» with «Открыть описание», «Рамки пунктов на скриншоте», «Расставить рамки»;
- *   every item with a submenu names its level, with «Выбрать картинку» while it has none.
+ *   every item with a submenu has «Открыть уровень» to the place of its level, or «Выбрать картинку» while it has none
+ *   (decision 124).
  * - The place of a level (7.4): «Картинка уровня» with «Заменить», «Место и размер», «Реакции пунктов на этой сцене» —
  *   «по описанию» or «своя» with ↺, the card of the picked item with «Переопределить на этой сцене».
  * - The place of a context menu (7.8): «Открывается на» as chips, «Добавить объект» (7.12, after its acceptance),
@@ -397,7 +398,7 @@ export function MenuPlacePanel(p: MenuPlacePanelProps) {
                 <Text variant="body-s">{it.title}</Text>
                 <span className="ou-grow" />
                 {it.submenu && (level
-                  ? <Button variant="ghost" size="s" onClick={() => p.onSelect({ kind: "menuLevel", device: p.device, scene: p.scene.id, menu: place.menu, level: it.id })}>уровень</Button>
+                  ? <Button variant="ghost" size="s" leadingIcon={<Icon name="arrow-right" />} onClick={() => p.onSelect({ kind: "menuLevel", device: p.device, scene: p.scene.id, menu: place.menu, level: it.id })}>Открыть уровень</Button>
                   : <Button variant="ghost" size="s" leadingIcon={<Icon name="image" />} disabled={!p.onPickImage} onClick={() => p.onPickImage?.(it.id)}>Выбрать картинку</Button>)}
                 {frames.has(it.id) ? <Tag tone="success" size="s">нарисована</Tag> : <Tag tone="warning" size="s">нет рамки</Tag>}
               </div>

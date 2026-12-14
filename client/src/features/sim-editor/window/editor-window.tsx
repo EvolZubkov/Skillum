@@ -562,6 +562,21 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const objs = selectedObjects(st);
   const objects = objectsOf(objs);
   const sceneOpen = view === "scene" && !noScenes && !!device && !!shownScene;
+  /**
+   * «Расставить рамки» of the selected menu place (`level` absent), level or context menu — from the inspector or by a
+   * double click on the picture on the canvas (cards 7.4, 7.5): the pick starts at the first item without a frame.
+   *
+   * @param level - The level, the id of a context menu for its root, or `undefined` for the place itself.
+   */
+  const startMenuPick = (level?: string) => {
+    if (sel?.kind !== "menuPlace" && sel?.kind !== "menuLevel") return;
+    const sc = sceneOf(present, sel.device, sel.scene);
+    const place = sc?.menus?.find((x) => x.menu === sel.menu);
+    const items = levelItems(present, sel.menu, level);
+    const framed = new Set((level ? place?.levels?.find((l) => l.item === level)?.items ?? [] : place?.items ?? []).map((x) => x.item));
+    const first = items.find((it) => !framed.has(it.id))?.id ?? items[0]?.id ?? null;
+    setMenuPick({ device: sel.device, scene: sel.scene, menu: sel.menu, level, item: first, edit: first !== null && framed.has(first) });
+  };
   // «Показывать вид в фокусе» (card 7.6): the selected zone or field place when it takes focus, else the focus on entering.
   // «Расставить рамки» ends when the selection leaves its place (card 7.5).
   const pickKey = menuPick ? `${menuPick.scene}/${menuPick.menu}` : null;
@@ -1626,6 +1641,14 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           break;
         }
         if (cur?.kind === "field") { onDeleteField(cur.field); break; }
+        // Delete on a device row does what «Удалить устройство» of its «…» does (plan Э7, discrepancy 13).
+        if (cur?.kind === "device") {
+          const title = doc.variants.find((v) => v.id === cur.device)?.title;
+          if (!deleteDevice(doc, cur.device)) break;
+          apply("Удалить устройство", (d) => deleteDevice(d, cur.device), { kind: "section", section: "devices" });
+          toast({ tone: "info", title: `Устройство «${title}» удалено`, action: { label: "Отменить", onClick: () => dispatch({ type: "undo" }) } });
+          break;
+        }
         if (cur?.kind === "goalCheck") { apply("Удалить проверку", (d) => removeGoalCheck(d, cur.index), { kind: "goal" }); break; }
         if (cur?.kind === "menu") { apply("Удалить меню", (d) => removeMenuDef(d, cur.menu), { kind: "section", section: "menus" }); break; }
         if (cur?.kind === "menuPlace") { apply("Убрать меню со сцены", (d) => removeMenuPlace(d, cur.device, cur.scene, cur.menu), { kind: "scene", device: cur.device, scene: cur.scene }); break; }
@@ -1918,7 +1941,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       if (present.variants.length === 1) newRoute(present.variants[0].id);
       else setMenu({ label: "Новый маршрут", at, entries: routeAddMenu(present) });
     } else if (item.add === "deviceMenu") {
-      setMenu({ label: "Новое устройство", at, entries: deviceAddMenu(present) });
+      // The presets stand under the heading of their group, as in card 9.1: only computers so far (plan Э7, discrepancy 12).
+      setMenu({ label: "Новое устройство", heading: "Компьютер", at, entries: deviceAddMenu(present) });
     } else if (item.add === "sceneMenu") {
       // «+» of a scene row inserts into that scene: it becomes the shown one.
       if (item.sel.kind === "scene") {
@@ -2220,6 +2244,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         }}
         onMenuPick={(item, edit) => setMenuPick((mp) => (mp ? { ...mp, item, edit } : mp))}
         onMenuDone={() => setMenuPick(null)}
+        onMenuStartPick={startMenuPick}
         showOrder={showOrder || (sel?.kind === "focusOrder" && sel.scene === shownScene)}
         focused={showFocus ? focusedTarget : null}
         onOption={setFieldOption}
@@ -2259,7 +2284,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         canRedo={st.history.future.length > 0}
         undoLabel={undoLabel(st.history)}
         redoLabel={redoLabel(st.history)}
-        canDelete={selScene !== null || !!objects || sel?.kind === "key" || sel?.kind === "operation" || sel?.kind === "goalCheck" || sel?.kind === "menu" || sel?.kind === "menuPlace" || sel?.kind === "menuLevel" || sel?.kind === "route"}
+        canDelete={selScene !== null || !!objects || sel?.kind === "key" || sel?.kind === "operation" || sel?.kind === "goalCheck" || sel?.kind === "menu" || sel?.kind === "menuPlace" || sel?.kind === "menuLevel" || sel?.kind === "route" || (sel?.kind === "device" && present.variants.length > 1)}
         canCut={!!objects}
         canPaste={canPaste}
         tool={tool}
@@ -2274,7 +2299,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         errors={errors}
         warnings={warnings}
         checksOpen={prefs.checks}
-        devices={present.variants.map((v) => ({ id: v.id, title: v.title, scenes: v.scenes.length }))}
+        devices={present.variants.map((v) => ({ id: v.id, title: v.title, scenes: v.scenes.length, size: `${v.screen.w} × ${v.screen.h}` }))}
         runDevice={runDevice}
         onRunDevice={setRunDev}
         leftPanel={prefs.left}
@@ -2447,15 +2472,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
                 if (mp) apply("Убрать рамку", (d) => setItemFrame(d, mp.device, mp.scene, mp.menu, mp.level, item, null));
               }}
               onMenuPickDone={() => setMenuPick(null)}
-              onMenuPick={(level) => {
-                if (sel?.kind !== "menuPlace" && sel?.kind !== "menuLevel") return;
-                const sc = sceneOf(present, sel.device, sel.scene);
-                const place = sc?.menus?.find((x) => x.menu === sel.menu);
-                const items = levelItems(present, sel.menu, level);
-                const framed = new Set((level ? place?.levels?.find((l) => l.item === level)?.items ?? [] : place?.items ?? []).map((x) => x.item));
-                const first = items.find((it) => !framed.has(it.id))?.id ?? items[0]?.id ?? null;
-                setMenuPick({ device: sel.device, scene: sel.scene, menu: sel.menu, level, item: first, edit: first !== null && framed.has(first) });
-              }}
+              onMenuPick={startMenuPick}
               onMenuImage={(level) => { if (sel?.kind === "menuPlace" || sel?.kind === "menuLevel") setLevelPick({ device: sel.device, scene: sel.scene, menu: sel.menu, level }); }}
               onFocusAddMenu={(at, items) => setMenu({
                 label: "Добавить в обход",

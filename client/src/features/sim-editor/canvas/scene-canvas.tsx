@@ -22,7 +22,7 @@ import {
   forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode,
 } from "react";
 import { FocusLayer } from "./focus-layer";
-import { MenuLayer, type MenuPick, type MenuView } from "./menu-layer";
+import { MenuLayer, pictureAt, type MenuPick, type MenuView } from "./menu-layer";
 import { Tag, Text, Tooltip } from "@skillum/ui-kit";
 import { draggedMedia, draggingFiles } from "../gallery/gallery-view";
 import type { Box, FieldPlacement, Scenario, Scene, Zone } from "@shared/sim/contract";
@@ -140,6 +140,8 @@ export interface SceneCanvasProps {
   onMenuFrame?: (item: string, frame: Box | null) => void;
   onMenuPick?: (item: string | null, edit: boolean) => void;
   onMenuDone?: () => void;
+  /** A double click on the picture of a level or of a context menu: «Расставить рамки» there (cards 7.4, 7.5). */
+  onMenuStartPick?: (level: string) => void;
   /** «Показывать порядок обхода»: the numbers and the line of the Tab order (card 7.2). */
   showOrder?: boolean;
   /** «Показывать вид в фокусе»: the target whose look in focus is drawn (card 7.6). */
@@ -476,6 +478,9 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
       setDraft([...draft, [Math.round(at[0]), Math.round(at[1])]]);
       return;
     }
+    // The picture of the shown level covers the screenshot as in the player: a press on it keeps the level selected, so
+    // that the second press of a double click starts «Расставить рамки» (cards 7.4, 7.5).
+    if (p.menuView && !p.menuPick && scene && pictureAt(shown, scene, p.menuView, at)) return;
     let drag: Drag | null = null;
     if (tool === "rect" || tool === "ellipse") {
       drag = { kind: "draw", shape: tool, start: at };
@@ -612,6 +617,8 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
   const onDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (tool === "polygon") { closeDraft(draft); return; }
     const at = atOf(e.clientX, e.clientY);
+    const picture = p.menuView && !p.menuPick && scene ? pictureAt(shown, scene, p.menuView, at) : null;
+    if (picture) { p.onMenuStartPick?.(picture.level); return; }
     const hit = hitAt(present, base, at, tol, selection, showFields);
     if (hit.kind === "vertex") p.onRemoveVertex();
   };

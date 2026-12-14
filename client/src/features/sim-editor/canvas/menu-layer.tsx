@@ -9,7 +9,8 @@
  * when it is drawn the pick moves on to the next item without a frame. A click on a frame selects it for edits (card
  * 7.9): dragging moves it, a corner handle resizes it, the arrows move it by 1 px and with Shift by 10 px, Delete removes
  * it. Inside a level a frame stays inside the picture. Tab picks the next item, Enter ends, Esc drops the selection,
- * then ends. Every frame drawn, moved or removed is one edit of the window.
+ * then ends. Every frame drawn, moved or removed is one edit of the window. A double click on the picture of a level or
+ * of a context menu starts the mode as well (cards 7.4, 7.5): {@link pictureAt} finds the picture under the point.
  */
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Tag } from "@skillum/ui-kit";
@@ -70,6 +71,28 @@ function clampBox(b: Box, bound: Box | null): Box {
   const w = Math.min(b.w, bound.w);
   const h = Math.min(b.h, bound.h);
   return { x: Math.min(Math.max(b.x, bound.x), bound.x + bound.w - w), y: Math.min(Math.max(b.y, bound.y), bound.y + bound.h - h), w, h };
+}
+
+/**
+ * The picture of a level or of a context menu the layer shows, if a point of the scene lies on it: a double click there
+ * starts «Расставить рамки» (cards 7.4, 7.5). A menu bar has no picture: its frames lie on the screenshot.
+ *
+ * @param s - The scenario.
+ * @param scene - The scene.
+ * @param view - What the layer shows.
+ * @param pt - The point in scene pixels.
+ * @returns The level to pick frames on (the id of a context menu for its root), or `null` — no picture there.
+ */
+export function pictureAt(s: Scenario, scene: Scene, view: MenuView, pt: [number, number]): { level: string } | null {
+  const place = scene.menus?.find((x) => x.menu === view.menu);
+  const def = s.menus?.find((m) => m.id === view.menu);
+  if (!place || !def) return null;
+  const levelId = view.level ?? (def.kind === "context" ? def.id : undefined);
+  const level = levelId ? place.levels?.find((l) => l.item === levelId) : undefined;
+  const media = level ? s.media.find((m) => m.id === level.media) : undefined;
+  if (!levelId || !level || !media) return null;
+  const inside = pt[0] >= level.x && pt[0] <= level.x + media.w && pt[1] >= level.y && pt[1] <= level.y + media.h;
+  return inside ? { level: levelId } : null;
 }
 
 /**

@@ -248,6 +248,6 @@ export function deviceRowMenu(s: Scenario, device: string): (MenuEntry | MenuDiv
       disabled: alone ? "Другого устройства нет: копировать не из чего" : !others ? "У других устройств нет сцен" : false,
     }),
     DIV,
-    item("deleteDevice", "Удалить устройство", "trash-2", { arg: device, danger: true, disabled: alone ? "Единственное устройство удалить нельзя" : false }),
+    item("deleteDevice", "Удалить устройство", "trash-2", { arg: device, shortcut: "Delete", danger: true, disabled: alone ? "Единственное устройство удалить нельзя" : false }),
   ];
 }

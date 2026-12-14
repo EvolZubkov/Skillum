@@ -633,12 +633,13 @@ class ModelCheck {
       const place: IssueWhere = { kind: "element", ...at, element: e.id };
       if (!this.media.has(e.media)) { this.err(`${where}: элемент ${e.id} — изображения ${e.media} нет в библиотеке`, place); continue; }
       const m = this.s.media.find((x) => x.id === e.media)!;
-      if (outside({ x: e.x, y: e.y, w: e.w ?? m.w, h: e.h ?? m.h }, size)) this.err(`${where}: элемент ${e.id} выходит за пределы сцены`, place);
-      // A screenshot left smaller than the screen by a new preset (decision Э4-19). A larger one is the error above;
-      // one fitted on purpose has its own size and is the author's choice.
-      else if (e.id === SCREENSHOT_ELEMENT_ID && e.w === undefined && e.h === undefined && (m.w !== size.w || m.h !== size.h)) {
+      // A screenshot of another screen size — left by a new preset (decision Э4-19) or by scenes copied from another
+      // device (decision 114, card 9.6) — is a warning to replace it, smaller or larger. One fitted on purpose has its
+      // own size and is the author's choice; a screenshot moved off the corner is an element like any other.
+      const shot = e.id === SCREENSHOT_ELEMENT_ID && e.w === undefined && e.h === undefined && e.x === 0 && e.y === 0;
+      if (shot && (m.w !== size.w || m.h !== size.h)) {
         this.warn(`${where}: скриншот ${m.w} × ${m.h} не совпадает с экраном ${size.w} × ${size.h} — замените скриншот`, place);
-      }
+      } else if (outside({ x: e.x, y: e.y, w: e.w ?? m.w, h: e.h ?? m.h }, size)) this.err(`${where}: элемент ${e.id} выходит за пределы сцены`, place);
     }
 
     const scope: SceneScope = {
