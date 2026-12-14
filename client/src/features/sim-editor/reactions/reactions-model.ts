@@ -33,6 +33,8 @@ export function eventKey(e: SceneEvent): string {
   if (e === "enter") return "enter";
   if ("zone" in e) return `zone:${e.zone}`;
   if ("key" in e) return `key:${e.key}`;
+  if ("menu" in e) return `menu:${e.menu}/${e.item}`;
+  if ("place" in e) return `over:${e.place}/${e.item}`;
   return `field:${e.field}`;
 }
 
@@ -49,6 +51,12 @@ export function eventOf(key: string): SceneEvent {
   const id = key.slice(at + 1);
   if (kind === "zone") return { zone: id };
   if (kind === "key") return { key: id };
+  if (kind === "menu" || kind === "over") {
+    const slash = id.indexOf("/");
+    const menu = id.slice(0, slash);
+    const item = id.slice(slash + 1);
+    return kind === "menu" ? { menu, item } : { place: menu, item };
+  }
   return { field: id };
 }
 
@@ -78,7 +86,7 @@ export function eventOfSource(src: ReactionSource): SceneEvent {
 }
 
 /** The kind of the source of an event. */
-export type EventKind = "enter" | "zone" | "key" | "field";
+export type EventKind = "enter" | "zone" | "key" | "field" | "menu";
 
 /**
  * The kind of the source of an event.
@@ -87,7 +95,7 @@ export type EventKind = "enter" | "zone" | "key" | "field";
  * @returns The kind.
  */
 export function eventKind(e: SceneEvent): EventKind {
-  return e === "enter" ? "enter" : "zone" in e ? "zone" : "key" in e ? "key" : "field";
+  return e === "enter" ? "enter" : "zone" in e ? "zone" : "key" in e ? "key" : "field" in e ? "field" : "menu";
 }
 
 /**
@@ -105,7 +113,19 @@ export function eventTitle(s: Scenario, scene: Scene, e: SceneEvent): string {
     return `${ACTION_TITLE[z?.action ?? "click"]} «${z?.title ?? e.zone}»`;
   }
   if ("key" in e) return scene.keys?.find((x) => x.id === e.key)?.keys ?? e.key;
-  return fieldEventTitle(s, e.field);
+  if ("field" in e) return fieldEventTitle(s, e.field);
+  return `Пункт «${menuItemTitle(s, e.item)}»${"place" in e ? " на этой сцене" : ""}`;
+}
+
+/**
+ * The title of a menu item, or its id.
+ *
+ * @param s - The scenario.
+ * @param item - The item id.
+ * @returns The title.
+ */
+export function menuItemTitle(s: Scenario, item: string): string {
+  return s.menus?.flatMap((m) => m.items).find((it) => it.id === item)?.title ?? item;
 }
 
 /**
@@ -120,7 +140,9 @@ export function sourceText(s: Scenario, scene: Scene, e: SceneEvent): string | n
   if (e === "enter") return null;
   if ("zone" in e) return `Зона «${scene.zones?.find((x) => x.id === e.zone)?.title ?? e.zone}»`;
   if ("key" in e) return `Сочетание ${scene.keys?.find((x) => x.id === e.key)?.keys ?? e.key}`;
-  return `Поле «${fieldTitle(s, e.field)}» на сцене`;
+  if ("field" in e) return `Поле «${fieldTitle(s, e.field)}» на сцене`;
+  const menu = "menu" in e ? e.menu : e.place;
+  return `Меню «${s.menus?.find((m) => m.id === menu)?.title ?? menu}»${"place" in e ? " на этой сцене" : ""}`;
 }
 
 /**
@@ -136,6 +158,8 @@ export function sourceSelection(device: string, scene: string, e: SceneEvent): S
   if (e === "enter") return { kind: "scene", device, scene };
   if ("zone" in e) return { kind: "zone", device, scene, zone: e.zone };
   if ("key" in e) return { kind: "key", device, scene, key: e.key };
+  if ("menu" in e) return { kind: "menu", menu: e.menu };
+  if ("place" in e) return { kind: "menuPlace", device, scene, menu: e.place };
   return { kind: "fieldPlace", device, scene, field: e.field };
 }
 

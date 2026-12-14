@@ -120,8 +120,9 @@ export function selectionExists(s: Scenario, w: Selection): boolean {
   switch (w.kind) {
     case "scenario":
     case "look":
-    case "section":
       return true;
+    case "section":
+      return w.device === undefined || device !== undefined;
     case "sceneFolder":
       return device !== undefined;
     case "goal":
@@ -143,6 +144,7 @@ export function selectionExists(s: Scenario, w: Selection): boolean {
     case "device":
       return device !== undefined;
     case "scene":
+    case "focusOrder":
       return scene !== undefined;
     case "element":
       return (scene?.elements ?? []).some((e) => e.id === w.element);
@@ -158,6 +160,8 @@ export function selectionExists(s: Scenario, w: Selection): boolean {
       return (s.menus ?? []).some((m) => m.id === w.menu);
     case "menuPlace":
       return (scene?.menus ?? []).some((m) => m.menu === w.menu);
+    case "menuLevel":
+      return (scene?.menus ?? []).some((m) => m.menu === w.menu && (m.levels ?? []).some((l) => l.item === w.level));
     case "event": {
       if (!scene) return false;
       if (w.event === "enter") return true;
@@ -166,6 +170,11 @@ export function selectionExists(s: Scenario, w: Selection): boolean {
       const kind = w.event.slice(0, at);
       if (kind === "zone") return (scene.zones ?? []).some((z) => z.id === id);
       if (kind === "key") return (scene.keys ?? []).some((k) => k.id === id);
+      if (kind === "menu") {
+        const [menu, item] = id.split("/");
+        return (s.menus ?? []).some((m) => m.id === menu && m.items.some((it) => it.id === item));
+      }
+      if (kind === "over") return (scene.menus ?? []).some((m) => m.menu === id.split("/")[0]);
       return (scene.fields ?? []).some((f) => f.field === id);
     }
   }

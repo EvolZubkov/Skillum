@@ -4,7 +4,7 @@
  * Э4-8, Э4-10, Э4-18 – Э4-20; cards 8.1, 8.2, 9.1, 9.10). The look of the information system and the fonts are
  * `./look`.
  *
- * The kind of the scenario is not edited in Р1 (decision Э4-18). A device changes its preset with its scenes kept:
+ * The kind of the scenario is changed by `./kind` (plan Э7, decision Э7-4). A device changes its preset with its scenes kept:
  * the screen and the pixel density follow the preset, and the checks report screenshots that no longer fit (decision
  * Э4-19); a device title that was the preset's own follows the new preset.
  */
@@ -15,8 +15,19 @@ import { patchObject } from "./fields";
 /** The properties of `meta` the inspector edits; `undefined` removes one. Title and task are required. */
 export type MetaPatch = Partial<Pick<ScenarioMeta, "title" | "task" | "system" | "language">>;
 
-/** The settings the inspector edits in Р1 (plan, Р-8: no costs, no efficiency); `undefined` removes one. */
-export type SettingsPatch = Partial<Pick<Settings, "normSeconds" | "limitSeconds" | "hints" | "counters">>;
+/**
+ * The settings the inspector edits: Р1 — time, hints, counters; Р2 (plan Э7, task 3) — the costs of actions, the
+ * efficiency threshold, the rating outside routes and «Я закончил». `undefined` removes one.
+ */
+export type SettingsPatch = Partial<
+  Pick<Settings, "normSeconds" | "limitSeconds" | "hints" | "counters" | "costs" | "minEfficiency" | "otherRouteRating" | "finishButton">
+>;
+
+/** A share in `(0; 1]`: the efficiency threshold and the rating outside routes. */
+export const isShare = (n: number): boolean => Number.isFinite(n) && n > 0 && n <= 1;
+
+/** A cost of an action: a finite number not below zero. */
+export const isCost = (n: number): boolean => Number.isFinite(n) && n >= 0;
 
 /** The properties of a device the inspector edits besides its preset. */
 export type DevicePatch = Partial<Pick<Variant, "title" | "scale" | "start">>;
@@ -46,13 +57,24 @@ export function setMeta(s: Scenario, patch: MetaPatch): Scenario | null {
  *
  * @param s - The scenario.
  * @param patch - The settings.
- * @returns The new scenario, or `null` for a negative time or a hint threshold below one step. A norm above the
- * limit is not refused (card 8.2, problem 2).
+ * @returns The new scenario, or `null` for a negative time, a hint threshold below one step, a negative cost or a
+ * share outside `(0; 1]`. A norm above the limit is not refused (card 8.2, problem 2). Empty `costs` are not written;
+ * `finishButton: true` is the default and is not written.
  */
 export function setSettings(s: Scenario, patch: SettingsPatch): Scenario | null {
   if ((patch.normSeconds ?? 0) < 0 || (patch.limitSeconds ?? 0) < 0) return null;
   if (patch.hints?.afterStalls !== undefined && !(Number.isInteger(patch.hints.afterStalls) && patch.hints.afterStalls >= 1)) return null;
-  const settings = patchObject<Settings>(s.settings ?? {}, patch);
+  if (patch.costs && Object.values(patch.costs).some((v) => v !== undefined && !isCost(v))) return null;
+  for (const k of ["minEfficiency", "otherRouteRating"] as const) {
+    if (patch[k] !== undefined && !isShare(patch[k]!)) return null;
+  }
+  const p: SettingsPatch = { ...patch };
+  if (p.costs) {
+    const costs = Object.fromEntries(Object.entries(p.costs).filter(([, v]) => v !== undefined));
+    p.costs = Object.keys(costs).length > 0 ? costs : undefined;
+  }
+  if (p.finishButton === true) p.finishButton = undefined;
+  const settings = patchObject<Settings>(s.settings ?? {}, p);
   if (Object.keys(settings).length > 0) return { ...s, settings };
   const { settings: _drop, ...rest } = s;
   return rest;

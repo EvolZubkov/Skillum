@@ -3,7 +3,8 @@
  * @description The properties of a zone (cards 4.2, 4.3, 4.6, 4.7) and of an element (4.4, 4.5) in the inspector
  * (plan Э3, task 7). A zone: «Основное» with «Название», «Принадлежит элементу», «Форма», the frame or the vertices,
  * «Скругление углов», «Вехи маршрутов», «Действие» and «Скрыто»; «Реакции»; «Подсказка». An element: «Изображение»
- * with «Заменить», «Место и размер», «Скрыто», «Тень», «Что на него влияет». Every change is one named command of the
+ * with «Заменить», «Место и размер», «Скрыто», «Тень», «Что на него влияет». A zone of Р2 (plan Э7, task 3; card 7.6)
+ * adds «Оценка» — «Цена клика» — and «Клавиатура» — «Вид в фокусе». Every change is one named command of the
  * document. What the later stages own stands in place, unavailable (Э2-9, Э3-12): the reactions tab (Э4), the routes
  * (Э7–Э8), «Вырезать фрагмент» (Э9). Labels and hints are those of the accepted wireframe.
  */
@@ -12,6 +13,7 @@ import {
 } from "@skillum/ui-kit";
 import { useEffect, useState } from "react";
 import type { Box, Point, Scenario, Scene, Variant, Zone, ZoneAction } from "@shared/sim/contract";
+import { actionCost } from "@shared/sim/costs";
 import { isPolygon } from "../canvas/gesture";
 import { MIN_VERTICES, removeVertex } from "../canvas/geometry";
 import {
@@ -24,6 +26,7 @@ import {
   ACTION_TITLE, NO_AFFECTS, NO_MILESTONES, affectsOf, milestoneText, zoneEvents, zoneMilestones, type ReactionSource,
 } from "./facts";
 import { CommitInput, FrameFields, NumberField } from "./fields";
+import { PriceField } from "./cost-fields";
 
 /** Applies one named change of the document. */
 export type ApplyEdit = (label: string, run: (s: Scenario) => Scenario | null) => void;
@@ -85,7 +88,17 @@ export interface ZonePanelProps {
   apply: ApplyEdit;
   /** «Добавить реакцию» and the arrow of an event: the event in the «Реакции» tab (card 6.1). */
   onOpenEvent?: (sel: Selection) => void;
+  /** «Цены действий в настройках сценария» (card 7.6). */
+  onGoCosts?: () => void;
+  /** «Своё изображение» of «Вид в фокусе»: the gallery picks the image. */
+  onPickFocus?: () => void;
 }
+
+/** The hint of «Цена клика» (card 7.6). */
+const ZONE_COST_DESC =
+  "Сколько стоит клик по этой зоне при оценке эффективности: прогон сравнивают с самым дешёвым маршрутом до цели. Пусто — цена клика из настроек сценария. С клавиатуры зона стоит как нажатие клавиши";
+/** The hint of «Вид в фокусе» (card 7.6). */
+const FOCUS_LOOK_DESC = "Как зона выглядит, когда до неё дошли клавишей Tab. По умолчанию — рамка фокуса из «Вида информационной системы»";
 
 /**
  * The vertices of a polygon zone as rows of two fields, with «Убрать вершину» from four vertices up (decision 79).
@@ -262,12 +275,44 @@ export function ZonePanel(p: ZonePanelProps) {
     </div>
   );
 
+  const focusMedia = z.focusMedia ? scenario.media.find((m) => m.id === z.focusMedia) : undefined;
+  const inherited = actionCost({ ...z, cost: undefined }, scenario.settings?.costs);
   return (
     <Accordion key={z.id} variant="plain" type="multiple" defaultValue={["basics", "reactions", ...(z.hint ? ["hint"] : [])]}>
       <AccordionItem value="basics" title="Основное">{basics}</AccordionItem>
       <AccordionItem value="reactions" title="Реакции">{reactions}</AccordionItem>
       <AccordionItem value="hint" title="Подсказка">
         <HintArea value={z.hint ?? ""} onCommit={(h) => apply("Изменить подсказку", (s) => setZoneProps(s, d, sc, z.id, { hint: h }))} />
+      </AccordionItem>
+      <AccordionItem value="cost" title="Оценка">
+        <PriceField
+          label="Цена клика"
+          own={z.cost}
+          inherited={inherited}
+          hint={ZONE_COST_DESC}
+          onCommit={(cost) => apply(cost === null ? "Вернуть цену как в сценарии" : "Цена клика", (s) => setZoneProps(s, d, sc, z.id, { cost }))}
+          onGoSettings={p.onGoCosts}
+        />
+      </AccordionItem>
+      <AccordionItem value="keyboard" title="Клавиатура">
+        <FormField label="Вид в фокусе" hint={FOCUS_LOOK_DESC}>
+          <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1 ou-stack--full">
+            <Text variant="body-s">{focusMedia ? focusMedia.title : z.focusMedia ?? "как в сценарии"}</Text>
+            <span className="ou-grow" />
+            {z.focusMedia && (
+              <IconButton
+                icon={<Icon name="rotate-ccw" size={14} />}
+                aria-label="Вернуть как в сценарии"
+                title="Вернуть как в сценарии"
+                size="xs"
+                onClick={() => apply("Вид в фокусе как в сценарии", (s) => setZoneProps(s, d, sc, z.id, { focusMedia: "" }))}
+              />
+            )}
+            <Button variant="ghost" size="s" leadingIcon={<Icon name="image" />} disabled={!p.onPickFocus} onClick={p.onPickFocus}>
+              Своё изображение
+            </Button>
+          </div>
+        </FormField>
       </AccordionItem>
     </Accordion>
   );

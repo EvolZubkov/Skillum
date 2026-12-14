@@ -14,6 +14,7 @@ import {
   MousePointerClick, Scan, Zap, Eye, EyeOff, Crop, FolderInput, Folder, FolderOpen, Images, ArrowLeft, List, ChevronLeft,
   Loader, Check, GripVertical, UserPen, AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal,
   AlignCenterHorizontal, AlignEndHorizontal, AlignVerticalSpaceAround, Split, CornerDownRight, CircleDashed, ListX, Regex, Bold, Italic, TextAlignStart, TextAlignCenter, TextAlignEnd, Pipette, Type, RefreshCw,
+  ListOrdered, Focus, Flag, FlaskConical, PanelTop, Info, Map as MapIcon,
   type LucideProps,
 } from "lucide-react";
 
@@ -30,16 +31,16 @@ const ICONS: Record<string, ComponentType<LucideProps>> = {
   "layout-grid": LayoutGrid, "list-checks": ListChecks, maximize: Maximize, minus: Minus, monitor: Monitor,
   "monitor-play": MonitorPlay, "monitor-smartphone": MonitorSmartphone, "mouse-pointer-2": MousePointer2, palette: Palette,
   "panel-left": PanelLeft, "panel-right": PanelRight, pentagon: Pentagon, plus: Plus, "rectangle-ellipsis": RectangleEllipsis,
-  "redo-2": Redo2, route: Route, save: Save, scissors: Scissors, "settings-2": Settings2, sparkles: Sparkles, square: Square,
+  "redo-2": Redo2, map: MapIcon, route: Route, save: Save, scissors: Scissors, "settings-2": Settings2, sparkles: Sparkles, square: Square,
   "square-dashed": SquareDashed, "square-dashed-mouse-pointer": SquareDashedMousePointer, "square-menu": SquareMenu,
   "square-mouse-pointer": SquareMousePointer, "square-play": SquarePlay, target: Target, "text-cursor-input": TextCursorInput,
   "trash-2": Trash2, "triangle-alert": TriangleAlert, "undo-2": Undo2, upload: Upload, waypoints: Waypoints, x: X,
-  "file-up": FileUp, replace: Replace, "circle-help": CircleHelp, "rotate-ccw": RotateCcw, "arrow-right": ArrowRight, "folder-input": FolderInput, folder: Folder, "folder-open": FolderOpen, images: Images,
+  "file-up": FileUp, replace: Replace, "circle-help": CircleHelp, "rotate-ccw": RotateCcw, "list-ordered": ListOrdered, "panel-top": PanelTop, focus: Focus, flag: Flag, "flask-conical": FlaskConical, "arrow-right": ArrowRight, "folder-input": FolderInput, folder: Folder, "folder-open": FolderOpen, images: Images,
   "arrow-left": ArrowLeft, list: List, "chevron-left": ChevronLeft, loader: Loader, check: Check,
   "bring-to-front": BringToFront, "send-to-back": SendToBack, link: Link, lock: Lock, "mouse-pointer-click": MousePointerClick,
   scan: Scan, zap: Zap, eye: Eye, "eye-off": EyeOff, crop: Crop, split: Split, "corner-down-right": CornerDownRight,
   "circle-dashed": CircleDashed, "list-x": ListX, regex: Regex, bold: Bold, italic: Italic, "text-align-start": TextAlignStart,
-  "text-align-center": TextAlignCenter, "text-align-end": TextAlignEnd, pipette: Pipette, type: Type, "refresh-cw": RefreshCw,
+  "text-align-center": TextAlignCenter, "text-align-end": TextAlignEnd, pipette: Pipette, type: Type, "refresh-cw": RefreshCw, info: Info,
 };
 
 /**

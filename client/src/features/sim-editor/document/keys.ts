@@ -14,7 +14,7 @@ import { sceneOf, withSceneOf } from "./objects";
 const KEY_PREFIX = "key-";
 
 /** The properties of a key binding the inspector edits; `undefined` removes one. */
-export type KeyPatch = Partial<Pick<KeyBinding, "keys" | "title" | "hint">>;
+export type KeyPatch = Partial<Pick<KeyBinding, "keys" | "title" | "hint" | "cost">>;
 
 /**
  * Adds a key binding to a scene.
@@ -45,6 +45,7 @@ export function addKey(s: Scenario, device: string, scene: string, keys: string)
  */
 export function setKeyProps(s: Scenario, device: string, scene: string, id: string, patch: KeyPatch): Scenario | null {
   if ("keys" in patch && !patch.keys?.trim()) return null;
+  if (patch.cost !== undefined && !(Number.isFinite(patch.cost) && patch.cost >= 0)) return null;
   return withSceneOf(s, device, scene, (sc) => {
     const i = sc.keys?.findIndex((k) => k.id === id) ?? -1;
     if (i < 0) return null;

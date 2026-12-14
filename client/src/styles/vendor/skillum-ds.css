@@ -6760,6 +6760,8 @@ span.ou-quiz__dot:hover { transform: none; }
 /* Scrolling lives on the list, not on the menu: a searchable Select keeps its
    search row fixed above the options while they scroll. */
 .ou-select__list { margin: 0; padding: var(--ou-space-1); list-style: none; max-height: 280px; overflow-y: auto; }
+/* Options with an icon or a meta: the in-place menu grows to its content, never narrower than the field. */
+.ou-select > .ou-select__menu--rich { right: auto; min-width: 100%; width: max-content; max-width: 480px; }
 .ou-select__opt {
   padding: var(--ou-space-2) var(--ou-space-3);
   border-radius: var(--ou-radius-s);
@@ -6770,6 +6772,13 @@ span.ou-quiz__dot:hover { transform: none; }
 .ou-select__opt:hover { background: var(--ou-bg-hover); }
 .ou-select__opt.is-selected { background: var(--ou-accent-soft); color: var(--ou-accent-on-soft); font-weight: 500; }
 .ou-select__opt.is-disabled { color: var(--ou-fg-disabled); cursor: not-allowed; }
+/* An option with an icon or a meta (SelectOption.icon / .meta): laid out as a menu item. */
+.ou-select__opt--rich { display: flex; align-items: center; gap: var(--ou-space-2); }
+.ou-select__opt-ico { display: inline-flex; flex-shrink: 0; color: var(--ou-fg-muted); }
+.ou-select__opt-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ou-select__opt-meta { flex-shrink: 0; margin-left: var(--ou-space-3); font: var(--ou-text-body-s); color: var(--ou-fg-muted); white-space: nowrap; }
+.ou-select__opt.is-disabled .ou-select__opt-ico,
+.ou-select__opt.is-disabled .ou-select__opt-meta { color: var(--ou-fg-disabled); }
 
 .ou-select.ou-field--error .ou-select__trigger { border-color: var(--ou-error-default); }
 .ou-select.is-disabled .ou-select__trigger { background: var(--ou-bg-disabled); color: var(--ou-fg-disabled); cursor: not-allowed; }

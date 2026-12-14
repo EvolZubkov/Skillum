@@ -276,3 +276,36 @@ export function StartUploader({ upload }: { upload: ScreenshotUpload }) {
     />
   );
 }
+
+/** Props of {@link FolderUploader}. */
+export interface FolderUploaderProps {
+  upload: ScreenshotUpload;
+  /** The stage title; absent in a scenario without stages. */
+  stage?: string;
+  device: string;
+  /** The device's screenshot size, «1366 × 768». */
+  size: string;
+}
+
+/**
+ * The drop area of an empty device folder (card 9.4, decision Э7-6): each screenshot becomes a scene of this stage of
+ * this device, in the order of the file names.
+ *
+ * @param p - The upload, the folder and the size.
+ * @returns The drop area.
+ */
+export function FolderUploader(p: FolderUploaderProps) {
+  return (
+    <FileUploader
+      aria-label="Загрузить скриншоты"
+      icon={<Icon name="upload" size={24} />}
+      title={p.stage ? `Скриншоты этапа «${p.stage}» для устройства «${p.device}»` : `Скриншоты для устройства «${p.device}»`}
+      description={`${p.size} px · PNG, JPEG или WebP · до 2 МБ`}
+      cta="Выбрать файлы"
+      accept={IMAGE_ACCEPT}
+      multiple
+      disabled={p.upload.report !== null && !p.upload.report.over}
+      onFiles={(files) => void p.upload.load(files)}
+    />
+  );
+}

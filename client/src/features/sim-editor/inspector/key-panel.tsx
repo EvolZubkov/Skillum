@@ -1,8 +1,8 @@
 /**
  * @module features/sim-editor/inspector/key-panel
  * @description The properties of a key binding (plan Э4, task 5; cards 7.1, 7.10): «Сочетание» — the keys one by one
- * and «Записать», «Название», «Реакции» with the link «Открыть во вкладке „Реакции“», «Подсказка». No «Роль» (decision
- * Э4-14) and no «Оценка» (Р-8). «Записать» turns the field into the recording: the next press with a key other than
+ * and «Записать», «Название», «Реакции» with the link «Открыть во вкладке „Реакции“», «Подсказка», «Оценка» — «Цена
+ * нажатия» «как в сценарии» or its own (plan Э7, task 3). No «Роль» (decision Э4-14). «Записать» turns the field into the recording: the next press with a key other than
  * Ctrl, Shift and Alt — Esc included — is written as one edit and ends it; «Отмена» or a click elsewhere keeps the old
  * combination; a combination the browser keeps is not written and the recording goes on (decision Э4-21). A new key
  * binding («Вставка › Сочетание клавиш») opens straight in the recording and comes into the scenario with the first
@@ -11,11 +11,13 @@
 import { Accordion, AccordionItem, Button, FormField, Input, Text } from "@skillum/ui-kit";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { KeyBinding, Scenario, Scene, Variant } from "@shared/sim/contract";
+import { kindCost } from "@shared/sim/costs";
 import { keysTaken, setKeyProps } from "../document/keys";
 import { hasReactions } from "../document/reactions";
 import type { Selection } from "../document/selection";
 import { eventSelection } from "../reactions/reactions-model";
 import { Icon } from "../window/icons";
+import { PriceField } from "./cost-fields";
 import { CommitInput } from "./fields";
 import { RECORD_HINT, RECORD_PLACEHOLDER, RESERVED_ERROR, keyParts, recordKey, takenError } from "./key-record";
 import { HintArea, LinkRow, type ApplyEdit } from "./object-panels";
@@ -114,7 +116,13 @@ export interface KeyPanelProps {
   apply: ApplyEdit;
   /** The arrow of «Реакции» and «Добавить реакцию»: the event in the «Реакции» tab (card 6.6). */
   onOpenEvent?: (sel: Selection) => void;
+  /** «Цены действий в настройках сценария». */
+  onGoCosts?: () => void;
 }
+
+/** The hint of «Цена нажатия» (card 7.1). */
+const KEY_COST_DESC =
+  "Сколько стоит нажатие этого сочетания при оценке эффективности: прогон сравнивают с самым дешёвым маршрутом до цели. Пусто — цена нажатия клавиши из настроек сценария";
 
 /**
  * The properties of a key binding.
@@ -166,10 +174,20 @@ export function KeyPanel(p: KeyPanelProps) {
       <FormField label="Название">
         <CommitInput value={k.title ?? ""} label="Название" onCommit={(t) => { apply("Переименовать сочетание клавиш", (s) => setKeyProps(s, d, sc, k.id, { title: t })); }} />
       </FormField>
-      <Accordion key={k.id} variant="plain" type="multiple" defaultValue={["reactions", ...(k.hint ? ["hint"] : [])]}>
+      <Accordion key={k.id} variant="plain" type="multiple" defaultValue={["reactions", "cost", ...(k.hint ? ["hint"] : [])]}>
         <AccordionItem value="reactions" title="Реакции">{reactions}</AccordionItem>
         <AccordionItem value="hint" title="Подсказка">
           <HintArea value={k.hint ?? ""} onCommit={(h) => apply("Изменить подсказку", (s) => setKeyProps(s, d, sc, k.id, { hint: h }))} />
+        </AccordionItem>
+        <AccordionItem value="cost" title="Оценка">
+          <PriceField
+            label="Цена нажатия"
+            own={k.cost}
+            inherited={kindCost("key", scenario.settings?.costs)}
+            hint={KEY_COST_DESC}
+            onCommit={(cost) => apply(cost === null ? "Вернуть цену как в сценарии" : "Цена нажатия", (s) => setKeyProps(s, d, sc, k.id, { cost: cost ?? undefined }))}
+            onGoSettings={p.onGoCosts}
+          />
         </AccordionItem>
       </Accordion>
     </>

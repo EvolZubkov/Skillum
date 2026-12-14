@@ -8,6 +8,9 @@
  * a condition is one at most and the last, and an event with one has no «Иначе» (v2-design.md, «Структура реакции»).
  * The commands keep that order and refuse what breaks it.
  *
+ * A menu item is an event too (plan Э7, task 5): `{ menu, item }` — its reactions in the description, the same on every
+ * scene; `{ place, item }` — the override of the item on this scene (`scene.menus[].override`).
+ *
  * An empty event is not written (decision Э4-3): the first reaction or condition creates `branches` / `otherwise`,
  * and the last one removed takes them away again.
  */
@@ -15,8 +18,10 @@ import type { Branch, Effect, Reactions, ReactionWhen, Scenario, Scene } from "@
 import { withSceneOf, sceneOf } from "./objects";
 import type { BranchAt } from "./references";
 
-/** An event of a scene the reactions tab edits: entering it, a zone, a key binding, a field place. */
-export type SceneEvent = "enter" | { zone: string } | { key: string } | { field: string };
+/** An event of a scene the reactions tab edits: entering it, a zone, a key binding, a field place, a menu item. */
+export type SceneEvent =
+  | "enter" | { zone: string } | { key: string } | { field: string }
+  | { menu: string; item: string } | { place: string; item: string };
 
 /** The address of an event. */
 export interface EventAddr {
@@ -30,14 +35,23 @@ export interface EventAddr {
  *
  * @param scene - The scene.
  * @param event - The event.
+ * @param s - The scenario: the reactions of a menu item in its description are there.
  * @returns The reactions, `{}` for an event without them, or `undefined` when the scene has no such source.
  */
-export function reactionsOfEvent(scene: Scene, event: SceneEvent): Reactions | undefined {
+export function reactionsOfEvent(scene: Scene, event: SceneEvent, s?: Scenario): Reactions | undefined {
   const pick = (r: Reactions | undefined): Reactions => ({
     ...(r?.branches ? { branches: r.branches } : {}),
     ...(r?.otherwise ? { otherwise: r.otherwise } : {}),
   });
   if (event === "enter") return pick(scene.onEnter);
+  if ("menu" in event) {
+    const it = s?.menus?.find((m) => m.id === event.menu)?.items.find((x) => x.id === event.item);
+    return it && pick(it);
+  }
+  if ("place" in event) {
+    const p = scene.menus?.find((x) => x.menu === event.place);
+    return p && pick(p.override?.[event.item]);
+  }
   if ("zone" in event) {
     const z = scene.zones?.find((x) => x.id === event.zone);
     return z && pick(z);
@@ -57,8 +71,8 @@ export function reactionsOfEvent(scene: Scene, event: SceneEvent): Reactions | u
  * @param event - The event.
  * @returns `true` when it has branches or «Иначе».
  */
-export function hasReactions(scene: Scene, event: SceneEvent): boolean {
-  const r = reactionsOfEvent(scene, event);
+export function hasReactions(scene: Scene, event: SceneEvent, s?: Scenario): boolean {
+  const r = reactionsOfEvent(scene, event, s);
   return !!r && (r.branches !== undefined || r.otherwise !== undefined);
 }
 
@@ -102,19 +116,48 @@ function orderHolds(r: Reactions): boolean {
  * @returns The new scenario or `null`, also when the result breaks the order of branches.
  */
 export function withEvent(s: Scenario, addr: EventAddr, fn: (r: Reactions) => Reactions | null): Scenario | null {
+  const ev0 = addr.event;
+  if (ev0 !== "enter" && "menu" in ev0) {
+    const sc = sceneOf(s, addr.device, addr.scene);
+    const cur = sc && reactionsOfEvent(sc, ev0, s);
+    if (!cur) return null;
+    const changed = fn(cur);
+    if (!changed || !orderHolds(changed)) return null;
+    const r = normalizeReactions(changed);
+    return {
+      ...s,
+      menus: s.menus!.map((m) => (m.id !== ev0.menu ? m : { ...m, items: m.items.map((it) => (it.id === ev0.item ? writeInto(it, r) : it)) })),
+    };
+  }
   return withSceneOf(s, addr.device, addr.scene, (sc) => {
-    const cur = reactionsOfEvent(sc, addr.event);
+    const cur = reactionsOfEvent(sc, addr.event, s);
     if (!cur) return null;
     const changed = fn(cur);
     if (!changed || !orderHolds(changed)) return null;
     const r = normalizeReactions(changed);
     const ev = addr.event;
+    if (ev !== "enter" && "place" in ev) {
+      return {
+        ...sc,
+        menus: sc.menus!.map((p) => {
+          if (p.menu !== ev.place) return p;
+          const o = { ...(p.override ?? {}) };
+          if (r.branches || r.otherwise) o[ev.item] = r;
+          else delete o[ev.item];
+          const next = { ...p };
+          if (Object.keys(o).length) next.override = o;
+          else delete next.override;
+          return next;
+        }),
+      };
+    }
     if (ev === "enter") {
       const { onEnter: _drop, ...rest } = sc;
       return r.branches || r.otherwise ? { ...rest, onEnter: r } : rest;
     }
     if ("zone" in ev) return { ...sc, zones: sc.zones!.map((z) => (z.id === ev.zone ? writeInto(z, r) : z)) };
     if ("key" in ev) return { ...sc, keys: sc.keys!.map((k) => (k.id === ev.key ? writeInto(k, r) : k)) };
+    if (!("field" in ev)) return null;
     return {
       ...sc,
       fields: sc.fields!.map((p) => {

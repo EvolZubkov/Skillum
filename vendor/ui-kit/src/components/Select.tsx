@@ -31,6 +31,16 @@ export interface SelectOption<T extends string = string> {
    * `searchText` is simply not searchable.
    */
   searchText?: string;
+  /**
+   * Optional leading icon of the option in the open list, as `MenuItem` draws it. The closed field shows
+   * the `label` only.
+   */
+  icon?: React.ReactNode;
+  /**
+   * Optional muted text at the right edge of the option in the open list (a size, a count, a shortcut),
+   * as the meta of a `MenuItem`. The closed field shows the `label` only.
+   */
+  meta?: React.ReactNode;
 }
 
 export interface SelectProps<T extends string = string>
@@ -165,6 +175,9 @@ function SelectInner<T extends string = string>(
   const t: Tone = error ? 'error' : (tone ?? 'default');
   const selected = options.find(o => o.value === current);
   const showClear = Boolean(onClear) && !!selected && !disabled;
+  // Options with an icon or a meta are wider than the label alone: the menu then grows to its
+  // content, never narrower than the field, so a short field does not cut the labels.
+  const rich = options.some(o => o.icon != null || o.meta != null);
 
   const shown = useMemo(() => {
     if (!searchable) return options;
@@ -286,10 +299,12 @@ function SelectInner<T extends string = string>(
       ref={menuRef}
       className={cn(
         'ou-select__menu',
+        rich && 'ou-select__menu--rich',
         portal && cssStyleClass(
           menuPos
             ? {
-              position: 'absolute', top: menuPos.top, left: menuPos.left, right: 'auto', width: menuPos.width,
+              position: 'absolute', top: menuPos.top, left: menuPos.left, right: 'auto',
+              ...(rich ? { minWidth: menuPos.width, width: 'max-content' } : { width: menuPos.width }),
               maxHeight: menuPos.maxHeight, zIndex: 1000,
             }
             // First frame: measured before it is placed, so it must not flash at 0,0.
@@ -365,6 +380,7 @@ function SelectInner<T extends string = string>(
                   aria-disabled={o.disabled || undefined}
                   className={cn(
                     'ou-select__opt',
+                    (o.icon != null || o.meta != null) && 'ou-select__opt--rich',
                     o.value === current && 'is-selected',
                     searchable && i === activeIdx && 'is-active',
                     o.disabled && 'is-disabled',
@@ -372,7 +388,13 @@ function SelectInner<T extends string = string>(
                   onMouseEnter={() => { if (searchable) setActiveIdx(i); }}
                   onClick={() => handleSelect(o)}
                 >
-                  {labelStr ? highlight(labelStr, query.trim()) : o.label}
+                  {o.icon != null || o.meta != null ? (
+                    <>
+                      {o.icon != null && <span className="ou-select__opt-ico" aria-hidden="true">{o.icon}</span>}
+                      <span className="ou-select__opt-text">{labelStr ? highlight(labelStr, query.trim()) : o.label}</span>
+                      {o.meta != null && <span className="ou-select__opt-meta">{o.meta}</span>}
+                    </>
+                  ) : labelStr ? highlight(labelStr, query.trim()) : o.label}
                 </li>
               </React.Fragment>
             );

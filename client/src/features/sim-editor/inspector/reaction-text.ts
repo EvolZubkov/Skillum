@@ -120,5 +120,8 @@ export function eventTitle(s: Scenario, device: string, scene: string, event: Sc
   }
   if ("key" in event) return sc?.keys?.find((k) => k.id === event.key)?.keys ?? event.key;
   if ("field" in event) return fieldEventTitle(s, event.field);
-  return `Меню «${event.menu}», пункт «${event.item}»`;
+  const menu = "menu" in event ? event.menu : event.place;
+  const m = s.menus?.find((x) => x.id === menu);
+  const item = s.menus?.flatMap((x) => x.items).find((x) => x.id === event.item);
+  return `Меню «${m?.title ?? menu}», пункт «${item?.title ?? event.item}»`;
 }

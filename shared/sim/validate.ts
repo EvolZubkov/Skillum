@@ -35,6 +35,7 @@ import {
   type FieldDef,
   type FieldPlacement,
   type MenuDef,
+  type MenuItem,
   type MenuPlace,
   type Reactions,
   type Route,
@@ -632,12 +633,13 @@ class ModelCheck {
       const place: IssueWhere = { kind: "element", ...at, element: e.id };
       if (!this.media.has(e.media)) { this.err(`${where}: элемент ${e.id} — изображения ${e.media} нет в библиотеке`, place); continue; }
       const m = this.s.media.find((x) => x.id === e.media)!;
-      if (outside({ x: e.x, y: e.y, w: e.w ?? m.w, h: e.h ?? m.h }, size)) this.err(`${where}: элемент ${e.id} выходит за пределы сцены`, place);
-      // A screenshot left smaller than the screen by a new preset (decision Э4-19). A larger one is the error above;
-      // one fitted on purpose has its own size and is the author's choice.
-      else if (e.id === SCREENSHOT_ELEMENT_ID && e.w === undefined && e.h === undefined && (m.w !== size.w || m.h !== size.h)) {
+      // A screenshot of another screen size — left by a new preset (decision Э4-19) or by scenes copied from another
+      // device (decision 114, card 9.6) — is a warning to replace it, smaller or larger. One fitted on purpose has its
+      // own size and is the author's choice; a screenshot moved off the corner is an element like any other.
+      const shot = e.id === SCREENSHOT_ELEMENT_ID && e.w === undefined && e.h === undefined && e.x === 0 && e.y === 0;
+      if (shot && (m.w !== size.w || m.h !== size.h)) {
         this.warn(`${where}: скриншот ${m.w} × ${m.h} не совпадает с экраном ${size.w} × ${size.h} — замените скриншот`, place);
-      }
+      } else if (outside({ x: e.x, y: e.y, w: e.w ?? m.w, h: e.h ?? m.h }, size)) this.err(`${where}: элемент ${e.id} выходит за пределы сцены`, place);
     }
 
     const scope: SceneScope = {
@@ -906,6 +908,9 @@ class ModelCheck {
 
   private checkRoute(r: Route, scenes: Map<string, Scene>, graph: SceneGraph): void {
     const what = `Маршрут «${r.title}»`;
+    // Without milestones a route accepts any run that reaches the goal (card 10.2): a warning, not an error — a new
+    // route is empty until its milestones are laid (owner's decision 2026-12-14).
+    if (!r.milestones.length) this.warn(`${what}: нет вех — его засчитывает любой прогон, дошедший до цели`);
     for (const id of repeated(r.milestones.map((m) => m.id))) this.err(`${what}: веха ${id} повторяется`);
     const ids = new Set(r.milestones.map((m) => m.id));
     for (const m of r.milestones) {
@@ -1047,6 +1052,24 @@ class ModelCheck {
     });
   }
 
+  /**
+   * The title of a scene of another device a menu item's description goes to, if any (decision Э7-5).
+   *
+   * @param v - The device of the place.
+   * @param item - The item, read from the description.
+   * @returns The scene title, or `undefined` when every target is on this device or nowhere.
+   */
+  private foreignGoto(v: Variant, item: MenuItem): string | undefined {
+    for (const id of gotoTargets([item.branches, item.otherwise])) {
+      if (v.scenes.some((x) => x.id === id)) continue;
+      for (const other of this.s.variants) {
+        const sc = other.id === v.id ? undefined : other.scenes.find((x) => x.id === id);
+        if (sc) return sceneName(sc);
+      }
+    }
+    return undefined;
+  }
+
   /** Does a chain of submenus lead from a menu back to it? */
   private submenuLoop(start: string): boolean {
     const seen = new Set<string>();
@@ -1166,13 +1189,33 @@ class ModelCheck {
     if (p.close !== undefined && !isDouble(def, p)) this.err(`${what}: реакции закрытия бывают только у сцены-дубля раскрытого меню`);
     // The reactions of an item are placed at the menu place: the «Реакции» tab learns menu items with stage Э7.
     for (const { item } of items) {
-      if (item.submenu === undefined) this.checkEventReactions(itemReactions(p, item), "action", `${what}: пункт «${item.title}»`, scope, scenes, graph);
+      if (item.submenu !== undefined) continue;
+      // The description is common to every device, the scenes are not (decision Э7-5): an item the place does not
+      // override, going to a scene of another device, has no pair here — said once, not as a missing scene.
+      const foreign = p.override?.[item.id] === undefined ? this.foreignGoto(v, item) : undefined;
+      if (foreign) {
+        this.err(`${what}: пункт «${item.title}» ведёт на сцену ${foreign} другого устройства — у неё нет пары на устройстве «${v.title}», задайте переход пункта на этой сцене`);
+        continue;
+      }
+      this.checkEventReactions(itemReactions(p, item), "action", `${what}: пункт «${item.title}»`, scope, scenes, graph);
     }
     if (p.close) this.checkEventReactions(p.close, "enter", `${what}: закрытие`, scope, scenes, graph);
   }
 }
 
 // ── The scene graph of a device ───────────────────────────────────────────────
+
+/** Every `goto` target inside reactions, at any depth. */
+function gotoTargets(node: unknown, out: string[] = []): string[] {
+  if (Array.isArray(node)) for (const x of node) gotoTargets(x, out);
+  else if (node && typeof node === "object") {
+    for (const [k, x] of Object.entries(node)) {
+      if (k === "goto" && typeof x === "string") out.push(x);
+      else gotoTargets(x, out);
+    }
+  }
+  return out;
+}
 
 class SceneGraph {
   private readonly edges = new Map<string, { to: string; conditional: boolean }[]>();

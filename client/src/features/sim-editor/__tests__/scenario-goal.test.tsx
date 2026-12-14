@@ -184,11 +184,10 @@ describe("финал сцены", () => {
     expect(screen.queryByRole("button", { name: "Сделать финальной" })).toBeNull();
   });
 
-  it("«…» устройства погашено с подсказкой (Э2-9)", () => {
+  it("«…» устройства открывает его меню (Э7, карточка 9.5)", () => {
     sceneInspector(two(), "scene-1", { selection: { kind: "device", device: D } });
     const more = screen.getByRole("button", { name: "Действия" }) as HTMLButtonElement;
-    expect(more.disabled).toBe(true);
-    expect(more.title).toBe("Появится на следующих этапах редактора");
+    expect(more.disabled).toBe(false);
   });
 });
 

@@ -109,13 +109,13 @@ describe("смена предустановки (9.10, Э4-19)", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("проверки: больший скриншот — элемент за пределами сцены, меньший — предупреждение", () => {
+  it("проверки: скриншот чужого размера, больший или меньший, — предупреждение (Э4-19, решение 114)", () => {
     const check = (s: Scenario) => validateScenario(s, { mode: "stored" });
     const qhd = check(setDevicePreset(example(), D, "monitor-qhd")!);
     expect(qhd.warnings).toContain("Сцена «Карточка»: скриншот 1920 × 1200 не совпадает с экраном 2560 × 1440 — замените скриншот");
     const fullHd = check(setDevicePreset(example(), D, "monitor-full-hd")!);
-    expect(fullHd.errors.join("\n")).toContain("элемент bg выходит за пределы сцены");
-    expect(fullHd.warnings.join("\n")).not.toContain("не совпадает с экраном");
+    expect(fullHd.errors.join("\n")).not.toContain("выходит за пределы сцены");
+    expect(fullHd.warnings).toContain("Сцена «Карточка»: скриншот 1920 × 1200 не совпадает с экраном 1920 × 1080 — замените скриншот");
     expect(check(example()).warnings.join("\n")).not.toContain("не совпадает с экраном");
   });
 });

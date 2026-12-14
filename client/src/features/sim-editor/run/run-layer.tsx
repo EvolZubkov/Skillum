@@ -18,10 +18,12 @@ import { FileSpreadsheet } from "lucide-react";
 import { Button, DataGrid, IconButton, Select, Switch, Tag, Text, type DataGridColumn } from "@skillum/ui-kit";
 import type { Scenario, SimEvent, SimResult } from "@shared/sim/contract";
 import { mountPlayer, type MountedPlayer } from "@shared/sim/player";
-import { protocolRows, protocolTime, type ProtocolRow } from "@shared/sim/protocol-rows";
+import { protocolRows, protocolTime } from "@shared/sim/protocol-rows";
 import { playable } from "@shared/sim/variant";
 import { Icon } from "../window/icons";
 import { RunResult } from "./run-result";
+import { useRunFacts } from "./use-run-facts";
+import { withContextRows, type RunRow } from "./context-rows";
 
 /** Where the run starts: the scenario's start, or the scene selected in the window before the run. */
 export type RunStart = "start" | "scene";
@@ -103,7 +105,8 @@ export function RunLayer(p: RunLayerProps) {
     return () => clearInterval(id);
   }, [result]);
 
-  const rows = useMemo(() => protocolRows(events, view), [events, view]);
+  const facts = useRunFacts(p.scenario, result);
+  const rows = useMemo(() => withContextRows(events, protocolRows(events, view), view), [events, view]);
   const actions = events.filter((e) => ACTION_TYPES.has(e.type)).length;
   const misses = events.filter((e) => e.type === "miss").length;
   const hints = events.filter((e) => e.type === "hint").length;
@@ -111,7 +114,7 @@ export function RunLayer(p: RunLayerProps) {
   const sceneTitle = p.scene ? view.scenes.find((s) => s.id === p.scene)?.title ?? p.scene : null;
   const variant = p.scenario.variants.find((v) => v.id === p.device);
 
-  const columns: DataGridColumn<ProtocolRow & { i: number }>[] = [
+  const columns: DataGridColumn<RunRow & { i: number }>[] = [
     { key: "time", header: "Время", width: "64px", align: "center", render: (r) => r.time },
     {
       key: "action",
@@ -166,7 +169,7 @@ export function RunLayer(p: RunLayerProps) {
           <div className="tb-simed-run__player" ref={host} />
         </section>
         <aside className="tb-simed-run__right" aria-label="Протокол прогона">
-          {result && <RunResult result={result} scenario={view} />}
+          {result && <RunResult result={result} scenario={view} facts={facts} />}
           <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
             <h2 className="ou-text ou-text--heading-s">Протокол</h2>
             <span className="tb-simed-run__grow" />
@@ -182,7 +185,7 @@ export function RunLayer(p: RunLayerProps) {
               }}
             />
           </div>
-          <DataGrid<ProtocolRow & { i: number }>
+          <DataGrid<RunRow & { i: number }>
             className="tb-simed-run__protocol"
             columns={columns}
             rows={rows.map((r, i) => ({ ...r, i }))}

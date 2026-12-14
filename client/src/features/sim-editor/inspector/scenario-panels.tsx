@@ -3,8 +3,9 @@
  * @description The properties of the scenario, its operations and its goal (plan Э4, task 6).
  *
  * - The scenario (cards 8.1, 8.2): «Название», «Задание участнику», «Система» and «Язык системы»; «Время» — the norm
- *   and the limit as «м:сс»; «Участнику» — the hints after steps without progress and the three counters. No «Вид
- *   сценария» (decision Э4-18), no «Стоимость действий» and «Эффективность» (Р-8).
+ *   and the limit as «м:сс»; «Участнику» — the hints after steps without progress, the three counters and, in a
+ *   research scenario, «Кнопка „Я закончил“» (card 8.3); «Стоимость действий» and «Эффективность» — the threshold
+ *   with what it means in steps against the optimum of the routes (plan Э7, task 3).
  * - An operation (card 8.13): «Название», «Идентификатор» (every reference follows it), «Где отмечается» — the events
  *   with «Отметить операцию», «В условиях цели», «Удалить операцию» (with references — the dialog of card 8.16).
  * - The goal (card 8.15): the outcome rule, the weights of the checks, «Проверка достижения» by device — the events
@@ -20,6 +21,7 @@ import { goalCheckName, operationTitleError, OPERATION_TITLE_ERRORS, renameOpera
 import { setMeta, setSettings } from "../document/scenario-props";
 import { RowParams } from "../reactions/condition-rows";
 import { Icon } from "../window/icons";
+import { CostsTable, decimalText, parseDecimal, SHARE_ERROR } from "./cost-fields";
 import { CommitInput } from "./fields";
 import {
   TIME_ERROR, finishPlaces, formatWeight, goalAtomKind, goalAtomKinds, goalTotals, newGoalAtom, operationMarks, parseTime,
@@ -36,6 +38,26 @@ const LANGUAGES = [{ value: "ru", label: "Русский" }, { value: "en", labe
 /** The hint of the hint threshold (card 8.2). */
 const STALLS_DESC =
   "Шаг без продвижения — действие, которое не засчитало веху маршрута: промах, лишний шаг, отказ системы, уход с маршрута. Tab и прокрутка не считаются. Счётчик сбрасывают пройденная веха и закрытая подсказка";
+
+/** The hint of «Кнопка „Я закончил“» (card 8.3). */
+const DONE_DESC =
+  "Кнопка на панели плеера: участник сам заявляет, что задание выполнено, — прогон завершается с исходом «Закончил сам». Выключена — прогон кончается только финалом, лимитом времени или «Выйти досрочно»";
+
+/**
+ * The hint of «Порог эффективности» (card 8.2): with the optimum of the routes the threshold reads as a cost.
+ *
+ * @param threshold - The threshold, if set.
+ * @param optimum - The optimum of the routes in steps, if counted.
+ * @returns The hint.
+ */
+export function thresholdHint(threshold: number | undefined, optimum: number | null | undefined): string {
+  const head = "Прогон с эффективностью ниже порога не засчитывается в тесте.";
+  const tail = "Пусто — порога нет";
+  if (optimum == null || optimum <= 0) return `${head} ${tail}`;
+  const opt = `Оптимум сейчас ${decimalText(optimum)} шага`;
+  if (threshold === undefined) return `${head} ${opt}. ${tail}`;
+  return `${head} ${opt}: при пороге ${decimalText(threshold)} — не дороже ${decimalText(Math.floor((optimum / threshold) * 10) / 10)} шагов. ${tail}`;
+}
 
 /** A row «icon · text · chevron» that leads somewhere (cards 8.13, 8.15). */
 function PlaceRow(p: { text: string; label: string; onGo: () => void }) {
@@ -77,6 +99,10 @@ function TaskArea(p: { value: string; onCommit: (v: string) => void }) {
 export interface ScenarioPanelProps {
   scenario: Scenario;
   apply: ApplyEdit;
+  /** Not 0: «Цены действий в настройках сценария» was followed — «Стоимость действий» opens; each new value again. */
+  openCosts?: number;
+  /** The optimum of the routes in steps, when it is counted (plan Э7, decision Э7-8). */
+  optimum?: number | null;
 }
 
 /**
@@ -102,6 +128,8 @@ export function ScenarioPanel(p: ScenarioPanelProps) {
   };
   const counter = (key: "actions" | "errors" | "idle", on: boolean) =>
     apply("Счётчик участника", (d) => setSettings(d, { counters: { ...counters, [key]: on || undefined } }));
+  const research = s.kind === "research";
+  const opened = p.openCosts ? ["costs"] : [];
   return (
     <>
       <FormField label="Название">
@@ -122,7 +150,7 @@ export function ScenarioPanel(p: ScenarioPanelProps) {
           <Select size="s" fullWidth aria-label="Язык системы" value={lang} options={langs} onChange={(v) => apply("Изменить язык системы", (d) => setMeta(d, { language: v }))} />
         </FormField>
       </div>
-      <Accordion variant="plain" type="multiple" defaultValue={[]}>
+      <Accordion key={p.openCosts ?? 0} variant="plain" type="multiple" defaultValue={opened}>
         <AccordionItem value="time" title="Время">
           <div className="tb-simed-pair">
             <FormField label="Норма">
@@ -172,7 +200,35 @@ export function ScenarioPanel(p: ScenarioPanelProps) {
               disabled={!routes && counters.idle !== true}
               onChange={(e) => counter("idle", e.target.checked)}
             />
+            {research && (
+              <Switch
+                size="s"
+                label="Кнопка «Я закончил»"
+                description={DONE_DESC}
+                checked={st.finishButton !== false}
+                onChange={(e) => apply("Кнопка «Я закончил»", (d) => setSettings(d, { finishButton: e.target.checked ? undefined : false }))}
+              />
+            )}
           </div>
+        </AccordionItem>
+        <AccordionItem value="costs" title="Стоимость действий">
+          <CostsTable costs={st.costs} onCommit={(costs) => apply("Стоимость действий", (d) => setSettings(d, { costs }))} />
+        </AccordionItem>
+        <AccordionItem value="efficiency" title="Эффективность">
+          <FormField label="Порог эффективности" hint={thresholdHint(st.minEfficiency, p.optimum)}>
+            <CommitInput
+              value={st.minEfficiency === undefined ? "" : decimalText(st.minEfficiency)}
+              label="Порог эффективности"
+              placeholder="нет"
+              width={100}
+              onCommit={(v) => {
+                const n = parseDecimal(v);
+                if (Number.isNaN(n) || (n !== null && !(n > 0 && n <= 1))) return SHARE_ERROR;
+                apply("Порог эффективности", (d) => setSettings(d, { minEfficiency: n ?? undefined }));
+                return null;
+              }}
+            />
+          </FormField>
         </AccordionItem>
       </Accordion>
     </>

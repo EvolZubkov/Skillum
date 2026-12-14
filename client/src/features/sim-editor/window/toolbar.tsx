@@ -8,11 +8,11 @@
  * the three zone shapes, «Показывать зоны действий», the scale (decisions Э3-6, Э3-7); the gallery view has neither
  * the canvas tools nor the scale (decision Э3-17). Stage Э4 brings «Место поля» and «Показывать поля» (decision Э4-7).
  */
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { IconButton, Select, Separator, Tag } from "@skillum/ui-kit";
 import { shortcutOf, type KeyCommand } from "../keymap";
 import { Icon } from "./icons";
-import type { MenuCommand } from "./menus";
+import { NO_SCENES, type MenuCommand } from "./menus";
 import type { SaveStatus } from "./save-status";
 import type { CanvasTool } from "../canvas/gesture";
 import { scaleLabel } from "../canvas/scene-canvas";
@@ -41,7 +41,14 @@ export interface ToolbarProps {
   errors: number;
   warnings: number;
   checksOpen: boolean;
-  devices: { id: string; title: string }[];
+  /**
+   * The devices; one without scenes stands disabled in the list of the run (decision Э7-11). `size` is the screen,
+   * shown at the right of its option with the device icon at the left (card `run-device`).
+   */
+  devices: { id: string; title: string; scenes?: number; size?: string }[];
+  /** The device of the run, remembered by the window. */
+  runDevice?: string;
+  onRunDevice?: (device: string) => void;
   leftPanel: boolean;
   rightPanel: boolean;
   onCommand: (command: MenuCommand) => void;
@@ -49,6 +56,9 @@ export interface ToolbarProps {
   showZones?: boolean;
   /** «Показывать поля» (decision Э4-7). */
   showFields?: boolean;
+  /** «Показывать порядок обхода» and «Показывать вид в фокусе» (plan Э7, task 4). */
+  showOrder?: boolean;
+  showFocus?: boolean;
   /** The scale of the canvas. */
   scale?: number;
   /** A scale picked in the list. */
@@ -100,8 +110,7 @@ const Sep = () => <Separator orientation="vertical" decorative={false} />;
 
 /** The toolbar. */
 export function Toolbar(p: ToolbarProps) {
-  const [runDevice, setRunDevice] = useState<string | undefined>(undefined);
-  const shownDevice = p.devices.some((d) => d.id === runDevice) ? runDevice : p.devices[0]?.id;
+  const shownDevice = p.devices.some((d) => d.id === p.runDevice) ? p.runDevice : p.devices[0]?.id;
   const run = p.onCommand;
   const checksColor = p.errors ? "var(--ou-error-default)" : p.warnings ? "var(--ou-warning-default)" : "var(--ou-fg-subtle)";
   return (
@@ -144,6 +153,11 @@ export function Toolbar(p: ToolbarProps) {
             <Tool icon="square-dashed" label="Показывать зоны действий" active={p.showZones !== false} onClick={() => run("showZones")} />
           </Group>
           <Sep />
+          <Group>
+            <Tool icon="list-ordered" label="Показывать порядок обхода" active={p.showOrder === true} onClick={() => run("showOrder")} />
+            <Tool icon="focus" label="Показывать вид в фокусе" active={p.showFocus === true} onClick={() => run("showFocus")} />
+          </Group>
+          <Sep />
           <ZoomControl scale={p.scale ?? 1} onCommand={run} onZoom={p.onZoom} />
           <Sep />
         </>
@@ -158,9 +172,11 @@ export function Toolbar(p: ToolbarProps) {
       <span style={{ position: "relative", display: "inline-flex", ["--ou-select-min-width" as string]: "150px" }}>
         <Select
           aria-label="Устройство прогона"
-          options={p.devices.map((d) => ({ value: d.id, label: d.title }))}
+          options={p.devices.map((d) => (d.scenes === 0
+            ? { value: d.id, label: <span title={NO_SCENES}>{d.title}</span>, searchText: d.title, disabled: true, icon: <Icon name="monitor" size={16} />, meta: d.size }
+            : { value: d.id, label: d.title, icon: <Icon name="monitor" size={16} />, meta: d.size }))}
           value={shownDevice}
-          onChange={setRunDevice}
+          onChange={(v) => p.onRunDevice?.(v)}
         />
       </span>
       <Sep />

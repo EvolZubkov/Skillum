@@ -145,3 +145,23 @@ export const Clearable: Story = {
   },
 };
 
+
+/**
+ * `icon` и `meta` у варианта — пиктограмма слева и приглушённая подпись справа в раскрытом
+ * списке, как у пункта меню. Закрытое поле показывает только `label`.
+ */
+export const WithIconAndMeta: Story = {
+  args: {
+    defaultValue: 'wuxga',
+    options: [
+      { value: 'wuxga', label: 'Монитор WUXGA', icon: <span aria-hidden="true">▭</span>, meta: '1920 × 1200' },
+      { value: 'laptop', label: 'Ноутбук', icon: <span aria-hidden="true">▭</span>, meta: '1366 × 768' },
+    ],
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(canvas.getByRole('button')).toHaveTextContent('Монитор WUXGA');
+    await expect(canvas.getByRole('button')).not.toHaveTextContent('1920 × 1200');
+    await userEvent.click(canvas.getByRole('button'));
+    await expect(canvas.getByRole('option', { name: /Ноутбук/ })).toHaveTextContent('1366 × 768');
+  },
+};

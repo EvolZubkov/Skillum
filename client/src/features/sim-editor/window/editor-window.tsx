@@ -63,7 +63,7 @@ import { readDraft, DraftRequestError, type DraftView } from "../save/api";
 import { RestoreBanner, SaveDialogs } from "../save/save-dialogs";
 import { useSave } from "../save/use-save";
 import { placeOf, runBatch } from "../start/batch";
-import { DEFAULT_DEPS, IMAGE_ACCEPT, StartUploader, UploadReport, useScreenshotUpload, type ShotPlace } from "../start/start-view";
+import { DEFAULT_DEPS, FolderUploader, IMAGE_ACCEPT, StartUploader, UploadReport, useScreenshotUpload, type ShotPlace } from "../start/start-view";
 import { GalleryView } from "../gallery/gallery-view";
 import type { ImageActions } from "../gallery/image-panel";
 import {
@@ -83,11 +83,26 @@ import {
   elementWithNew, pastedTitle, placeOfElement, replacedText, replaceMediaFile, replaceWith, replaceWithNew, sameSize,
   type FitMode,
 } from "../media/replace";
-import { eventRowMenu, fieldAddMenu, fieldRowMenu, goalCheckRowMenu, keyRowMenu, operationRowMenu, sceneAddMenu, sceneRowMenu } from "../tree/row-menus";
+import {
+  deviceAddMenu, deviceRowMenu, eventRowMenu, fieldAddMenu, fieldRowMenu, goalCheckRowMenu, keyRowMenu, menuDefAddMenu, menuDefRowMenu,
+  menuFrameRowMenu, menuLevelRowMenu, menuPlaceRowMenu, operationRowMenu, placeMenuItems, routeAddMenu, routeRowMenu, sceneAddMenu, sceneRowMenu,
+} from "../tree/row-menus";
+import { addRoute, deleteRoute, duplicateRoute, moveRoute, setRouteProps } from "../document/routes";
+import { useOptimum } from "../routes/use-optimum";
+import { addDevice, copyFromDevice, copyScenesTo, deleteDevice, layoutCount, moveDevice, sameStage, type LayoutMode } from "../document/devices";
+import { addStage, placeScene, renameStage, scenePlaces, type ScenePlace } from "../document/stages";
+import { DeviceCopyDialog, DeviceStartDialog, MirrorDialog, PasteClearDialog, PasteRecalcDialog, shotText } from "../inspector/device-dialogs";
+import type { TreeDrop } from "../tree/scenario-tree";
 import { addGoalCheck, addOperation, deleteOperation, newOperationTitle, removeGoalCheck, renameOperationId } from "../document/goal";
 import { firstGoalAtoms, type EventPlace } from "../inspector/goal-facts";
 import type { Pipette } from "../inspector/look-fields";
 import { addKey, removeKey } from "../document/keys";
+import { addToFocus } from "../document/focus-order";
+import {
+  addMenuDef, framePick, framesBlocked, levelMenu, placeLevel, placeMenu, removeLevel, removeMenuDef, removeMenuPlace, setItemFrame, setLevel, setMenuDef,
+} from "../document/menus";
+import type { MenuPick, MenuView } from "../canvas/menu-layer";
+import { focusOrder } from "@shared/sim/focus";
 import { addBranch, makeFinale, reactionsOfEvent, withEvent } from "../document/reactions";
 import { EMPTY_WHEN } from "../document/conditions";
 import { eventOf, eventSelection, eventTitle, newEffect, reactionsTree, sourceSelection } from "../reactions/reactions-model";
@@ -183,6 +198,20 @@ function deviceOf(s: Scenario, sel: Selection | null): string | undefined {
  *
  * @returns The view.
  */
+/**
+ * The menu the canvas shows for a selection on the shown scene: a place, a level, or the event of an item on it.
+ *
+ * @param sel - The selection.
+ * @param scene - The scene the canvas shows.
+ * @returns The view, or `null`.
+ */
+function menuViewOf(sel: Selection | null, scene: string | undefined): MenuView | null {
+  if (!sel || !("scene" in sel) || sel.scene !== scene) return null;
+  if (sel.kind === "menuPlace") return { menu: sel.menu };
+  if (sel.kind === "menuLevel") return { menu: sel.menu, level: sel.level };
+  return null;
+}
+
 function readView(): EditorView {
   try {
     const v = sessionStorage.getItem(VIEW_KEY);
@@ -339,6 +368,9 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   });
 
   const checks = useChecks(present);
+  const routeErrors = useCallback((dev: string, route: string) => checks.issues
+    .filter((x) => x.level === "error" && x.where.kind === "route" && x.where.device === dev && x.where.route === route)
+    .map((x) => x.message), [checks.issues]);
   const issues = useMemo(() => orderProblems(checks.issues), [checks.issues]);
   const errors = checks.errors.length;
   const warnings = checks.warnings.length;
@@ -361,6 +393,9 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const [freshOperation, setFreshOperation] = useState<string | null>(null);
   // The author's test run over the window (PLAN_sim_e5_run.md, task 3): where it starts; `null` — no run.
   const [runOpen, setRunOpen] = useState<{ start: RunStart; scene?: string } | null>(null);
+  // The device of the test run, picked in the list right of «Тестовый прогон»: remembered by the window, never written
+  // into the scenario (decision Э7-11).
+  const [runDev, setRunDev] = useState<string | undefined>(undefined);
   const runOpenRef = useRef(false);
   runOpenRef.current = runOpen !== null;
 
@@ -378,6 +413,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const [tool, setTool] = useState<CanvasTool>("select");
   const [showZones, setShowZones] = useState(true);
   const [showFields, setShowFields] = useState(true);
+  const [showOrder, setShowOrder] = useState(false);
+  const [showFocus, setShowFocus] = useState(false);
   /** The current option of the selected choice place: its frames have the handles (card 5.5). */
   const [fieldOption, setFieldOption] = useState<string | null>(null);
   /** A frame drawn for a new field place, waiting for its field (card 5.8). */
@@ -445,6 +482,26 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   // A new preset whose screenshots stop matching waits for «Сменить» (decision Э4-19, card 9.10).
   // A font problem opens «Шрифты» of the look (decision Э4-12): the count remounts the panel with that section open.
   const [lookFonts, setLookFonts] = useState(0);
+  /** «Цены действий в настройках сценария» was followed: the scenario opens with «Стоимость действий» (card 7.6). */
+  const [costsOpen, setCostsOpen] = useState(0);
+  /** «Расставить рамки» of a menu place or level (card 7.5). */
+  const [menuPick, setMenuPick] = useState<(MenuPick & { device: string; scene: string }) | null>(null);
+  /** «Выбрать картинку» / «Заменить» of a menu level: the gallery picks the image (card 7.4). */
+  // Several devices (plan Э7, task 6): «С чего начать?» of a new device, «Скопировать из устройства», and «Создать такую же
+  // сцену у …?» after a scene is added on one of several devices (cards 9.3, 9.5, 9.7).
+  const [deviceStart, setDeviceStart] = useState<string | null>(null);
+  // «Вставка › Сцена» and «Вставка › Этап» when the selection does not say where (cards 3.10, 3.11).
+  const [placing, setPlacing] = useState<{ kind: "scene"; device: string; index: number } | { kind: "stage"; index: number } | null>(null);
+  const [deviceCopy, setDeviceCopy] = useState<{ to: string; stage?: string } | null>(null);
+  const [mirror, setMirror] = useState<{ device: string; scene: string } | null>(null);
+  // Scenes cut or copied in the tree (card 3.4), and a paste into a device of another size waiting for its answers
+  // (cards 9.8, 9.9).
+  const sceneClip = useRef<{ device: string; scenes: string[]; cut: boolean } | null>(null);
+  const [pasteAsk, setPasteAsk] = useState<{ step: "recalc" | "clear"; from: string; scenes: string[]; cut: boolean; to: string; place: ScenePlace } | null>(null);
+  const shotsInput = useRef<HTMLInputElement>(null);
+  const [levelPick, setLevelPick] = useState<{ device: string; scene: string; menu: string; level: string } | null>(null);
+  /** «Своё изображение» of «Вид в фокусе»: the zone whose image the gallery picks (card 7.6). */
+  const [focusPick, setFocusPick] = useState<{ device: string; scene: string; zone: string } | null>(null);
   const [presetAsk, setPresetAsk] = useState<{ device: string; key: string; change: PresetChange } | null>(null);
   // The folder an upload of the library goes to; the input of «Загрузить изображения».
   const uploadFolder = useRef<string | undefined>(undefined);
@@ -478,20 +535,59 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const devOf = (doc: Scenario, w: Selection | null) => (w && "device" in w ? w.device : undefined) ?? lastPlace.current?.device ?? deviceOf(doc, w);
   const device = devOf(present, sel);
   const variant = present.variants.find((v) => v.id === device);
+  // The numbers of the routes of one device, counted in a Web Worker while «Маршруты», a route or the scenario is
+  // shown (decision Э7-8): the device of the selection, or the only one.
+  const optDevice = sel?.kind === "route" ? sel.device
+    : sel?.kind === "section" && sel.section === "routes" ? sel.device ?? (present.variants.length === 1 ? present.variants[0].id : undefined)
+      : sel?.kind === "scenario" ? device
+        : undefined;
+  const routesOpt = useOptimum(present, optDevice, optDevice !== undefined);
   // The scene the «Сцена» view shows: the selected one, else the one of the selected object, else the one shown last,
   // else the start.
+  // A route or the routes of a device keep the canvas of the scene open last: the map comes with stage Э8 (Э7-1).
+  const keepsScene = sel?.kind === "route" || sel?.kind === "section";
   const shownScene = sel && "scene" in sel ? sel.scene
-    : !(sel && "device" in sel) && last && last.device === device ? last.scene
+    : (!(sel && "device" in sel) || keepsScene) && last && last.device === device ? last.scene
       : variant ? (variant.scenes.find((x) => x.id === variant.start) ?? variant.scenes[0])?.id : undefined;
   const openG = gFolder !== undefined && folderOf(present, gFolder) ? gFolder : undefined;
   const selMedia = sel?.kind === "media" ? sel.media : null;
   const selFolder = sel?.kind === "mediaFolder" ? sel.folder : null;
   const noScenes = !variant || variant.scenes.length === 0;
+  // The device of the run: the one picked, else the first with scenes (decision Э7-11).
+  const runDevice = runDev && present.variants.some((v) => v.id === runDev) ? runDev
+    : (present.variants.find((v) => v.scenes.length > 0) ?? present.variants[0])?.id;
+  const runVariant = present.variants.find((v) => v.id === runDevice);
   // Why the test run cannot start (decision Э5-2): a broken scenario is not played.
-  const runHint = noScenes ? "В устройстве нет сцен" : errors > 0 ? "Исправьте ошибки, чтобы запустить прогон" : null;
+  const runHint = !runVariant || runVariant.scenes.length === 0 ? "В устройстве нет сцен" : errors > 0 ? "Исправьте ошибки, чтобы запустить прогон" : null;
+  // «С выбранной сцены» — only a scene of the device played.
+  const runScene = device === runDevice ? shownScene : undefined;
   const objs = selectedObjects(st);
   const objects = objectsOf(objs);
   const sceneOpen = view === "scene" && !noScenes && !!device && !!shownScene;
+  /**
+   * «Расставить рамки» of the selected menu place (`level` absent), level or context menu — from the inspector or by a
+   * double click on the picture on the canvas (cards 7.4, 7.5): the pick starts at the first item without a frame.
+   *
+   * @param level - The level, the id of a context menu for its root, or `undefined` for the place itself.
+   */
+  const startMenuPick = (level?: string) => {
+    if (sel?.kind !== "menuPlace" && sel?.kind !== "menuLevel") return;
+    setMenuPick({ device: sel.device, scene: sel.scene, menu: sel.menu, level, ...framePick(present, sel, level) });
+  };
+  /** The frame row whose «…» is open: frames select their place, so the item comes with the menu (card 3.24). */
+  const rowFrame = useRef<{ device: string; scene: string; menu: string; level?: string; item: string } | null>(null);
+  // «Показывать вид в фокусе» (card 7.6): the selected zone or field place when it takes focus, else the focus on entering.
+  // «Расставить рамки» ends when the selection leaves its place (card 7.5).
+  const pickKey = menuPick ? `${menuPick.scene}/${menuPick.menu}` : null;
+  const selPlaceKey = sel && (sel.kind === "menuPlace" || sel.kind === "menuLevel") ? `${sel.scene}/${sel.menu}` : null;
+  useEffect(() => { if (pickKey && pickKey !== selPlaceKey) setMenuPick(null); }, [pickKey, selPlaceKey]);
+  const focusedTarget = (() => {
+    const sc = device && shownScene ? sceneOf(present, device, shownScene) : undefined;
+    if (!sc) return null;
+    const order = focusOrder(sc);
+    const own = sel?.kind === "zone" ? `zone:${sel.zone}` : sel?.kind === "fieldPlace" ? `field:${sel.field}` : null;
+    return own && order.includes(own) ? own : sc.focus?.initial ?? null;
+  })();
   // «Вставить» stays available with a scene open: the browser does not show the system clipboard beforehand (4.13).
   const canPaste = sceneOpen;
   // A new scenario shows where dropped screenshots go: the images part is open (card 2.1).
@@ -518,7 +614,10 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     const at = place ? placeOf(v.scenes.map((x) => x.title ?? x.id), place.after, place.first) : undefined;
     const r = loadScreenshots(doc, dev, shots, { at, serial: s.sceneSerial });
     if (!r.created.length) return;
-    apply("Загрузить скриншоты", () => r.scenario, { kind: "scene", device: dev, scene: r.created[0] });
+    // Loaded into the device folder of a stage, the scenes go to that stage in the order of the names (decision Э7-6).
+    const stage = s.selection?.kind === "sceneFolder" && s.selection.device === dev ? s.selection.stage : undefined;
+    const placed = stage === undefined ? r.scenario : r.created.reduce((d, id) => placeScene(d, dev, id, { stage }) ?? d, r.scenario);
+    apply("Загрузить скриншоты", () => placed, { kind: "scene", device: dev, scene: r.created[0] });
     setView("scene");
     // The first batch of a new scenario keeps the images part open, now with its pictures (card 2.2).
     if (doc.media.length === 0) setPrefsState((p) => { const next = { ...p, imagesOpen: true }; writePanels(next); return next; });
@@ -920,7 +1019,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const rowMenuAt = (w: Selection, at: { x: number; y: number }) => {
     if (w.kind === "event") {
       const sc = sceneOf(stRef.current.history.present, w.device, w.scene);
-      const r = sc ? reactionsOfEvent(sc, eventOf(w.event)) : undefined;
+      const r = sc ? reactionsOfEvent(sc, eventOf(w.event), stRef.current.history.present) : undefined;
       const written = !!r && (r.branches !== undefined || r.otherwise !== undefined);
       setMenu({ label: sc ? `Действия с событием «${eventTitle(stRef.current.history.present, sc, eventOf(w.event))}»` : "Действия с событием", at, entries: eventRowMenu(written, w.event !== "enter") });
       return;
@@ -943,6 +1042,34 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       const k = sceneOf(stRef.current.history.present, w.device, w.scene)?.keys?.find((x) => x.id === w.key);
       setMenu({ label: `Сочетание клавиш ${k?.keys ?? w.key}`, at, entries: keyRowMenu() });
       return;
+    }
+    if (w.kind === "route") {
+      const doc = stRef.current.history.present;
+      const r = doc.variants.find((x) => x.id === w.device)?.routes?.find((x) => x.id === w.route);
+      setMenu({
+        label: `Действия с маршрутом «${r?.title ?? w.route}»`,
+        at,
+        entries: routeRowMenu({ canMoveUp: moveRoute(doc, w.device, w.route, -1) !== null, canMoveDown: moveRoute(doc, w.device, w.route, 1) !== null }),
+      });
+      return;
+    }
+    if (w.kind === "device" || w.kind === "sceneFolder") {
+      const doc = stRef.current.history.present;
+      const v = doc.variants.find((x) => x.id === w.device);
+      setMenu({ label: `Устройство «${v?.title ?? w.device}»`, at, entries: deviceRowMenu(doc, w.device) });
+      return;
+    }
+    // The rows of menus (card 3.24): a description, a place on a scene, an expanded level.
+    if (w.kind === "menu" || w.kind === "menuPlace" || w.kind === "menuLevel") {
+      const doc = stRef.current.history.present;
+      const title = (id: string) => doc.menus?.find((m) => m.id === id)?.title ?? id;
+      if (w.kind === "menu") setMenu({ label: `Действия с меню «${title(w.menu)}»`, at, entries: menuDefRowMenu() });
+      else if (w.kind === "menuPlace") {
+        setMenu({ label: `Действия с местом меню «${title(w.menu)}»`, at, entries: menuPlaceRowMenu(framesBlocked(doc, w, placeLevel(doc, w.menu))) });
+      } else {
+        const sub = doc.menus?.flatMap((m) => m.items).find((it) => it.id === w.level)?.submenu;
+        setMenu({ label: `Действия с уровнем «${sub ? title(sub) : w.level}»`, at, entries: menuLevelRowMenu(framesBlocked(doc, w, w.level)) });
+      }
     }
     if (w.kind !== "zone" && w.kind !== "element" && w.kind !== "fieldPlace") return;
     const doc = stRef.current.history.present;
@@ -972,7 +1099,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const inspectorMenuAt = (at: { x: number; y: number }) => {
     const cur = stRef.current.selection;
     if (cur?.kind === "media") mediaMenuAt(cur.media, at);
-    else if (cur?.kind === "zone" || cur?.kind === "element" || cur?.kind === "fieldPlace" || cur?.kind === "event" || cur?.kind === "key" || cur?.kind === "operation" || cur?.kind === "goalCheck" || cur?.kind === "field") rowMenuAt(cur, at);
+    else if (cur?.kind === "zone" || cur?.kind === "element" || cur?.kind === "fieldPlace" || cur?.kind === "event" || cur?.kind === "key" || cur?.kind === "operation" || cur?.kind === "goalCheck" || cur?.kind === "field" || cur?.kind === "device" || cur?.kind === "sceneFolder" || cur?.kind === "route") rowMenuAt(cur, at);
     else sceneMenuAt(at);
   };
 
@@ -988,6 +1115,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         isStart: v?.start === cur.scene,
         canMoveUp: moveScene(s.history.present, cur.device, cur.scene, -1) !== null,
         canMoveDown: moveScene(s.history.present, cur.device, cur.scene, 1) !== null,
+        stages: (s.history.present.stages ?? []).map((st) => ({ id: st.id, title: st.title, current: v?.scenes.find((x) => x.id === cur.scene)?.stage === st.id })),
+        canPaste: sceneClip.current !== null,
       }),
     });
   }, []);
@@ -1100,7 +1229,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     const sc = sceneOf(doc, dev, shownScene);
     if (!sc) return;
     menuHit.current = { at: point, edge: hit.kind === "edge" ? hit.edge : null };
-    const state = { canPaste: true, runHint };
+    const state = { canPaste: true, runHint, menuItems: placeMenuItems(stRef.current.history.present, sc) as MenuEntry[] };
     if (hit.kind === "vertex") {
       const z = zoneOf(sc, hit.zone);
       const n = z && isPolygon(z) ? z.points.length : 0;
@@ -1142,6 +1271,90 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     dispatch({ type: "select", where: t.select });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [issues, prefs]);
+
+  /**
+   * Adds «Новая сцена» to a device: after a scene, or at the end of a stage. With several devices the window then asks
+   * whether the others get the same scene (card 9.7).
+   */
+  /**
+   * Where pasted scenes go: after the selected scene in its stage, or at the end of the selected folder or stage.
+   *
+   * @returns The device and the place, or `null`.
+   */
+  const pasteTarget = (): { device: string; place: ScenePlace } | null => {
+    const s = stRef.current;
+    const doc = s.history.present;
+    const cur = s.selection;
+    if (cur?.kind === "scene") {
+      const v = doc.variants.find((x) => x.id === cur.device);
+      const self = v?.scenes.find((x) => x.id === cur.scene);
+      if (!v || !self) return null;
+      const group = v.scenes.filter((x) => x.stage === self.stage);
+      const next = group[group.findIndex((x) => x.id === cur.scene) + 1];
+      return { device: cur.device, place: { stage: self.stage, ...(next ? { before: next.id } : {}) } };
+    }
+    if (cur?.kind === "sceneFolder") return { device: cur.device, place: { stage: cur.stage } };
+    if (cur?.kind === "stage") {
+      const dev = devOf(doc, cur) ?? doc.variants[0]?.id;
+      return dev ? { device: dev, place: { stage: cur.stage } } : null;
+    }
+    return null;
+  };
+  /**
+   * Puts the copies of scenes at a place: one edit; a cut also takes the originals away. Within a device a cut scene
+   * only moves.
+   */
+  const placeCopies = (from: string, scenes: string[], cut: boolean, to: string, place: ScenePlace, layout: LayoutMode) => {
+    const doc = stRef.current.history.present;
+    if (cut && from === to) {
+      const moved = scenes.reduce<Scenario>((d, id) => placeScene(d, to, id, place) ?? d, doc);
+      apply("Вставить", () => moved, { kind: "scene", device: to, scene: scenes[0] });
+      sceneClip.current = null;
+      return;
+    }
+    const r = copyScenesTo(doc, from, scenes, to, layout);
+    if (!r) return;
+    let next = r.scenes.reduce<Scenario>((d, id) => placeScene(d, to, id, place) ?? d, r.scenario);
+    if (cut) next = scenes.reduce<Scenario>((d, id) => deleteScene(d, from, id) ?? d, next);
+    apply("Вставить", () => next, { kind: "scene", device: to, scene: r.scenes[0] });
+    if (cut) sceneClip.current = null;
+  };
+  const pasteScenes = (clip: { device: string; scenes: string[]; cut: boolean }) => {
+    const t = pasteTarget();
+    const doc = stRef.current.history.present;
+    const from = doc.variants.find((v) => v.id === clip.device);
+    const to = t ? doc.variants.find((v) => v.id === t.device) : undefined;
+    if (!t || !from || !to) return;
+    const scenes = clip.scenes.filter((id) => from.scenes.some((x) => x.id === id));
+    if (!scenes.length) return;
+    const marked = layoutCount(from.scenes.filter((x) => scenes.includes(x.id)));
+    // A device of another size asks about the markup (cards 9.8, 9.9); the same size or no markup pastes at once.
+    if (from.id !== to.id && !sameStage(from, to) && marked.zones + marked.fields + marked.elements + marked.keys > 0) {
+      setPasteAsk({ step: "recalc", from: from.id, scenes, cut: clip.cut, to: to.id, place: t.place });
+      return;
+    }
+    placeCopies(from.id, scenes, clip.cut, to.id, t.place, "keep");
+  };
+  const insertStageAt = useCallback((before?: string) => {
+    const r = addStage(stRef.current.history.present, { before });
+    apply("Добавить этап", () => r.scenario, { kind: "stage", stage: r.id });
+    setRenaming(selectionKey({ kind: "stage", stage: r.id }));
+  }, [apply]);
+  const addSceneTo = useCallback((dev: string, after?: string, stage?: string) => {
+    const s = stRef.current;
+    const r = addScene(s.history.present, dev, { after, serial: s.sceneSerial });
+    if (!r) return;
+    const placed = after === undefined && stage !== undefined ? placeScene(r.scenario, dev, r.created, { stage }) ?? r.scenario : r.scenario;
+    apply("Добавить сцену", () => placed, { kind: "scene", device: dev, scene: r.created });
+    setView("scene");
+    if (placed.variants.length > 1) setMirror({ device: dev, scene: r.created });
+  }, [apply]);
+
+  /** A new empty route of a device, selected (cards 10.2, 10.27); until stage Э8 its milestones are not laid. */
+  const newRoute = useCallback((dev: string) => {
+    const r = addRoute(stRef.current.history.present, dev);
+    if (r) apply("Новый маршрут", () => r.scenario, { kind: "route", device: dev, route: r.id });
+  }, [apply]);
 
   const run = useCallback((cmd: MenuCommand, arg?: string) => {
     const s = stRef.current;
@@ -1215,6 +1428,12 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     switch (cmd) {
       case "cut":
       case "copy":
+        if (!obj && cur?.kind === "scene") {
+          sceneClip.current = { device: cur.device, scenes: [cur.scene], cut: cmd === "cut" };
+          dispatch({ type: "setClipboard", clip: null });
+          return;
+        }
+        if (obj) sceneClip.current = null;
         if (obj) {
           const sc = sceneOf(doc, obj.device, obj.scene);
           if (!sc) break;
@@ -1234,6 +1453,10 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         }
         return;
       case "paste":
+        if (sceneClip.current && !obj && (cur?.kind === "scene" || cur?.kind === "sceneFolder" || cur?.kind === "stage")) {
+          pasteScenes(sceneClip.current);
+          return;
+        }
         void readClipboardImage().then((r) => {
           const refusal = pasteRefusal(r, !!stRef.current.clipboard);
           if (refusal) toast({ tone: "denied" in r ? "error" : "info", title: refusal });
@@ -1317,7 +1540,50 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "insertFieldPlace": setView("scene"); insertFieldPlaceAt(hit?.at ?? null); return;
       case "toolField": setTool("field"); return;
       case "showFields": setShowFields((v) => !v); return;
+      case "showOrder": setShowOrder((v) => !v); return;
+      case "showFocus": setShowFocus((v) => !v); return;
+      case "newMenuBar":
+      case "newMenuDrop":
+      case "newMenuContext": {
+        const kind = cmd === "newMenuBar" ? "bar" : cmd === "newMenuDrop" ? "drop" : "context";
+        const r = addMenuDef(doc, kind);
+        apply("Добавить меню", () => r.scenario, { kind: "menu", menu: r.id });
+        return;
+      }
+      case "placeMenu": {
+        const dev = devOf(doc, cur);
+        const at = cur && "scene" in cur && cur.device === dev ? cur.scene : shownScene;
+        if (arg && dev && at) apply("Поставить меню на сцену", (d) => placeMenu(d, dev, at, arg), { kind: "menuPlace", device: dev, scene: at, menu: arg });
+        return;
+      }
+      case "addToFocus":
+        if (cur?.kind === "focusOrder" && arg) apply("Добавить в обход", (d) => addToFocus(d, cur.device, cur.scene, arg));
+        return;
       case "openFieldDef": if (cur?.kind === "fieldPlace") dispatch({ type: "select", where: { kind: "field", field: cur.field } }); return;
+      // The rows of menus (card 3.24). A frame row brings its item: the menu was opened on it.
+      // A level opens the description it shows — the submenu, as «Открыть описание» of its properties does.
+      case "openMenuDef": {
+        const id = cur?.kind === "menuLevel" ? levelMenu(doc, cur.menu, cur.level) : cur?.kind === "menuPlace" ? cur.menu : undefined;
+        if (id) dispatch({ type: "select", where: { kind: "menu", menu: id } });
+        return;
+      }
+      case "pickFrames": {
+        const f = arg !== undefined ? rowFrame.current : null;
+        const at = f ?? (cur?.kind === "menuPlace" || cur?.kind === "menuLevel" ? cur : null);
+        if (!at) return;
+        const level = f ? f.level : cur?.kind === "menuLevel" ? cur.level : placeLevel(doc, at.menu);
+        if (!f && framesBlocked(doc, at, level)) return;
+        setMenuPick({ device: at.device, scene: at.scene, menu: at.menu, level, ...framePick(doc, at, level, f?.item) });
+        return;
+      }
+      case "replaceLevelPicture":
+        if (cur?.kind === "menuLevel") setLevelPick({ device: cur.device, scene: cur.scene, menu: cur.menu, level: cur.level });
+        return;
+      case "removeFrame": {
+        const f = rowFrame.current;
+        if (f && arg === f.item) apply("Убрать рамку", (d) => setItemFrame(d, f.device, f.scene, f.menu, f.level, f.item, null));
+        return;
+      }
       case "reactions":
         if (cur?.kind === "zone") openEvent({ kind: "event", device: cur.device, scene: cur.scene, event: `zone:${cur.zone}` });
         if (cur?.kind === "fieldPlace") openEvent({ kind: "event", device: cur.device, scene: cur.scene, event: `field:${cur.field}` });
@@ -1362,8 +1628,9 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       default:
     }
     switch (cmd) {
-      case "runFromStart": if (!runHint) setRunOpen({ start: "start", scene: shownScene }); break;
-      case "runFromScene": if (!runHint && shownScene) setRunOpen({ start: "scene", scene: shownScene }); break;
+      case "runFromStart": if (!runHint) setRunOpen({ start: "start", scene: runScene }); break;
+      case "runFromScene": if (!runHint && runScene) setRunOpen({ start: "scene", scene: runScene }); break;
+      case "runDevice": if (arg) setRunDev(arg); break;
       case "save": if (status.canSave) void save.save(); break;
       case "publish": if (status.canPublish) void save.publish(); break;
       case "revert": if (save.facts.everPublished && (save.facts.hasDraft || dirty)) save.openRevert(); break;
@@ -1373,6 +1640,11 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "undo": dispatch({ type: "undo" }); break;
       case "redo": dispatch({ type: "redo" }); break;
       case "duplicate":
+        if (cur?.kind === "route") {
+          const r = duplicateRoute(doc, cur.device, cur.route);
+          if (r) apply("Дублировать маршрут", () => r.scenario, { kind: "route", device: cur.device, route: r.id });
+          break;
+        }
         if (obj) {
           const r = duplicateObjects(doc, obj.device, obj.scene, obj.refs);
           if (r) {
@@ -1387,7 +1659,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         }
         break;
       case "rename": {
-        const target = scene ?? (one && cur && (cur.kind === "zone" || cur.kind === "element") ? cur : null);
+        const target = scene ?? (one && cur && (cur.kind === "zone" || cur.kind === "element") ? cur : cur?.kind === "stage" || cur?.kind === "route" || cur?.kind === "menu" ? cur : null);
         if (target) {
           if (!prefs.left || prefs.scenarioFolded) setPrefs({ ...prefs, left: true, scenarioFolded: false });
           setRenaming(selectionKey(target));
@@ -1396,8 +1668,26 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       }
       case "delete":
         if (cur?.kind === "operation") { onDeleteOperation(cur.operation); break; }
+        if (cur?.kind === "route") {
+          const title = doc.variants.find((v) => v.id === cur.device)?.routes?.find((r) => r.id === cur.route)?.title;
+          if (!deleteRoute(doc, cur.device, cur.route)) break;
+          apply("Удалить маршрут", (d) => deleteRoute(d, cur.device, cur.route), { kind: "section", section: "routes", device: cur.device });
+          toast({ tone: "info", title: `Маршрут «${title}» удалён`, action: { label: "Отменить", onClick: () => dispatch({ type: "undo" }) } });
+          break;
+        }
         if (cur?.kind === "field") { onDeleteField(cur.field); break; }
+        // Delete on a device row does what «Удалить устройство» of its «…» does (plan Э7, discrepancy 13).
+        if (cur?.kind === "device") {
+          const title = doc.variants.find((v) => v.id === cur.device)?.title;
+          if (!deleteDevice(doc, cur.device)) break;
+          apply("Удалить устройство", (d) => deleteDevice(d, cur.device), { kind: "section", section: "devices" });
+          toast({ tone: "info", title: `Устройство «${title}» удалено`, action: { label: "Отменить", onClick: () => dispatch({ type: "undo" }) } });
+          break;
+        }
         if (cur?.kind === "goalCheck") { apply("Удалить проверку", (d) => removeGoalCheck(d, cur.index), { kind: "goal" }); break; }
+        if (cur?.kind === "menu") { apply("Удалить меню", (d) => removeMenuDef(d, cur.menu), { kind: "section", section: "menus" }); break; }
+        if (cur?.kind === "menuPlace") { apply("Убрать меню со сцены", (d) => removeMenuPlace(d, cur.device, cur.scene, cur.menu), { kind: "scene", device: cur.device, scene: cur.scene }); break; }
+        if (cur?.kind === "menuLevel") { apply("Удалить уровень меню", (d) => removeLevel(d, cur.device, cur.scene, cur.menu, cur.level), { kind: "menuPlace", device: cur.device, scene: cur.scene, menu: cur.menu }); break; }
         if (cur?.kind === "key") { apply("Удалить сочетание клавиш", (d) => removeKey(d, cur.device, cur.scene, cur.key), { kind: "scene", device: cur.device, scene: cur.scene }); break; }
         if (removeSelectedVertex()) break;
         if (obj) deleteRefs(obj.device, obj.scene, obj.refs);
@@ -1405,7 +1695,9 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         break;
       case "moveUp":
       case "moveDown":
-        if (one && obj) {
+        if (cur?.kind === "route") {
+          apply(cmd === "moveUp" ? "Переместить маршрут вверх" : "Переместить маршрут вниз", (d) => moveRoute(d, cur.device, cur.route, cmd === "moveUp" ? -1 : 1));
+        } else if (one && obj) {
           if (one.kind === "zone") apply(cmd === "moveUp" ? "Переместить зону вверх" : "Переместить зону вниз", (d) => moveZoneInList(d, obj.device, obj.scene, one.id, cmd === "moveUp" ? -1 : 1));
           // The rows of «Элементы» stand top layer first: up is forward (card 4.15).
           else apply(cmd === "moveUp" ? LAYER_LABEL.forward : LAYER_LABEL.backward, (d) => moveLayer(d, obj.device, obj.scene, one.id, cmd === "moveUp" ? "forward" : "backward"));
@@ -1415,8 +1707,55 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "insertScene": {
         const dev = devOf(doc, cur);
         if (!dev) break;
-        const r = addScene(doc, dev, { after: scene?.scene, serial: s.sceneSerial });
-        if (r) { apply("Добавить сцену", () => r.scenario, { kind: "scene", device: dev, scene: r.created }); setView("scene"); }
+        // Nothing in the selection says where: the tree waits for a place (card 3.10).
+        if (cmd === "insertScene" && !scene && cur?.kind !== "sceneFolder" && cur?.kind !== "stage" && scenePlaces(doc, dev).length > 1) {
+          setPlacing({ kind: "scene", device: dev, index: 0 });
+          break;
+        }
+        addSceneTo(dev, scene?.scene, cur?.kind === "sceneFolder" || cur?.kind === "stage" ? cur.stage : undefined);
+        break;
+      }
+      case "insertRoute": {
+        // The device of the menu, of the selection, or the only one (card 10.2).
+        const dev = arg ?? (cur?.kind === "route" ? cur.device : cur?.kind === "section" ? cur.device : undefined)
+          ?? (doc.variants.length === 1 ? doc.variants[0].id : devOf(doc, cur));
+        if (dev) newRoute(dev);
+        break;
+      }
+      case "insertStage": {
+        const stages = doc.stages ?? [];
+        const own = cur?.kind === "stage" ? cur.stage : scene ? sceneOf(doc, scene.device, scene.scene)?.stage : undefined;
+        if (!stages.length || own !== undefined) {
+          // After the selected stage, or the stage of the selected scene; the first stage takes every scene (card 3.11).
+          const next = own === undefined ? undefined : stages[stages.findIndex((x) => x.id === own) + 1]?.id;
+          insertStageAt(next);
+        } else setPlacing({ kind: "stage", index: stages.length });
+        break;
+      }
+      case "moveToStage": {
+        if (!scene || !arg) break;
+        apply("Переместить в этап", (d) => placeScene(d, scene.device, scene.scene, { stage: arg }), scene);
+        break;
+      }
+      case "addDevice": {
+        const r = arg ? addDevice(doc, arg) : null;
+        if (!r) break;
+        apply("Добавить устройство", () => r.scenario, { kind: "device", device: r.id });
+        // With nothing to copy from the window would only be in the way (card 9.3).
+        if (r.scenario.variants.some((v) => v.id !== r.id && v.scenes.length > 0)) setDeviceStart(r.id);
+        break;
+      }
+      case "copyFromDevice": {
+        const to = arg ?? devOf(doc, cur);
+        if (to) setDeviceCopy({ to, stage: cur?.kind === "sceneFolder" && cur.device === to ? cur.stage : undefined });
+        break;
+      }
+      case "deleteDevice": {
+        const id = arg ?? devOf(doc, cur);
+        const title = doc.variants.find((v) => v.id === id)?.title;
+        if (!id || !deleteDevice(doc, id)) break;
+        apply("Удалить устройство", (d) => deleteDevice(d, id), { kind: "section", section: "devices" });
+        toast({ tone: "info", title: `Устройство «${title}» удалено`, action: { label: "Отменить", onClick: () => dispatch({ type: "undo" }) } });
         break;
       }
       case "makeStart": if (scene) apply("Сделать сцену стартовой", (d) => setStartScene(d, scene.device, scene.scene)); break;
@@ -1445,7 +1784,9 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         const row = document.querySelector(".tb-simed-left .ou-tree__node.is-selected > .ou-tree__row");
         const r = row?.getBoundingClientRect();
         const at = r ? { x: r.left + 24, y: r.bottom + 4 } : { x: 320, y: 200 };
-        if (cur && (cur.kind === "zone" || cur.kind === "element" || cur.kind === "fieldPlace" || cur.kind === "event" || cur.kind === "key")) rowMenuAt(cur, at);
+        rowFrame.current = null;
+        if (cur && (cur.kind === "zone" || cur.kind === "element" || cur.kind === "fieldPlace" || cur.kind === "event" || cur.kind === "key"
+          || cur.kind === "menu" || cur.kind === "menuPlace" || cur.kind === "menuLevel")) rowMenuAt(cur, at);
         else sceneMenuAt(at);
         break;
       }
@@ -1460,7 +1801,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       default:
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status.canSave, status.canPublish, save, dirty, apply, prefs, issues, problem, goProblem, sceneMenuAt, view, shownScene, tool, menu, renamingMedia, openG, sceneOpen, showFields, pendingPlace, runHint]);
+  }, [status.canSave, status.canPublish, save, dirty, apply, prefs, issues, problem, goProblem, sceneMenuAt, view, shownScene, tool, menu, renamingMedia, openG, sceneOpen, showFields, pendingPlace, runHint, runScene]);
 
   /**
    * Keys of the canvas the key map leaves to it: arrows move the selected objects or vertex by 1 px, with Shift by
@@ -1574,11 +1915,18 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     rightPanel: prefs.right,
     checksPanel: prefs.checks,
     manyDevices: present.variants.length > 1,
+    runDevices: present.variants.map((v) => ({ id: v.id, title: v.title, size: `${v.screen.w} × ${v.screen.h}`, scenes: v.scenes.length })),
+    runDevice,
     objectsSelected: !!objects,
     canPaste,
     sceneOpen,
     showZones,
     showFields,
+    showOrder,
+    showFocus,
+    menuItems: placeMenuItems(present, device && shownScene ? sceneOf(present, device, shownScene) : undefined),
+    deviceItems: deviceAddMenu(present),
+    routeItems: routeAddMenu(present),
     runHint,
     sceneShown: !!shownScene,
   });
@@ -1619,16 +1967,28 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
 
   const onTreeAdd = (item: TreeItem, at: { x: number; y: number }) => {
     if (item.add === "scene" && item.sel.kind === "sceneFolder") {
-      const dev = item.sel.device;
-      const r = addScene(present, dev, { serial: st.sceneSerial });
-      if (r) apply("Добавить сцену", () => r.scenario, { kind: "scene", device: dev, scene: r.created });
+      addSceneTo(item.sel.device, undefined, item.sel.stage);
+    } else if (item.add === "scene" && item.sel.kind === "stage") {
+      const dev = devOf(present, sel) ?? present.variants[0]?.id;
+      if (dev) addSceneTo(dev, undefined, item.sel.stage);
+    } else if (item.add === "route" && item.sel.kind === "section" && item.sel.device) {
+      newRoute(item.sel.device);
+    } else if (item.add === "routeMenu") {
+      // One device: the route goes straight into it; several — «В устройство: …» (card 10.2).
+      if (present.variants.length === 1) newRoute(present.variants[0].id);
+      else setMenu({ label: "Новый маршрут", at, entries: routeAddMenu(present) });
+    } else if (item.add === "deviceMenu") {
+      // The presets stand under the heading of their group, as in card 9.1: only computers so far (plan Э7, discrepancy 12).
+      setMenu({ label: "Новое устройство", heading: "Компьютер", at, entries: deviceAddMenu(present) });
     } else if (item.add === "sceneMenu") {
       // «+» of a scene row inserts into that scene: it becomes the shown one.
       if (item.sel.kind === "scene") {
         dispatch({ type: "select", where: item.sel });
         setView("scene");
       }
-      setMenu({ label: "Добавить", at, entries: sceneAddMenu() });
+      setMenu({ label: "Добавить", at, entries: sceneAddMenu(placeMenuItems(present, item.sel.kind === "scene" ? sceneOf(present, item.sel.device, item.sel.scene) : undefined)) });
+    } else if (item.add === "menuDef") {
+      setMenu({ label: "Новое меню", at, entries: menuDefAddMenu() });
     } else if (item.add === "fieldMenu") {
       setMenu({ label: "Новое поле", at, entries: fieldAddMenu() });
     } else if (item.add === "operation") {
@@ -1703,9 +2063,120 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     if (!item.menu) return;
     dispatch({ type: "select", where: item.sel });
     stRef.current = { ...stRef.current, selection: item.sel, group: [], vertex: null };
-    if (item.sel.kind === "scene") sceneMenuAt(at);
-    else rowMenuAt(item.sel, at);
+    const w = item.sel;
+    rowFrame.current = item.frame && (w.kind === "menuPlace" || w.kind === "menuLevel")
+      ? { device: w.device, scene: w.scene, menu: w.menu, level: item.frame.level, item: item.frame.item }
+      : null;
+    if (rowFrame.current) {
+      const it = present.menus?.flatMap((m) => m.items).find((x) => x.id === rowFrame.current?.item);
+      setMenu({ label: `Действия с рамкой «${it?.title ?? rowFrame.current.item}»`, at, entries: menuFrameRowMenu(rowFrame.current.item) });
+    } else if (w.kind === "scene") sceneMenuAt(at);
+    else rowMenuAt(w, at);
   };
+  /**
+   * Where a dragged row of the «Структура» tree lands (decision Э7-10): a scene among the scenes of its own device, at
+   * the end of a stage or of its folder (card 3.5); a device among the devices — its priority (card 9.2).
+   */
+  const treeDropAt = (dragged: TreeItem, over: TreeItem, after: boolean): TreeDrop | null => {
+    const a = dragged.sel;
+    const b = over.sel;
+    if (a.kind === "device") {
+      return b.kind === "device" && !over.key.startsWith("routes|") && !dragged.key.startsWith("routes|") ? { line: over.key, after } : null;
+    }
+    if (a.kind !== "scene") return null;
+    const stageKey = (stage: string | undefined) => (stage === undefined ? undefined : selectionKey({ kind: "stage", stage }));
+    if (b.kind === "scene" && b.device === a.device) {
+      const stage = sceneOf(present, b.device, b.scene)?.stage;
+      return { line: over.key, after, zone: stageKey(stage) ?? selectionKey({ kind: "sceneFolder", device: b.device }) };
+    }
+    if (b.kind === "sceneFolder" && b.device === a.device) return { line: over.key, after: true, zone: stageKey(b.stage) ?? over.key };
+    if (b.kind === "stage") return { line: over.key, after: true, zone: over.key };
+    return null;
+  };
+  const onTreeDrop = (dragged: TreeItem, over: TreeItem, after: boolean) => {
+    const a = dragged.sel;
+    const b = over.sel;
+    if (a.kind === "device" && b.kind === "device") {
+      const list = present.variants.map((v) => v.id);
+      const from = list.indexOf(a.device);
+      let to = list.indexOf(b.device) + (after ? 1 : 0);
+      if (from < to) to -= 1;
+      apply("Изменить приоритет устройства", (d) => moveDevice(d, a.device, to), a);
+      return;
+    }
+    if (a.kind !== "scene") return;
+    let place: { stage?: string; before?: string } | null = null;
+    if (b.kind === "scene" && b.device === a.device) {
+      const v = present.variants.find((x) => x.id === b.device);
+      const target = v?.scenes.find((x) => x.id === b.scene);
+      if (!v || !target) return;
+      const group = v.scenes.filter((x) => x.stage === target.stage && x.id !== a.scene);
+      const i = group.findIndex((x) => x.id === b.scene);
+      place = { stage: target.stage, before: after ? group[i + 1]?.id : b.scene };
+    } else if (b.kind === "sceneFolder" && b.device === a.device) place = { stage: b.stage };
+    else if (b.kind === "stage") place = { stage: b.stage };
+    if (!place) return;
+    const p = place;
+    apply("Переместить сцену", (d) => placeScene(d, a.device, a.scene, p), a);
+  };
+
+  // The lines of the place mode (cards 3.10, 3.11) and the branches it mutes.
+  const placeLines = useMemo((): TreeDrop[] => {
+    if (!placing) return [];
+    const stages = present.stages ?? [];
+    if (placing.kind === "stage") {
+      return stages.length ? [...stages.map((st) => ({ line: selectionKey({ kind: "stage", stage: st.id }), after: false })), { line: selectionKey({ kind: "stage", stage: stages[stages.length - 1].id }), after: true }] : [];
+    }
+    const v = present.variants.find((x) => x.id === placing.device);
+    return scenePlaces(present, placing.device).map((pl: ScenePlace): TreeDrop => {
+      if (pl.before !== undefined) return { line: selectionKey({ kind: "scene", device: placing.device, scene: pl.before }), after: false };
+      const inFolder = (v?.scenes ?? []).filter((x) => x.stage === pl.stage);
+      const folder: Selection = pl.stage === undefined ? { kind: "sceneFolder", device: placing.device } : { kind: "sceneFolder", device: placing.device, stage: pl.stage };
+      return inFolder.length
+        ? { line: selectionKey({ kind: "scene", device: placing.device, scene: inFolder[inFolder.length - 1].id }), after: true }
+        : { line: `${selectionKey(folder)}|empty`, after: false };
+    });
+  }, [placing, present]);
+  const placeMuted = (it: TreeItem): boolean => {
+    if (!placing) return false;
+    const w = it.sel;
+    if (w.kind === "scenario") return false;
+    if (placing.kind === "stage") return !(w.kind === "stage" || (w.kind === "section" && w.section === "scenes"));
+    if (w.kind === "section") return w.section !== "scenes";
+    if (w.kind === "stage") return false;
+    if (w.kind === "sceneFolder" || w.kind === "scene") return w.device !== placing.device;
+    return !("scene" in w) || ("device" in w && w.device !== placing.device);
+  };
+  const pickPlace = (i: number) => {
+    const pl = placing;
+    setPlacing(null);
+    if (!pl) return;
+    if (pl.kind === "stage") { insertStageAt((present.stages ?? [])[i]?.id); return; }
+    const place = scenePlaces(present, pl.device)[i];
+    if (!place) return;
+    const doc = stRef.current.history.present;
+    const r = addScene(doc, pl.device, { serial: stRef.current.sceneSerial });
+    if (!r) return;
+    const placed = place.before === undefined && place.stage === undefined ? r.scenario : placeScene(r.scenario, pl.device, r.created, place) ?? r.scenario;
+    apply("Добавить сцену", () => placed, { kind: "scene", device: pl.device, scene: r.created });
+    setView("scene");
+    if (placed.variants.length > 1) setMirror({ device: pl.device, scene: r.created });
+  };
+  // The place mode opens the branches its lines stand in.
+  useEffect(() => {
+    if (!placing) return;
+    setLeftTab("structure");
+    if (!prefs.left || prefs.scenarioFolded) setPrefs({ ...prefs, left: true, scenarioFolded: false });
+    const keys = [selectionKey({ kind: "section", section: "scenes" })];
+    if (placing.kind === "scene") {
+      for (const st of present.stages ?? []) keys.push(selectionKey({ kind: "stage", stage: st.id }), selectionKey({ kind: "sceneFolder", device: placing.device, stage: st.id }));
+      if (!(present.stages ?? []).length) keys.push(selectionKey({ kind: "sceneFolder", device: placing.device }));
+    }
+    const missing = keys.filter((k) => !treeExpanded.includes(k));
+    if (missing.length) onTreeExpanded([...treeExpanded, ...missing]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placing]);
+
   const onTreeHidden = (item: TreeItem) => {
     const w = item.sel;
     if (w.kind === "fieldPlace") apply(item.hidden ? "Показать" : "Скрыть", (d) => setHidden(d, w.device, w.scene, [{ kind: "field", id: w.field }], !item.hidden));
@@ -1714,8 +2185,11 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   };
   const onTreeRename = (item: TreeItem, title: string) => {
     const w = item.sel;
+    if (w.kind === "stage") apply("Переименовать этап", (doc) => renameStage(doc, w.stage, title));
+    if (w.kind === "route" && title.trim()) apply("Переименовать маршрут", (doc) => setRouteProps(doc, w.device, w.route, { title: title.trim() }));
     if (w.kind === "scene") apply("Переименовать сцену", (doc) => renameScene(doc, w.device, w.scene, title));
     if (w.kind === "zone") apply("Переименовать зону", (doc) => setZoneProps(doc, w.device, w.scene, w.zone, { title }));
+    if (w.kind === "menu" && title.trim()) apply("Переименовать меню", (doc) => setMenuDef(doc, w.menu, { title: title.trim() }));
     if (w.kind === "element") {
       const id = title.trim();
       if (id === w.element) return;
@@ -1787,8 +2261,13 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         onFiles={loadLibrary}
       />
     );
+  } else if (sel?.kind === "sceneFolder" && variant && !variant.scenes.some((x) => x.stage === sel.stage) && (present.stages ?? []).length > 0) {
+    // An empty device folder of a stage (card 9.4): its own screenshots become its scenes (decision Э7-6).
+    center = <FolderUploader upload={upload} stage={present.stages?.find((x) => x.id === sel.stage)?.title} device={variant.title} size={shotText(variant)} />;
   } else if (noScenes) {
-    center = <StartUploader upload={upload} />;
+    center = variant && present.variants.length > 1
+      ? <FolderUploader upload={upload} device={variant.title} size={shotText(variant)} />
+      : <StartUploader upload={upload} />;
   } else if (device && shownScene) {
     center = (
       <SceneCanvas
@@ -1802,6 +2281,17 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         tool={tool}
         showZones={showZones}
         showFields={showFields}
+        menuView={menuViewOf(sel, shownScene)}
+        menuPick={menuPick && menuPick.scene === shownScene ? menuPick : null}
+        onMenuFrame={(item, frame) => {
+          const mp = menuPick;
+          if (mp) apply(frame ? "Рамка пункта" : "Убрать рамку", (d) => setItemFrame(d, mp.device, mp.scene, mp.menu, mp.level, item, frame));
+        }}
+        onMenuPick={(item, edit) => setMenuPick((mp) => (mp ? { ...mp, item, edit } : mp))}
+        onMenuDone={() => setMenuPick(null)}
+        onMenuStartPick={startMenuPick}
+        showOrder={showOrder || (sel?.kind === "focusOrder" && sel.scene === shownScene)}
+        focused={showFocus ? focusedTarget : null}
         onOption={setFieldOption}
         onFieldFrame={(frame) => openFieldPick({ device, scene: shownScene, frame })}
         pendingFrame={pendingPlace && pendingPlace.device === device && pendingPlace.scene === shownScene ? pendingPlace.frame : null}
@@ -1839,12 +2329,14 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         canRedo={st.history.future.length > 0}
         undoLabel={undoLabel(st.history)}
         redoLabel={redoLabel(st.history)}
-        canDelete={selScene !== null || !!objects || sel?.kind === "key" || sel?.kind === "operation" || sel?.kind === "goalCheck"}
+        canDelete={selScene !== null || !!objects || sel?.kind === "key" || sel?.kind === "operation" || sel?.kind === "goalCheck" || sel?.kind === "menu" || sel?.kind === "menuPlace" || sel?.kind === "menuLevel" || sel?.kind === "route" || (sel?.kind === "device" && present.variants.length > 1)}
         canCut={!!objects}
         canPaste={canPaste}
         tool={tool}
         showZones={showZones}
         showFields={showFields}
+        showOrder={showOrder}
+        showFocus={showFocus}
         scale={scale}
         onZoom={(z) => canvas.current?.zoomTo(z)}
         view={view}
@@ -1852,7 +2344,9 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         errors={errors}
         warnings={warnings}
         checksOpen={prefs.checks}
-        devices={present.variants.map((v) => ({ id: v.id, title: v.title }))}
+        devices={present.variants.map((v) => ({ id: v.id, title: v.title, scenes: v.scenes.length, size: `${v.screen.w} × ${v.screen.h}` }))}
+        runDevice={runDevice}
+        onRunDevice={setRunDev}
         leftPanel={prefs.left}
         rightPanel={prefs.right}
         runHint={runHint}
@@ -1944,6 +2438,17 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
                   onToggleHidden={onTreeHidden}
                   onRenameEnd={() => setRenaming(null)}
                   mediaUrl={(f) => f}
+                  placing={placing && placeLines.length ? {
+                    hint: placing.kind === "stage" ? "Выберите место для нового этапа · Esc — отмена" : "Выберите место для новой сцены · Esc — отмена",
+                    lines: placeLines,
+                    index: Math.min(placing.index, placeLines.length - 1),
+                    muted: placeMuted,
+                    onIndex: (index) => setPlacing({ ...placing, index }),
+                    onPick: pickPlace,
+                    onCancel: () => setPlacing(null),
+                  } : null}
+                  dropAt={treeDropAt}
+                  onDropRow={onTreeDrop}
                   canDropMedia={(item) => item.sel.kind === "scene" || item.sel.kind === "element"}
                   onDropMedia={(item, media) => {
                     const w = item.sel;
@@ -2003,6 +2508,33 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
               freshOperation={freshOperation}
               onGoPlace={onGoPlace}
               lookFonts={sel?.kind === "look" ? lookFonts : 0}
+              costsOpen={sel?.kind === "scenario" ? costsOpen : 0}
+              onGoCosts={() => { setCostsOpen((n) => n + 1); setLeftTab("structure"); dispatch({ type: "select", where: { kind: "scenario" } }); }}
+              menuPick={menuPick}
+              onMenuPickRow={(item, edit) => setMenuPick((mp) => (mp ? { ...mp, item, edit } : mp))}
+              onMenuPickRemove={(item) => {
+                const mp = menuPick;
+                if (mp) apply("Убрать рамку", (d) => setItemFrame(d, mp.device, mp.scene, mp.menu, mp.level, item, null));
+              }}
+              onMenuPickDone={() => setMenuPick(null)}
+              onMenuPick={startMenuPick}
+              onMenuImage={(level) => { if (sel?.kind === "menuPlace" || sel?.kind === "menuLevel") setLevelPick({ device: sel.device, scene: sel.scene, menu: sel.menu, level }); }}
+              onFocusAddMenu={(at, items) => setMenu({
+                label: "Добавить в обход",
+                at,
+                entries: items.map((i) => ({ kind: "item", command: "addToFocus", arg: i.target, label: i.title, meta: i.kind === "zone" ? "зона" : "поле" })),
+              })}
+              onPickFocus={() => { if (sel?.kind === "zone") setFocusPick({ device: sel.device, scene: sel.scene, zone: sel.zone }); }}
+              onUploadShots={() => shotsInput.current?.click()}
+              onCopyFromDevice={(to, stage) => setDeviceCopy({ to, stage })}
+              routesOptimum={routesOpt}
+              optimum={routesOpt.status === "done" ? routesOpt.result.best?.cost ?? null : null}
+              onNewRoute={newRoute}
+              routeErrors={routeErrors}
+              onReplaceShot={(dev, sc) => {
+                const shot = sceneOf(present, dev, sc)?.elements?.find((e) => e.id === "bg");
+                if (shot) pickFile({ kind: "replace", t: { device: dev, scene: sc, element: shot.id } });
+              }}
               onPreset={(device, key) => {
                 const change = presetChange(stRef.current.history.present, device, key);
                 if (!change) return;
@@ -2025,6 +2557,84 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         onCloseChecks={() => setPrefs({ ...prefs, checks: false })}
       />
 
+      {deviceStart && present.variants.some((v) => v.id === deviceStart) && (
+        <DeviceStartDialog
+          title={present.variants.find((v) => v.id === deviceStart)!.title}
+          onEmpty={() => setDeviceStart(null)}
+          onCopy={() => { setDeviceCopy({ to: deviceStart }); setDeviceStart(null); }}
+        />
+      )}
+      {deviceCopy && present.variants.some((v) => v.id === deviceCopy.to) && present.variants.some((v) => v.id !== deviceCopy.to && v.scenes.length > 0) && (
+        <DeviceCopyDialog
+          scenario={present}
+          to={deviceCopy.to}
+          stage={deviceCopy.stage}
+          onClose={() => setDeviceCopy(null)}
+          onCopy={(plan) => {
+            setDeviceCopy(null);
+            const r = copyFromDevice(stRef.current.history.present, plan);
+            if (!r) return;
+            apply("Скопировать из устройства", () => r.scenario, { kind: "scene", device: plan.to, scene: r.scenes[0] });
+            setView("scene");
+          }}
+        />
+      )}
+      {pasteAsk && (() => {
+        const from = present.variants.find((v) => v.id === pasteAsk.from);
+        const to = present.variants.find((v) => v.id === pasteAsk.to);
+        if (!from || !to) return null;
+        const done = (layout: LayoutMode) => { setPasteAsk(null); placeCopies(pasteAsk.from, pasteAsk.scenes, pasteAsk.cut, pasteAsk.to, pasteAsk.place, layout); };
+        return pasteAsk.step === "recalc" ? (
+          <PasteRecalcDialog
+            count={pasteAsk.scenes.length}
+            from={from}
+            to={to}
+            onRecalc={() => done("recalc")}
+            onKeep={() => setPasteAsk({ ...pasteAsk, step: "clear" })}
+            onClose={() => setPasteAsk(null)}
+          />
+        ) : (
+          <PasteClearDialog
+            count={pasteAsk.scenes.length}
+            to={to}
+            layout={layoutCount(from.scenes.filter((x) => pasteAsk.scenes.includes(x.id)))}
+            onClear={() => done("clear")}
+            onKeep={() => done("keep")}
+            onClose={() => setPasteAsk(null)}
+          />
+        );
+      })()}
+      {mirror && (() => {
+        const v = present.variants.find((x) => x.id === mirror.device);
+        const sc = v?.scenes.find((x) => x.id === mirror.scene);
+        const others = present.variants.filter((x) => x.id !== mirror.device);
+        if (!v || !sc || !others.length) return null;
+        return (
+          <MirrorDialog
+            scene={sc.title ?? sc.id}
+            stage={present.stages?.find((x) => x.id === sc.stage)?.title}
+            from={v.title}
+            to={others.map((x) => x.title)}
+            onClose={() => setMirror(null)}
+            onCreate={() => {
+              const m = mirror;
+              setMirror(null);
+              // The new scene is empty: nothing to recalculate, so «Создать» copies it as it is (card 9.7).
+              apply("Создать такую же сцену", (d) => others.reduce<typeof d | null>((acc, o) => (acc ? copyScenesTo(acc, m.device, [m.scene], o.id, "keep")?.scenario ?? acc : acc), d), { kind: "scene", device: m.device, scene: m.scene });
+            }}
+          />
+        );
+      })()}
+      <input
+        ref={shotsInput}
+        type="file"
+        accept={IMAGE_ACCEPT}
+        multiple
+        hidden
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; if (files.length) void upload.load(files); }}
+      />
       {menu && <PopupMenu label={menu.label} heading={menu.heading} entries={menu.entries} at={menu.at} onCommand={run} onClose={closeMenu} onCancel={menu.onCancel} />}
 
       <ModalDialog
@@ -2145,6 +2755,45 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
             apply("Изображение списка", (d) => setListImage(d, t.device, t.scene, t.field, media));
           }}
           onClose={() => setListPick(null)}
+        />
+      )}
+      {levelPick && (
+        <PickDialog
+          scenario={present}
+          title="Картинка уровня меню"
+          description={present.menus?.find((m) => m.id === (levelMenu(present, levelPick.menu, levelPick.level) ?? levelPick.menu))?.title ?? levelPick.menu}
+          action="Выбрать"
+          actionIcon="image"
+          mediaUrl={(f) => f}
+          onPick={(media) => {
+            const t = levelPick;
+            setLevelPick(null);
+            const sc = sceneOf(present, t.device, t.scene);
+            const place = sc?.menus?.find((x) => x.menu === t.menu);
+            const exists = place?.levels?.some((l) => l.item === t.level);
+            // A new level opens under the frame of its item, as the player opens it; a context menu at the sample point.
+            const opener = place?.items?.find((x) => x.item === t.level);
+            const at = exists ? {} : opener ? { x: opener.x, y: opener.y + opener.h } : { x: 800, y: 450 };
+            apply(exists ? "Заменить картинку уровня" : "Добавить уровень меню", (d) => setLevel(d, t.device, t.scene, t.menu, t.level, { media, ...at }),
+              t.level === t.menu ? undefined : { kind: "menuLevel", device: t.device, scene: t.scene, menu: t.menu, level: t.level });
+          }}
+          onClose={() => setLevelPick(null)}
+        />
+      )}
+      {focusPick && (
+        <PickDialog
+          scenario={present}
+          title="Вид в фокусе"
+          description={`Зона «${sceneOf(present, focusPick.device, focusPick.scene)?.zones?.find((z) => z.id === focusPick.zone)?.title ?? focusPick.zone}»`}
+          action="Выбрать"
+          actionIcon="image"
+          mediaUrl={(f) => f}
+          onPick={(media) => {
+            const t = focusPick;
+            setFocusPick(null);
+            apply("Вид в фокусе", (d) => setZoneProps(d, t.device, t.scene, t.zone, { focusMedia: media }));
+          }}
+          onClose={() => setFocusPick(null)}
         />
       )}
       {optionDel && (() => {
@@ -2316,16 +2965,16 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           if (file) void save.readFile(file);
         }}
       />
-      {runOpen && device && (
+      {runOpen && runDevice && (
         <RunLayer
           scenario={present}
-          device={device}
+          device={runDevice}
           scene={runOpen.scene}
           start={runOpen.start}
           mediaUrl={(f) => f}
           onBack={() => setRunOpen(null)}
           onExport={(events, result) => {
-            downloadRunProtocol(questionId, { scenario: present, device, events, result }).catch((e: Error) =>
+            downloadRunProtocol(questionId, { scenario: present, device: runDevice, events, result }).catch((e: Error) =>
               toast({ tone: "error", title: "Протокол не выгружен", description: e.message === "Failed to fetch" ? "Нет связи с сервером" : e.message }));
           }}
         />
