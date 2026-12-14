@@ -16,9 +16,14 @@ export type TreeSection = "fields" | "operations" | "menus" | "devices" | "route
  */
 export type Selection =
   | IssueWhere
-  | { kind: "section"; section: TreeSection }
+  /** `device`: the folder of a device in «Маршруты» (card 10.2, decision 113). */
+  | { kind: "section"; section: TreeSection; device?: string }
   /** The folder of a device inside «Сцены», within a stage when the scenario has stages (decision 113). */
-  | { kind: "sceneFolder"; device: string; stage?: string };
+  | { kind: "sceneFolder"; device: string; stage?: string }
+  /** «Порядок обхода» of a scene in «Навигация клавиатурой» (plan Э7, task 4; card 7.2). */
+  | { kind: "focusOrder"; device: string; scene: string }
+  /** An expanded level of a menu place: the picture of the submenu `level` opens, with its frames (card 7.4). */
+  | { kind: "menuLevel"; device: string; scene: string; menu: string; level: string };
 
 /**
  * A stable string of a selection, for tree keys and comparison.

@@ -8,6 +8,8 @@
  * «Сделать стартовой» of the start scene are disabled too.
  */
 import { insertObjectItems } from "../canvas/menus";
+import type { Scenario, Scene } from "@shared/sim/contract";
+import { presetChoices } from "../document/devices";
 import { DIV, item, type MenuDividerEntry, type MenuEntry } from "../window/menus";
 
 /** What the scene menu depends on. */
@@ -15,6 +17,10 @@ export interface SceneMenuState {
   isStart: boolean;
   canMoveUp: boolean;
   canMoveDown: boolean;
+  /** «Вставить»: scenes were cut or copied in the tree. */
+  canPaste?: boolean;
+  /** «Переместить в этап ▸»: the stages with whether the scene is already in it (step Р2, card 3.4). */
+  stages?: { id: string; title: string; current: boolean }[];
 }
 
 /**
@@ -24,18 +30,20 @@ export interface SceneMenuState {
  * @returns The entries.
  */
 export function sceneRowMenu(s: SceneMenuState): (MenuEntry | MenuDividerEntry)[] {
-  const later = true;
   return [
     item("addScene", "Добавить сцену", "plus"),
     item("duplicate", "Дублировать", "copy-plus"),
-    item("cut", "Вырезать", "scissors", { disabled: later }),
-    item("copy", "Копировать", "copy", { disabled: later }),
-    item("paste", "Вставить", "clipboard-paste", { disabled: later }),
+    item("cut", "Вырезать", "scissors"),
+    item("copy", "Копировать", "copy"),
+    item("paste", "Вставить", "clipboard-paste", { disabled: s.canPaste === false ? "Сначала вырежьте или скопируйте сцену" : false }),
     item("rename", "Переименовать", "pencil"),
     DIV,
     item("moveUp", "Переместить вверх", "arrow-up", { disabled: !s.canMoveUp }),
     item("moveDown", "Переместить вниз", "arrow-down", { disabled: !s.canMoveDown }),
-    item("moveToStage", "Переместить в этап", "layers", { submenu: true, disabled: later }),
+    {
+      ...item("moveToStage", "Переместить в этап", "layers", { submenu: true, disabled: s.stages?.length ? false : "В сценарии нет этапов" }),
+      children: (s.stages ?? []).map((st) => item("moveToStage", st.title, undefined, { arg: st.id, disabled: st.current ? "Сцена уже в этом этапе" : false })),
+    },
     DIV,
     item("makeStart", "Сделать стартовой", "circle-play", { disabled: s.isStart }),
     DIV,
@@ -121,12 +129,125 @@ export function fieldRowMenu(): (MenuEntry | MenuDividerEntry)[] {
  *
  * @returns The entries.
  */
-export function sceneAddMenu(): (MenuEntry | MenuDividerEntry)[] {
-  const later = true;
+export function sceneAddMenu(menus: (MenuEntry | MenuDividerEntry)[] = []): (MenuEntry | MenuDividerEntry)[] {
   return [
     ...insertObjectItems(),
     item("insertFieldPlace", "Поле на сцене…", "rectangle-ellipsis"),
     item("insertKey", "Сочетание клавиш", "keyboard"),
-    item("insertMenu", "Меню", "square-menu", { submenu: true, disabled: later }),
+    { ...item("insertMenu", "Меню", "square-menu", { submenu: true, disabled: menus.length === 0 }), children: menus },
+  ];
+}
+
+/**
+ * «+» of the «Меню» branch of the scenario: the kinds of a new description, as «Вид меню» names them (card 7.7).
+ *
+ * @returns The entries.
+ */
+export function menuDefAddMenu(): (MenuEntry | MenuDividerEntry)[] {
+  return [
+    item("newMenuBar", "Строка меню", "panel-top"),
+    item("newMenuDrop", "Выпадающее", "square-menu"),
+    item("newMenuContext", "Контекстное", "square-mouse-pointer"),
+  ];
+}
+
+/** Why a menu cannot be placed on a scene. */
+export const NO_MENUS = "Сначала опишите меню в узле «Меню» сценария";
+
+/**
+ * «Вставка › Меню ▸» and «Меню ▸» of «+» of a scene (plan Э7, task 5): the descriptions of menu bars and context menus;
+ * one already on the scene, or a second menu bar, stands disabled with the reason. A `drop` description stands as a
+ * level of the menu that opens it, not as a place.
+ *
+ * @param s - The scenario.
+ * @param sc - The scene, if one is shown.
+ * @returns The entries.
+ */
+export function placeMenuItems(s: Scenario, sc: Scene | undefined): (MenuEntry | MenuDividerEntry)[] {
+  const defs = (s.menus ?? []).filter((m) => m.kind !== "drop");
+  if (!defs.length) return [item("placeMenu", NO_MENUS, undefined, { disabled: true })];
+  const hasBar = (sc?.menus ?? []).some((p) => s.menus?.find((m) => m.id === p.menu)?.kind === "bar");
+  return defs.map((m) => {
+    const placed = (sc?.menus ?? []).some((p) => p.menu === m.id);
+    const why = !sc ? true : placed ? "Уже стоит на этой сцене" : m.kind === "bar" && hasBar ? "На сцене уже есть строка меню" : false;
+    return { ...item("placeMenu", m.title ?? m.id, m.kind === "bar" ? "panel-top" : "square-mouse-pointer", { disabled: why }), arg: m.id };
+  });
+}
+
+/** Why «Показать на карте» and «Записать маршрут…» wait: the map comes with stage Э8 (decision Э7-1). */
+const MAP_LATER = "Появится на следующих этапах редактора";
+
+/**
+ * «…» of a route row and of the route summary (card 3.16).
+ *
+ * @param s - Whether the route can move up and down in its list.
+ * @returns The entries.
+ */
+export function routeRowMenu(s: { canMoveUp: boolean; canMoveDown: boolean }): (MenuEntry | MenuDividerEntry)[] {
+  return [
+    item("rename", "Переименовать", "pencil"),
+    item("duplicate", "Дублировать", "copy-plus"),
+    DIV,
+    item("moveUp", "Переместить вверх", "arrow-up", { disabled: !s.canMoveUp }),
+    item("moveDown", "Переместить вниз", "arrow-down", { disabled: !s.canMoveDown }),
+    DIV,
+    item("showRoute", "Показать на карте", "map", { disabled: MAP_LATER }),
+    item("recordRoute", "Записать маршрут…", "circle-dot", { disabled: MAP_LATER }),
+    DIV,
+    item("delete", "Удалить", "trash-2", { danger: true }),
+  ];
+}
+
+/**
+ * «В устройство: …» — where a new route goes when the scenario has several devices: «+» of «Маршруты» and «Вставка ›
+ * Маршрут ▸» (card 10.2). With one device there is nothing to choose.
+ *
+ * @param s - The scenario.
+ * @returns The entries; empty with one device.
+ */
+export function routeAddMenu(s: Scenario): (MenuEntry | MenuDividerEntry)[] {
+  if (s.variants.length < 2) return [];
+  return s.variants.map((v) => item("insertRoute", `В устройство: ${v.title}`, "monitor-smartphone", { arg: v.id }));
+}
+
+/** Why «Своё устройство…» waits: its window is drawn, its code comes after the owner accepts it (decision Э7-2). */
+const CUSTOM_LATER = "Появится на следующих этапах редактора";
+
+/**
+ * The presets of a new device (card 9.2): «+» of «Устройства» and «Вставка › Устройство ▸». A preset already in the
+ * scenario is marked and disabled: devices are unique by preset.
+ *
+ * @param s - The scenario.
+ * @returns The entries.
+ */
+export function deviceAddMenu(s: Scenario): (MenuEntry | MenuDividerEntry)[] {
+  return [
+    ...presetChoices(s).map((p) => item("addDevice", p.title, "monitor", {
+      arg: p.key,
+      meta: `${p.screen.w} × ${p.screen.h}`,
+      disabled: p.used ? "Уже есть в сценарии" : false,
+    })),
+    DIV,
+    item("customDevice", "Своё устройство…", "plus", { disabled: CUSTOM_LATER }),
+  ];
+}
+
+/**
+ * «…» of a device row in «Устройства» and of a device folder in a stage (card 9.5).
+ *
+ * @param s - The scenario.
+ * @param device - The device id.
+ * @returns The entries.
+ */
+export function deviceRowMenu(s: Scenario, device: string): (MenuEntry | MenuDividerEntry)[] {
+  const alone = s.variants.length < 2;
+  const others = s.variants.filter((v) => v.id !== device && v.scenes.length > 0).length;
+  return [
+    item("copyFromDevice", "Скопировать из устройства…", "copy", {
+      arg: device,
+      disabled: alone ? "Другого устройства нет: копировать не из чего" : !others ? "У других устройств нет сцен" : false,
+    }),
+    DIV,
+    item("deleteDevice", "Удалить устройство", "trash-2", { arg: device, danger: true, disabled: alone ? "Единственное устройство удалить нельзя" : false }),
   ];
 }

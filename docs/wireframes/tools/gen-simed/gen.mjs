@@ -17,7 +17,7 @@ import {
 } from './menus.mjs';
 import { galleryTiles, galleryImagePanel, galleryPreview, imagesPane, uploadReport, folderTree, TITLES } from './gallery.mjs';
 import { scenarioPanel, fieldDefPanel, goalPanel, goalCheckPanel, operationPanel, stagePanel } from './inspector.mjs';
-import { deviceProps, devicesPanel, stageDevicePanel, deviceCopyBody } from './devices.mjs';
+import { deviceProps, devicesPanel, stageDevicePanel, deviceCopyBody, customDeviceBody } from './devices.mjs';
 import { DEVICES } from './shell.mjs';
 import { ACCEPTED } from './acceptance.mjs';
 import { lookOverlay, pipetteOverlay, lookPanel } from './look.mjs';
@@ -726,6 +726,30 @@ add('device-preset', 'Р1', 'устройство: сменить предуст
     foot: `${btn('Отмена', { go: 'device' })}${btn('Сменить', { v: 'primary' })}`,
   }),
 }));
+// A reference a destructive change removes: what, and where it stands.
+const refItem = (what, src) => `<div class="ou-stack ou-stack--gap-0">${txt(what, 'body-s w-semibold')}${txt(src, 'body-s')}</div>`;
+// «Своё устройство…» (card 9.11, decision Э4-20): a desktop device with a screen not in the presets.
+add('device-custom', 'Р2', 'устройство: своё', state({
+  id: 'device-custom', head: header({ sub: R2SUB }), left: left(tree({ sel: { kind: 'devices' }, stages: true, focus: true })),
+  center: sceneCenter('home'), right: devicesPanel(),
+  overlay: dialog({
+    size: 'm', icon: 'monitor', tone: 'info', title: 'Своё устройство',
+    desc: 'Компьютер с экраном, которого нет в предустановках. Скриншоты для него снимаются в размере экрана, умноженном на DPR.',
+    body: customDeviceBody(),
+    foot: `${btn('Отмена', { go: 'devices' })}${btn('Добавить устройство', { v: 'primary', icon: 'plus' })}`,
+  }),
+}));
+// Changing the kind of a scenario that has a goal (decision Э7-4): what goes is named, the change is one edit.
+add('scenario-kind', 'Р2', 'сценарий: сменить вид', state({
+  id: 'scenario-kind', left: left(tree({ sel: { kind: 'scenario' } })),
+  center: sceneCenter('home'), right: scenarioPanel(),
+  overlay: dialog({
+    size: 'm', icon: 'flask-conical', tone: 'warning', title: 'Сделать сценарий исследовательским?',
+    desc: 'У исследовательского сценария нет цели и операций: прогон заканчивается финалом или кнопкой «Я закончил». Действие отменяется Ctrl+Z.',
+    body: col(`${txt('Будут удалены:', 'body-s w-semibold')}${refItem('Проверки цели · 4', 'Корреспондент, рег. номер, тема, исполнитель')}${refItem('Операции · 1', OT.register)}${refItem('Реакции «Отметить операцию» · 1', 'Сцена «Карточка документа», клик «Сохранить и закрыть»')}${txt('Реакциям «Завершить прогон» нужно будет дать название финала — проверки покажут, где', 'caption tone-muted')}`, 3),
+    foot: `${btn('Отмена', { go: 'scenario' })}${btn('Сменить вид', { v: 'primary', go: 'scenario-settings-research' })}`,
+  }),
+}));
 add('field-def', 'Р1', 'поле сценария', state({
   id: 'field-def', left: left(tree({ sel: { kind: 'field-def', id: 'num' } })),
   center: sceneCenter('form', { selField: 'num', fields: true, faded: new Set(S.form.zones.map((z) => z.id)) }, { fields: true }), right: fieldDefPanel('num'),
@@ -736,7 +760,6 @@ add('field-def-choice', 'Р1', 'поле сценария: выбор', state({
   center: sceneCenter('form', { selField: 'delivery', fields: true, faded: new Set(S.form.zones.map((z) => z.id)) }, { fields: true }), right: fieldDefPanel('delivery'),
 }));
 // Removing an option the scenario refers to (decision 96): the dialog names every reference and what becomes of it.
-const refItem = (what, src) => `<div class="ou-stack ou-stack--gap-0">${txt(what, 'body-s w-semibold')}${txt(src, 'body-s')}</div>`;
 add('field-option-delete', 'Р1', 'поле сценария: удалить вариант со ссылками', state({
   id: 'field-option-delete', left: left(tree({ sel: { kind: 'field-def', id: 'delivery' } })),
   center: sceneCenter('form', { selField: 'delivery', fields: true, faded: new Set(S.form.zones.map((z) => z.id)) }, { fields: true }), right: fieldDefPanel('delivery'),
@@ -949,6 +972,19 @@ add('research', 'Р2', 'исследовательский: финал', state({
   left: left(tree({ sel: { scene: 'done', kind: 'scene' }, stages: true, research: true, focus: true })),
   center: sceneCenter('done'), right: eventPanel('done', 'scene:done', ALL_OVER, { editFx: 0, research: true }),
 }));
+// «Удалить этап» (decision Э7-3): the scenes of «Регистрация» moved to the end of «Начало работы» on every device.
+const STAGES_LEFT = [{ ...STAGES[0], scenes: [...STAGES[0].scenes, ...STAGES[1].scenes] }, STAGES[2]];
+add('stage-delete', 'Р2', 'этап: удалён', state({
+  id: 'stage-delete', head: r2head({ save: 'dirty', sub: R2SUB.replace('3 этапа', '2 этапа') }), left: left(tree({ sel: { kind: 'stage', id: 'start' }, stages: true, focus: true, stageList: STAGES_LEFT, collapsed: ['save'] })),
+  center: sceneCenter('form', { fields: true }, { fields: true }), right: stagePanel('start'),
+  overlay: `<div class="ou-toast-stack" style="bottom:calc(var(--ou-space-5) + var(--wf-size-36))"><div class="ou-toast ou-toast--success" role="status"><span class="ou-toast__ico">${ic('circle-check', 20)}</span><div class="ou-toast__body"><div class="ou-toast__title">Этап «Регистрация» удалён</div><div class="ou-toast__desc">8 сцен перенесены в конец этапа «Начало работы»</div></div><button type="button" class="ou-toast__action" onclick="showState(null,'stage')">Отменить</button><button type="button" class="ou-toast__close" aria-label="Закрыть">${ic('x', 20)}</button></div></div>`,
+}));
+// «Новый финал…» picked in «Завершить прогон» (card 8.20): the field becomes the name of a new finale.
+add('research-finale-new', 'Р2', 'исследовательский: новый финал', state({
+  id: 'research-finale-new', head: r2head({ sub: 'Исследовательский · Монитор WUXGA · 16 сцен · 2 финала' }),
+  left: left(tree({ sel: { scene: 'done', kind: 'scene' }, stages: true, research: true, focus: true })),
+  center: sceneCenter('done'), right: eventPanel('done', 'scene:done', ALL_OVER, { editFx: 0, research: true, newFinale: true }),
+}));
 add('stage', 'Р2', 'этап', state({
   id: 'stage', head: r2head(), left: left(tree({ sel: { kind: 'stage', id: 'reg' }, stages: true, focus: true })),
   center: sceneCenter('form', { fields: true }, { fields: true }), right: stagePanel('reg'),
@@ -1077,6 +1113,13 @@ add('menu-frame-edit', 'Р2', 'меню: правка рамки пункта', 
   center: listCenter(`${levelPicture()}${frames('drop', { nums: true, numsOut: true, cur: 1, skip: [3], noTag: true })}`, { status: 'Выделена рамка «Создать исходящий» · тяните — сдвинуть · маркеры — размер · стрелки — 1 px, Shift — 10 px · Delete — убрать рамку' }),
   right: pickPanel(1, { edit: true }),
 }));
+// «Задать кликами» of the focus order (card 7.11): four objects clicked, the order is built from the clicks.
+const foClicks = Object.fromEntries(FOCUS_ORDER.slice(0, 4).map((id, i) => [id, { n: String(i + 1), kind: 'focus' }]));
+add('focus-order-clicks', 'Р2', 'порядок обхода: задать кликами', state({
+  id: 'focus-order-clicks', head: r2head(), left: left(tree({ sel: { scene: 'form', kind: 'order' }, stages: true, focus: true })),
+  center: sceneCenter('form', { fields: true, nums: foClicks, faded: new Set() }, { fields: true, order: true, status: 'Задать кликами: кликните объект номер 5 · Enter — готово · Esc — отмена' }),
+  right: orderPanel({ clicks: true }),
+}));
 // The description of a menu at the scenario root; the canvas shows the scene where it stands.
 add('menu-desc', 'Р2', 'меню: описание', state({
   id: 'menu-desc', head: r2head(), left: left(tree({ sel: { kind: 'menu' }, stages: true, focus: true, menus: menuDescNodes('bar') })),
@@ -1089,6 +1132,13 @@ add('menu-context', 'Р2', 'меню: место контекстного мен
   id: 'menu-context', head: r2head(), left: menuLeft('context', { context: true }),
   center: listCenter(`<div class="tb-simed-group" style="${box(tbl.x, tbl.y, tbl.w, tbl.h)}"><span class="tb-simed-group__tag">${tag('Открывается на: Таблица', 'info')}</span></div>${contextPicture()}${frames('context')}${pointer()}`, { status: `Образец: правый клик в точке ${CTX.x}, ${CTX.y} · в плеере меню открывается у указателя` }),
   right: contextPlacePanel(),
+}));
+// «Добавить объект» of a context menu place (card 7.12): a menu of the scene's objects, not a click on the canvas — the
+// table is already an object, the screenshot and the whole scene are offered too.
+add('menu-context-object', 'Р2', 'меню: добавить объект контекстного меню', state({
+  id: 'menu-context-object', head: r2head(), left: menuLeft('context', { context: true }),
+  center: listCenter(`<div class="tb-simed-group" style="${box(tbl.x, tbl.y, tbl.w, tbl.h)}"><span class="tb-simed-group__tag">${tag('Открывается на: Таблица', 'info')}</span></div>${contextPicture()}${frames('context')}`, { status: 'Выберите объект в списке · Esc — закрыть список' }),
+  right: contextPlacePanel({ addMenu: true }),
 }));
 add('run-axes', 'Р2', 'прогон: оси и оптимум', runState({
   id: 'run-axes', scene: 'done', rows: 13, clock: '1:12',
@@ -2317,9 +2367,9 @@ const SECTIONS = [
   ['Холст', ['scene', 'zone', 'polygon', 'element', 'element-affects', 'zone-element', 'polygon-edit', 'polygon-vertex-drag', 'polygon-vertex-min', 'polygon-vertex-menu', 'element-delete', 'canvas-menu-object', 'canvas-menu-empty', 'polygon-edge-menu', 'canvas-menu-element', 'canvas-marquee', 'canvas-menu-insert', 'insert-gallery', 'element-error', 'canvas-drop-file']],
   ['Поля', ['field-def', 'field-def-choice', 'field-option-delete', 'field-def-check', 'field', 'field-choice', 'field-check', 'field-list', 'field-pick', 'field-new', 'field-new-tree', 'field-delete']],
   ['Реакции', ['reactions-add', 'zone-cond', 'reactions-kinds', 'reactions-add-case', 'reactions-edit-fx', 'reactions', 'field-commit', 'reactions-choice', 'reactions-hover', 'end-finish', 'end', 'end-cond', 'reactions-op', 'reactions-op-new', 'reactions-event-menu']],
-  ['Клавиатура', ['key', 'focus-order', 'menu-bar', 'group', 'menu-pick', 'cost', 'menu-desc', 'menu-context', 'menu-frame-edit', 'key-record']],
-  ['Сценарий и цель', ['scenario', 'scenario-settings', 'scenario-settings-research', 'goal-check', 'research', 'stage', 'look', 'look-pick', 'look-fonts', 'look-font-pick', 'look-font-custom', 'field-inherit', 'operation-def', 'goal-check-multi', 'goal', 'operation-delete', 'goal-empty', 'look-font-edit']],
-  ['Устройства', ['device', 'devices', 'device-start', 'devices-two', 'device-copy', 'device-copied', 'scene-mirror', 'paste-recalc', 'paste-clear', 'device-preset']],
+  ['Клавиатура', ['key', 'focus-order', 'menu-bar', 'group', 'menu-pick', 'cost', 'menu-desc', 'menu-context', 'menu-frame-edit', 'key-record', 'focus-order-clicks', 'menu-context-object']],
+  ['Сценарий и цель', ['scenario', 'scenario-settings', 'scenario-settings-research', 'goal-check', 'research', 'stage', 'look', 'look-pick', 'look-fonts', 'look-font-pick', 'look-font-custom', 'field-inherit', 'operation-def', 'goal-check-multi', 'goal', 'operation-delete', 'goal-empty', 'look-font-edit', 'stage-delete', 'research-finale-new', 'scenario-kind']],
+  ['Устройства', ['device', 'devices', 'device-start', 'devices-two', 'device-copy', 'device-copied', 'scene-mirror', 'paste-recalc', 'paste-clear', 'device-preset', 'device-custom']],
   ['Маршруты и карта', ['routes', 'routes-empty', 'route-new', 'route-first-link', 'route-first-path', 'route-edit', 'map', 'map-select', 'map-link-sel', 'map-link', 'map-link-menu', 'map-opt', 'map-zoom', 'map-routes-off', 'scene-ms', 'scene-ms-place', 'scene-ms-trap', 'scene-ms-draw', 'scene-ms-enter', 'scene-ms-link', 'scene-ms-fail', 'scene-ms-menu', 'scene-ms-menu-folded', 'map-link-action', 'scene-ms-all', 'scene-ms-final', 'scene-ms-key', 'scene-ms-final-event']],
   ['Прогон', ['run-device', 'run', 'run-done', 'run-axes', 'run-research', 'route-record', 'run-context']],
   ['Изображения', ['images-open', 'images-drag', 'library', 'upload-drop', 'upload', 'library-view', 'library-small', 'library-menu', 'library-preview', 'library-folder', 'replace-menu', 'replace-size', 'fragment', 'fragment-menu', 'fragment-mark', 'library-move', 'replace-done', 'replace-gallery', 'library-folder-off', 'library-folder-synced', 'library-rename', 'images-folder-new', 'images-folder-menu', 'library-replaced', 'images-folder-delete', 'library-folder-paused']],

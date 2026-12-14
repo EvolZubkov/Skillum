@@ -49,7 +49,7 @@ ${ff('Стартовая сцена', start)}`;
 export function devicesPanel(o = {}) {
   // Order in the list is the priority; the screen size sits under the name, so the list fits the inspector.
   const list = (o.two ? DEVICES : DEVICES.slice(0, 1)).map((d) => [ic('grip-vertical', 14), `<div class="ou-stack ou-stack--gap-0">${txt(d.title, 'body-s')}${txt(d.size, 'caption tone-muted')}</div>`, ibtn('trash-2', 'Убрать устройство')]);
-  const menu = o.menu ? `<div class="ou-menu ou-menu--sm" role="menu" aria-label="Предустановки" style="position:absolute;left:0;top:calc(100% + var(--ou-space-1));z-index:50;white-space:nowrap">${PRESETS.map(([t, items]) => `<div class="ou-menu__label">${t}</div>${items.map(([n, s]) => `<button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-text"><span class="ou-menu__item-title">${n}</span></span><span class="ou-menu__item-meta">${s}</span></button>`).join('')}`).join('')}<div class="ou-menu__divider"></div><button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-ico">${ic('plus', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Своё устройство…</span></span></button></div>` : '';
+  const menu = o.menu ? `<div class="ou-menu ou-menu--sm" role="menu" aria-label="Предустановки" style="position:absolute;left:0;top:calc(100% + var(--ou-space-1));z-index:50;white-space:nowrap">${PRESETS.map(([t, items]) => `<div class="ou-menu__label">${t}</div>${items.map(([n, s]) => `<button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-text"><span class="ou-menu__item-title">${n}</span></span><span class="ou-menu__item-meta">${s}</span></button>`).join('')}`).join('')}<div class="ou-menu__divider"></div><button type="button" class="ou-menu__item" role="menuitem" onclick="showState(null,'device-custom')"><span class="ou-menu__item-ico">${ic('plus', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Своё устройство…</span></span></button></div>` : '';
   // Adding is the «+» of the «Устройства» row; its presets menu opens there (o.menu returns only the menu).
   if (o.menu === 'only') return menu;
   return phead('Сценарий', 'Устройства');
@@ -83,3 +83,16 @@ ${txt('Сцены копируются целиком: скриншоты, зо�
 }
 
 void grow;
+/**
+ * Body of «Своё устройство» (card 9.11): a desktop device with a screen not in the presets. The screen is in CSS
+ * pixels, the screenshots are the screen times the DPR; the type is fixed until step Р5.
+ * @returns {string}
+ */
+export function customDeviceBody() {
+  return col(`${ff('Название', inp('Монитор 2560 × 1080', { label: 'Название' }))}
+${ff('Тип', txt('Компьютер: мышь и клавиатура', 'body-s'))}
+<div class="ou-formgroup ou-formgroup--two" style="grid-template-columns:repeat(2,minmax(0,1fr))">${ff('Ширина экрана, CSS px', inp('2560', { label: 'Ширина экрана' }))}${ff('Высота экрана, CSS px', inp('1080', { label: 'Высота экрана' }))}</div>
+${ff('DPR', sel('1', ['1', '1,25', '1,5', '2'], { label: 'DPR' }), { desc: 'Сколько пикселей скриншота приходится на пиксель экрана' })}
+${ff('Размер скриншотов, px', txt('2560 × 1080', 'body-m'))}
+${txt('Экран — целое от 320 до 7680 по каждой стороне. Своё устройство нельзя добавить дважды с тем же экраном и DPR', 'caption tone-muted')}`);
+}

@@ -281,7 +281,7 @@ export function tree(o = {}) {
   }).join('');
   let stageNodes;
   if (o.stages) {
-    stageNodes = STAGES.map((st) => {
+    stageNodes = (o.stageList ?? STAGES).map((st) => {
       const list = st.scenes.filter((id) => ids.includes(id));
       const stageLine = o.place?.kind === 'stage' && o.place.before === st.id ? placeline : '';
       return stageLine + node({ label: st.title, icon: 'layers', meta: `сцен ${list.length}`, open: !(o.collapsed ?? []).includes(st.id), sel: sel.kind === 'stage' && sel.id === st.id, kids: stageBody(list, st.id), cls: o.drag && list.includes(o.drag.before) ? 'is-droptarget' : '' });
@@ -315,7 +315,7 @@ export function tree(o = {}) {
   // «Сцены» (owner, 2026-12-12): the scenes, or the stages holding them, are a section of the root like «Поля» and
   // «Маршруты», not a run of rows among the sections. Without stages the scenes lie straight in it.
   const nScenes = o.sceneCount ?? (empty ? 0 : ids.length);
-  const scenes = node({ label: 'Сцены', icon: 'app-window', meta: o.stages ? `сцен ${nScenes} · этапов ${STAGES.length}` : String(nScenes), open: true, sel: sel.kind === 'scenes', kids: stageNodes });
+  const scenes = node({ label: 'Сцены', icon: 'app-window', meta: o.stages ? `сцен ${nScenes} · этапов ${(o.stageList ?? STAGES).length}` : String(nScenes), open: true, sel: sel.kind === 'scenes', kids: stageNodes });
   const root = node({ label: 'Регистрация входящего письма', icon: 'clipboard-list', open: true, sel: sel.kind === 'scenario', kids: `${fields}${operations}${menus}${goal}${look}${devices}${routes}${scenes}` });
   // While the tree waits for a place, row actions are hidden: «+» and «…» would start another action (owner, 2026-10-19).
   const rows = o.place ? root.replace(/<button type="button" class="ou-iconbtn[^"]*" aria-label="(Добавить|Действия)"[^>]*>[\s\S]*?<\/button>/g, '') : root;

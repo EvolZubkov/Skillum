@@ -35,6 +35,7 @@ import {
   type FieldDef,
   type FieldPlacement,
   type MenuDef,
+  type MenuItem,
   type MenuPlace,
   type Reactions,
   type Route,
@@ -1047,6 +1048,24 @@ class ModelCheck {
     });
   }
 
+  /**
+   * The title of a scene of another device a menu item's description goes to, if any (decision Э7-5).
+   *
+   * @param v - The device of the place.
+   * @param item - The item, read from the description.
+   * @returns The scene title, or `undefined` when every target is on this device or nowhere.
+   */
+  private foreignGoto(v: Variant, item: MenuItem): string | undefined {
+    for (const id of gotoTargets([item.branches, item.otherwise])) {
+      if (v.scenes.some((x) => x.id === id)) continue;
+      for (const other of this.s.variants) {
+        const sc = other.id === v.id ? undefined : other.scenes.find((x) => x.id === id);
+        if (sc) return sceneName(sc);
+      }
+    }
+    return undefined;
+  }
+
   /** Does a chain of submenus lead from a menu back to it? */
   private submenuLoop(start: string): boolean {
     const seen = new Set<string>();
@@ -1166,13 +1185,33 @@ class ModelCheck {
     if (p.close !== undefined && !isDouble(def, p)) this.err(`${what}: реакции закрытия бывают только у сцены-дубля раскрытого меню`);
     // The reactions of an item are placed at the menu place: the «Реакции» tab learns menu items with stage Э7.
     for (const { item } of items) {
-      if (item.submenu === undefined) this.checkEventReactions(itemReactions(p, item), "action", `${what}: пункт «${item.title}»`, scope, scenes, graph);
+      if (item.submenu !== undefined) continue;
+      // The description is common to every device, the scenes are not (decision Э7-5): an item the place does not
+      // override, going to a scene of another device, has no pair here — said once, not as a missing scene.
+      const foreign = p.override?.[item.id] === undefined ? this.foreignGoto(v, item) : undefined;
+      if (foreign) {
+        this.err(`${what}: пункт «${item.title}» ведёт на сцену ${foreign} другого устройства — у неё нет пары на устройстве «${v.title}», задайте переход пункта на этой сцене`);
+        continue;
+      }
+      this.checkEventReactions(itemReactions(p, item), "action", `${what}: пункт «${item.title}»`, scope, scenes, graph);
     }
     if (p.close) this.checkEventReactions(p.close, "enter", `${what}: закрытие`, scope, scenes, graph);
   }
 }
 
 // ── The scene graph of a device ───────────────────────────────────────────────
+
+/** Every `goto` target inside reactions, at any depth. */
+function gotoTargets(node: unknown, out: string[] = []): string[] {
+  if (Array.isArray(node)) for (const x of node) gotoTargets(x, out);
+  else if (node && typeof node === "object") {
+    for (const [k, x] of Object.entries(node)) {
+      if (k === "goto" && typeof x === "string") out.push(x);
+      else gotoTargets(x, out);
+    }
+  }
+  return out;
+}
 
 class SceneGraph {
   private readonly edges = new Map<string, { to: string; conditional: boolean }[]>();

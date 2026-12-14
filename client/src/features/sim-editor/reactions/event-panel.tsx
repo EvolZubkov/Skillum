@@ -73,7 +73,7 @@ export function EventPanel(p: EventPanelProps) {
   const { scenario: s, variant: v, scene: sc } = p;
   const event = eventOf(p.sel.event);
   const addr: EventAddr = { device: p.sel.device, scene: p.sel.scene, event };
-  const r = reactionsOfEvent(sc, event) ?? {};
+  const r = reactionsOfEvent(sc, event, s) ?? {};
   const kind = eventKind(event);
   const refusal = kind === "zone" || kind === "key";
   const layout = layoutOf(r);

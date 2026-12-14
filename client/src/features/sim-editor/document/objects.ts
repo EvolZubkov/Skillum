@@ -430,8 +430,9 @@ export function setZoneRadius(s: Scenario, device: string, scene: string, zone: 
 }
 
 /**
- * Sets the plain properties of a zone the inspector edits: title, action, hint (card 4.2). An empty string
- * removes an optional property; the action `click` is the default and is not stored.
+ * Sets the plain properties of a zone the inspector edits: title, action, hint (card 4.2); the cost and the image in
+ * focus (card 7.6, plan Э7, task 3). An empty string removes an optional property, `cost: null` returns the cost «как
+ * в сценарии»; the action `click` is the default and is not stored. A negative cost is refused.
  *
  * @param s - The scenario.
  * @param device - The device id.
@@ -441,8 +442,10 @@ export function setZoneRadius(s: Scenario, device: string, scene: string, zone: 
  * @returns The new scenario or `null` when nothing changes.
  */
 export function setZoneProps(
-  s: Scenario, device: string, scene: string, zone: string, patch: { title?: string; action?: Zone["action"]; hint?: string },
+  s: Scenario, device: string, scene: string, zone: string,
+  patch: { title?: string; action?: Zone["action"]; hint?: string; cost?: number | null; focusMedia?: string },
 ): Scenario | null {
+  if (patch.cost != null && !(Number.isFinite(patch.cost) && patch.cost >= 0)) return null;
   return withZone(s, device, scene, zone, (z) => {
     const next: Zone = { ...z };
     let changed = false;
@@ -463,6 +466,22 @@ export function setZoneProps(
       if (h !== z.hint) {
         if (h === undefined) delete next.hint;
         else next.hint = h;
+        changed = true;
+      }
+    }
+    if (patch.cost !== undefined) {
+      const c = patch.cost ?? undefined;
+      if (c !== z.cost) {
+        if (c === undefined) delete next.cost;
+        else next.cost = c;
+        changed = true;
+      }
+    }
+    if (patch.focusMedia !== undefined) {
+      const m = patch.focusMedia || undefined;
+      if (m !== z.focusMedia) {
+        if (m === undefined) delete next.focusMedia;
+        else next.focusMedia = m;
         changed = true;
       }
     }

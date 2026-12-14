@@ -22,12 +22,12 @@ describe("дерево «Структура»", () => {
     const root = buildTree(base());
     expect(root.label).toBe("Регистрация письма");
     expect(labels(root)).toEqual([
-      ["Поля", "0"], ["Операции", "0"], ["Цель", "проверок 0"], ["Вид информационной системы", ""], ["Устройства", "1"], ["Сцены", "0"],
+      ["Поля", "0"], ["Операции", "0"], ["Меню", "0"], ["Цель", "проверок 0"], ["Вид информационной системы", ""], ["Устройства", "1"], ["Сцены", "0"],
     ]);
     const scenes = root.children!.at(-1)!;
     expect(labels(scenes)).toEqual([["Монитор WUXGA", "сцен 0"]]);
     expect(scenes.children![0].children![0]).toMatchObject({ label: "Сцен пока нет", placeholder: true });
-    expect(root.children![4].children![0]).toMatchObject({ label: "Монитор WUXGA", meta: "1920 × 1200" });
+    expect(root.children![5].children![0]).toMatchObject({ label: "Монитор WUXGA", meta: "1920 × 1200" });
   });
 
   it("сцены по порядку, у стартовой — значок, миниатюра — первое изображение сцены", () => {
@@ -40,10 +40,10 @@ describe("дерево «Структура»", () => {
     expect(root.children!.at(-1)!.meta).toBe("2");
   });
 
-  it("«+»: у «Сцен» и папки устройства — сцена, у сцены — меню типов, у «Полей» — виды поля, у «Операций» — операция (Э4), у прочих разделов — объект следующего этапа", () => {
+  it("«+»: у «Сцен» и папки устройства — сцена, у сцены — меню типов, у «Полей» — виды поля, у «Операций» — операция (Э4), у «Устройств» — предустановки (Э7)", () => {
     const root = buildTree(withScenes("a"));
     const byLabel = Object.fromEntries(root.children!.map((c) => [c.label, c.add]));
-    expect(byLabel).toMatchObject({ Поля: "fieldMenu", Операции: "operation", Устройства: "later", Сцены: "scene" });
+    expect(byLabel).toMatchObject({ Поля: "fieldMenu", Операции: "operation", Устройства: "deviceMenu", Сцены: "scene" });
     // No operation and no field: a goal check has nothing to name, «+» stands disabled with a tip (card 8.17).
     expect(byLabel["Цель"]).toBe("goalCheck");
     expect(root.children!.find((c) => c.label === "Цель")?.addOff).toMatch(/^Сначала добавьте поле или операцию/);
@@ -56,7 +56,7 @@ describe("дерево «Структура»", () => {
   it("у исследовательского сценария нет «Операций» и «Цели»", () => {
     const s = { ...base(), kind: "research" as const };
     delete (s as Partial<Scenario>).goal;
-    expect(buildTree(s).children!.map((c) => c.label)).toEqual(["Поля", "Вид информационной системы", "Устройства", "Сцены"]);
+    expect(buildTree(s).children!.map((c) => c.label)).toEqual(["Поля", "Меню", "Вид информационной системы", "Устройства", "Сцены"]);
   });
 
   it("этапы: «Сцены» считает сцены и этапы, у каждого этапа папка устройства", () => {
@@ -74,7 +74,7 @@ describe("дерево «Структура»", () => {
     const root = buildTree(withScenes("a", "b"));
     const open = new Set(defaultExpanded(root));
     expect(visibleRows(root, open).map((r) => r.label)).toEqual([
-      "Регистрация письма", "Поля", "Операции", "Цель", "Вид информационной системы", "Устройства", "Сцены", "Монитор WUXGA", "a", "b",
+      "Регистрация письма", "Поля", "Операции", "Меню", "Цель", "Вид информационной системы", "Устройства", "Маршруты", "Сцены", "Монитор WUXGA", "a", "b",
     ]);
     const b = selectionKey({ kind: "scene", device: DEVICE, scene: "scene-2" });
     expect(ancestorsOf(root, b).length).toBe(3);

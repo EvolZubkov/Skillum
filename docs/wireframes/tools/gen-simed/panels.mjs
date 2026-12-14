@@ -461,10 +461,15 @@ ${btn('Добавить веху', { v: 'ghost', s: 's', icon: 'plus' })}`;
 }
 
 /**
- * Focus order of the form scene.
+/** The objects clicked so far in «Задать кликами» (card 7.11), in the order of the clicks. */
+const CLICKED = ['… корреспондент', 'рег. номер', 'тема', 'Исполнитель'];
+
+/**
+ * Focus order of the form scene; with `clicks` — the mode «Задать кликами» (card 7.11).
+ * @param {{clicks?: boolean}} [o]
  * @returns {string}
  */
-export function orderPanel() {
+export function orderPanel(o = {}) {
   const items = [
     ['… корреспондент', 'зона'], ['рег. номер', 'поле'], ['тема', 'поле'], ['Исполнитель', 'зона'],
     ['▾ исполнитель', 'зона'], ['Способ доставки', 'поле'], ['Срочный', 'поле'], ['Сохранить и закрыть', 'зона'], ['Сохранить', 'зона'], ['Отмена', 'зона'],
@@ -472,9 +477,18 @@ export function orderPanel() {
   return `${phead('Карточка документа', 'Порядок обхода')}
 ${ff('Фокус при входе', sel('Нет фокуса', ['Нет фокуса', ...items.map((i) => i[0])], { label: 'Фокус при входе' }))}
 ${ff('Кнопка по умолчанию', sel('Сохранить и закрыть', ['Нет', 'Сохранить и закрыть', 'Сохранить'], { label: 'Кнопка по умолчанию' }))}
-${row(`<h3 class="ou-text ou-text--heading-s">Порядок Tab</h3>${grow}${btn('Задать кликами', { v: 'secondary', s: 's', icon: 'mouse-pointer-click' })}`)}
+${o.clicks
+    // «Задать кликами» (card 7.11): the order is built anew from the clicks; the objects not clicked yet wait below.
+    ? `${row(`<h3 class="ou-text ou-text--heading-s">Порядок Tab · задаётся кликами</h3>`)}
+${grid(['№', 'Что', 'Вид'], [
+    ...CLICKED.map((t, i) => [String(i + 1), t, items.find((x) => x[0] === t)[1]]),
+    ...items.filter(([t]) => !CLICKED.includes(t)).map(([t, k]) => [txt('—', 'body-s tone-muted'), txt(t, 'body-s tone-muted'), txt(k, 'body-s tone-muted')]),
+  ], { center: [0] })}
+${txt(`Задано ${CLICKED.length} из ${items.length}. Кликните следующий объект на сцене; повторный клик по объекту с номером убирает его и всё после него. Объекты без номера в обход не войдут`, 'caption tone-muted')}
+${row(`${btn('Готово (Enter)', { v: 'primary', s: 's', icon: 'check', go: 'focus-order' })}${btn('Отмена (Esc)', { v: 'ghost', s: 's', go: 'focus-order' })}`)}`
+    : `${row(`<h3 class="ou-text ou-text--heading-s">Порядок Tab</h3>${grow}${btn('Задать кликами', { v: 'secondary', s: 's', icon: 'mouse-pointer-click', go: 'focus-order-clicks' })}`)}
 ${grid(['', '№', 'Что', 'Вид', ''], items.map(([t, k], i) => [ic('grip-vertical', 14), String(i + 1), t, k, ibtn('x', 'Убрать из обхода')]), { center: [1] })}
-${btn('Добавить в обход', { v: 'ghost', s: 's', icon: 'plus' })}`;
+${btn('Добавить в обход', { v: 'ghost', s: 's', icon: 'plus' })}`}`;
 }
 
 /**
@@ -929,7 +943,7 @@ export function eventPanel(sceneId, source, over = {}, o = {}) {
     const KIND = { goto: 'Перейти на сцену', show: 'Показать', hide: 'Скрыть', toggle: 'Переключить видимость', set: 'Вписать значение', clear: 'Очистить поле', refuse: 'Отказ системы', operation: 'Отметить операцию', finish: 'Завершить прогон', fail: 'Провал' };
     const k = Object.keys(KIND).find((x) => e[x] !== undefined);
     const tgt = e.goto ? SCENE_TITLE[e.goto] : e.set ? FT[e.set] : e.clear ? FT[e.clear] : (e.show ?? e.hide ?? e.toggle ?? '');
-    const editor = open ? popover('Реакция', `${ff('Что сделать', full(sel(KIND[k], EFFECTS, { label: 'Реакция' })))}${k === 'fail' ? `${ff('Название ошибки', inp(e.error ?? '', { label: 'Название ошибки', ph: 'для протокола и аналитики' }))}${ff('Сообщение участнику', area(e.message ?? '', { label: 'Сообщение участнику' }))}${txt('Прогон заканчивается провалом сразу, проверки цели не смотрятся', 'caption tone-muted')}` : k === 'finish' ? (o.research ? `${ff('Финал', sel('Зарегистрировал документ', ['Зарегистрировал документ', 'Удалил документ', 'Новый финал…'], { label: 'Финал' }))}${sw('Целевой финал', true)}${ff('Сообщение участнику', area('Документ зарегистрирован в журнале входящих.', { label: 'Сообщение участнику' }))}` : `${ff('Сообщение участнику', area(e.message ?? '', { label: 'Сообщение участнику' }))}${txt('Исход решают проверки цели: успех, частичный успех, иначе провал. Все реакции «Завершить прогон» устройства стоят на одной сцене — это его финал', 'caption tone-muted')}`) : k === 'operation' ? opEditor(e) : k === 'refuse' ? '' : `${ff('С чем', full(sel(tgt, e.goto ? SCENE_OPTS : [tgt], { label: 'С чем' })))}${ff('Задержка, мс', inp(e.delayMs ? String(e.delayMs) : '', { label: 'Задержка, мс', ph: 'нет', w: 'var(--wf-size-100)' }))}`}`, 'Убрать реакцию') : '';
+    const editor = open ? popover('Реакция', `${ff('Что сделать', full(sel(KIND[k], EFFECTS, { label: 'Реакция' })))}${k === 'fail' ? `${ff('Название ошибки', inp(e.error ?? '', { label: 'Название ошибки', ph: 'для протокола и аналитики' }))}${ff('Сообщение участнику', area(e.message ?? '', { label: 'Сообщение участнику' }))}${txt('Прогон заканчивается провалом сразу, проверки цели не смотрятся', 'caption tone-muted')}` : k === 'finish' ? (o.research ? `${o.newFinale ? ff('Финал', inp('', { label: 'Название нового финала', ph: 'Название финала' }), { desc: 'Enter — добавить, Esc — вернуть прежний. Финал появится в списке у всех реакций «Завершить прогон»' }) : ff('Финал', sel('Зарегистрировал документ', ['Зарегистрировал документ', 'Удалил документ', 'Новый финал…'], { label: 'Финал' }))}${sw('Целевой финал', !o.newFinale)}${ff('Сообщение участнику', area('Документ зарегистрирован в журнале входящих.', { label: 'Сообщение участнику' }))}` : `${ff('Сообщение участнику', area(e.message ?? '', { label: 'Сообщение участнику' }))}${txt('Исход решают проверки цели: успех, частичный успех, иначе провал. Все реакции «Завершить прогон» устройства стоят на одной сцене — это его финал', 'caption tone-muted')}`) : k === 'operation' ? opEditor(e) : k === 'refuse' ? '' : `${ff('С чем', full(sel(tgt, e.goto ? SCENE_OPTS : [tgt], { label: 'С чем' })))}${ff('Задержка, мс', inp(e.delayMs ? String(e.delayMs) : '', { label: 'Задержка, мс', ph: 'нет', w: 'var(--wf-size-100)' }))}`}`, 'Убрать реакцию') : '';
     // The line is a button: on hover its background lights up and a pencil shows next to the remove button.
     const hover = o.hoverFx === fxIdx - 1;
     return `<div class="tb-simed-sw__fx${open ? ' is-editing' : ''}${hover ? ' is-hover' : ''}" role="button" tabindex="0"${open ? ' style="position:relative"' : ''}><span class="tb-simed-sw__arrow" aria-hidden="true">→</span>${txt(`${effectText(e).replace(/^./, (c) => c.toLowerCase())}${e.delayMs ? `, через ${delayText(e)}` : ''}`, 'body-s')}<span class="tb-simed-sw__edit">${ibtn('pencil', 'Изменить реакцию', { s: 'xs' })}</span>${ibtn('x', 'Убрать реакцию', { s: 'xs' })}${hover ? `<span class="tb-simed-sw__cursor" aria-hidden="true">${ic('mouse-pointer-2', 16)}</span>` : ''}${editor}</div>`;

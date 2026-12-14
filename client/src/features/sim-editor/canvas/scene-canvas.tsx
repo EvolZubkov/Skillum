@@ -19,8 +19,10 @@
  * (card 8.8, decision Э4-9) takes the colour of a pixel of the scene, with a lens around the pointer.
  */
 import {
-  forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode,
+  forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode,
 } from "react";
+import { FocusLayer } from "./focus-layer";
+import { MenuLayer, type MenuPick, type MenuView } from "./menu-layer";
 import { Tag, Text, Tooltip } from "@skillum/ui-kit";
 import { draggedMedia, draggingFiles } from "../gallery/gallery-view";
 import type { Box, FieldPlacement, Scenario, Scene, Zone } from "@shared/sim/contract";
@@ -131,6 +133,17 @@ export interface SceneCanvasProps {
   /** The frame of a new place waiting for its field. */
   pendingFrame?: Box | null;
   dispatch: Dispatch<EditorAction>;
+  /** The selected place or level of a menu on this scene (cards 7.3, 7.4, 7.8). */
+  menuView?: MenuView | null;
+  /** «Расставить рамки» (card 7.5). */
+  menuPick?: MenuPick | null;
+  onMenuFrame?: (item: string, frame: Box | null) => void;
+  onMenuPick?: (item: string | null, edit: boolean) => void;
+  onMenuDone?: () => void;
+  /** «Показывать порядок обхода»: the numbers and the line of the Tab order (card 7.2). */
+  showOrder?: boolean;
+  /** «Показывать вид в фокусе»: the target whose look in focus is drawn (card 7.6). */
+  focused?: string | null;
   /** After a zone is drawn the tool returns to «Выбор» (decision Э3-7). */
   onToolDone: () => void;
   /** The scale of the view, for the zoom control of the toolbar. */
@@ -274,6 +287,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
   }, [lens]);
   const sceneW = size.w;
   const sceneH = size.h;
+  const markerId = `tb-simed-fo-${useId().replace(/:/g, "")}`;
 
   const viewport = useCallback(() => {
     const r = stage.current?.getBoundingClientRect();
@@ -810,6 +824,22 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
           {owner}
           {places}
           {boxZones}
+          {p.menuView && (
+            <MenuLayer
+              scenario={shown}
+              scene={scene}
+              size={size}
+              view={p.menuView}
+              pick={p.menuPick ?? null}
+              boxStyle={boxStyle}
+              onFrame={p.onMenuFrame}
+              onPick={p.onMenuPick}
+              onDone={p.onMenuDone}
+            />
+          )}
+          {(p.showOrder || p.focused) && (
+            <FocusLayer scenario={shown} scene={scene} size={size} order={p.showOrder === true} focused={p.focused ?? null} boxStyle={boxStyle} markerId={markerId} />
+          )}
           <svg className="tb-simed-overlay" viewBox={`0 0 ${sceneW} ${sceneH}`} preserveAspectRatio="none" aria-hidden="true">
             {polyZones.map((z) => {
               const selected = isSel({ kind: "zone", id: z.id });

@@ -21,6 +21,8 @@ export interface CanvasMenuState {
   canPaste: boolean;
   /** Why the test run cannot start; `null` or absent — it can (decision Э5-2). */
   runHint?: string | null;
+  /** «Вставка › Меню ▸»: the descriptions the scene can place (plan Э7, task 5). */
+  menuItems?: MenuEntry[];
 }
 
 /** The tip of «Вперёд» and «На передний план» at the top layer. */
@@ -225,7 +227,7 @@ export function emptyMenu(s: CanvasMenuState): Entries {
         ...insertObjectItems(),
         item("insertFieldPlace", "Поле на сцене…", "rectangle-ellipsis"),
         item("insertKey", "Сочетание клавиш", "keyboard"),
-        item("insertMenu", "Меню", "square-menu", { disabled: later }),
+        { ...item("insertMenu", "Меню", "square-menu", { submenu: true, disabled: !s.menuItems?.length }), children: s.menuItems ?? [] },
       ],
     }),
     DIV,

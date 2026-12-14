@@ -9,8 +9,10 @@
  * 3.14, 4.6, 4.15); fields, keys and the rest of a scene come with stage Э4.
  */
 import type { FieldDef, FieldPlacement, Scenario, Scene, Variant } from "@shared/sim/contract";
+import { focusOrder } from "@shared/sim/focus";
 import { selectionKey, type Selection } from "../document/selection";
 import { goalCheckName } from "../document/goal";
+import { shotMismatch } from "../document/devices";
 
 /** What «+» on a selected row does (decision 40). */
 export type TreeAdd =
@@ -26,6 +28,14 @@ export type TreeAdd =
   | "operation"
   /** Adds a goal check with a first condition and selects it (plan Э4, task 6). */
   | "goalCheck"
+  /** Adds an empty route to the device of the row (card 10.2). */
+  | "route"
+  /** Opens «В устройство: …» of a new route, or adds it to the only device (card 10.2, decision 113). */
+  | "routeMenu"
+  /** Opens the presets of a new device (plan Э7, task 6, card 9.2). */
+  | "deviceMenu"
+  /** Opens the menu of the kinds of a new menu description (plan Э7, task 5). */
+  | "menuDef"
   /** Adds an object of a later stage: stands in place, disabled. */
   | "later";
 
@@ -57,6 +67,12 @@ export interface TreeItem {
   locked?: boolean;
   /** The row has a «…» menu of its own. */
   menu?: boolean;
+  /** The colour of the icon: a route's colour on the map (owner, 2026-10-18). */
+  iconColor?: string;
+  /** A warning mark with this tip: a screenshot of another size (card 9.6). */
+  warn?: string;
+  /** The row can be dragged: a scene to another place, a device to another priority (cards 3.5, 9.2). */
+  drag?: boolean;
   /** A field place the participant edits: the `user-pen` mark (card 3.15). */
   editable?: boolean;
   /** A muted row: an event of the «Реакции» tab without reactions (card 6.1). */
@@ -179,7 +195,83 @@ function sceneChildren(s: Scenario, v: Variant, sc: Scene): TreeItem[] {
     if (keys.length) actions.push({ key: `${at}|keys`, sel: own, label: "Сочетания клавиш", meta: String(keys.length), open: true, children: keys });
     out.push({ key: `${at}|actions`, sel: own, label: "Действия", meta: String(zones.length + keys.length), open: true, children: actions });
   }
+  const menuRows = menuPlaceRows(s, v, sc);
+  if (menuRows.length) out.push({ key: `${at}|menus`, sel: own, label: "Меню", icon: "square-menu", meta: String(menuRows.length), open: true, children: menuRows });
+  // «Навигация клавиатурой» › «Порядок обхода» (card 7.2): how Tab walks the scene.
+  const order: Selection = { kind: "focusOrder", device: v.id, scene: sc.id };
+  const n = focusOrder(sc).length;
+  out.push({
+    key: `${at}|nav`, sel: own, label: "Навигация клавиатурой", open: false,
+    children: [{ key: selectionKey(order), sel: order, label: "Порядок обхода", icon: "list-ordered", meta: n ? String(n) : "—" }],
+  });
   return out;
+}
+
+/** The icon of a menu description by its kind (card 7.7). */
+export const MENU_ICON: Record<"bar" | "drop" | "context", string> = { bar: "panel-top", drop: "square-menu", context: "square-mouse-pointer" };
+
+/**
+ * The places of menus on a scene (cards 7.3, 7.4, 7.8): a place with the frames of its items, and after it every
+ * expanded level it holds — the picture of the level with the frames of its items, as an element holds its zones.
+ *
+ * @param s - The scenario.
+ * @param v - The device.
+ * @param sc - The scene.
+ * @returns The rows of the scene's «Меню».
+ */
+function menuPlaceRows(s: Scenario, v: Variant, sc: Scene): TreeItem[] {
+  const out: TreeItem[] = [];
+  const title = (id: string) => s.menus?.find((m) => m.id === id)?.title ?? id;
+  const itemTitle = (id: string) => s.menus?.flatMap((m) => m.items).find((it) => it.id === id)?.title ?? id;
+  for (const p of sc.menus ?? []) {
+    const def = s.menus?.find((m) => m.id === p.menu);
+    const sel: Selection = { kind: "menuPlace", device: v.id, scene: sc.id, menu: p.menu };
+    const at = selectionKey(sel);
+    const frames = (list: { item: string }[], key: string, own: Selection): TreeItem[] =>
+      list.map((f) => ({ key: `${key}|${f.item}`, sel: own, label: itemTitle(f.item), icon: "square-dashed-mouse-pointer" }));
+    const picture = (media: string, list: { item: string }[], key: string, own: Selection): TreeItem => ({
+      key: `${key}|pic`, sel: own, label: media, mono: true, thumb: s.media.find((m) => m.id === media)?.file, open: true, children: frames(list, key, own),
+    });
+    if (def?.kind === "context") {
+      const root = p.levels?.find((l) => l.item === p.menu);
+      const on = p.on?.[0];
+      out.push({
+        key: at, sel, label: `${title(p.menu)}${on ? ` · на «${contextObjectTitle(s, sc, on)}»` : ""}`, icon: MENU_ICON.context,
+        ...(root ? { children: [picture(root.media, root.items, at, sel)], open: true } : {}),
+      });
+    } else {
+      out.push({
+        key: at, sel, label: title(p.menu), icon: MENU_ICON[def?.kind ?? "bar"], meta: `рамок ${(p.items ?? []).length}`,
+        children: frames(p.items ?? [], at, sel),
+      });
+    }
+    for (const l of p.levels ?? []) {
+      if (l.item === p.menu) continue;
+      const lsel: Selection = { kind: "menuLevel", device: v.id, scene: sc.id, menu: p.menu, level: l.item };
+      const sub = s.menus?.flatMap((m) => m.items).find((it) => it.id === l.item)?.submenu;
+      out.push({
+        key: selectionKey(lsel), sel: lsel, label: `${sub ? title(sub) : itemTitle(l.item)} · уровень 1`, icon: MENU_ICON.drop,
+        open: true, children: [picture(l.media, l.items, selectionKey(lsel), lsel)],
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * The title of an object a context menu opens on: a zone, a field place, an element, or the whole scene.
+ *
+ * @param s - The scenario.
+ * @param sc - The scene.
+ * @param on - `zone:<id>`, `field:<field>`, `element:<id>` or `scene`.
+ * @returns The title.
+ */
+export function contextObjectTitle(s: Scenario, sc: Scene, on: string): string {
+  if (on === "scene") return "Вся сцена";
+  const id = on.slice(on.indexOf(":") + 1);
+  if (on.startsWith("zone:")) return sc.zones?.find((z) => z.id === id)?.title ?? id;
+  if (on.startsWith("field:")) return s.fields?.find((f) => f.id === id)?.title ?? id;
+  return id;
 }
 
 /**
@@ -188,22 +280,36 @@ function sceneChildren(s: Scenario, v: Variant, sc: Scene): TreeItem[] {
  * @param s - The scenario.
  * @param v - The device.
  * @param scenes - Its scenes in this folder.
+ * @param stage - The stage of the folder, if any.
  * @returns The rows, or the placeholder.
  */
-function sceneRows(s: Scenario, v: Variant, scenes: Scene[]): TreeItem[] {
+function sceneRows(s: Scenario, v: Variant, scenes: Scene[], stage?: string): TreeItem[] {
   if (!scenes.length) {
-    const sel: Selection = { kind: "sceneFolder", device: v.id };
+    const sel: Selection = stage === undefined ? { kind: "sceneFolder", device: v.id } : { kind: "sceneFolder", device: v.id, stage };
     return [{ key: `${selectionKey(sel)}|empty`, sel, label: "Сцен пока нет", placeholder: true }];
   }
   return scenes.map((sc) => {
     const sel: Selection = { kind: "scene", device: v.id, scene: sc.id };
     const zones = sc.zones?.length ?? 0;
+    const shot = shotMismatch(s, v, sc);
     return {
       key: selectionKey(sel), sel, label: sc.title ?? sc.id, thumb: thumbOf(s, sc), meta: zones ? String(zones) : undefined,
-      start: v.start === sc.id, add: "sceneMenu", menu: true, children: sceneChildren(s, v, sc),
+      start: v.start === sc.id, add: "sceneMenu", menu: true, drag: true, children: sceneChildren(s, v, sc),
+      ...(shot ? { warn: `Скриншот другого размера: нужен ${shot.need.w} × ${shot.need.h}` } : {}),
     };
   });
 }
+
+/** The categorical colours of routes in the order of the list (cards 10.1, 10.2). */
+export const ROUTE_COLORS = ["var(--ou-cat-bti)", "var(--ou-cat-b2o)", "var(--ou-cat-b2c)", "var(--ou-cat-digital)", "var(--ou-cat-business)", "var(--ou-cat-leadership)"];
+
+/**
+ * The colour of the route at a place in its device's list.
+ *
+ * @param i - The index.
+ * @returns A CSS colour.
+ */
+export const routeColor = (i: number) => ROUTE_COLORS[i % ROUTE_COLORS.length];
 
 /**
  * Russian count of scenes for a folder: «сцен N».
@@ -236,9 +342,13 @@ export function buildTree(s: Scenario): TreeItem {
       ops.map((o) => { const sel: Selection = { kind: "operation", operation: o.id }; return { key: selectionKey(sel), sel, label: o.title, icon: "list-checks", meta: inGoal.has(o.id) ? "в цели" : "не задействована", menu: true }; }),
       "operation"));
   }
-  if ((s.menus ?? []).length) {
-    kids.push(section({ kind: "section", section: "menus" }, "Меню", "square-menu", String(s.menus!.length), [], "later"));
-  }
+  // Menu descriptions (decision 58, card 7.7): the scenario's, every scene places them.
+  kids.push(section({ kind: "section", section: "menus" }, "Меню", "square-menu", String((s.menus ?? []).length),
+    (s.menus ?? []).map((m) => {
+      const sel: Selection = { kind: "menu", menu: m.id };
+      return { key: selectionKey(sel), sel, label: m.title ?? m.id, icon: MENU_ICON[m.kind], meta: `пунктов ${m.items.length}` };
+    }),
+    "menuDef"));
   if (control) {
     const checks = s.goal?.checks ?? [];
     const sel: Selection = { kind: "goal" };
@@ -255,24 +365,28 @@ export function buildTree(s: Scenario): TreeItem {
   }
   { const sel: Selection = { kind: "look" }; kids.push({ key: selectionKey(sel), sel, label: "Вид информационной системы", icon: "palette", meta: s.look?.text?.font }); }
   kids.push(section({ kind: "section", section: "devices" }, "Устройства", "monitor-smartphone", String(s.variants.length),
-    s.variants.map((v) => { const sel: Selection = { kind: "device", device: v.id }; return { key: selectionKey(sel), sel, label: v.title, icon: "monitor", meta: `${v.screen.w} × ${v.screen.h}` }; }),
-    "later"));
+    s.variants.map((v) => { const sel: Selection = { kind: "device", device: v.id }; return { key: selectionKey(sel), sel, label: v.title, icon: "monitor", meta: `${v.screen.w} × ${v.screen.h}`, menu: true, drag: s.variants.length > 1 }; }),
+    "deviceMenu"));
   const routes = s.variants.reduce((n, v) => n + (v.routes?.length ?? 0), 0);
-  if (routes) {
+  // «Маршруты» stand once there are scenes to walk (card 10.27); a folder per device, one device included (decision 113).
+  if (routes || s.variants.some((v) => v.scenes.length > 0)) {
     kids.push(section({ kind: "section", section: "routes" }, "Маршруты", "route", String(routes),
       s.variants.map((v) => {
-        const sel: Selection = { kind: "device", device: v.id };
+        const sel: Selection = { kind: "section", section: "routes", device: v.id };
         return {
-          key: `routes|${selectionKey(sel)}`, sel, label: v.title, icon: "monitor", meta: String(v.routes?.length ?? 0),
-          children: (v.routes ?? []).map((r) => { const rs: Selection = { kind: "route", device: v.id, route: r.id }; return { key: selectionKey(rs), sel: rs, label: r.title, icon: "route", meta: `оценка ${r.rating}` }; }),
+          key: selectionKey(sel), sel, label: v.title, icon: "monitor", meta: String(v.routes?.length ?? 0), add: "route" as TreeAdd,
+          children: (v.routes ?? []).map((r, i) => {
+            const rs: Selection = { kind: "route", device: v.id, route: r.id };
+            return { key: selectionKey(rs), sel: rs, label: r.title, icon: "route", iconColor: routeColor(i), meta: `оценка ${String(r.rating).replace(".", ",")}`, menu: true };
+          }),
         };
       }),
-      "later"));
+      "routeMenu"));
   }
   const stages = s.stages ?? [];
   const folder = (v: Variant, scenes: Scene[], stage?: string): TreeItem => {
     const sel: Selection = stage === undefined ? { kind: "sceneFolder", device: v.id } : { kind: "sceneFolder", device: v.id, stage };
-    return { key: selectionKey(sel), sel, label: v.title, icon: "monitor", meta: scenesMeta(scenes.length), add: "scene", children: sceneRows(s, v, scenes) };
+    return { key: selectionKey(sel), sel, label: v.title, icon: "monitor", meta: scenesMeta(scenes.length), add: "scene", menu: true, children: sceneRows(s, v, scenes, stage) };
   };
   const sceneKids = stages.length
     ? stages.map((st) => {

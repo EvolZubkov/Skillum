@@ -2,13 +2,121 @@
  * @module features/sim-editor/run/run-result
  * @description The result card of the author's test run, «Прогон завершён» (card 11.3 `run-done`;
  * PLAN_sim_e5_run.md, task 4): the outcome as a tag, the goal checks with the value each one read and whether it
- * passed, and the share by weights. Stage Р1 shows no axes and no cost here (Р-8, Э5-10).
+ * passed, and the share by weights. Step Р2 (cards 11.4, 11.5; decision Э7-12) adds the axes of the result, efficiency,
+ * accuracy and time, the route recognised, the cost of the run, of the route and the optimum; a research run reads its
+ * finale, efficiency, lostness and the scenes walked. An axis that is off reads «выключена», not a number. The facts
+ * come from the Web Worker of the run: while it computes, «Считается…».
  */
-import { Card, DataGrid, Tag, Text, type DataGridColumn } from "@skillum/ui-kit";
+import { Button, Card, DataGrid, Tag, Text, type DataGridColumn } from "@skillum/ui-kit";
 import type { CheckResult, SimResult } from "@shared/sim/contract";
+import { axesOf } from "@shared/sim/analysis";
 import { costText, fieldValueWords } from "@shared/sim/protocol-rows";
+import { DEFAULT_SIM_PENALTIES } from "@shared/sim/scoring";
 import type { PlayableScenario } from "@shared/sim/variant";
 import { Icon } from "../window/icons";
+import type { RunFactsState } from "./use-run-facts";
+
+/** What is said while the facts are computed. */
+const BUSY = "Считается…";
+
+/** Why «Показать оптимум на карте» waits: the map comes with stage Э8 (decision Э7-1). */
+const MAP_LATER = "Появится на следующих этапах редактора";
+
+/**
+ * A share in [0; 1] with two decimals and a comma: «0,71».
+ *
+ * @param n - The share.
+ * @returns The text.
+ */
+const shareText = (n: number) => n.toFixed(2).replace(".", ",");
+
+/**
+ * One tile of the axes: a number, or a muted word when there is none (card 11.4, problem 4).
+ *
+ * @param p - The head and the value; `muted` — a word instead of a number.
+ * @returns The tile.
+ */
+function Tile(p: { head: string; value: string; muted?: boolean; title?: string }) {
+  return (
+    <div className="ou-kpi" title={p.title}>
+      <div className="ou-kpi__head">{p.head}</div>
+      {p.muted ? <Text variant="body-s" tone="muted">{p.value}</Text> : <div className="ou-kpi__value">{p.value}</div>}
+    </div>
+  );
+}
+
+/**
+ * Pairs of a name and a value under the tiles.
+ *
+ * @param p - The pairs.
+ * @returns The list.
+ */
+function Pairs(p: { rows: [string, string][] }) {
+  return (
+    <dl className="tb-simed-kv">
+      {p.rows.map(([a, b]) => <div key={a} style={{ display: "contents" }}><dt>{a}</dt><dd>{b}</dd></div>)}
+    </dl>
+  );
+}
+
+/**
+ * The axes and costs of a finished run (cards 11.4, 11.5).
+ *
+ * @param p - The result, the played scenario and the facts.
+ * @returns The block.
+ */
+export function RunAxes(p: { result: SimResult; scenario: PlayableScenario; facts: RunFactsState | null }) {
+  if (!p.facts) return null;
+  if (p.facts.status === "busy") return <Text variant="body-s" tone="muted">{BUSY}</Text>;
+  if (p.facts.status === "error") return <Text variant="body-s" tone="muted">{`Оси не посчитаны: ${p.facts.reason}`}</Text>;
+  const { analysis: a, entered, bestScenes } = p.facts.facts;
+  const route = a.route ? `${a.route.title} · оценка ${costText(a.route.rating)}` : "не распознан";
+  const noEfficiency = "Нет маршрута и оптимума — эффективность не оценивается";
+  if (p.scenario.kind === "research") {
+    const fin = p.result.finale;
+    return (
+      <>
+        <div className="ou-lgrid ou-lgrid--cols-3 ou-lgrid--gap-1">
+          {a.efficiency === null ? <Tile head="Эффективность" value="не оценивается" muted title={noEfficiency} /> : <Tile head="Эффективность" value={shareText(a.efficiency)} />}
+          {a.lostness === null ? <Tile head="Потерянность" value="не оценивается" muted /> : <Tile head="Потерянность" value={shareText(a.lostness)} />}
+          <Tile head="Сцен" value={bestScenes === null ? String(entered) : `${entered} из ${bestScenes}`} />
+        </div>
+        <Text variant="caption" tone="muted">
+          {bestScenes === null ? "Сцен — сколько раз участник входил в сцены" : "Сцен — сколько раз участник входил в сцены из числа сцен лучшего пути"}
+        </Text>
+        <Pairs rows={[
+          ["Финал", fin ? `${fin.title}${fin.target ? " · целевой" : ""}` : "—"],
+          ["Маршрут", route],
+          ["C(прогон)", costText(a.cost)],
+          ["C* оптимум", a.optimum === null ? "не посчитан" : costText(a.optimum)],
+        ]}
+        />
+      </>
+    );
+  }
+  const norm = p.scenario.settings.normSeconds;
+  const axes = axesOf(p.result, a, { countPartial: true, penalties: DEFAULT_SIM_PENALTIES, efficiency: true, time: !!norm }, norm);
+  return (
+    <>
+      <div className="ou-lgrid ou-lgrid--cols-2 ou-lgrid--gap-1">
+        <Tile head="Результат" value={shareText(axes.result)} title={a.belowThreshold ? "Эффективность ниже порога — результат 0" : undefined} />
+        {a.efficiency === null ? <Tile head="Эффективность" value="не оценивается" muted title={noEfficiency} /> : <Tile head="Эффективность" value={shareText(axes.efficiency)} />}
+        <Tile head="Точность" value={shareText(axes.accuracy)} />
+        {norm ? <Tile head="Время" value={shareText(axes.time)} /> : <Tile head="Время" value="выключена" muted title="У сценария нет нормы времени" />}
+      </div>
+      <Pairs rows={[
+        ["Маршрут", route],
+        ["Стоимость прогона", costText(a.cost)],
+        ["Стоимость маршрута", a.route?.cost == null ? "—" : costText(a.route.cost)],
+        ["Оптимум", a.optimum === null ? "не посчитан" : costText(a.optimum)],
+      ]}
+      />
+      <div>
+        <Button variant="ghost" size="s" leadingIcon={<Icon name="waypoints" />} disabled title={MAP_LATER}>Показать оптимум на карте</Button>
+      </div>
+    </>
+  );
+}
 
 /** The outcome tag: words and tone. */
 type OutcomeTag = { text: string; tone: "success" | "warning" | "error" | "neutral" };
@@ -49,10 +157,10 @@ export function checkValue(c: CheckResult, r: SimResult, s: PlayableScenario): s
 /**
  * The result card.
  *
- * @param p - The result and the played scenario.
+ * @param p - The result, the played scenario and the facts of the run.
  * @returns The card.
  */
-export function RunResult(p: { result: SimResult; scenario: PlayableScenario }) {
+export function RunResult(p: { result: SimResult; scenario: PlayableScenario; facts?: RunFactsState | null }) {
   const tag = outcomeTag(p.result);
   const checks = p.result.goal?.checks ?? [];
   const columns: DataGridColumn<CheckResult & { i: number }>[] = [
@@ -94,6 +202,7 @@ export function RunResult(p: { result: SimResult; scenario: PlayableScenario }) 
           )}
           {p.result.goal && <Text variant="body-s">{`Доля по весам ${costText(p.result.goal.share)}`}</Text>}
           {p.result.goal?.end === "abort" && p.result.goal.error && <Text variant="body-s">{`Ошибка: ${p.result.goal.error}`}</Text>}
+          <RunAxes result={p.result} scenario={p.scenario} facts={p.facts ?? null} />
         </div>
       </div>
     </Card>

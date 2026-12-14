@@ -105,6 +105,31 @@
 .tb-simed-line { fill: none; stroke: var(--ou-fg-default); stroke-width: 4; }
 .tb-simed-line--draft { stroke: var(--ou-accent-default); stroke-dasharray: 12 8; }
 .tb-simed-line--set { stroke: var(--ou-accent-default); }
+/* Menus in the inspector (plan Э7, task 5; cards 7.3, 7.4, 7.7, 7.8). */
+.tb-simed-recolor { display: flex; align-items: flex-end; gap: var(--ou-space-1); }
+.tb-simed-routescene { display: flex; align-items: center; gap: var(--ou-space-1); padding: var(--ou-space-1); border-radius: var(--ou-radius-s); }
+.tb-simed-routescene[role="button"] { cursor: pointer; }
+.tb-simed-routescene[role="button"]:hover { background: var(--ou-bg-hover); }
+.tb-simed-routescene.is-selected { background: var(--ou-bg-hover); }
+/* The menu layer of the canvas (plan Э7, task 5; cards 7.3 – 7.5, 7.8, 7.9). */
+.tb-simed-menuimg { z-index: 2; pointer-events: none; box-shadow: var(--ou-shadow-m); }
+.tb-simed-menuimg ~ .tb-simed-hit { z-index: 3; }
+.tb-simed-menupointer { z-index: 6; display: flex; color: var(--ou-neutral-900); pointer-events: none; }
+.tb-simed-pickpad { z-index: 10; cursor: crosshair; outline: none; }
+.tb-simed-pickstate { display: inline-flex; flex: none; }
+.tb-simed-pickstate--accent { color: var(--ou-accent-default); }
+.tb-simed-pickstate--success { color: var(--ou-success-default); }
+.tb-simed-pickstate--muted { color: var(--ou-fg-muted); }
+/* The Tab order and the look in focus (plan Э7, task 4; cards 7.2, 7.6). */
+.tb-simed-line--focus { stroke: var(--ou-accent-default); }
+.tb-simed-line__start { fill: var(--ou-bg-elevated); stroke: var(--ou-accent-default); stroke-width: 4; }
+.tb-simed-line__end { fill: var(--ou-accent-default); }
+.tb-simed-numhost, .tb-simed-focusimg, .tb-simed-focusring { pointer-events: none; z-index: 3; }
+.tb-simed-num { position: absolute; z-index: 3; top: calc(-1 * var(--ou-space-3)); left: calc(-1 * var(--ou-space-3)); min-width: var(--ou-space-6); height: var(--ou-space-6); padding: 0 var(--ou-space-1); display: inline-flex; align-items: center; justify-content: center; border-radius: var(--ou-radius-pill); background: var(--ou-accent-default); color: var(--ou-fg-on-accent); font: var(--ou-text-caption); font-weight: 700; box-shadow: var(--ou-shadow-xs); }
+.tb-simed-num--focus { background: var(--ou-fg-default); color: var(--ou-fg-inverted); }
+.tb-simed-grip { display: inline-flex; color: var(--ou-fg-muted); cursor: grab; touch-action: none; }
+tr.tb-simed-drop-before > td { box-shadow: inset 0 2px 0 var(--ou-accent-default); }
+tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default); }
 .tb-simed-poly { fill: color-mix(in srgb, var(--ou-accent-default) 12%, transparent); stroke: var(--ou-accent-default); stroke-width: 4; }
 .tb-simed-poly--open { stroke: none; }
 .tb-simed-handle--mid { width: calc(var(--ou-space-2) * .75); height: calc(var(--ou-space-2) * .75); border-radius: var(--ou-radius-pill); opacity: .6; }
@@ -344,3 +369,15 @@
 }
 .tb-simed-run__right > * { flex: none; }
 .tb-simed-run__result .ou-card__header > .ou-stack { flex: 1 1 auto; }
+/* Dragging a tree row (decision Э7-10, card 3.5): the row fades, a scene rides on the insertion line as its thumbnail. */
+.ou-tree__row.is-dragging { opacity: .4; }
+.tb-simed-dragghost { position: absolute; left: 0; top: var(--ou-space-1); z-index: 5; display: flex; align-items: center; padding: 2px; border-radius: var(--ou-radius-s); background: var(--ou-bg-elevated); box-shadow: var(--ou-shadow-md); pointer-events: none; opacity: .92; }
+/* The place mode of the tree (cards 3.10, 3.11): rows of branches that take no place are muted. */
+.ou-tree__row.is-noplace { opacity: .4; cursor: not-allowed; }
+/* Route colours (cards 10.1, 10.3): a swatch before a route in tables and lists. */
+.tb-simed-layer__swatch { width: var(--ou-space-4); height: var(--ou-space-1); border-radius: var(--ou-radius-xs); flex: none; }
+.tb-simed-routecell { display: inline-flex; align-items: center; gap: var(--ou-space-1); }
+/* Key and value pairs of the route summary («Как влияет на балл»). */
+.tb-simed-kv { display: grid; grid-template-columns: max-content 1fr; gap: var(--ou-space-1) var(--ou-space-3); margin: 0; font: var(--ou-text-body-s); }
+.tb-simed-kv dt { color: var(--ou-fg-muted); }
+.tb-simed-kv dd { margin: 0; }

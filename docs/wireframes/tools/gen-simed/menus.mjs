@@ -7,7 +7,7 @@
  * Everything menu-shaped that several states share lives here: data, canvas overlays, tree nodes and inspector panels.
  */
 import {
-  SCENE_TITLE, IMG, ic, btn, ibtn, seg, tag, sel, inp, sw, row, col, grow, txt, grid, ff, box, HANDLES, xywh, acc, accItem,
+  SCENE_TITLE, IMG, ic, btn, ibtn, seg, tag, sel, inp, sw, row, col, grow, txt, grid, ff, box, HANDLES, xywh, acc, accItem, zt,
 } from './lib.mjs';
 import { phead, node } from './shell.mjs';
 import { lookBlock } from './panels.mjs';
@@ -264,18 +264,29 @@ ${btn('Готово (Enter)', { v: 'primary', s: 's', icon: 'check', go: 'group'
 
 /**
  * Inspector of the place of the context menu on the scene.
+ * @param {{addMenu?: boolean}} [o] addMenu: the menu of «Добавить объект» is open (card 7.12)
  * @returns {string}
  */
-export function contextPlacePanel() {
+export function contextPlacePanel(o = {}) {
   const m = MENUS.context;
   const rows = m.items.map((it) => [txt(it.t, 'body-s'), txt('по описанию', 'body-s tone-muted')]);
   const chips = `<span class="ou-chip ou-chip--s ou-chip--removable"><span class="ou-chip__icon">${ic('mouse-pointer-click', 14)}</span><button type="button" class="ou-chip__action">Таблица</button><button type="button" class="ou-chip__close" aria-label="Убрать объект">${ic('x', 10)}</button></span>`;
   return `${phead(`${SCENE_TITLE.list} › Место меню`, m.title)}
 ${ff('Описание', row(`${txt(`${m.title} · пунктов ${m.items.length}`, 'body-s')}${grow}${btn('Открыть описание', { v: 'ghost', s: 's', icon: 'arrow-right', go: 'menu-desc' })}`))}
-${ff('Открывается на', `<div class="ou-stack ou-stack--row ou-stack--gap-1 ou-stack--wrap">${chips}</div>${btn('Добавить объект', { v: 'ghost', s: 's', icon: 'plus' })}`, { desc: 'Зона, место поля, элемент или вся сцена; правый клик по объекту открывает меню' })}
+${ff('Открывается на', `<div class="ou-stack ou-stack--row ou-stack--gap-1 ou-stack--wrap">${chips}</div><div style="position:relative">${btn('Добавить объект', { v: 'ghost', s: 's', icon: 'plus', go: 'menu-context-object' })}${o.addMenu ? contextObjectMenu() : ''}</div>`, { desc: 'Зона, место поля, элемент или вся сцена; правый клик по объекту открывает меню' })}
 ${ff('Картинка меню', `<div class="ou-file"><div class="ou-file__thumb ou-file__thumb--img"><span class="tb-simed-thumb" role="img" aria-label="Картинка меню">${ic('square-mouse-pointer', 16)}</span></div><div class="ou-file__main"><div class="ou-file__name">${CTX.name}</div><div class="ou-file__meta">${CTX.w} × ${CTX.h}</div></div></div>${btn('Заменить', { v: 'secondary', s: 's', icon: 'replace', go: 'replace-menu' })}`)}
 ${ff('Образец в редакторе: точка клика', `<div class="ou-lgrid ou-lgrid--cols-2 ou-lgrid--gap-1">${inp(String(CTX.x), { affix: 'X', label: 'X точки клика' })}${inp(String(CTX.y), { affix: 'Y', label: 'Y точки клика' })}</div>`)}
 ${txt('В плеере картинка появляется у указателя, левым верхним углом в точке клика; не помещается в сцену — открывается в другую сторону, затем сдвигается внутрь', 'caption tone-muted')}
 ${ff('Реакции пунктов на этой сцене', placeGrid('Реакция', rows))}
 ${ff('Открытие', txt('Правый клик — 1 шаг; Shift+F10 или клавиша меню на объекте в фокусе — 0,5, выделен первый пункт. Закрытие — лишний шаг', 'body-s'))}`;
+}
+/**
+ * The menu of «Добавить объект» of a context menu place (card 7.12): the objects of the scene the menu can open on —
+ * zones, elements and the whole scene. An object the place already holds stays in the list, checked and disabled.
+ * @returns {string}
+ */
+function contextObjectMenu() {
+  const it = (icon, title, meta = '', dis = false) => `<button type="button" class="ou-menu__item" role="menuitem"${dis ? ' disabled aria-disabled="true"' : ''}><span class="ou-menu__item-ico">${ic(icon, 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">${title}</span></span>${meta ? `<span class="ou-menu__item-meta">${meta}</span>` : ''}</button>`;
+  const zones = ['list-table', 'list-create', 'list-delete', 'list-copy-number'].map((id) => (id === 'list-table' ? it('check', zt(id), 'уже добавлена', true) : it('square-mouse-pointer', zt(id))));
+  return `<div class="ou-menu ou-menu--sm" role="menu" aria-label="Добавить объект" style="position:absolute;left:0;top:calc(100% + var(--ou-space-1));z-index:50;white-space:nowrap"><div class="ou-menu__label">Зоны</div>${zones.join('')}<div class="ou-menu__label">Элементы</div>${it('image', 'Входящие документы', 'скриншот')}<div class="ou-menu__divider"></div>${it('scan', 'Вся сцена')}</div>`;
 }

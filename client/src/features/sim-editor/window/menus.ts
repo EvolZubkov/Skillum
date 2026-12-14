@@ -13,10 +13,11 @@ import { insertObjectItems } from "../canvas/menus";
 export type MenuCommand =
   | KeyCommand
   | "revert" | "exportFile" | "loadFile" | "close"
-  | "showFields" | "showZones" | "showOrder" | "showFocus" | "toggleChecks"
+  | "showFields" | "showZones" | "showOrder" | "showFocus" | "toggleChecks" | "addToFocus"
+  | "newMenuBar" | "newMenuDrop" | "newMenuContext" | "placeMenu"
   | "insertElement" | "insertZone" | "insertFieldPlace" | "insertKey" | "insertMenu"
   | "insertScene" | "insertStage" | "insertRoute" | "insertGoalCheck" | "insertDevice"
-  | "runDevice" | "recordRoute" | "showOptimum" | "authorGuide"
+  | "runDevice" | "recordRoute" | "showOptimum" | "authorGuide" | "showRoute"
   | "addScene" | "makeStart" | "makeFinal" | "moveToStage"
   | "toolSelect" | "toolRect" | "toolEllipse" | "toolPolygon" | "toolField"
   | "toggleHidden" | "toggleShadow" | "bindElement" | "reactions" | "addVertex" | "removeVertex"
@@ -34,7 +35,9 @@ export type MenuCommand =
   /** «…» of an event of the «Реакции» tab (plan Э4, task 4). */
   | "rxAddEffect" | "rxAddCase" | "rxSource" | "rxClear"
   /** «Записать сочетание» of a key binding (plan Э4, task 5). */
-  | "recordKey";
+  | "recordKey"
+  /** Devices (plan Э7, task 6): a preset (`arg` — its key), «Своё устройство…», copying scenes, removing a device. */
+  | "addDevice" | "customDevice" | "copyFromDevice" | "deleteDevice";
 
 /** An item of a menu. */
 export interface MenuEntry {
@@ -111,6 +114,10 @@ export interface MenuState {
   checksPanel: boolean;
   /** The scenario has more than one device. */
   manyDevices: boolean;
+  /** «Сценарий › Устройство прогона ▸»: the devices, their sizes and scene counts (decision Э7-11). */
+  runDevices?: { id: string; title: string; size: string; scenes: number }[];
+  /** The device of the run. */
+  runDevice?: string;
   /** Zones or elements of a scene are selected (cut, copy, duplicate, delete). */
   objectsSelected?: boolean;
   /** The window's clipboard of objects holds something and a scene is open to paste into. */
@@ -121,6 +128,15 @@ export interface MenuState {
   showZones?: boolean;
   /** «Показывать поля» (decision Э4-7). */
   showFields?: boolean;
+  /** «Вставка › Меню ▸»: the descriptions a scene can place (plan Э7, task 5). */
+  menuItems?: (MenuEntry | MenuDividerEntry)[];
+  /** «Вставка › Устройство ▸»: the presets (plan Э7, task 6, card 9.2). */
+  deviceItems?: (MenuEntry | MenuDividerEntry)[];
+  /** «Вставка › Маршрут ▸»: the devices to put a new route into when there are several (plan Э7, task 7). */
+  routeItems?: (MenuEntry | MenuDividerEntry)[];
+  /** «Показывать порядок обхода» and «Показывать вид в фокусе» (plan Э7, task 4). */
+  showOrder?: boolean;
+  showFocus?: boolean;
   /** Why the test run cannot start (check errors, no scenes); `null` or absent — it can (decision Э5-2). */
   runHint?: string | null;
   /** A scene is shown, so «Тестовый прогон с текущей сцены» has a scene to start on. */
@@ -146,6 +162,9 @@ export function item(command: MenuCommand, label: string, icon: string | undefin
   if (shortcut && entry.shortcut === undefined) entry.shortcut = shortcut;
   return entry;
 }
+
+/** Why a device cannot be played (decision Э7-11). */
+export const NO_SCENES = "У устройства нет сцен";
 
 /**
  * The menus of the menu bar for the present state.
@@ -193,8 +212,8 @@ export function editorMenus(s: MenuState): EditorMenu[] {
         DIV,
         item("showFields", "Показывать поля", undefined, { checked: s.showFields !== false, disabled: !s.sceneOpen }),
         item("showZones", "Показывать зоны действий", undefined, { checked: s.showZones !== false, disabled: !s.sceneOpen }),
-        item("showOrder", "Показывать порядок обхода", undefined, { checked: false, disabled: later }),
-        item("showFocus", "Показывать вид в фокусе", undefined, { checked: false, disabled: later }),
+        item("showOrder", "Показывать порядок обхода", undefined, { checked: s.showOrder === true, disabled: !s.sceneOpen }),
+        item("showFocus", "Показывать вид в фокусе", undefined, { checked: s.showFocus === true, disabled: !s.sceneOpen }),
         DIV,
         item("fitWindow", "Вписать в окно", "maximize", { disabled: !s.sceneOpen }),
         DIV,
@@ -210,13 +229,15 @@ export function editorMenus(s: MenuState): EditorMenu[] {
         item("insertFieldPlace", "Поле на сцене…", "rectangle-ellipsis", { disabled: !s.sceneOpen }),
         DIV,
         item("insertKey", "Сочетание клавиш", "keyboard", { disabled: !s.sceneOpen }),
-        item("insertMenu", "Меню", "square-menu", { submenu: true, disabled: later }),
+        { ...item("insertMenu", "Меню", "square-menu", { submenu: true, disabled: !s.sceneOpen || !s.menuItems?.length }), children: s.menuItems ?? [] },
         DIV,
         item("insertScene", "Сцена", "square-mouse-pointer"),
-        item("insertStage", "Этап", "layers", { disabled: later }),
-        item("insertRoute", "Маршрут", "route", { disabled: later }),
+        item("insertStage", "Этап", "layers"),
+        s.routeItems?.length
+          ? { ...item("insertRoute", "Маршрут", "route", { submenu: true }), children: s.routeItems }
+          : item("insertRoute", "Маршрут", "route"),
         item("insertGoalCheck", "Проверка цели", "circle-check", { disabled: later }),
-        item("insertDevice", "Устройство", "monitor-smartphone", { disabled: later }),
+        { ...item("insertDevice", "Устройство", "monitor-smartphone", { submenu: true }), children: s.deviceItems ?? [] },
       ],
     },
     {
@@ -224,7 +245,12 @@ export function editorMenus(s: MenuState): EditorMenu[] {
       entries: [
         item("runFromStart", "Тестовый &прогон с начала", "monitor-play", { disabled: s.runHint ?? false }),
         item("runFromScene", "Тестовый прогон с &текущей сцены", "square-play", { disabled: s.runHint ?? (s.sceneShown ? false : "Выделите сцену") }),
-        ...(s.manyDevices ? [item("runDevice", "&Устройство прогона", "monitor-smartphone", { submenu: true, disabled: later })] : []),
+        ...(s.manyDevices ? [{
+          ...item("runDevice", "&Устройство прогона", "monitor-smartphone", { submenu: true }),
+          children: (s.runDevices ?? []).map((d) => item("runDevice", d.title, "monitor", {
+            arg: d.id, radio: true, checked: d.id === s.runDevice, meta: d.size, disabled: d.scenes > 0 ? false : NO_SCENES,
+          })),
+        }] : []),
         DIV,
         item("recordRoute", "&Записать маршрут…", "circle-dot", { disabled: later }),
         item("showOptimum", "Показать &оптимум на карте", "sparkles", { disabled: later }),

@@ -28,10 +28,22 @@ import { FieldPlacePanel, NewPlacePanel } from "./field-place-panel";
 import type { FieldKind } from "../document/fields";
 import { EventPanel } from "../reactions/event-panel";
 import { KeyPanel, NewKeyPanel } from "./key-panel";
+import { FocusOrderPanel } from "./focus-panel";
+import { MenuDescPanel, MenuLevelPanel, MenuPickPanel, MenuPlacePanel } from "./menu-panels";
+import type { MenuPick } from "../canvas/menu-layer";
+import type { FocusItem } from "../document/focus-order";
 import { LookPanel } from "./look-panel";
-import { DevicePanel, LATER_HINT } from "./device-panel";
+import { DevicePanel } from "./device-panel";
+import { shotText } from "./device-dialogs";
+import { shotMismatch } from "../document/devices";
+import { renameStage } from "../document/stages";
+
+/** Why «Удалить этап» waits (decision Э7-2). */
+const STAGE_DELETE_LATER = "Появится на следующих этапах редактора";
 import type { Pipette } from "./look-fields";
 import { GoalCheckPanel, GoalPanel, OperationPanel, ScenarioPanel } from "./scenario-panels";
+import { RouteSummary, RoutesPanel } from "./route-panels";
+import type { OptimumState } from "../routes/use-optimum";
 import { finishPlaces, type EventPlace } from "./goal-facts";
 import { goalCheckName } from "../document/goal";
 import { eventOf, eventSelection, eventTitle, sourceSelection } from "../reactions/reactions-model";
@@ -68,7 +80,9 @@ export function inspectorHead(s: Scenario, sel: Selection): InspectorHead {
   const device = "device" in sel ? s.variants.find((v) => v.id === sel.device) : undefined;
   switch (sel.kind) {
     case "scenario": return { parent: "Сценарий", title: s.meta.title };
-    case "section": return { parent: "Сценарий", title: SECTION_TITLE[sel.section] };
+    case "section": return device
+      ? { parent: `Сценарий › ${SECTION_TITLE[sel.section]}`, title: device.title }
+      : { parent: "Сценарий", title: SECTION_TITLE[sel.section] };
     case "field": return { parent: "Сценарий › Поля", title: s.fields?.find((f) => f.id === sel.field)?.title ?? sel.field };
     case "operation": return { parent: "Сценарий › Операции", title: s.operations?.find((o) => o.id === sel.operation)?.title ?? sel.operation };
     case "goal": return { parent: "Сценарий", title: "Цель" };
@@ -78,7 +92,7 @@ export function inspectorHead(s: Scenario, sel: Selection): InspectorHead {
     }
     case "look": return { parent: "Сценарий", title: "Вид информационной системы" };
     case "device": return { parent: "Сценарий › Устройства", title: device?.title ?? sel.device };
-    case "sceneFolder": return { parent: "Сценарий › Сцены", title: device?.title ?? sel.device };
+    case "sceneFolder": return { parent: s.stages?.find((x) => x.id === sel.stage)?.title ?? "Сценарий › Сцены", title: device?.title ?? sel.device };
     case "stage": return { parent: "Сценарий › Этапы", title: s.stages?.find((x) => x.id === sel.stage)?.title ?? sel.stage };
     case "scene": return { parent: `${device?.title ?? sel.device} › Сцена`, title: device?.scenes.find((x) => x.id === sel.scene)?.title ?? sel.scene };
     case "zone": {
@@ -98,7 +112,18 @@ export function inspectorHead(s: Scenario, sel: Selection): InspectorHead {
       const sc = device?.scenes.find((x) => x.id === sel.scene);
       return { parent: `${sc?.title ?? sel.scene} › Сочетание клавиш`, title: sc?.keys?.find((k) => k.id === sel.key)?.keys ?? sel.key };
     }
-    case "route": return { parent: "Сценарий › Маршруты", title: device?.routes?.find((r) => r.id === sel.route)?.title ?? sel.route };
+    case "focusOrder": return { parent: device?.scenes.find((x) => x.id === sel.scene)?.title ?? sel.scene, title: "Порядок обхода" };
+    case "menu": return { parent: "Сценарий › Меню", title: s.menus?.find((m) => m.id === sel.menu)?.title ?? sel.menu };
+    case "menuPlace": {
+      const sc = device?.scenes.find((x) => x.id === sel.scene);
+      return { parent: `${sc?.title ?? sel.scene} › Место меню`, title: s.menus?.find((m) => m.id === sel.menu)?.title ?? sel.menu };
+    }
+    case "menuLevel": {
+      const sc = device?.scenes.find((x) => x.id === sel.scene);
+      const sub = s.menus?.flatMap((m) => m.items).find((it) => it.id === sel.level)?.submenu;
+      return { parent: `${sc?.title ?? sel.scene} › Место меню`, title: `${s.menus?.find((m) => m.id === sub)?.title ?? sel.level} · уровень 1` };
+    }
+    case "route": return { parent: `Маршруты › ${device?.title ?? sel.device}`, title: device?.routes?.find((r) => r.id === sel.route)?.title ?? sel.route };
     case "event": {
       const sc = device?.scenes.find((x) => x.id === sel.scene);
       return { parent: `${sc?.title ?? sel.scene} › Реакции`, title: sc ? eventTitle(s, sc, eventOf(sel.event)) : sel.event };
@@ -181,8 +206,41 @@ export interface InspectorProps {
   lookFonts?: number;
   /** A preset was picked for a device: the window applies it, or asks first (decision Э4-19, card 9.10). */
   onPreset?: (device: string, key: string) => void;
+  /** «Загрузить скриншоты» of an empty device folder (card 9.4, decision Э7-6). */
+  onUploadShots?: () => void;
+  /** «Скопировать из устройства…» of a device folder (cards 9.4, 9.5). */
+  onCopyFromDevice?: (device: string, stage?: string) => void;
+  /** «Заменить скриншот» of a scene whose screenshot is of another size (card 9.6). */
+  onReplaceShot?: (device: string, scene: string) => void;
   /** The pipette of the window (card 8.8). */
   pipette?: Pipette;
+  /** «Цены действий в настройках сценария» of a zone or a key binding (cards 7.1, 7.6). */
+  onGoCosts?: () => void;
+  /** Not 0: the scenario opens with «Стоимость действий»; each new value opens it again. */
+  costsOpen?: number;
+  /** «Своё изображение» of «Вид в фокусе» of the selected zone (card 7.6). */
+  onPickFocus?: () => void;
+  /** The optimum of the routes in steps, when counted (decision Э7-8). */
+  optimum?: number | null;
+  /** The numbers of the routes of the shown device, from the Web Worker of the window (decision Э7-8). */
+  routesOptimum?: OptimumState;
+  /** «Новый маршрут» of a device without routes (card 10.27). */
+  onNewRoute?: (device: string) => void;
+  /** The errors of a route from the checks of the window (card 10.2). */
+  routeErrors?: (device: string, route: string) => string[];
+  /** «Добавить в обход» of the Tab order: the menu of what can enter it (card 7.2). */
+  onFocusAddMenu?: (at: { x: number; y: number }, items: FocusItem[]) => void;
+  /** «Задать кликами» of the Tab order (card 7.11). */
+  onFocusClicks?: () => void;
+  /** «Расставить рамки» of the selected menu place or level (card 7.5). */
+  onMenuPick?: (level?: string) => void;
+  /** «Выбрать картинку» or «Заменить» of a level of the selected menu place (card 7.4). */
+  onMenuImage?: (level: string) => void;
+  /** «Расставить рамки» is on: the inspector shows the items and their frames (cards 7.5, 7.9). */
+  menuPick?: (MenuPick & { device: string; scene: string }) | null;
+  onMenuPickRow?: (item: string, edit: boolean) => void;
+  onMenuPickRemove?: (item: string) => void;
+  onMenuPickDone?: () => void;
 }
 
 /** The inspector. */
@@ -211,9 +269,9 @@ export function Inspector(p: InspectorProps) {
         <IconButton
           icon={<Icon name="ellipsis" size={14} />}
           aria-label="Действия"
-          title={sel.kind === "device" && !pending && !newKey ? LATER_HINT : "Действия"}
+          title="Действия"
           size="s"
-          disabled={!!pending || !!newKey || (sel.kind !== "scene" && sel.kind !== "zone" && sel.kind !== "element" && sel.kind !== "fieldPlace" && sel.kind !== "event" && sel.kind !== "key" && sel.kind !== "operation" && sel.kind !== "goalCheck" && sel.kind !== "field")}
+          disabled={!!pending || !!newKey || (sel.kind !== "scene" && sel.kind !== "zone" && sel.kind !== "element" && sel.kind !== "fieldPlace" && sel.kind !== "event" && sel.kind !== "key" && sel.kind !== "operation" && sel.kind !== "goalCheck" && sel.kind !== "field" && sel.kind !== "device" && sel.kind !== "sceneFolder" && sel.kind !== "route")}
           onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); p.onMenu({ x: r.right - 220, y: r.bottom + 4 }); }}
         />
       </div>
@@ -234,11 +292,67 @@ export function Inspector(p: InspectorProps) {
       </div>
     );
   }
+  if (sel.kind === "menu") {
+    const m = p.scenario.menus?.find((x) => x.id === sel.menu);
+    return (
+      <div className="ou-formgroup ou-formgroup--one">
+        {heading}
+        {m && <MenuDescPanel key={m.id} scenario={p.scenario} menu={m} apply={p.apply} applyMerged={p.applyMerged} onSelect={p.onSelect} onOpenEvent={p.onOpenEvent} pipette={p.pipette} />}
+      </div>
+    );
+  }
+  if ((sel.kind === "menuPlace" || sel.kind === "menuLevel") && p.menuPick && p.menuPick.scene === sel.scene && p.menuPick.menu === sel.menu) {
+    const mp = p.menuPick;
+    const scene = sceneOf(p.scenario, mp.device, mp.scene);
+    return (
+      <div className="ou-formgroup ou-formgroup--one">
+        {heading}
+        {scene && (
+          <MenuPickPanel
+            scenario={p.scenario}
+            scene={scene}
+            menu={mp.menu}
+            level={mp.level}
+            item={mp.item}
+            edit={mp.edit}
+            onPick={(item, edit) => p.onMenuPickRow?.(item, edit)}
+            onRemove={(item) => p.onMenuPickRemove?.(item)}
+            onDone={() => p.onMenuPickDone?.()}
+          />
+        )}
+      </div>
+    );
+  }
+  if (sel.kind === "menuPlace" || sel.kind === "menuLevel") {
+    const scene = sceneOf(p.scenario, sel.device, sel.scene);
+    const place = scene?.menus?.find((x) => x.menu === sel.menu);
+    const common = scene && place ? {
+      scenario: p.scenario, device: sel.device, scene, place, apply: p.apply, onSelect: p.onSelect, onOpenEvent: p.onOpenEvent,
+      onPick: p.onMenuPick, onPickImage: p.onMenuImage,
+    } : null;
+    return (
+      <div className="ou-formgroup ou-formgroup--one">
+        {heading}
+        {common && (sel.kind === "menuLevel" ? <MenuLevelPanel {...common} level={sel.level} /> : <MenuPlacePanel {...common} />)}
+      </div>
+    );
+  }
+  if (sel.kind === "focusOrder") {
+    const scene = sceneOf(p.scenario, sel.device, sel.scene);
+    return (
+      <div className="ou-formgroup ou-formgroup--one">
+        {heading}
+        {scene && (
+          <FocusOrderPanel scenario={p.scenario} device={sel.device} scene={scene} apply={p.apply} onAddMenu={p.onFocusAddMenu} onClicks={p.onFocusClicks} />
+        )}
+      </div>
+    );
+  }
   if (sel.kind === "scenario") {
     return (
       <div className="ou-formgroup ou-formgroup--one">
         {heading}
-        <ScenarioPanel scenario={p.scenario} apply={p.apply} />
+        <ScenarioPanel scenario={p.scenario} apply={p.apply} openCosts={p.costsOpen} optimum={p.optimum} />
       </div>
     );
   }
@@ -303,6 +417,7 @@ export function Inspector(p: InspectorProps) {
             onRecording={(on) => p.onRecordingKey?.(on)}
             apply={p.apply}
             onOpenEvent={p.onOpenEvent}
+            onGoCosts={p.onGoCosts}
           />
         )}
       </div>
@@ -353,6 +468,26 @@ export function Inspector(p: InspectorProps) {
       </div>
     );
   }
+  if (sel.kind === "stage") {
+    const st = p.scenario.stages?.find((x) => x.id === sel.stage);
+    // Card 8.6: the name and «Удалить этап». Its message with «Отменить» (card 8.19) waits for the owner's acceptance of
+    // the wireframe (decision Э7-2), so the button stands disabled until then.
+    return (
+      <div className="ou-formgroup ou-formgroup--one">
+        {heading}
+        {st && (
+          <>
+            <FormField label="Название">
+              <CommitInput value={st.title} label="Название" onCommit={(t) => p.apply("Переименовать этап", (d) => renameStage(d, st.id, t))} />
+            </FormField>
+            <div>
+              <Button variant="secondary" size="s" leadingIcon={<Icon name="trash-2" />} disabled title={STAGE_DELETE_LATER}>Удалить этап</Button>
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
   if (sel.kind === "device") {
     const device = p.scenario.variants.find((v) => v.id === sel.device);
     return (
@@ -378,7 +513,17 @@ export function Inspector(p: InspectorProps) {
       <div className="ou-formgroup ou-formgroup--one">
         {heading}
         {variant && scene && zone && (
-          <ZonePanel scenario={p.scenario} variant={variant} scene={scene} zone={zone} vertex={p.vertex} apply={p.apply} onOpenEvent={p.onOpenEvent} />
+          <ZonePanel
+            scenario={p.scenario}
+            variant={variant}
+            scene={scene}
+            zone={zone}
+            vertex={p.vertex}
+            apply={p.apply}
+            onOpenEvent={p.onOpenEvent}
+            onGoCosts={p.onGoCosts}
+            onPickFocus={p.onPickFocus}
+          />
         )}
         {variant && scene && sel.kind === "element" && (
           <ElementPanel
@@ -413,6 +558,60 @@ export function Inspector(p: InspectorProps) {
       </div>
     );
   }
+  if (sel.kind === "sceneFolder") {
+    const v = p.scenario.variants.find((x) => x.id === sel.device);
+    const empty = !!v && !v.scenes.some((x) => (x.stage ?? undefined) === sel.stage);
+    const others = p.scenario.variants.some((x) => x.id !== sel.device && x.scenes.length > 0);
+    // An empty device folder starts from its own screenshots or from copies of another device (card 9.4, decision 114).
+    return (
+      <div className="ou-formgroup ou-formgroup--one">
+        {heading}
+        {v && empty && (
+          <div className="ou-stack ou-stack--gap-1">
+            <div><Button variant="secondary" size="s" leadingIcon={<Icon name="upload" />} onClick={() => p.onUploadShots?.()}>{`Загрузить скриншоты ${shotText(v)}`}</Button></div>
+            {others && <div><Button variant="ghost" size="s" leadingIcon={<Icon name="copy" />} onClick={() => p.onCopyFromDevice?.(v.id, sel.stage)}>Скопировать из устройства…</Button></div>}
+          </div>
+        )}
+      </div>
+    );
+  }
+  if ((sel.kind === "section" && sel.section === "routes") || sel.kind === "route") {
+    // The routes of one device: the section of a device folder, or the root section of a one-device scenario.
+    const id = sel.kind === "route" ? sel.device : sel.device ?? (p.scenario.variants.length === 1 ? p.scenario.variants[0].id : undefined);
+    const v = p.scenario.variants.find((x) => x.id === id);
+    const st: OptimumState = p.routesOptimum ?? { status: "idle" };
+    const route = sel.kind === "route" ? v?.routes?.find((r) => r.id === sel.route) : undefined;
+    return (
+      <div className="ou-formgroup ou-formgroup--one">
+        {heading}
+        {v && sel.kind === "section" && (
+          <RoutesPanel
+            scenario={p.scenario}
+            device={v}
+            optimum={st}
+            apply={p.apply}
+            onOpenRoute={(r) => p.onSelect({ kind: "route", device: v.id, route: r })}
+            onNewRoute={() => p.onNewRoute?.(v.id)}
+          />
+        )}
+        {v && route && (
+          <RouteSummary
+            key={route.id}
+            scenario={p.scenario}
+            device={v}
+            route={route}
+            optimum={st}
+            errors={p.routeErrors?.(v.id, route.id) ?? []}
+            apply={p.apply}
+            onOpenScene={(sc) => p.onSelect({ kind: "scene", device: v.id, scene: sc })}
+          />
+        )}
+        {!v && sel.kind === "section" && (
+          <Text variant="body-s" tone="muted">У каждого устройства свои маршруты — выберите устройство в дереве.</Text>
+        )}
+      </div>
+    );
+  }
   if (sel.kind !== "scene") return <div className="ou-formgroup ou-formgroup--one">{heading}</div>;
 
   const device = p.scenario.variants.find((v) => v.id === sel.device);
@@ -425,6 +624,7 @@ export function Inspector(p: InspectorProps) {
   const enterSel = eventSelection(device.id, scene.id, "enter");
   const dpr = device.dpr ?? 1;
   const size = `${Math.round(device.screen.w * dpr)} × ${Math.round(device.screen.h * dpr)}`;
+  const shot = shotMismatch(p.scenario, device, scene);
   return (
     <div className="ou-formgroup ou-formgroup--one">
       {heading}
@@ -437,9 +637,22 @@ export function Inspector(p: InspectorProps) {
       >
         <CommitInput value={scene.id} label="Идентификатор" onCommit={(id) => p.onSceneId(device.id, scene.id, id.trim())} />
       </FormField>
-      <FormField label="Размер сцены" hint={`Размер задаёт устройство «${device.title}»; здесь он только показан`}>
-        <Text variant="body-s">{size}</Text>
-      </FormField>
+      {shot ? (
+        <FormField label="Размер сцены" hint={`Разметка уже пересчитана под ${size} и встанет на место, когда скриншот заменят`}>
+          <div className="ou-stack ou-stack--gap-1">
+            <Text variant="body-s">{size}</Text>
+            <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
+              <span style={{ display: "inline-flex", color: "var(--ou-warning-default)" }}><Icon name="triangle-alert" /></span>
+              <Text variant="body-s">{`Скриншот ${shot.w} × ${shot.h}${shot.from ? ` — скопирован с «${shot.from}»` : ""}`}</Text>
+            </div>
+            <div><Button variant="secondary" size="s" leadingIcon={<Icon name="upload" />} onClick={() => p.onReplaceShot?.(device.id, scene.id)}>Заменить скриншот</Button></div>
+          </div>
+        </FormField>
+      ) : (
+        <FormField label="Размер сцены" hint={`Размер задаёт устройство «${device.title}»; здесь он только показан`}>
+          <Text variant="body-s">{size}</Text>
+        </FormField>
+      )}
       <FormField label="Положение в сценарии">
         <div className="ou-stack ou-stack--gap-2">
           {isStart ? (

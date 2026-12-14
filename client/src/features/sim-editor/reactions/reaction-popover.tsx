@@ -7,9 +7,15 @@
  * inspector, without «Сохранить»; «Убрать реакцию» removes it. Esc and the cross close the popover.
  */
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { Button, FormField, Input, Popover, PopoverHeader, SegmentedControl, Select, Text, Textarea } from "@skillum/ui-kit";
+import { Button, FormField, Input, Popover, PopoverHeader, SegmentedControl, Select, Switch, Text, Textarea } from "@skillum/ui-kit";
 import type { Effect, Scenario, Scene, Variant } from "@shared/sim/contract";
 import { operationTitleError } from "../document/goal";
+import { finaleNames } from "../document/kind";
+
+/** The value of «Новый финал…» in the list of finales. */
+const NEW_FINALE = "\u0000new";
+/** Why «Новый финал…» waits (decision Э7-2). */
+const LATER_TIP = "Появится на следующих этапах редактора";
 import { CommitInput } from "../inspector/fields";
 import { Icon } from "../window/icons";
 import {
@@ -154,6 +160,39 @@ export function ReactionPopover(p: ReactionPopoverProps) {
     );
   } else if ("clear" in e) {
     body = <>{target(e.clear, fieldOptions, (x) => ({ clear: x }))}{delay}</>;
+  } else if ("finish" in e && p.scenario.kind === "research") {
+    // A research run ends with a finale (card 8.5): its name, chosen among the names the reactions already use, and
+    // whether it is the target one. «Новый финал…» waits for the owner's acceptance of its wireframe (decision Э7-2).
+    const names = finaleNames(p.scenario);
+    const cur = e.finish.finale?.trim() ?? "";
+    const options = [
+      ...(cur && !names.includes(cur) ? [cur] : []),
+      ...names,
+    ].map((n) => ({ value: n, label: n }));
+    body = (
+      <>
+        <FormField label="Финал">
+          <Select
+            size="s"
+            fullWidth
+            aria-label="Финал"
+            placeholder="Без названия"
+            value={cur || undefined}
+            options={[...options, { value: NEW_FINALE, label: <span title={LATER_TIP}>Новый финал…</span>, disabled: true, searchText: "Новый финал" }]}
+            onChange={(x) => { if (x !== NEW_FINALE) p.onChange({ ...e, finish: { ...e.finish, finale: x } }, "Изменить финал"); }}
+          />
+        </FormField>
+        <Switch
+          size="s"
+          label="Целевой финал"
+          checked={e.finish.target === true}
+          onChange={(ev) => { const { target: _t, ...rest } = e.finish; p.onChange({ ...e, finish: ev.target.checked ? { ...rest, target: true } : rest }, "Изменить целевой финал"); }}
+        />
+        <FormField label="Сообщение участнику">
+          <MessageArea value={e.finish.message ?? ""} label="Сообщение участнику" onCommit={(m) => p.onChange({ ...e, finish: { ...e.finish, message: m.trim() ? m : undefined } }, "Изменить сообщение")} />
+        </FormField>
+      </>
+    );
   } else if ("finish" in e) {
     body = (
       <>

@@ -6,7 +6,9 @@
  * visible rows: ↑ and ↓, → opens or goes to the first child, ← closes or goes to the parent, Home and
  * End. F2 renames in place: Enter or leaving the field applies, Esc returns the old name. The window's
  * key map handles F2, Delete, Alt+Shift+↑/↓ and Shift+F10 over the tree. An image of the images part dropped on a
- * scene row makes a new scene of it, on the row of a scene's screenshot replaces it (card 12.1).
+ * scene row makes a new scene of it, on the row of a scene's screenshot replaces it (card 12.1). A row marked `drag` is
+ * dragged with the pointer (decision Э7-10): a line shows where it lands, the branch that receives it is highlighted,
+ * a scene rides as its thumbnail on the line (card 3.5); Esc cancels.
  *
  * The same component draws the «Реакции» tab (plan Э4, task 4): its rows start at the scenes, without a root row
  * (`hideRoot`); an event without reactions is a muted row, a branch of an event is two lines — the condition, then
@@ -18,6 +20,47 @@ import { IconButton, Input, Tooltip, Tree, type TreeNodeData } from "@skillum/ui
 import { Icon } from "../window/icons";
 import { selectionKey, type Selection } from "../document/selection";
 import { ancestorsOf, visibleRows, type TreeItem } from "./tree-model";
+
+/** Where a dragged row lands: the line before or after a row, and the row whose branch receives it. */
+export interface TreeDrop {
+  /** The key of the row the line stands at. */
+  line: string;
+  /** The line stands under that row, not above it. */
+  after: boolean;
+  /** The key of the row highlighted as the receiver. */
+  zone?: string;
+}
+
+/** The tree waits for a place (cards 3.10, 3.11): the lines it may stand at, the current one, the muted branches. */
+export interface TreePlacing {
+  /** «Выберите место для новой сцены · Esc — отмена». */
+  hint: string;
+  /** The places in tree order. */
+  lines: TreeDrop[];
+  /** The current line. */
+  index: number;
+  /** A row of a branch that takes no place: muted, `not-allowed`. */
+  muted: (item: TreeItem) => boolean;
+  onIndex: (i: number) => void;
+  onPick: (i: number) => void;
+  onCancel: () => void;
+}
+
+/** The pointer must travel this far before a press becomes a drag. */
+const DRAG_START = 4;
+
+/**
+ * Every row of the tree by its key.
+ *
+ * @param root - The root row.
+ * @returns The rows.
+ */
+function rowsByKey(root: TreeItem): Map<string, TreeItem> {
+  const out = new Map<string, TreeItem>();
+  const walk = (it: TreeItem) => { out.set(it.key, it); for (const c of it.children ?? []) walk(c); };
+  walk(root);
+  return out;
+}
 
 /** Props of {@link ScenarioTree}. */
 export interface ScenarioTreeProps {
@@ -45,6 +88,12 @@ export interface ScenarioTreeProps {
   canDropMedia?: (item: TreeItem) => boolean;
   /** An image dropped on a row. */
   onDropMedia?: (item: TreeItem, media: string) => void;
+  /** Where a dragged row would land over a row, `after` — over its lower half; `null` — it cannot land there. */
+  dropAt?: (dragged: TreeItem, over: TreeItem, after: boolean) => TreeDrop | null;
+  /** A dragged row let go over a row where it can land. */
+  onDropRow?: (dragged: TreeItem, over: TreeItem, after: boolean) => void;
+  /** The tree waits for a place: row actions are hidden, the pointer and ↑↓ move the line, a click or Enter picks. */
+  placing?: TreePlacing | null;
 }
 
 /**
@@ -102,6 +151,94 @@ export function ScenarioTree(p: ScenarioTreeProps) {
   const selKey = p.selection ? selectionKey(p.selection) : null;
   const open = new Set(p.expanded);
   const [dropKey, setDropKey] = useState<string | null>(null);
+  const [drag, setDrag] = useState<{ key: string; drop: TreeDrop | null; line?: { left: number; top: number; width: number } } | null>(null);
+  const dragClick = useRef(false);
+
+  /** A press on a draggable row: past {@link DRAG_START} pixels it drags; Esc or a release elsewhere cancels. */
+  const startDrag = (e: React.PointerEvent, it: TreeItem) => {
+    if (!it.drag || e.button !== 0 || !p.dropAt || (e.target as HTMLElement).closest(".ou-tree__toggle, .ou-iconbtn, .ou-field")) return;
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    const rows = rowsByKey(p.root);
+    let live = false;
+    let last: { over: TreeItem; after: boolean } | null = null;
+    const move = (ev: PointerEvent) => {
+      if (!live && Math.hypot(ev.clientX - x0, ev.clientY - y0) < DRAG_START) return;
+      live = true;
+      const rowEl = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest<HTMLElement>(".ou-tree__row[data-key]");
+      const over = rowEl ? rows.get(rowEl.dataset.key!) : undefined;
+      const wrap = wrapRef.current;
+      if (!rowEl || !over || !wrap || over.key === it.key) { last = null; setDrag({ key: it.key, drop: null }); return; }
+      const r = rowEl.getBoundingClientRect();
+      const after = ev.clientY > r.top + r.height / 2;
+      const drop = p.dropAt!(it, over, after);
+      last = drop ? { over, after } : null;
+      if (!drop) { setDrag({ key: it.key, drop: null }); return; }
+      const lineEl = wrap.querySelector<HTMLElement>(`.ou-tree__row[data-key="${CSS.escape(drop.line)}"]`);
+      const lr = (lineEl ?? rowEl).getBoundingClientRect();
+      const wr = wrap.getBoundingClientRect();
+      setDrag({ key: it.key, drop, line: { left: lr.left - wr.left, top: (drop.after ? lr.bottom : lr.top) - wr.top, width: lr.width } });
+    };
+    const stop = (apply: boolean) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("keydown", key, true);
+      if (live) dragClick.current = true;
+      setDrag(null);
+      if (apply && live && last) p.onDropRow?.(it, last.over, last.after);
+    };
+    const up = () => stop(true);
+    const key = (ev: KeyboardEvent) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); stop(false); } };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("keydown", key, true);
+  };
+  const dragged = drag ? rowsByKey(p.root).get(drag.key) : undefined;
+
+  // The line of the place mode, measured from its row after every render.
+  const placing = p.placing ?? null;
+  const [placeLine, setPlaceLine] = useState<{ left: number; top: number; width: number } | null>(null);
+  const lineOf = (d: TreeDrop) => {
+    const wrap = wrapRef.current;
+    const el = wrap?.querySelector<HTMLElement>(`.ou-tree__row[data-key="${CSS.escape(d.line)}"]`);
+    if (!wrap || !el) return null;
+    const r = el.getBoundingClientRect();
+    const w = wrap.getBoundingClientRect();
+    return { left: r.left - w.left, top: (d.after ? r.bottom : r.top) - w.top, width: r.width };
+  };
+  const placeAt = placing ? placing.lines[placing.index] : undefined;
+  useEffect(() => {
+    const next = placeAt ? lineOf(placeAt) : null;
+    setPlaceLine((old) => (old?.top === next?.top && old?.left === next?.left && old?.width === next?.width ? old : next));
+  });
+  useEffect(() => {
+    if (!placing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); placing.onCancel(); }
+      else if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); placing.onPick(placing.index); }
+      else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        e.stopPropagation();
+        placing.onIndex(Math.max(0, Math.min(placing.lines.length - 1, placing.index + (e.key === "ArrowDown" ? 1 : -1))));
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [placing]);
+  /** The line nearest to the pointer, in the place mode. */
+  const nearestLine = (y: number): number => {
+    if (!placing) return -1;
+    let best = -1;
+    let dist = Infinity;
+    const top = wrapRef.current?.getBoundingClientRect().top ?? 0;
+    placing.lines.forEach((d, i) => {
+      const l = lineOf(d);
+      if (!l) return;
+      const dd = Math.abs(l.top + top - y);
+      if (dd < dist) { dist = dd; best = i; }
+    });
+    return best;
+  };
 
   // A selection made elsewhere (problems panel, menus) opens its branch and scrolls to its row.
   useEffect(() => {
@@ -147,7 +284,35 @@ export function ScenarioTree(p: ScenarioTreeProps) {
   };
 
   return (
-    <div ref={wrapRef}>
+    <>
+    {placing && (
+      <div className="tb-simed-placehint" role="status">
+        <Icon name="mouse-pointer-click" size={16} />
+        <span className="ou-text ou-text--body-s">{placing.hint}</span>
+      </div>
+    )}
+    <div
+      ref={wrapRef}
+      style={{ position: "relative" }}
+      onPointerMoveCapture={placing ? (e) => { const i = nearestLine(e.clientY); if (i >= 0 && i !== placing.index) placing.onIndex(i); } : undefined}
+      onClickCapture={placing ? (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        const row = (e.target as HTMLElement).closest<HTMLElement>(".ou-tree__row[data-key]");
+        const it = row ? rowsByKey(p.root).get(row.dataset.key!) : undefined;
+        if (it && placing.muted(it)) return;
+        const i = nearestLine(e.clientY);
+        if (i >= 0) placing.onPick(i);
+      } : undefined}
+    >
+    {placing && placeLine && (
+      <div className="tb-simed-dropline" role="presentation" aria-hidden="true" style={{ position: "absolute", margin: 0, left: placeLine.left, top: placeLine.top - 1, width: placeLine.width, zIndex: 4 }} />
+    )}
+    {drag?.drop && drag.line && (
+      <div className="tb-simed-dropline" role="presentation" aria-hidden="true" style={{ position: "absolute", margin: 0, left: drag.line.left, top: drag.line.top - 1, width: drag.line.width, zIndex: 4 }}>
+        {dragged?.thumb && <span className="tb-simed-dragghost" title={dragged.label}><img className="tb-simed-thumb" src={p.mediaUrl(dragged.thumb)} alt="" /></span>}
+      </div>
+    )}
     <Tree<TreeItem>
       aria-label={p.ariaLabel ?? "Структура сценария"}
       density="compact"
@@ -164,7 +329,9 @@ export function ScenarioTree(p: ScenarioTreeProps) {
         const leaf = !it.children?.length;
         return (
           <div
-            className={`ou-tree__row${dropKey === it.key ? " is-droptarget" : ""}`}
+            data-key={it.key}
+            className={`ou-tree__row${dropKey === it.key || drag?.drop?.zone === it.key ? " is-droptarget" : ""}${drag?.key === it.key ? " is-dragging" : ""}${placing?.muted(it) ? " is-noplace" : ""}`}
+            onPointerDown={(e) => startDrag(e, it)}
             onDragOver={(e) => {
               if (!draggedMedia() || !p.canDropMedia?.(it)) return;
               e.preventDefault();
@@ -180,6 +347,7 @@ export function ScenarioTree(p: ScenarioTreeProps) {
               p.onDropMedia?.(it, media);
             }}
             onClick={(e) => {
+              if (dragClick.current) { dragClick.current = false; return; }
               if ((e.target as HTMLElement).closest(".ou-tree__toggle, .ou-iconbtn, .ou-field")) return;
               if (it.placeholder) return;
               p.onSelect(it.sel);
@@ -203,7 +371,7 @@ export function ScenarioTree(p: ScenarioTreeProps) {
               <Icon name="chevron-right" size={12} />
             </button>
             {it.thumb && <img className="tb-simed-thumb" src={p.mediaUrl(it.thumb)} alt="" />}
-            {it.icon && <span className="ou-tree__ico"><Icon name={it.icon} /></span>}
+            {it.icon && <span className="ou-tree__ico" style={it.iconColor ? { color: it.iconColor } : undefined}><Icon name={it.icon} /></span>}
             {it.rx ? (
               <span className="ou-tree__label tb-simed-rx">
                 {(it.rx.cond !== undefined || (it.rx.mark && it.rx.acts.length !== 1)) && (
@@ -232,6 +400,11 @@ export function ScenarioTree(p: ScenarioTreeProps) {
                 <Icon name="circle-play" />
               </span>
             )}
+            {it.warn && (
+              <span role="img" aria-label={it.warn} title={it.warn} style={{ display: "inline-flex", color: "var(--ou-warning-default)" }}>
+                <Icon name="triangle-alert" />
+              </span>
+            )}
             {it.meta !== undefined && !selected && <span className="ou-tree__meta">{it.meta}</span>}
             {it.editable && (
               <span className="ou-tree__meta" role="img" aria-label="Редактируется пользователем" title="Редактируется пользователем" style={{ display: "inline-flex" }}>
@@ -252,12 +425,12 @@ export function ScenarioTree(p: ScenarioTreeProps) {
                 onClick={(e) => { e.stopPropagation(); p.onToggleHidden?.(it); }}
               />
             )}
-            {selected && it.add && it.addOff && (
+            {selected && !placing && it.add && it.addOff && (
               <Tooltip content={it.addOff} wrap placement="left" className="tb-simed-addoff">
                 <IconButton icon={<Icon name="plus" size={14} />} aria-label="Добавить" size="xs" disabled />
               </Tooltip>
             )}
-            {selected && it.add && !it.addOff && (
+            {selected && !placing && it.add && !it.addOff && (
               <IconButton
                 icon={<Icon name="plus" size={14} />}
                 aria-label="Добавить"
@@ -267,7 +440,7 @@ export function ScenarioTree(p: ScenarioTreeProps) {
                 onClick={(e) => { e.stopPropagation(); p.onAdd(it, below(e.currentTarget)); }}
               />
             )}
-            {selected && (
+            {selected && !placing && (
               <IconButton
                 icon={<Icon name="ellipsis" size={14} />}
                 aria-label="Действия"
@@ -282,5 +455,6 @@ export function ScenarioTree(p: ScenarioTreeProps) {
       }}
     />
     </div>
+    </>
   );
 }

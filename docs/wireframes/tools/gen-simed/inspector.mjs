@@ -59,7 +59,7 @@ export function scenarioPanel(o = {}) {
   return `${phead('Сценарий', 'Регистрация входящего письма')}
 ${ff('Название', inp('Регистрация входящего письма', { label: 'Название' }))}
 ${ff('Задание участнику', area('Зарегистрируйте входящее письмо от ООО «Ромашка» с номером ВХ-1183 и темой «Запрос коммерческого предложения», исполнитель — Петрова.', { label: 'Задание', rows: 4 }))}
-${ff('Вид сценария', seg(['Контрольный', 'Исследовательский'], o.research ? 1 : 0, { stretch: true, label: 'Вид' }))}
+${ff('Вид сценария', seg(['Контрольный', { label: 'Исследовательский', go: o.research ? undefined : 'scenario-kind' }], o.research ? 1 : 0, { stretch: true, label: 'Вид' }))}
 ${two(ff('Система', inp('СЭД', { label: 'Система', ph: 'название системы' }), { desc: 'Видна в сводке сценария в вопросе' }), ff('Язык системы', sel('Русский', ['Русский', 'English'], { label: 'Язык системы' })))}
 ${acc(`${accItem('Время', time, { open: all || o.open === 'time' })}${accItem('Участнику', learner, { open: all || o.open === 'learner' })}${accItem('Стоимость действий', costGrid, { open: all || o.open === 'cost' })}${accItem('Эффективность', efficiency, { open: all || o.open === 'efficiency' })}`)}`;
 }
@@ -181,7 +181,8 @@ export function stagePanel(id) {
   const st = STAGES.find((s) => s.id === id);
   return `${phead('Сценарий › Этапы', st.title)}
 ${ff('Название', inp(st.title, { label: 'Название' }))}
-${btn('Удалить этап', { v: 'ghost', s: 's', icon: 'trash-2' })}`;
+${btn('Удалить этап', { v: 'ghost', s: 's', icon: 'trash-2', go: 'stage-delete' })}
+${txt('Сцены этапа на всех устройствах перейдут в конец предыдущего этапа, у первого — в начало следующего', 'caption tone-muted')}`;
 }
 
 void ic;
