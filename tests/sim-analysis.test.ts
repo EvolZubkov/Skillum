@@ -1,14 +1,37 @@
 /**
  * @module tests/sim-analysis
- * @description Efficiency, lostness and the four axes (v2-design.md sections 2.4, 2.5, 4.2).
+ * @description What a run of contract version 3 says beyond its outcome (`shared/sim/analysis`;
+ * v2-design.md, subsections 2.4, 2.5 and 4.2): the route taken, efficiency against `C(r)` and the
+ * optimum, Smith's lostness, the four axes and the efficiency threshold `minEfficiency` (plan
+ * Э1-16). Numbers on the reference example are counted by hand: `C(«Кнопка «Создать»») = 10`,
+ * `C(«Ctrl+N») = 9,5` = `C*`; the example's threshold is 0,7.
  */
 import { describe, it, expect } from "vitest";
-import { analyzeRun, axesOf, axesRatio, efficiency, lostness, timeAxis } from "@shared/sim/analysis";
-import { createRun } from "@shared/sim/engine";
+import { actionLabel, analyzeRun, axesOf, axesRatio, efficiency, lostness, mainPathScenes, timeAxis } from "@shared/sim/analysis";
+import { playable } from "@shared/sim/variant";
 import { DEFAULT_SIM_PENALTIES } from "@shared/sim/scoring";
 import type { Scenario, SimResult } from "@shared/sim/contract";
+import type { SimRun } from "@shared/sim/engine";
+import { exampleE1 } from "./helpers/sim-example";
+import { clickZone, fillCard, saveAndConfirm, startRun, toCardByButton } from "./helpers/sim-drive";
 
-describe("эффективность", () => {
+const AXES = { countPartial: true, penalties: DEFAULT_SIM_PENALTIES, efficiency: true, time: false };
+
+function play(s: Scenario, walk: (run: SimRun) => void): SimResult {
+  const { run } = startRun(s);
+  walk(run);
+  return run.result();
+}
+
+/** The toolbar route with `misses` clicks past every zone on the start scene. */
+const toolbar = (misses = 0) => (run: SimRun) => {
+  for (let i = 0; i < misses; i += 1) run.click(5, 1195);
+  toCardByButton(run);
+  fillCard(run);
+  saveAndConfirm(run);
+};
+
+describe("эффективность: формулы подраздела 2.4", () => {
   it("маршрут: оценка × чистота прохождения", () => {
     expect(efficiency(10, 6, { rating: 0.8, cost: 8 }, undefined)).toBeCloseTo(0.64);
     expect(efficiency(8, 6, { rating: 0.8, cost: 8 }, undefined)).toBeCloseTo(0.8);
@@ -19,6 +42,81 @@ describe("эффективность", () => {
   });
   it("оптимум неизвестен и маршрута нет — ось не участвует", () => {
     expect(efficiency(12, null, null, undefined)).toBeNull();
+  });
+});
+
+describe("разбор прогона примера", () => {
+  it("чистый прогон по кнопке «Создать»: маршрут распознан, Э = 1, потерянность 1/7", () => {
+    const s = exampleE1();
+    const a = analyzeRun(s, play(s, toolbar()));
+    expect(a).toMatchObject({
+      cost: 10,
+      optimum: 9.5,
+      route: { id: "toolbar", title: "Кнопка «Создать»", rating: 1, cost: 10 },
+      efficiency: 1,
+      belowThreshold: false,
+    });
+    // S = 7 входов, N = 6 разных сцен, R = 6 сцен оптимального пути: √((6/7 − 1)² + 0²).
+    expect(a.lostness).toBeCloseTo(1 / 7);
+  });
+
+  it("по Ctrl+N: оценка маршрута 0,9 — Э = 0,9", () => {
+    const s = exampleE1();
+    const a = analyzeRun(s, play(s, (run) => {
+      clickZone(run, "home-inbox");
+      run.key("Ctrl+N");
+      fillCard(run);
+      saveAndConfirm(run);
+    }));
+    expect(a).toMatchObject({ cost: 9.5, route: { id: "keys", cost: 9.5 }, belowThreshold: false });
+    expect(a.efficiency).toBeCloseTo(0.9);
+  });
+
+  it("крюк через «Исходящие» удорожает путь: Э = 10/11", () => {
+    const s = exampleE1();
+    const a = analyzeRun(s, play(s, (run) => {
+      clickZone(run, "home-outgoing");
+      clickZone(run, "out-inbox");
+      clickZone(run, "list-create");
+      fillCard(run);
+      saveAndConfirm(run);
+    }));
+    expect(a).toMatchObject({ cost: 11, route: { id: "toolbar" } });
+    expect(a.efficiency).toBeCloseTo(10 / 11);
+  });
+
+  it("порог 0,7: четыре промаха — Э = 10/14, засчитано; пять — Э = 10/15, Р = 0", () => {
+    const s = exampleE1();
+    const four = play(s, toolbar(4));
+    const a4 = analyzeRun(s, four);
+    expect(a4.efficiency).toBeCloseTo(10 / 14);
+    expect(a4.belowThreshold).toBe(false);
+    expect(axesOf(four, a4, AXES).result).toBe(1);
+
+    const five = play(s, toolbar(5));
+    const a5 = analyzeRun(s, five);
+    expect(a5.efficiency).toBeCloseTo(10 / 15);
+    expect(a5.belowThreshold).toBe(true);
+    // Протокол и исход прогона не меняются — меняется только оценка.
+    expect(five.outcome).toBe("success");
+    expect(axesOf(five, a5, AXES)).toMatchObject({ result: 0 });
+    expect(axesRatio(axesOf(five, a5, AXES))).toBe(0);
+  });
+
+  it("прогон не дошёл до финала — маршрута нет, судится по оптимуму", () => {
+    const s = exampleE1();
+    const a = analyzeRun(s, play(s, (run) => { toCardByButton(run); run.exit(); }));
+    expect(a.route).toBeNull();
+    expect(a.efficiency).toBe(1);
+  });
+
+  it("маршрутов нет — оптимума нет, ось и порог не участвуют", () => {
+    const s = exampleE1();
+    s.variants[0].routes = [];
+    const result = play(s, toolbar(9));
+    const a = analyzeRun(s, result);
+    expect(a).toMatchObject({ optimum: null, route: null, efficiency: null, lostness: null, belowThreshold: false });
+    expect(axesOf(result, a, AXES)).toMatchObject({ result: 1, efficiency: 1 });
   });
 });
 
@@ -35,28 +133,45 @@ describe("потерянность и время", () => {
 });
 
 describe("оси и их произведение", () => {
-  const s: Scenario = {
-    format: "skillum.sim-scenario", version: 2, kind: "control",
-    meta: { title: "A", task: "T" }, media: [], goal: { checks: [] },
-    variants: [{ device: "desktop", stage: { w: 100, h: 10 }, start: "a", scenes: [
-      { id: "a", title: "A", elements: [], zones: [
-        { id: "side", role: "detour", x: 0, y: 0, w: 5, h: 5, effects: [{ goto: "b" }] },
-        { id: "go", role: "path", x: 10, y: 0, w: 5, h: 5, effects: [{ goto: "goal" }] },
-      ] },
-      { id: "b", title: "B", elements: [], zones: [{ id: "back", role: "path", x: 0, y: 0, w: 5, h: 5, effects: [{ goto: "a" }] }] },
-      { id: "goal", title: "Цель", elements: [], end: { outcome: "success" } },
-    ] }],
-  };
+  it("промахи удорожают путь, но не снижают точность; отказ снижает точность", () => {
+    const s = exampleE1();
+    const result = play(s, (run) => {
+      run.click(5, 1195);
+      run.click(5, 1195);
+      toCardByButton(run);
+      clickZone(run, "form-save-close");
+      fillCard(run);
+      saveAndConfirm(run);
+    });
+    const a = analyzeRun(s, result);
+    expect(a.efficiency).toBeCloseTo(10 / 12);
+    const axes = axesOf(result, a, AXES);
+    expect(axes.result).toBe(1);
+    expect(axes.efficiency).toBeCloseTo(10 / 12);
+    // Отказ — 0,02; подсказка после трёх шагов без продвижения — 0,05.
+    expect(result.counts).toMatchObject({ misses: 2, blocked: 1, hints: 1 });
+    expect(axes.accuracy).toBeCloseTo(1 - 0.02 - 0.05);
+    expect(axesRatio(axes)).toBeCloseTo((10 / 12) * 0.93);
+  });
+});
 
-  it("шаг в сторону снижает эффективность, но не точность", () => {
-    const run = createRun(s, { now: () => 0 });
-    run.click(2, 2); run.click(2, 2); run.click(12, 2);
-    const result = run.result();
-    const analysis = analyzeRun(s, result);
-    expect(analysis).toMatchObject({ cost: 3, optimum: 1, route: null });
-    expect(analysis.efficiency).toBeCloseTo(1 / 3);
-    const axes = axesOf(result, analysis, { countPartial: true, penalties: DEFAULT_SIM_PENALTIES, efficiency: true, time: false });
-    expect(axes).toEqual({ result: 1, efficiency: analysis.efficiency, accuracy: 1, time: 1 });
-    expect(axesRatio(axes)).toBeCloseTo(1 / 3);
+describe("чтения сценария для аналитики вопроса (Э1-8)", () => {
+  it("основной путь — сцены лучшего маршрута по порядку, без повторов", () => {
+    expect(mainPathScenes(playable(exampleE1()))).toEqual(["home", "list", "form", "form-dir", "form-confirm", "done"]);
+  });
+
+  it("без маршрутов — сцены, достижимые от старта, в ширину", () => {
+    const s = exampleE1();
+    s.variants[0].routes = [];
+    const order = mainPathScenes(playable(s));
+    expect(order.slice(0, 3)).toEqual(["home", "list", "outgoing"]);
+    expect(order).toContain("done");
+  });
+
+  it("название действия и куда оно ведёт", () => {
+    const play = playable(exampleE1());
+    expect(actionLabel(play, "form", "form-corr")).toEqual({ title: "Справочник корреспондентов", goto: "form-dir" });
+    expect(actionLabel(play, "form", "form-ctrl-s")).toEqual({ title: "Ctrl+S", goto: "form-confirm" });
+    expect(actionLabel(play, "form", "nope")).toBeNull();
   });
 });

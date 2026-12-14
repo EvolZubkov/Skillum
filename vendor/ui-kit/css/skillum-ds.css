@@ -3816,6 +3816,7 @@ a.ou-crumbs__crumb:hover { color: var(--ou-fg-default); background: var(--ou-bg-
   transition: background var(--ou-motion-fast), color var(--ou-motion-fast);
 }
 .ou-file__btn:hover { background: var(--ou-bg-hover); color: var(--ou-fg-default); }
+.ou-file__btn.is-pressed { background: var(--ou-bg-hover); color: var(--ou-fg-default); }
 .ou-file__btn svg { width: 16px; height: 16px; }
 .ou-file__btn--danger:hover { background: var(--ou-error-soft); color: var(--ou-error-default); }
 

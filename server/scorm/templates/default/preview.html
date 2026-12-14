@@ -3855,6 +3855,7 @@ a.ou-crumbs__crumb:hover { color: var(--ou-fg-default); background: var(--ou-bg-
   transition: background var(--ou-motion-fast), color var(--ou-motion-fast);
 }
 .ou-file__btn:hover { background: var(--ou-bg-hover); color: var(--ou-fg-default); }
+.ou-file__btn.is-pressed { background: var(--ou-bg-hover); color: var(--ou-fg-default); }
 .ou-file__btn svg { width: 16px; height: 16px; }
 .ou-file__btn--danger:hover { background: var(--ou-error-soft); color: var(--ou-error-default); }
 
@@ -16914,16 +16915,16 @@ var TBTemplate = (() => {
   }
   function renderInlineMarkdown(text) {
     if (!text) return "";
-    const links = [];
-    const source = maskFormulas(maskInlineCode(normaliseNewlines(text), links), links);
+    const links2 = [];
+    const source = maskFormulas(maskInlineCode(normaliseNewlines(text), links2), links2);
     LINK_TOKEN_RE.lastIndex = 0;
     const masked = source.replace(LINK_TOKEN_RE, (...args) => {
       const match = args.slice(0, -2);
-      links.push(renderLinkToken(match));
-      return `${MASK}${links.length - 1}${MASK}`;
+      links2.push(renderLinkToken(match));
+      return `${MASK}${links2.length - 1}${MASK}`;
     });
     const body = renderLineBreaks(applyEmphasis(escapeHtml2(applyTypography(masked))));
-    return body.replace(new RegExp(`${MASK}(\\d+)${MASK}`, "g"), (_, i) => links[Number(i)]);
+    return body.replace(new RegExp(`${MASK}(\\d+)${MASK}`, "g"), (_, i) => links2[Number(i)]);
   }
   function maskFormulas(text, slots) {
     FORMULA.lastIndex = 0;
@@ -17832,7 +17833,7 @@ ${MASK}b${blocks.length - 1}${MASK}
       if (!el) return;
       pe.preventDefault();
       const card = el.closest(cardSelector) || el;
-      const rect = card.getBoundingClientRect();
+      const rect2 = card.getBoundingClientRect();
       dragState = {
         dragId: el.getAttribute("data-drag") || "",
         card,
@@ -17840,9 +17841,9 @@ ${MASK}b${blocks.length - 1}${MASK}
         started: false,
         startX: pe.clientX,
         startY: pe.clientY,
-        grabX: pe.clientX - rect.left,
-        grabY: pe.clientY - rect.top,
-        width: rect.width,
+        grabX: pe.clientX - rect2.left,
+        grabY: pe.clientY - rect2.top,
+        width: rect2.width,
         sourceDrop: el.closest("[data-drop]")
       };
       try {
@@ -19078,7 +19079,7 @@ ${MASK}b${blocks.length - 1}${MASK}
       texts.push(text);
       textsHtml.push(richTextToHtml(text, source.format));
     }
-    const links = dedupLinks(present.flatMap((s) => {
+    const links2 = dedupLinks(present.flatMap((s) => {
       var _a2;
       return (_a2 = s.links) != null ? _a2 : [];
     }));
@@ -19093,10 +19094,10 @@ ${MASK}b${blocks.length - 1}${MASK}
     return {
       texts,
       textsHtml,
-      links,
+      links: links2,
       events,
       assets,
-      hasAny: texts.length > 0 || links.length > 0 || events.length > 0 || assets.length > 0
+      hasAny: texts.length > 0 || links2.length > 0 || events.length > 0 || assets.length > 0
     };
   }
 
@@ -19375,7 +19376,7 @@ ${MASK}b${blocks.length - 1}${MASK}
     var _a, _b, _c;
     if (!raw || typeof raw !== "object") return null;
     const f = raw;
-    const links = (_a = f.links) != null ? _a : [];
+    const links2 = (_a = f.links) != null ? _a : [];
     const events = (_b = f.events) != null ? _b : [];
     const assets = (_c = f.assets) != null ? _c : [];
     return {
@@ -19383,7 +19384,7 @@ ${MASK}b${blocks.length - 1}${MASK}
       // Формат едет ВМЕСТЕ с текстом: без него «Форматированный» и «HTML», которые автор
       // выбрал в редакторе, приходят слушателю сплошным абзацем (см. `FeedbackBlock.format`).
       ...f.format === "richText" || f.format === "html" ? { format: f.format } : {},
-      links: links.map((l) => {
+      links: links2.map((l) => {
         var _a2;
         return { title: String((_a2 = l.title) != null ? _a2 : ""), ...l.url ? { url: l.url } : {} };
       }),
@@ -21698,10 +21699,10 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
   }
 
   // shared/template/feedback-banner.ts
-  function feedbackTextFor(q, isCorrect, answer) {
+  function feedbackTextFor(q, isCorrect2, answer) {
     const optionText = optionFeedbackAt(q.optionFeedbackJson, typeof answer === "number" ? answer : null);
     if (optionText) return optionText;
-    const text = q.feedbackMode === "conditional" ? isCorrect ? q.feedbackCorrect : q.feedbackIncorrect : q.feedback;
+    const text = q.feedbackMode === "conditional" ? isCorrect2 ? q.feedbackCorrect : q.feedbackIncorrect : q.feedback;
     return text ? text : null;
   }
   function esc2(s) {
@@ -23302,9 +23303,9 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     return { top: pad3(style == null ? void 0 : style.paddingTop), bottom: pad3(style == null ? void 0 : style.paddingBottom) };
   }
   function renderScale2(rendered) {
-    const rect = rendered.getBoundingClientRect();
-    if (!(rect.height > 0) || !(rendered.offsetHeight > 0)) return 1;
-    return rect.height / rendered.offsetHeight;
+    const rect2 = rendered.getBoundingClientRect();
+    if (!(rect2.height > 0) || !(rendered.offsetHeight > 0)) return 1;
+    return rect2.height / rendered.offsetHeight;
   }
   function measureBlocks(rendered, scale) {
     const rootTop = rendered.getBoundingClientRect().top;
@@ -23313,8 +23314,8 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       if (el.offsetHeight > 0 && el.offsetParent) {
         return { top: el.offsetTop, bottom: el.offsetTop + el.offsetHeight };
       }
-      const rect = el.getBoundingClientRect();
-      return { top: (rect.top - rootTop) / scale, bottom: (rect.bottom - rootTop) / scale };
+      const rect2 = el.getBoundingClientRect();
+      return { top: (rect2.top - rootTop) / scale, bottom: (rect2.bottom - rootTop) / scale };
     });
   }
   function contentHeight(root, scale) {
@@ -23338,9 +23339,9 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     const lines = [];
     const walk = (el, depth) => {
       for (const child of [...el.children]) {
-        const rect = child.getBoundingClientRect();
-        const height = rect.height / scale;
-        if (height >= minHeight) lines.push((rect.bottom - rootTop) / scale);
+        const rect2 = child.getBoundingClientRect();
+        const height = rect2.height / scale;
+        if (height >= minHeight) lines.push((rect2.bottom - rootTop) / scale);
         if (depth < 3) walk(child, depth + 1);
       }
     };
@@ -23545,14 +23546,14 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
   var PDF_LINK_URL = /^(?:https?:\/\/|mailto:)/i;
   function collectLinks(pageRoot) {
     const pageRect = pageRoot.getBoundingClientRect();
-    const links = [];
-    const push = (url, rect) => {
-      links.push({
+    const links2 = [];
+    const push = (url, rect2) => {
+      links2.push({
         url,
-        x: rect.left - pageRect.left,
-        y: rect.top - pageRect.top,
-        width: rect.width,
-        height: rect.height
+        x: rect2.left - pageRect.left,
+        y: rect2.top - pageRect.top,
+        width: rect2.width,
+        height: rect2.height
       });
     };
     pageRoot.querySelectorAll(".pdf-link-btn").forEach((chip) => {
@@ -23564,11 +23565,11 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       var _a;
       const url = ((_a = anchor2.getAttribute("href")) != null ? _a : "").trim();
       if (!PDF_LINK_URL.test(url)) return;
-      for (const rect of Array.from(anchor2.getClientRects())) {
-        if (rect.width > 0 && rect.height > 0) push(url, rect);
+      for (const rect2 of Array.from(anchor2.getClientRects())) {
+        if (rect2.width > 0 && rect2.height > 0) push(url, rect2);
       }
     });
-    return links;
+    return links2;
   }
   async function exportReportPdf(page, testName, deps) {
     var _a, _b, _c, _d;
@@ -23697,9 +23698,127 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
   }
 
   // shared/sim/contract.ts
+  var SCENARIO_FORMAT = "skillum.sim-scenario";
   var RESULT_FORMAT = "skillum.sim-result";
-  var CONTRACT_VERSION = 2;
-  var RESULT_VERSION = 2;
+  var CONTRACT_VERSION = 3;
+  var RESULT_VERSION = 3;
+
+  // shared/sim/conditions.ts
+  function isBlank2(value) {
+    if (typeof value === "boolean") return false;
+    return value === void 0 || value.trim() === "";
+  }
+  function isCorrect(def, value) {
+    if (!def || def.correct === void 0) return null;
+    if (def.kind === "text") {
+      return typeof def.correct === "object" ? checkRuleSet(def.correct, typeof value === "string" ? value : "").passed : false;
+    }
+    if (def.kind === "check") return value === true === def.correct;
+    return value === def.correct;
+  }
+  function holds(c, s) {
+    if ("all" in c) return c.all.every((x) => holds(x, s));
+    if ("any" in c) return c.any.some((x) => holds(x, s));
+    if ("not" in c) return !holds(c.not, s);
+    return atom(c, s);
+  }
+  function atom(a, s) {
+    var _a, _b, _c, _d;
+    if ("filled" in a) return a.filled.every((f) => {
+      var _a2;
+      return ((_a2 = s.typed) == null ? void 0 : _a2.call(s, f)) === true || !isBlank2(s.value(f));
+    });
+    if ("empty" in a) return a.empty.every((f) => {
+      var _a2;
+      return ((_a2 = s.typed) == null ? void 0 : _a2.call(s, f)) !== true && isBlank2(s.value(f));
+    });
+    if ("check" in a) {
+      if ((_a = s.typed) == null ? void 0 : _a.call(s, a.field)) return true;
+      const v = s.value(a.field);
+      return checkRuleSet(a.check, typeof v === "string" ? v : "").passed;
+    }
+    if ("is" in a) {
+      const v = s.value(a.field);
+      return typeof a.is === "boolean" ? v === true === a.is : v === a.is;
+    }
+    if ("visible" in a) return s.visible(a.visible);
+    if ("hidden" in a) return !s.visible(a.hidden);
+    if ("operation" in a) return s.done(a.operation) === a.done;
+    if ("valid" in a) return s.commit !== void 0 && s.commit.correct === a.valid;
+    if ("matches" in a) {
+      if (s.commit && ((_b = s.typed) == null ? void 0 : _b.call(s, s.commit.field))) return true;
+      const v = (_c = s.commit) == null ? void 0 : _c.value;
+      return checkRuleSet(a.matches, typeof v === "string" ? v : "").passed;
+    }
+    if ("blank" in a) return isBlank2((_d = s.commit) == null ? void 0 : _d.value) === a.blank;
+    return false;
+  }
+  function atomsOf(c) {
+    if ("all" in c) return c.all.flatMap(atomsOf);
+    if ("any" in c) return c.any.flatMap(atomsOf);
+    if ("not" in c) return atomsOf(c.not);
+    return [c];
+  }
+  function fieldsOf(c) {
+    const out = [];
+    for (const a of atomsOf(c)) {
+      const ids = "filled" in a ? a.filled : "empty" in a ? a.empty : "field" in a ? [a.field] : [];
+      for (const id of ids) if (!out.includes(id)) out.push(id);
+    }
+    return out;
+  }
+  function checkTitle(check, fields2, operations) {
+    var _a, _b;
+    if ((_a = check.title) == null ? void 0 : _a.trim()) return check.title;
+    const atoms = atomsOf(check.when);
+    const first = atoms[0];
+    let name = "";
+    if (first && "operation" in first) {
+      const op = operations.find((o) => o.id === first.operation);
+      name = `${(_b = op == null ? void 0 : op.title) != null ? _b : first.operation}: ${first.done ? "\u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0430" : "\u043D\u0435 \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0430"}`;
+    } else if (first) {
+      const id = fieldsOf(first)[0];
+      const def = fields2.find((f) => f.id === id);
+      name = (def == null ? void 0 : def.title) || id || "";
+    }
+    return atoms.length > 1 ? `${name} \u0438 \u0435\u0449\u0451 ${atoms.length - 1}` : name;
+  }
+  function checkField(check) {
+    const field = fieldsOf(check.when)[0];
+    if (field) return field;
+    const op = atomsOf(check.when).find((a) => "operation" in a);
+    return op ? `op:${op.operation}` : "";
+  }
+
+  // shared/sim/costs.ts
+  var DEFAULT_ACTION_COSTS = Object.freeze({
+    click: 1,
+    rightclick: 1,
+    dblclick: 1,
+    hover: 0.5,
+    drag: 1.5,
+    key: 0.5,
+    focus: 0.5,
+    field: 1,
+    fieldKey: 0.5
+  });
+  var usable = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
+  function kindCost(kind, costs) {
+    const own = costs == null ? void 0 : costs[kind];
+    return usable(own) ? own : DEFAULT_ACTION_COSTS[kind];
+  }
+  function actionCost(action, costs, via = "pointer") {
+    var _a;
+    if ("keys" in action) return usable(action.cost) ? action.cost : kindCost("key", costs);
+    if (via === "keyboard") return kindCost("key", costs);
+    return usable(action.cost) ? action.cost : kindCost((_a = action.action) != null ? _a : "click", costs);
+  }
+  function fieldCost(costs, byKey = false) {
+    return kindCost(byKey ? "fieldKey" : "field", costs);
+  }
+  function missCost(costs) {
+    return kindCost("click", costs);
+  }
 
   // shared/sim/geometry.ts
   function boundsOf(z) {
@@ -23755,159 +23874,337 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     return points.map((p) => `${p[0]},${p[1]}`).join(" ");
   }
 
-  // shared/sim/costs.ts
-  var DEFAULT_ACTION_COSTS = Object.freeze({
-    click: 1,
-    dblclick: 1,
-    rightclick: 1,
-    hover: 0.5,
-    drag: 1.5,
-    tap: 1,
-    doubletap: 1,
-    longpress: 1,
-    "swipe-left": 1,
-    "swipe-right": 1,
-    "swipe-up": 1,
-    "swipe-down": 1,
-    key: 0.5,
-    field: 1
-  });
-  var usable = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
-  function actionCost(action, costs) {
+  // shared/sim/routes.ts
+  var sameOn = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  var links = (r) => {
     var _a;
-    if (usable(action.cost)) return action.cost;
-    const kind = typeof action.keys === "string" ? "key" : (_a = action.action) != null ? _a : "click";
-    const own = costs == null ? void 0 : costs[kind];
-    return usable(own) ? own : DEFAULT_ACTION_COSTS[kind];
+    return (_a = r.links) != null ? _a : [];
+  };
+  function routeStart(start) {
+    return { passed: [], visit: { scene: start, passed: [], closed: false }, out: null };
   }
-  function fieldCost(costs) {
-    return usable(costs == null ? void 0 : costs.field) ? costs.field : DEFAULT_ACTION_COSTS.field;
+  function blockedBy(route, st, m, scene) {
+    var _a, _b, _c;
+    const last = st.passed[st.passed.length - 1];
+    if (last !== void 0) {
+      const next = links(route).filter((l) => l.from === last && !l.to.includes(":"));
+      if (next.length && !next.some((l) => l.to === m.id)) return (_a = next.find((l) => l.error)) != null ? _a : next[0];
+    }
+    const into = links(route).filter((l) => l.to === m.id && !l.from.includes(":"));
+    if (into.length && !into.some((l) => l.from === last)) return (_b = into.find((l) => l.error)) != null ? _b : into[0];
+    const visit = st.visit.scene === scene ? st.visit : { scene, passed: [], closed: false };
+    if (visit.closed) {
+      const closer = links(route).find((l) => l.to === `out:${scene}` && visit.passed.includes(l.from));
+      if (closer) return closer;
+    }
+    if (visit.passed.length === 0) {
+      const first = links(route).filter((l) => l.from === `in:${scene}`);
+      if (first.length && !first.some((l) => l.to === m.id)) return (_c = first.find((l) => l.error)) != null ? _c : first[0];
+    }
+    return null;
+  }
+  function fitsMilestone(m, e, fields2) {
+    var _a, _b;
+    if (m.scene !== void 0 && m.scene !== e.scene) return false;
+    if (!sameOn(m.on, e.on)) return false;
+    if (m.via !== void 0 && m.via !== e.via) return false;
+    if (m.when !== void 0) return holds(m.when, e.state);
+    if (typeof m.on === "object" && "field" in m.on) {
+      const def = fields2.get(m.on.field);
+      if ((def == null ? void 0 : def.correct) === void 0) return true;
+      const commit = e.state.commit;
+      if (commit) return commit.correct === true;
+      return ((_b = (_a = e.state).typed) == null ? void 0 : _b.call(_a, m.on.field)) === true || isCorrect(def, e.state.value(m.on.field)) === true;
+    }
+    return true;
+  }
+  function stepRoute(route, st, e, fields2) {
+    var _a;
+    let state = st;
+    if (e.on === "enter") state = { ...state, visit: { scene: e.scene, passed: [], closed: false } };
+    const trap = ((_a = route.traps) != null ? _a : []).find((tr) => tr.scene === e.scene && sameOn(tr.on, e.on) && (tr.when === void 0 || holds(tr.when, e.state)));
+    if (trap) return { kind: "out", state: { ...state, out: { error: trap.error, message: trap.message } }, error: trap.error, message: trap.message };
+    const matching = route.milestones.filter((m) => !state.passed.includes(m.id) && fitsMilestone(m, e, fields2));
+    if (!matching.length) return { kind: "idle", state };
+    const allowed = matching.find((m) => blockedBy(route, state, m, e.scene) === null);
+    if (!allowed) {
+      const link = blockedBy(route, state, matching[0], e.scene);
+      return { kind: "out", state: { ...state, out: { error: link.error, message: link.message } }, error: link.error, message: link.message };
+    }
+    const visit = state.visit.scene === e.scene ? state.visit : { scene: e.scene, passed: [], closed: false };
+    const closes = links(route).some((l) => l.from === allowed.id && l.to === `out:${e.scene}`);
+    return {
+      kind: "progress",
+      milestone: allowed.id,
+      state: {
+        ...state,
+        passed: [...state.passed, allowed.id],
+        visit: { scene: e.scene, passed: [...visit.passed, allowed.id], closed: visit.closed || closes }
+      }
+    };
+  }
+  function createRouteTracker(scenario) {
+    const fields2 = new Map(scenario.fields.map((f) => [f.id, f]));
+    const states = scenario.routes.map((route) => ({ route, state: routeStart(scenario.start) }));
+    const view = ({ route, state }) => ({ route, passed: state.passed.slice(), out: state.out });
+    return {
+      observe(e) {
+        var _a, _b;
+        const live = states.filter((x) => !x.state.out);
+        if (!live.length) return { step: "idle" };
+        let progressed = false;
+        const dropped = [];
+        for (const x of live) {
+          const r = stepRoute(x.route, x.state, e, fields2);
+          x.state = r.state;
+          if (r.kind === "progress") progressed = true;
+          if (r.kind === "out") dropped.push(x);
+        }
+        const survivors = states.filter((x) => !x.state.out);
+        if (dropped.length && !survivors.length) {
+          const best = [...dropped].sort((a, b) => b.route.rating - a.route.rating)[0];
+          return { step: "foul", error: (_a = best.state.out) == null ? void 0 : _a.error, message: (_b = best.state.out) == null ? void 0 : _b.message };
+        }
+        if (progressed) return { step: "progress" };
+        return { step: dropped.length ? "deviation" : "idle" };
+      },
+      progress: () => states.map(view),
+      candidates: () => states.filter((x) => !x.state.out).map(view),
+      allowedNext(routeId) {
+        const x = states.find((s) => s.route.id === routeId);
+        if (!x || x.state.out) return [];
+        return x.route.milestones.filter((m) => {
+          var _a;
+          return !x.state.passed.includes(m.id) && blockedBy(x.route, x.state, m, (_a = m.scene) != null ? _a : x.state.visit.scene) === null;
+        });
+      }
+    };
   }
 
-  // shared/sim/contract-v1.ts
-  var CONTRACT_V1 = 1;
+  // shared/sim/hints.ts
+  function zoneShape(z) {
+    if (z.shape === "polygon") return { shape: "polygon", points: z.points.map((p) => [p[0], p[1]]) };
+    if (z.shape === "ellipse") return { shape: "ellipse", x: z.x, y: z.y, w: z.w, h: z.h };
+    return z.radius ? { x: z.x, y: z.y, w: z.w, h: z.h, radius: z.radius } : { x: z.x, y: z.y, w: z.w, h: z.h };
+  }
+  function placeBox(p) {
+    var _a, _b, _c;
+    if (p.x !== void 0 && p.y !== void 0 && p.w !== void 0 && p.h !== void 0) return { x: p.x, y: p.y, w: p.w, h: p.h };
+    const frame = (_c = p.hit) != null ? _c : (_b = (_a = p.options) == null ? void 0 : _a[0]) == null ? void 0 : _b.hit;
+    return frame ? { x: frame[0], y: frame[1], w: frame[2], h: frame[3] } : null;
+  }
+  function fieldMark(p, def) {
+    var _a;
+    const box = placeBox(p);
+    return box ? { target: `field:${p.field}`, box, shape: { ...box }, text: (_a = def == null ? void 0 : def.hint) != null ? _a : "" } : null;
+  }
+  function zoneMark(z) {
+    var _a;
+    return { target: `zone:${z.id}`, box: boundsOf(z), shape: zoneShape(z), text: (_a = z.hint) != null ? _a : "" };
+  }
+  function findHint(c) {
+    var _a, _b, _c, _d, _e;
+    const fields2 = new Map(c.scenario.fields.map((f) => [f.id, f]));
+    const marks = [];
+    for (const p of (_a = c.scene.fields) != null ? _a : []) {
+      const def = fields2.get(p.field);
+      if ((def == null ? void 0 : def.inputFault) && c.wrong.has(p.field) && p.editable !== false && c.placeActive(p)) {
+        const m = fieldMark(p, def);
+        if (m) marks.push(m);
+      }
+    }
+    const best = c.tracker.candidates().sort((a, b) => b.route.rating - a.route.rating)[0];
+    if (best) {
+      const next = c.tracker.allowedNext(best.route.id);
+      const here = next.filter((m) => m.scene === void 0 || m.scene === c.scene.id);
+      for (const m of here) {
+        const mark2 = markOf(m, c, fields2);
+        if (mark2 && !marks.some((x) => x.target === mark2.target)) marks.push(mark2);
+      }
+      if (!marks.length && next.length) {
+        const scenes = new Set(next.map((m) => m.scene).filter((s) => !!s && s !== c.scene.id));
+        const door = ((_b = c.scene.zones) != null ? _b : []).find((z) => c.isActive(z) && leadsTo(z, scenes));
+        if (door) marks.push(zoneMark(door));
+        else {
+          const target = c.scenario.scenes.find((s) => scenes.has(s.id));
+          if (target) {
+            return { target: `scene:${target.id}`, marks: [], text: `\u041F\u0435\u0440\u0435\u0439\u0434\u0438\u0442\u0435 \u043D\u0430 \u0441\u0446\u0435\u043D\u0443 \xAB${((_c = target.title) == null ? void 0 : _c.trim()) || target.id}\xBB` };
+          }
+        }
+      }
+    }
+    if (!marks.length) return null;
+    return { target: marks[0].target, marks, text: (_e = (_d = marks.find((m) => m.text)) == null ? void 0 : _d.text) != null ? _e : "" };
+  }
+  function leadsTo(z, scenes) {
+    var _a, _b;
+    return [...((_a = z.branches) != null ? _a : []).flatMap((b) => b.effects), ...(_b = z.otherwise) != null ? _b : []].some((e) => "goto" in e && scenes.has(e.goto));
+  }
+  function markOf(m, c, fields2) {
+    var _a, _b, _c, _d;
+    const on = m.on;
+    if (on === "enter") return null;
+    if ("zone" in on) {
+      const z = ((_a = c.scene.zones) != null ? _a : []).find((x) => x.id === on.zone);
+      return z && c.isActive(z) ? zoneMark(z) : null;
+    }
+    if ("field" in on) {
+      const p = ((_b = c.scene.fields) != null ? _b : []).find((x) => x.field === on.field);
+      return p && c.placeActive(p) ? fieldMark(p, fields2.get(p.field)) : null;
+    }
+    if ("key" in on) {
+      const k = ((_c = c.scene.keys) != null ? _c : []).find((x) => x.id === on.key);
+      return k ? { target: `key:${k.id}`, box: { x: 0, y: 0, w: 0, h: 0 }, shape: { x: 0, y: 0, w: 0, h: 0 }, text: (_d = k.hint) != null ? _d : k.keys } : null;
+    }
+    return null;
+  }
+
+  // shared/sim/mask.ts
+  var DIGIT = /^\p{Nd}$/u;
+  var LETTER = /^\p{L}$/u;
+  function parse2(mask) {
+    var _a;
+    const slots = [];
+    const chars = Array.from(mask);
+    for (let i = 0; i < chars.length; i += 1) {
+      const c = chars[i];
+      if (c === "\\") {
+        slots.push({ kind: "constant", char: (_a = chars[i + 1]) != null ? _a : "\\" });
+        i += 1;
+      } else if (c === "0") slots.push({ kind: "digit" });
+      else if (c === "A" || c === "\u0410") slots.push({ kind: "letter" });
+      else if (c === "*") slots.push({ kind: "alnum" });
+      else slots.push({ kind: "constant", char: c });
+    }
+    return slots;
+  }
+  function fits(kind, c) {
+    if (kind === "digit") return DIGIT.test(c);
+    if (kind === "letter") return LETTER.test(c);
+    return DIGIT.test(c) || LETTER.test(c);
+  }
+  function applyMask(mask, raw) {
+    const slots = parse2(mask);
+    let out = "";
+    let pending = "";
+    let at = 0;
+    for (const c of Array.from(raw)) {
+      if (at >= slots.length) break;
+      let placed = false;
+      while (at < slots.length) {
+        const slot = slots[at];
+        if (slot.kind === "constant") {
+          if (c === slot.char) {
+            out += pending + c;
+            pending = "";
+            at += 1;
+            placed = true;
+            break;
+          }
+          pending += slot.char;
+          at += 1;
+          continue;
+        }
+        if (fits(slot.kind, c)) {
+          out += pending + c;
+          pending = "";
+          at += 1;
+          placed = true;
+        }
+        break;
+      }
+      if (!placed) {
+        at -= Array.from(pending).length;
+        pending = "";
+      }
+    }
+    return out;
+  }
+  function maskTemplate(mask) {
+    return parse2(mask).map((s) => s.kind === "constant" ? s.char : "_").join("");
+  }
 
   // shared/sim/upgrade.ts
-  var ScenarioUpgradeError = class extends Error {
+  var OLD_FORMAT_REASON = "\u0421\u0446\u0435\u043D\u0430\u0440\u0438\u0439 \u0441\u0442\u0430\u0440\u043E\u0433\u043E \u0444\u043E\u0440\u043C\u0430\u0442\u0430, \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0435\u0433\u043E \u0437\u0430\u043D\u043E\u0432\u043E";
+  var NO_SCENARIO_REASON = "\u0412 \u0432\u043E\u043F\u0440\u043E\u0441\u0435 \u043D\u0435\u0442 \u0441\u0446\u0435\u043D\u0430\u0440\u0438\u044F";
+  function unplayableReason(input) {
+    const empty = input === null || input === void 0 || isObj(input) && Object.keys(input).length === 0;
+    return empty ? NO_SCENARIO_REASON : OLD_FORMAT_REASON;
+  }
+  var ScenarioReadError = class extends Error {
     constructor(message) {
       super(message);
-      this.name = "ScenarioUpgradeError";
+      this.name = "ScenarioReadError";
     }
   };
   var isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-  var upgraded = /* @__PURE__ */ new WeakMap();
-  function liftV1(raw) {
-    var _a;
-    const notes = [];
-    const sceneList = Array.isArray(raw.scenes) ? raw.scenes : null;
-    const success = (sceneList != null ? sceneList : []).filter(
-      (s) => isObj(s) && isObj(s.goal) && s.goal.outcome === "success"
-    );
-    const checkSets = new Set(success.map((s) => {
-      var _a2;
-      return JSON.stringify((_a2 = s.goal.checks) != null ? _a2 : []);
-    }));
-    const conflict = checkSets.size > 1 ? `\u0421\u0446\u0435\u043D\u044B-\u0446\u0435\u043B\u0438 ${success.map((s) => `\xAB${String(s.title || s.id)}\xBB`).join(", ")} \u043F\u0440\u043E\u0432\u0435\u0440\u044F\u044E\u0442 \u0440\u0430\u0437\u043D\u044B\u0435 \u043F\u043E\u043B\u044F: \u0432 \u0432\u0435\u0440\u0441\u0438\u0438 2 \u0443 \u0441\u0446\u0435\u043D\u0430\u0440\u0438\u044F \u043E\u0434\u043D\u0430 \u0446\u0435\u043B\u044C \u2014 \u043E\u0441\u0442\u0430\u0432\u044C\u0442\u0435 \u0443 \u043D\u0438\u0445 \u043E\u0434\u0438\u043D\u0430\u043A\u043E\u0432\u044B\u0435 \u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0438` : null;
-    const scenes = sceneList ? sceneList.map((s) => {
-      if (!isObj(s)) return s;
-      const { goal, views: views2, ...rest } = s;
-      if (Array.isArray(views2) && views2.length > 0) {
-        notes.push(`\u0421\u0446\u0435\u043D\u0430 \xAB${String(s.title || s.id)}\xBB: \u0440\u0430\u0441\u043A\u043B\u0430\u0434\u043A\u0430 views \u0432\u0435\u0440\u0441\u0438\u0438 1 \u043D\u0435 \u043F\u0435\u0440\u0435\u043D\u043E\u0441\u0438\u0442\u0441\u044F \u2014 \u0442\u0435\u043B\u0435\u0444\u043E\u043D \u0437\u0430\u0434\u0430\u0451\u0442\u0441\u044F \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u043C \u0432\u0430\u0440\u0438\u0430\u043D\u0442\u043E\u043C`);
-      }
-      if (goal === void 0) return rest;
-      const { checks: _checks, ...end } = isObj(goal) ? goal : {};
-      return { ...rest, end };
-    }) : raw.scenes;
-    const { version: _version, scenes: _scenes, start, settings, ...common } = raw;
-    const variant = { device: "desktop", start, scenes };
-    let commonSettings;
-    if (isObj(settings)) {
-      const { stage, minViewportWidth, ...rest } = settings;
-      if (stage !== void 0) variant.stage = stage;
-      if (minViewportWidth !== void 0) variant.minViewportWidth = minViewportWidth;
-      commonSettings = rest;
-    } else if (settings !== void 0) {
-      commonSettings = settings;
-    }
-    const doc = {
-      ...common,
-      version: CONTRACT_VERSION,
-      kind: "control",
-      ...commonSettings !== void 0 ? { settings: commonSettings } : {},
-      ...success.length ? { goal: { checks: (_a = success[0].goal.checks) != null ? _a : [] } } : {},
-      variants: [variant]
-    };
-    return { doc, notes, conflict };
-  }
-  function upgradeV1(v1) {
-    const { doc, notes, conflict } = liftV1(v1);
-    if (conflict) throw new ScenarioUpgradeError(conflict);
-    return { scenario: doc, notes };
-  }
-  function upgradeScenario(input) {
-    if (input.version === CONTRACT_VERSION) return { scenario: input, notes: [] };
-    if (input.version === CONTRACT_V1) return upgradeV1(input);
-    throw new ScenarioUpgradeError(`\u041D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u0430\u044F \u0432\u0435\u0440\u0441\u0438\u044F \u0444\u043E\u0440\u043C\u0430\u0442\u0430 ${String(input.version)}`);
+  function isCurrentScenario(value) {
+    return isObj(value) && value.format === SCENARIO_FORMAT && value.version === CONTRACT_VERSION;
   }
   function asScenario(input) {
-    if (input.version === CONTRACT_VERSION) return input;
-    const known = upgraded.get(input);
-    if (known) return known;
-    const { scenario } = upgradeScenario(input);
-    upgraded.set(input, scenario);
-    return scenario;
+    if (!isCurrentScenario(input)) throw new ScenarioReadError(OLD_FORMAT_REASON);
+    return input;
   }
 
   // shared/sim/variant.ts
-  var DEFAULT_DEVICE = "desktop";
+  var DEFAULT_SCALE = { min: 0.6, max: 1.5 };
   var views = /* @__PURE__ */ new WeakMap();
   function isPlayable(value) {
-    return typeof value === "object" && value !== null && typeof value.device === "string" && Array.isArray(value.scenes);
+    return typeof value === "object" && value !== null && typeof value.deviceId === "string" && Array.isArray(value.scenes);
   }
-  function playable(input, device = DEFAULT_DEVICE) {
-    var _a, _b, _c, _d;
+  function stageOf(variant) {
+    var _a;
+    const dpr = (_a = variant.dpr) != null ? _a : 1;
+    return { w: Math.round(variant.screen.w * dpr), h: Math.round(variant.screen.h * dpr) };
+  }
+  function playable(input, deviceId) {
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j;
     if (isPlayable(input)) return input;
     const scenario = asScenario(input);
+    const variant = deviceId === void 0 ? scenario.variants[0] : scenario.variants.find((v) => v.id === deviceId);
+    if (!variant) throw new ScenarioReadError(`\u0412 \u0441\u0446\u0435\u043D\u0430\u0440\u0438\u0438 \u043D\u0435\u0442 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430 ${deviceId != null ? deviceId : ""}`.trim());
     let byDevice = views.get(scenario);
-    const known = byDevice == null ? void 0 : byDevice.get(device);
+    const known = byDevice == null ? void 0 : byDevice.get(variant.id);
     if (known) return known;
-    const variant = scenario.variants.find((v) => v.device === device);
-    if (!variant) throw new ScenarioUpgradeError(`\u0412 \u0441\u0446\u0435\u043D\u0430\u0440\u0438\u0438 \u043D\u0435\u0442 \u0432\u0430\u0440\u0438\u0430\u043D\u0442\u0430 \u0434\u043B\u044F \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430 ${device}`);
     const view = {
       kind: scenario.kind,
-      device,
+      device: variant.type,
+      deviceId: variant.id,
       meta: scenario.meta,
-      settings: {
-        ...scenario.settings,
-        ...variant.stage ? { stage: variant.stage } : {},
-        ...variant.minViewportWidth !== void 0 ? { minViewportWidth: variant.minViewportWidth } : {}
-      },
+      settings: (_a = scenario.settings) != null ? _a : {},
+      look: (_b = scenario.look) != null ? _b : {},
+      fonts: (_c = scenario.fonts) != null ? _c : [],
       media: scenario.media,
-      fields: (_a = scenario.fields) != null ? _a : [],
-      goal: (_b = scenario.goal) != null ? _b : null,
-      stages: (_c = scenario.stages) != null ? _c : [],
+      fields: (_d = scenario.fields) != null ? _d : [],
+      operations: (_e = scenario.operations) != null ? _e : [],
+      goal: (_f = scenario.goal) != null ? _f : null,
+      stages: (_g = scenario.stages) != null ? _g : [],
+      stage: stageOf(variant),
+      scale: {
+        min: ((_h = variant.scale) == null ? void 0 : _h.min) === void 0 ? DEFAULT_SCALE.min : variant.scale.min,
+        max: ((_i = variant.scale) == null ? void 0 : _i.max) === void 0 ? DEFAULT_SCALE.max : variant.scale.max
+      },
       start: variant.start,
       scenes: variant.scenes,
-      routes: (_d = variant.routes) != null ? _d : []
+      routes: (_j = variant.routes) != null ? _j : []
     };
     if (!byDevice) {
       byDevice = /* @__PURE__ */ new Map();
       views.set(scenario, byDevice);
     }
-    byDevice.set(device, view);
+    byDevice.set(variant.id, view);
     return view;
   }
 
   // shared/sim/engine.ts
   var DEFAULT_HINT_AFTER = 3;
-  function shapeOf(z) {
-    if (z.shape === "polygon") return { shape: "polygon", points: z.points.map((p) => [p[0], p[1]]) };
-    if (z.shape === "ellipse") return { shape: "ellipse", x: z.x, y: z.y, w: z.w, h: z.h };
-    return z.radius ? { x: z.x, y: z.y, w: z.w, h: z.h, radius: z.radius } : { x: z.x, y: z.y, w: z.w, h: z.h };
+  function accepts(z, kind) {
+    var _a;
+    if (z.copyText !== void 0) return kind === "dblclick" || kind === "rightclick";
+    return ((_a = z.action) != null ? _a : "click") === kind;
   }
-  function passes(check, value) {
-    if (!check) return value.trim() !== "";
-    return checkRuleSet(check, value).passed;
+  function valueText(value) {
+    return value === void 0 ? "" : String(value);
   }
   function createRun(input, options = {}) {
     var _a, _b, _c, _d, _e;
@@ -23916,298 +24213,387 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     const t0 = now();
     const startedAt = (/* @__PURE__ */ new Date()).toISOString();
     const scenes = new Map(scenario.scenes.map((s) => [s.id, s]));
-    const fieldDefs = new Map(((_b = scenario.fields) != null ? _b : []).map((f) => [f.id, f]));
-    const hintsOn = ((_c = scenario.settings.hints) == null ? void 0 : _c.enabled) !== false;
-    const hintAfter = (_e = (_d = scenario.settings.hints) == null ? void 0 : _d.afterMisses) != null ? _e : DEFAULT_HINT_AFTER;
-    let current = scenes.get(scenario.start);
-    const values = {};
-    const wrong = {};
-    for (const f of fieldDefs.values()) if (f.initial) values[f.id] = f.initial;
+    const fieldDefs = new Map(scenario.fields.map((f) => [f.id, f]));
+    const costs = scenario.settings.costs;
+    const hintsOn = ((_b = scenario.settings.hints) == null ? void 0 : _b.enabled) !== false;
+    const hintAfter = (_d = (_c = scenario.settings.hints) == null ? void 0 : _c.afterStalls) != null ? _d : DEFAULT_HINT_AFTER;
+    let current = (_e = options.startScene !== void 0 ? scenes.get(options.startScene) : void 0) != null ? _e : scenes.get(scenario.start);
+    const values = /* @__PURE__ */ new Map();
+    const wrong = /* @__PURE__ */ new Set();
+    for (const f of fieldDefs.values()) {
+      if (f.initial !== void 0) values.set(f.id, f.initial);
+      else if (f.kind === "check") values.set(f.id, false);
+    }
     const visibility = /* @__PURE__ */ new Map();
+    const operations = [];
     const events = [];
     const counts = { actions: 0, misses: 0, blocked: 0, wrongValues: 0, detours: 0, traps: 0, hints: 0 };
     const traps = [];
+    let idleSteps = 0;
     let cost = 0;
-    let localErrors = 0;
+    let stalls = 0;
     let hintOn = null;
     let selected = null;
     let finished = null;
-    const t = () => now() - t0;
-    const elementOf = (id) => current.elements.find((e) => e.id === id);
-    const isVisible = (id) => {
-      var _a2, _b2;
-      const own = visibility.get(id);
-      if (own !== void 0) return own;
-      return !((_b2 = (_a2 = elementOf(id)) == null ? void 0 : _a2.hidden) != null ? _b2 : false);
-    };
-    function evaluate(c) {
-      var _a2;
-      if ("filled" in c) return c.filled.every((f) => {
-        var _a3;
-        return ((_a3 = values[f]) != null ? _a3 : "").trim() !== "";
-      });
-      if ("field" in c) return checkRuleSet(c.check, (_a2 = values[c.field]) != null ? _a2 : "").passed;
-      if ("visible" in c) return isVisible(c.visible);
-      if ("all" in c) return c.all.every(evaluate);
-      if ("any" in c) return c.any.some(evaluate);
-      return !evaluate(c.not);
+    let pending = [];
+    let seq = 0;
+    const t = () => Math.max(0, Math.round(now() - t0));
+    const key = (scene, target) => `${scene}/${target}`;
+    function initiallyHidden(scene, target) {
+      var _a2, _b2, _c2, _d2, _e2, _f;
+      if (target.startsWith("zone:")) return ((_b2 = ((_a2 = scene.zones) != null ? _a2 : []).find((z) => z.id === target.slice(5))) == null ? void 0 : _b2.hidden) === true;
+      if (target.startsWith("field:")) return ((_d2 = ((_c2 = scene.fields) != null ? _c2 : []).find((p) => p.field === target.slice(6))) == null ? void 0 : _d2.hidden) === true;
+      return ((_f = ((_e2 = scene.elements) != null ? _e2 : []).find((e) => e.id === target)) == null ? void 0 : _f.hidden) === true;
     }
-    function finish(outcome, goal, finale = null) {
+    function visibleOn(scene, target) {
+      const own = target.startsWith("zone:") || target.startsWith("field:") ? visibility.get(key(scene.id, target)) : visibility.get(target);
+      return own != null ? own : !initiallyHidden(scene, target);
+    }
+    function setVisible(target, on) {
+      if (target.startsWith("zone:") || target.startsWith("field:")) visibility.set(key(current.id, target), on);
+      else visibility.set(target, on);
+    }
+    const isVisible = (target) => visibleOn(current, target);
+    const isActive = (z) => isVisible(`zone:${z.id}`) && (z.element === void 0 || isVisible(z.element));
+    const placeActive = (p) => isVisible(`field:${p.field}`) && (p.element === void 0 || isVisible(p.element));
+    function state(commit) {
+      return {
+        value: (f) => values.get(f),
+        visible: isVisible,
+        done: (op) => operations.some((o) => o.id === op),
+        commit
+      };
+    }
+    const tracker = createRouteTracker(scenario);
+    function finish(f) {
       if (finished) return;
-      finished = { outcome, at: t(), goal, finale };
+      finished = { ...f, at: t() };
       hintOn = null;
+      pending = [];
     }
-    function judgeEnd(scene) {
+    function judgeGoal(message) {
       var _a2, _b2;
-      const end = scene.end;
-      if (end.outcome === "fail") {
-        events.push({ t: t(), type: "goal", scene: scene.id, outcome: "fail" });
-        finish("fail", { scene: scene.id, message: end.message, checks: [], share: 0 });
-        return;
-      }
-      if (end.outcome === "finale") {
-        events.push({ t: t(), type: "goal", scene: scene.id, outcome: "finale", finale: scene.id });
-        finish("finale", null, { scene: scene.id, title: end.title, target: end.target === true });
-        return;
-      }
-      const checks = ((_b2 = (_a2 = scenario.goal) == null ? void 0 : _a2.checks) != null ? _b2 : []).map((c) => {
-        var _a3, _b3, _c2, _d2;
+      const checks = ((_b2 = (_a2 = scenario.goal) == null ? void 0 : _a2.checks) != null ? _b2 : []).map((c, index) => {
+        var _a3;
         return {
-          field: c.field,
-          passed: passes((_b3 = c.check) != null ? _b3 : (_a3 = fieldDefs.get(c.field)) == null ? void 0 : _a3.check, (_c2 = values[c.field]) != null ? _c2 : ""),
+          index,
+          title: checkTitle(c, scenario.fields, scenario.operations),
+          field: checkField(c),
+          passed: holds(c.when, state()),
           critical: c.critical !== false,
-          weight: (_d2 = c.weight) != null ? _d2 : 1
+          weight: (_a3 = c.weight) != null ? _a3 : 1
         };
       });
       const total = checks.reduce((s, c) => s + c.weight, 0);
       const got = checks.reduce((s, c) => s + (c.passed ? c.weight : 0), 0);
       const outcome = checks.every((c) => c.passed) ? "success" : checks.some((c) => c.critical && !c.passed) ? "fail" : "partial";
-      events.push({ t: t(), type: "goal", scene: scene.id, outcome });
-      finish(outcome, { scene: scene.id, message: end.message, checks, share: total ? got / total : 1 });
+      events.push({ t: t(), type: "goal", scene: current.id, outcome, end: "final" });
+      finish({
+        outcome,
+        goal: { scene: current.id, ...message ? { message } : {}, checks, share: total ? got / total : 1, end: "final" },
+        finale: null
+      });
     }
-    function enter(id) {
-      const next = scenes.get(id);
-      if (!next) return;
-      current = next;
-      selected = null;
-      localErrors = 0;
-      hintOn = null;
-      events.push({ t: t(), type: "enter", scene: id });
-      if (next.end) judgeEnd(next);
+    function abort(source, error, message) {
+      counts.traps += 1;
+      const name = error != null ? error : "";
+      traps.push({ id: source, error: name, t: t() });
+      events.push({ t: t(), type: "goal", scene: current.id, outcome: "fail", end: "abort", ...name ? { error: name } : {} });
+      finish({
+        outcome: "fail",
+        goal: {
+          scene: current.id,
+          ...message ? { message } : {},
+          checks: [],
+          share: 0,
+          end: "abort",
+          ...name ? { error: name } : {}
+        },
+        finale: null
+      });
     }
-    function apply(effects) {
+    function choose(r, commit) {
+      var _a2, _b2;
+      const branches = (_a2 = r.branches) != null ? _a2 : [];
+      const s = state(commit);
+      for (const b of branches) if (b.when === void 0 || holds(b.when, s)) return { effects: b.effects, refused: false };
+      if (branches.length === 0 && r.otherwise === void 0) return { effects: [], refused: false };
+      return { effects: (_b2 = r.otherwise) != null ? _b2 : [], refused: true };
+    }
+    function apply(effects, source) {
       let moved = false;
-      for (const e of effects != null ? effects : []) {
+      for (const e of effects) {
         if (finished) break;
-        if ("goto" in e) {
-          enter(e.goto);
-          moved = true;
-        } else if ("show" in e) visibility.set(e.show, true);
-        else if ("hide" in e) visibility.set(e.hide, false);
-        else if ("toggle" in e) visibility.set(e.toggle, !isVisible(e.toggle));
-        else if ("set" in e) {
-          values[e.set] = e.value;
-          const def = fieldDefs.get(e.set);
-          wrong[e.set] = !!(def == null ? void 0 : def.check) && !passes(def.check, e.value);
-        } else if ("clear" in e) {
-          delete values[e.clear];
-          wrong[e.clear] = false;
+        if (e.delayMs && e.delayMs > 0) {
+          pending.push({ due: t() + e.delayMs, seq: seq++, effect: e, scene: current.id, source });
+          continue;
         }
+        if (perform(e, source)) moved = true;
       }
       return moved;
     }
-    function raiseError() {
-      localErrors += 1;
-      if (hintsOn && !hintOn && localErrors >= hintAfter) {
-        hintOn = findHint();
+    function perform(e, source) {
+      var _a2;
+      if ("goto" in e) {
+        enter(e.goto);
+        return true;
+      }
+      if ("show" in e) setVisible(e.show, true);
+      else if ("hide" in e) setVisible(e.hide, false);
+      else if ("toggle" in e) setVisible(e.toggle, !isVisible(e.toggle));
+      else if ("set" in e) {
+        values.set(e.set, e.value);
+        if (isCorrect(fieldDefs.get(e.set), e.value) === false) wrong.add(e.set);
+        else wrong.delete(e.set);
+      } else if ("clear" in e) {
+        const def = fieldDefs.get(e.clear);
+        if ((def == null ? void 0 : def.kind) === "check") values.set(e.clear, false);
+        else values.delete(e.clear);
+        wrong.delete(e.clear);
+      } else if ("operation" in e) {
+        if (!operations.some((o) => o.id === e.operation)) {
+          operations.push({ id: e.operation, t: t() });
+          events.push({ t: t(), type: "op", scene: current.id, id: e.operation });
+        }
+      } else if ("finish" in e) {
+        if (scenario.kind === "research") {
+          const title = (_a2 = e.finish.finale) != null ? _a2 : "";
+          events.push({ t: t(), type: "goal", scene: current.id, outcome: "finale", finale: title, end: "final" });
+          finish({ outcome: "finale", goal: null, finale: { scene: current.id, title, target: e.finish.target === true } });
+        } else {
+          judgeGoal(e.finish.message);
+        }
+      } else if ("fail" in e) {
+        abort(source, e.fail.error, e.fail.message);
+      }
+      return false;
+    }
+    function enter(id) {
+      const next = scenes.get(id);
+      if (!next || finished) return;
+      const left = current.id;
+      pending = pending.filter((p) => p.scene !== left);
+      current = next;
+      selected = null;
+      events.push({ t: t(), type: "enter", scene: id });
+      if (observe({ scene: id, on: "enter" }) === "progress") {
+        stalls = 0;
+        hintOn = null;
+      }
+      if (finished) return;
+      if (next.onEnter) apply(choose(next.onEnter).effects, `enter:${id}`);
+    }
+    function settle() {
+      let changed = false;
+      for (; ; ) {
+        if (finished) return changed;
+        const at = t();
+        const due = pending.filter((p) => p.due <= at).sort((a, b) => a.due - b.due || a.seq - b.seq)[0];
+        if (!due) return changed;
+        pending = pending.filter((p) => p !== due);
+        perform(due.effect, due.source);
+        changed = true;
+      }
+    }
+    function observe(e) {
+      var _a2;
+      const verdict = tracker.observe({ scene: e.scene, on: e.on, via: e.via, state: state(e.commit) });
+      if (verdict.step === "deviation") counts.detours += 1;
+      return verdict.step === "foul" ? (abort((_a2 = verdict.source) != null ? _a2 : sourceOf(e.on, e.scene), verdict.error, verdict.message), "foul") : verdict.step;
+    }
+    function sourceOf(on, scene) {
+      if (on === "enter") return `enter:${scene}`;
+      if ("zone" in on) return on.zone;
+      if ("key" in on) return on.key;
+      if ("field" in on) return on.field;
+      return `${on.menu}/${on.item}`;
+    }
+    function stepped(step) {
+      if (step === "progress") {
+        stalls = 0;
+        hintOn = null;
+        return;
+      }
+      if (step === "idle" || step === "miss") idleSteps += 1;
+      if (step === "foul") return;
+      stalls += 1;
+      if (hintsOn && !hintOn && !finished && stalls >= hintAfter) {
+        hintOn = findHint({ scenario, scene: current, tracker, values, wrong, isVisible, isActive, placeActive });
         if (hintOn) {
           counts.hints += 1;
           events.push({ t: t(), type: "hint", scene: current.id, target: hintOn.target });
         }
       }
     }
-    function act(a) {
+    function act(a, via) {
       var _a2;
-      const allowed = !a.when || evaluate(a.when);
-      if (!allowed) {
+      const isKey = "keys" in a;
+      const on = isKey ? { key: a.id } : { zone: a.id };
+      const scene = current.id;
+      const { effects, refused } = choose(a);
+      if (refused) {
         counts.blocked += 1;
-        events.push({ t: t(), type: "blocked", scene: current.id, id: a.id });
-        apply(a.otherwise);
-        raiseError();
-        return { kind: "blocked", id: a.id };
+        events.push({ t: t(), type: "blocked", scene, id: a.id, ...via === "keyboard" ? { via } : {} });
+        apply(effects, a.id);
+        stepped("fault");
+        return finished ? { kind: "done", outcome: finished.outcome } : { kind: "blocked", id: a.id };
       }
-      if (a.role !== "neutral") {
-        counts.actions += 1;
-        if (a.role === "detour") counts.detours += 1;
-        if (a.role === "trap") {
-          counts.traps += 1;
-          traps.push({ id: a.id, error: (_a2 = a.error) != null ? _a2 : a.id, t: t() });
-        } else {
-          cost += actionCost(a, scenario.settings.costs);
-        }
-        events.push({
-          t: t(),
-          type: "action",
-          scene: current.id,
-          id: a.id,
-          ...a.role ? { role: a.role } : {},
-          ...a.role === "trap" ? { error: a.error } : {}
-        });
-        localErrors = 0;
-        hintOn = null;
+      counts.actions += 1;
+      cost += actionCost(a, costs, via);
+      const index = events.length;
+      events.push({ t: t(), type: "action", scene, id: a.id, ...via === "keyboard" ? { via } : {} });
+      const step = observe({ scene, on, via });
+      const ends = effects.find((e) => !e.delayMs && "fail" in e);
+      const finalStep = finished || ends ? "foul" : step;
+      const error = finished ? (_a2 = traps[traps.length - 1]) == null ? void 0 : _a2.error : ends && "fail" in ends ? ends.fail.error : void 0;
+      events[index] = withStep(events[index], finalStep, error);
+      if (!finished) {
+        const moved = apply(effects, a.id);
+        stepped(finalStep);
+        if (finished) return { kind: "done", outcome: finished.outcome };
+        return { kind: "action", id: a.id, step: finalStep, sceneChanged: moved };
       }
-      const moved = apply(a.effects);
-      if (finished) return { kind: "done", outcome: finished.outcome };
-      return { kind: "action", id: a.id, role: a.role, sceneChanged: moved };
-    }
-    function useful(z) {
-      var _a2, _b2, _c2, _d2;
-      if (z.when && !evaluate(z.when)) return false;
-      const sets = (effects) => (effects != null ? effects : []).filter((e) => "set" in e).map((e) => e.set);
-      const direct = sets(z.effects);
-      if (direct.length && direct.every((f) => values[f] && !wrong[f])) return false;
-      const target = (_b2 = ((_a2 = z.effects) != null ? _a2 : []).find((e) => "goto" in e)) == null ? void 0 : _b2.goto;
-      const via = target ? ((_d2 = (_c2 = scenes.get(target)) == null ? void 0 : _c2.zones) != null ? _d2 : []).filter((x) => x.role === "path").flatMap((x) => sets(x.effects)) : [];
-      if (via.length && via.every((f) => values[f] && !wrong[f])) return false;
-      return true;
-    }
-    function findHint() {
-      var _a2, _b2, _c2, _d2;
-      for (const p of (_a2 = current.fields) != null ? _a2 : []) {
-        const def = fieldDefs.get(p.field);
-        if (p.editable && (def == null ? void 0 : def.hint) && (!((_b2 = values[p.field]) != null ? _b2 : "").trim() || wrong[p.field])) {
-          const box = { x: p.x, y: p.y, w: p.w, h: p.h };
-          return { target: p.field, box, shape: { ...box }, text: def.hint };
-        }
-      }
-      const zones = (_c2 = current.zones) != null ? _c2 : [];
-      const pick = (_d2 = zones.find((z) => z.role === "path" && z.hint && useful(z))) != null ? _d2 : zones.find((z) => z.role === "alt" && z.hint && useful(z));
-      return pick ? { target: pick.id, box: boundsOf(pick), shape: shapeOf(pick), text: pick.hint } : null;
+      return { kind: "done", outcome: finished.outcome };
     }
     function miss(x, y) {
       counts.misses += 1;
+      cost += missCost(costs);
       events.push({ t: t(), type: "miss", scene: current.id, x: Math.round(x), y: Math.round(y) });
       selected = null;
-      raiseError();
-      if (current.onMissGoto) {
-        enter(current.onMissGoto);
-        if (finished) return { kind: "done", outcome: finished.outcome };
-        return { kind: "miss", x, y, sceneChanged: true };
-      }
-      return { kind: "miss", x, y, sceneChanged: false };
+      stepped("miss");
+      return { kind: "miss", x, y };
     }
     const run = {
       scenario,
       scene: () => current,
-      stage: () => {
-        var _a2, _b2;
-        return (_b2 = (_a2 = current.size) != null ? _a2 : scenario.settings.stage) != null ? _b2 : { w: 1920, h: 1080 };
-      },
+      stage: () => scenario.stage,
       isVisible,
-      value: (id) => {
-        var _a2;
-        return (_a2 = values[id]) != null ? _a2 : "";
-      },
-      isWrong: (id) => !!wrong[id],
+      isActive,
+      value: (id) => valueText(values.get(id)),
+      fieldValue: (id) => values.get(id),
+      isWrong: (id) => wrong.has(id),
+      isDone: (id) => operations.some((o) => o.id === id),
       selection: () => selected,
       hint: () => hintOn,
+      counters: () => ({ actions: counts.actions, errors: counts.blocked + counts.wrongValues, idle: idleSteps }),
+      routes: () => tracker.progress(),
       done: () => !!finished,
+      nextDue: () => finished || !pending.length ? null : Math.min(...pending.map((p) => p.due)),
+      tick: () => settle(),
       click(x, y, kind = "click") {
-        var _a2, _b2;
+        var _a2;
+        settle();
         if (finished) return { kind: "none" };
-        const zone = ((_a2 = current.zones) != null ? _a2 : []).find((z) => contains(z, x, y));
+        const under = ((_a2 = current.zones) != null ? _a2 : []).filter((z) => isActive(z) && contains(z, x, y));
+        const zone = under.find((z) => accepts(z, kind));
         if (zone) {
-          const wants = (_b2 = zone.action) != null ? _b2 : "click";
-          if (zone.copyText) {
-            if (kind === "dblclick") {
-              selected = zone.id;
-              return { kind: "select", id: zone.id, text: zone.copyText };
-            }
-            return kind === "rightclick" ? (selected = zone.id, { kind: "select", id: zone.id, text: zone.copyText }) : { kind: "none" };
+          if (zone.copyText !== void 0) {
+            selected = zone.id;
+            return { kind: "select", id: zone.id, text: zone.copyText };
           }
-          if (zone.role === "neutral") return { kind: "none" };
-          if (wants === "dblclick") return kind === "dblclick" ? act(zone) : { kind: "none" };
-          if (kind === "dblclick") return { kind: "none" };
-          if (wants === kind) return act(zone);
-          if (wants === "hover" || wants === "drag") return { kind: "none" };
+          return act(zone, "pointer");
         }
-        if (kind === "dblclick") return { kind: "none" };
+        if (kind === "dblclick" || under.length) return { kind: "none" };
         return miss(x, y);
       },
       key(combo) {
         var _a2, _b2;
+        settle();
         if (finished) return { kind: "none" };
         const binding = ((_a2 = current.keys) != null ? _a2 : []).find((k) => k.keys === combo);
-        if (binding) return act(binding);
+        if (binding) return act(binding, "keyboard");
         if ((combo === "Ctrl+C" || combo === "Meta+C") && selected) {
           const zone = ((_b2 = current.zones) != null ? _b2 : []).find((z) => z.id === selected);
-          if (zone == null ? void 0 : zone.copyText) {
+          if ((zone == null ? void 0 : zone.copyText) !== void 0) {
             events.push({ t: t(), type: "copy", scene: current.id, id: zone.id });
             return { kind: "copy", text: zone.copyText };
           }
         }
         return { kind: "none" };
       },
-      commitField(fieldId, value) {
+      commitField(fieldId, value, via) {
         var _a2, _b2;
+        settle();
         if (finished) return { kind: "none" };
-        const placement = ((_a2 = current.fields) != null ? _a2 : []).find((p) => p.field === fieldId && p.editable);
+        const place2 = ((_a2 = current.fields) != null ? _a2 : []).find((p) => p.field === fieldId);
         const def = fieldDefs.get(fieldId);
-        if (!placement || !def) return { kind: "none" };
-        cost += fieldCost(scenario.settings.costs);
-        values[fieldId] = value;
-        const judged = !!def.check && ((_b2 = def.checkWhen) != null ? _b2 : "input") === "input" && value.trim() !== "";
-        const correct = judged ? passes(def.check, value) : null;
-        wrong[fieldId] = correct === false;
-        events.push({ t: t(), type: "value", scene: current.id, field: fieldId, value, correct });
-        if (correct === false) {
-          counts.wrongValues += 1;
-          raiseError();
-        } else if (correct === true && (hintOn == null ? void 0 : hintOn.target) === fieldId) {
-          hintOn = null;
-          localErrors = 0;
-        }
+        if (!place2 || !def || place2.editable === false || !placeActive(place2)) return { kind: "none" };
+        if (def.kind === "text" && (typeof value !== "string" || def.fill === "effect")) return { kind: "none" };
+        if (def.kind === "check" && typeof value !== "boolean") return { kind: "none" };
+        if (def.kind === "choice" && !(typeof value === "string" && ((_b2 = def.options) != null ? _b2 : []).some((o) => o.value === value))) return { kind: "none" };
+        if (via === "paste" && !def.allowPaste) return { kind: "none" };
+        if (def.kind === "text" && def.mask && typeof value === "string") value = applyMask(def.mask, value);
+        counts.actions += 1;
+        cost += fieldCost(costs);
+        values.set(fieldId, value);
+        const blankText = def.kind === "text" && isBlank2(value);
+        const correct = blankText ? null : isCorrect(def, value);
+        if (correct === false) wrong.add(fieldId);
+        else wrong.delete(fieldId);
+        events.push({
+          t: t(),
+          type: "value",
+          scene: current.id,
+          field: fieldId,
+          value: valueText(value),
+          correct,
+          ...via === "paste" ? { via } : {}
+        });
+        const commit = { field: fieldId, value, correct };
+        const fault = def.inputFault === true && correct === false;
+        if (fault) counts.wrongValues += 1;
+        const step = observe({ scene: current.id, on: { field: fieldId }, via: via != null ? via : "type", commit });
+        if (finished) return { kind: "done", outcome: finished.outcome };
+        if (place2.onCommit) apply(choose(place2.onCommit, commit).effects, fieldId);
+        stepped(fault ? "fault" : step);
+        if ((hintOn == null ? void 0 : hintOn.target) === `field:${fieldId}` && correct !== false) hintOn = null;
+        if (finished) return { kind: "done", outcome: finished.outcome };
         return { kind: "value", field: fieldId, correct };
       },
-      expire(elementId) {
-        visibility.set(elementId, false);
-      },
-      trigger(id) {
+      trigger(id, via = "pointer") {
         var _a2, _b2;
+        settle();
         if (finished) return null;
-        const action = [...(_a2 = current.zones) != null ? _a2 : [], ...(_b2 = current.keys) != null ? _b2 : []].find((a) => a.id === id);
-        if (!action || action.role === "neutral") return null;
-        return act(action);
+        const zone = ((_a2 = current.zones) != null ? _a2 : []).find((z) => z.id === id);
+        if (zone) return zone.copyText === void 0 && isActive(zone) ? act(zone, via) : null;
+        const binding = ((_b2 = current.keys) != null ? _b2 : []).find((k) => k.id === id);
+        return binding ? act(binding, "keyboard") : null;
       },
       missAt(x, y) {
+        settle();
         if (finished) return { kind: "none" };
         return miss(x, y);
       },
       exit() {
+        settle();
         if (finished) return { kind: "none" };
         events.push({ t: t(), type: "exit" });
-        finish("exited", null);
+        finish({ outcome: "exited", goal: null, finale: null });
         return { kind: "done", outcome: "exited" };
       },
       declare() {
+        settle();
         if (finished || scenario.kind !== "research" || scenario.settings.finishButton === false) return { kind: "none" };
         events.push({ t: t(), type: "declare" });
-        finish("declared", null);
+        finish({ outcome: "declared", goal: null, finale: null });
         return { kind: "done", outcome: "declared" };
       },
       timeout() {
         if (finished) return { kind: "none" };
         events.push({ t: t(), type: "timeout" });
-        finish("timeout", null);
+        finish({ outcome: "timeout", goal: null, finale: null });
         return { kind: "done", outcome: "timeout" };
       },
       result() {
         var _a2, _b2, _c2;
+        const fields2 = {};
+        for (const [id, v] of values) if (!(typeof v === "string" && v === "")) fields2[id] = valueText(v);
         return {
           format: RESULT_FORMAT,
           version: RESULT_VERSION,
           scenario: { title: scenario.meta.title },
           variant: scenario.device,
+          device: scenario.deviceId,
           startedAt,
           durationMs: finished ? finished.at : t(),
           outcome: (_a2 = finished == null ? void 0 : finished.outcome) != null ? _a2 : "exited",
@@ -24216,14 +24602,21 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
           counts: { ...counts },
           cost,
           traps: traps.slice(),
-          fields: { ...values },
+          ...scenario.kind === "control" ? { operations: operations.slice() } : {},
+          fields: fields2,
           events: events.slice()
         };
       }
     };
     events.push({ t: 0, type: "enter", scene: current.id });
-    if (current.end) judgeEnd(current);
+    if (observe({ scene: current.id, on: "enter" }) === "progress") stalls = 0;
+    if (!finished && current.onEnter) apply(choose(current.onEnter).effects, `enter:${current.id}`);
     return run;
+  }
+  function withStep(event, step, error) {
+    if (event.type !== "action") return event;
+    const role = step === "progress" ? "path" : step === "deviation" ? "detour" : step === "foul" ? "trap" : void 0;
+    return { ...event, step, ...role ? { role } : {}, ...step === "foul" && error ? { error } : {} };
   }
 
   // shared/sim/diff.ts
@@ -24233,14 +24626,17 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     return { x: el.x, y: el.y, w: (_b = (_a = el.w) != null ? _a : m == null ? void 0 : m.w) != null ? _b : 0, h: (_d = (_c = el.h) != null ? _c : m == null ? void 0 : m.h) != null ? _d : 0 };
   }
   function fieldStacking(scene, field, media, isShown) {
-    const els = scene.elements;
+    var _a;
+    const els = (_a = scene.elements) != null ? _a : [];
+    const box = placeBox(field);
+    if (!box) return { host: -1, shown: true, covered: false };
     let host = -1;
     let hostArea = Infinity;
     for (let i = 0; i < els.length; i += 1) {
       const b = elementBox(els[i], media);
-      const holds = b.x <= field.x && b.y <= field.y && b.x + b.w >= field.x + field.w && b.y + b.h >= field.y + field.h;
+      const holds2 = b.x <= box.x && b.y <= box.y && b.x + b.w >= box.x + box.w && b.y + b.h >= box.y + box.h;
       const area = b.w * b.h;
-      if (holds && area < hostArea) {
+      if (holds2 && area < hostArea) {
         host = i;
         hostArea = area;
       }
@@ -24250,7 +24646,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     for (let i = host + 1; i < els.length && !covered; i += 1) {
       if (!isShown(els[i].id)) continue;
       const b = elementBox(els[i], media);
-      covered = b.x < field.x + field.w && b.x + b.w > field.x && b.y < field.y + field.h && b.y + b.h > field.y;
+      covered = b.x < box.x + box.w && b.x + b.w > box.x && b.y < box.y + box.h && b.y + b.h > box.y;
     }
     return { host, shown: isShown(els[host].id), covered };
   }
@@ -24261,11 +24657,11 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     return x.x === y.x && x.y === y.y && x.w === y.w && x.h === y.h;
   }
   function diffScenes(from, to, media) {
-    var _a;
+    var _a, _b;
     const before = new Map(((_a = from == null ? void 0 : from.elements) != null ? _a : []).map((e) => [e.id, e]));
     const keep = [];
     const add = [];
-    for (const el of to.elements) {
+    for (const el of (_b = to.elements) != null ? _b : []) {
       const old = before.get(el.id);
       if (old && same(old, el, media)) keep.push(el.id);
       else add.push(el);
@@ -24274,24 +24670,64 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     const remove = [...before.keys()].filter((id) => !kept.has(id));
     return { keep, add, remove };
   }
-  function appearSchedule(add) {
+
+  // shared/sim/field-look.ts
+  var DEFAULT_TEXT = { color: "#16181D", align: "left", indent: 12 };
+  var DEFAULT_FRAME = {
+    normal: { borderColor: "#9CA3AF", borderWidth: 2, background: "#FFFFFF" },
+    focus: { borderColor: "#2563EB", borderWidth: 2, background: "#FFFFFF" }
+  };
+  var DEFAULT_SHADOW = { color: "#000000", opacity: 0.25, dx: 0, dy: 8, blur: 24 };
+  var PLAYER_FONTS = ['"Segoe UI"', "Arial", "sans-serif"];
+  function placeTextStyle(look, place2) {
+    return { ...DEFAULT_TEXT, ...look == null ? void 0 : look.text, ...place2.style };
+  }
+  function placeFrame(look, place2, state) {
+    var _a, _b;
+    return { ...DEFAULT_FRAME[state], ...(_a = look == null ? void 0 : look.frame) == null ? void 0 : _a[state], ...(_b = place2.frame) == null ? void 0 : _b[state] };
+  }
+  function fontFamily(style) {
+    const quote = (f) => `"${f.replace(/"/g, "")}"`;
+    const families = [style.font, style.fallbackFont].filter((f) => !!f).map(quote);
+    return [...families, ...PLAYER_FONTS].join(",");
+  }
+  function textCss(style, height) {
     var _a, _b, _c;
-    const plan = /* @__PURE__ */ new Map();
-    let prevStart = 0;
-    let prevEnd = 0;
-    for (const el of add) {
-      const a = (_a = el.appear) != null ? _a : {};
-      const fade = a.effect === "fade";
-      const durationMs = fade ? (_b = a.durationMs) != null ? _b : 200 : 0;
-      const start = (a.mode === "after-previous" ? prevEnd : prevStart) + ((_c = a.delayMs) != null ? _c : 0);
-      plan.set(el.id, { delayMs: start, durationMs, fade });
-      prevStart = start;
-      prevEnd = start + durationMs;
-    }
-    return plan;
+    const indent = `${(_a = style.indent) != null ? _a : 0}px`;
+    const css = {
+      fontFamily: fontFamily(style),
+      fontSize: `${(_b = style.size) != null ? _b : Math.round(height * 0.34)}px`,
+      fontWeight: style.bold ? "700" : "400",
+      fontStyle: style.italic ? "italic" : "normal",
+      textAlign: (_c = style.align) != null ? _c : "left",
+      justifyContent: style.align === "center" ? "center" : style.align === "right" ? "flex-end" : "flex-start",
+      paddingLeft: indent,
+      paddingRight: indent
+    };
+    if (style.color) css.color = style.color;
+    return css;
+  }
+  function frameCss(frame) {
+    var _a, _b, _c;
+    return {
+      borderColor: (_a = frame.borderColor) != null ? _a : "transparent",
+      borderWidth: `${(_b = frame.borderWidth) != null ? _b : 0}px`,
+      background: (_c = frame.background) != null ? _c : "transparent"
+    };
+  }
+  function rgba(color, opacity) {
+    const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color != null ? color : "");
+    const [r, g, b] = m ? [m[1], m[2], m[3]].map((x) => parseInt(x, 16)) : [0, 0, 0];
+    return `rgba(${r},${g},${b},${opacity})`;
+  }
+  function shadowFilter(look, casts, scale = 1) {
+    if (!casts) return "";
+    const s = { ...DEFAULT_SHADOW, ...look == null ? void 0 : look.shadow };
+    return `drop-shadow(${s.dx * scale}px ${s.dy * scale}px ${s.blur * scale}px ${rgba(s.color, s.opacity)})`;
   }
 
   // shared/sim/player.ts
+  var DEFAULT_HOVER_MS = 500;
   var CSS = `
 .tbsim{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--tbsim-bg,#eef0f3);color:var(--tbsim-fg,#16181d);font:14px/1.4 var(--tbsim-font,-apple-system,"Segoe UI",Roboto,Arial,sans-serif);user-select:none}
 .tbsim__bar{flex:none;display:flex;align-items:center;gap:16px;padding:12px 24px;background:var(--tbsim-bar,#fff);border-bottom:1px solid #dfe3e8}
@@ -24309,9 +24745,20 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
 .tbsim__frame{position:relative;flex:none;box-shadow:0 2px 12px rgba(0,0,0,.12)}
 .tbsim__canvas{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;background:#fff}
 .tbsim__el{position:absolute;display:block;pointer-events:none;-webkit-user-drag:none}
-.tbsim__val{position:absolute;box-sizing:border-box;display:flex;align-items:center;padding:0 12px;pointer-events:none;color:#16181d;white-space:nowrap;overflow:hidden}
-.tbsim__input{position:absolute;box-sizing:border-box;margin:0;padding:0 12px;border:3px solid var(--tbsim-accent,#6b2bd9);border-radius:6px;background:#fff;color:#16181d;outline:none;user-select:text}
-.tbsim__input.is-wrong{border-color:#b3261e;box-shadow:0 0 0 6px rgba(179,38,30,.2)}
+.tbsim__val{position:absolute;box-sizing:border-box;display:flex;align-items:center;padding:0;pointer-events:none;white-space:nowrap;overflow:hidden}
+.tbsim__input{position:absolute;box-sizing:border-box;margin:0;padding:0;border-style:solid;border-radius:4px;outline:none;user-select:text}
+.tbsim__input.is-wrong{border-color:#b3261e!important;box-shadow:0 0 0 6px rgba(179,38,30,.2)}
+.tbsim__pick{position:absolute;box-sizing:border-box;display:flex;align-items:center;cursor:pointer;white-space:nowrap;overflow:hidden}
+.tbsim__pick.is-wrong{box-shadow:0 0 0 6px rgba(179,38,30,.2)}
+.tbsim__mark{position:absolute;display:block;pointer-events:none}
+.tbsim__mark svg{display:block;width:100%;height:100%}
+.tbsim__hit{position:absolute;cursor:pointer}
+.tbsim__list{position:absolute;z-index:4}
+.tbsim__list img{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+.tbsim__row{position:absolute;box-sizing:border-box;display:flex;align-items:center;cursor:pointer;white-space:nowrap;overflow:hidden}
+.tbsim__row:hover,.tbsim__row.is-chosen{background:var(--tbsim-sel-bg,#2563eb);color:var(--tbsim-sel-fg,#fff)}
+.tbsim__row span{visibility:hidden}
+.tbsim__row:hover span,.tbsim__row.is-chosen span{visibility:visible}
 .tbsim__miss{position:absolute;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;border:4px solid #b3261e;background:rgba(179,38,30,.18);pointer-events:none;animation:tbsim-miss .6s ease-out forwards}
 @keyframes tbsim-miss{from{opacity:1;transform:scale(.6)}to{opacity:0;transform:scale(1.4)}}
 .tbsim__hintbox{position:absolute;box-sizing:border-box;border:4px solid #d99a00;border-radius:8px;background:rgba(217,154,0,.18);box-shadow:0 0 0 8px rgba(217,154,0,.25);pointer-events:none}
@@ -24322,6 +24769,9 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
 .tbsim__hintbox.is-poly,.tbsim__sel.is-poly{border:0;border-radius:0;background:none;box-shadow:none}
 .tbsim__hintbox polygon{fill:rgba(217,154,0,.18);stroke:#d99a00;stroke-width:4;stroke-linejoin:round;filter:drop-shadow(0 0 6px rgba(217,154,0,.55))}
 .tbsim__sel polygon{fill:rgba(40,110,255,.28)}
+.tbsim__zonebox{position:absolute;box-sizing:border-box;border:2px dashed var(--tbsim-accent,#6b2bd9);background:rgba(107,43,217,.08);pointer-events:none}
+.tbsim__zonebox.is-poly{border:0;background:none}
+.tbsim__zonebox polygon{fill:rgba(107,43,217,.08);stroke:var(--tbsim-accent,#6b2bd9);stroke-width:2;stroke-dasharray:6 4}
 .tbsim__veil{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(22,24,29,.45);z-index:10}
 .tbsim__dialog{width:min(480px,calc(100% - 32px));padding:24px;border-radius:14px;background:#fff;box-shadow:0 12px 40px rgba(0,0,0,.3);display:flex;flex-direction:column;gap:16px}
 .tbsim__dialog h2{margin:0;font-size:20px}
@@ -24335,13 +24785,16 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     const node = root.getRootNode();
     return node.nodeType === 11 ? node : root.ownerDocument;
   }
-  function ensureStyle2(scope, doc) {
-    if (scope.getElementById("tbsim-css")) return;
+  function addStyle(scope, doc, id, css) {
     const s = doc.createElement("style");
-    s.id = "tbsim-css";
-    s.textContent = CSS;
+    s.id = id;
+    s.textContent = css;
     if (scope.nodeType === 11) scope.insertBefore(s, scope.firstChild);
     else doc.head.appendChild(s);
+    return s;
+  }
+  function ensureStyle2(scope, doc) {
+    if (!scope.getElementById("tbsim-css")) addStyle(scope, doc, "tbsim-css", CSS);
   }
   function h(doc, tag, cls, text) {
     const el = doc.createElement(tag);
@@ -24355,6 +24808,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     el.style.width = `${b.w}px`;
     el.style.height = `${b.h}px`;
   }
+  var rect = (r) => ({ x: r[0], y: r[1], w: r[2], h: r[3] });
   var SVG_NS = "http://www.w3.org/2000/svg";
   function outline(doc, cls, shape) {
     const b = boundsOf(shape);
@@ -24378,9 +24832,44 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     }
     return el;
   }
+  function glyph(doc, kind) {
+    const svg = doc.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    if (kind === "check") {
+      const path = doc.createElementNS(SVG_NS, "path");
+      path.setAttribute("d", "M20 6 9 17l-5-5");
+      path.setAttribute("fill", "none");
+      path.setAttribute("stroke", "currentColor");
+      path.setAttribute("stroke-width", "3");
+      path.setAttribute("stroke-linecap", "round");
+      path.setAttribute("stroke-linejoin", "round");
+      svg.appendChild(path);
+    } else {
+      const dot = doc.createElementNS(SVG_NS, "circle");
+      dot.setAttribute("cx", "12");
+      dot.setAttribute("cy", "12");
+      dot.setAttribute("r", "6");
+      dot.setAttribute("fill", "currentColor");
+      svg.appendChild(dot);
+    }
+    return svg;
+  }
   function mmss(ms) {
     const s = Math.max(0, Math.round(ms / 1e3));
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }
+  function applyText(el, style, height) {
+    Object.assign(el.style, textCss(style, height));
+  }
+  function applyFrame(el, frame) {
+    Object.assign(el.style, frameCss(frame));
+  }
+  function fontFaces(play, url) {
+    return play.fonts.map((f) => {
+      var _a, _b;
+      return `@font-face{font-family:"${f.family.replace(/"/g, "")}";src:url("${url(f.file).replace(/"/g, "%22")}");font-weight:${(_a = f.weight) != null ? _a : 400};font-style:${(_b = f.style) != null ? _b : "normal"};font-display:block}`;
+    }).join("\n");
   }
   function comboOf(e) {
     let key = null;
@@ -24402,21 +24891,33 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     declared: "\u0417\u0430\u0434\u0430\u043D\u0438\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043E"
   };
   function mountPlayer(root, options) {
-    var _a, _b, _c;
+    var _a, _b, _c, _d, _e;
     const doc = root.ownerDocument;
     const scope = scopeOf(root);
     ensureStyle2(scope, doc);
-    const scenario = playable(options.scenario, options.device);
+    let scenario;
+    try {
+      const device = options.device === "desktop" || options.device === "tablet" || options.device === "phone" ? void 0 : options.device;
+      scenario = playable(options.scenario, device);
+    } catch (e) {
+      return mountUnreadable(root, doc, options);
+    }
     const media = new Map(scenario.media.map((m) => [m.id, m]));
     const fieldDefs = new Map(scenario.fields.map((f) => [f.id, f]));
-    const run = createRun(scenario);
+    const look = scenario.look;
+    const clock = () => Date.now();
+    const startedAt = clock();
+    const run = createRun(scenario, { now: clock, startScene: options.startScene });
+    let zonesShown = options.showZones === true;
     const counters = (_a = scenario.settings.counters) != null ? _a : {};
     const limitMs = scenario.settings.limitSeconds ? scenario.settings.limitSeconds * 1e3 : null;
-    const startedAt = Date.now();
+    const fonts = scenario.fonts.length ? addStyle(scope, doc, `tbsim-fonts-${startedAt}`, fontFaces(scenario, options.mediaUrl)) : null;
     const shell = h(doc, "div", "tbsim");
+    if ((_b = look.selection) == null ? void 0 : _b.background) shell.style.setProperty("--tbsim-sel-bg", look.selection.background);
+    if ((_c = look.selection) == null ? void 0 : _c.color) shell.style.setProperty("--tbsim-sel-fg", look.selection.color);
     const bar = h(doc, "div", "tbsim__bar");
     const task = h(doc, "div", "tbsim__task");
-    task.append(h(doc, "span", "tbsim__cap", (_b = options.caption) != null ? _b : "\u0417\u0430\u0434\u0430\u043D\u0438\u0435"), h(doc, "span", "", scenario.meta.task));
+    task.append(h(doc, "span", "tbsim__cap", (_d = options.caption) != null ? _d : "\u0417\u0430\u0434\u0430\u043D\u0438\u0435"), h(doc, "span", "", scenario.meta.task));
     const counterBox = h(doc, "div", "tbsim__counters");
     const timerBox = h(doc, "div", "tbsim__timer");
     const timerNum = h(doc, "b");
@@ -24448,28 +24949,43 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       canvas.style.transform = `scale(${scale})`;
     }
     const onResize = () => fit();
-    (_c = doc.defaultView) == null ? void 0 : _c.addEventListener("resize", onResize);
-    const nodes = /* @__PURE__ */ new Map();
+    (_e = doc.defaultView) == null ? void 0 : _e.addEventListener("resize", onResize);
     const timers = /* @__PURE__ */ new Set();
-    const shownAt = /* @__PURE__ */ new Map();
-    let drawn = null;
     function later(fn, ms) {
       const id = setTimeout(() => {
         timers.delete(id);
         fn();
       }, ms);
       timers.add(id);
+      return id;
     }
+    function cancel(id) {
+      if (id === null) return;
+      clearTimeout(id);
+      timers.delete(id);
+    }
+    let dueTimer = null;
+    function armDue() {
+      cancel(dueTimer);
+      dueTimer = null;
+      const due = run.nextDue();
+      if (due === null) return;
+      dueTimer = later(() => {
+        dueTimer = null;
+        if (run.tick()) react({ kind: "none" });
+        else armDue();
+      }, Math.max(0, due - (clock() - startedAt)) + 1);
+    }
+    const nodes = /* @__PURE__ */ new Map();
+    let drawn = null;
     function drawScene() {
-      var _a2, _b2;
+      var _a2, _b2, _c2;
       const scene = run.scene();
       const d = diffScenes(drawn, scene, media);
       for (const id of d.remove) {
         (_a2 = nodes.get(id)) == null ? void 0 : _a2.remove();
         nodes.delete(id);
-        shownAt.delete(id);
       }
-      const plan = appearSchedule(d.add);
       for (const el of d.add) {
         const m = media.get(el.media);
         const img = h(doc, "img", "tbsim__el");
@@ -24477,186 +24993,349 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         img.draggable = false;
         img.src = options.mediaUrl((_b2 = m == null ? void 0 : m.file) != null ? _b2 : "");
         place(img, elementBox(el, media));
-        const p = plan.get(el.id);
-        if (p.fade || p.delayMs) {
-          img.style.opacity = "0";
-          if (p.fade) img.style.transition = `opacity ${p.durationMs}ms ease-out`;
-          later(() => {
-            img.style.opacity = "1";
-          }, p.delayMs + 16);
-        }
         nodes.set(el.id, img);
       }
-      for (const el of scene.elements) {
+      for (const el of (_c2 = scene.elements) != null ? _c2 : []) {
         const n = nodes.get(el.id);
-        if (n) canvas.insertBefore(n, overlay);
+        if (!n) continue;
+        n.style.filter = shadowFilter(look, el.shadow);
+        canvas.insertBefore(n, overlay);
       }
       drawn = scene;
+      closeList();
       fit();
     }
     function drawVisibility() {
-      for (const el of run.scene().elements) {
+      var _a2;
+      for (const el of (_a2 = run.scene().elements) != null ? _a2 : []) {
         const n = nodes.get(el.id);
-        if (!n) continue;
-        const on = run.isVisible(el.id);
-        n.style.visibility = on ? "visible" : "hidden";
-        if (on && !shownAt.get(el.id) && el.autoHideMs) {
-          later(() => {
-            run.expire(el.id);
-            render();
-          }, el.autoHideMs);
-        }
-        shownAt.set(el.id, on);
+        if (n) n.style.visibility = run.isVisible(el.id) ? "visible" : "hidden";
       }
     }
+    const fieldNodes = /* @__PURE__ */ new Map();
     const inputs = /* @__PURE__ */ new Map();
-    const labels = /* @__PURE__ */ new Map();
     const committed = /* @__PURE__ */ new Map();
+    const pasted = /* @__PURE__ */ new Set();
     let clipboard = "";
-    function commit(id, input) {
+    let openList = null;
+    const textStyle = (p) => placeTextStyle(look, p);
+    const frameOf = (p, state) => placeFrame(look, p, state);
+    function commitText(id, input) {
       if (committed.get(id) === input.value) return;
       committed.set(id, input.value);
-      react(run.commitField(id, input.value));
+      const via = pasted.has(id) ? "paste" : "type";
+      pasted.delete(id);
+      react(run.commitField(id, input.value, via));
     }
     function focusNext(from) {
       var _a2, _b2;
-      const editable = ((_a2 = run.scene().fields) != null ? _a2 : []).filter((p) => p.editable).sort((a, b) => {
-        var _a3, _b3, _c2, _d;
-        return ((_b3 = (_a3 = fieldDefs.get(a.field)) == null ? void 0 : _a3.tabIndex) != null ? _b3 : 0) - ((_d = (_c2 = fieldDefs.get(b.field)) == null ? void 0 : _c2.tabIndex) != null ? _d : 0);
-      });
+      const editable = ((_a2 = run.scene().fields) != null ? _a2 : []).filter((p) => p.editable !== false && inputs.has(p.field));
       const i = editable.findIndex((p) => p.field === from);
       const next = editable[i + 1];
       if (next) (_b2 = inputs.get(next.field)) == null ? void 0 : _b2.focus();
     }
     function makeInput(p) {
-      var _a2, _b2;
+      var _a2;
+      const def = fieldDefs.get(p.field);
       const input = h(doc, "input", "tbsim__input");
       input.type = "text";
-      input.setAttribute("aria-label", (_b2 = (_a2 = fieldDefs.get(p.field)) == null ? void 0 : _a2.title) != null ? _b2 : p.field);
+      input.setAttribute("aria-label", (_a2 = def == null ? void 0 : def.title) != null ? _a2 : p.field);
+      const mask = (def == null ? void 0 : def.kind) === "text" ? def.mask : void 0;
+      if (mask) input.placeholder = maskTemplate(mask);
+      const masked = () => {
+        var _a3;
+        if (!mask) return;
+        const caret = (_a3 = input.selectionStart) != null ? _a3 : input.value.length;
+        const value = applyMask(mask, input.value);
+        if (value === input.value) return;
+        const before = applyMask(mask, input.value.slice(0, caret)).length;
+        input.value = value;
+        input.setSelectionRange(before, before);
+      };
+      input.addEventListener("input", masked);
       input.addEventListener("click", (e) => e.stopPropagation());
       input.addEventListener("dblclick", (e) => e.stopPropagation());
       input.addEventListener("keydown", (e) => {
         if (e.key === "Enter" || e.key === "Tab") {
           e.preventDefault();
           e.stopPropagation();
-          commit(p.field, input);
+          commitText(p.field, input);
           if (e.key === "Tab") focusNext(p.field);
         }
       });
-      input.addEventListener("blur", () => commit(p.field, input));
+      input.addEventListener("focus", () => {
+        var _a3;
+        return applyFrame(input, frameOf((_a3 = currentPlace(p.field)) != null ? _a3 : p, "focus"));
+      });
+      input.addEventListener("blur", () => {
+        var _a3;
+        applyFrame(input, frameOf((_a3 = currentPlace(p.field)) != null ? _a3 : p, "normal"));
+        commitText(p.field, input);
+      });
       input.addEventListener("paste", (e) => {
-        var _a3, _b3, _c2, _d, _e;
-        if (((_a3 = fieldDefs.get(p.field)) == null ? void 0 : _a3.allowPaste) === false) {
+        var _a3, _b2, _c2, _d2;
+        if ((def == null ? void 0 : def.allowPaste) !== true) {
           e.preventDefault();
           return;
         }
-        const text = (_c2 = (_b3 = e.clipboardData) == null ? void 0 : _b3.getData("text")) != null ? _c2 : "";
+        pasted.add(p.field);
+        const text = (_b2 = (_a3 = e.clipboardData) == null ? void 0 : _a3.getData("text")) != null ? _b2 : "";
         if (!text && clipboard) {
           e.preventDefault();
-          input.setRangeText(clipboard, (_d = input.selectionStart) != null ? _d : input.value.length, (_e = input.selectionEnd) != null ? _e : input.value.length, "end");
+          input.setRangeText(clipboard, (_c2 = input.selectionStart) != null ? _c2 : input.value.length, (_d2 = input.selectionEnd) != null ? _d2 : input.value.length, "end");
+          masked();
         }
       });
       return input;
     }
-    function stack(node, p) {
+    const currentPlace = (field) => {
       var _a2;
+      return ((_a2 = run.scene().fields) != null ? _a2 : []).find((x) => x.field === field);
+    };
+    function stack(node, p) {
+      var _a2, _b2;
       const scene = run.scene();
       const st = fieldStacking(scene, p, media, (id) => run.isVisible(id));
-      const above = st.host < 0 ? null : (_a2 = scene.elements.slice(st.host + 1).map((el) => nodes.get(el.id)).find((n) => n)) != null ? _a2 : null;
+      const els = (_a2 = scene.elements) != null ? _a2 : [];
+      const above = st.host < 0 ? null : (_b2 = els.slice(st.host + 1).map((el) => nodes.get(el.id)).find((n) => n)) != null ? _b2 : null;
       canvas.insertBefore(node, above != null ? above : overlay);
-      node.style.visibility = st.shown ? "" : "hidden";
-      const reachable = st.shown && !st.covered;
+      const shown = st.shown && run.isVisible(`field:${p.field}`) && (p.element === void 0 || run.isVisible(p.element));
+      node.style.visibility = shown ? "" : "hidden";
+      const reachable = shown && !st.covered && p.editable !== false;
       node.style.pointerEvents = reachable ? "" : "none";
       if (node.tagName === "INPUT") {
         node.tabIndex = reachable ? 0 : -1;
         if (!reachable && scope.activeElement === node) node.blur();
       }
     }
-    function drawFields() {
-      var _a2, _b2, _c2;
-      const placed = /* @__PURE__ */ new Set();
-      for (const p of (_a2 = run.scene().fields) != null ? _a2 : []) {
-        placed.add(p.field);
-        const fontPx = Math.round(p.h * 0.34);
-        if (p.editable) {
-          (_b2 = labels.get(p.field)) == null ? void 0 : _b2.remove();
-          labels.delete(p.field);
-          let input = inputs.get(p.field);
-          if (!input) {
-            input = makeInput(p);
-            inputs.set(p.field, input);
-            input.value = run.value(p.field);
-            committed.set(p.field, input.value);
-          }
-          if (scope.activeElement !== input) input.value = run.value(p.field);
-          input.classList.toggle("is-wrong", run.isWrong(p.field));
-          place(input, p);
-          input.style.fontSize = `${fontPx}px`;
-          stack(input, p);
-        } else {
-          (_c2 = inputs.get(p.field)) == null ? void 0 : _c2.remove();
-          inputs.delete(p.field);
-          let label = labels.get(p.field);
-          if (!label) {
-            label = h(doc, "div", "tbsim__val");
-            labels.set(p.field, label);
-          }
-          label.textContent = run.value(p.field);
-          place(label, p);
-          label.style.fontSize = `${fontPx}px`;
-          stack(label, p);
+    function mark2(p, box, on, kind) {
+      var _a2, _b2, _c2, _d2, _e2;
+      const image = on ? (_a2 = p.marks) == null ? void 0 : _a2.checked : (_b2 = p.marks) == null ? void 0 : _b2.unchecked;
+      if (image) {
+        const img = h(doc, "img", "tbsim__mark");
+        img.alt = "";
+        img.draggable = false;
+        img.src = options.mediaUrl((_d2 = (_c2 = media.get(image)) == null ? void 0 : _c2.file) != null ? _d2 : "");
+        place(img, box);
+        return img;
+      }
+      if (!on) return null;
+      const span = h(doc, "span", "tbsim__mark");
+      span.style.color = (_e2 = textStyle(p).color) != null ? _e2 : "#16181D";
+      span.append(glyph(doc, kind));
+      place(span, box);
+      return span;
+    }
+    function hit(box, label, commit) {
+      const el = h(doc, "div", "tbsim__hit");
+      el.setAttribute("role", "button");
+      el.setAttribute("aria-label", label);
+      place(el, box);
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        commit();
+      });
+      el.addEventListener("dblclick", (e) => e.stopPropagation());
+      return el;
+    }
+    function drawText(p, def, box) {
+      var _a2;
+      const style = textStyle(p);
+      if (p.editable !== false && def.fill !== "effect") {
+        let input = inputs.get(p.field);
+        if (!input) {
+          input = makeInput(p);
+          inputs.set(p.field, input);
+          input.value = run.value(p.field);
+          committed.set(p.field, input.value);
+        }
+        if (scope.activeElement !== input) {
+          input.value = run.value(p.field);
+          committed.set(p.field, input.value);
+        }
+        input.classList.toggle("is-wrong", run.isWrong(p.field));
+        place(input, box);
+        applyText(input, style, box.h);
+        applyFrame(input, frameOf(p, scope.activeElement === input ? "focus" : "normal"));
+        if (look.caret) input.style.caretColor = look.caret;
+        return [input];
+      }
+      (_a2 = inputs.get(p.field)) == null ? void 0 : _a2.remove();
+      inputs.delete(p.field);
+      const label = h(doc, "div", "tbsim__val", run.value(p.field));
+      place(label, box);
+      applyText(label, style, box.h);
+      return [label];
+    }
+    function drawCheck(p, def, box) {
+      var _a2;
+      const on = run.fieldValue(p.field) === true;
+      const out = [];
+      const m = mark2(p, p.mark ? rect(p.mark) : box, on, "check");
+      if (m) out.push(m);
+      if (p.editable !== false) {
+        out.push(hit(p.hit ? rect(p.hit) : box, (_a2 = def.title) != null ? _a2 : p.field, () => react(run.commitField(p.field, !on))));
+      }
+      return out;
+    }
+    function drawOptions(p, def) {
+      var _a2, _b2, _c2, _d2;
+      const chosen = run.fieldValue(p.field);
+      const out = [];
+      for (const o of (_a2 = p.options) != null ? _a2 : []) {
+        const m = mark2(p, rect(o.mark), chosen === o.value, "dot");
+        if (m) out.push(m);
+        if (p.editable !== false) {
+          const label = (_d2 = (_c2 = (_b2 = def.options) == null ? void 0 : _b2.find((x) => x.value === o.value)) == null ? void 0 : _c2.label) != null ? _d2 : o.value;
+          out.push(hit(rect(o.hit), label, () => react(run.commitField(p.field, o.value))));
         }
       }
-      for (const [id, n] of inputs) if (!placed.has(id)) {
-        n.remove();
+      return out;
+    }
+    function drawList(p, def, box) {
+      var _a2, _b2, _c2, _d2;
+      const chosen = run.fieldValue(p.field);
+      const label = (_c2 = (_b2 = (_a2 = def.options) == null ? void 0 : _a2.find((o) => o.value === chosen)) == null ? void 0 : _b2.label) != null ? _c2 : "";
+      const editable = p.editable !== false && p.list !== void 0;
+      const pick = h(doc, "div", editable ? "tbsim__pick" : "tbsim__val", label);
+      place(pick, box);
+      applyText(pick, textStyle(p), box.h);
+      pick.classList.toggle("is-wrong", run.isWrong(p.field));
+      if (editable) {
+        pick.setAttribute("role", "button");
+        pick.setAttribute("aria-label", (_d2 = def.title) != null ? _d2 : p.field);
+        pick.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if ((openList == null ? void 0 : openList.field) === p.field) closeList();
+          else showList(p, def);
+        });
+        pick.addEventListener("dblclick", (e) => e.stopPropagation());
+      }
+      return [pick];
+    }
+    function showList(p, def) {
+      var _a2, _b2, _c2, _d2, _e2, _f, _g;
+      closeList();
+      const list = p.list;
+      if (!list) return;
+      const m = media.get(list.media);
+      const box = { x: list.x, y: list.y, w: (_b2 = (_a2 = list.w) != null ? _a2 : m == null ? void 0 : m.w) != null ? _b2 : 0, h: (_d2 = (_c2 = list.h) != null ? _c2 : m == null ? void 0 : m.h) != null ? _d2 : 0 };
+      const node = h(doc, "div", "tbsim__list");
+      place(node, box);
+      if (m) {
+        const img = h(doc, "img");
+        img.alt = "";
+        img.draggable = false;
+        img.src = options.mediaUrl(m.file);
+        node.append(img);
+      }
+      const chosen = run.fieldValue(p.field);
+      const style = textStyle(p);
+      for (const row of list.rows) {
+        const r = h(doc, "div", "tbsim__row");
+        place(r, { x: row.x - box.x, y: row.y - box.y, w: row.w, h: row.h });
+        applyText(r, style, row.h);
+        r.style.color = "";
+        r.classList.toggle("is-chosen", row.value === chosen);
+        r.append(h(doc, "span", "", (_g = (_f = (_e2 = def.options) == null ? void 0 : _e2.find((o) => o.value === row.value)) == null ? void 0 : _f.label) != null ? _g : row.value));
+        r.addEventListener("click", (e) => {
+          e.stopPropagation();
+          closeList();
+          react(run.commitField(p.field, row.value));
+        });
+        r.addEventListener("dblclick", (e) => e.stopPropagation());
+        node.append(r);
+      }
+      canvas.insertBefore(node, overlay);
+      openList = { field: p.field, node };
+    }
+    function closeList() {
+      openList == null ? void 0 : openList.node.remove();
+      openList = null;
+    }
+    function drawFields() {
+      var _a2, _b2;
+      const placed = /* @__PURE__ */ new Set();
+      for (const p of (_a2 = run.scene().fields) != null ? _a2 : []) {
+        const def = fieldDefs.get(p.field);
+        const box = placeBox(p);
+        if (!def || !box) continue;
+        placed.add(p.field);
+        for (const n of (_b2 = fieldNodes.get(p.field)) != null ? _b2 : []) if (!(n.tagName === "INPUT" && inputs.get(p.field) === n)) n.remove();
+        let made;
+        if (def.kind === "text") made = drawText(p, def, box);
+        else if (def.kind === "check") made = drawCheck(p, def, box);
+        else if (p.view === "options") made = drawOptions(p, def);
+        else made = drawList(p, def, box);
+        for (const n of made) stack(n, p);
+        fieldNodes.set(p.field, made);
+      }
+      for (const [id, list] of fieldNodes) {
+        if (placed.has(id)) continue;
+        for (const n of list) n.remove();
+        fieldNodes.delete(id);
         inputs.delete(id);
       }
-      for (const [id, n] of labels) if (!placed.has(id)) {
-        n.remove();
-        labels.delete(id);
-      }
+      if (openList && !placed.has(openList.field)) closeList();
     }
     function drawOverlay() {
-      var _a2;
-      overlay.querySelectorAll(".tbsim__hintbox,.tbsim__hint,.tbsim__sel").forEach((n) => n.remove());
+      var _a2, _b2, _c2, _d2;
+      overlay.querySelectorAll(".tbsim__hintbox,.tbsim__hint,.tbsim__sel,.tbsim__zonebox").forEach((n) => n.remove());
+      if (zonesShown) {
+        for (const z of (_a2 = run.scene().zones) != null ? _a2 : []) if (run.isActive(z)) overlay.append(outline(doc, "tbsim__zonebox", z));
+        for (const p of (_b2 = run.scene().fields) != null ? _b2 : []) {
+          const box = placeBox(p);
+          if (box && run.isVisible(`field:${p.field}`)) overlay.append(outline(doc, "tbsim__zonebox", box));
+        }
+      }
       const hint = run.hint();
       if (hint) {
-        const box = outline(doc, "tbsim__hintbox", hint.shape);
+        for (const m of hint.marks) overlay.append(outline(doc, "tbsim__hintbox", m.shape));
         const bubble = h(doc, "div", "tbsim__hint");
         bubble.append(h(doc, "b", "", "\u041F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0430"), h(doc, "span", "", hint.text));
         const stage = run.stage();
-        const below = hint.box.y + hint.box.h + 16;
-        bubble.style.left = `${Math.min(hint.box.x, stage.w - 540)}px`;
         bubble.style.fontSize = `${Math.round(stage.h / 45)}px`;
-        if (below + 160 < stage.h) bubble.style.top = `${below}px`;
-        else bubble.style.bottom = `${stage.h - hint.box.y + 16}px`;
-        overlay.append(box, bubble);
+        const first = (_c2 = hint.marks[0]) == null ? void 0 : _c2.box;
+        if (first) {
+          const below = first.y + first.h + 16;
+          bubble.style.left = `${Math.max(0, Math.min(first.x, stage.w - 540))}px`;
+          if (below + 160 < stage.h) bubble.style.top = `${below}px`;
+          else bubble.style.bottom = `${stage.h - first.y + 16}px`;
+        } else {
+          bubble.style.left = `${Math.max(0, stage.w / 2 - 260)}px`;
+          bubble.style.top = "24px";
+        }
+        overlay.append(bubble);
       }
       const sel = run.selection();
       if (sel) {
-        const z = ((_a2 = run.scene().zones) != null ? _a2 : []).find((x) => x.id === sel);
+        const z = ((_d2 = run.scene().zones) != null ? _d2 : []).find((x) => x.id === sel);
         if (z) overlay.append(outline(doc, "tbsim__sel", z));
       }
     }
     function drawBar() {
-      const r = run.result();
+      const c = run.counters();
       counterBox.replaceChildren();
       const add = (label, n) => {
         const s = h(doc, "span", "", `${label} `);
         s.append(h(doc, "b", "", String(n)));
         counterBox.append(s);
       };
-      if (counters.actions) add("\u0414\u0435\u0439\u0441\u0442\u0432\u0438\u0439", r.counts.actions);
-      if (counters.misses) add("\u041E\u0448\u0438\u0431\u043E\u043A", r.counts.misses + r.counts.blocked + r.counts.wrongValues);
-      if (counters.detours) add("\u0412 \u0441\u0442\u043E\u0440\u043E\u043D\u0443", r.counts.detours);
+      if (counters.actions) add("\u0414\u0435\u0439\u0441\u0442\u0432\u0438\u0439", c.actions);
+      if (counters.errors) add("\u041E\u0448\u0438\u0431\u043E\u043A", c.errors);
+      if (counters.idle && scenario.routes.length) add("\u041B\u0438\u0448\u043D\u0438\u0445 \u0448\u0430\u0433\u043E\u0432", c.idle);
       exitBtn.hidden = run.done();
+      timerBox.hidden = run.done();
     }
     function render() {
+      var _a2;
       if (drawn !== run.scene()) drawScene();
       drawVisibility();
       drawFields();
       drawOverlay();
       drawBar();
+      armDue();
+      (_a2 = options.onProtocol) == null ? void 0 : _a2.call(options, run.result().events);
     }
     function ring(x, y) {
       const r = h(doc, "span", "tbsim__miss");
@@ -24676,9 +25355,10 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       render();
       if (run.done() && !finishedShown) {
         finishedShown = true;
+        cancel(dueTimer);
         const result = run.result();
         (_c2 = options.onFinish) == null ? void 0 : _c2.call(options, result);
-        showResult(result);
+        if (options.resultDialog !== false) showResult(result);
       }
     }
     function dialog() {
@@ -24688,23 +25368,28 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       shell.append(veil);
       return { veil, box };
     }
+    const failedChecks = (result) => {
+      var _a2, _b2;
+      return ((_b2 = (_a2 = result.goal) == null ? void 0 : _a2.checks) != null ? _b2 : []).filter((c) => !c.passed).map((c) => {
+        var _a3;
+        return c.title || ((_a3 = fieldDefs.get(c.field)) == null ? void 0 : _a3.title) || c.field;
+      }).join(", ");
+    };
     function showResult(result) {
-      var _a2, _b2, _c2, _d;
+      var _a2, _b2, _c2, _d2;
       const { box } = dialog();
       box.append(h(doc, "h2", "", TITLES[result.outcome]));
       let text = "";
-      if (result.outcome === "success") text = "\u0417\u0430\u0434\u0430\u043D\u0438\u0435 \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u043E.";
-      else if (result.outcome === "partial") text = `\u0412\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u043E \u043D\u0435 \u043F\u043E\u043B\u043D\u043E\u0441\u0442\u044C\u044E: \u043E\u0448\u0438\u0431\u043A\u0438 \u0432 \u043F\u043E\u043B\u044F\u0445 ${(_a2 = result.goal) == null ? void 0 : _a2.checks.filter((c) => !c.passed).map((c) => {
-        var _a3, _b3;
-        return (_b3 = (_a3 = fieldDefs.get(c.field)) == null ? void 0 : _a3.title) != null ? _b3 : c.field;
-      }).join(", ")}.`;
+      if (result.outcome === "success") text = ((_a2 = result.goal) == null ? void 0 : _a2.message) ? `${result.goal.message}.` : "\u0417\u0430\u0434\u0430\u043D\u0438\u0435 \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u043E.";
+      else if (result.outcome === "partial") text = `\u0412\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u043E \u043D\u0435 \u043F\u043E\u043B\u043D\u043E\u0441\u0442\u044C\u044E: ${failedChecks(result)}.`;
       else if (result.outcome === "fail") {
-        const trap = result.traps[result.traps.length - 1];
-        text = ((_b2 = result.goal) == null ? void 0 : _b2.message) ? `${result.goal.message}.${trap ? ` \u041E\u0448\u0438\u0431\u043A\u0430: ${trap.error}.` : ""}` : `\u0414\u043E\u043A\u0443\u043C\u0435\u043D\u0442 \u043E\u0444\u043E\u0440\u043C\u043B\u0435\u043D \u0441 \u043E\u0448\u0438\u0431\u043A\u0430\u043C\u0438: ${(_c2 = result.goal) == null ? void 0 : _c2.checks.filter((c) => !c.passed).map((c) => {
-          var _a3, _b3;
-          return (_b3 = (_a3 = fieldDefs.get(c.field)) == null ? void 0 : _a3.title) != null ? _b3 : c.field;
-        }).join(", ")}.`;
-      } else if (result.outcome === "finale") text = result.finale ? result.finale.title + "." : "\u0417\u0430\u0434\u0430\u043D\u0438\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043E.";
+        if (((_b2 = result.goal) == null ? void 0 : _b2.end) === "abort") {
+          const parts = [result.goal.message, result.goal.error ? `\u041E\u0448\u0438\u0431\u043A\u0430: ${result.goal.error}` : ""].filter(Boolean);
+          text = parts.length ? `${parts.join(". ")}.` : "\u0417\u0430\u0434\u0430\u043D\u0438\u0435 \u0437\u0430\u0441\u0447\u0438\u0442\u0430\u043D\u043E \u043A\u0430\u043A \u043D\u0435\u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u043D\u043E\u0435.";
+        } else {
+          text = `\u041D\u0435 \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u043E: ${failedChecks(result)}.`;
+        }
+      } else if (result.outcome === "finale") text = ((_c2 = result.finale) == null ? void 0 : _c2.title) ? `${result.finale.title}.` : "\u0417\u0430\u0434\u0430\u043D\u0438\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043E.";
       else if (result.outcome === "declared") text = "\u0412\u044B \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u043B\u0438 \u0437\u0430\u0434\u0430\u043D\u0438\u0435.";
       else if (result.outcome === "timeout") text = "\u0417\u0430\u0434\u0430\u043D\u0438\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043E \u043F\u043E \u0432\u0440\u0435\u043C\u0435\u043D\u0438 \u0438 \u0437\u0430\u0441\u0447\u0438\u0442\u0430\u043D\u043E \u043A\u0430\u043A \u043D\u0435\u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u043D\u043E\u0435.";
       else text = "\u0417\u0430\u0434\u0430\u043D\u0438\u0435 \u0437\u0430\u0441\u0447\u0438\u0442\u0430\u043D\u043E \u043A\u0430\u043A \u043D\u0435\u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u043D\u043E\u0435.";
@@ -24717,12 +25402,12 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
           k.append(d);
         };
         kpi("\u0432\u0440\u0435\u043C\u044F", mmss(result.durationMs));
-        kpi("\u043E\u0448\u0438\u0431\u043E\u043A", String(result.counts.misses + result.counts.blocked + result.counts.wrongValues + result.counts.traps));
+        kpi("\u043E\u0448\u0438\u0431\u043E\u043A", String(result.counts.blocked + result.counts.wrongValues + result.counts.traps));
         kpi("\u043F\u043E\u0434\u0441\u043A\u0430\u0437\u043E\u043A", String(result.counts.hints));
         box.append(k);
       }
       const actions = h(doc, "div", "tbsim__actions");
-      const back = h(doc, "button", "tbsim__btn tbsim__btn--primary", (_d = options.closeLabel) != null ? _d : "\u0412\u0435\u0440\u043D\u0443\u0442\u044C\u0441\u044F \u043A \u0432\u043E\u043F\u0440\u043E\u0441\u0443");
+      const back = h(doc, "button", "tbsim__btn tbsim__btn--primary", (_d2 = options.closeLabel) != null ? _d2 : "\u0412\u0435\u0440\u043D\u0443\u0442\u044C\u0441\u044F \u043A \u0432\u043E\u043F\u0440\u043E\u0441\u0443");
       back.type = "button";
       back.addEventListener("click", () => {
         var _a3;
@@ -24752,7 +25437,15 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       const r = canvas.getBoundingClientRect();
       return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale };
     }
+    const zoneAt = (x, y, action) => {
+      var _a2;
+      return ((_a2 = run.scene().zones) != null ? _a2 : []).find((z) => z.action === action && run.isActive(z) && contains(z, x, y));
+    };
     canvas.addEventListener("click", (e) => {
+      if (openList) {
+        closeList();
+        return;
+      }
       const p = stagePoint(e);
       react(run.click(p.x, p.y, "click"));
     });
@@ -24765,11 +25458,52 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       const p = stagePoint(e);
       react(run.click(p.x, p.y, "rightclick"));
     });
+    let hovered = null;
+    canvas.addEventListener("mousemove", (e) => {
+      var _a2;
+      if (run.done()) return;
+      const p = stagePoint(e);
+      const z = zoneAt(p.x, p.y, "hover");
+      if (hovered && hovered.id === (z == null ? void 0 : z.id)) return;
+      if (hovered) cancel(hovered.timer);
+      hovered = z ? { id: z.id, timer: later(() => {
+        hovered = null;
+        const r = run.trigger(z.id);
+        if (r) react(r);
+      }, (_a2 = z.hoverMs) != null ? _a2 : DEFAULT_HOVER_MS) } : null;
+    });
+    canvas.addEventListener("mouseleave", () => {
+      if (hovered) cancel(hovered.timer);
+      hovered = null;
+    });
+    let dragged = null;
+    canvas.addEventListener("mousedown", (e) => {
+      var _a2;
+      const p = stagePoint(e);
+      dragged = (_a2 = zoneAt(p.x, p.y, "drag")) != null ? _a2 : null;
+    });
+    canvas.addEventListener("mouseup", (e) => {
+      var _a2;
+      const from = dragged;
+      dragged = null;
+      if (!from || run.done()) return;
+      const p = stagePoint(e);
+      const target = ((_a2 = run.scene().zones) != null ? _a2 : []).find((z) => z.id === from.drop);
+      if (target && contains(target, p.x, p.y)) {
+        const r = run.trigger(from.id);
+        if (r) react(r);
+      }
+    });
     const onKey = (e) => {
       var _a2, _b2, _c2;
       if (run.done() || shell.querySelector(".tbsim__veil")) return;
       const combo = comboOf(e);
       if (!combo) return;
+      if (combo === "Escape" && openList) {
+        closeList();
+        e.preventDefault();
+        return;
+      }
       const target = (_b2 = (_a2 = e.composedPath) == null ? void 0 : _a2.call(e)[0]) != null ? _b2 : e.target;
       const inInput = (_c2 = target == null ? void 0 : target.classList) == null ? void 0 : _c2.contains("tbsim__input");
       if (inInput && !/^(Ctrl|Alt|Meta)\+/.test(combo) && combo !== "Escape") return;
@@ -24784,7 +25518,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     doc.addEventListener("keydown", onKey);
     const tick = setInterval(() => {
       if (!limitMs || run.done()) return;
-      const left = limitMs - (Date.now() - startedAt);
+      const left = limitMs - (clock() - startedAt);
       timerNum.textContent = mmss(left);
       timerBox.classList.toggle("is-warning", left <= 6e4);
       if (left <= 0) react(run.timeout());
@@ -24794,25 +25528,53 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     later(fit, 0);
     return {
       run,
+      setShowZones(on) {
+        zonesShown = on;
+        drawOverlay();
+      },
       destroy() {
         var _a2;
         clearInterval(tick);
         timers.forEach((id) => clearTimeout(id));
+        timers.clear();
         doc.removeEventListener("keydown", onKey);
         (_a2 = doc.defaultView) == null ? void 0 : _a2.removeEventListener("resize", onResize);
+        fonts == null ? void 0 : fonts.remove();
         shell.remove();
       }
     };
   }
+  function mountUnreadable(root, doc, options) {
+    var _a;
+    const shell = h(doc, "div", "tbsim");
+    const veil = h(doc, "div", "tbsim__veil");
+    const box = h(doc, "div", "tbsim__dialog");
+    box.setAttribute("role", "alertdialog");
+    box.append(h(doc, "h2", "", "\u0417\u0430\u0434\u0430\u043D\u0438\u0435 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E"), h(doc, "p", "", unplayableReason(options.scenario)));
+    const actions = h(doc, "div", "tbsim__actions");
+    const back = h(doc, "button", "tbsim__btn tbsim__btn--primary", (_a = options.closeLabel) != null ? _a : "\u0412\u0435\u0440\u043D\u0443\u0442\u044C\u0441\u044F \u043A \u0432\u043E\u043F\u0440\u043E\u0441\u0443");
+    back.type = "button";
+    back.addEventListener("click", () => {
+      var _a2;
+      return (_a2 = options.onClose) == null ? void 0 : _a2.call(options, null);
+    });
+    actions.append(back);
+    box.append(actions);
+    veil.append(box);
+    shell.append(veil);
+    root.append(shell);
+    back.focus();
+    return { run: null, setShowZones: () => void 0, destroy: () => shell.remove() };
+  }
 
   // shared/sim/protocol-codec.ts
-  var PROTOCOL_CODEC_VERSION = 2;
   var PLAIN_VERSION = 1;
+  var DECLARE_VERSION = 2;
   var CHUNK_SIZE = 3999;
   var MAX_CHUNKS = 10;
   var CHUNK_MARK = "~";
   function escape(text) {
-    return String(text).replace(/[%;@=,~\s]/g, (ch) => {
+    return String(text).replace(/[%;@=,~/\s]/g, (ch) => {
       const code = ch.charCodeAt(0);
       return code > 255 ? `%u${code.toString(16).padStart(4, "0")}` : `%${code.toString(16).padStart(2, "0")}`;
     });
@@ -24821,26 +25583,34 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     if (!Array.isArray(events)) return "";
     const parts = [];
     let last = 0;
-    let newer = false;
+    let version = PLAIN_VERSION;
+    const needs = (v) => {
+      version = Math.max(version, v);
+    };
     for (const event of events) {
       if (!event || typeof event.t !== "number") continue;
       let body;
       switch (event.type) {
         case "action":
-          body = `a${escape(event.id)}`;
+        case "blocked": {
+          const keyboard = event.via === "keyboard";
+          if (keyboard) needs(3);
+          const letter = event.type === "action" ? "a" : "b";
+          body = `${keyboard ? letter.toUpperCase() : letter}${escape(event.id)}`;
           break;
-        case "blocked":
-          body = `b${escape(event.id)}`;
-          break;
+        }
         case "miss":
           body = `m${escape(String(event.x))},${escape(String(event.y))}`;
           break;
-        case "value":
-          body = `v${escape(event.field)}=${escape(event.value)}`;
+        case "value": {
+          const pasted = event.via === "paste";
+          if (pasted) needs(3);
+          body = `${pasted ? "p" : "v"}${escape(event.field)}=${escape(event.value)}`;
           break;
+        }
         case "declare":
           body = "d";
-          newer = true;
+          needs(DECLARE_VERSION);
           break;
         case "exit":
           body = "x";
@@ -24859,7 +25629,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     if (typeof durationMs === "number" && Number.isFinite(durationMs) && durationMs >= 0) {
       parts.push(`z@${Math.max(0, Math.round(durationMs) - last).toString(36)}`);
     }
-    return `${newer ? PROTOCOL_CODEC_VERSION : PLAIN_VERSION};${parts.join(";")}`;
+    return `${version};${parts.join(";")}`;
   }
   function protocolChunks(encoded) {
     if (!encoded) return [];
@@ -24948,8 +25718,13 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     return `${minutes} \u043C\u0438\u043D ${rest} \u0441`;
   }
   function simRules(scenario, penalties) {
-    var _a, _b, _c, _d;
-    const play = playable(scenario);
+    var _a, _b, _c, _d, _e;
+    let play;
+    try {
+      play = playable(scenario);
+    } catch (e) {
+      return { title: "\u041F\u0440\u0430\u043A\u0442\u0438\u0447\u0435\u0441\u043A\u043E\u0435 \u0437\u0430\u0434\u0430\u043D\u0438\u0435", description: "", items: [unplayableReason(scenario)] };
+    }
     const settings = play.settings;
     const items = ["\u0417\u0430\u0434\u0430\u043D\u0438\u0435 \u043E\u0442\u043A\u0440\u043E\u0435\u0442\u0441\u044F \u043D\u0430 \u0432\u0435\u0441\u044C \u044D\u043A\u0440\u0430\u043D. \u0412\u044B\u043F\u043E\u043B\u043D\u0438\u0442\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u044F \u0432 \u043E\u043A\u043D\u0435 \u0441\u0438\u0441\u0442\u0435\u043C\u044B \u0442\u0430\u043A, \u043A\u0430\u043A \u0434\u0435\u043B\u0430\u0435\u0442\u0435 \u044D\u0442\u043E \u0432 \u0440\u0430\u0431\u043E\u0442\u0435."];
     const limit = typeof settings.limitSeconds === "number" && settings.limitSeconds > 0 ? settings.limitSeconds : null;
@@ -24962,13 +25737,13 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         items.push(`\u0411\u0430\u043B\u043B \u0441\u043D\u0438\u0436\u0430\u044E\u0442: ${named.join("; ")}.`);
       }
     }
-    if ((_a = settings.hints) == null ? void 0 : _a.enabled) {
-      const after = (_b = settings.hints.afterMisses) != null ? _b : 3;
+    if (((_a = settings.hints) == null ? void 0 : _a.enabled) !== false) {
+      const after = (_c = (_b = settings.hints) == null ? void 0 : _b.afterStalls) != null ? _c : 3;
       const hintCosts = penalties ? penalties.hint > 0 : false;
-      items.push(`\u041F\u043E\u0441\u043B\u0435 ${after} ${plural(after, "\u043E\u0448\u0438\u0431\u043A\u0438", "\u043E\u0448\u0438\u0431\u043E\u043A", "\u043E\u0448\u0438\u0431\u043E\u043A")} \u043D\u0430 \u043E\u0434\u043D\u043E\u043C \u0448\u0430\u0433\u0435 \u043F\u043E\u044F\u0432\u0438\u0442\u0441\u044F \u043F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0430.${hintCosts ? " \u041F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0430 \u0442\u043E\u0436\u0435 \u0441\u043D\u0438\u0436\u0430\u0435\u0442 \u0431\u0430\u043B\u043B." : ""}`);
+      items.push(`\u041F\u043E\u0441\u043B\u0435 ${after} ${plural(after, "\u043B\u0438\u0448\u043D\u0435\u0433\u043E \u0448\u0430\u0433\u0430", "\u043B\u0438\u0448\u043D\u0438\u0445 \u0448\u0430\u0433\u043E\u0432", "\u043B\u0438\u0448\u043D\u0438\u0445 \u0448\u0430\u0433\u043E\u0432")} \u043F\u043E\u0434\u0440\u044F\u0434 \u043F\u043E\u044F\u0432\u0438\u0442\u0441\u044F \u043F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0430.${hintCosts ? " \u041F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0430 \u0442\u043E\u0436\u0435 \u0441\u043D\u0438\u0436\u0430\u0435\u0442 \u0431\u0430\u043B\u043B." : ""}`);
     }
     items.push("\u0412\u044B\u0439\u0442\u0438 \u0434\u043E\u0441\u0440\u043E\u0447\u043D\u043E \u043C\u043E\u0436\u043D\u043E \u043A\u043D\u043E\u043F\u043A\u043E\u0439 \u043D\u0430 \u043F\u0430\u043D\u0435\u043B\u0438. \u0417\u0430\u0434\u0430\u043D\u0438\u0435 \u0442\u043E\u0433\u0434\u0430 \u0431\u0443\u0434\u0435\u0442 \u0437\u0430\u0441\u0447\u0438\u0442\u0430\u043D\u043E \u043A\u0430\u043A \u043D\u0435\u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u043D\u043E\u0435.");
-    return { title: "\u041F\u0440\u0430\u043A\u0442\u0438\u0447\u0435\u0441\u043A\u043E\u0435 \u0437\u0430\u0434\u0430\u043D\u0438\u0435", description: (_d = (_c = play.meta) == null ? void 0 : _c.title) != null ? _d : "", items };
+    return { title: "\u041F\u0440\u0430\u043A\u0442\u0438\u0447\u0435\u0441\u043A\u043E\u0435 \u0437\u0430\u0434\u0430\u043D\u0438\u0435", description: (_e = (_d = play.meta) == null ? void 0 : _d.title) != null ? _e : "", items };
   }
   function renderSimRulesDialog(rules) {
     const items = rules.items.map((item) => `<li>${esc3(item)}</li>`).join("");

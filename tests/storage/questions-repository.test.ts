@@ -429,3 +429,44 @@ describe("QuestionsRepository - contentChangedAt (PRD-52, issue 61)", () => {
     expect(edited?.contentChangedAt).toBeNull();
   });
 });
+
+describe("QuestionsRepository - scenarioPublishedAt («Сценарий в ИС», plan Э2)", () => {
+  /** A simulation question; `scenario` is what `data_json.scenario` holds. */
+  function simQ(topicId: string, scenario: unknown): InsertQuestion {
+    return singleQ(topicId, { type: "simulation", prompt: "sim?", dataJson: scenario === undefined ? {} : { scenario }, correctJson: {} } as never);
+  }
+
+  it("is stamped on create only when the question carries a scenario", async () => {
+    const topicId = await makeTopic("T-sim-create");
+    expect((await storage.createQuestion(simQ(topicId, undefined))).scenarioPublishedAt).toBeNull();
+    expect((await storage.createQuestion(simQ(topicId, { version: 3, a: 1 }))).scenarioPublishedAt).toBeInstanceOf(Date);
+    expect((await storage.createQuestion(singleQ(topicId))).scenarioPublishedAt).toBeNull();
+  });
+
+  it("moves when the scenario changes, stays when it is written again in another key order, clears when it goes", async () => {
+    const topicId = await makeTopic("T-sim-update");
+    const q = await storage.createQuestion(simQ(topicId, undefined));
+    const published = await storage.updateQuestion(q.id, { dataJson: { scenario: { version: 3, a: 1, b: 2 } } });
+    expect(published?.scenarioPublishedAt).toBeInstanceOf(Date);
+    const first = published!.scenarioPublishedAt!.getTime();
+
+    const same = await storage.updateQuestion(q.id, { dataJson: { scenario: { b: 2, a: 1, version: 3 } }, prompt: "sim? (new)" });
+    expect(same?.scenarioPublishedAt?.getTime()).toBe(first);
+    expect((await storage.updateQuestion(q.id, { difficulty: 10 }))?.scenarioPublishedAt?.getTime()).toBe(first);
+
+    const changed = await storage.updateQuestion(q.id, { dataJson: { scenario: { version: 3, a: 2, b: 2 } } });
+    expect(changed!.scenarioPublishedAt!.getTime()).toBeGreaterThanOrEqual(first);
+
+    expect((await storage.updateQuestion(q.id, { dataJson: {} }))?.scenarioPublishedAt).toBeNull();
+  });
+
+  it("ignores a date supplied by the caller and keeps the original's date on a copy", async () => {
+    const topicId = await makeTopic("T-sim-caller");
+    const q = await storage.createQuestion(simQ(topicId, { version: 3 }));
+    const forged = new Date("2001-01-01T00:00:00Z");
+    const edited = await storage.updateQuestion(q.id, { difficulty: 10, scenarioPublishedAt: forged } as never);
+    expect(edited?.scenarioPublishedAt?.getTime()).toBe(q.scenarioPublishedAt!.getTime());
+    const copy = await storage.duplicateQuestion(q.id);
+    expect(copy?.scenarioPublishedAt?.getTime()).toBe(q.scenarioPublishedAt!.getTime());
+  });
+});

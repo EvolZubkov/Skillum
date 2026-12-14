@@ -1,9 +1,10 @@
 import React, { forwardRef } from 'react';
-import { cn, type Size, type ButtonVariant } from '../utils';
+import { cn, type SizeXS, type ButtonVariant } from '../utils';
 
 export interface IconButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
   variant?: ButtonVariant | 'outline';
-  size?: Size;
+  /** `xs` is the 24 px button of tree rows and pane headers. */
+  size?: SizeXS;
   /** Visible icon (Lucide / inline SVG). Required. */
   icon: React.ReactNode;
   /** Accessible name. Required for icon-only buttons. */

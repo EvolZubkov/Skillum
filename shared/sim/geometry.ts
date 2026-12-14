@@ -109,6 +109,12 @@ export function polygonProblem(points: Point[]): string | null {
     seen.add(key);
   }
   const n = points.length;
+  let twiceArea = 0;
+  for (let i = 0; i < n; i += 1) {
+    const [x1, y1] = points[i];
+    const [x2, y2] = points[(i + 1) % n];
+    twiceArea += x1 * y2 - x2 * y1;
+  }
   for (let i = 0; i < n; i += 1) {
     for (let j = i + 1; j < n; j += 1) {
       // Neighbouring edges share a vertex; that is not a crossing.
@@ -116,6 +122,8 @@ export function polygonProblem(points: Point[]): string | null {
       if (segmentsCross(points[i], points[(i + 1) % n], points[j], points[(j + 1) % n])) return "стороны пересекаются";
     }
   }
+  // After the crossings: a bow tie also has zero signed area, but its fault is the crossing.
+  if (Math.abs(twiceArea) < 1e-9) return "вершины лежат на одной прямой";
   return null;
 }
 

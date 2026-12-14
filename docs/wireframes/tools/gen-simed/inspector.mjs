@@ -129,14 +129,15 @@ ${txt(`Вес всех проверок ${total} · проверки одни д
  * The node «Цель» (decisions 86, 89): what the tree does not show — how the outcome is decided, the weights in total,
  * where each device's finale is and so where the checks run («Проверка достижения»). The checks themselves are the node's children in the
  * tree and are not repeated here (decision 21).
+ * @param {{empty?: boolean}} [o] empty — a new scenario: no checks and no finale yet
  * @returns {string}
  */
-export function goalPanel() {
-  const checks = SC.goal.checks;
+export function goalPanel(o = {}) {
+  const checks = o.empty ? [] : SC.goal.checks;
   const sum = (list) => list.reduce((s, x) => s + x.weight, 0);
   const crit = checks.filter((x) => x.critical);
   const rest = checks.filter((x) => !x.critical);
-  const finale = `<div class="tb-simed-routescene" onclick="showState(null,'scene-ms-final')" role="button" tabindex="0"><span class="tb-simed-routescene__ico">${ic('monitor', 14)}</span>${txt('Монитор WUXGA: вход на сцену «Документ зарегистрирован»', 'body-s')}${grow}${ic('chevron-right', 14)}</div>`;
+  const finale = o.empty ? txt('Монитор WUXGA: реакции «Завершить прогон» нет', 'body-s') : `<div class="tb-simed-routescene" onclick="showState(null,'scene-ms-final')" role="button" tabindex="0"><span class="tb-simed-routescene__ico">${ic('monitor', 14)}</span>${txt('Монитор WUXGA: вход на сцену «Документ зарегистрирован»', 'body-s')}${grow}${ic('chevron-right', 14)}</div>`;
   return `${phead('Сценарий', 'Цель')}
 ${ff('Исход прогона', col(`${txt('Все проверки прошли — успех', 'body-s')}${txt('Не прошли только некритичные — частичный успех', 'body-s')}${txt('Не прошла критичная — провал', 'body-s')}`, 1), { desc: 'Проверки выполняются в момент финала. «Провал» по реакции заканчивает прогон сразу, без проверок' })}
 ${ff('Проверки', kvRows([['Всего', `${checks.length} · вес ${sum(checks)}`], ['Критичные', `${crit.length} · вес ${sum(crit)}`], ['Некритичные', `${rest.length} · вес ${sum(rest)}`]]), { desc: 'При частичном успехе балл — доля веса прошедших проверок. Засчитывать ли частичное выполнение, решают настройки оценки теста' })}
@@ -168,7 +169,7 @@ ${ff('Идентификатор', inp(id, { label: 'Идентификатор'
 ${ff('Где отмечается', `<div class="ou-stack ou-stack--gap-0">${where}</div>`, { desc: 'Отмечает реакция «Отметить операцию» в ветке события сцены' })}
 ${ff('В условиях цели', goal)}
 ${txt(used ? 'Операция в условиях цели должна отмечаться на каждом устройстве, иначе цель там не выполнить' : 'Операцию можно объявить и нигде не задействовать — это не ошибка', 'caption tone-muted')}
-${btn('Удалить операцию', { v: 'ghost', s: 's', icon: 'trash-2' })}`;
+${btn('Удалить операцию', { v: 'ghost', s: 's', icon: 'trash-2', go: marked ? 'operation-delete' : undefined })}`;
 }
 
 /**
@@ -199,16 +200,16 @@ function choiceDefPanel(id) {
   const options = choice
     ? ff('Варианты', `<div class="ou-lgrid ou-lgrid--gap-1" style="grid-template-columns:auto minmax(0,1fr) auto;align-items:center;--ou-select-min-width:0">${def.options.map((o) => `<span class="tb-simed-rx__if" title="Перетащите, чтобы изменить порядок">${ic('grip-vertical', 16)}</span>${inp(o.label, { label: 'Вариант' })}${ibtn('x', 'Убрать вариант', { s: 'xs', go: id === 'delivery' && o.value === 'courier' ? 'field-option-delete' : undefined })}`).join('')}</div>${btn('Добавить вариант', { v: 'ghost', s: 's', icon: 'plus' })}`)
     : '';
-  // The right value may be «не задано» (decision 99); the initial value always exists.
-  const pick = (v, label, unset) => (choice
-    ? sel(v == null ? 'не задано' : labelOf(v), [...(unset ? ['не задано'] : []), ...def.options.map((o) => o.label)], { label })
+  // The right value may be «не задано» (decision 99); the initial value of a choice may be «не выбрано» (decision Э4-15).
+  const pick = (v, label, unset, none) => (choice
+    ? sel(v == null ? (none ?? 'не задано') : labelOf(v), [...(unset ? ['не задано'] : []), ...(none ? [none] : []), ...def.options.map((o) => o.label)], { label })
     : seg(unset ? ['да', 'нет', 'не задано'] : ['да', 'нет'], v == null ? 2 : v === 'да' ? 0 : 1, { label }));
   return `${phead('Сценарий › Поля', FT[id])}
 ${ff('Название', inp(FT[id], { label: 'Название' }))}
 ${ff('Идентификатор', inp(id, { label: 'Идентификатор' }))}
 ${ff('Вид поля', seg(['Текст', 'Флажок', 'Выбор'], choice ? 2 : 1, { stretch: true, label: 'Вид поля' }), { desc: KIND_NOTE })}
 ${options}
-${ff('Начальное значение', pick(def.initial, 'Начальное значение'))}
+${ff('Начальное значение', pick(def.initial, 'Начальное значение', false, 'не выбрано'))}
 ${ff('Верное значение', pick(def.correct, 'Верное значение', true), { desc: READERS[id] })}
 ${faultSwitch(def.correct != null, false)}
 ${ff('Подсказка к полю', area(choice ? 'Способ доставки указан в задании' : '', { label: 'Подсказка' }))}`;

@@ -394,6 +394,13 @@ export const questions = pgTable("questions", {
    */
   contentChangedAt: timestamp("content_changed_at"),
   /**
+   * «Сценарий в ИС», этап Э2 (plan Э2, status line 5.1): when the published scenario of a simulation question,
+   * `data_json.scenario`, last changed - by a publication from the editor window or by any other write of it.
+   * Written by the repository only, never by a caller. NULL = unknown or no scenario: a row published before
+   * migration `0073` has no date, and the window then shows «опубликовано» without a time.
+   */
+  scenarioPublishedAt: timestamp("scenario_published_at"),
+  /**
    * PRD-66 FR-09a: the fingerprint of the question's CONTENT, by which answers are
    * grouped into an observation series. Written by the repository on every create and
    * update (`shared/questions/psycho-hash`), never by a caller.
@@ -1291,7 +1298,8 @@ export const insertTopicSchema = createInsertSchema(topics).omit({ id: true, upd
 });
 export const insertQuestionSchema = createInsertSchema(questions)
   // `contentChangedAt` is written by the repository only (PRD-52, issue 61), never by a caller.
-  .omit({ id: true, contentChangedAt: true })
+  // `scenarioPublishedAt` likewise («Сценарий в ИС», plan Э2).
+  .omit({ id: true, contentChangedAt: true, scenarioPublishedAt: true })
   // drizzle-zod types jsonb loosely; normalize tags on save (PRD-11 §3a:
   // trim/collapse, dedup, length cap). Scoring left the question in T-40.
   .extend({
@@ -3513,3 +3521,32 @@ export type MediaAsset = typeof mediaAssets.$inferSelect;
 export type InsertMediaAsset = typeof mediaAssets.$inferInsert;
 export type MediaUsage = typeof mediaUsages.$inferSelect;
 export type MediaEntityType = MediaUsage["entityType"];
+/**
+ * «Сценарий в ИС», этап Э1 (решение 102, план Э1-9 … Э1-13): черновик сценария вопроса.
+ *
+ * Опубликованная версия остаётся в `questions.data_json.scenario` — её читают тесты, снимки, дрейф PRD-15, книга и
+ * пакет. Здесь — то, что автор сохранил, но не опубликовал, и автокопия несохранённых правок.
+ *
+ * Строки нет — черновик совпадает с опубликованной версией (Э1-10). `scenario` пуст при непустой автокопии — то же:
+ * сохранённого черновика нет, есть только страховка. `revision` растёт на каждом сохранении; клиент шлёт ревизию, от
+ * которой правил, и чужое сохранение между ними даёт 409 (Э1-12). Публикация и любая другая запись
+ * `data_json.scenario` удаляют строку (Э1-11, Э1-13).
+ */
+export const scenarioDrafts = pgTable("scenario_drafts", {
+  questionId: varchar("question_id", { length: 36 })
+    .primaryKey()
+    .references(() => questions.id, { onDelete: "cascade" }),
+  /** Сохранённый черновик; NULL — совпадает с опубликованной версией. */
+  scenario: jsonb("scenario"),
+  /** Номер ревизии черновика; 0 — черновика не сохраняли. */
+  revision: integer("revision").notNull().default(0),
+  savedBy: varchar("saved_by", { length: 36 }),
+  savedAt: timestamp("saved_at"),
+  /** Автокопия несохранённых правок; NULL — её нет. */
+  autosave: jsonb("autosave"),
+  autosaveBy: varchar("autosave_by", { length: 36 }),
+  autosaveAt: timestamp("autosave_at"),
+});
+
+/** Черновик сценария, как его отдаёт база. */
+export type ScenarioDraft = typeof scenarioDrafts.$inferSelect;

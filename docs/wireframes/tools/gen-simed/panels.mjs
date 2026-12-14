@@ -17,7 +17,9 @@ import { LOOK, colorRow, textToggles, fontMenu } from './look.mjs';
 
 const SCENE_OPTS = Object.values(SCENE_TITLE);
 // Show, hide and toggle reach elements and field placements alike (decision 25 of 2026-10-18).
-const EFFECTS = ['Перейти на сцену', 'Показать', 'Скрыть', 'Переключить видимость', 'Отказ системы', 'Вписать значение', 'Очистить поле', 'Отметить операцию', 'Завершить прогон', 'Провал'];
+// No «Отказ системы» here (owner, 2026-12-13, decision 29 revised): the refusal is «иначе» of an action of a zone or a key
+// binding, a fixed line «→ отказ системы», not a reaction to pick.
+const EFFECTS = ['Перейти на сцену', 'Показать', 'Скрыть', 'Переключить видимость', 'Вписать значение', 'Очистить поле', 'Отметить операцию', 'Завершить прогон', 'Провал'];
 const ACTIONS = ['Клик', 'Двойной клик', 'Правый клик', 'Наведение', 'Перетаскивание'];
 const ACT = { click: 'Клик', dblclick: 'Двойной клик', rightclick: 'Правый клик', hover: 'Наведение', drag: 'Перетаскивание' };
 
@@ -225,7 +227,7 @@ export function zonePanel(sceneId, zoneId, o = {}) {
     : `${xywh([z.x, z.y, z.w, z.h])}${shapeIdx === 0 ? ff('Скругление углов', inp(String(z.radius ?? 0), { label: 'Скругление', w: 'var(--wf-size-120)' })) : ''}`;
   const basics = col(`
 ${ff('Название', inp(zt(zoneId), { label: 'Название' }))}
-${ff('Принадлежит элементу', sel(o.owner ?? 'Сцене', ['Сцене', ...S[sceneId].elements.slice(1).map((e) => e.id)], { label: 'Принадлежит элементу' }), o.owner ? { desc: `Зона двигается, показывается и скрывается вместе с элементом «${o.owner}»; её место отсчитывается от элемента. Если элемент удалить, зона удалится с ним` } : { desc: 'Зона на сцене сама. Привяжите к элементу — окну или диалогу, — чтобы она двигалась и скрывалась вместе с ним' })}
+${ff('Принадлежит элементу', sel(o.owner ?? 'Сцене', ['Сцене', ...S[sceneId].elements.slice(1).map((e) => e.id)], { label: 'Принадлежит элементу' }), o.owner ? { desc: `Зона двигается, показывается и скрывается вместе с элементом «${o.owner}». Если элемент удалить, зона удалится с ним` } : { desc: 'Зона на сцене сама. Привяжите к элементу — окну или диалогу, — чтобы она двигалась и скрывалась вместе с ним' })}
 ${ff('Форма', seg([{ icon: 'square', aria: 'Прямоугольник' }, { icon: 'circle', aria: 'Эллипс' }, { icon: 'pentagon', aria: 'Многоугольник' }], shapeIdx, { label: 'Форма', iconOnly: true }))}
 ${geom}
 ${ff('Вехи маршрутов', inRoutes(z.id))}
@@ -361,15 +363,19 @@ ${acc(`${accItem('Основное', basics, { open: rest })}${accItem('Реак
 }
 
 /**
- * Key binding properties.
+ * Key binding properties. Recording (decision Э4-21): the combination box waits for the keys, «Записать» becomes «Отмена».
  * @param {string} sceneId
  * @param {string} keyId
+ * @param {{recording?: boolean}} [o]
  * @returns {string}
  */
-export function keyPanel(sceneId, keyId) {
+export function keyPanel(sceneId, keyId, o = {}) {
   const k = { ...S[sceneId].keys.find((x) => x.id === keyId), title: 'Сохранить' };
+  const combo = o.recording
+    ? row(`<div class="ou-field ou-field--s" style="flex:1 1 auto"><div class="ou-field__box" style="border-color:var(--ou-accent-default);box-shadow:var(--ou-shadow-focus)"><input class="ou-field__input" type="text" value="" placeholder="Нажмите сочетание клавиш…" aria-label="Сочетание" readonly /></div></div>${btn('Отмена', { v: 'secondary', s: 's', go: 'key' })}`)
+    : row(`<span class="ou-kbd">Ctrl</span>${txt('+')}<span class="ou-kbd">S</span>${grow}${btn('Записать', { v: 'secondary', s: 's', icon: 'keyboard', go: 'key-record' })}`);
   return `${phead(`${SCENE_TITLE[sceneId]} › Сочетание клавиш`, k.keys)}
-${ff('Сочетание', row(`<span class="ou-kbd">Ctrl</span>${txt('+')}<span class="ou-kbd">S</span>${grow}${btn('Записать', { v: 'secondary', s: 's', icon: 'keyboard' })}`))}
+${ff('Сочетание', combo, o.recording ? { desc: 'Нажмите клавиши так, как их нажмёт участник. Записывается первое нажатие с клавишей, кроме Ctrl, Shift и Alt, — в том числе Esc' } : {})}
 ${ff('Название', inp(k.title ?? k.keys, { label: 'Название' }))}
 ${acc(`${accItem('Реакции', reactionsLink(sceneId, keyId), { open: true })}${accItem('Подсказка', area('', { label: 'Подсказка' }), { open: false })}${accItem('Оценка', priceField('Цена нажатия', '', '0,5', 'Сколько стоит нажатие этого сочетания при оценке эффективности: прогон сравнивают с самым дешёвым маршрутом до цели. Пусто — цена нажатия клавиши из настроек сценария'), { open: true })}`)}`;
 }
@@ -750,6 +756,7 @@ export function eventsOf(sceneId, over = {}) {
  * @param {{scene?: string, source?: string}} [o.sel]
  * @param {Record<string, object>} [o.over]
  * @param {string} [o.sceneSel] scene row selected (its «+» shown)
+ * @param {boolean} [o.scrollToSel] the tree opens scrolled to its selected row (a row menu stands at it)
  * @returns {string}
  */
 export function reactionsTree(o = {}) {
@@ -792,7 +799,10 @@ export function reactionsTree(o = {}) {
       open, sel: o.sceneSel === id, noAdd: true, kids: open ? kids : ' ',
     });
   }).join('');
-  return `<ul class="ou-tree ou-tree--guides ou-tree--compact" role="tree" aria-label="Реакции сценария">${scenes}</ul>`;
+  // The tab shows the device whose scene is on the canvas (owner, 2026-12-13): its name heads the tree, so the author
+  // knows whose reactions these are; another device's scene on the canvas switches the tab to it.
+  const device = row(`<span class="ou-tree__ico">${ic('monitor', 16)}</span>${txt('Монитор WUXGA', 'body-s w-semibold')}${txt('1920 × 1200', 'caption tone-muted')}`, 'ou-stack--gap-2');
+  return `<div class="ou-stack ou-stack--gap-1">${device}<ul class="ou-tree ou-tree--guides ou-tree--compact" role="tree" aria-label="Реакции сценария"${o.scrollToSel ? ' data-wf-scrollsel' : ''}>${scenes}</ul></div>`;
 }
 
 /**

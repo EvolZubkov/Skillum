@@ -210,6 +210,7 @@ CREATE TABLE "questions" (
 	"option_feedback_json" jsonb,
 	"content_hash" text,
 	"content_changed_at" timestamp,
+	"scenario_published_at" timestamp,
 	"psycho_hash" text,
 	"tags" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"created_by" varchar(36)
@@ -275,6 +276,17 @@ CREATE TABLE "scales" (
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	"updated_at" timestamp DEFAULT now() NOT NULL,
 	CONSTRAINT "scales_key_check" CHECK ("scales"."key" ~ '^[a-z][a-z0-9_]{0,63}$')
+);
+
+CREATE TABLE "scenario_drafts" (
+	"question_id" varchar(36) PRIMARY KEY NOT NULL,
+	"scenario" jsonb,
+	"revision" integer DEFAULT 0 NOT NULL,
+	"saved_by" varchar(36),
+	"saved_at" timestamp,
+	"autosave" jsonb,
+	"autosave_by" varchar(36),
+	"autosave_at" timestamp
 );
 
 CREATE TABLE "scorm_answers" (
@@ -634,6 +646,7 @@ ALTER TABLE "report_blocks" ADD CONSTRAINT "report_blocks_test_id_tests_id_fk" F
 ALTER TABLE "result_variables" ADD CONSTRAINT "result_variables_test_id_tests_id_fk" FOREIGN KEY ("test_id") REFERENCES "public"."tests"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "saved_list_filters" ADD CONSTRAINT "saved_list_filters_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "scales" ADD CONSTRAINT "scales_test_id_tests_id_fk" FOREIGN KEY ("test_id") REFERENCES "public"."tests"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "scenario_drafts" ADD CONSTRAINT "scenario_drafts_question_id_questions_id_fk" FOREIGN KEY ("question_id") REFERENCES "public"."questions"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "test_folder_access_grants" ADD CONSTRAINT "test_folder_access_grants_folder_id_test_folders_id_fk" FOREIGN KEY ("folder_id") REFERENCES "public"."test_folders"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "test_public_links" ADD CONSTRAINT "test_public_links_test_id_tests_id_fk" FOREIGN KEY ("test_id") REFERENCES "public"."tests"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "test_question_scoring" ADD CONSTRAINT "test_question_scoring_test_id_tests_id_fk" FOREIGN KEY ("test_id") REFERENCES "public"."tests"("id") ON DELETE cascade ON UPDATE no action;

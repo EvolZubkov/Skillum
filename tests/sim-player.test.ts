@@ -1,0 +1,336 @@
+/**
+ * @module tests/sim-player
+ * @description The DOM player of contract version 3 (`shared/sim/player`; PLAN_sim_e1_model.md,
+ * task 9) in jsdom, on the Э1 cut of the reference example: fields of three kinds (typed and
+ * pasted text, a check box, a choice as a list and as options), the look inside the frame (text,
+ * frame, caret, list selection), the shadow of elements, embedded fonts, delayed reactions that
+ * fire while the participant waits, the hint's outlines, the participant counters of decision 121,
+ * and a scenario of an old format that must not break the page.
+ */
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
+import { mountPlayer, type MountedPlayer } from "@shared/sim/player";
+import { NO_SCENARIO_REASON, OLD_FORMAT_REASON } from "@shared/sim/upgrade";
+import type { Scenario, SimResult } from "@shared/sim/contract";
+import { exampleE1 } from "./helpers/sim-example";
+
+let mounted: MountedPlayer | null = null;
+let root: HTMLElement;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  root = document.createElement("div");
+  document.body.appendChild(root);
+});
+
+afterEach(() => {
+  mounted?.destroy();
+  mounted = null;
+  root.remove();
+  vi.useRealTimers();
+});
+
+function mount(s: Scenario, extra: { onClose?: (r: SimResult | null) => void } = {}): MountedPlayer {
+  mounted = mountPlayer(root, { scenario: s, mediaUrl: (f) => `/m/${f}`, ...extra });
+  return mounted;
+}
+
+const $ = <T extends Element = HTMLElement>(sel: string) => root.querySelector<T>(sel);
+const $$ = (sel: string) => [...root.querySelectorAll<HTMLElement>(sel)];
+
+/** Click a stage point: the canvas maps client coordinates through its scale. */
+function clickStage(x: number, y: number): void {
+  const canvas = $(".tbsim__canvas")!;
+  const scale = Number(/scale\(([^)]+)\)/.exec(canvas.style.transform)?.[1] ?? "1");
+  canvas.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: x * scale, clientY: y * scale }));
+}
+
+/** Click the middle of a zone of the current scene. */
+function clickZone(player: MountedPlayer, id: string): void {
+  const z = (player.run!.scene().zones ?? []).find((x) => x.id === id) as { x: number; y: number; w: number; h: number };
+  clickStage(z.x + z.w / 2, z.y + z.h / 2);
+}
+
+function toCard(player: MountedPlayer): void {
+  clickZone(player, "home-inbox");
+  clickZone(player, "list-create");
+}
+
+const inputOf = (label: string) => $<HTMLInputElement>(`.tbsim__input[aria-label="${label}"]`)!;
+
+describe("текстовое поле", () => {
+  it("вид из look: шрифт, размер, цвет, рамка, курсор; фокус меняет рамку", () => {
+    const p = mount(exampleE1());
+    toCard(p);
+    const num = inputOf("Рег. номер");
+    expect(num).not.toBeNull();
+    expect(num.style.fontFamily).toContain("Segoe UI");
+    expect(num.style.fontSize).toBe("28px");
+    expect(num.style.color).toBe("rgb(31, 41, 55)");
+    expect(num.style.borderColor).toBe("rgb(156, 163, 175)");
+    expect(num.style.borderWidth).toBe("2px");
+    expect(num.style.caretColor).toBe("rgb(17, 24, 39)");
+    num.dispatchEvent(new FocusEvent("focus"));
+    expect(num.style.borderColor).toBe("rgb(37, 99, 235)");
+  });
+
+  it("ввод фиксируется по Enter; вставка в поле, где она разрешена, пишется вставкой", () => {
+    const p = mount(exampleE1());
+    toCard(p);
+    const num = inputOf("Рег. номер");
+    num.focus();
+    num.dispatchEvent(new Event("paste", { bubbles: true, cancelable: true }));
+    num.value = "ВХ-1183";
+    num.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(p.run!.value("num")).toBe("ВХ-1183");
+    const topic = inputOf("Тема");
+    topic.focus();
+    topic.value = "Запрос коммерческого предложения";
+    topic.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    const values = p.run!.result().events.filter((e) => e.type === "value");
+    expect(values.map((e) => [e.type === "value" && e.field, e.type === "value" && (e.via ?? "type")])).toEqual([
+      ["num", "paste"],
+      ["topic", "type"],
+    ]);
+  });
+
+  it("вставка в поле без разрешения отменяется", () => {
+    const p = mount(exampleE1());
+    toCard(p);
+    const topic = inputOf("Тема");
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    topic.dispatchEvent(paste);
+    expect(paste.defaultPrevented).toBe(true);
+  });
+
+  it("поле реакции — надпись, не ввод", () => {
+    const p = mount(exampleE1());
+    toCard(p);
+    expect(inputOf("Корреспондент")).toBeNull();
+    expect($$(".tbsim__val").length).toBeGreaterThan(0);
+  });
+});
+
+describe("флажок и выбор", () => {
+  it("флажок: клик по области нажатия ставит и снимает отметку", () => {
+    const p = mount(exampleE1());
+    toCard(p);
+    const hit = $(`.tbsim__hit[aria-label="Срочно"]`)!;
+    hit.click();
+    expect(p.run!.fieldValue("urgent")).toBe(true);
+    expect($$(".tbsim__mark svg path").length).toBe(1);
+    $(`.tbsim__hit[aria-label="Срочно"]`)!.click();
+    expect(p.run!.fieldValue("urgent")).toBe(false);
+    expect($$(".tbsim__mark").length).toBe(0);
+  });
+
+  it("выбор списком: раскрытие, строки, выбор пишет значение и подпись; цвета выделения из look", () => {
+    const p = mount(exampleE1());
+    toCard(p);
+    const pick = $(`.tbsim__pick[aria-label="Исполнитель"]`)!;
+    pick.click();
+    const rows = $$(".tbsim__list .tbsim__row");
+    expect(rows.map((r) => r.textContent)).toEqual(["Иванов И. И.", "Петрова А. В.", "Сидоров П. П.", "Смирнова Е. Н."]);
+    expect($(".tbsim__list img")!.getAttribute("src")).toBe("/m/media/exec-list.png");
+    rows[1].click();
+    expect($(".tbsim__list")).toBeNull();
+    expect(p.run!.fieldValue("exec")).toBe("petrova");
+    expect($(`.tbsim__pick[aria-label="Исполнитель"]`)!.textContent).toBe("Петрова А. В.");
+    const shell = $(".tbsim")!;
+    expect(shell.style.getPropertyValue("--tbsim-sel-bg")).toBe("#2563EB");
+    expect(shell.style.getPropertyValue("--tbsim-sel-fg")).toBe("#FFFFFF");
+  });
+
+  it("выбор вариантами на скриншоте: отметка у выбранного, клик по варианту выбирает", () => {
+    const s = exampleE1();
+    const form = s.variants[0].scenes.find((x) => x.id === "form")!;
+    const place = form.fields!.find((f) => f.field === "exec")!;
+    delete place.list;
+    place.view = "options";
+    place.options = [
+      { value: "ivanov", mark: [430, 690, 24, 24], hit: [422, 680, 200, 44] },
+      { value: "petrova", mark: [650, 690, 24, 24], hit: [642, 680, 200, 44] },
+    ];
+    const p = mount(s);
+    toCard(p);
+    $(`.tbsim__hit[aria-label="Петрова А. В."]`)!.click();
+    expect(p.run!.fieldValue("exec")).toBe("petrova");
+    const dot = $$(".tbsim__mark").find((m) => m.querySelector("circle"))!;
+    expect(dot.style.left).toBe("650px");
+  });
+});
+
+describe("элементы, шрифты, время", () => {
+  it("тень элемента — по look.shadow", () => {
+    const p = mount(exampleE1());
+    clickZone(p, "home-inbox");
+    clickZone(p, "list-delete");
+    const dialog = $$(".tbsim__el").find((img) => img.getAttribute("src") === "/m/media/delete-dialog.png")!;
+    expect(dialog.style.filter).toBe("drop-shadow(0px 8px 24px rgba(0,0,0,0.25))");
+    const bg = $$(".tbsim__el").find((img) => img.getAttribute("src") === "/m/media/list.png")!;
+    expect(bg.style.filter).toBe("");
+  });
+
+  it("тень элемента без look.shadow — умолчание плеера, как на холсте редактора", () => {
+    const s = exampleE1();
+    s.look = { ...s.look, shadow: undefined };
+    const p = mount(s);
+    clickZone(p, "home-inbox");
+    clickZone(p, "list-delete");
+    const dialog = $$(".tbsim__el").find((img) => img.getAttribute("src") === "/m/media/delete-dialog.png")!;
+    expect(dialog.style.filter).toBe("drop-shadow(0px 8px 24px rgba(0,0,0,0.25))");
+  });
+
+  it("встроенные шрифты — @font-face с адресом файла; снимаются вместе с плеером", () => {
+    const s = exampleE1();
+    s.fonts = [{ id: "pt", family: "PT Sans", weight: 700, file: "fonts/pt-bold.woff2" }];
+    const p = mount(s);
+    const css = [...document.head.querySelectorAll("style")].map((x) => x.textContent ?? "").join("\n");
+    expect(css).toContain('@font-face{font-family:"PT Sans";src:url("/m/fonts/pt-bold.woff2");font-weight:700');
+    p.destroy();
+    mounted = null;
+    const after = [...document.head.querySelectorAll("style")].map((x) => x.textContent ?? "").join("\n");
+    expect(after).not.toContain("PT Sans");
+  });
+
+  it("отложенная реакция срабатывает, пока участник ждёт", () => {
+    const p = mount(exampleE1());
+    toCard(p);
+    clickZone(p, "form-save-close");
+    const error = () => $$(".tbsim__el").find((img) => img.getAttribute("src")?.includes("save-error"))!;
+    expect(error().style.visibility).toBe("visible");
+    vi.advanceTimersByTime(2600);
+    expect(error().style.visibility).toBe("hidden");
+  });
+
+  it("«Провал» при входе с задержкой: окно результата с ошибкой", () => {
+    const onFinish = vi.fn();
+    mounted = mountPlayer(root, { scenario: exampleE1(), mediaUrl: (f) => f, onFinish });
+    clickZone(mounted, "home-inbox");
+    clickZone(mounted, "list-delete");
+    clickZone(mounted, "delete-yes");
+    expect(onFinish).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(900);
+    expect(onFinish).toHaveBeenCalledTimes(1);
+    expect($(".tbsim__dialog h2")!.textContent).toBe("Цель не достигнута");
+    expect($(".tbsim__dialog p")!.textContent).toBe("Документ ВХ-1182 удалён. Ошибка: Удалил чужой документ вместо создания нового.");
+  });
+});
+
+describe("подсказка и счётчики", () => {
+  it("подсказка после трёх шагов без продвижения обводит вехи", () => {
+    const p = mount(exampleE1());
+    for (let i = 0; i < 3; i += 1) clickStage(1800, 1150);
+    expect(p.run!.hint()).not.toBeNull();
+    expect($$(".tbsim__hintbox").length).toBe(p.run!.hint()!.marks.length);
+    expect($(".tbsim__hint")!.textContent).toContain("Подсказка");
+  });
+
+  it("счётчики решения 121: действий, ошибок (отказы), лишних шагов (промахи)", () => {
+    const s = exampleE1();
+    s.settings = { ...s.settings, hints: { enabled: false }, counters: { actions: true, errors: true, idle: true } };
+    const p = mount(s);
+    clickStage(1800, 1150);
+    toCard(p);
+    clickZone(p, "form-save-close");
+    // Промах и «Входящие» (не веха) — лишние шаги; «Создать» — веха; отказ — ошибка, не лишний шаг.
+    const text = $(".tbsim__counters")!.textContent;
+    expect(text).toBe("Действий 2Ошибок 1Лишних шагов 2");
+  });
+
+  it("без маршрутов счётчика лишних шагов нет", () => {
+    const s = exampleE1();
+    s.variants[0].routes = [];
+    s.settings = { ...s.settings, counters: { actions: true, idle: true } };
+    mount(s);
+    expect($(".tbsim__counters")!.textContent).toBe("Действий 0");
+  });
+});
+
+describe("сценарий старого формата", () => {
+  it("плеер не падает: причина и путь назад", () => {
+    const onClose = vi.fn();
+    const p = mount({ format: "skillum.sim-scenario", version: 2 } as unknown as Scenario, { onClose });
+    expect(p.run).toBeNull();
+    expect($(".tbsim__dialog p")!.textContent).toBe(OLD_FORMAT_REASON);
+    $<HTMLButtonElement>(".tbsim__dialog button")!.click();
+    expect(onClose).toHaveBeenCalledWith(null);
+  });
+
+  it("сценария нет — так и сказано (пакет передаёт пустой объект)", () => {
+    const p = mount({} as unknown as Scenario);
+    expect(p.run).toBeNull();
+    expect($(".tbsim__dialog p")!.textContent).toBe(NO_SCENARIO_REASON);
+  });
+});
+
+describe("тестовый прогон автора (PLAN_sim_e5_run.md, задача 1)", () => {
+  it("startScene: прогон входит на указанную сцену, поля — с начальными значениями", () => {
+    mounted = mountPlayer(root, { scenario: exampleE1(), mediaUrl: (f) => `/m/${f}`, startScene: "form" });
+    expect(mounted.run!.scene().id).toBe("form");
+    expect(mounted.run!.value("urgent")).toBe("false");
+    expect(mounted.run!.value("num")).toBe("");
+    expect(inputOf("Рег. номер")).not.toBeNull();
+    expect(mounted.run!.result().events[0]).toEqual({ t: 0, type: "enter", scene: "form" });
+  });
+
+  it("неизвестная startScene — старт сценария", () => {
+    mounted = mountPlayer(root, { scenario: exampleE1(), mediaUrl: (f) => `/m/${f}`, startScene: "nope" });
+    expect(mounted.run!.scene().id).toBe("home");
+  });
+
+  it("onProtocol: весь протокол после каждого изменения, те же события, что в результате", () => {
+    const seen: number[] = [];
+    let last: readonly unknown[] = [];
+    mounted = mountPlayer(root, {
+      scenario: exampleE1(), mediaUrl: (f) => `/m/${f}`,
+      onProtocol: (events) => { seen.push(events.length); last = events; },
+    });
+    expect(seen[0]).toBe(1);
+    toCard(mounted);
+    clickStage(1, 1);
+    expect(seen.length).toBeGreaterThan(2);
+    expect(last).toEqual(mounted.run!.result().events);
+  });
+
+  it("showZones: контуры активных зон и мест полей; переключение без перезапуска", () => {
+    mounted = mountPlayer(root, { scenario: exampleE1(), mediaUrl: (f) => `/m/${f}`, startScene: "form", showZones: true });
+    const player = mounted;
+    const scene = player.run!.scene();
+    const zones = (scene.zones ?? []).filter((z) => player.run!.isActive(z)).length;
+    const places = (scene.fields ?? []).filter((p) => player.run!.isVisible(`field:${p.field}`)).length;
+    expect(zones + places).toBeGreaterThan(0);
+    expect($$(".tbsim__zonebox")).toHaveLength(zones + places);
+    const run = player.run;
+    player.setShowZones(false);
+    expect($$(".tbsim__zonebox")).toHaveLength(0);
+    expect(player.run).toBe(run);
+    player.setShowZones(true);
+    expect($$(".tbsim__zonebox")).toHaveLength(zones + places);
+  });
+
+  it("без showZones контуров нет", () => {
+    mount(exampleE1());
+    expect($$(".tbsim__zonebox")).toHaveLength(0);
+  });
+
+  it("resultDialog: false — окна итога нет, onFinish вызывается; таймер и «Выйти досрочно» уходят", () => {
+    const s = exampleE1();
+    s.settings = { ...s.settings, limitSeconds: 600 };
+    const onFinish = vi.fn();
+    mounted = mountPlayer(root, { scenario: s, mediaUrl: (f) => `/m/${f}`, resultDialog: false, onFinish });
+    expect($(".tbsim__timer")!.hidden).toBe(false);
+    $(".tbsim__bar .tbsim__btn")!.click();
+    [...root.querySelectorAll<HTMLButtonElement>(".tbsim__veil button")].find((b) => b.textContent === "Выйти")!.click();
+    expect(onFinish).toHaveBeenCalledTimes(1);
+    expect($(".tbsim__veil")).toBeNull();
+    expect($(".tbsim__timer")!.hidden).toBe(true);
+    expect($(".tbsim__bar .tbsim__btn")!.hidden).toBe(true);
+  });
+
+  it("без новых параметров окно итога на месте", () => {
+    mount(exampleE1());
+    $(".tbsim__bar .tbsim__btn")!.click();
+    [...root.querySelectorAll<HTMLButtonElement>(".tbsim__veil button")].find((b) => b.textContent === "Выйти")!.click();
+    expect($(".tbsim__veil h2")).not.toBeNull();
+  });
+});

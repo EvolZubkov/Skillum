@@ -10,8 +10,13 @@ import path from 'node:path';
 /** Repository root, passed as the first CLI argument. */
 export const ROOT = process.argv[2];
 
-/** Reference scenario (version 2). */
-export const SC = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs/specs/sim-scenario/example/scenario.json'), 'utf8'));
+/**
+ * The illustration data of the sketch: the reference scenario as the accepted states were drawn from it (version 2,
+ * owner 2026-12-12). It is the sketch's own data, not the contract: the contract example of version 3 lives in
+ * `docs/specs/sim-scenario/example/scenario.json` and models the same screens by menus and hidden elements, so drawing
+ * from it would change accepted states. Images are shared with the contract example.
+ */
+export const SC = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs/wireframes/tools/gen-simed/example-illustration.json'), 'utf8'));
 // Roles of zones and key bindings are gone (decision 71): the example file may still carry them, the sketch ignores them.
 for (const v of SC.variants) for (const sc of v.scenes) for (const a of [...(sc.zones ?? []), ...(sc.keys ?? [])]) delete a.role;
 /** Desktop variant. */
@@ -500,6 +505,7 @@ export const HANDLES = [[0, 0], [50, 0], [100, 0], [0, 50], [100, 50], [0, 100],
  * @param {Record<string, {n: string, kind?: string}>} [o.nums] badges on zones/fields
  * @param {Set<string>} [o.faded] zone ids drawn faded
  * @param {string} [o.errZone] zone drawn as an error
+ * @param {Set<string>} [o.selSet] zones drawn selected without a tag and handles: a selection of several objects
  * @param {boolean} [o.free] research: zones without role
  * @param {string} [o.extra] extra overlay markup
  * @param {Array<object>} [o.zoneList] override zone list
@@ -569,7 +575,7 @@ export function canvas(sceneId, o = {}) {
   }).join('');
   const zs = zones ? (o.zoneList ?? sc.zones ?? []).map((z) => {
     const isSel = z.id === o.selZone;
-    const cls = `tb-simed-zone${free ? ' tb-simed-zone--free' : ''}${z.shape === 'ellipse' ? ' tb-simed-zone--ellipse' : ''}${isSel ? ' is-selected' : ''}${faded.has(z.id) ? ' is-faded' : ''}${z.id === o.errZone ? ' is-error' : ''}`;
+    const cls = `tb-simed-zone${free ? ' tb-simed-zone--free' : ''}${z.shape === 'ellipse' ? ' tb-simed-zone--ellipse' : ''}${isSel || o.selSet?.has(z.id) ? ' is-selected' : ''}${faded.has(z.id) ? ' is-faded' : ''}${z.id === o.errZone ? ' is-error' : ''}`;
     const n = nums[z.id];
     const badge = n ? `<span class="tb-simed-num${n.kind ? ` tb-simed-num--${n.kind}` : ''}">${n.n}</span>` : '';
     const tg = isSel ? `<span class="tb-simed-zone__tag">${tag(zt(z.id), z.id === o.errZone ? 'error' : 'accent')}</span>${HANDLES}` : '';

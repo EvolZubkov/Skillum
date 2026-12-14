@@ -22,6 +22,7 @@ import AnalyticsPage from "@/pages/author/analytics";
 import TestAnalyticsPage from "@/pages/author/test-analytics";
 import BankQuestionAnalyticsPage from "@/pages/author/bank-question-analytics";
 import DebugPlayerPage from "@/features/tests/debug-player/debug-player-page";
+import SimEditorPage from "@/features/sim-editor/window/editor-window";
 import ReviewPlayerPage from "@/pages/review/review-player-page";
 import UsersPage from "@/pages/author/users";
 import GroupsPage from "@/pages/author/groups";
@@ -206,6 +207,13 @@ function Router() {
       <Route path="/author/tests/:testId/debug">
         <ProtectedRoute requiredPermission="tests.debug.play">
           <DebugPlayerPage />
+        </ProtectedRoute>
+      </Route>
+
+      {/* «Сценарий в ИС», plan Э2 (Э2-1): the scenario editor window — full-screen, its own tab, no AuthorLayout. */}
+      <Route path="/author/questions/:id/scenario">
+        <ProtectedRoute requiredPermission="questions.manage">
+          <SimEditorPage />
         </ProtectedRoute>
       </Route>
 

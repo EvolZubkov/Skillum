@@ -2,45 +2,46 @@
  * @module tests/sim-analytics-stats
  * @description «Сценарий в ИС», этап Э5б: аналитика вопроса-сценария
  * (`server/services/analytics/simulation-stats.ts`). Прогоны получены настоящим движком на примере
- * сценария (`docs/specs/sim-scenario/example`), так что проверяется и разбор протокола, и карта
+ * сценария (`docs/specs/sim-scenario/example`, срез этапа Э1), так что проверяется и разбор протокола, и карта
  * промахов по состояниям экрана: промах при открытом сообщении об ошибке — отдельное состояние с
  * этим слоем на подложке.
  */
 import { describe, it, expect } from "vitest";
-import { createRun } from "@shared/sim/engine";
-import type { Scenario, SimResult } from "@shared/sim/contract";
-import example from "./fixtures/sim/scenario-v1.json";
+import type { SimResult } from "@shared/sim/contract";
 import { buildSimulationStats, readSimRun, simulationSpread } from "../server/services/analytics/simulation-stats";
+import { exampleE1 } from "./helpers/sim-example";
+import { clickZone, fillCard, saveAndConfirm, startRun, toCardByButton } from "./helpers/sim-drive";
 
-const scenario = example as unknown as Scenario;
+const scenario = exampleE1();
 
-/** Пройти сценарий до успеха с одним промахом по полю «Корреспондент» и открытым сообщением об ошибке. */
+/** Пройти сценарий до успеха с промахом по полю «Корреспондент» до и после сохранения раньше времени. */
 function successRun(): SimResult {
-  let clock = 0;
-  const run = createRun(scenario, { now: () => (clock += 1000) });
-  run.click(170, 366);                 // Входящие
-  run.click(130, 180);                 // Создать
-  run.click(900, 276);                 // промах: щелчок по самому полю «Корреспондент»
-  run.key("Ctrl+S");                   // сохранение раньше времени — открывается сообщение об ошибке
+  const { run, clock } = startRun(scenario);
+  toCardByButton(run);
+  clock.advance(1000);
+  run.click(900, 276);                 // промах: клик по самому полю «Корреспондент»
+  run.key("Ctrl+S");                   // сохранение раньше времени — отказ и сообщение об ошибке
   run.click(900, 276);                 // промах при открытом сообщении
-  run.click(1430, 276);                // справочник
-  run.click(900, 624);                 // выделить ООО «Ромашка»
-  run.click(1094, 984);                // Выбрать
-  run.commitField("num", "ВХ-1183");
-  run.commitField("topic", "Запрос коммерческого предложения");
-  run.click(1430, 708);                // исполнитель
-  run.click(900, 852);                 // Петрова
-  run.click(190, 126);                 // Сохранить и закрыть
-  run.click(970, 690);                 // ОК
+  clock.advance(3000);                 // сообщение закрылось само
+  fillCard(run);
+  saveAndConfirm(run);
   return run.result();
 }
 
 /** Уйти в «Исходящие» и выйти досрочно. */
 function detourExit(): SimResult {
-  let clock = 0;
-  const run = createRun(scenario, { now: () => (clock += 1000) });
-  run.click(170, 438);                 // Исходящие — шаг в сторону
+  const { run, clock } = startRun(scenario);
+  clickZone(run, "home-outgoing");     // шаг в сторону
+  clock.advance(1000);
   run.exit();
+  return run.result();
+}
+
+/** Отменить заполнение карточки — ловушка всех маршрутов. */
+function trapRun(): SimResult {
+  const { run } = startRun(scenario);
+  toCardByButton(run);
+  clickZone(run, "form-cancel");
   return run.result();
 }
 
@@ -91,10 +92,12 @@ describe("аналитика вопроса-сценария", () => {
     expect(stats.scenes.find((s) => s.id === "form")?.reached).toBe(1);
   });
 
-  it("типичные ошибки: шаг в сторону и недоступное сохранение", () => {
-    const kinds = stats.errors.map((e) => e.kind).sort();
-    expect(kinds).toContain("detour");
-    expect(kinds).toContain("blocked");
+  it("типичные ошибки: отказ системы — по названию действия, ловушка — по названию ошибки из результата", () => {
+    const withTrap = buildSimulationStats(scenario, [fact(successRun(), 0.9), fact(trapRun(), 0)]);
+    const blocked = withTrap.errors.find((e) => e.kind === "blocked");
+    expect(blocked).toMatchObject({ text: "Ctrl+S", runs: 1 });
+    const trap = withTrap.errors.find((e) => e.kind === "trap");
+    expect(trap).toMatchObject({ text: "Отменил заполнение карточки — введённые данные потеряны", runs: 1 });
   });
 
   it("карта промахов: вид при входе и отдельное состояние с открытым сообщением об ошибке", () => {
@@ -107,5 +110,7 @@ describe("аналитика вопроса-сценария", () => {
     // У каждой сцены разбора есть вид при входе — и у той, где промахов не было.
     expect(stats.missMap.find((s) => s.sceneId === "home")?.points).toEqual([]);
     expect(stats.missRuns).toBe(1);
+    // Подложка — размера экрана устройства.
+    expect(form[0].stage).toEqual({ w: 1920, h: 1200 });
   });
 });

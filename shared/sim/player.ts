@@ -1,17 +1,34 @@
 /**
  * @module shared/sim/player
  *
- * The DOM player of a scenario: draws the run of `shared/sim/engine` and feeds it what the
- * participant does. Framework-free, so the same file serves the dev player page, the web
- * host and the SCORM package.
+ * The DOM player of a scenario of contract version 3: draws the run of `shared/sim/engine` and
+ * feeds it what the participant does. Framework-free, so the same file serves the dev player page,
+ * the web host and the SCORM package.
  *
  * Layout: a bar on top (task, optional counters, the task timer, «Выйти досрочно») and the
  * stage under it, scaled to fit the remaining area. The bar never overlaps the stage — nothing
  * on the screenshot can be hidden by the player's own controls.
  *
- * Drawing follows `shared/sim/diff`: moving between scenes keeps the DOM nodes of elements that
- * stay, removes the gone ones and adds the new ones with their `appear`. Field inputs persist
- * per field across scenes, so typing is never interrupted by a redraw.
+ * What it draws (exchange-format.md, sections 3.2, 3.3, 5.1–5.3):
+ * - elements in layer order; moving between scenes keeps the DOM nodes of elements that stay
+ *   (`shared/sim/diff`), the rest change at once; an element with `shadow` casts `look.shadow`;
+ * - field places by the field's kind: a text field is an input (typed or pasted; a `mask` filters
+ *   what is typed or pasted and shows its template with underscores while empty) or a label; a
+ *   check box draws its mark and takes a press on its `hit`; a choice of view `options` draws the
+ *   mark of the chosen option and takes a press on an option's `hit`; a choice of view `list`
+ *   shows the chosen label and opens the list image with its rows;
+ * - the look inside the frame — text, frame, caret, list selection — from `look`, overridden by
+ *   the place's `style` and `frame`; embedded fonts as `@font-face` from `fonts`;
+ * - the hint: every object it outlines, in the object's own shape, and its text;
+ * - the counters the scenario lets the participant see (decision 121): «Действий», «Ошибок»
+ *   (refusals and wrong values), «Лишних шагов» (steps without progress; only with routes).
+ *
+ * Time: delayed reactions fire while the participant waits — the player arms a timer for the
+ * run's `nextDue()` and calls `tick()`. Hover zones fire after `hoverMs`; a drag zone fires when
+ * released over its `drop` zone.
+ *
+ * A scenario the player cannot read (an old format kept in a question) does not throw: the player
+ * says why and offers to go back, so a test page or a SCORM package keeps working.
  *
  * Fullscreen is the host's business: the host requests it on the element it mounts the player
  * into (it needs the participant's click), the player only fills its container.
@@ -22,24 +39,63 @@
  * targets therefore go through the container's root node, never straight through `document`.
  */
 import { createRun, type Reaction, type SimRun } from "./engine";
-import { appearSchedule, diffScenes, elementBox, fieldStacking } from "./diff";
-import { boundsOf, radiusOf, svgPoints, type ZoneShape } from "./geometry";
-import type { Device, FieldPlacement, MediaItem, Outcome, Scene, SimResult } from "./contract";
-import type { ScenarioInput } from "./upgrade";
+import { diffScenes, elementBox, fieldStacking } from "./diff";
+import { boundsOf, contains, radiusOf, svgPoints, type ZoneShape } from "./geometry";
+import { placeBox } from "./hints";
+import { applyMask, maskTemplate } from "./mask";
+import { frameCss, placeFrame, placeTextStyle, shadowFilter, textCss } from "./field-look";
+import type {
+  Box,
+  Device,
+  FieldDef,
+  FieldPlacement,
+  FrameState,
+  Look,
+  MediaItem,
+  Outcome,
+  Rect4,
+  Scene,
+  SimEvent,
+  SimResult,
+  TextStyle,
+  Zone,
+} from "./contract";
+import { unplayableReason, type ScenarioInput } from "./upgrade";
 import { playable, type PlayableScenario } from "./variant";
 
 /** Options of a mounted player. */
 export interface PlayerOptions {
-  /** The scenario of any version, or a device view. */
+  /** The scenario, or a device view. */
   scenario: ScenarioInput | PlayableScenario;
-  /** The variant to play; desktop by default. */
-  device?: Device;
-  /** URL of a media file given its path inside the archive (`media/x.png`). */
+  /**
+   * The device to play: a device id of the scenario (`variants[].id`); a device TYPE or nothing —
+   * the first device.
+   */
+  device?: Device | string;
+  /** URL of a media or font file given its path (`media/x.png`, a media-library address). */
   mediaUrl: (file: string) => string;
   /** Called once when the run ends, before the result dialog shows. */
   onFinish?: (result: SimResult) => void;
-  /** Called when the participant closes the result dialog. */
-  onClose?: (result: SimResult) => void;
+  /**
+   * The author's test run: the scene to start on instead of the scenario's start
+   * (`RunOptions.startScene`).
+   */
+  startScene?: string;
+  /**
+   * Called with the whole protocol so far after every change of the run, and once at the start —
+   * the author's test run shows it beside the player. The same events, in the same order, as the
+   * result's `events`.
+   */
+  onProtocol?: (events: readonly SimEvent[]) => void;
+  /** Outline the active zones and field places of the scene over it (the author's «Показать зоны»). */
+  showZones?: boolean;
+  /**
+   * Show the result dialog when the run ends. Default `true`; the author's test run shows the
+   * result beside the player and turns it off.
+   */
+  resultDialog?: boolean;
+  /** Called when the participant closes the result dialog; `null` — the scenario could not be played. */
+  onClose?: (result: SimResult | null) => void;
   /** Show time, errors and hints in the result dialog (the test's result policy decides). */
   showDetails?: boolean;
   /** Caption above the task text, e.g. «Задание · вопрос 4 из 12». */
@@ -53,9 +109,15 @@ export interface PlayerOptions {
 
 /** A mounted player. */
 export interface MountedPlayer {
-  run: SimRun;
+  /** The run; `null` when the scenario could not be read. */
+  run: SimRun | null;
+  /** Turn the outlines of zones and field places on or off without restarting the run. */
+  setShowZones(on: boolean): void;
   destroy(): void;
 }
+
+/** Default delay of a hover zone, ms. */
+const DEFAULT_HOVER_MS = 500;
 
 const CSS = `
 .tbsim{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--tbsim-bg,#eef0f3);color:var(--tbsim-fg,#16181d);font:14px/1.4 var(--tbsim-font,-apple-system,"Segoe UI",Roboto,Arial,sans-serif);user-select:none}
@@ -74,9 +136,20 @@ const CSS = `
 .tbsim__frame{position:relative;flex:none;box-shadow:0 2px 12px rgba(0,0,0,.12)}
 .tbsim__canvas{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;background:#fff}
 .tbsim__el{position:absolute;display:block;pointer-events:none;-webkit-user-drag:none}
-.tbsim__val{position:absolute;box-sizing:border-box;display:flex;align-items:center;padding:0 12px;pointer-events:none;color:#16181d;white-space:nowrap;overflow:hidden}
-.tbsim__input{position:absolute;box-sizing:border-box;margin:0;padding:0 12px;border:3px solid var(--tbsim-accent,#6b2bd9);border-radius:6px;background:#fff;color:#16181d;outline:none;user-select:text}
-.tbsim__input.is-wrong{border-color:#b3261e;box-shadow:0 0 0 6px rgba(179,38,30,.2)}
+.tbsim__val{position:absolute;box-sizing:border-box;display:flex;align-items:center;padding:0;pointer-events:none;white-space:nowrap;overflow:hidden}
+.tbsim__input{position:absolute;box-sizing:border-box;margin:0;padding:0;border-style:solid;border-radius:4px;outline:none;user-select:text}
+.tbsim__input.is-wrong{border-color:#b3261e!important;box-shadow:0 0 0 6px rgba(179,38,30,.2)}
+.tbsim__pick{position:absolute;box-sizing:border-box;display:flex;align-items:center;cursor:pointer;white-space:nowrap;overflow:hidden}
+.tbsim__pick.is-wrong{box-shadow:0 0 0 6px rgba(179,38,30,.2)}
+.tbsim__mark{position:absolute;display:block;pointer-events:none}
+.tbsim__mark svg{display:block;width:100%;height:100%}
+.tbsim__hit{position:absolute;cursor:pointer}
+.tbsim__list{position:absolute;z-index:4}
+.tbsim__list img{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+.tbsim__row{position:absolute;box-sizing:border-box;display:flex;align-items:center;cursor:pointer;white-space:nowrap;overflow:hidden}
+.tbsim__row:hover,.tbsim__row.is-chosen{background:var(--tbsim-sel-bg,#2563eb);color:var(--tbsim-sel-fg,#fff)}
+.tbsim__row span{visibility:hidden}
+.tbsim__row:hover span,.tbsim__row.is-chosen span{visibility:visible}
 .tbsim__miss{position:absolute;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;border:4px solid #b3261e;background:rgba(179,38,30,.18);pointer-events:none;animation:tbsim-miss .6s ease-out forwards}
 @keyframes tbsim-miss{from{opacity:1;transform:scale(.6)}to{opacity:0;transform:scale(1.4)}}
 .tbsim__hintbox{position:absolute;box-sizing:border-box;border:4px solid #d99a00;border-radius:8px;background:rgba(217,154,0,.18);box-shadow:0 0 0 8px rgba(217,154,0,.25);pointer-events:none}
@@ -87,6 +160,9 @@ const CSS = `
 .tbsim__hintbox.is-poly,.tbsim__sel.is-poly{border:0;border-radius:0;background:none;box-shadow:none}
 .tbsim__hintbox polygon{fill:rgba(217,154,0,.18);stroke:#d99a00;stroke-width:4;stroke-linejoin:round;filter:drop-shadow(0 0 6px rgba(217,154,0,.55))}
 .tbsim__sel polygon{fill:rgba(40,110,255,.28)}
+.tbsim__zonebox{position:absolute;box-sizing:border-box;border:2px dashed var(--tbsim-accent,#6b2bd9);background:rgba(107,43,217,.08);pointer-events:none}
+.tbsim__zonebox.is-poly{border:0;background:none}
+.tbsim__zonebox polygon{fill:rgba(107,43,217,.08);stroke:var(--tbsim-accent,#6b2bd9);stroke-width:2;stroke-dasharray:6 4}
 .tbsim__veil{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(22,24,29,.45);z-index:10}
 .tbsim__dialog{width:min(480px,calc(100% - 32px));padding:24px;border-radius:14px;background:#fff;box-shadow:0 12px 40px rgba(0,0,0,.3);display:flex;flex-direction:column;gap:16px}
 .tbsim__dialog h2{margin:0;font-size:20px}
@@ -106,17 +182,19 @@ function scopeOf(root: HTMLElement): PlayerScope {
   return node.nodeType === 11 ? (node as ShadowRoot) : root.ownerDocument;
 }
 
-/**
- * Put the player's stylesheet where its markup can see it, once per scope: the document head,
- * or the shadow root itself — a stylesheet in the head does not reach into a shadow tree.
- */
-function ensureStyle(scope: PlayerScope, doc: Document): void {
-  if (scope.getElementById("tbsim-css")) return;
+/** Put a stylesheet where the player's markup can see it: the document head or the shadow root. */
+function addStyle(scope: PlayerScope, doc: Document, id: string, css: string): HTMLStyleElement {
   const s = doc.createElement("style");
-  s.id = "tbsim-css";
-  s.textContent = CSS;
+  s.id = id;
+  s.textContent = css;
   if (scope.nodeType === 11) scope.insertBefore(s, scope.firstChild);
   else doc.head.appendChild(s);
+  return s;
+}
+
+/** The player's own stylesheet, once per scope. */
+function ensureStyle(scope: PlayerScope, doc: Document): void {
+  if (!scope.getElementById("tbsim-css")) addStyle(scope, doc, "tbsim-css", CSS);
 }
 
 function h<K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -126,12 +204,14 @@ function h<K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, cls?: s
   return el;
 }
 
-function place(el: HTMLElement, b: { x: number; y: number; w: number; h: number }): void {
+function place(el: HTMLElement, b: Box): void {
   el.style.left = `${b.x}px`;
   el.style.top = `${b.y}px`;
   el.style.width = `${b.w}px`;
   el.style.height = `${b.h}px`;
 }
+
+const rect = (r: Rect4): Box => ({ x: r[0], y: r[1], w: r[2], h: r[3] });
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -162,9 +242,49 @@ function outline(doc: Document, cls: string, shape: ZoneShape): HTMLElement {
   return el;
 }
 
+/** The player's own mark of a check box or a chosen option, when the place has no images. */
+function glyph(doc: Document, kind: "check" | "dot"): SVGSVGElement {
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  if (kind === "check") {
+    const path = doc.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", "M20 6 9 17l-5-5");
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", "3");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    svg.appendChild(path);
+  } else {
+    const dot = doc.createElementNS(SVG_NS, "circle");
+    dot.setAttribute("cx", "12");
+    dot.setAttribute("cy", "12");
+    dot.setAttribute("r", "6");
+    dot.setAttribute("fill", "currentColor");
+    svg.appendChild(dot);
+  }
+  return svg;
+}
+
 function mmss(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** Apply a text style to a node: font, size, weight, slant, colour, alignment and indent (`shared/sim/field-look`). */
+function applyText(el: HTMLElement, style: TextStyle, height: number): void {
+  Object.assign(el.style, textCss(style, height));
+}
+
+/** Apply one state of a frame: border and background. */
+function applyFrame(el: HTMLElement, frame: FrameState): void {
+  Object.assign(el.style, frameCss(frame));
+}
+
+/** The `@font-face` rules of the scenario's embedded fonts. */
+function fontFaces(play: PlayableScenario, url: (file: string) => string): string {
+  return play.fonts.map((f) => `@font-face{font-family:"${f.family.replace(/"/g, "")}";src:url("${url(f.file).replace(/"/g, "%22")}");font-weight:${f.weight ?? 400};font-style:${f.style ?? "normal"};font-display:block}`).join("\n");
 }
 
 /** Normalised key combination of a keyboard event: `Ctrl+S`, `Escape`, `Shift+F10`. */
@@ -202,16 +322,31 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   // shadow HOST, never the field being typed into.
   const scope = scopeOf(root);
   ensureStyle(scope, doc);
-  const scenario = playable(options.scenario, options.device);
+
+  let scenario: PlayableScenario;
+  try {
+    // A device TYPE (the hosts of version 2 passed one) means the first device.
+    const device = options.device === "desktop" || options.device === "tablet" || options.device === "phone" ? undefined : options.device;
+    scenario = playable(options.scenario, device);
+  } catch {
+    return mountUnreadable(root, doc, options);
+  }
+
   const media = new Map<string, MediaItem>(scenario.media.map((m) => [m.id, m]));
-  const fieldDefs = new Map(scenario.fields.map((f) => [f.id, f]));
-  const run = createRun(scenario);
+  const fieldDefs = new Map<string, FieldDef>(scenario.fields.map((f) => [f.id, f]));
+  const look: Look = scenario.look;
+  const clock = () => Date.now();
+  const startedAt = clock();
+  const run = createRun(scenario, { now: clock, startScene: options.startScene });
+  let zonesShown = options.showZones === true;
   const counters = scenario.settings.counters ?? {};
   const limitMs = scenario.settings.limitSeconds ? scenario.settings.limitSeconds * 1000 : null;
-  const startedAt = Date.now();
+  const fonts = scenario.fonts.length ? addStyle(scope, doc, `tbsim-fonts-${startedAt}`, fontFaces(scenario, options.mediaUrl)) : null;
 
   // ── Skeleton ──
   const shell = h(doc, "div", "tbsim");
+  if (look.selection?.background) shell.style.setProperty("--tbsim-sel-bg", look.selection.background);
+  if (look.selection?.color) shell.style.setProperty("--tbsim-sel-fg", look.selection.color);
   const bar = h(doc, "div", "tbsim__bar");
   const task = h(doc, "div", "tbsim__task");
   task.append(h(doc, "span", "tbsim__cap", options.caption ?? "Задание"), h(doc, "span", "", scenario.meta.task));
@@ -251,22 +386,41 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   const onResize = () => fit();
   doc.defaultView?.addEventListener("resize", onResize);
 
-  // ── Elements ──
-  const nodes = new Map<string, HTMLImageElement>();
+  // ── Timers ──
   const timers = new Set<ReturnType<typeof setTimeout>>();
-  const shownAt = new Map<string, boolean>();
-  let drawn: Scene | null = null;
-
-  function later(fn: () => void, ms: number): void {
+  function later(fn: () => void, ms: number): ReturnType<typeof setTimeout> {
     const id = setTimeout(() => { timers.delete(id); fn(); }, ms);
     timers.add(id);
+    return id;
   }
+  function cancel(id: ReturnType<typeof setTimeout> | null): void {
+    if (id === null) return;
+    clearTimeout(id);
+    timers.delete(id);
+  }
+
+  /** Arm the timer of the next delayed reaction: it fires while the participant waits. */
+  let dueTimer: ReturnType<typeof setTimeout> | null = null;
+  function armDue(): void {
+    cancel(dueTimer);
+    dueTimer = null;
+    const due = run.nextDue();
+    if (due === null) return;
+    dueTimer = later(() => {
+      dueTimer = null;
+      if (run.tick()) react({ kind: "none" });
+      else armDue();
+    }, Math.max(0, due - (clock() - startedAt)) + 1);
+  }
+
+  // ── Elements ──
+  const nodes = new Map<string, HTMLImageElement>();
+  let drawn: Scene | null = null;
 
   function drawScene(): void {
     const scene = run.scene();
     const d = diffScenes(drawn, scene, media);
-    for (const id of d.remove) { nodes.get(id)?.remove(); nodes.delete(id); shownAt.delete(id); }
-    const plan = appearSchedule(d.add);
+    for (const id of d.remove) { nodes.get(id)?.remove(); nodes.delete(id); }
     for (const el of d.add) {
       const m = media.get(el.media);
       const img = h(doc, "img", "tbsim__el");
@@ -274,81 +428,101 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
       img.draggable = false;
       img.src = options.mediaUrl(m?.file ?? "");
       place(img, elementBox(el, media));
-      const p = plan.get(el.id)!;
-      if (p.fade || p.delayMs) {
-        img.style.opacity = "0";
-        if (p.fade) img.style.transition = `opacity ${p.durationMs}ms ease-out`;
-        later(() => { img.style.opacity = "1"; }, p.delayMs + 16);
-      }
       nodes.set(el.id, img);
     }
-    // Re-append in the scene's z-order; moving a kept node does not reload its image.
-    for (const el of scene.elements) {
+    for (const el of scene.elements ?? []) {
       const n = nodes.get(el.id);
-      if (n) canvas.insertBefore(n, overlay);
+      if (!n) continue;
+      n.style.filter = shadowFilter(look, el.shadow);
+      // Re-append in the scene's layer order; moving a kept node does not reload its image.
+      canvas.insertBefore(n, overlay);
     }
     drawn = scene;
+    closeList();
     fit();
   }
 
   function drawVisibility(): void {
-    for (const el of run.scene().elements) {
+    for (const el of run.scene().elements ?? []) {
       const n = nodes.get(el.id);
-      if (!n) continue;
-      const on = run.isVisible(el.id);
-      n.style.visibility = on ? "visible" : "hidden";
-      if (on && !shownAt.get(el.id) && el.autoHideMs) {
-        later(() => { run.expire(el.id); render(); }, el.autoHideMs);
-      }
-      shownAt.set(el.id, on);
+      if (n) n.style.visibility = run.isVisible(el.id) ? "visible" : "hidden";
     }
   }
 
   // ── Fields ──
+  /** The nodes of a field place: the input or label, and the check box or option parts. */
+  const fieldNodes = new Map<string, HTMLElement[]>();
   const inputs = new Map<string, HTMLInputElement>();
-  const labels = new Map<string, HTMLDivElement>();
   const committed = new Map<string, string>();
+  const pasted = new Set<string>();
   let clipboard = "";
+  let openList: { field: string; node: HTMLElement } | null = null;
 
-  function commit(id: string, input: HTMLInputElement): void {
+  const textStyle = (p: FieldPlacement): TextStyle => placeTextStyle(look, p);
+  const frameOf = (p: FieldPlacement, state: "normal" | "focus"): FrameState => placeFrame(look, p, state);
+
+  function commitText(id: string, input: HTMLInputElement): void {
     if (committed.get(id) === input.value) return;
     committed.set(id, input.value);
-    react(run.commitField(id, input.value));
+    const via = pasted.has(id) ? "paste" : "type";
+    pasted.delete(id);
+    react(run.commitField(id, input.value, via));
   }
 
   function focusNext(from: string): void {
-    const editable = (run.scene().fields ?? []).filter((p) => p.editable)
-      .sort((a, b) => (fieldDefs.get(a.field)?.tabIndex ?? 0) - (fieldDefs.get(b.field)?.tabIndex ?? 0));
+    const editable = (run.scene().fields ?? []).filter((p) => p.editable !== false && inputs.has(p.field));
     const i = editable.findIndex((p) => p.field === from);
     const next = editable[i + 1];
     if (next) inputs.get(next.field)?.focus();
   }
 
   function makeInput(p: FieldPlacement): HTMLInputElement {
+    const def = fieldDefs.get(p.field);
     const input = h(doc, "input", "tbsim__input");
     input.type = "text";
-    input.setAttribute("aria-label", fieldDefs.get(p.field)?.title ?? p.field);
+    input.setAttribute("aria-label", def?.title ?? p.field);
+    const mask = def?.kind === "text" ? def.mask : undefined;
+    if (mask) input.placeholder = maskTemplate(mask);
+    /** Pass the input through the mask, keeping the caret after the characters before it. */
+    const masked = (): void => {
+      if (!mask) return;
+      const caret = input.selectionStart ?? input.value.length;
+      const value = applyMask(mask, input.value);
+      if (value === input.value) return;
+      const before = applyMask(mask, input.value.slice(0, caret)).length;
+      input.value = value;
+      input.setSelectionRange(before, before);
+    };
+    input.addEventListener("input", masked);
     input.addEventListener("click", (e) => e.stopPropagation());
     input.addEventListener("dblclick", (e) => e.stopPropagation());
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === "Tab") {
         e.preventDefault();
         e.stopPropagation();
-        commit(p.field, input);
+        commitText(p.field, input);
         if (e.key === "Tab") focusNext(p.field);
       }
     });
-    input.addEventListener("blur", () => commit(p.field, input));
+    input.addEventListener("focus", () => applyFrame(input, frameOf(currentPlace(p.field) ?? p, "focus")));
+    input.addEventListener("blur", () => {
+      applyFrame(input, frameOf(currentPlace(p.field) ?? p, "normal"));
+      commitText(p.field, input);
+    });
     input.addEventListener("paste", (e) => {
-      if (fieldDefs.get(p.field)?.allowPaste === false) { e.preventDefault(); return; }
+      if (def?.allowPaste !== true) { e.preventDefault(); return; }
+      pasted.add(p.field);
       const text = e.clipboardData?.getData("text") ?? "";
       if (!text && clipboard) {
         e.preventDefault();
         input.setRangeText(clipboard, input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length, "end");
+        masked();
       }
     });
     return input;
   }
+
+  const currentPlace = (field: string) => (run.scene().fields ?? []).find((x) => x.field === field);
 
   /**
    * Put a field node in its place among the elements: right above its form, so a dialog drawn after
@@ -357,68 +531,220 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   function stack(node: HTMLElement, p: FieldPlacement): void {
     const scene = run.scene();
     const st = fieldStacking(scene, p, media, (id) => run.isVisible(id));
-    const above = st.host < 0 ? null : scene.elements.slice(st.host + 1).map((el) => nodes.get(el.id)).find((n) => n) ?? null;
+    const els = scene.elements ?? [];
+    const above = st.host < 0 ? null : els.slice(st.host + 1).map((el) => nodes.get(el.id)).find((n) => n) ?? null;
     canvas.insertBefore(node, above ?? overlay);
-    node.style.visibility = st.shown ? "" : "hidden";
-    const reachable = st.shown && !st.covered;
+    const shown = st.shown && run.isVisible(`field:${p.field}`) && (p.element === undefined || run.isVisible(p.element));
+    node.style.visibility = shown ? "" : "hidden";
+    const reachable = shown && !st.covered && p.editable !== false;
     node.style.pointerEvents = reachable ? "" : "none";
     // By tag, not `instanceof`: in the package the player runs inside a frame with its own window.
     if (node.tagName === "INPUT") {
-      node.tabIndex = reachable ? 0 : -1;
-      if (!reachable && scope.activeElement === node) node.blur();
+      (node as HTMLInputElement).tabIndex = reachable ? 0 : -1;
+      if (!reachable && scope.activeElement === node) (node as HTMLInputElement).blur();
     }
+  }
+
+  /** A mark: the place's image for the state, or the player's glyph when it shows. */
+  function mark(p: FieldPlacement, box: Box, on: boolean, kind: "check" | "dot"): HTMLElement | null {
+    const image = on ? p.marks?.checked : p.marks?.unchecked;
+    if (image) {
+      const img = h(doc, "img", "tbsim__mark");
+      img.alt = "";
+      img.draggable = false;
+      img.src = options.mediaUrl(media.get(image)?.file ?? "");
+      place(img, box);
+      return img;
+    }
+    if (!on) return null;
+    const span = h(doc, "span", "tbsim__mark");
+    span.style.color = textStyle(p).color ?? "#16181D";
+    span.append(glyph(doc, kind));
+    place(span, box);
+    return span;
+  }
+
+  /** A pressable area that commits a value. */
+  function hit(box: Box, label: string, commit: () => void): HTMLElement {
+    const el = h(doc, "div", "tbsim__hit");
+    el.setAttribute("role", "button");
+    el.setAttribute("aria-label", label);
+    place(el, box);
+    el.addEventListener("click", (e) => { e.stopPropagation(); commit(); });
+    el.addEventListener("dblclick", (e) => e.stopPropagation());
+    return el;
+  }
+
+  function drawText(p: FieldPlacement, def: FieldDef, box: Box): HTMLElement[] {
+    const style = textStyle(p);
+    if (p.editable !== false && def.fill !== "effect") {
+      let input = inputs.get(p.field);
+      if (!input) {
+        input = makeInput(p);
+        inputs.set(p.field, input);
+        input.value = run.value(p.field);
+        committed.set(p.field, input.value);
+      }
+      if (scope.activeElement !== input) {
+        input.value = run.value(p.field);
+        committed.set(p.field, input.value);
+      }
+      input.classList.toggle("is-wrong", run.isWrong(p.field));
+      place(input, box);
+      applyText(input, style, box.h);
+      applyFrame(input, frameOf(p, scope.activeElement === input ? "focus" : "normal"));
+      if (look.caret) input.style.caretColor = look.caret;
+      return [input];
+    }
+    inputs.get(p.field)?.remove();
+    inputs.delete(p.field);
+    const label = h(doc, "div", "tbsim__val", run.value(p.field));
+    place(label, box);
+    applyText(label, style, box.h);
+    return [label];
+  }
+
+  function drawCheck(p: FieldPlacement, def: FieldDef, box: Box): HTMLElement[] {
+    const on = run.fieldValue(p.field) === true;
+    const out: HTMLElement[] = [];
+    const m = mark(p, p.mark ? rect(p.mark) : box, on, "check");
+    if (m) out.push(m);
+    if (p.editable !== false) {
+      out.push(hit(p.hit ? rect(p.hit) : box, def.title ?? p.field, () => react(run.commitField(p.field, !on))));
+    }
+    return out;
+  }
+
+  function drawOptions(p: FieldPlacement, def: FieldDef): HTMLElement[] {
+    const chosen = run.fieldValue(p.field);
+    const out: HTMLElement[] = [];
+    for (const o of p.options ?? []) {
+      const m = mark(p, rect(o.mark), chosen === o.value, "dot");
+      if (m) out.push(m);
+      if (p.editable !== false) {
+        const label = def.options?.find((x) => x.value === o.value)?.label ?? o.value;
+        out.push(hit(rect(o.hit), label, () => react(run.commitField(p.field, o.value))));
+      }
+    }
+    return out;
+  }
+
+  function drawList(p: FieldPlacement, def: FieldDef, box: Box): HTMLElement[] {
+    const chosen = run.fieldValue(p.field);
+    const label = def.options?.find((o) => o.value === chosen)?.label ?? "";
+    const editable = p.editable !== false && p.list !== undefined;
+    const pick = h(doc, "div", editable ? "tbsim__pick" : "tbsim__val", label);
+    place(pick, box);
+    applyText(pick, textStyle(p), box.h);
+    pick.classList.toggle("is-wrong", run.isWrong(p.field));
+    if (editable) {
+      pick.setAttribute("role", "button");
+      pick.setAttribute("aria-label", def.title ?? p.field);
+      pick.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (openList?.field === p.field) closeList();
+        else showList(p, def);
+      });
+      pick.addEventListener("dblclick", (e) => e.stopPropagation());
+    }
+    return [pick];
+  }
+
+  /** Open the list image of a choice with its rows; a row commits its value. */
+  function showList(p: FieldPlacement, def: FieldDef): void {
+    closeList();
+    const list = p.list;
+    if (!list) return;
+    const m = media.get(list.media);
+    const box = { x: list.x, y: list.y, w: list.w ?? m?.w ?? 0, h: list.h ?? m?.h ?? 0 };
+    const node = h(doc, "div", "tbsim__list");
+    place(node, box);
+    if (m) {
+      const img = h(doc, "img");
+      img.alt = "";
+      img.draggable = false;
+      img.src = options.mediaUrl(m.file);
+      node.append(img);
+    }
+    const chosen = run.fieldValue(p.field);
+    const style = textStyle(p);
+    for (const row of list.rows) {
+      const r = h(doc, "div", "tbsim__row");
+      place(r, { x: row.x - box.x, y: row.y - box.y, w: row.w, h: row.h });
+      applyText(r, style, row.h);
+      r.style.color = "";
+      r.classList.toggle("is-chosen", row.value === chosen);
+      r.append(h(doc, "span", "", def.options?.find((o) => o.value === row.value)?.label ?? row.value));
+      r.addEventListener("click", (e) => {
+        e.stopPropagation();
+        closeList();
+        react(run.commitField(p.field, row.value));
+      });
+      r.addEventListener("dblclick", (e) => e.stopPropagation());
+      node.append(r);
+    }
+    canvas.insertBefore(node, overlay);
+    openList = { field: p.field, node };
+  }
+
+  function closeList(): void {
+    openList?.node.remove();
+    openList = null;
   }
 
   function drawFields(): void {
     const placed = new Set<string>();
     for (const p of run.scene().fields ?? []) {
+      const def = fieldDefs.get(p.field);
+      const box = placeBox(p);
+      if (!def || !box) continue;
       placed.add(p.field);
-      const fontPx = Math.round(p.h * 0.34);
-      if (p.editable) {
-        labels.get(p.field)?.remove();
-        labels.delete(p.field);
-        let input = inputs.get(p.field);
-        if (!input) {
-          input = makeInput(p);
-          inputs.set(p.field, input);
-          input.value = run.value(p.field);
-          committed.set(p.field, input.value);
-        }
-        if (scope.activeElement !== input) input.value = run.value(p.field);
-        input.classList.toggle("is-wrong", run.isWrong(p.field));
-        place(input, p);
-        input.style.fontSize = `${fontPx}px`;
-        stack(input, p);
-      } else {
-        inputs.get(p.field)?.remove();
-        inputs.delete(p.field);
-        let label = labels.get(p.field);
-        if (!label) { label = h(doc, "div", "tbsim__val"); labels.set(p.field, label); }
-        label.textContent = run.value(p.field);
-        place(label, p);
-        label.style.fontSize = `${fontPx}px`;
-        stack(label, p);
-      }
+      for (const n of fieldNodes.get(p.field) ?? []) if (!(n.tagName === "INPUT" && inputs.get(p.field) === n)) n.remove();
+      let made: HTMLElement[];
+      if (def.kind === "text") made = drawText(p, def, box);
+      else if (def.kind === "check") made = drawCheck(p, def, box);
+      else if (p.view === "options") made = drawOptions(p, def);
+      else made = drawList(p, def, box);
+      for (const n of made) stack(n, p);
+      fieldNodes.set(p.field, made);
     }
-    for (const [id, n] of inputs) if (!placed.has(id)) { n.remove(); inputs.delete(id); }
-    for (const [id, n] of labels) if (!placed.has(id)) { n.remove(); labels.delete(id); }
+    for (const [id, list] of fieldNodes) {
+      if (placed.has(id)) continue;
+      for (const n of list) n.remove();
+      fieldNodes.delete(id);
+      inputs.delete(id);
+    }
+    if (openList && !placed.has(openList.field)) closeList();
   }
 
   // ── Overlay: hint, selection ──
   function drawOverlay(): void {
-    overlay.querySelectorAll(".tbsim__hintbox,.tbsim__hint,.tbsim__sel").forEach((n) => n.remove());
+    overlay.querySelectorAll(".tbsim__hintbox,.tbsim__hint,.tbsim__sel,.tbsim__zonebox").forEach((n) => n.remove());
+    if (zonesShown) {
+      for (const z of run.scene().zones ?? []) if (run.isActive(z)) overlay.append(outline(doc, "tbsim__zonebox", z));
+      for (const p of run.scene().fields ?? []) {
+        const box = placeBox(p);
+        if (box && run.isVisible(`field:${p.field}`)) overlay.append(outline(doc, "tbsim__zonebox", box));
+      }
+    }
     const hint = run.hint();
     if (hint) {
-      const box = outline(doc, "tbsim__hintbox", hint.shape);
+      for (const m of hint.marks) overlay.append(outline(doc, "tbsim__hintbox", m.shape));
       const bubble = h(doc, "div", "tbsim__hint");
       bubble.append(h(doc, "b", "", "Подсказка"), h(doc, "span", "", hint.text));
       const stage = run.stage();
-      const below = hint.box.y + hint.box.h + 16;
-      bubble.style.left = `${Math.min(hint.box.x, stage.w - 540)}px`;
       bubble.style.fontSize = `${Math.round(stage.h / 45)}px`;
-      if (below + 160 < stage.h) bubble.style.top = `${below}px`;
-      else bubble.style.bottom = `${stage.h - hint.box.y + 16}px`;
-      overlay.append(box, bubble);
+      const first = hint.marks[0]?.box;
+      if (first) {
+        const below = first.y + first.h + 16;
+        bubble.style.left = `${Math.max(0, Math.min(first.x, stage.w - 540))}px`;
+        if (below + 160 < stage.h) bubble.style.top = `${below}px`;
+        else bubble.style.bottom = `${stage.h - first.y + 16}px`;
+      } else {
+        bubble.style.left = `${Math.max(0, stage.w / 2 - 260)}px`;
+        bubble.style.top = "24px";
+      }
+      overlay.append(bubble);
     }
     const sel = run.selection();
     if (sel) {
@@ -428,13 +754,16 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   }
 
   function drawBar(): void {
-    const r = run.result();
+    const c = run.counters();
     counterBox.replaceChildren();
     const add = (label: string, n: number) => { const s = h(doc, "span", "", `${label} `); s.append(h(doc, "b", "", String(n))); counterBox.append(s); };
-    if (counters.actions) add("Действий", r.counts.actions);
-    if (counters.misses) add("Ошибок", r.counts.misses + r.counts.blocked + r.counts.wrongValues);
-    if (counters.detours) add("В сторону", r.counts.detours);
+    if (counters.actions) add("Действий", c.actions);
+    if (counters.errors) add("Ошибок", c.errors);
+    // Without routes there is no progress, so no steps without it (decision 121).
+    if (counters.idle && scenario.routes.length) add("Лишних шагов", c.idle);
     exitBtn.hidden = run.done();
+    // A run that has ended has no time left to count (card 11.3, problem 1).
+    timerBox.hidden = run.done();
   }
 
   function render(): void {
@@ -443,6 +772,8 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     drawFields();
     drawOverlay();
     drawBar();
+    armDue();
+    options.onProtocol?.(run.result().events);
   }
 
   // ── Feedback ──
@@ -464,9 +795,10 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     render();
     if (run.done() && !finishedShown) {
       finishedShown = true;
+      cancel(dueTimer);
       const result = run.result();
       options.onFinish?.(result);
-      showResult(result);
+      if (options.resultDialog !== false) showResult(result);
     }
   }
 
@@ -479,18 +811,23 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     return { veil, box };
   }
 
+  const failedChecks = (result: SimResult) => (result.goal?.checks ?? []).filter((c) => !c.passed)
+    .map((c) => c.title || fieldDefs.get(c.field)?.title || c.field).join(", ");
+
   function showResult(result: SimResult): void {
     const { box } = dialog();
     box.append(h(doc, "h2", "", TITLES[result.outcome]));
     let text = "";
-    if (result.outcome === "success") text = "Задание выполнено.";
-    else if (result.outcome === "partial") text = `Выполнено не полностью: ошибки в полях ${result.goal?.checks.filter((c) => !c.passed).map((c) => fieldDefs.get(c.field)?.title ?? c.field).join(", ")}.`;
+    if (result.outcome === "success") text = result.goal?.message ? `${result.goal.message}.` : "Задание выполнено.";
+    else if (result.outcome === "partial") text = `Выполнено не полностью: ${failedChecks(result)}.`;
     else if (result.outcome === "fail") {
-      const trap = result.traps[result.traps.length - 1];
-      text = result.goal?.message
-        ? `${result.goal.message}.${trap ? ` Ошибка: ${trap.error}.` : ""}`
-        : `Документ оформлен с ошибками: ${result.goal?.checks.filter((c) => !c.passed).map((c) => fieldDefs.get(c.field)?.title ?? c.field).join(", ")}.`;
-    } else if (result.outcome === "finale") text = result.finale ? result.finale.title + "." : "Задание завершено.";
+      if (result.goal?.end === "abort") {
+        const parts = [result.goal.message, result.goal.error ? `Ошибка: ${result.goal.error}` : ""].filter(Boolean);
+        text = parts.length ? `${parts.join(". ")}.` : "Задание засчитано как невыполненное.";
+      } else {
+        text = `Не выполнено: ${failedChecks(result)}.`;
+      }
+    } else if (result.outcome === "finale") text = result.finale?.title ? `${result.finale.title}.` : "Задание завершено.";
     else if (result.outcome === "declared") text = "Вы завершили задание.";
     else if (result.outcome === "timeout") text = "Задание завершено по времени и засчитано как невыполненное.";
     else text = "Задание засчитано как невыполненное.";
@@ -499,7 +836,7 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
       const k = h(doc, "div", "tbsim__kpis");
       const kpi = (label: string, v: string) => { const d = h(doc, "div", "tbsim__kpi", label); d.append(h(doc, "b", "", v)); k.append(d); };
       kpi("время", mmss(result.durationMs));
-      kpi("ошибок", String(result.counts.misses + result.counts.blocked + result.counts.wrongValues + result.counts.traps));
+      kpi("ошибок", String(result.counts.blocked + result.counts.wrongValues + result.counts.traps));
       kpi("подсказок", String(result.counts.hints));
       box.append(k);
     }
@@ -531,14 +868,55 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     const r = canvas.getBoundingClientRect();
     return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale };
   }
-  canvas.addEventListener("click", (e) => { const p = stagePoint(e); react(run.click(p.x, p.y, "click")); });
+  /** The active zone of an action kind under a stage point, earlier in the array first. */
+  const zoneAt = (x: number, y: number, action: "hover" | "drag"): Zone | undefined =>
+    (run.scene().zones ?? []).find((z) => z.action === action && run.isActive(z) && contains(z, x, y));
+
+  canvas.addEventListener("click", (e) => {
+    if (openList) { closeList(); return; }
+    const p = stagePoint(e);
+    react(run.click(p.x, p.y, "click"));
+  });
   canvas.addEventListener("dblclick", (e) => { const p = stagePoint(e); react(run.click(p.x, p.y, "dblclick")); });
   canvas.addEventListener("contextmenu", (e) => { e.preventDefault(); const p = stagePoint(e); react(run.click(p.x, p.y, "rightclick")); });
+
+  // Hover: staying over a hover zone for its `hoverMs` performs it.
+  let hovered: { id: string; timer: ReturnType<typeof setTimeout> } | null = null;
+  canvas.addEventListener("mousemove", (e) => {
+    if (run.done()) return;
+    const p = stagePoint(e);
+    const z = zoneAt(p.x, p.y, "hover");
+    if (hovered && hovered.id === z?.id) return;
+    if (hovered) cancel(hovered.timer);
+    hovered = z
+      ? { id: z.id, timer: later(() => { hovered = null; const r = run.trigger(z.id); if (r) react(r); }, z.hoverMs ?? DEFAULT_HOVER_MS) }
+      : null;
+  });
+  canvas.addEventListener("mouseleave", () => { if (hovered) cancel(hovered.timer); hovered = null; });
+
+  // Drag: pressed on a drag zone and released over its `drop` zone performs it.
+  let dragged: Zone | null = null;
+  canvas.addEventListener("mousedown", (e) => {
+    const p = stagePoint(e);
+    dragged = zoneAt(p.x, p.y, "drag") ?? null;
+  });
+  canvas.addEventListener("mouseup", (e) => {
+    const from = dragged;
+    dragged = null;
+    if (!from || run.done()) return;
+    const p = stagePoint(e);
+    const target = (run.scene().zones ?? []).find((z) => z.id === from.drop);
+    if (target && contains(target, p.x, p.y)) {
+      const r = run.trigger(from.id);
+      if (r) react(r);
+    }
+  });
 
   const onKey = (e: KeyboardEvent) => {
     if (run.done() || shell.querySelector(".tbsim__veil")) return;
     const combo = comboOf(e);
     if (!combo) return;
+    if (combo === "Escape" && openList) { closeList(); e.preventDefault(); return; }
     // The listener sits on the document, where an event from a shadow tree is retargeted to the
     // shadow host: the real target is the first node of the composed path.
     const target = (e.composedPath?.()[0] ?? e.target) as HTMLElement | null;
@@ -555,7 +933,7 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   // ── Timer ──
   const tick = setInterval(() => {
     if (!limitMs || run.done()) return;
-    const left = limitMs - (Date.now() - startedAt);
+    const left = limitMs - (clock() - startedAt);
     timerNum.textContent = mmss(left);
     timerBox.classList.toggle("is-warning", left <= 60_000);
     if (left <= 0) react(run.timeout());
@@ -568,12 +946,41 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
 
   return {
     run,
+    setShowZones(on) {
+      zonesShown = on;
+      drawOverlay();
+    },
     destroy() {
       clearInterval(tick);
       timers.forEach((id) => clearTimeout(id));
+      timers.clear();
       doc.removeEventListener("keydown", onKey);
       doc.defaultView?.removeEventListener("resize", onResize);
+      fonts?.remove();
       shell.remove();
     },
   };
+}
+
+/**
+ * The player of a scenario it cannot read: the reason and the way back, instead of an exception
+ * that would break the test page or the SCORM package.
+ */
+function mountUnreadable(root: HTMLElement, doc: Document, options: PlayerOptions): MountedPlayer {
+  const shell = h(doc, "div", "tbsim");
+  const veil = h(doc, "div", "tbsim__veil");
+  const box = h(doc, "div", "tbsim__dialog");
+  box.setAttribute("role", "alertdialog");
+  box.append(h(doc, "h2", "", "Задание недоступно"), h(doc, "p", "", unplayableReason(options.scenario)));
+  const actions = h(doc, "div", "tbsim__actions");
+  const back = h(doc, "button", "tbsim__btn tbsim__btn--primary", options.closeLabel ?? "Вернуться к вопросу");
+  back.type = "button";
+  back.addEventListener("click", () => options.onClose?.(null));
+  actions.append(back);
+  box.append(actions);
+  veil.append(box);
+  shell.append(veil);
+  root.append(shell);
+  back.focus();
+  return { run: null, setShowZones: () => undefined, destroy: () => shell.remove() };
 }

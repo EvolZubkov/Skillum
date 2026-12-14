@@ -5,10 +5,12 @@
  *
  * An element that is on both scenes under the same id, with the same image and the same box,
  * STAYS: the host keeps its DOM node, so moving from «menu closed» to «menu open» redraws
- * only the menu. Everything else is removed or added; added elements play their `appear`.
+ * only the menu. Everything else is removed or added at once (exchange-format.md, section 8,
+ * rule 7): appearing over time is a delayed `show` reaction now, not a property of the element.
  * Duplicating a scene in the editor keeps element ids — that is what makes the rule work.
  */
 import type { FieldPlacement, MediaItem, Scene, SceneElement } from "./contract";
+import { placeBox } from "./hints";
 
 /** The change set between two scenes. */
 export interface SceneDiff {
@@ -58,7 +60,9 @@ export function fieldStacking(
   media: Map<string, MediaItem>,
   isShown: (id: string) => boolean,
 ): FieldStacking {
-  const els = scene.elements;
+  const els = scene.elements ?? [];
+  const box = placeBox(field);
+  if (!box) return { host: -1, shown: true, covered: false };
   // The SMALLEST element that holds the whole field is its form: a dialog box with its own input
   // adopts that input, while a full-frame dialog — a screenshot with its own veil, as large as the
   // screen under it — is no more specific than that screen and does not adopt the form's fields.
@@ -67,7 +71,7 @@ export function fieldStacking(
   let hostArea = Infinity;
   for (let i = 0; i < els.length; i += 1) {
     const b = elementBox(els[i], media);
-    const holds = b.x <= field.x && b.y <= field.y && b.x + b.w >= field.x + field.w && b.y + b.h >= field.y + field.h;
+    const holds = b.x <= box.x && b.y <= box.y && b.x + b.w >= box.x + box.w && b.y + b.h >= box.y + box.h;
     const area = b.w * b.h;
     if (holds && area < hostArea) {
       host = i;
@@ -79,7 +83,7 @@ export function fieldStacking(
   for (let i = host + 1; i < els.length && !covered; i += 1) {
     if (!isShown(els[i].id)) continue;
     const b = elementBox(els[i], media);
-    covered = b.x < field.x + field.w && b.x + b.w > field.x && b.y < field.y + field.h && b.y + b.h > field.y;
+    covered = b.x < box.x + box.w && b.x + b.w > box.x && b.y < box.y + box.h && b.y + b.h > box.y;
   }
   return { host, shown: isShown(els[host].id), covered };
 }
@@ -103,7 +107,7 @@ export function diffScenes(from: Scene | null, to: Scene, media: Map<string, Med
   const before = new Map((from?.elements ?? []).map((e) => [e.id, e]));
   const keep: string[] = [];
   const add: SceneElement[] = [];
-  for (const el of to.elements) {
+  for (const el of to.elements ?? []) {
     const old = before.get(el.id);
     if (old && same(old, el, media)) keep.push(el.id);
     else add.push(el);
@@ -111,24 +115,4 @@ export function diffScenes(from: Scene | null, to: Scene, media: Map<string, Med
   const kept = new Set(keep);
   const remove = [...before.keys()].filter((id) => !kept.has(id));
   return { keep, add, remove };
-}
-
-/**
- * Start delays of added elements, by id: `with-previous` starts with the element before it,
- * `after-previous` waits until that one has finished appearing.
- */
-export function appearSchedule(add: SceneElement[]): Map<string, { delayMs: number; durationMs: number; fade: boolean }> {
-  const plan = new Map<string, { delayMs: number; durationMs: number; fade: boolean }>();
-  let prevStart = 0;
-  let prevEnd = 0;
-  for (const el of add) {
-    const a = el.appear ?? {};
-    const fade = a.effect === "fade";
-    const durationMs = fade ? (a.durationMs ?? 200) : 0;
-    const start = (a.mode === "after-previous" ? prevEnd : prevStart) + (a.delayMs ?? 0);
-    plan.set(el.id, { delayMs: start, durationMs, fade });
-    prevStart = start;
-    prevEnd = start + durationMs;
-  }
-  return plan;
 }

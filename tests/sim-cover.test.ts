@@ -7,10 +7,10 @@ import { describe, it, expect } from "vitest";
 import type { Scenario } from "@shared/sim/contract";
 import { DEFAULT_SIM_PENALTIES } from "@shared/sim/scoring";
 import { renderSimCover, renderSimRulesDialog, simCoverShot, simCoverState, simRules, simRunReplaces } from "@shared/sim/cover";
-import { asScenario } from "@shared/sim/upgrade";
-import example from "./fixtures/sim/scenario-v1.json";
+import { NO_SCENARIO_REASON, OLD_FORMAT_REASON } from "@shared/sim/upgrade";
+import { exampleE1 } from "./helpers/sim-example";
 
-const scenario = example as unknown as Scenario;
+const scenario: Scenario = exampleE1();
 
 describe("состояние обложки", () => {
   it("читает исход и полного результата веба, и компактной ячейки пакета", () => {
@@ -61,21 +61,23 @@ describe("разметка обложки", () => {
 describe("окно правил", () => {
   it("говорит только правду: лимит, ненулевые штрафы, подсказки", () => {
     const rules = simRules(
-      { ...scenario, settings: { limitSeconds: 300, hints: { enabled: true, afterMisses: 3 } } },
+      { ...scenario, settings: { limitSeconds: 300, hints: { enabled: true, afterStalls: 3 } } },
       { ...DEFAULT_SIM_PENALTIES, miss: 0.02, wrongValue: 0.1, blocked: 0, detour: 0, trap: 0, hint: 0.05 },
     );
     expect(rules.title).toBe("Практическое задание");
     expect(rules.items).toContain("На задание отводится 5 минут. Таймер — на панели над окном системы; когда время выйдет, задание завершится.");
     expect(rules.items).toContain("Балл снижают: щелчки мимо действий экрана; неверные значения в полях.");
-    expect(rules.items).toContain("После 3 ошибок на одном шаге появится подсказка. Подсказка тоже снижает балл.");
+    expect(rules.items).toContain("После 3 лишних шагов подряд появится подсказка. Подсказка тоже снижает балл.");
     expect(rules.items.at(-1)).toContain("Выйти досрочно");
   });
 
   it("без лимита, без штрафов и без подсказок — этих строк нет", () => {
     const zero = { miss: 0, blocked: 0, wrongValue: 0, detour: 0, trap: 0, hint: 0 };
-    const rules = simRules({ ...scenario, settings: {} }, zero);
+    const rules = simRules({ ...scenario, settings: { hints: { enabled: false } } }, zero);
     expect(rules.items).toHaveLength(2);
-    expect(simRules({ ...scenario, settings: {} }, null).items).toHaveLength(2);
+    expect(simRules({ ...scenario, settings: { hints: { enabled: false } } }, null).items).toHaveLength(2);
+    // v3: hints are on unless switched off.
+    expect(simRules({ ...scenario, settings: {} }, null).items).toHaveLength(3);
   });
 
   it("диалог пакета — модальное окно ДС с «Отмена» и «Старт»", () => {
@@ -101,9 +103,16 @@ describe("какой прогон остаётся (техдолг №7)", () =>
   });
 });
 
-describe("обложка на v2", () => {
-  it("снимок первой сцены берётся и из v2", () => {
-    expect(simCoverShot(asScenario(example as never))).toBe(simCoverShot(example as never));
+describe("сценарий старого формата", () => {
+  it("обложка без снимка, правила называют причину вместо падения", () => {
+    const old = { format: "skillum.sim-scenario", version: 2, variants: [] };
+    expect(simCoverShot(old as never)).toBeNull();
+    expect(simRules(old as never, null).items).toEqual([OLD_FORMAT_REASON]);
+  });
+
+  it("сценария нет — так и сказано", () => {
+    expect(simRules({} as never, null).items).toEqual([NO_SCENARIO_REASON]);
+    expect(simRules(null as never, null).items).toEqual([NO_SCENARIO_REASON]);
   });
   it("финал и «Я закончил» — задание завершено", () => {
     expect(simCoverState({ outcome: "finale" })).toBe("done");

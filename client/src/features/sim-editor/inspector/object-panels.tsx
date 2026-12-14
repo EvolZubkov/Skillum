@@ -1,0 +1,379 @@
+/**
+ * @module features/sim-editor/inspector/object-panels
+ * @description The properties of a zone (cards 4.2, 4.3, 4.6, 4.7) and of an element (4.4, 4.5) in the inspector
+ * (plan Э3, task 7). A zone: «Основное» with «Название», «Принадлежит элементу», «Форма», the frame or the vertices,
+ * «Скругление углов», «Вехи маршрутов», «Действие» and «Скрыто»; «Реакции»; «Подсказка». An element: «Изображение»
+ * with «Заменить», «Место и размер», «Скрыто», «Тень», «Что на него влияет». Every change is one named command of the
+ * document. What the later stages own stands in place, unavailable (Э2-9, Э3-12): the reactions tab (Э4), the routes
+ * (Э7–Э8), «Вырезать фрагмент» (Э9). Labels and hints are those of the accepted wireframe.
+ */
+import {
+  Accordion, AccordionItem, Button, FileItem, FormField, IconButton, SegmentedControl, Select, Switch, Text, Textarea,
+} from "@skillum/ui-kit";
+import { useEffect, useState } from "react";
+import type { Box, Point, Scenario, Scene, Variant, Zone, ZoneAction } from "@shared/sim/contract";
+import { isPolygon } from "../canvas/gesture";
+import { MIN_VERTICES, removeVertex } from "../canvas/geometry";
+import {
+  bindZone, frameOf, isSceneShot, setFrame, setHidden, setShadow, setZonePoints, setZoneProps, setZoneRadius, setZoneShape,
+} from "../document/objects";
+import type { Selection } from "../document/selection";
+import { eventOfSource, eventSelection, sourceSelection } from "../reactions/reactions-model";
+import { Icon } from "../window/icons";
+import {
+  ACTION_TITLE, NO_AFFECTS, NO_MILESTONES, affectsOf, milestoneText, zoneEvents, zoneMilestones, type ReactionSource,
+} from "./facts";
+import { CommitInput, FrameFields, NumberField } from "./fields";
+
+/** Applies one named change of the document. */
+export type ApplyEdit = (label: string, run: (s: Scenario) => Scenario | null) => void;
+
+/** The hint of «Скрыто» of a zone. */
+const ZONE_HIDDEN_DESC = "Скрытая зона не видна участнику и не ловит клики; показать её может реакция";
+/** The hint of «Скрыто» of an element. */
+const ELEMENT_HIDDEN_DESC = "Скрытый элемент не виден участнику, пока его не покажет реакция";
+/** The hint of «Тень». */
+const SHADOW_DESC = "Окно или меню поверх скриншота отбрасывает тень. Какую — задаёт «Вид информационной системы › Тень элементов»";
+/** The hint of a zone of the scene itself. */
+const OWN_ZONE_DESC = "Зона на сцене сама. Привяжите к элементу — окну или диалогу, — чтобы она двигалась и скрывалась вместе с ним";
+/** The tip of a link to a stage not built yet. */
+const LATER = "Появится на следующих этапах редактора";
+
+/**
+ * The hint of a zone bound to an element (card 4.6).
+ *
+ * @param element - The element id.
+ * @returns The hint.
+ */
+const boundZoneDesc = (element: string) =>
+  `Зона двигается, показывается и скрывается вместе с элементом «${element}». Если элемент удалить, зона удалится с ним`;
+
+/** The shapes of «Форма» in the order of the wireframe. */
+const SHAPES = [
+  { value: "rect", icon: "square", ariaLabel: "Прямоугольник" },
+  { value: "ellipse", icon: "circle", ariaLabel: "Эллипс" },
+  { value: "polygon", icon: "pentagon", ariaLabel: "Многоугольник" },
+] as const;
+
+/** A row «icon · text · arrow». */
+export function LinkRow(p: { icon?: string; text: string; arrowLabel: string; onGo?: () => void }) {
+  return (
+    <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1 ou-stack--full">
+      {p.icon && <Icon name={p.icon} size={14} />}
+      <Text variant="body-s">{p.text}</Text>
+      <span className="ou-grow" />
+      <IconButton
+        icon={<Icon name="arrow-right" size={14} />}
+        aria-label={p.arrowLabel}
+        title={p.onGo ? p.arrowLabel : LATER}
+        size="xs"
+        disabled={!p.onGo}
+        onClick={p.onGo}
+      />
+    </div>
+  );
+}
+
+/** Props of {@link ZonePanel}. */
+export interface ZonePanelProps {
+  scenario: Scenario;
+  variant: Variant;
+  scene: Scene;
+  zone: Zone;
+  /** The selected vertex of a polygon. */
+  vertex: number | null;
+  apply: ApplyEdit;
+  /** «Добавить реакцию» and the arrow of an event: the event in the «Реакции» tab (card 6.1). */
+  onOpenEvent?: (sel: Selection) => void;
+}
+
+/**
+ * The vertices of a polygon zone as rows of two fields, with «Убрать вершину» from four vertices up (decision 79).
+ *
+ * @param p - The points and what applies a change.
+ * @returns The field.
+ */
+function VertexRows(p: { points: Point[]; vertex: number | null; onPoints: (pts: Point[], label: string) => void }) {
+  const min = p.points.length <= MIN_VERTICES;
+  const set = (i: number, axis: 0 | 1, n: number) => {
+    const pts = p.points.map((q) => [q[0], q[1]] as Point);
+    pts[i][axis] = n;
+    p.onPoints(pts, "Переместить вершину");
+  };
+  return (
+    <FormField label="Вершины" hint={min ? "У зоны не может быть меньше трёх вершин" : undefined}>
+      <div
+        className="ou-lgrid ou-lgrid--gap-1"
+        style={{ gridTemplateColumns: `auto minmax(0,1fr) minmax(0,1fr)${min ? "" : " auto"}`, alignItems: "center" }}
+      >
+        {p.points.map((pt, i) => (
+          <VertexRow key={i} index={i} point={pt} active={i === p.vertex} min={min} onSet={set} onRemove={() => {
+            const next = removeVertex(p.points, i);
+            if (next) p.onPoints(next, "Удалить вершину");
+          }} />
+        ))}
+      </div>
+    </FormField>
+  );
+}
+
+/** One vertex row. */
+function VertexRow(p: { index: number; point: Point; active: boolean; min: boolean; onSet: (i: number, axis: 0 | 1, n: number) => void; onRemove: () => void }) {
+  const n = p.index + 1;
+  return (
+    <>
+      <Text variant="body-s" tone={p.active ? undefined : "muted"}>{String(n)}</Text>
+      <NumberField value={p.point[0]} label={`X вершины ${n}`} prefix="X" onCommit={(v) => p.onSet(p.index, 0, v)} />
+      <NumberField value={p.point[1]} label={`Y вершины ${n}`} prefix="Y" onCommit={(v) => p.onSet(p.index, 1, v)} />
+      {!p.min && <IconButton icon={<Icon name="x" size={14} />} aria-label="Убрать вершину" title="Убрать вершину" size="s" onClick={p.onRemove} />}
+    </>
+  );
+}
+
+/** A text area applied on leaving it. */
+export function HintArea(p: { value: string; onCommit: (v: string) => void }) {
+  const [draft, setDraft] = useState(p.value);
+  useEffect(() => setDraft(p.value), [p.value]);
+  return (
+    <Textarea
+      size="s"
+      rows={2}
+      fullWidth
+      aria-label="Подсказка"
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => { if (draft !== p.value) p.onCommit(draft); }}
+    />
+  );
+}
+
+/**
+ * The properties of a zone.
+ *
+ * @param p - The zone and where it is.
+ * @returns The sections.
+ */
+export function ZonePanel(p: ZonePanelProps) {
+  const { scenario, variant, scene, zone: z, apply } = p;
+  const d = variant.id;
+  const sc = scene.id;
+  const elements = (scene.elements ?? []).filter((e) => !isSceneShot(scene, e.id));
+  const shape = z.shape ?? "rect";
+  const milestones = zoneMilestones(variant, sc, z.id);
+  const events = zoneEvents(scenario, scene, z.id);
+  const box = frameOf(scenario, scene, { kind: "zone", id: z.id });
+  const geometry = isPolygon(z)
+    ? <VertexRows points={z.points} vertex={p.vertex} onPoints={(pts, label) => apply(label, (s) => setZonePoints(s, d, sc, z.id, pts))} />
+    : (
+      <>
+        {box && <FrameFields box={box} onCommit={(b: Box) => apply("Изменить место и размер", (s) => setFrame(s, d, sc, { kind: "zone", id: z.id }, b))} />}
+        {shape === "rect" && (
+          <FormField label="Скругление углов">
+            <NumberField value={z.shape !== "ellipse" ? z.radius ?? 0 : 0} label="Скругление" width={120} onCommit={(r) => apply("Изменить скругление", (s) => setZoneRadius(s, d, sc, z.id, r))} />
+          </FormField>
+        )}
+      </>
+    );
+
+  const basics = (
+    <div className="ou-formgroup ou-formgroup--one">
+      <FormField label="Название">
+        <CommitInput value={z.title ?? z.id} label="Название" onCommit={(t) => { apply("Переименовать зону", (s) => setZoneProps(s, d, sc, z.id, { title: t })); }} />
+      </FormField>
+      <FormField label="Принадлежит элементу" hint={z.element ? boundZoneDesc(z.element) : OWN_ZONE_DESC}>
+        <Select
+          size="s"
+          fullWidth
+          aria-label="Принадлежит элементу"
+          value={z.element ?? ""}
+          options={[{ value: "", label: "Сцене" }, ...elements.map((e) => ({ value: e.id, label: e.id }))]}
+          onChange={(v) => apply(v ? "Привязать к элементу" : "Отвязать от элемента", (s) => bindZone(s, d, sc, z.id, v || undefined))}
+        />
+      </FormField>
+      <FormField label="Форма">
+        <SegmentedControl
+          size="s"
+          iconOnly
+          aria-label="Форма"
+          value={shape}
+          items={SHAPES.map((x) => ({ value: x.value, ariaLabel: x.ariaLabel, icon: <Icon name={x.icon} size={14} /> }))}
+          onChange={(v) => apply("Изменить форму", (s) => setZoneShape(s, d, sc, z.id, v))}
+        />
+      </FormField>
+      {geometry}
+      <FormField label="Вехи маршрутов">
+        {milestones.length ? (
+          <div className="ou-stack ou-stack--gap-1">
+            <div className="ou-stack ou-stack--gap-1">
+              {milestones.map((m) => <Text key={`${m.route}-${m.n}`} variant="body-s">{milestoneText(m)}</Text>)}
+            </div>
+            <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
+              <Button variant="ghost" size="s" leadingIcon={<Icon name="route" />} disabled title={LATER}>К маршрутам</Button>
+            </div>
+          </div>
+        ) : <Text variant="body-s" tone="muted">{NO_MILESTONES}</Text>}
+      </FormField>
+      <FormField label="Действие">
+        <Select
+          size="s"
+          fullWidth
+          aria-label="Действие"
+          value={z.action ?? "click"}
+          options={(Object.keys(ACTION_TITLE) as ZoneAction[]).map((a) => ({ value: a, label: ACTION_TITLE[a] }))}
+          onChange={(v) => apply("Изменить действие", (s) => setZoneProps(s, d, sc, z.id, { action: v }))}
+        />
+      </FormField>
+      <Switch
+        size="s"
+        label="Скрыто"
+        description={ZONE_HIDDEN_DESC}
+        checked={z.hidden === true}
+        onChange={(e) => apply("Скрыть или показать", (s) => setHidden(s, d, sc, [{ kind: "zone", id: z.id }], e.target.checked))}
+      />
+    </div>
+  );
+
+  const reactions = (
+    <div className="ou-stack ou-stack--gap-1">
+      {events.length
+        ? events.map((e) => (
+          <LinkRow
+            key={e.title}
+            icon="zap"
+            text={e.title}
+            arrowLabel="Открыть во вкладке «Реакции»"
+            onGo={p.onOpenEvent && (() => p.onOpenEvent?.(eventSelection(d, sc, eventOfSource(e.source))))}
+          />
+        ))
+        : <Text variant="body-s">Реакций нет</Text>}
+      {!events.length && (
+        <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
+          <Button
+            variant="ghost"
+            size="s"
+            leadingIcon={<Icon name="plus" />}
+            disabled={!p.onOpenEvent}
+            onClick={() => p.onOpenEvent?.(eventSelection(d, sc, { zone: z.id }))}
+          >
+            Добавить реакцию
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <Accordion key={z.id} variant="plain" type="multiple" defaultValue={["basics", "reactions", ...(z.hint ? ["hint"] : [])]}>
+      <AccordionItem value="basics" title="Основное">{basics}</AccordionItem>
+      <AccordionItem value="reactions" title="Реакции">{reactions}</AccordionItem>
+      <AccordionItem value="hint" title="Подсказка">
+        <HintArea value={z.hint ?? ""} onCommit={(h) => apply("Изменить подсказку", (s) => setZoneProps(s, d, sc, z.id, { hint: h }))} />
+      </AccordionItem>
+    </Accordion>
+  );
+}
+
+/** Props of {@link ElementPanel}. */
+export interface ElementPanelProps {
+  scenario: Scenario;
+  variant: Variant;
+  scene: Scene;
+  element: string;
+  apply: ApplyEdit;
+  /** Goes to the source of a reaction; zones only in this stage. */
+  onSelect: (sel: Selection) => void;
+  /** «Заменить»: opens the menu «Из файла…», «Из галереи…», «Из буфера обмена» under the button. */
+  onReplace: (at: { x: number; y: number }) => void;
+}
+
+/**
+ * The name of an image without its extension.
+ *
+ * @param title - The title or the file.
+ * @returns The name.
+ */
+export const imageName = (title: string): string => title.replace(/^.*\//, "").replace(/\.[^.]+$/, "");
+
+/**
+ * The properties of an element.
+ *
+ * @param p - The element and where it is.
+ * @returns The fields.
+ */
+export function ElementPanel(p: ElementPanelProps) {
+  const { scenario, variant, scene, element, apply } = p;
+  const d = variant.id;
+  const sc = scene.id;
+  const el = scene.elements?.find((e) => e.id === element);
+  if (!el) return null;
+  const media = scenario.media.find((m) => m.id === el.media);
+  const box = frameOf(scenario, scene, { kind: "element", id: element });
+  const lines = affectsOf(scenario, scene, element);
+  const go = (src: ReactionSource) => () => p.onSelect(sourceSelection(d, sc, eventOfSource(src)));
+  return (
+    <>
+      <FormField label="Изображение">
+        <div className="ou-stack ou-stack--gap-2">
+          <FileItem
+            name={imageName(media?.title ?? media?.file ?? el.media)}
+            meta={media ? `${media.w} × ${media.h}` : undefined}
+            kind="img"
+            thumb={media ? <img className="tb-simed-thumb" src={media.file} alt="" /> : undefined}
+          />
+          <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1 ou-stack--wrap">
+            <Button
+              variant="secondary"
+              size="s"
+              leadingIcon={<Icon name="replace" />}
+              aria-haspopup="menu"
+              onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); p.onReplace({ x: r.left, y: r.bottom + 4 }); }}
+            >
+              Заменить
+            </Button>
+            <Button variant="ghost" size="s" leadingIcon={<Icon name="crop" />} disabled title={LATER}>Вырезать фрагмент</Button>
+          </div>
+        </div>
+      </FormField>
+      {box && (
+        <FormField label="Место и размер">
+          <FrameFields box={box} onCommit={(b) => apply("Изменить место и размер", (s) => setFrame(s, d, sc, { kind: "element", id: element }, b))} />
+        </FormField>
+      )}
+      <Switch
+        size="s"
+        label="Скрыто"
+        description={ELEMENT_HIDDEN_DESC}
+        checked={el.hidden === true}
+        onChange={(e) => apply("Скрыть или показать", (s) => setHidden(s, d, sc, [{ kind: "element", id: element }], e.target.checked))}
+      />
+      <Switch
+        size="s"
+        label="Тень"
+        description={SHADOW_DESC}
+        checked={el.shadow === true}
+        onChange={(e) => apply("Тень элемента", (s) => setShadow(s, d, sc, element, e.target.checked))}
+      />
+      <h3 className="ou-text ou-text--heading-s">Что на него влияет</h3>
+      {lines.length ? (
+        <div className="ou-stack ou-stack--gap-3">
+          {lines.map((l, i) => (
+            <div key={i} className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
+              <div className="ou-stack ou-stack--gap-0" style={{ flex: 1, minWidth: 0 }}>
+                <Text variant="body-s" weight="semibold">{l.what}</Text>
+                <Text variant="body-s">{l.from}</Text>
+              </div>
+              <IconButton
+                icon={<Icon name="arrow-right" size={14} />}
+                aria-label="Перейти к источнику"
+                title={go(l.source) ? "Перейти к источнику" : LATER}
+                size="xs"
+                disabled={!go(l.source)}
+                onClick={go(l.source)}
+              />
+            </div>
+          ))}
+        </div>
+      ) : <Text variant="body-s">{NO_AFFECTS}</Text>}
+    </>
+  );
+}

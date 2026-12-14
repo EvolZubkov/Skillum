@@ -7,7 +7,7 @@
 import { describe, it, expect } from "vitest";
 import { boundsOf, contains, insidePolygon, polygonProblem, radiusOf, type Point } from "@shared/sim/geometry";
 import { createRun } from "@shared/sim/engine";
-import type { Scenario } from "@shared/sim/contract";
+import { SCENARIO_FORMAT, type Scenario } from "@shared/sim/contract";
 
 describe("прямоугольник", () => {
   const rect = { x: 100, y: 100, w: 200, h: 100 };
@@ -95,26 +95,33 @@ describe("многоугольник", () => {
 });
 
 describe("движок разбирает клик по форме зоны", () => {
-  const scenario: Scenario = {
-    format: "skillum.sim-scenario",
-    version: 1,
+  const tabPoints: Point[] = [[20, 0], [80, 0], [100, 40], [0, 40]];
+  const scenario = {
+    format: SCENARIO_FORMAT,
+    version: 3,
+    kind: "control",
     meta: { title: "Формы", task: "Нажмите вкладку" },
-    settings: { stage: { w: 400, h: 300 }, hints: { enabled: true, afterMisses: 1 } },
+    settings: { hints: { enabled: true, afterStalls: 1 } },
     media: [],
-    start: "s",
-    scenes: [
-      {
-        id: "s",
-        title: "Сцена",
-        elements: [],
-        zones: [
-          { id: "tab", shape: "polygon", points: [[20, 0], [80, 0], [100, 40], [0, 40]], role: "path", hint: "Вкладка", effects: [{ goto: "done" }] },
-          { id: "avatar", shape: "ellipse", x: 200, y: 100, w: 100, h: 100, role: "detour", effects: [] },
-        ],
-      },
-      { id: "done", title: "Готово", elements: [], goal: { outcome: "success" } },
-    ],
-  };
+    fields: [],
+    operations: [],
+    goal: { checks: [] },
+    variants: [{
+      id: "d", title: "Монитор", preset: "custom", type: "desktop", screen: { w: 400, h: 300 },
+      start: "s",
+      scenes: [
+        {
+          id: "s",
+          zones: [
+            { id: "tab", shape: "polygon", points: tabPoints, hint: "Вкладка", branches: [{ effects: [{ goto: "done" }] }] },
+            { id: "avatar", shape: "ellipse", x: 200, y: 100, w: 100, h: 100, branches: [{ effects: [] }] },
+          ],
+        },
+        { id: "done", onEnter: { branches: [{ effects: [{ finish: {} }] }] } },
+      ],
+      routes: [{ id: "r", title: "Вкладка", rating: 1, milestones: [{ id: "m", scene: "s", on: { zone: "tab" } }] }],
+    }],
+  } as unknown as Scenario;
 
   it("клик в габарите, но вне формы — промах; внутри формы — действие", () => {
     const run = createRun(scenario, { now: () => 0 });
@@ -128,9 +135,9 @@ describe("движок разбирает клик по форме зоны", ()
   it("подсказка несёт форму зоны и её габарит", () => {
     const run = createRun(scenario, { now: () => 0 });
     run.click(2, 2);
-    const hint = run.hint();
-    expect(hint?.target).toBe("tab");
-    expect(hint?.box).toEqual({ x: 0, y: 0, w: 100, h: 40 });
-    expect(hint?.shape).toEqual({ shape: "polygon", points: [[20, 0], [80, 0], [100, 40], [0, 40]] });
+    const mark = run.hint()?.marks[0];
+    expect(mark?.target).toBe("zone:tab");
+    expect(mark?.box).toEqual({ x: 0, y: 0, w: 100, h: 40 });
+    expect(mark?.shape).toEqual({ shape: "polygon", points: tabPoints });
   });
 });

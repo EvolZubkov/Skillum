@@ -16,11 +16,10 @@
  * поднимается выше импортов), а сюда приходит уже подменённое хранилище.
  */
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { topics, questions, users, testAssignments } from "@shared/schema";
 import type { Scenario } from "@shared/sim/contract";
 import type { Harness } from "../it/db-harness";
+import { exampleE1 } from "../helpers/sim-example";
 import { storage } from "../../server/storage";
 import { testSettingsService } from "../../server/services/test-settings";
 
@@ -37,10 +36,8 @@ export const KEY_SC1 = `scenario:${SC_1}`;
 export const KEY_SC2 = `scenario:${SC_2}`;
 export const LEARNER_ID = "learner-parity";
 
-/** The reference quest of the contract — a real scenario, so `/finish` can replay its protocol. */
-export const EXAMPLE_SCENARIO = JSON.parse(
-  readFileSync(resolve(process.cwd(), "tests/fixtures/sim/scenario-v1.json"), "utf8"),
-) as Scenario;
+/** The reference scenario of the contract (Э1 cut) — a real one, so `/finish` can replay its protocol. */
+export const EXAMPLE_SCENARIO: Scenario = exampleE1();
 
 /** What a passage varies. Everything else is the same fixture for every passage. */
 export interface FixtureOptions {

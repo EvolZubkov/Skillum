@@ -14,9 +14,9 @@
 
 - [scenario.schema.json](scenario.schema.json) — JSON Schema (draft 2020-12) файла `scenario.json`;
 - [result-format.md](result-format.md) и [result.schema.json](result.schema.json) — контракт результата плеера;
-- [example/](example/) — эталонный квест «Регистрация входящего письма» и изображения в `media/`. В версии 3 он
-  лежит в `scenario.v3.json`; `scenario.json` рядом — прежняя версия 2, на ней до этапа Э1 работают код, тесты и
-  генератор эскизов. Э1 переводит их на версию 3 и переименовывает `scenario.v3.json` в `scenario.json`;
+- [example/](example/) — эталонный квест «Регистрация входящего письма» версии 3 (`scenario.json`) и изображения в
+  `media/`. Генератор эскизов редактора рисует принятые состояния по своим данным иллюстрации
+  (`docs/wireframes/tools/gen-simed/example-illustration.json`, прежняя версия 2 примера), а не по этому файлу;
 - [v2-design.md](v2-design.md) — требования и решения, по которым построена модель.
 
 Код контракта — `shared/sim/contract.ts`: типы повторяют схему один в один.

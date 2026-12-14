@@ -1,43 +1,58 @@
 /**
  * @module tests/sim-variant
- * @description The flat view of one device (`shared/sim/variant`): the common part merged with a
- * variant under the field names of version 1, built once per scenario and device.
+ * @description The flat view of one device (`shared/sim/variant`): the common part of a scenario of
+ * version 3 merged with one device, built once per scenario and device; a scenario of an older
+ * format is refused with the reason the author sees.
  */
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { playable, isPlayable } from "@shared/sim/variant";
-import { asScenario } from "@shared/sim/upgrade";
-
-const v1 = JSON.parse(readFileSync(resolve(process.cwd(), "tests/fixtures/sim/scenario-v1.json"), "utf8"));
+import { playable, isPlayable, stageOf, DEFAULT_SCALE } from "@shared/sim/variant";
+import { OLD_FORMAT_REASON } from "@shared/sim/upgrade";
+import { exampleE1 } from "./helpers/sim-example";
 
 describe("playable", () => {
-  it("сводит общую часть и вариант desktop", () => {
-    const play = playable(v1);
-    const scenario = asScenario(v1);
+  it("сводит общую часть и первое устройство", () => {
+    const scenario = exampleE1();
+    const play = playable(scenario);
+    const variant = scenario.variants[0];
+    expect(play.deviceId).toBe(variant.id);
     expect(play.device).toBe("desktop");
     expect(play.kind).toBe("control");
-    expect(play.start).toBe(scenario.variants[0].start);
-    expect(play.scenes).toBe(scenario.variants[0].scenes);
+    expect(play.start).toBe(variant.start);
+    expect(play.scenes).toBe(variant.scenes);
+    expect(play.routes).toBe(variant.routes);
     expect(play.media).toBe(scenario.media);
-    expect(play.goal).toEqual(scenario.goal);
-    expect(play.settings.stage).toEqual(v1.settings?.stage);
-    expect(play.routes).toEqual([]);
-    expect(play.stages).toEqual([]);
+    expect(play.fields).toBe(scenario.fields);
+    expect(play.goal).toBe(scenario.goal);
+    expect(play.stage).toEqual({ w: 1920, h: 1200 });
+    expect(play.settings.minEfficiency).toBe(0.7);
+  });
+
+  it("размер сцены — экран × DPR; пределы масштаба по умолчанию", () => {
+    expect(stageOf({ screen: { w: 390, h: 844 }, dpr: 3 } as never)).toEqual({ w: 1170, h: 2532 });
+    const scenario = exampleE1();
+    delete scenario.variants[0].scale;
+    expect(playable(scenario).scale).toEqual(DEFAULT_SCALE);
   });
 
   it("строится один раз на сценарий и устройство", () => {
-    expect(playable(v1)).toBe(playable(v1));
+    const scenario = exampleE1();
+    expect(playable(scenario)).toBe(playable(scenario));
+    expect(playable(scenario, scenario.variants[0].id)).toBe(playable(scenario));
   });
 
   it("готовый вид возвращается как есть", () => {
-    const play = playable(v1);
+    const scenario = exampleE1();
+    const play = playable(scenario);
     expect(isPlayable(play)).toBe(true);
     expect(playable(play)).toBe(play);
-    expect(isPlayable(v1)).toBe(false);
+    expect(isPlayable(scenario)).toBe(false);
   });
 
-  it("нет варианта для устройства — ошибка", () => {
-    expect(() => playable(v1, "phone")).toThrow(/нет варианта/);
+  it("нет такого устройства — ошибка", () => {
+    expect(() => playable(exampleE1(), "phone")).toThrow(/нет устройства/);
+  });
+
+  it("сценарий старого формата — ошибка с причиной для автора", () => {
+    expect(() => playable({ format: "skillum.sim-scenario", version: 1, scenes: [] } as never)).toThrow(OLD_FORMAT_REASON);
   });
 });

@@ -13,7 +13,7 @@
  * the same under every design template, including those living in their own repositories, and a
  * template that never heard of scenarios must not draw a broken cover.
  */
-import type { ScenarioInput } from "./upgrade";
+import { unplayableReason, type ScenarioInput } from "./upgrade";
 import { playable, type PlayableScenario } from "./variant";
 import type { SimPenalties } from "./scoring";
 
@@ -156,9 +156,16 @@ function duration(seconds: number): string {
  * @param scenario the scenario of the question
  * @param penalties the resolved penalties of the question in this test; `null` — unknown, the
  *   line about the score is left out rather than guessed
+ * @returns The rules; for a scenario that cannot be read — its reason as the only line, so the
+ *   host shows it instead of failing (the player then says the same).
  */
 export function simRules(scenario: ScenarioInput | PlayableScenario, penalties: SimPenalties | null): SimRules {
-  const play = playable(scenario);
+  let play: PlayableScenario;
+  try {
+    play = playable(scenario);
+  } catch {
+    return { title: "Практическое задание", description: "", items: [unplayableReason(scenario)] };
+  }
   const settings = play.settings;
   const items = ["Задание откроется на весь экран. Выполните действия в окне системы так, как делаете это в работе."];
   const limit = typeof settings.limitSeconds === "number" && settings.limitSeconds > 0 ? settings.limitSeconds : null;
@@ -172,10 +179,10 @@ export function simRules(scenario: ScenarioInput | PlayableScenario, penalties: 
       items.push(`Балл снижают: ${named.join("; ")}.`);
     }
   }
-  if (settings.hints?.enabled) {
-    const after = settings.hints.afterMisses ?? 3;
+  if (settings.hints?.enabled !== false) {
+    const after = settings.hints?.afterStalls ?? 3;
     const hintCosts = penalties ? penalties.hint > 0 : false;
-    items.push(`После ${after} ${plural(after, "ошибки", "ошибок", "ошибок")} на одном шаге появится подсказка.${hintCosts ? " Подсказка тоже снижает балл." : ""}`);
+    items.push(`После ${after} ${plural(after, "лишнего шага", "лишних шагов", "лишних шагов")} подряд появится подсказка.${hintCosts ? " Подсказка тоже снижает балл." : ""}`);
   }
   items.push("Выйти досрочно можно кнопкой на панели. Задание тогда будет засчитано как невыполненное.");
   return { title: "Практическое задание", description: play.meta?.title ?? "", items };

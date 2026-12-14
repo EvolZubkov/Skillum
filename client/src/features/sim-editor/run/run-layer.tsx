@@ -1,0 +1,200 @@
+/**
+ * @module features/sim-editor/run/run-layer
+ * @description The author's test run over the editor window (PLAN_sim_e5_run.md, task 3; cards 11.2 `run` and
+ * 11.3 `run-done` of `docs/specs/sim-scenario/editor-screens.md`).
+ *
+ * The participant's own player (`shared/sim/player`) plays the window's document as it is now, unsaved (Э5-1), on
+ * the left; the protocol of the run stands on the right in the words of `shared/sim/protocol-rows` (Э5-4), with the
+ * tiles «время», «промахов», «подсказок» under it. The header carries «К редактированию» — the only way back to the
+ * editor, since Esc belongs to the player (Э5-13) — the start point «С начала» / «С выбранной сцены: …» (Э5-12),
+ * «Показать зоны» and «Начать заново». When the run ends the player shows no dialog of its own: the result card
+ * «Прогон завершён» stands over the protocol instead (Э5-6).
+ *
+ * Nothing of the run reaches the scenario, the database or the analytics: the protocol leaves the window only as
+ * the Excel file of «Выгрузить протокол в Excel», built by the server from the same rows (Э5-8).
+ */
+import { useEffect, useMemo, useRef, useState } from "react";
+import { FileSpreadsheet } from "lucide-react";
+import { Button, DataGrid, IconButton, Select, Switch, Tag, Text, type DataGridColumn } from "@skillum/ui-kit";
+import type { Scenario, SimEvent, SimResult } from "@shared/sim/contract";
+import { mountPlayer, type MountedPlayer } from "@shared/sim/player";
+import { protocolRows, protocolTime, type ProtocolRow } from "@shared/sim/protocol-rows";
+import { playable } from "@shared/sim/variant";
+import { Icon } from "../window/icons";
+import { RunResult } from "./run-result";
+
+/** Where the run starts: the scenario's start, or the scene selected in the window before the run. */
+export type RunStart = "start" | "scene";
+
+/** Props of {@link RunLayer}. */
+export interface RunLayerProps {
+  /** The window's document as it is now. */
+  scenario: Scenario;
+  /** The device played. */
+  device: string;
+  /** The scene selected in the window before the run; absent — only «С начала» is offered. */
+  scene?: string;
+  /** Where to start first. */
+  start: RunStart;
+  /** URL of a media or font file. */
+  mediaUrl: (file: string) => string;
+  /** «К редактированию». */
+  onBack: () => void;
+  /** «Выгрузить протокол в Excel»: the events and the result so far. */
+  onExport: (events: readonly SimEvent[], result: SimResult) => void;
+}
+
+/** Events that count as actions in the heading «действий N»: accepted, refused and value commits. */
+const ACTION_TYPES = new Set<SimEvent["type"]>(["action", "blocked", "value"]);
+
+/**
+ * The run layer.
+ *
+ * @param p - The scenario, the device, the start and the ways out.
+ * @returns The layer.
+ */
+export function RunLayer(p: RunLayerProps) {
+  const view = useMemo(() => playable(p.scenario, p.device), [p.scenario, p.device]);
+  const host = useRef<HTMLDivElement>(null);
+  const player = useRef<MountedPlayer | null>(null);
+  const [start, setStart] = useState<RunStart>(p.scene ? p.start : "start");
+  const [zones, setZones] = useState(false);
+  const zonesRef = useRef(zones);
+  zonesRef.current = zones;
+  // Every «Начать заново» and every change of the start point mounts a fresh player.
+  const [round, setRound] = useState(0);
+  const [events, setEvents] = useState<readonly SimEvent[]>([]);
+  const [result, setResult] = useState<SimResult | null>(null);
+  const [startedAt, setStartedAt] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const root = host.current;
+    if (!root) return undefined;
+    setEvents([]);
+    setResult(null);
+    setStartedAt(Date.now());
+    const mounted = mountPlayer(root, {
+      scenario: p.scenario,
+      device: p.device,
+      mediaUrl: p.mediaUrl,
+      startScene: start === "scene" ? p.scene : undefined,
+      showZones: zonesRef.current,
+      resultDialog: false,
+      caption: "Задание",
+      onProtocol: (e) => setEvents(e.slice()),
+      onFinish: (r) => setResult(r),
+    });
+    player.current = mounted;
+    // The player owns the keyboard (card 11.2): the focus goes into it, not to the button just pressed.
+    root.querySelector<HTMLElement>(".tbsim")?.setAttribute("tabindex", "-1");
+    root.querySelector<HTMLElement>(".tbsim")?.focus();
+    return () => {
+      mounted.destroy();
+      player.current = null;
+    };
+    // The document and the device do not change while the layer is open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [round, start]);
+
+  useEffect(() => {
+    if (result) return undefined;
+    const id = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(id);
+  }, [result]);
+
+  const rows = useMemo(() => protocolRows(events, view), [events, view]);
+  const actions = events.filter((e) => ACTION_TYPES.has(e.type)).length;
+  const misses = events.filter((e) => e.type === "miss").length;
+  const hints = events.filter((e) => e.type === "hint").length;
+  const elapsed = result ? result.durationMs : now - startedAt;
+  const sceneTitle = p.scene ? view.scenes.find((s) => s.id === p.scene)?.title ?? p.scene : null;
+  const variant = p.scenario.variants.find((v) => v.id === p.device);
+
+  const columns: DataGridColumn<ProtocolRow & { i: number }>[] = [
+    { key: "time", header: "Время", width: "64px", align: "center", render: (r) => r.time },
+    {
+      key: "action",
+      header: "Действие",
+      render: (r) => (
+        <span className="ou-stack ou-stack--row ou-stack--wrap ou-stack--ai-center ou-stack--gap-1">
+          <span>{r.action}</span>
+          {r.tag && <Tag size="s" tone={r.tag.tone}>{r.tag.text}</Tag>}
+        </span>
+      ),
+    },
+    { key: "via", header: "Способ", width: "112px", render: (r) => r.via },
+    { key: "cost", header: "Цена", width: "64px", align: "center", render: (r) => r.cost },
+  ];
+
+  return (
+    <div className="ou tb-simed-run" role="region" aria-label="Тестовый прогон">
+      <header className="tb-simed-run__bar">
+        <Button variant="ghost" size="s" leadingIcon={<Icon name="arrow-left" size={14} />} onClick={p.onBack}>К редактированию</Button>
+        <div className="tb-simed-run__title">
+          <h1 className="ou-text ou-text--heading-s">Тестовый прогон</h1>
+          <Text variant="body-s" tone="muted">
+            {`${p.scenario.meta.title}${variant ? ` · ${variant.title} ${variant.screen.w} × ${variant.screen.h}` : ""}`}
+          </Text>
+        </div>
+        <span className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
+          <Text variant="body-s">Начать</Text>
+          <Select<RunStart>
+            aria-label="Откуда начать"
+            size="s"
+            options={[
+              { value: "start", label: "С начала" },
+              ...(sceneTitle ? [{ value: "scene" as const, label: `С выбранной сцены: ${sceneTitle}` }] : []),
+            ]}
+            value={start}
+            onChange={(v) => setStart(v)}
+          />
+        </span>
+        <Switch
+          size="s"
+          label="Показать зоны"
+          checked={zones}
+          onChange={(e) => {
+            setZones(e.target.checked);
+            player.current?.setShowZones(e.target.checked);
+          }}
+        />
+        <Button variant="secondary" leadingIcon={<Icon name="rotate-ccw" />} onClick={() => setRound((n) => n + 1)}>Начать заново</Button>
+      </header>
+      <div className="tb-simed-run__body">
+        <section className="tb-simed-run__center">
+          <div className="tb-simed-run__player" ref={host} />
+        </section>
+        <aside className="tb-simed-run__right" aria-label="Протокол прогона">
+          {result && <RunResult result={result} scenario={view} />}
+          <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
+            <h2 className="ou-text ou-text--heading-s">Протокол</h2>
+            <span className="tb-simed-run__grow" />
+            <Text variant="body-s" tone="muted">{`действий ${actions}`}</Text>
+            <IconButton
+              icon={<FileSpreadsheet />}
+              aria-label="Выгрузить протокол в Excel"
+              title="Выгрузить протокол в Excel"
+              size="m"
+              onClick={() => {
+                const r = player.current?.run?.result();
+                if (r) p.onExport(r.events, r);
+              }}
+            />
+          </div>
+          <DataGrid<ProtocolRow & { i: number }>
+            className="tb-simed-run__protocol"
+            columns={columns}
+            rows={rows.map((r, i) => ({ ...r, i }))}
+            rowKey={(r) => String(r.i)}
+          />
+          <div className="ou-lgrid ou-lgrid--cols-3 ou-lgrid--gap-1">
+            <div className="ou-kpi"><div className="ou-kpi__head">время</div><div className="ou-kpi__value">{protocolTime(elapsed)}</div></div>
+            <div className="ou-kpi"><div className="ou-kpi__head">промахов</div><div className="ou-kpi__value">{String(misses)}</div></div>
+            <div className="ou-kpi"><div className="ou-kpi__head">подсказок</div><div className="ou-kpi__value">{String(hints)}</div></div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}

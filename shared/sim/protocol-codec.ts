@@ -14,23 +14,31 @@
  * (`replayRun`) — the same way the server already re-derives a web run. This keeps the protocol
  * several times shorter than the full event list.
  *
- * Text form, version 1: `1;<event>;<event>;…`, where an event is a letter, its payload and
- * `@<time>` — milliseconds since the previous written event, base 36:
+ * Text form (`docs/specs/sim-scenario/result-format.md`, section 5): `<version>;<event>;<event>;…`,
+ * where an event is a letter, its payload and `@<time>` — milliseconds since the previous written
+ * event, base 36:
  *
- * - `a<id>` — action, `b<id>` — refused action;
+ * - `a<id>` — action by the pointer, `b<id>` — refused action by the pointer;
+ * - `A<id>`, `B<id>` — the same from the keyboard: a key binding, a zone from the keyboard
+ *   (version 3);
  * - `m<x>,<y>` — miss at stage coordinates;
- * - `v<field>=<value>` — committed value;
- * - `d` — «Я закончил» (research scenarios, version 2 only);
+ * - `v<field>=<value>` — committed value, typed or chosen; `p<field>=<value>` — pasted (version 3).
+ *   A check box writes `true` / `false`, a choice — its option's value;
+ * - `d` — «Я закончил» (research scenarios, version 2);
  * - `x` — exit, `o` — timeout;
  * - `z` — the end of the run, last: its time makes the duration, which a replay cannot know (the
  *   run ends after its last input — on the goal screen, or later on exit).
  *
- * Versions. Version 2 adds `d`. A protocol without it is still written as version 1, so packages
- * of control scenarios stay byte-identical with those built before version 2; the decoder reads
- * both.
+ * Versions. A protocol without letters of versions 2 and 3 is written as version 1, with `d` and
+ * without letters of version 3 — as version 2, otherwise — as version 3: a protocol is written in
+ * the oldest version that can carry it. The decoder reads all three; a letter of a newer version
+ * in an older string marks damage, and the string is rejected. Letters of version 3 beyond the
+ * scope of stage Э1 — menu items, focus steps, menu levels, a closed hint — are not written yet:
+ * the player of stage Э1 has none of them.
  *
- * Ids, fields and values are escaped: `%`, `;`, `@`, `=`, `,`, `~` and whitespace become `%XX`.
- * Whitespace matters because the report parser trims cells, and a chunk boundary may fall on it.
+ * Ids, fields and values are escaped: `%`, `;`, `@`, `=`, `,`, `~`, `/` and whitespace become
+ * `%XX`. Whitespace matters because the report parser trims cells, and a chunk boundary may fall
+ * on it; `/` separates a menu and its item in version 3.
  *
  * Chunks. The string is cut into chunks of {@link CHUNK_SIZE} characters, each prefixed with `~`:
  * a cell of digits alone could otherwise be read back as a number and lose its leading zeros.
@@ -42,9 +50,11 @@
 import type { SimEvent } from "./contract";
 
 /** Newest format version, the first field of the encoded string. */
-export const PROTOCOL_CODEC_VERSION = 2;
-/** The version written when nothing of version 2 is in the protocol. */
+export const PROTOCOL_CODEC_VERSION = 3;
+/** The version written when nothing newer is in the protocol. */
 const PLAIN_VERSION = 1;
+/** The version of «Я закончил». */
+const DECLARE_VERSION = 2;
 /**
  * Characters of protocol per pseudo-interaction, without the `~` marker.
  *
@@ -78,7 +88,7 @@ export interface DecodedProtocol {
 
 /** `%XX` for a Latin-1 character, `%uXXXX` beyond it (Unicode whitespace). */
 function escape(text: string): string {
-  return String(text).replace(/[%;@=,~\s]/g, (ch) => {
+  return String(text).replace(/[%;@=,~/\s]/g, (ch) => {
     const code = ch.charCodeAt(0);
     return code > 0xff ? `%u${code.toString(16).padStart(4, "0")}` : `%${code.toString(16).padStart(2, "0")}`;
   });
@@ -100,16 +110,28 @@ export function encodeProtocol(events: readonly SimEvent[] | null | undefined, d
   if (!Array.isArray(events)) return "";
   const parts: string[] = [];
   let last = 0;
-  let newer = false;
+  let version = PLAIN_VERSION;
+  const needs = (v: number) => { version = Math.max(version, v); };
   for (const event of events) {
     if (!event || typeof event.t !== "number") continue;
     let body: string;
     switch (event.type) {
-      case "action": body = `a${escape(event.id)}`; break;
-      case "blocked": body = `b${escape(event.id)}`; break;
+      case "action":
+      case "blocked": {
+        const keyboard = event.via === "keyboard";
+        if (keyboard) needs(3);
+        const letter = event.type === "action" ? "a" : "b";
+        body = `${keyboard ? letter.toUpperCase() : letter}${escape(event.id)}`;
+        break;
+      }
       case "miss": body = `m${escape(String(event.x))},${escape(String(event.y))}`; break;
-      case "value": body = `v${escape(event.field)}=${escape(event.value)}`; break;
-      case "declare": body = "d"; newer = true; break;
+      case "value": {
+        const pasted = event.via === "paste";
+        if (pasted) needs(3);
+        body = `${pasted ? "p" : "v"}${escape(event.field)}=${escape(event.value)}`;
+        break;
+      }
+      case "declare": body = "d"; needs(DECLARE_VERSION); break;
       case "exit": body = "x"; break;
       case "timeout": body = "o"; break;
       default: continue;
@@ -122,7 +144,7 @@ export function encodeProtocol(events: readonly SimEvent[] | null | undefined, d
   if (typeof durationMs === "number" && Number.isFinite(durationMs) && durationMs >= 0) {
     parts.push(`z@${Math.max(0, Math.round(durationMs) - last).toString(36)}`);
   }
-  return `${newer ? PROTOCOL_CODEC_VERSION : PLAIN_VERSION};${parts.join(";")}`;
+  return `${version};${parts.join(";")}`;
 }
 
 /**
@@ -138,8 +160,9 @@ export function encodeProtocol(events: readonly SimEvent[] | null | undefined, d
  */
 export function decodeProtocol(encoded: string | null | undefined): DecodedProtocol | null {
   if (typeof encoded !== "string" || encoded === "") return null;
-  const [version, ...items] = encoded.split(";");
-  if (version !== String(PLAIN_VERSION) && version !== String(PROTOCOL_CODEC_VERSION)) return null;
+  const [head, ...items] = encoded.split(";");
+  const version = /^[1-9]$/.test(head) ? Number(head) : NaN;
+  if (!(version >= PLAIN_VERSION && version <= PROTOCOL_CODEC_VERSION)) return null;
   const out: ProtocolInput[] = [];
   let durationMs: number | null = null;
   let t = 0;
@@ -155,12 +178,17 @@ export function decodeProtocol(encoded: string | null | undefined): DecodedProto
     const body = item.slice(1, at);
     switch (kind) {
       case "a":
-      case "b": {
+      case "b":
+      case "A":
+      case "B": {
         if (!body) return null;
-        out.push(kind === "a"
-          // The role is not carried: the replay triggers by id, and the engine knows the role.
-          ? { t, type: "action", scene: "", id: unescape(body), role: "path" }
-          : { t, type: "blocked", scene: "", id: unescape(body) });
+        const keyboard = kind === "A" || kind === "B";
+        if (keyboard && version < 3) return null;
+        const via = keyboard ? { via: "keyboard" as const } : {};
+        // The step is not carried: the replay triggers by id, and the engine judges the step.
+        out.push(kind === "a" || kind === "A"
+          ? { t, type: "action", scene: "", id: unescape(body), ...via }
+          : { t, type: "blocked", scene: "", id: unescape(body), ...via });
         break;
       }
       case "m": {
@@ -171,14 +199,19 @@ export function decodeProtocol(encoded: string | null | undefined): DecodedProto
         out.push({ t, type: "miss", scene: "", x, y });
         break;
       }
-      case "v": {
+      case "v":
+      case "p": {
         const eq = body.indexOf("=");
         if (eq < 1) return null;
-        out.push({ t, type: "value", scene: "", field: unescape(body.slice(0, eq)), value: unescape(body.slice(eq + 1)), correct: null });
+        if (kind === "p" && version < 3) return null;
+        out.push({
+          t, type: "value", scene: "", field: unescape(body.slice(0, eq)), value: unescape(body.slice(eq + 1)), correct: null,
+          ...(kind === "p" ? { via: "paste" as const } : {}),
+        });
         break;
       }
       case "d":
-        if (body || version === String(PLAIN_VERSION)) return null;
+        if (body || version < DECLARE_VERSION) return null;
         out.push({ t, type: "declare" });
         break;
       case "x":

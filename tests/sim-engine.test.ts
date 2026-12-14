@@ -1,296 +1,365 @@
 /**
  * @module tests/sim-engine
- * @description The scenario player's engine against the reference scenario of the contract
- * (`docs/specs/sim-scenario/example/scenario.json`): every outcome, trap, refusal, hint and
- * key the example demonstrates is played here exactly as a participant would.
+ * @description The engine of scenario contract version 3 (`shared/sim/engine`, PLAN_sim_e1_model.md,
+ * tasks 3–6) on the reference example of stage Э1: reactions in branches, refusals, delays,
+ * fields of three kinds, zone shapes and overlap, copying; the end of a run and every outcome;
+ * route recognition with progress, deviation and fouls by an arrow and a trap; the hint after
+ * steps without progress.
  */
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { createRun, type SimRun } from "@shared/sim/engine";
-import { appearSchedule, diffScenes } from "@shared/sim/diff";
-import { boundsOf } from "@shared/sim/geometry";
-import type { Scenario, Zone } from "@shared/sim/contract";
+import { createRun } from "@shared/sim/engine";
+import { walkedRoutes } from "@shared/sim/routes";
+import type { Scenario, Scene, Zone } from "@shared/sim/contract";
+import { exampleE1 } from "./helpers/sim-example";
+import { clickZone, fillCard, saveAndConfirm, startRun, toCardByButton } from "./helpers/sim-drive";
 
-const scenario = JSON.parse(
-  readFileSync(resolve(process.cwd(), "tests/fixtures/sim/scenario-v1.json"), "utf8"),
-) as Scenario;
+const scene = (s: Scenario, id: string): Scene => s.variants[0].scenes.find((x) => x.id === id)!;
+const zone = (s: Scenario, sceneId: string, id: string): Zone => scene(s, sceneId).zones!.find((z) => z.id === id)!;
+const steps = (events: { type: string; step?: string }[]) => events.filter((e) => e.type === "action").map((e) => e.step);
 
-function zone(id: string): Zone {
-  for (const s of scenario.scenes) {
-    const z = (s.zones ?? []).find((x) => x.id === id);
-    if (z) return z;
-  }
-  throw new Error(`no zone ${id}`);
-}
-
-/** Click the centre of a zone the way the host would. */
-function hit(run: SimRun, id: string, kind: "click" | "dblclick" = "click") {
-  const b = boundsOf(zone(id));
-  return run.click(b.x + b.w / 2, b.y + b.h / 2, kind);
-}
-
-function clock() {
-  let now = 1000;
-  return { now: () => now, tick: (ms: number) => { now += ms; } };
-}
-
-/** Walk the main path up to the filled card. */
-function fillCard(run: SimRun, opts: { corr?: string; exec?: string } = {}) {
-  hit(run, "home-inbox");
-  hit(run, "list-create");
-  hit(run, "form-corr");
-  const corr = opts.corr ?? "dir-2";
-  hit(run, corr);
-  hit(run, `sel${corr.slice(4)}-choose`);
-  run.commitField("num", "ВХ-1183");
-  run.commitField("topic", "Запрос коммерческого предложения");
-  hit(run, "form-exec");
-  hit(run, opts.exec ?? "exec-1");
-}
-
-describe("основной путь", () => {
-  it("доходит до цели с исходом success и всеми проверками", () => {
-    const c = clock();
-    const run = createRun(scenario, { now: c.now });
+describe("события и реакции", () => {
+  it("чистый прогон по кнопке «Создать»: успех, операция, проверки с названиями, значения строками", () => {
+    const { run } = startRun(exampleE1());
+    toCardByButton(run);
     fillCard(run);
-    expect(run.scene().id).toBe("form");
-    hit(run, "form-save-close");
-    expect(run.scene().id).toBe("form-confirm");
-    c.tick(90_000);
-    hit(run, "confirm-ok");
+    saveAndConfirm(run);
     const r = run.result();
+    expect(r.version).toBe(3);
+    expect(r.device).toBe("monitor-wuxga");
     expect(r.outcome).toBe("success");
-    expect(r.goal?.share).toBe(1);
-    expect(r.counts).toMatchObject({ misses: 0, blocked: 0, wrongValues: 0, detours: 0, traps: 0 });
-    expect(r.durationMs).toBe(90_000);
-    expect(r.fields).toMatchObject({ corr: "ООО «Ромашка»", exec: "Петрова А. В." });
+    expect(r.goal).toMatchObject({ scene: "done", end: "final", share: 1, message: "Документ зарегистрирован" });
+    expect(r.goal!.checks.map((c) => [c.index, c.title, c.field])).toEqual([
+      [0, "Документ зарегистрирован", "op:register"],
+      [1, "Корреспондент верный", "corr"],
+      [2, "Номер верный", "num"],
+      [3, "Тема верная", "topic"],
+      [4, "Исполнитель — Петрова", "exec"],
+    ]);
+    expect(r.operations?.map((o) => o.id)).toEqual(["register"]);
+    expect(r.fields).toEqual({ corr: "ООО «Ромашка»", num: "ВХ-1183", topic: "Запрос коммерческого предложения", exec: "petrova", urgent: "false" });
+    expect(r.events.some((e) => e.type === "op")).toBe(true);
+    expect(run.counters()).toEqual({ actions: 10, errors: 0, idle: 3 });
+  });
+
+  it("ветки сверху вниз: выбор строки решает, какое значение впишет «Выбрать»", () => {
+    const { run } = startRun(exampleE1());
+    toCardByButton(run);
+    clickZone(run, "form-corr");
+    clickZone(run, "dir-row-0");
+    clickZone(run, "dir-choose");
+    expect(run.value("corr")).toBe("АО «Север»");
+    expect(run.scene().id).toBe("form");
+  });
+
+  it("ни одна ветка — «иначе»: отказ системы, сообщение показано и скрыто по задержке", () => {
+    const { run, clock } = startRun(exampleE1());
+    toCardByButton(run);
+    const reaction = clickZone(run, "form-save-close");
+    expect(reaction.kind).toBe("blocked");
+    expect(run.isVisible("save-error")).toBe(true);
+    expect(run.result().counts.blocked).toBe(1);
+    expect(run.counters().errors).toBe(1);
+    expect(run.nextDue()).not.toBeNull();
+    clock.advance(2499);
+    expect(run.tick()).toBe(false);
+    clock.advance(1);
+    expect(run.tick()).toBe(true);
+    expect(run.isVisible("save-error")).toBe(false);
+  });
+
+  it("уход со сцены отменяет несработавшие отложенные реакции", () => {
+    const { run, clock } = startRun(exampleE1());
+    toCardByButton(run);
+    clickZone(run, "form-save-close");
+    clickZone(run, "form-corr");
+    expect(run.nextDue()).toBeNull();
+    clock.advance(5000);
+    expect(run.tick()).toBe(false);
+  });
+
+  it("провал при входе с задержкой: исход fail, ошибка, источник enter:<сцена>", () => {
+    const { run, clock } = startRun(exampleE1());
+    clickZone(run, "home-inbox");
+    clickZone(run, "list-delete");
+    clickZone(run, "delete-yes");
+    expect(run.scene().id).toBe("deleted");
+    expect(run.done()).toBe(false);
+    clock.advance(800);
+    run.tick();
+    const r = run.result();
+    expect(r.outcome).toBe("fail");
+    expect(r.goal).toMatchObject({ end: "abort", error: "Удалил чужой документ вместо создания нового", message: "Документ ВХ-1182 удалён", share: 0, checks: [] });
+    expect(r.traps).toEqual([{ id: "enter:deleted", error: "Удалил чужой документ вместо создания нового", t: 800 }]);
+    expect(r.counts.traps).toBe(1);
+  });
+
+  it("показать, скрыть, переключить зону и место поля; зона элемента активна, пока элемент виден", () => {
+    const s = exampleE1();
+    const home = scene(s, "home");
+    home.elements!.push({ id: "panel", media: "save-error", x: 0, y: 0, hidden: true });
+    home.zones!.unshift({ id: "panel-zone", x: 0, y: 0, w: 100, h: 50, element: "panel", branches: [{ effects: [{ goto: "outgoing" }] }] });
+    home.zones!.push({ id: "secret", x: 1500, y: 1000, w: 100, h: 100, hidden: true, branches: [{ effects: [{ goto: "outgoing" }] }] });
+    home.zones!.push({ id: "reveal", x: 1700, y: 1000, w: 100, h: 100, branches: [{ effects: [{ show: "zone:secret" }, { toggle: "panel" }] }] });
+    const { run } = startRun(s);
+    expect(run.click(50, 25).kind).toBe("miss");
+    expect(run.click(1550, 1050).kind).toBe("miss");
+    clickZone(run, "reveal");
+    expect(run.isVisible("zone:secret")).toBe(true);
+    expect(run.isVisible("panel")).toBe(true);
+    expect(run.click(50, 25)).toMatchObject({ kind: "action", id: "panel-zone" });
+  });
+
+  it("перекрытие: побеждает зона раньше в массиве; эллипс не ловит угол описанного прямоугольника", () => {
+    const s = exampleE1();
+    const home = scene(s, "home");
+    home.zones = [
+      { id: "round", shape: "ellipse", x: 1000, y: 500, w: 200, h: 200, branches: [{ effects: [{ goto: "outgoing" }] }] },
+      { id: "under", x: 1000, y: 500, w: 200, h: 200, branches: [{ effects: [{ goto: "list" }] }] },
+      ...home.zones!,
+    ];
+    const a = startRun(s).run;
+    expect(a.click(1100, 600)).toMatchObject({ kind: "action", id: "round" });
+    const b = startRun(s).run;
+    expect(b.click(1005, 505)).toMatchObject({ kind: "action", id: "under" });
+  });
+
+  it("поля: текст, флажок, выбор; поле реакции и чужое значение не принимаются", () => {
+    const s = exampleE1();
+    scene(s, "form").zones!.push({ id: "tick", x: 1500, y: 1000, w: 100, h: 100, branches: [{ effects: [{ set: "urgent", value: true }] }] });
+    const { run } = startRun(s);
+    toCardByButton(run);
+    expect(run.commitField("corr", "ООО «Ромашка»").kind).toBe("none");
+    expect(run.commitField("exec", "kozlov").kind).toBe("none");
+    expect(run.commitField("urgent", "да").kind).toBe("none");
+    expect(run.commitField("urgent", true)).toEqual({ kind: "value", field: "urgent", correct: null });
+    expect(run.value("urgent")).toBe("true");
+    expect(run.commitField("exec", "ivanov")).toEqual({ kind: "value", field: "exec", correct: false });
+    expect(run.isWrong("exec")).toBe(true);
+  });
+
+  it("неверный ввод — сбой; реакции на ввод видят «Значение неверное»", () => {
+    const s = exampleE1();
+    scene(s, "form").fields!.find((p) => p.field === "num")!.onCommit = { branches: [{ when: { valid: false }, effects: [{ show: "save-error" }] }] };
+    const { run } = startRun(s);
+    toCardByButton(run);
+    expect(run.commitField("num", "123")).toEqual({ kind: "value", field: "num", correct: false });
+    expect(run.isVisible("save-error")).toBe(true);
+    expect(run.result().counts.wrongValues).toBe(1);
+    expect(run.counters().errors).toBe(1);
+  });
+
+  it("вставка: только где разрешена; способ пишется в протокол", () => {
+    const { run } = startRun(exampleE1());
+    toCardByButton(run);
+    expect(run.commitField("topic", "Запрос", "paste").kind).toBe("none");
+    run.commitField("num", "ВХ-1183", "paste");
+    expect(run.result().events.find((e) => e.type === "value")).toMatchObject({ field: "num", via: "paste", correct: true });
+  });
+
+  it("копирование: двойной клик выделяет, Ctrl+C копирует; это не действие и не ошибка", () => {
+    const { run } = startRun(exampleE1());
+    clickZone(run, "home-inbox");
+    expect(clickZone(run, "list-copy-number", "dblclick")).toEqual({ kind: "select", id: "list-copy-number", text: "ВХ-1182" });
+    expect(run.key("Ctrl+C")).toEqual({ kind: "copy", text: "ВХ-1182" });
+    const r = run.result();
+    expect(r.counts.actions).toBe(1);
+    expect(r.counts.misses).toBe(0);
+    expect(r.events.some((e) => e.type === "copy")).toBe(true);
+  });
+
+  it("промах: лишний шаг со стоимостью клика, не ошибка", () => {
+    const { run } = startRun(exampleE1());
+    expect(run.click(1900, 1190).kind).toBe("miss");
+    expect(run.result().cost).toBe(1);
+    expect(run.counters()).toEqual({ actions: 0, errors: 0, idle: 1 });
   });
 });
 
-describe("исходы по проверкам цели", () => {
-  it("неверный исполнитель — некритичная проверка: partial с долей по весам", () => {
-    const run = createRun(scenario);
-    fillCard(run, { exec: "exec-0" });
-    hit(run, "form-save-close");
-    hit(run, "confirm-ok");
+describe("конец прогона и цель", () => {
+  it("partial: не прошла некритичная проверка, доля по весам", () => {
+    const { run } = startRun(exampleE1());
+    toCardByButton(run);
+    fillCard(run);
+    run.commitField("topic", "Другая тема");
+    saveAndConfirm(run);
     const r = run.result();
     expect(r.outcome).toBe("partial");
-    expect(r.goal?.share).toBeCloseTo(4 / 5);
-    expect(r.goal?.checks.find((c) => c.field === "exec")?.passed).toBe(false);
+    expect(r.goal!.share).toBeCloseTo(5 / 6);
   });
 
-  it("неверный корреспондент — критичная проверка: fail", () => {
-    const run = createRun(scenario);
-    fillCard(run, { corr: "dir-0" });
-    hit(run, "form-save-close");
-    hit(run, "confirm-ok");
-    expect(run.result().outcome).toBe("fail");
-  });
-});
-
-describe("ловушки", () => {
-  it("«Удалить → Да» ведёт на сцену-провал и называет ошибку", () => {
-    const run = createRun(scenario);
-    hit(run, "home-inbox");
-    hit(run, "list-delete");
-    expect(run.scene().id).toBe("list-delete");
-    const r1 = hit(run, "delete-yes");
-    expect(r1).toEqual({ kind: "done", outcome: "fail" });
-    const r = run.result();
-    expect(r.goal?.scene).toBe("deleted");
-    expect(r.traps).toHaveLength(1);
-    expect(r.traps[0].error).toMatch(/Удалил/);
-    expect(r.counts.traps).toBe(1);
-    expect(run.done()).toBe(true);
-  });
-
-  it("«Отмена» в карточке — некритичная ловушка: данные теряются, сценарий идёт дальше", () => {
-    const run = createRun(scenario);
+  it("fail: не прошла критичная проверка", () => {
+    const { run } = startRun(exampleE1());
+    toCardByButton(run);
     fillCard(run);
-    hit(run, "form-cancel");
-    expect(run.scene().id).toBe("list");
-    expect(run.value("num")).toBe("");
-    expect(run.done()).toBe(false);
-    expect(run.result().counts.traps).toBe(1);
-  });
-});
-
-describe("отказ системы и ошибки", () => {
-  it("«Сохранить» с пустыми полями показывает сообщение и считается блокировкой", () => {
-    const run = createRun(scenario);
-    hit(run, "home-inbox");
-    hit(run, "list-create");
-    expect(run.isVisible("save-error")).toBe(false);
-    const r = hit(run, "form-save-close");
-    expect(r.kind).toBe("blocked");
-    expect(run.isVisible("save-error")).toBe(true);
-    expect(run.scene().id).toBe("form");
-    run.expire("save-error");
-    expect(run.isVisible("save-error")).toBe(false);
-    expect(run.result().counts.blocked).toBe(1);
+    run.commitField("num", "ВХ-1");
+    saveAndConfirm(run);
+    expect(run.result()).toMatchObject({ outcome: "fail", goal: { end: "final" } });
   });
 
-  it("клик мимо открытого меню — ошибка и меню закрывается", () => {
-    const run = createRun(scenario);
-    hit(run, "home-inbox");
-    hit(run, "list-file");
-    expect(run.scene().id).toBe("list-menu");
-    const r = run.click(1500, 1100);
-    expect(r).toMatchObject({ kind: "miss", sceneChanged: true });
-    expect(run.scene().id).toBe("list");
-    expect(run.result().counts.misses).toBe(1);
+  it("исследовательский: финал с названием и «Я закончил»", () => {
+    const s = exampleE1();
+    s.kind = "research";
+    delete s.goal;
+    delete s.operations;
+    zone(s, "form-confirm", "confirm-ok").branches = [{ effects: [{ goto: "done" }] }];
+    scene(s, "done").onEnter = { branches: [{ effects: [{ finish: { finale: "Зарегистрировал", target: true } }] }] };
+    const a = startRun(s).run;
+    toCardByButton(a);
+    fillCard(a);
+    saveAndConfirm(a);
+    expect(a.result()).toMatchObject({ outcome: "finale", goal: null, finale: { scene: "done", title: "Зарегистрировал", target: true } });
+    expect(a.result().operations).toBeUndefined();
+    const b = startRun(s).run;
+    expect(b.declare()).toEqual({ kind: "done", outcome: "declared" });
   });
 
-  it("неверный номер — ошибка значения, исправленный — верный", () => {
-    const run = createRun(scenario);
-    hit(run, "home-inbox");
-    hit(run, "list-create");
-    expect(run.commitField("num", "1183")).toEqual({ kind: "value", field: "num", correct: false });
-    expect(run.isWrong("num")).toBe(true);
-    expect(run.commitField("num", "вх 1183")).toEqual({ kind: "value", field: "num", correct: true });
-    expect(run.result().counts.wrongValues).toBe(1);
-  });
-
-  it("щелчок выделяет строку справочника, «Выбрать» без выделения ничего не делает", () => {
-    const run = createRun(scenario);
-    hit(run, "home-inbox");
-    hit(run, "list-create");
-    hit(run, "form-corr");
-    expect(hit(run, "dir-choose")).toEqual({ kind: "none" });
-    hit(run, "dir-0");
-    expect(run.scene().id).toBe("form-dir-sel-0");
-    hit(run, "sel0-row-2");
-    expect(run.scene().id).toBe("form-dir-sel-2");
-    expect(run.value("corr")).toBe("");
-    hit(run, "sel2-choose");
-    expect(run.scene().id).toBe("form");
-    expect(run.value("corr")).toBe("ООО «Ромашка»");
-    expect(run.result().counts.misses).toBe(0);
-  });
-
-  it("двойной щелчок по строке выбирает её сразу: первый щелчок выделяет, второй не ошибка", () => {
-    const run = createRun(scenario);
-    hit(run, "home-inbox");
-    hit(run, "list-create");
-    hit(run, "form-corr");
-    hit(run, "dir-2", "click");
-    expect(hit(run, "sel2-pick", "click")).toEqual({ kind: "none" });
-    hit(run, "sel2-pick", "dblclick");
-    expect(run.scene().id).toBe("form");
-    expect(run.value("corr")).toBe("ООО «Ромашка»");
-    expect(run.result().counts.misses).toBe(0);
-  });
-});
-
-describe("подсказка", () => {
-  it("после трёх ошибок подряд на сцене указывает на зону основного пути", () => {
-    const run = createRun(scenario);
-    run.click(1800, 1150);
-    run.click(1800, 1150);
-    expect(run.hint()).toBeNull();
-    run.click(1800, 1150);
-    expect(run.hint()).toMatchObject({ target: "home-inbox" });
-    hit(run, "home-inbox");
-    expect(run.hint()).toBeNull();
-    expect(run.result().counts.hints).toBe(1);
-  });
-
-  it("в карточке сначала указывает на незаполненное поле ввода", () => {
-    const run = createRun(scenario);
-    hit(run, "home-inbox");
-    hit(run, "list-create");
-    hit(run, "form-corr");
-    hit(run, "dir-2");
-  hit(run, "sel2-choose");
-    for (let i = 0; i < 3; i += 1) run.click(1800, 1150);
-    expect(run.hint()?.target).toBe("num");
-  });
-});
-
-describe("клавиши и копирование", () => {
-  it("Esc закрывает меню как действие в сторону, Ctrl+S в заполненной карточке сохраняет", () => {
-    const run = createRun(scenario);
-    hit(run, "home-inbox");
-    hit(run, "list-file");
-    expect(run.key("Escape")).toMatchObject({ kind: "action", role: "detour" });
-    expect(run.scene().id).toBe("list");
-    hit(run, "list-create");
-    expect(run.key("Ctrl+S").kind).toBe("blocked");
-    hit(run, "form-corr");
-    hit(run, "dir-2");
-  hit(run, "sel2-choose");
-    run.commitField("num", "ВХ-1183");
-    run.commitField("topic", "Запрос коммерческого предложения");
-    hit(run, "form-exec");
-    hit(run, "exec-1");
-    run.key("Ctrl+S");
-    expect(run.scene().id).toBe("form-confirm");
-  });
-
-  it("неописанное сочетание ничего не делает и ошибкой не считается", () => {
-    const run = createRun(scenario);
-    expect(run.key("Ctrl+P")).toEqual({ kind: "none" });
-    expect(run.result().counts.misses).toBe(0);
-  });
-
-  it("копируемая зона: двойной щелчок выделяет, Ctrl+C отдаёт текст", () => {
-    const run = createRun(scenario);
-    hit(run, "home-inbox");
-    expect(hit(run, "list-copy-number", "dblclick")).toEqual({ kind: "select", id: "list-copy-number", text: "ВХ-1182" });
-    expect(run.key("Ctrl+C")).toEqual({ kind: "copy", text: "ВХ-1182" });
-    expect(run.result().events.some((e) => e.type === "copy")).toBe(true);
-  });
-});
-
-describe("досрочный выход и время", () => {
-  it("выход и истечение лимита завершают прохождение без цели", () => {
-    const a = createRun(scenario);
+  it("выход и время; «Я закончил» в контрольном ничего не делает", () => {
+    const a = startRun(exampleE1()).run;
+    expect(a.declare()).toEqual({ kind: "none" });
     expect(a.exit()).toEqual({ kind: "done", outcome: "exited" });
-    expect(a.result().goal).toBeNull();
-    const b = createRun(scenario);
+    const b = startRun(exampleE1()).run;
     expect(b.timeout()).toEqual({ kind: "done", outcome: "timeout" });
     expect(b.click(10, 10)).toEqual({ kind: "none" });
   });
 });
 
-describe("результат", () => {
-  it("носит формат и версию контракта и пишет вход на каждую сцену", () => {
-    const run = createRun(scenario);
-    hit(run, "home-inbox");
+describe("маршруты", () => {
+  it("кнопка «Создать»: вехи — продвижение, маршрут пройден", () => {
+    const { run } = startRun(exampleE1());
+    toCardByButton(run);
+    fillCard(run);
+    saveAndConfirm(run);
     const r = run.result();
-    expect(r.format).toBe("skillum.sim-result");
-    expect(r.version).toBe(2);
-    expect(r.events.filter((e) => e.type === "enter").map((e) => (e as { scene: string }).scene)).toEqual(["home", "list"]);
+    expect(steps(r.events)).toEqual(["idle", "progress", "idle", "idle", "progress", "progress", "progress"]);
+    expect(r.events.find((e) => e.type === "action" && e.id === "list-create")).toMatchObject({ role: "path", step: "progress" });
+    expect(walkedRoutes(run.routes()).map((p) => p.route.id)).toEqual(["toolbar"]);
+  });
+
+  it("Ctrl+N: веха сочетания с клавиатуры, маршрут пройден", () => {
+    const { run } = startRun(exampleE1());
+    clickZone(run, "home-inbox");
+    expect(run.key("Ctrl+N")).toMatchObject({ kind: "action", step: "progress" });
+    fillCard(run);
+    saveAndConfirm(run);
+    expect(run.result().outcome).toBe("success");
+    expect(walkedRoutes(run.routes()).map((p) => p.route.id)).toEqual(["keys"]);
+  });
+
+  it("веха засчитывается один раз: повторный ввод — холостой шаг", () => {
+    const { run } = startRun(exampleE1());
+    toCardByButton(run);
+    run.commitField("num", "ВХ-1183");
+    run.commitField("num", "ВХ-1183");
+    expect(run.counters().idle).toBe(2);
+  });
+
+  it("фол по ловушке: «Отмена» в карточке — провал с названием ошибки маршрута", () => {
+    const { run } = startRun(exampleE1());
+    toCardByButton(run);
+    expect(clickZone(run, "form-cancel")).toEqual({ kind: "done", outcome: "fail" });
+    const r = run.result();
+    expect(r.goal).toMatchObject({ end: "abort", error: "Отменил заполнение карточки — введённые данные потеряны", message: "Карточка закрыта без сохранения" });
+    expect(r.traps[0]).toMatchObject({ id: "form-cancel" });
+    expect(r.events.find((e) => e.type === "action" && e.id === "form-cancel")).toMatchObject({ step: "foul", role: "trap" });
+  });
+
+  it("фол по стрелке: после «Сохранить» следующей должна быть «Зарегистрировать»", () => {
+    const { run } = startRun(exampleE1());
+    toCardByButton(run);
+    run.commitField("num", "ВХ-1183");
+    run.commitField("topic", "Запрос коммерческого предложения");
+    clickZone(run, "form-corr");
+    clickZone(run, "dir-row-2");
+    clickZone(run, "dir-choose");
+    run.commitField("exec", "ivanov");
+    clickZone(run, "form-save-close");
+    clickZone(run, "confirm-cancel");
+    expect(run.commitField("exec", "petrova")).toEqual({ kind: "done", outcome: "fail" });
+    expect(run.result().goal).toMatchObject({ end: "abort", error: "Не подтвердил регистрацию", message: "Регистрацию нужно подтвердить" });
+  });
+
+  it("сход: выбыла часть кандидатов — шаг deviation, роль detour, прогон идёт", () => {
+    const s = exampleE1();
+    s.variants[0].routes!.find((r) => r.id === "keys")!.traps!.push({ scene: "home", on: { zone: "home-outgoing" }, error: "Ушёл в исходящие" });
+    const { run } = startRun(s);
+    expect(clickZone(run, "home-outgoing")).toMatchObject({ kind: "action", step: "deviation" });
+    const r = run.result();
+    expect(r.counts.detours).toBe(1);
+    expect(r.events.find((e) => e.type === "action")).toMatchObject({ role: "detour" });
+    expect(run.done()).toBe(false);
+    expect(run.routes().find((p) => p.route.id === "keys")!.out).toEqual({ error: "Ушёл в исходящие", message: undefined });
+  });
+
+  it("без маршрутов продвижения нет: всё — холостые шаги", () => {
+    const s = exampleE1();
+    delete s.variants[0].routes;
+    const { run } = startRun(s);
+    toCardByButton(run);
+    expect(steps(run.result().events)).toEqual(["idle", "idle"]);
   });
 });
 
-describe("разница сцен", () => {
-  const media = new Map(scenario.media.map((m) => [m.id, m]));
-  const scene = (id: string) => scenario.scenes.find((s) => s.id === id)!;
-
-  it("открытие меню добавляет только меню, фон остаётся", () => {
-    expect(diffScenes(scene("list"), scene("list-menu"), media)).toEqual({
-      keep: ["bg"],
-      add: [expect.objectContaining({ id: "menu" })],
-      remove: [],
-    });
+describe("подсказка при застое", () => {
+  it("три шага без продвижения на старте — к зоне, что ведёт на сцену с вехой", () => {
+    const { run } = startRun(exampleE1());
+    run.click(1900, 1190);
+    run.click(1900, 1190);
+    expect(run.hint()).toBeNull();
+    run.click(1900, 1190);
+    const hint = run.hint()!;
+    expect(hint.target).toBe("zone:home-inbox");
+    expect(hint.text).toBe("Входящие документы — в меню слева");
+    expect(run.result().counts.hints).toBe(1);
+    expect(run.result().events.filter((e) => e.type === "hint")).toHaveLength(1);
   });
 
-  it("переход на другой фон заменяет фон", () => {
-    const d = diffScenes(scene("list"), scene("form"), media);
-    expect(d.keep).toEqual([]);
-    expect(d.remove).toEqual(["bg"]);
+  it("на сцене с непройденными вехами обводятся все разрешённые; продвижение снимает подсказку", () => {
+    const { run } = startRun(exampleE1());
+    toCardByButton(run);
+    run.click(1900, 1190);
+    run.click(1900, 1190);
+    run.click(1900, 1190);
+    const targets = run.hint()!.marks.map((m) => m.target);
+    expect(targets).toEqual(expect.arrayContaining(["field:num", "field:topic", "field:exec", "zone:form-save-close"]));
+    run.commitField("num", "ВХ-1183");
+    expect(run.hint()).toBeNull();
   });
 
-  it("план появления: «после предыдущего» ждёт окончания проявления", () => {
-    const plan = appearSchedule([
-      { id: "a", media: "m", x: 0, y: 0, appear: { effect: "fade", durationMs: 150 } },
-      { id: "b", media: "m", x: 0, y: 0, appear: { mode: "after-previous", effect: "fade", durationMs: 100 } },
-      { id: "c", media: "m", x: 0, y: 0, appear: { mode: "with-previous", delayMs: 50 } },
-    ]);
-    expect(plan.get("a")).toEqual({ delayMs: 0, durationMs: 150, fade: true });
-    expect(plan.get("b")).toEqual({ delayMs: 150, durationMs: 100, fade: true });
-    expect(plan.get("c")).toEqual({ delayMs: 200, durationMs: 0, fade: false });
+  it("неверное поле со сбоем идёт первым", () => {
+    const { run } = startRun(exampleE1());
+    toCardByButton(run);
+    run.commitField("num", "1");
+    run.click(1900, 1190);
+    run.click(1900, 1190);
+    expect(run.hint()!.target).toBe("field:num");
+  });
+
+  it("без маршрутов — только к неверному полю", () => {
+    const s = exampleE1();
+    delete s.variants[0].routes;
+    const a = startRun(s).run;
+    for (let i = 0; i < 5; i += 1) a.click(1900, 1190);
+    expect(a.hint()).toBeNull();
+    const b = startRun(s).run;
+    toCardByButton(b);
+    b.commitField("num", "1");
+    b.click(1900, 1190);
+    expect(b.hint()!.target).toBe("field:num");
+  });
+
+  it("подсказки выключены — их нет", () => {
+    const s = exampleE1();
+    s.settings!.hints = { enabled: false };
+    const { run } = startRun(s);
+    for (let i = 0; i < 5; i += 1) run.click(1900, 1190);
+    expect(run.hint()).toBeNull();
+  });
+});
+
+describe("createRun", () => {
+  it("принимает и сценарий, и плоский вид устройства", () => {
+    const s = exampleE1();
+    const run = createRun(s);
+    expect(createRun(run.scenario).scene().id).toBe("home");
   });
 });

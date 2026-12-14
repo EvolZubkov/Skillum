@@ -5,6 +5,7 @@ import authRouter from "./auth";
 import usersRouter from "./users";
 import groupsRouter from "./groups";
 import questionsRouter from "./questions";
+import scenarioDraftsRouter from "./scenario-drafts";
 import testsRouter from "./tests";
 import attemptsRouter from "./attempts";
 import assignmentsRouter from "./assignments";
@@ -39,6 +40,7 @@ export {
   usersRouter,
   groupsRouter,
   questionsRouter,
+  scenarioDraftsRouter,
   testsRouter,
   attemptsRouter,
   assignmentsRouter,
@@ -96,6 +98,8 @@ export const routerConfig = [
   { path: "/api/saved-filters", router: savedFiltersRouter },
   { path: "/api/users", router: usersRouter },
   { path: "/api/groups", router: groupsRouter },
+  // «Сценарий в ИС», Э1: черновик сценария вопроса — `/:id/scenario-draft…`.
+  { path: "/api/questions", router: scenarioDraftsRouter },
   { path: "/api/questions", router: questionsRouter },
   { path: "/api/tests", router: testsRouter },
   { path: "/api", router: attemptsRouter },
