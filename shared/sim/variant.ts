@@ -4,13 +4,14 @@
  * The scenario as ONE device plays it: the common part merged with one device (`variants[]`)
  * into a flat view — what the engine, the player, the cover and the analytics read.
  *
- * Until several devices arrive (stage Э6) a scenario has exactly one, and the view is of it. The
- * view is derived, never stored and never sent anywhere.
+ * A scenario may have several devices (stage Э6): which one a participant plays is chosen by
+ * `shared/sim/devices` when the run starts, and the view is of that one; without a choice — of the
+ * first. The view is derived, never stored and never sent anywhere.
  *
  * Pure and framework-free.
  */
 import type {
-  Device, FieldDef, FontDef, Goal, Look, MediaItem, OperationDef, Route, Scenario, ScenarioKind, ScenarioMeta, Scene,
+  Device, FieldDef, FontDef, Goal, Look, MediaItem, MenuDef, OperationDef, Route, Scenario, ScenarioKind, ScenarioMeta, Scene,
   Settings, Size, StageDef, Variant,
 } from "./contract";
 import { asScenario, ScenarioReadError, type ScenarioInput } from "./upgrade";
@@ -32,8 +33,14 @@ export interface PlayableScenario {
   media: MediaItem[];
   fields: FieldDef[];
   operations: OperationDef[];
+  /** Menu descriptions (stage Э6); placed on scenes by `scene.menus`. */
+  menus: MenuDef[];
   goal: Goal | null;
   stages: StageDef[];
+  /** The device screen in CSS pixels. */
+  screen: Size;
+  /** Its pixel density. */
+  dpr: number;
   /** The scene size: the screen × DPR. */
   stage: Size;
   /** Scale limits; `null` — no limit. */
@@ -87,8 +94,11 @@ export function playable(input: ScenarioInput | PlayableScenario, deviceId?: str
     media: scenario.media,
     fields: scenario.fields ?? [],
     operations: scenario.operations ?? [],
+    menus: scenario.menus ?? [],
     goal: scenario.goal ?? null,
     stages: scenario.stages ?? [],
+    screen: { ...variant.screen },
+    dpr: variant.dpr ?? 1,
     stage: stageOf(variant),
     scale: {
       min: variant.scale?.min === undefined ? DEFAULT_SCALE.min : variant.scale.min,

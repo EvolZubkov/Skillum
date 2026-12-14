@@ -160,15 +160,19 @@ describe("новый пустой сценарий (карточка 2.1, реш
 });
 
 describe("предустановки компьютеров (подраздел 1.3, только тип «Компьютер» по Р-8)", () => {
-  it("пять предустановок в порядке DevTools, все — компьютеры", () => {
+  it("семь предустановок по площади экрана, все — компьютеры (Э6-8)", () => {
     expect(DESKTOP_PRESETS.map((p) => [p.key, p.title, p.screen.w, p.screen.h, p.dpr])).toEqual([
+      ["laptop-wxga", "Ноутбук WXGA", 1280, 800, 1],
       ["laptop", "Ноутбук", 1366, 768, 1],
+      ["laptop-wxga-plus", "Ноутбук WXGA+", 1440, 900, 2],
       ["laptop-hd-plus", "Ноутбук HD+", 1536, 864, 1.25],
       ["monitor-full-hd", "Монитор Full HD", 1920, 1080, 1],
       ["monitor-wuxga", "Монитор WUXGA", 1920, 1200, 1],
       ["monitor-qhd", "Монитор QHD", 2560, 1440, 1],
     ]);
     expect(DESKTOP_PRESETS.every((p) => p.type === "desktop")).toBe(true);
+    const areas = DESKTOP_PRESETS.map((p) => p.screen.w * p.screen.h);
+    expect(areas).toEqual([...areas].sort((x, y) => x - y));
   });
 
   it("поиск по ключу", () => {

@@ -98,7 +98,9 @@ describe("приём архива", () => {
     const media = result.dataJson!.scenario.media;
     expect(media.every((m) => /^\/api\/media\/asset-\d+$/.test(m.file))).toBe(true);
     expect(storedScenarioErrors(result.dataJson)).toEqual([]);
-  });
+    // The archive is checked twice (on import and stored), each time walking every route with focus in
+    // the search (stage Э6): several seconds under a loaded machine.
+  }, 20_000);
 
   it("папки галереи и шрифты: файлы читаются из вложенной папки и из fonts/, шрифт уходит в медиатеку", async () => {
     const { register } = fakeRegistrar();

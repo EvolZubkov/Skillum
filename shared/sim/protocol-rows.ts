@@ -13,10 +13,14 @@
  * - the column «Цена» holds the system cost the engine counts (Э5-10): `shared/sim/costs`;
  * - a hint and its closing are rows of their own (Э5-11).
  *
+ * Stage Э6 adds the rows of the keyboard and menus with their system costs: a focus step names where
+ * focus went, a menu item reads «Меню «Файл» › «Создать документ»», opening and closing a menu say so,
+ * and a value chosen with a key says «клавиша».
+ *
  * Pure and framework-free.
  */
-import type { ActionCosts, FieldDef, KeyBinding, Scene, SimEvent, Zone } from "./contract";
-import { actionCost, fieldCost, missCost } from "./costs";
+import type { ActionCosts, FieldDef, KeyBinding, MenuDef, Scene, SimEvent, Zone } from "./contract";
+import { actionCost, fieldCost, kindCost, missCost } from "./costs";
 import type { PlayableScenario } from "./variant";
 
 /** The tone of a row's tag: the colours of the editor's `Tag`. */
@@ -32,7 +36,7 @@ export interface ProtocolRow {
   action: string;
   /** A tag beside the action, when the row is worth noticing. */
   tag?: { text: string; tone: ProtocolTagTone };
-  /** How it was done: «мышь», «клавиатура», «набор», «вставка»; empty — not an action. */
+  /** How it was done: «мышь», «клавиатура», «набор», «вставка», «клавиша»; empty — not an action. */
   via: string;
   /** The cost in the engine's units with a decimal comma; «—» — the row costs nothing. */
   cost: string;
@@ -103,6 +107,18 @@ export function protocolRows(events: readonly SimEvent[], scenario: PlayableScen
   const scenes = new Map<string, Scene>(scenario.scenes.map((s) => [s.id, s]));
   const fields = new Map<string, FieldDef>(scenario.fields.map((f) => [f.id, f]));
   const costs: ActionCosts | undefined = scenario.settings.costs;
+  const menus = new Map<string, MenuDef>(scenario.menus.map((m) => [m.id, m]));
+  const menuTitle = (id: string) => `«${menus.get(id)?.title ?? id}»`;
+  const itemTitle = (menu: string, item: string) => `«${menus.get(menu)?.items.find((i) => i.id === item)?.title ?? item}»`;
+  const targetWords = (scene: string, target: string): string => {
+    if (target.startsWith("zone:")) return actionWords(actionOf(scene, target.slice(5)), target.slice(5));
+    if (target.startsWith("field:")) return `«${fieldTitle(target.slice(6))}»`;
+    if (target.startsWith("menu:")) {
+      const [menu, item] = target.slice(5).split("/");
+      return `${menuTitle(menu)} › ${itemTitle(menu, item)}`;
+    }
+    return target;
+  };
   const sceneTitle = (id: string) => scenes.get(id)?.title ?? id;
   const fieldTitle = (id: string) => fields.get(id)?.title ?? id;
   const actionOf = (scene: string, id: string): Zone | KeyBinding | undefined => {
@@ -122,6 +138,14 @@ export function protocolRows(events: readonly SimEvent[], scenario: PlayableScen
       case "enter":
         return { ...base, action: `Вход: ${sceneTitle(e.scene)}`, via: "", cost: "" };
       case "action": {
+        if (e.menu !== undefined) {
+          return {
+            ...base,
+            action: `Меню ${menuTitle(e.menu)} › ${itemTitle(e.menu, e.id)}`,
+            via: e.via === "keyboard" ? "клавиатура" : "мышь",
+            cost: costText(kindCost(e.via === "keyboard" ? "key" : "click", costs)),
+          };
+        }
         const a = actionOf(e.scene, e.id);
         const via = e.via === "keyboard" || (a && "keys" in a) ? "keyboard" : "pointer";
         return {
@@ -135,7 +159,7 @@ export function protocolRows(events: readonly SimEvent[], scenario: PlayableScen
         const a = actionOf(e.scene, e.id);
         return {
           ...base,
-          action: actionWords(a, e.id),
+          action: e.menu !== undefined ? `Меню ${menuTitle(e.menu)} › ${itemTitle(e.menu, e.id)}` : actionWords(a, e.id),
           tag: { text: "отказ", tone: "error" },
           via: e.via === "keyboard" || (a && "keys" in a) ? "клавиатура" : "мышь",
           cost: "—",
@@ -149,9 +173,9 @@ export function protocolRows(events: readonly SimEvent[], scenario: PlayableScen
           ...base,
           action: `${fieldTitle(e.field)} = ${fieldValueWords(def, e.value)}`,
           ...(e.correct === null ? {} : { tag: e.correct ? { text: "верно", tone: "success" as const } : { text: "неверно", tone: "error" as const } }),
-          // The engine writes `via` only for a paste: a text value without it was typed, a flag or a choice was clicked.
-          via: e.via === "paste" ? "вставка" : e.via === "type" || def?.kind === "text" ? "набор" : "мышь",
-          cost: costText(fieldCost(costs)),
+          // The engine writes `via` for a paste and a key: a text value without it was typed, a flag or a choice was clicked.
+          via: e.via === "paste" ? "вставка" : e.via === "key" ? "клавиша" : e.via === "type" || def?.kind === "text" ? "набор" : "мышь",
+          cost: costText(fieldCost(costs, e.via === "key")),
         };
       }
       case "hint":
@@ -180,9 +204,29 @@ export function protocolRows(events: readonly SimEvent[], scenario: PlayableScen
       case "declare":
         return { ...base, action: "Участник завершил", via: "", cost: "—" };
       case "focus":
-        return { ...base, action: `Фокус: ${e.target ?? e.key}`, via: "клавиатура", cost: "—" };
-      case "menu":
-        return { ...base, action: `Меню «${e.menu}»${e.open ? "" : " закрыто"}`, via: e.via === "keyboard" ? "клавиатура" : "мышь", cost: "—" };
+        return {
+          ...base,
+          action: e.target !== undefined ? `${e.key} → ${targetWords(e.scene, e.target)}` : `${e.key} → фокус снят`,
+          via: "клавиатура",
+          cost: costText(kindCost("focus", costs)),
+        };
+      case "menu": {
+        const keyboard = e.via === "keyboard";
+        const kind = menus.get(e.menu)?.kind;
+        if (!e.open) {
+          return { ...base, action: `Меню ${menuTitle(e.menu)} закрыто`, via: keyboard ? "клавиатура" : "мышь", cost: costText(kindCost(keyboard ? "focus" : "click", costs)) };
+        }
+        // Without an item: the bar highlighted by Alt or F10, or a context menu opened on an object.
+        const cost = e.item !== undefined
+          ? kindCost(keyboard ? "key" : "click", costs)
+          : kind === "bar" ? kindCost("focus", costs) : kindCost(keyboard ? "key" : "rightclick", costs);
+        return {
+          ...base,
+          action: e.item !== undefined ? `Меню ${menuTitle(e.menu)} › ${itemTitle(e.menu, e.item)}` : `Меню ${menuTitle(e.menu)}`,
+          via: keyboard ? "клавиатура" : "мышь",
+          cost: costText(cost),
+        };
+      }
     }
   });
 }

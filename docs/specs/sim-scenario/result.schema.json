@@ -157,7 +157,7 @@
             "field": {"type": "string"},
             "value": {"type": "string"},
             "correct": {"type": ["boolean", "null"]},
-            "via": {"enum": ["type", "paste"]}
+            "via": {"enum": ["type", "paste", "key"], "description": "Версия 3: набрано, вставлено (значение содержит вставленный текст целиком) или выбрано клавишей."}
           },
           "required": ["scene", "field", "value", "correct"]
         },
@@ -197,6 +197,7 @@
             "menu": {"type": "string"},
             "item": {"type": "string"},
             "open": {"type": "boolean"},
+            "on": {"type": "string", "description": "Контекстное меню: объект, на котором оно раскрыто (zone:<id>, field:<поле>, element:<id>, scene)."},
             "via": {"enum": ["pointer", "keyboard"]}
           },
           "required": ["scene", "menu", "open", "via"]

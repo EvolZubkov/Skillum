@@ -19,7 +19,7 @@ import { randomUUID } from "node:crypto";
 import { topics, questions, users, testAssignments } from "@shared/schema";
 import type { Scenario } from "@shared/sim/contract";
 import type { Harness } from "../it/db-harness";
-import { exampleE1 } from "../helpers/sim-example";
+import { exampleFull } from "../helpers/sim-example";
 import { storage } from "../../server/storage";
 import { testSettingsService } from "../../server/services/test-settings";
 
@@ -36,8 +36,11 @@ export const KEY_SC1 = `scenario:${SC_1}`;
 export const KEY_SC2 = `scenario:${SC_2}`;
 export const LEARNER_ID = "learner-parity";
 
-/** The reference scenario of the contract (Э1 cut) — a real one, so `/finish` can replay its protocol. */
-export const EXAMPLE_SCENARIO: Scenario = exampleE1();
+/**
+ * The reference scenario of the contract, the full one with menus and focus (stage Э6) — a real one,
+ * so `/finish` can replay its protocol, keyboard and menu steps included.
+ */
+export const EXAMPLE_SCENARIO: Scenario = exampleFull();
 
 /** What a passage varies. Everything else is the same fixture for every passage. */
 export interface FixtureOptions {

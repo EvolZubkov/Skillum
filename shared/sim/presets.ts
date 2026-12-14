@@ -29,9 +29,14 @@ export interface DevicePreset {
   dpr: number;
 }
 
-/** Desktop presets in the order of the device list (as in DevTools). */
+/**
+ * Desktop presets in the order of the device list: by screen area, smallest first (decision Э6-8). The
+ * five of stage Э2 plus the two laptops of the DevTools list, named by their resolution as the monitors are.
+ */
 export const DESKTOP_PRESETS: readonly DevicePreset[] = [
+  { key: "laptop-wxga", title: "Ноутбук WXGA", type: "desktop", screen: { w: 1280, h: 800 }, dpr: 1 },
   { key: "laptop", title: "Ноутбук", type: "desktop", screen: { w: 1366, h: 768 }, dpr: 1 },
+  { key: "laptop-wxga-plus", title: "Ноутбук WXGA+", type: "desktop", screen: { w: 1440, h: 900 }, dpr: 2 },
   { key: "laptop-hd-plus", title: "Ноутбук HD+", type: "desktop", screen: { w: 1536, h: 864 }, dpr: 1.25 },
   { key: "monitor-full-hd", title: "Монитор Full HD", type: "desktop", screen: { w: 1920, h: 1080 }, dpr: 1 },
   { key: "monitor-wuxga", title: "Монитор WUXGA", type: "desktop", screen: { w: 1920, h: 1200 }, dpr: 1 },

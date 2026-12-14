@@ -12,7 +12,9 @@
  *   zone whose «Перейти» goes there, otherwise it says «Перейдите на сцену „…“».
  * - Without routes — only to a wrong field with «Неверный ввод — сбой».
  *
- * The text is the hint of the milestone's object: a zone, a field, a key binding.
+ * The text is the hint of the milestone's object: a zone, a field, a key binding; a menu item has no
+ * hint of its own and is named by its title. A menu item is outlined where the participant sees it: in
+ * the open level, or on the bar item its menu opens from (stage Э6).
  *
  * Pure and framework-free.
  */
@@ -23,7 +25,7 @@ import type { PlayableScenario } from "./variant";
 
 /** One outlined object of a hint. */
 export interface HintMark {
-  /** `zone:<id>`, `field:<field>`, `key:<id>`. */
+  /** `zone:<id>`, `field:<field>`, `key:<id>`, `menu:<menu>/<item>`. */
   target: string;
   box: Box;
   /** Outline: a field place is a rectangle, a zone keeps its own shape. */
@@ -51,6 +53,8 @@ export interface HintContext {
   isVisible(target: string): boolean;
   isActive(zone: Zone): boolean;
   placeActive(place: FieldPlacement): boolean;
+  /** Where a menu item is seen now: its frame in an open level, or the bar item it opens from. */
+  menuMark?(menu: string, item: string): Box | null;
 }
 
 function zoneShape(z: Zone): ZoneShape {
@@ -137,5 +141,8 @@ function markOf(m: Milestone, c: HintContext, fields: Map<string, FieldDef>): Hi
     // A key binding has no place on the screen: the hint names it in words over the whole stage.
     return k ? { target: `key:${k.id}`, box: { x: 0, y: 0, w: 0, h: 0 }, shape: { x: 0, y: 0, w: 0, h: 0 }, text: k.hint ?? k.keys } : null;
   }
-  return null;
+  const box = c.menuMark?.(on.menu, on.item) ?? null;
+  if (!box) return null;
+  const title = c.scenario.menus.find((x) => x.id === on.menu)?.items.find((i) => i.id === on.item)?.title ?? on.item;
+  return { target: `menu:${on.menu}/${on.item}`, box, shape: { ...box }, text: `«${title}»` };
 }

@@ -29,6 +29,9 @@ export interface ProblemTarget {
 export function problemTarget(w: IssueWhere): ProblemTarget {
   if (w.kind === "event") return { tab: "reactions", select: w };
   if (w.kind === "font") return { tab: "structure", select: { kind: "look" }, fonts: true };
+  // Menus have no node of their own in the tree until stage Э7: a description leads to the scenario, a place to its scene.
+  if (w.kind === "menu") return { tab: "structure", select: { kind: "scenario" } };
+  if (w.kind === "menuPlace") return { tab: "structure", select: { kind: "scene", device: w.device, scene: w.scene } };
   return { tab: "structure", select: w };
 }
 
@@ -70,6 +73,8 @@ export function whereLabel(s: Scenario, w: IssueWhere): string {
     case "fieldPlace": return path(sceneTitle, s.fields?.find((f) => f.id === w.field)?.title ?? w.field);
     case "event": return path(sceneTitle, scene ? eventTitle(s, scene, eventOf(w.event)) : w.event);
     case "route": return path("Маршруты", device?.routes?.find((r) => r.id === w.route)?.title ?? w.route);
+    case "menu": return path("Меню", s.menus?.find((m) => m.id === w.menu)?.title ?? w.menu);
+    case "menuPlace": return path(sceneTitle, `Меню «${s.menus?.find((m) => m.id === w.menu)?.title ?? w.menu}»`);
   }
 }
 

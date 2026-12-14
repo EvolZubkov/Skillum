@@ -57,6 +57,13 @@ function toCard(player: MountedPlayer): void {
 
 const inputOf = (label: string) => $<HTMLInputElement>(`.tbsim__input[aria-label="${label}"]`)!;
 
+/** A paste event carrying the text (jsdom has no `ClipboardEvent` data of its own). */
+function pasteOf(text: string): Event {
+  const e = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(e, "clipboardData", { value: { getData: () => text } });
+  return e;
+}
+
 describe("текстовое поле", () => {
   it("вид из look: шрифт, размер, цвет, рамка, курсор; фокус меняет рамку", () => {
     const p = mount(exampleE1());
@@ -78,7 +85,7 @@ describe("текстовое поле", () => {
     toCard(p);
     const num = inputOf("Рег. номер");
     num.focus();
-    num.dispatchEvent(new Event("paste", { bubbles: true, cancelable: true }));
+    num.dispatchEvent(pasteOf("ВХ-1183"));
     num.value = "ВХ-1183";
     num.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(p.run!.value("num")).toBe("ВХ-1183");
@@ -91,6 +98,22 @@ describe("текстовое поле", () => {
       ["num", "paste"],
       ["topic", "type"],
     ]);
+  });
+
+  it("вставленное изменено до фиксации — значение набрано (Э6-4); дописано — вставлено", () => {
+    const p = mount(exampleE1());
+    toCard(p);
+    const num = inputOf("Рег. номер");
+    num.focus();
+    num.dispatchEvent(pasteOf("ВХ-1183"));
+    num.value = "ВХ-1184";
+    num.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    num.focus();
+    num.dispatchEvent(pasteOf("ВХ-118"));
+    num.value = "ВХ-1183";
+    num.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    const values = p.run!.result().events.filter((e) => e.type === "value");
+    expect(values.map((e) => e.type === "value" && (e.via ?? "type"))).toEqual(["type", "paste"]);
   });
 
   it("вставка в поле без разрешения отменяется", () => {

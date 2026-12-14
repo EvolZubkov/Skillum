@@ -21,9 +21,20 @@
  * - `a<id>` — action by the pointer, `b<id>` — refused action by the pointer;
  * - `A<id>`, `B<id>` — the same from the keyboard: a key binding, a zone from the keyboard
  *   (version 3);
+ * - `i<menu>/<item>`, `I<menu>/<item>` — a menu item done by the pointer and from the keyboard;
+ *   `j<menu>/<item>`, `J<menu>/<item>` — refused (version 3);
  * - `m<x>,<y>` — miss at stage coordinates;
- * - `v<field>=<value>` — committed value, typed or chosen; `p<field>=<value>` — pasted (version 3).
+ * - `v<field>=<value>` — committed value, typed or chosen; `p<field>=<value>` — pasted;
+ *   `q<field>=<value>` — chosen with a key: Space on a check box, an arrow in a choice (version 3).
  *   A check box writes `true` / `false`, a choice — its option's value;
+ * - `k<key>=<target>` — a focus step: the key and where focus went (`zone:<id>`, `field:<field>`,
+ *   `menu:<menu>/<item>`; empty — nowhere) (version 3);
+ * - `l<menu>/<item>`, `L<menu>/<item>` — a menu level opened by the pointer and from the keyboard;
+ *   an empty item — the root of the menu: the bar highlighted by Alt or F10, a context menu, then
+ *   with `=<object>` it was opened on (version 3);
+ * - `c<menu>`, `C<menu>` — menu levels closed by the pointer and from the keyboard: the menu of the
+ *   place — everything, the menu of the top level — that level (version 3);
+ * - `h` — the participant closed the hint (version 3);
  * - `d` — «Я закончил» (research scenarios, version 2);
  * - `x` — exit, `o` — timeout;
  * - `z` — the end of the run, last: its time makes the duration, which a replay cannot know (the
@@ -32,9 +43,7 @@
  * Versions. A protocol without letters of versions 2 and 3 is written as version 1, with `d` and
  * without letters of version 3 — as version 2, otherwise — as version 3: a protocol is written in
  * the oldest version that can carry it. The decoder reads all three; a letter of a newer version
- * in an older string marks damage, and the string is rejected. Letters of version 3 beyond the
- * scope of stage Э1 — menu items, focus steps, menu levels, a closed hint — are not written yet:
- * the player of stage Э1 has none of them.
+ * in an older string marks damage, and the string is rejected.
  *
  * Ids, fields and values are escaped: `%`, `;`, `@`, `=`, `,`, `~`, `/` and whitespace become
  * `%XX`. Whitespace matters because the report parser trims cells, and a chunk boundary may fall
@@ -77,7 +86,9 @@ export const SIM_PROTOCOL_PREFIX = "sim_";
 const CHUNK_MARK = "~";
 
 /** An input event of the protocol — what a replay needs. */
-export type ProtocolInput = Extract<SimEvent, { type: "action" | "blocked" | "miss" | "value" | "declare" | "exit" | "timeout" }>;
+export type ProtocolInput = Extract<SimEvent, {
+  type: "action" | "blocked" | "miss" | "value" | "declare" | "exit" | "timeout" | "focus" | "menu" | "hintclose";
+}>;
 
 /** A decoded protocol. */
 export interface DecodedProtocol {
@@ -119,18 +130,30 @@ export function encodeProtocol(events: readonly SimEvent[] | null | undefined, d
       case "action":
       case "blocked": {
         const keyboard = event.via === "keyboard";
-        if (keyboard) needs(3);
-        const letter = event.type === "action" ? "a" : "b";
-        body = `${keyboard ? letter.toUpperCase() : letter}${escape(event.id)}`;
+        if (keyboard || event.menu !== undefined) needs(3);
+        const letter = event.menu !== undefined ? (event.type === "action" ? "i" : "j") : event.type === "action" ? "a" : "b";
+        const what = event.menu !== undefined ? `${escape(event.menu)}/${escape(event.id)}` : escape(event.id);
+        body = `${keyboard ? letter.toUpperCase() : letter}${what}`;
         break;
       }
       case "miss": body = `m${escape(String(event.x))},${escape(String(event.y))}`; break;
       case "value": {
-        const pasted = event.via === "paste";
-        if (pasted) needs(3);
-        body = `${pasted ? "p" : "v"}${escape(event.field)}=${escape(event.value)}`;
+        const letter = event.via === "paste" ? "p" : event.via === "key" ? "q" : "v";
+        if (letter !== "v") needs(3);
+        body = `${letter}${escape(event.field)}=${escape(event.value)}`;
         break;
       }
+      case "focus": body = `k${escape(event.key)}=${escape(event.target ?? "")}`; needs(3); break;
+      case "menu": {
+        const keyboard = event.via === "keyboard";
+        needs(3);
+        if (event.open) {
+          const on = event.on !== undefined ? `=${escape(event.on)}` : "";
+          body = `${keyboard ? "L" : "l"}${escape(event.menu)}/${escape(event.item ?? "")}${on}`;
+        } else body = `${keyboard ? "C" : "c"}${escape(event.menu)}`;
+        break;
+      }
+      case "hintclose": body = "h"; needs(3); break;
       case "declare": body = "d"; needs(DECLARE_VERSION); break;
       case "exit": body = "x"; break;
       case "timeout": body = "o"; break;
@@ -200,16 +223,62 @@ export function decodeProtocol(encoded: string | null | undefined): DecodedProto
         break;
       }
       case "v":
-      case "p": {
+      case "p":
+      case "q": {
         const eq = body.indexOf("=");
         if (eq < 1) return null;
-        if (kind === "p" && version < 3) return null;
+        if (kind !== "v" && version < 3) return null;
         out.push({
           t, type: "value", scene: "", field: unescape(body.slice(0, eq)), value: unescape(body.slice(eq + 1)), correct: null,
-          ...(kind === "p" ? { via: "paste" as const } : {}),
+          ...(kind === "p" ? { via: "paste" as const } : kind === "q" ? { via: "key" as const } : {}),
         });
         break;
       }
+      case "i":
+      case "I":
+      case "j":
+      case "J": {
+        const slash = body.indexOf("/");
+        if (version < 3 || slash < 1 || slash === body.length - 1) return null;
+        const keyboard = kind === "I" || kind === "J";
+        const menu = unescape(body.slice(0, slash));
+        const id = unescape(body.slice(slash + 1));
+        const via = keyboard ? { via: "keyboard" as const } : {};
+        out.push(kind === "i" || kind === "I"
+          ? { t, type: "action", scene: "", id, menu, ...via }
+          : { t, type: "blocked", scene: "", id, menu, ...via });
+        break;
+      }
+      case "k": {
+        const eq = body.indexOf("=");
+        if (version < 3 || eq < 1) return null;
+        const target = unescape(body.slice(eq + 1));
+        out.push({ t, type: "focus", scene: "", key: unescape(body.slice(0, eq)), ...(target ? { target } : {}) });
+        break;
+      }
+      case "l":
+      case "L": {
+        const slash = body.indexOf("/");
+        if (version < 3 || slash < 1) return null;
+        const rest = body.slice(slash + 1);
+        const eq = rest.indexOf("=");
+        const item = unescape(eq < 0 ? rest : rest.slice(0, eq));
+        const on = eq < 0 ? undefined : unescape(rest.slice(eq + 1));
+        out.push({
+          t, type: "menu", scene: "", menu: unescape(body.slice(0, slash)), open: true, via: kind === "L" ? "keyboard" : "pointer",
+          ...(item ? { item } : {}), ...(on ? { on } : {}),
+        });
+        break;
+      }
+      case "c":
+      case "C":
+        if (version < 3 || !body) return null;
+        out.push({ t, type: "menu", scene: "", menu: unescape(body), open: false, via: kind === "C" ? "keyboard" : "pointer" });
+        break;
+      case "h":
+        if (version < 3 || body) return null;
+        out.push({ t, type: "hintclose", scene: "" });
+        break;
       case "d":
         if (body || version < DECLARE_VERSION) return null;
         out.push({ t, type: "declare" });

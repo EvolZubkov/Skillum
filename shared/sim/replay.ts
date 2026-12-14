@@ -10,9 +10,11 @@
  * result THAT produces. A forged outcome without a protocol leading to it grades as nothing.
  *
  * What the protocol records is enough to replay: actions and refusals by id and the way they were
- * done (pointer or keyboard), misses by coordinates, committed values and whether they were
- * pasted, «Я закончил», exit and timeout. Entering scenes, operations, hints and goals are not
- * inputs — the engine derives them itself.
+ * done (pointer or keyboard), menu items by menu and id, misses by coordinates, committed values
+ * and how they were entered (typed, pasted, by key), focus steps with where focus went, menu levels
+ * opened and closed, a hint closed by the participant, «Я закончил», exit and timeout (stage Э6:
+ * without focus steps and menu levels neither the cost nor the route could be restored). Entering
+ * scenes, operations, hints and goals are not inputs — the engine derives them itself.
  *
  * Time. The protocol's timestamps are the run's clock: each input happens at its own `t`, and
  * delayed reactions (`delayMs`) fire at the same moments as in the live run — the engine fires
@@ -101,7 +103,8 @@ export function replayRun(scenario: ScenarioInput | PlayableScenario, posted: un
     switch (event.type) {
       case "action":
       case "blocked": {
-        const reaction = run.trigger(event.id, event.via === "keyboard" ? "keyboard" : "pointer");
+        const via = event.via === "keyboard" ? "keyboard" : "pointer";
+        const reaction = event.menu !== undefined ? run.chooseItem(event.menu, event.id, via) : run.trigger(event.id, via);
         const expected = event.type === "blocked" ? "blocked" : null;
         if (!reaction || (expected === "blocked") !== (reaction.kind === "blocked")) consistent = false;
         break;
@@ -119,10 +122,23 @@ export function replayRun(scenario: ScenarioInput | PlayableScenario, posted: un
         run.missAt(event.x, event.y);
         break;
       case "value": {
-        const reaction = run.commitField(event.field, valueOf(event.field, String(event.value)), event.via === "paste" ? "paste" : "type");
+        const via = event.via === "paste" || event.via === "key" ? event.via : "type";
+        const reaction = run.commitField(event.field, valueOf(event.field, String(event.value)), via);
         if (reaction.kind === "none") consistent = false;
         break;
       }
+      case "focus":
+        if (!run.focusStep(event.key, event.target ?? null)) consistent = false;
+        break;
+      case "menu": {
+        const via = event.via === "keyboard" ? "keyboard" : "pointer";
+        const reaction = event.open ? run.openMenu(event.menu, event.item, via, event.on) : run.closeMenu(event.menu, via);
+        if (!reaction) consistent = false;
+        break;
+      }
+      case "hintclose":
+        if (run.closeHint().kind !== "hintclose") consistent = false;
+        break;
       case "declare":
         run.declare();
         break;

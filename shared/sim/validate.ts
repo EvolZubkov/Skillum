@@ -2,8 +2,9 @@
  * @module shared/sim/validate
  *
  * The checks of a scenario of contract version 3 (`docs/specs/sim-scenario/exchange-format.md`,
- * section 11, and subsection 2.6 of `v2-design.md` in the scope of stage Э1): what makes a
- * `scenario.json` unplayable or wrong, said in words an author can act on.
+ * section 11, and subsection 2.6 of `v2-design.md`): what makes a `scenario.json` unplayable or
+ * wrong, said in words an author can act on. Since stage Э6 menus, focus and several devices are
+ * checked like everything else rather than refused (PLAN_sim_e6_model.md, task 1).
  *
  * Errors and warnings are the two levels of decision 102: a draft is saved whatever its errors,
  * publication and archive import are refused while there are any; warnings never block.
@@ -11,8 +12,7 @@
  * The run goes in three layers, each only on what the previous one let through:
  * 1. the version — anything but version 3 is «Сценарий старого формата, загрузите его заново»;
  * 2. the SHAPE, against `scenario.schema.json` itself (`./schema-check`) — unknown fields,
- *    types, ranges, patterns; plus the fields the format describes but the player executes only
- *    from stage Э6 (PLAN_sim_e1_model.md, Э1-4);
+ *    types, ranges, patterns;
  * 3. the MODEL — references, geometry, reaction rules, the end of a run, reachability, routes;
  *    on a sound model, every route is walked to the finale (`./optimum`).
  *
@@ -34,6 +34,8 @@ import {
   type EventRef,
   type FieldDef,
   type FieldPlacement,
+  type MenuDef,
+  type MenuPlace,
   type Reactions,
   type Route,
   type Scenario,
@@ -42,6 +44,7 @@ import {
   type Variant,
   type Zone,
 } from "./contract";
+import { focusOrder, keyboardZone } from "./focus";
 import { boundsOf, polygonProblem } from "./geometry";
 import {
   MAX_FONT_BYTES,
@@ -52,7 +55,9 @@ import {
   type FontFormat,
   type ImageFormat,
 } from "./limits";
+import { isDouble, itemReactions, levelOf, menuOnScene, placeMenus } from "./menus";
 import { MAX_STATES, routeCost } from "./optimum";
+import { sameOn } from "./routes";
 import { SCREENSHOT_ELEMENT_ID } from "./presets";
 import { checkSchema, type SchemaDoc } from "./schema-check";
 import { OLD_FORMAT_REASON, type ScenarioInput } from "./upgrade";
@@ -114,7 +119,11 @@ export type IssueWhere =
    */
   /** `branch` — the branch the problem is about, from 0 (a branch that never fires). */
   | { kind: "event"; device: string; scene: string; event: string; branch?: number }
-  | { kind: "route"; device: string; route: string };
+  | { kind: "route"; device: string; route: string }
+  /** A menu description (stage Э6). */
+  | { kind: "menu"; menu: string }
+  /** A menu placed on a scene (stage Э6). */
+  | { kind: "menuPlace"; device: string; scene: string; menu: string };
 
 /** One problem with its level and place. */
 export interface ValidationIssue {
@@ -158,9 +167,6 @@ function eventPlace(at: IssueWhere): IssueWhere {
 // deleted, cards 5.9 and 8.16) is kept as `{ all: [] }` and reported by the model check in plain words.
 const OPTIONAL_ITEMS = ["scenario.media", "variant.scenes", "goal.checks", "when.all", "termsAll.all"] as const;
 
-/** Why a field of stage Э6 is refused (PLAN_sim_e1_model.md, Э1-4). */
-export const NEXT_RELEASE_REASON = "Меню, порядок обхода и несколько устройств появятся в следующем выпуске";
-
 const STORED_FILE = /^\/api\/media\/[A-Za-z0-9-]+$/;
 
 /**
@@ -201,7 +207,6 @@ export function validateScenario(input: unknown, options: ValidateOptions): Vali
 
   // ── Layer 2: the shape ──
   const errors = checkShape(input, options.mode);
-  errors.push(...nextReleaseFields(input));
   if (errors.length) return fileErrors(errors);
 
   // ── Layer 3: the model ──
@@ -260,43 +265,6 @@ function checkShape(input: Obj, mode: ValidateOptions["mode"]): string[] {
   return errors;
 }
 
-/** The fields the format describes but the player executes only from stage Э6 (Э1-4). */
-function nextReleaseFields(doc: Obj): string[] {
-  const found: string[] = [];
-  const add = (where: string) => found.push(`${where}: ${NEXT_RELEASE_REASON}`);
-  if (doc.menus !== undefined) add("menus");
-  const look = isObj(doc.look) ? doc.look : {};
-  if (look.focusRing !== undefined) add("look › focusRing");
-  const settings = isObj(doc.settings) ? doc.settings : {};
-  if (isObj(settings.costs) && settings.costs.focus !== undefined) add("settings › costs › focus");
-  const variants = Array.isArray(doc.variants) ? doc.variants.filter(isObj) : [];
-  if (variants.length > 1) add("variants");
-  for (const v of variants) {
-    const vid = String(v.id);
-    for (const s of Array.isArray(v.scenes) ? v.scenes.filter(isObj) : []) {
-      const where = `variants › ${vid} › scenes › ${String(s.id)}`;
-      if (s.menus !== undefined) add(`${where} › menus`);
-      if (s.focus !== undefined) add(`${where} › focus`);
-      for (const z of Array.isArray(s.zones) ? s.zones.filter(isObj) : []) {
-        if (z.focusMedia !== undefined) add(`${where} › zones › ${String(z.id)} › focusMedia`);
-      }
-    }
-    for (const r of Array.isArray(v.routes) ? v.routes.filter(isObj) : []) {
-      const where = `variants › ${vid} › routes › ${String(r.id)}`;
-      for (const m of Array.isArray(r.milestones) ? r.milestones.filter(isObj) : []) {
-        if (isObj(m.on) && "menu" in m.on) add(`${where} › milestones › ${String(m.id)}`);
-        // A key binding is always done with the keyboard; telling pointer from keyboard on a zone needs
-        // keyboard activation of zones, which arrives with focus.
-        else if ((m.via === "pointer" || m.via === "keyboard") && !(isObj(m.on) && "key" in m.on)) add(`${where} › milestones › ${String(m.id)} › via`);
-      }
-      for (const [i, t] of (Array.isArray(r.traps) ? r.traps.filter(isObj) : []).entries()) {
-        if (isObj(t.on) && "menu" in t.on) add(`${where} › traps › [${i + 1}]`);
-      }
-    }
-  }
-  return found;
-}
-
 // ── Layer 3 ──────────────────────────────────────────────────────────────────
 
 /** Where a condition stands: it decides which conditions are allowed. */
@@ -320,6 +288,7 @@ class ModelCheck {
   private readonly fields = new Map<string, FieldDef>();
   private readonly operations = new Set<string>();
   private readonly media = new Set<string>();
+  private readonly menus = new Map<string, MenuDef>();
   private readonly control: boolean;
 
   constructor(private readonly s: Scenario, private readonly options: ValidateOptions) {
@@ -331,6 +300,8 @@ class ModelCheck {
     this.checkLibrary();
     this.checkFonts();
     this.checkFields();
+    this.checkMenus();
+    this.checkPresets();
     this.checkGoal();
     for (const v of this.s.variants) this.checkVariant(v);
     // Walking the routes needs a sound model: on a broken one it would only repeat the errors.
@@ -396,6 +367,7 @@ class ModelCheck {
       ["Сцена", inScenes((v, sc) => [[sc.id, { kind: "scene", device: v.id, scene: sc.id }]])],
       ["Зона", inScenes((v, sc) => (sc.zones ?? []).map((z) => [z.id, { kind: "zone", device: v.id, scene: sc.id, zone: z.id }]))],
       ["Сочетание клавиш", inScenes((v, sc) => (sc.keys ?? []).map((k) => [k.id, { kind: "key", device: v.id, scene: sc.id, key: k.id }]))],
+      ["Меню", (s.menus ?? []).map((m) => [m.id, { kind: "menu", menu: m.id }])],
       ["Маршрут", s.variants.flatMap((v) => (v.routes ?? []).map((r): Placed => [r.id, { kind: "route", device: v.id, route: r.id }]))],
     ];
     for (const [what, placed] of groups) {
@@ -700,6 +672,13 @@ class ModelCheck {
     }
 
     if (sc.onEnter) this.checkReactions(sc.onEnter, "enter", `${where}: вход на сцену`, scope, scenes, graph);
+    for (const z of sc.zones ?? []) {
+      if (z.focusMedia !== undefined && !this.media.has(z.focusMedia)) {
+        this.err(`${where}: зона ${z.id} — изображения в фокусе ${z.focusMedia} нет в библиотеке`, { kind: "zone", ...at, zone: z.id });
+      }
+    }
+    this.checkFocus(sc, where);
+    this.checkMenuPlaces(v, sc, size, scope, scenes, graph);
   }
 
   private checkZoneShape(z: Zone, size: Size, what: string): void {
@@ -889,6 +868,10 @@ class ModelCheck {
       for (const z of sc.zones ?? []) collect(z);
       for (const k of sc.keys ?? []) collect(k);
       for (const p of sc.fields ?? []) collect(p.onCommit);
+      for (const place of sc.menus ?? []) {
+        for (const id of placeMenus(this.menus, place)) for (const i of this.menus.get(id)!.items) collect(itemReactions(place, i));
+        collect(place.close);
+      }
     }
     const read = new Set<string>();
     for (const c of this.s.goal.checks) {
@@ -905,7 +888,7 @@ class ModelCheck {
     }
   }
 
-  /** Routes in the scope of stage Э1: references, arrows, duplicates, ratings (subsection 2.6). */
+  /** Routes: references, ways, arrows, duplicates, ratings (subsection 2.6). */
   private checkRoutes(v: Variant, scenes: Map<string, Scene>, graph: SceneGraph): void {
     const routes = v.routes ?? [];
     if (!routes.length) return;
@@ -928,12 +911,23 @@ class ModelCheck {
     for (const m of r.milestones) {
       const at = `${what}: веха ${m.id}`;
       const sc = m.scene !== undefined ? scenes.get(m.scene) : undefined;
-      if (m.scene === undefined) { this.err(`${at}: не задана сцена`); continue; }
+      if (m.scene === undefined) {
+        // A menu milestone without a scene counts on any scene with the menu (decision 58).
+        if (isObj(m.on) && "menu" in m.on) {
+          const on = m.on;
+          if (this.checkMenuRef(on, at) && !scenes.size) continue;
+          if (this.menus.get(on.menu)?.items.some((i) => i.id === on.item) && ![...scenes.values()].some((x) => menuOnScene(x, this.menus, on.menu))) {
+            this.err(`${at}: меню ${on.menu} нет ни на одной сцене устройства`);
+          }
+          this.checkVia(m, null, at);
+          continue;
+        }
+        this.err(`${at}: не задана сцена`);
+        continue;
+      }
       if (!sc) { this.err(`${at}: сцены ${m.scene} нет`); continue; }
       const field = this.checkEventRef(m.on, sc, at);
-      if (m.on === "enter" && m.via !== undefined) this.err(`${at}: у входа на сцену способа нет`);
-      if ((m.via === "type" || m.via === "paste") && !(isObj(m.on) && "field" in m.on)) this.err(`${at}: способ «ввод» или «вставка» бывает только у вехи поля`);
-      if (m.via === "pointer" && isObj(m.on) && "key" in m.on) this.err(`${at}: сочетание клавиш мышью не задействовать`);
+      this.checkVia(m, sc, at);
       if (m.via === "paste" && field && !this.fields.get(field)?.allowPaste) this.err(`${at}: в поле ${field} вставка запрещена`);
       // Without `when` a field milestone means «the value is correct», or «any value» when the
       // field has no correct value (decision 99): nothing to check.
@@ -976,7 +970,7 @@ class ModelCheck {
       for (let j = i + 1; j < r.milestones.length; j += 1) {
         const a = r.milestones[i];
         const b = r.milestones[j];
-        if (a.scene !== b.scene || JSON.stringify(a.on) !== JSON.stringify(b.on)) continue;
+        if (a.scene !== b.scene || !sameOn(a.on, b.on)) continue;
         if (pathExists(next, a.id, b.id) || pathExists(next, b.id, a.id)) continue;
         this.warn(`${what}: вехи ${a.id} и ${b.id} на одном событии без стрелки между ними — задайте порядок стрелкой, иначе они неразличимы`);
       }
@@ -1000,7 +994,181 @@ class ModelCheck {
       if (!(sc.fields ?? []).some((p) => p.field === on.field)) this.err(`${what}: на сцене ${sceneName(sc)} нет поля ${on.field}`);
       return on.field;
     }
+    if (this.checkMenuRef(on, what) && !menuOnScene(sc, this.menus, on.menu)) {
+      this.err(`${what}: на сцене ${sceneName(sc)} нет меню «${menuName(this.menus.get(on.menu)!)}»`);
+    }
     return null;
+  }
+
+  /** A menu item event names an existing menu and item; answers whether it does. */
+  private checkMenuRef(on: { menu: string; item: string }, what: string): boolean {
+    const def = this.menus.get(on.menu);
+    if (!def) { this.err(`${what}: меню ${on.menu} нет`); return false; }
+    if (!def.items.some((i) => i.id === on.item)) { this.err(`${what}: в меню «${menuName(def)}» нет пункта ${on.item}`); return false; }
+    return true;
+  }
+
+  /**
+   * The way of a milestone fits its kind (subsection 2.6): none at a scene entry; `type` / `paste` only
+   * at a field; `pointer` / `keyboard` at a zone, a key binding or a menu item; a key binding is never
+   * done with the mouse; a zone the keyboard cannot reach is never done from it.
+   */
+  private checkVia(m: { on: EventRef; via?: string }, sc: Scene | null, at: string): void {
+    const on = m.on;
+    if (m.via === undefined) return;
+    if (on === "enter") { this.err(`${at}: у входа на сцену способа нет`); return; }
+    if ((m.via === "type" || m.via === "paste") && !("field" in on)) this.err(`${at}: способ «ввод» или «вставка» бывает только у вехи поля`);
+    if ((m.via === "pointer" || m.via === "keyboard") && "field" in on) this.err(`${at}: способ «мышью» или «с клавиатуры» бывает у зоны, сочетания клавиш и пункта меню`);
+    if (m.via === "pointer" && "key" in on) this.err(`${at}: сочетание клавиш мышью не задействовать`);
+    if (m.via === "keyboard" && "zone" in on && sc) {
+      const z = (sc.zones ?? []).find((x) => x.id === on.zone);
+      if (z && (!keyboardZone(z) || !focusOrder(sc).includes(`zone:${z.id}`))) {
+        this.err(`${at}: зону ${z.id} не задействовать с клавиатуры — её нет в порядке обхода или её действие не клик`);
+      }
+    }
+  }
+
+  /** Menu descriptions: items, access keys, submenus (decision 58, subsection 2.6). */
+  private checkMenus(): void {
+    for (const m of this.s.menus ?? []) this.menus.set(m.id, m);
+    for (const m of this.s.menus ?? []) this.within({ kind: "menu", menu: m.id }, () => {
+      const what = `Меню «${menuName(m)}»`;
+      for (const id of repeated(m.items.map((i) => i.id))) this.err(`${what}: пункт ${id} повторяется`);
+      for (const k of repeated(m.items.filter((i) => i.key !== undefined).map((i) => i.key!.toLocaleLowerCase("ru")))) {
+        this.err(`${what}: клавиша доступа ${k.toLocaleUpperCase("ru")} у двух пунктов`);
+      }
+      for (const i of m.items) {
+        if (i.submenu === undefined) continue;
+        const sub = this.menus.get(i.submenu);
+        if (!sub) this.err(`${what}: у пункта «${i.title}» подменю ${i.submenu} нет`);
+        else if (sub.kind !== "drop") this.err(`${what}: у пункта «${i.title}» подменю — не выпадающее меню`);
+      }
+      if (this.submenuLoop(m.id)) this.err(`${what}: подменю вложены по кругу`);
+    });
+  }
+
+  /** Does a chain of submenus lead from a menu back to it? */
+  private submenuLoop(start: string): boolean {
+    const seen = new Set<string>();
+    const walk = (id: string): boolean => {
+      for (const i of this.menus.get(id)?.items ?? []) {
+        if (i.submenu === undefined) continue;
+        if (i.submenu === start) return true;
+        if (seen.has(i.submenu)) continue;
+        seen.add(i.submenu);
+        if (walk(i.submenu)) return true;
+      }
+      return false;
+    };
+    return walk(start);
+  }
+
+  /** Devices are unique by preset; `custom` may repeat (v2-design, subsection 1.3). */
+  private checkPresets(): void {
+    for (const key of repeated(this.s.variants.map((v) => v.preset).filter((p) => p !== "custom"))) {
+      const twins = this.s.variants.filter((v) => v.preset === key);
+      this.err(`Устройства «${twins[0].title}» и «${twins[1].title}»: одна предустановка ${key}`, { kind: "device", device: twins[1].id });
+    }
+  }
+
+  /** The Tab order of a scene: existing objects of the scene a keyboard reaches; `initial` and `default` from it. */
+  private checkFocus(sc: Scene, where: string): void {
+    const f = sc.focus;
+    if (!f) return;
+    for (const t of repeated(f.order ?? [])) this.err(`${where}: ${t} в порядке обхода дважды`);
+    for (const t of f.order ?? []) {
+      const id = t.slice(t.indexOf(":") + 1);
+      if (t.startsWith("zone:")) {
+        const z = (sc.zones ?? []).find((x) => x.id === id);
+        if (!z) this.err(`${where}: в порядке обхода зона ${id}, а её на этой сцене нет`);
+        else if (!keyboardZone(z)) this.err(`${where}: в порядке обхода зона ${id}, а её не задействовать с клавиатуры — действие не клик`);
+      } else {
+        const p = (sc.fields ?? []).find((x) => x.field === id);
+        if (!p) this.err(`${where}: в порядке обхода поле ${id}, а его на этой сцене нет`);
+        else if (p.editable === false) this.err(`${where}: в порядке обхода поле ${id}, а оно не редактируется`);
+      }
+    }
+    const order = focusOrder(sc);
+    if (f.initial !== undefined && !order.includes(f.initial)) this.err(`${where}: фокус при входе ${f.initial} — не из порядка обхода`);
+    if (f.default !== undefined && !order.includes(`zone:${f.default}`)) this.err(`${where}: кнопка по умолчанию ${f.default} — не из порядка обхода`);
+  }
+
+  /** Menu places of a scene (decisions 58, 60; subsection 2.6). */
+  private checkMenuPlaces(v: Variant, sc: Scene, size: Size, scope: SceneScope, scenes: Map<string, Scene>, graph: SceneGraph): void {
+    const places = sc.menus ?? [];
+    if (!places.length) return;
+    const where = sceneLabel(sc);
+    if (places.filter((p) => this.menus.get(p.menu)?.kind === "bar").length > 1) this.err(`${where}: больше одной строки меню`);
+    const contextOn = new Set<string>();
+    for (const p of places) {
+      this.within({ kind: "menuPlace", device: v.id, scene: sc.id, menu: p.menu }, () => this.checkMenuPlace(v, sc, p, size, scope, scenes, graph, contextOn));
+    }
+  }
+
+  private checkMenuPlace(
+    v: Variant, sc: Scene, p: MenuPlace, size: Size, scope: SceneScope, scenes: Map<string, Scene>, graph: SceneGraph, contextOn: Set<string>,
+  ): void {
+    const where = sceneLabel(sc);
+    const def = this.menus.get(p.menu);
+    if (!def) { this.err(`${where}: меню ${p.menu} нет`); return; }
+    const what = `${where}: меню «${menuName(def)}»`;
+    if (def.kind === "context") {
+      if (p.items !== undefined) this.err(`${what}: рамки пунктов контекстного меню задаются на его картинке — уровне ${def.id}`);
+      if (!p.on?.length) this.err(`${what}: не заданы объекты, на которых меню открывается`);
+      for (const o of p.on ?? []) {
+        if (o !== "scene") {
+          const id = o.slice(o.indexOf(":") + 1);
+          const kind = o.slice(0, o.indexOf(":"));
+          const exists = kind === "zone" ? scope.zones.has(id) : kind === "field" ? scope.fields.has(id) : scope.elements.has(id);
+          if (!exists) this.err(`${what}: объекта ${o} на этой сцене нет`);
+          const z = kind === "zone" ? (sc.zones ?? []).find((x) => x.id === id) : undefined;
+          if (z && z.action === "rightclick") this.err(`${what}: у зоны ${id} своё действие «правый клик» — контекстное меню на ней не открыть`);
+        }
+        if (contextOn.has(o)) this.err(`${what}: на объекте ${o} уже открывается другое контекстное меню`);
+        contextOn.add(o);
+      }
+      if (!levelOf(p, def.id)) this.err(`${what}: нет картинки меню — уровня ${def.id}`);
+    } else {
+      if (p.on !== undefined) this.err(`${what}: объекты, на которых меню открывается, бывают только у контекстного меню`);
+      if (def.kind === "drop" && !p.items?.length) this.err(`${what}: выпадающее меню на сцене — это сцена-дубль раскрытого меню, задайте рамки его пунктов`);
+      for (const i of def.items) if (!(p.items ?? []).some((f) => f.item === i.id)) this.err(`${what}: нет рамки пункта «${i.title}»`);
+      for (const f of p.items ?? []) {
+        if (!def.items.some((i) => i.id === f.item)) this.err(`${what}: пункта ${f.item} нет в описании меню`);
+        else if (outside(f, size)) this.err(`${what}: рамка пункта ${f.item} выходит за пределы сцены`);
+      }
+    }
+    const tree = placeMenus(this.menus, p);
+    const items = tree.flatMap((id) => this.menus.get(id)!.items.map((item) => ({ menu: id, item })));
+    for (const id of repeated(items.map((x) => x.item.id))) {
+      this.err(`${what}: пункт ${id} есть в двух меню, которые раскрываются с этого места, — уровни и переопределения его не различат`);
+    }
+    for (const { item } of items) {
+      if (item.submenu !== undefined && this.menus.has(item.submenu) && !levelOf(p, item.id)) {
+        this.err(`${what}: у пункта «${item.title}» с подменю нет уровня — картинки раскрытого подменю`);
+      }
+    }
+    for (const l of p.levels ?? []) {
+      const opener = items.find((x) => x.item.id === l.item)?.item;
+      const levelMenu = def.kind === "context" && l.item === def.id ? def : opener?.submenu !== undefined ? this.menus.get(opener.submenu) : undefined;
+      if (!levelMenu) { this.err(`${what}: уровень ${l.item} — такого пункта с подменю нет`); continue; }
+      const m = this.s.media.find((x) => x.id === l.media);
+      if (!m) { this.err(`${what}: изображения уровня ${l.media} нет в библиотеке`); continue; }
+      if (outside({ x: l.x, y: l.y, w: m.w, h: m.h }, size)) this.err(`${what}: уровень ${l.item} выходит за пределы сцены`);
+      for (const i of levelMenu.items) if (!l.items.some((f) => f.item === i.id)) this.err(`${what}: на уровне ${l.item} нет рамки пункта «${i.title}»`);
+      for (const f of l.items) {
+        if (!levelMenu.items.some((i) => i.id === f.item)) this.err(`${what}: на уровне ${l.item} пункта ${f.item} нет в описании меню`);
+        else if (f.x < l.x || f.y < l.y || f.x + f.w > l.x + m.w || f.y + f.h > l.y + m.h) this.err(`${what}: рамка пункта ${f.item} выходит за картинку уровня ${l.item}`);
+      }
+    }
+    for (const id of Object.keys(p.override ?? {})) {
+      if (!items.some((x) => x.item.id === id)) this.err(`${what}: переопределён пункт ${id}, которого нет в описании меню`);
+    }
+    if (p.close !== undefined && !isDouble(def, p)) this.err(`${what}: реакции закрытия бывают только у сцены-дубля раскрытого меню`);
+    // The reactions of an item are placed at the menu place: the «Реакции» tab learns menu items with stage Э7.
+    for (const { item } of items) {
+      if (item.submenu === undefined) this.checkEventReactions(itemReactions(p, item), "action", `${what}: пункт «${item.title}»`, scope, scenes, graph);
+    }
+    if (p.close) this.checkEventReactions(p.close, "enter", `${what}: закрытие`, scope, scenes, graph);
   }
 }
 
@@ -1089,6 +1257,10 @@ function arrOf(v: unknown): string[] {
 
 function outside(b: { x: number; y: number; w: number; h: number }, size: Size): boolean {
   return b.x < 0 || b.y < 0 || b.x + b.w > size.w || b.y + b.h > size.h;
+}
+
+function menuName(m: MenuDef): string {
+  return m.title?.trim() || m.id;
 }
 
 function sceneName(sc: Scene): string {
