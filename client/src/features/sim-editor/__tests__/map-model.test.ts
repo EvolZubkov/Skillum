@@ -1,0 +1,176 @@
+/**
+ * @module features/sim-editor/__tests__/map-model
+ * @description The model of the map (stage Э8, PLAN_sim_e8_map.md, tasks 1, 2 and 5; cards 10.5, 10.7, 10.14 – 10.17,
+ * 10.22, 10.28, 11.6): the actions that lead from one scene to another, the lines of a route derived from its
+ * milestones, the commands on milestones and arrows, the layout of the cards and the steps of a recording.
+ */
+import { describe, expect, it } from "vitest";
+import type { SimEvent } from "@shared/sim/contract";
+import { validateScenario } from "@shared/sim/validate";
+import {
+  actionsTo, addMilestone, addRouteLink, mergeRecorded, milestoneTitle, moveMilestone, removeMilestone, routeIn,
+  routeLines, setMilestoneVia, toggleMilestone,
+} from "../document/route-edit";
+import { addRoute } from "../document/routes";
+import { layoutMap } from "../map/map-layout";
+import { recordedSteps, recordingScenario } from "../run/record";
+import { archiveFilesOf, exampleFull } from "../../../../../tests/helpers/sim-example";
+
+const MON = "monitor-wuxga";
+
+/**
+ * The example with a new empty route.
+ *
+ * @returns The scenario and the route id.
+ */
+function withNewRoute() {
+  const r = addRoute(exampleFull(), MON)!;
+  return { s: r.scenario, route: r.id };
+}
+
+describe("actions and lines of the map", () => {
+  it("offers the actions of a scene that already lead to the target, and nothing else", () => {
+    const s = exampleFull();
+    expect(actionsTo(s, MON, "home", "list").map((a) => a.title)).toEqual(["Входящие"]);
+    // «+ Создать», «Новый входящий», Ctrl+N and the menu item «Файл › Создать входящий» lead to the card.
+    const toForm = actionsTo(s, MON, "list", "form");
+    expect(toForm.map((a) => a.kind)).toEqual(["zone", "zone", "key", "menu"]);
+    expect(actionsTo(s, MON, "home", "done")).toEqual([]);
+  });
+
+  it("derives a line from a milestone on an action that leads to another scene, not from a field", () => {
+    const s = exampleFull();
+    const route = routeIn(s, MON, "toolbar")!;
+    const lines = routeLines(s, MON, route);
+    expect(lines).toContainEqual({ milestone: "create", from: "list", to: "form" });
+    expect(lines).toContainEqual({ milestone: "confirm", from: "form-confirm", to: "done" });
+    expect(lines.some((l) => l.milestone === "num")).toBe(false);
+  });
+
+  it("names milestones by their zone, field, key, menu item or entry", () => {
+    const s = exampleFull();
+    const v = s.variants[0];
+    expect(milestoneTitle(s, v, { id: "a", scene: "home", on: { zone: "home-inbox" } })).toBe("Входящие");
+    expect(milestoneTitle(s, v, { id: "b", scene: "form", on: "enter" })).toMatch(/^Вход на сцену/);
+    expect(milestoneTitle(s, v, { id: "c", scene: "list", on: { key: "list-ctrl-n" } })).toBe("Ctrl+N");
+  });
+});
+
+describe("milestone commands", () => {
+  it("a transition becomes a milestone and a line; putting it again keeps the one milestone", () => {
+    const { s, route } = withNewRoute();
+    const a = addMilestone(s, MON, route, "home", { zone: "home-inbox" })!;
+    expect(routeIn(a.scenario, MON, route)!.milestones).toEqual([{ id: "m1", scene: "home", on: { zone: "home-inbox" } }]);
+    expect(routeLines(a.scenario, MON, routeIn(a.scenario, MON, route)!)).toEqual([{ milestone: "m1", from: "home", to: "list" }]);
+    const again = addMilestone(a.scenario, MON, route, "home", { zone: "home-inbox" })!;
+    expect(again.scenario).toBe(a.scenario);
+    expect(again.id).toBe("m1");
+  });
+
+  it("a click toggles a milestone; removing one takes its arrows with it", () => {
+    const { s, route } = withNewRoute();
+    let d = toggleMilestone(s, MON, route, "form", { field: "num" })!.scenario;
+    d = toggleMilestone(d, MON, route, "form", { zone: "form-save-close" })!.scenario;
+    d = addRouteLink(d, MON, route, "m1", "m2")!;
+    expect(routeIn(d, MON, route)!.links).toEqual([{ from: "m1", to: "m2" }]);
+    const off = toggleMilestone(d, MON, route, "form", { field: "num" })!;
+    expect(off.id).toBeNull();
+    expect(routeIn(off.scenario, MON, route)!.milestones.map((m) => m.id)).toEqual(["m2"]);
+    expect(routeIn(off.scenario, MON, route)!.links).toEqual([]);
+    expect(removeMilestone(off.scenario, MON, route, "nope")).toBeNull();
+  });
+
+  it("refuses an arrow to itself, a repeated one and one to an unknown milestone; takes `out:<scene>`", () => {
+    const { s, route } = withNewRoute();
+    const d = addMilestone(s, MON, route, "form", { field: "num" })!.scenario;
+    expect(addRouteLink(d, MON, route, "m1", "m1")).toBeNull();
+    expect(addRouteLink(d, MON, route, "m1", "m9")).toBeNull();
+    const out = addRouteLink(d, MON, route, "m1", "out:form")!;
+    expect(addRouteLink(out, MON, route, "m1", "out:form")).toBeNull();
+  });
+
+  it("moves a transition to another action and sets the way it is counted", () => {
+    const { s, route } = withNewRoute();
+    let d = addMilestone(s, MON, route, "list", { zone: "list-create" })!.scenario;
+    d = setMilestoneVia(d, MON, route, "m1", "pointer")!;
+    expect(routeIn(d, MON, route)!.milestones[0].via).toBe("pointer");
+    d = moveMilestone(d, MON, route, "m1", { key: "list-ctrl-n" })!;
+    expect(routeIn(d, MON, route)!.milestones[0]).toEqual({ id: "m1", scene: "list", on: { key: "list-ctrl-n" } });
+    d = setMilestoneVia(d, MON, route, "m1", undefined)!;
+    expect(routeIn(d, MON, route)!.milestones[0].via).toBeUndefined();
+  });
+
+  it("a route laid by arrows from the start to the finale passes the checks", () => {
+    const { s, route } = withNewRoute();
+    let d = s;
+    for (const [scene, zone] of [["home", "home-inbox"], ["list", "list-create"], ["form", "form-save-close"], ["form-confirm", "confirm-ok"]] as const) {
+      d = addMilestone(d, MON, route, scene, { zone })!.scenario;
+    }
+    const out = validateScenario(d, { mode: "archive", files: archiveFilesOf(d) });
+    expect(out.issues.filter((x) => x.where.kind === "route" && x.where.route === route && x.level === "error")).toEqual([]);
+  });
+});
+
+describe("recording", () => {
+  it("plays the device without its routes", () => {
+    const s = exampleFull();
+    expect(recordingScenario(s, MON).variants[0].routes).toEqual([]);
+    expect(s.variants[0].routes!.length).toBe(3);
+  });
+
+  it("turns accepted actions and field commits into steps; misses, menus, refusals and the fouling action are left out", () => {
+    const v = exampleFull().variants[0];
+    const events: SimEvent[] = [
+      { t: 0, type: "enter", scene: "home" },
+      { t: 1, type: "miss", scene: "home", x: 1, y: 1 },
+      { t: 2, type: "action", scene: "home", id: "home-inbox" },
+      { t: 3, type: "menu", scene: "list", menu: "main", item: "file", open: true, via: "pointer" },
+      { t: 4, type: "action", scene: "list", id: "create", menu: "file" },
+      { t: 5, type: "value", scene: "form", field: "num", value: "1", correct: false },
+      { t: 6, type: "value", scene: "form", field: "topic", value: "x", correct: true },
+      { t: 7, type: "value", scene: "form", field: "num", value: "ВХ-1183", correct: true },
+      { t: 8, type: "blocked", scene: "form", id: "form-save" },
+      { t: 9, type: "action", scene: "form", id: "form-cancel", step: "foul", error: "Отменил" },
+    ];
+    expect(recordedSteps(events, v)).toEqual([
+      { scene: "home", on: { zone: "home-inbox" } },
+      { scene: "list", on: { menu: "file", item: "create" } },
+      { scene: "form", on: { field: "topic" } },
+      { scene: "form", on: { field: "num" } },
+    ]);
+  });
+
+  it("joins the steps to the route: reuses milestones on the same event, chains the order, keeps what was there", () => {
+    const { s, route } = withNewRoute();
+    const d = addMilestone(s, MON, route, "list", { zone: "list-create" })!.scenario;
+    const r = mergeRecorded(d, MON, route, [
+      { scene: "home", on: { zone: "home-inbox" } },
+      { scene: "list", on: { zone: "list-create" } },
+      { scene: "form", on: { field: "num" } },
+      { scene: "list", on: { zone: "list-create" } },
+    ])!;
+    expect(r.added).toBe(2);
+    const after = routeIn(r.scenario, MON, route)!;
+    expect(after.milestones.map((m) => m.id)).toEqual(["m1", "m2", "m3"]);
+    expect(after.links).toEqual([{ from: "m2", to: "m1" }, { from: "m1", to: "m3" }]);
+    expect(mergeRecorded(d, MON, route, [])).toBeNull();
+  });
+});
+
+describe("layout of the map", () => {
+  it("puts the main path from the start to the finale in one row, loops above and branches below", () => {
+    const s = exampleFull();
+    const lay = layoutMap(s, s.variants[0]);
+    expect(lay.main).toEqual(["home", "list", "form", "form-confirm", "done"]);
+    const main = lay.main.map((id) => lay.places.get(id)!);
+    expect(new Set(main.map((p) => p.row)).size).toBe(1);
+    expect(main.map((p) => p.col)).toEqual([0, 1, 2, 3, 4]);
+    const row = main[0].row;
+    // «Справочник» returns to the card: a loop, above; «Документ удалён» leads nowhere back: a branch, below.
+    expect(lay.places.get("form-dir")!.row).toBeLessThan(row);
+    expect(lay.places.get("deleted")!.row).toBeGreaterThan(row);
+    const cells = [...lay.places.values()].map((p) => `${p.col}:${p.row}`);
+    expect(new Set(cells).size).toBe(cells.length);
+    expect(lay.places.size).toBe(s.variants[0].scenes.length);
+  });
+});

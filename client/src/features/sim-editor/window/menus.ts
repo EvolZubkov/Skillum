@@ -42,7 +42,9 @@ export type MenuCommand =
    * The rows of menus (card 3.24): «Открыть описание» of a place or a level, «Расставить рамки» (`arg` — the item whose
    * frame opens for edits), «Заменить картинку…» of a level, «Убрать рамку» (`arg` — the item).
    */
-  | "openMenuDef" | "pickFrames" | "replaceLevelPicture" | "removeFrame";
+  | "openMenuDef" | "pickFrames" | "replaceLevelPicture" | "removeFrame"
+  /** The arrow of a new transition on the map (stage Э8; cards 10.9, 10.22): its route (`arg`), its action (`arg` — index). */
+  | "linkRoute" | "linkAction";
 
 /** An item of a menu. */
 export interface MenuEntry {
@@ -102,6 +104,8 @@ export interface EditorMenu {
 
 /** What the menus depend on. */
 export interface MenuState {
+  /** Why «Записать маршрут…» is unavailable; `false` — it is available (stage Э8, card 11.6). */
+  recordHint?: string | false;
   canSave: boolean;
   saveHint: string;
   canPublish: boolean;
@@ -257,7 +261,7 @@ export function editorMenus(s: MenuState): EditorMenu[] {
           })),
         }] : []),
         DIV,
-        item("recordRoute", "&Записать маршрут…", "circle-dot", { disabled: later }),
+        item("recordRoute", "&Записать маршрут…", "circle-dot", { disabled: s.recordHint ?? later }),
         item("showOptimum", "Показать &оптимум на карте", "sparkles", { disabled: later }),
         DIV,
         item("nextProblem", "Сле&дующая проблема", "arrow-down", { disabled: !s.hasProblems }),

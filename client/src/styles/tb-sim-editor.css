@@ -381,3 +381,44 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 .tb-simed-kv { display: grid; grid-template-columns: max-content 1fr; gap: var(--ou-space-1) var(--ou-space-3); margin: 0; font: var(--ou-text-body-s); }
 .tb-simed-kv dt { color: var(--ou-fg-muted); }
 .tb-simed-kv dd { margin: 0; }
+
+/* ── The map and its second level (stage Э8, PLAN_sim_e8_map.md; cards 10.5 – 10.17, 10.28, 10.29) ── */
+.tb-simed-center:has(> .tb-simed-mapwrap), .tb-simed-center:has(> .tb-simed-level) { overflow: hidden; }
+.tb-simed-mapwrap, .tb-simed-level { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: var(--ou-space-2); }
+.tb-simed-maptools { display: flex; align-items: center; gap: var(--ou-space-2); flex-wrap: wrap; }
+.tb-simed-maplayers { display: inline-flex; align-items: center; gap: var(--ou-space-2); padding: var(--ou-space-1) var(--ou-space-2); border: 1px solid var(--ou-border-soft); border-radius: var(--ou-radius-s); background: var(--ou-bg-elevated); }
+.tb-simed-mapwrap .tb-simed-maplegend { display: flex; flex-wrap: wrap; gap: var(--ou-space-3); font: var(--ou-text-caption); color: var(--ou-fg-muted); }
+.tb-simed-mapwrap .tb-simed-maplegend__item { display: inline-flex; align-items: center; gap: var(--ou-space-1); white-space: nowrap; }
+.tb-simed-mapwrap .tb-simed-legend { display: inline-block; width: var(--ou-space-6); height: 0; border-top: 3px solid var(--ou-accent-default); }
+.tb-simed-map { position: relative; flex: 1 1 0; min-height: 240px; overflow: hidden; border: 1px solid var(--ou-border-soft); border-radius: var(--ou-radius-m); background: var(--ou-bg-surface-2); touch-action: none; cursor: grab; }
+.tb-simed-map.is-linking { cursor: crosshair; }
+.tb-simed-map__layer { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.tb-simed-map__lines, .tb-simed-map__hits { position: absolute; left: 0; top: 0; overflow: visible; }
+.tb-simed-map__lines { pointer-events: none; }
+.tb-simed-map__hits { pointer-events: none; z-index: 2; }
+.tb-simed-mapline { fill: none; stroke-width: 4; stroke-linecap: round; }
+.tb-simed-mapline.is-selected { stroke-width: 8; }
+.tb-simed-mapline.is-pending { stroke-width: 3; stroke-dasharray: 8 6; }
+.tb-simed-mapline__hit { fill: none; stroke: transparent; stroke-width: 16; pointer-events: stroke; cursor: pointer; }
+.tb-simed-mapcard { position: absolute; z-index: 1; display: flex; flex-direction: column; border: 1px solid var(--ou-border-default); border-radius: var(--ou-radius-s); background: var(--ou-bg-elevated); box-shadow: var(--ou-shadow-xs); cursor: pointer; outline: none; }
+.tb-simed-mapcard:hover { border-color: var(--ou-accent-default); }
+.tb-simed-mapcard:focus-visible, .tb-simed-mapcard.is-selected { border-color: var(--ou-accent-default); box-shadow: 0 0 0 2px var(--ou-accent-default); }
+.tb-simed-mapcard.is-target:hover { box-shadow: 0 0 0 3px var(--ou-accent-default); }
+.tb-simed-mapcard__thumb { position: relative; height: 125px; overflow: hidden; border-radius: var(--ou-radius-s) var(--ou-radius-s) 0 0; background: var(--ou-bg-page); }
+.tb-simed-mapcard__title { display: flex; align-items: center; gap: var(--ou-space-1); padding: 0 var(--ou-space-2); height: 30px; min-width: 0; }
+.tb-simed-mapcard__title > .ou-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-simed-mapcard__dot { position: absolute; right: -9px; top: calc(50% - 9px); width: 18px; height: 18px; border-radius: var(--ou-radius-pill); background: var(--ou-accent-default); border: 3px solid var(--ou-bg-elevated); cursor: crosshair; z-index: 3; }
+.tb-simed-level__stage { position: relative; flex: 1 1 0; min-height: 240px; overflow: hidden; display: flex; align-items: center; }
+.tb-simed-level__frame { position: relative; flex: none; box-shadow: var(--ou-shadow-sm); background: var(--ou-bg-page); }
+.tb-simed-level__target { position: absolute; padding: 0; border: 2px dashed var(--ou-border-default); border-radius: var(--ou-radius-xs); background: transparent; cursor: pointer; }
+.tb-simed-level__target:hover { border-style: solid; border-color: var(--tb-route, var(--ou-accent-default)); background: color-mix(in srgb, var(--tb-route, var(--ou-accent-default)) 12%, transparent); }
+.tb-simed-level__target.is-on { border-style: solid; border-color: var(--tb-route, var(--ou-accent-default)); }
+.tb-simed-level__stage.is-idle .tb-simed-level__target { cursor: default; }
+.tb-simed-level__overlay { position: absolute; inset: 0; pointer-events: none; }
+.tb-simed-level__links { position: absolute; top: 0; overflow: visible; }
+.tb-simed-level__circle, .tb-simed-level__flag { position: absolute; pointer-events: auto; box-sizing: border-box; }
+.tb-simed-level__circle { border: 2px solid var(--tb-route, var(--ou-accent-default)); border-radius: var(--ou-radius-pill); background: var(--ou-bg-elevated); cursor: pointer; }
+.tb-simed-level__circle.is-on { background: var(--tb-route, var(--ou-accent-default)); }
+.tb-simed-level__circle.is-exit { cursor: default; background: var(--tb-route, var(--ou-accent-default)); opacity: 0.55; }
+.tb-simed-level__flag { display: inline-flex; align-items: center; justify-content: center; border-radius: var(--ou-radius-pill); background: var(--tb-route, var(--ou-accent-default)); color: var(--ou-fg-on-accent); border: 2px solid var(--ou-bg-elevated); cursor: pointer; z-index: 2; }
+.tb-simed-level__flag.is-selected { box-shadow: 0 0 0 3px var(--ou-fg-default); }

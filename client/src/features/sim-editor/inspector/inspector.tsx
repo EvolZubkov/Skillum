@@ -42,7 +42,7 @@ import { renameStage } from "../document/stages";
 const STAGE_DELETE_LATER = "Появится на следующих этапах редактора";
 import type { Pipette } from "./look-fields";
 import { GoalCheckPanel, GoalPanel, OperationPanel, ScenarioPanel } from "./scenario-panels";
-import { RouteSummary, RoutesPanel } from "./route-panels";
+import { MilestonePanel, RouteSummary, RoutesPanel } from "./route-panels";
 import type { OptimumState } from "../routes/use-optimum";
 import { finishPlaces, type EventPlace } from "./goal-facts";
 import { goalCheckName } from "../document/goal";
@@ -202,6 +202,10 @@ export interface InspectorProps {
   freshOperation?: string | null;
   /** An event where an operation is marked or a device finishes: in the «Реакции» tab, the scene for its entering. */
   onGoPlace?: (place: EventPlace) => void;
+  /** A scene of «Сцены маршрута»: its second level on the map, the route kept (card 10.29). */
+  onOpenRouteScene?: (device: string, scene: string) => void;
+  /** «Записать прогоном» / «Записать маршрут» of a route (card 11.6). */
+  onRecordRoute?: (device: string, route: string) => void;
   /** Not 0: a font problem was gone to — the look opens with «Шрифты»; each new value opens it again (decision Э4-12). */
   lookFonts?: number;
   /** A preset was picked for a device: the window applies it, or asks first (decision Э4-19, card 9.10). */
@@ -575,6 +579,14 @@ export function Inspector(p: InspectorProps) {
       </div>
     );
   }
+  if (sel.kind === "milestone") {
+    const v = p.scenario.variants.find((x) => x.id === sel.device);
+    const route = v?.routes?.find((r) => r.id === sel.route);
+    const m = route?.milestones.find((x) => x.id === sel.milestone);
+    if (v && route && m) {
+      return <MilestonePanel key={`${route.id}-${m.id}`} scenario={p.scenario} device={v} route={route} milestone={m} apply={p.apply} onSelect={p.onSelect} />;
+    }
+  }
   if ((sel.kind === "section" && sel.section === "routes") || sel.kind === "route") {
     // The routes of one device: the section of a device folder, or the root section of a one-device scenario.
     const id = sel.kind === "route" ? sel.device : sel.device ?? (p.scenario.variants.length === 1 ? p.scenario.variants[0].id : undefined);
@@ -603,7 +615,8 @@ export function Inspector(p: InspectorProps) {
             optimum={st}
             errors={p.routeErrors?.(v.id, route.id) ?? []}
             apply={p.apply}
-            onOpenScene={(sc) => p.onSelect({ kind: "scene", device: v.id, scene: sc })}
+            onOpenScene={(sc) => (p.onOpenRouteScene ? p.onOpenRouteScene(v.id, sc) : p.onSelect({ kind: "scene", device: v.id, scene: sc }))}
+            onRecord={p.onRecordRoute ? () => p.onRecordRoute!(v.id, route.id) : undefined}
           />
         )}
         {!v && sel.kind === "section" && (

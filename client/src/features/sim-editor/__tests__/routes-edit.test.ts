@@ -82,12 +82,12 @@ describe("route commands", { timeout: 20_000 }, () => {
     expect(scenes.reduce((n, x) => n + x.milestones, 0)).toBe(r.milestones.filter((m) => m.scene !== undefined).length);
   });
 
-  it("the row menu waits for the map; «В устройство: …» appears with several devices", () => {
+  it("the row menu shows the route on the map and records it (stage Э8); «В устройство: …» appears with several devices", () => {
     const menu = routeRowMenu({ canMoveUp: false, canMoveDown: true });
     const by = (label: string) => menu.find((e) => "label" in e && e.label === label) as { disabled?: unknown } | undefined;
     expect(by("Переместить вверх")?.disabled).toBeTruthy();
-    expect(by("Показать на карте")?.disabled).toBeTruthy();
-    expect(by("Записать маршрут…")?.disabled).toBeTruthy();
+    expect(by("Показать на карте")?.disabled).toBeFalsy();
+    expect(by("Записать маршрут…")?.disabled).toBeFalsy();
     expect(by("Удалить")?.disabled).toBeFalsy();
     expect(routeAddMenu(exampleFull())).toEqual([]);
     const two = addDevice(exampleFull(), "laptop")!.scenario;

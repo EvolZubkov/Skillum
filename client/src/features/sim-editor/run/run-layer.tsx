@@ -12,6 +12,10 @@
  *
  * Nothing of the run reaches the scenario, the database or the analytics: the protocol leaves the window only as
  * the Excel file of «Выгрузить протокол в Excel», built by the server from the same rows (Э5-8).
+ *
+ * «Запись маршрута» (stage Э8; card 11.6) is the same layer with `record`: the header says what is recorded, carries
+ * «Остановить запись» and «Отменить запись» instead of «К редактированию», the run starts from the start, and the
+ * protocol goes to the window on stop, where its actions become the milestones of the route.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FileSpreadsheet } from "lucide-react";
@@ -44,6 +48,8 @@ export interface RunLayerProps {
   onBack: () => void;
   /** «Выгрузить протокол в Excel»: the events and the result so far. */
   onExport: (events: readonly SimEvent[], result: SimResult) => void;
+  /** «Запись маршрута» (card 11.6): the route recorded and what stop and cancel do. */
+  record?: { title: string; onStop: (events: readonly SimEvent[]) => void };
 }
 
 /** Events that count as actions in the heading «действий N»: accepted, refused and value commits. */
@@ -59,7 +65,7 @@ export function RunLayer(p: RunLayerProps) {
   const view = useMemo(() => playable(p.scenario, p.device), [p.scenario, p.device]);
   const host = useRef<HTMLDivElement>(null);
   const player = useRef<MountedPlayer | null>(null);
-  const [start, setStart] = useState<RunStart>(p.scene ? p.start : "start");
+  const [start, setStart] = useState<RunStart>(p.scene && !p.record ? p.start : "start");
   const [zones, setZones] = useState(false);
   const zonesRef = useRef(zones);
   zonesRef.current = zones;
@@ -133,14 +139,27 @@ export function RunLayer(p: RunLayerProps) {
   return (
     <div className="ou tb-simed-run" role="region" aria-label="Тестовый прогон">
       <header className="tb-simed-run__bar">
-        <Button variant="ghost" size="s" leadingIcon={<Icon name="arrow-left" size={14} />} onClick={p.onBack}>К редактированию</Button>
+        {p.record ? (
+          <>
+            <Button variant="ghost" size="s" leadingIcon={<Icon name="x" size={14} />} onClick={p.onBack}>Отменить запись</Button>
+            <Button
+              variant="primary"
+              size="s"
+              leadingIcon={<Icon name="square" size={14} />}
+              onClick={() => p.record!.onStop(player.current?.run?.result()?.events ?? events)}
+            >
+              Остановить запись
+            </Button>
+          </>
+        ) : <Button variant="ghost" size="s" leadingIcon={<Icon name="arrow-left" size={14} />} onClick={p.onBack}>К редактированию</Button>}
         <div className="tb-simed-run__title">
-          <h1 className="ou-text ou-text--heading-s">Тестовый прогон</h1>
+          <h1 className="ou-text ou-text--heading-s">{p.record ? `Запись маршрута «${p.record.title}»` : "Тестовый прогон"}</h1>
           <Text variant="body-s" tone="muted">
             {`${p.scenario.meta.title}${variant ? ` · ${variant.title} ${variant.screen.w} × ${variant.screen.h}` : ""}`}
           </Text>
         </div>
-        <span className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
+        {p.record && <Tag size="s" tone="error">идёт запись</Tag>}
+        {!p.record && <span className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
           <Text variant="body-s">Начать</Text>
           <Select<RunStart>
             aria-label="Откуда начать"
@@ -152,7 +171,7 @@ export function RunLayer(p: RunLayerProps) {
             value={start}
             onChange={(v) => setStart(v)}
           />
-        </span>
+        </span>}
         <Switch
           size="s"
           label="Показать зоны"

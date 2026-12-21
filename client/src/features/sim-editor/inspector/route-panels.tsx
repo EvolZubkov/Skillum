@@ -5,9 +5,14 @@
  * milestones, cost — and «Оценка, если путь не совпал с маршрутами»; without routes, what a route is and «Новый
  * маршрут». A route: its name and rating, how it counts in the score, the scenes of its walk and its errors. The costs
  * come from the Web Worker of the window: while it computes, the numbers read «Считается…».
+ *
+ * Stage Э8 (PLAN_sim_e8_map.md; cards 10.7, 10.16, 10.17, 11.6) adds the properties of one milestone — a transition of
+ * the map, a milestone inside a scene or the entry — and «Записать прогоном» / «Записать маршрут».
  */
-import { Button, DataGrid, EmptyState, FormField, Text, Tooltip, type DataGridColumn } from "@skillum/ui-kit";
-import type { Route, Scenario, Variant } from "@shared/sim/contract";
+import { Button, DataGrid, EmptyState, FormField, Select, Text, Tooltip, type DataGridColumn } from "@skillum/ui-kit";
+import type { Milestone, Route, Scenario, Variant } from "@shared/sim/contract";
+import { milestoneTitle, removeMilestone, routeLines, setMilestoneVia } from "../document/route-edit";
+import type { Selection } from "../document/selection";
 import { setSettings } from "../document/scenario-props";
 import { isRating, routeScenes, setRouteProps } from "../document/routes";
 import { routeColor } from "../tree/tree-model";
@@ -21,7 +26,7 @@ import { Icon } from "../window/icons";
 /** What is said while the numbers are computed. */
 const BUSY = "Считается…";
 
-/** Why «Записать маршрут» waits: recording a route belongs to the map of stage Э8 (decision Э7-1). */
+/** What waits for the next step of stage Э8: an own condition of a milestone (decision Э8-8). */
 const MAP_LATER = "Появится на следующих этапах редактора";
 
 /**
@@ -153,6 +158,8 @@ export interface RouteSummaryProps {
   errors: string[];
   apply: ApplyEdit;
   onOpenScene: (scene: string) => void;
+  /** «Записать прогоном» / «Записать маршрут» (card 11.6). */
+  onRecord?: () => void;
 }
 
 /**
@@ -223,7 +230,7 @@ export function RouteSummary(p: RouteSummaryProps) {
           art={<Icon name="route" size={24} />}
           title="Маршрут пока пуст"
           description="Протяните стрелку от сцены к сцене на карте, начиная со старта, — каждый переход станет вехой маршрута. Или пройдите путь сами: запись расставит вехи по вашим действиям."
-          actions={<Button variant="secondary" size="s" leadingIcon={<Icon name="circle-dot" />} disabled title={MAP_LATER}>Записать прогоном</Button>}
+          actions={<Button variant="secondary" size="s" leadingIcon={<Icon name="circle-dot" />} disabled={!p.onRecord} onClick={p.onRecord}>Записать прогоном</Button>}
         />
         <Text variant="caption" tone="muted">Вехи внутри сцены — поля, кнопки без перехода — ставят на её втором уровне: двойной клик по сцене на карте.</Text>
       </>
@@ -262,8 +269,107 @@ export function RouteSummary(p: RouteSummaryProps) {
         </div>
       ) : <Text variant="body-s" tone="muted">Ошибок нет</Text>}
       <div>
-        <Button variant="secondary" size="s" leadingIcon={<Icon name="circle-dot" />} disabled title={MAP_LATER}>Записать маршрут</Button>
+        <Button variant="secondary" size="s" leadingIcon={<Icon name="circle-dot" />} disabled={!p.onRecord} onClick={p.onRecord}>Записать маршрут</Button>
       </div>
     </>
+  );
+}
+
+/** Props of {@link MilestonePanel}. */
+export interface MilestonePanelProps {
+  scenario: Scenario;
+  device: Variant;
+  route: Route;
+  milestone: Milestone;
+  apply: ApplyEdit;
+  onSelect: (sel: Selection) => void;
+}
+
+/** The ways a milestone can be counted, by its kind (card 10.17). */
+const VIA_ACTION = [{ value: "", label: "Любым способом" }, { value: "pointer", label: "Мышью" }, { value: "keyboard", label: "Клавиатурой" }];
+const VIA_FIELD = [{ value: "", label: "Любым способом" }, { value: "type", label: "Набором" }, { value: "paste", label: "Вставкой" }];
+
+/**
+ * The properties of one milestone of a route (cards 10.7, 10.16, 10.17; decisions 98, 116): what it is, where, how it
+ * is counted, what comes before and after it; «Убрать из маршрута» — Delete does the same.
+ *
+ * @param p - The route, the milestone and the actions.
+ * @returns The panel.
+ */
+export function MilestonePanel(p: MilestonePanelProps) {
+  const { scenario, device, route, milestone: m } = p;
+  const scene = device.scenes.find((x) => x.id === m.scene);
+  const sceneTitle = (id: string) => device.scenes.find((x) => x.id === id)?.title ?? id;
+  const name = milestoneTitle(scenario, device, m);
+  const color = routeColor(Math.max(0, (device.routes ?? []).findIndex((x) => x.id === route.id)));
+  const lines = routeLines(scenario, device.id, route).filter((l) => l.milestone === m.id);
+  const on = m.on;
+  const kind = on === "enter" ? "enter" : "field" in on ? "field" : lines.length ? "transition" : "action";
+  const nameOf = (id: string) => {
+    if (id.startsWith("in:")) return `вход на сцену «${sceneTitle(id.slice(3))}»`;
+    if (id.startsWith("out:")) return `конец сцены «${sceneTitle(id.slice(4))}»`;
+    const x = route.milestones.find((y) => y.id === id);
+    return x ? milestoneTitle(scenario, device, x) : id;
+  };
+  const before = (route.links ?? []).filter((l) => l.to === m.id).map((l) => nameOf(l.from));
+  const after = (route.links ?? []).filter((l) => l.from === m.id).map((l) => nameOf(l.to));
+  const heading = { transition: "Переход маршрута", enter: "Веха входа на сцену", field: "Веха поля", action: "Веха маршрута" }[kind];
+  const counted = {
+    transition: `Засчитан, когда участник сделал «${name}»`,
+    enter: "Засчитана, когда участник попал на сцену",
+    field: "Засчитана, если значение поля верно по его правилам",
+    action: `Засчитана, когда участник сделал «${name}»`,
+  }[kind];
+  const event = on === "enter" ? "enter" : "zone" in on ? `zone:${on.zone}` : "key" in on ? `key:${on.key}` : "field" in on ? `field:${on.field}` : null;
+  const remove = () => {
+    p.apply("Убрать веху из маршрута", (d) => removeMilestone(d, device.id, route.id, m.id));
+    p.onSelect({ kind: "route", device: device.id, route: route.id });
+  };
+  return (
+    <div className="ou-formgroup ou-formgroup--one">
+      <h2 className="ou-text ou-text--heading-s">{heading}</h2>
+      <dl className="tb-simed-kv">
+        <dt>Маршрут</dt>
+        <dd>
+          <span className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
+            <span className="tb-simed-layer__swatch" style={{ background: color }} />
+            {route.title}
+          </span>
+        </dd>
+        {lines.length > 0 && <><dt>Переход</dt><dd>{lines.map((l) => `${sceneTitle(l.from)} → ${sceneTitle(l.to)}`).join(", ")}</dd></>}
+        {scene && <><dt>Сцена</dt><dd>{scene.title ?? scene.id}</dd></>}
+        {kind !== "enter" && <><dt>{kind === "field" ? "Поле" : "Действие"}</dt><dd>{name}</dd></>}
+        <dt>Когда</dt><dd>{counted}</dd>
+        {before.length > 0 && <><dt>После</dt><dd>{before.join(", ")}</dd></>}
+        {after.length > 0 && <><dt>Дальше</dt><dd>{after.join(", ")}</dd></>}
+      </dl>
+      {kind !== "enter" && (
+        <FormField label="Способ">
+          <Select<string>
+            aria-label="Способ"
+            size="s"
+            options={kind === "field" ? VIA_FIELD : VIA_ACTION}
+            value={m.via ?? ""}
+            onChange={(v) => p.apply("Способ вехи", (d) => setMilestoneVia(d, device.id, route.id, m.id, (v || undefined) as Milestone["via"]))}
+          />
+        </FormField>
+      )}
+      {kind === "enter" && <Text variant="caption" tone="muted">Каждая веха засчитывается один раз. Чтобы маршрут вернулся на сцену, нужна вторая веха входа.</Text>}
+      <div className="ou-stack ou-stack--gap-1">
+        {kind === "field" && "field" in (on as object) && (
+          <div><Button variant="ghost" size="s" leadingIcon={<Icon name="text-cursor-input" />} onClick={() => p.onSelect({ kind: "field", field: (on as { field: string }).field })}>Изменить правила поля</Button></div>
+        )}
+        {kind === "field" && <div><Button variant="ghost" size="s" disabled title={MAP_LATER}>Своё условие засчитывания</Button></div>}
+        {event && m.scene && kind !== "field" && on !== "enter" && (
+          <div>
+            <Button variant="ghost" size="s" leadingIcon={<Icon name="zap" />} onClick={() => p.onSelect({ kind: "event", device: device.id, scene: m.scene!, event })}>
+              {`Реакции «${name}»`}
+            </Button>
+          </div>
+        )}
+        <div><Button variant="secondary" size="s" leadingIcon={<Icon name="trash-2" />} onClick={remove}>Убрать из маршрута</Button></div>
+      </div>
+      <Text variant="caption" tone="muted">Delete убирает веху и её стрелки из маршрута; зона и её реакции остаются.</Text>
+    </div>
   );
 }
