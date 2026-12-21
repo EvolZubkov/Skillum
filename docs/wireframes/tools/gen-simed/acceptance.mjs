@@ -185,6 +185,7 @@ export const ACCEPTED = Object.freeze({
   'tree-menu-key': '2026-12-14', // 3.21
   'tree-menu-operation': '2026-12-14', // 3.22
   'tree-menu-check': '2026-12-14', // 3.23
+  'tree-menu-menu': '2026-12-14', // 3.24
   'field-new-tree': '2026-12-14', // 5.11
   'field-delete': '2026-12-14', // 5.12
   'reactions-event-menu': '2026-12-14', // 6.15

@@ -80,7 +80,9 @@ export function header(o = {}) {
     .map(([l, go]) => `<button type="button" class="ou-btn ou-btn--${menu === l ? 'secondary' : 'ghost'} ou-btn--s"${go ? ` onclick="showState(null,'${go}')"` : ''}><span>${l}</span></button>`).join('');
   const vsep = '<span class="ou-separator ou-separator--vertical" role="separator"></span>';
   const group = (h) => `<div class="ou-iconbtn-group">${h}</div>`;
-  const modeBtns = group(`${ibtn('square-mouse-pointer', 'Сцена (Alt+1)', { s: 'm', active: mode !== 'map' && mode !== 'gallery', go: 'scene' })}${ibtn('waypoints', 'Карта (Alt+2)', { s: 'm', active: mode === 'map', go: 'map' })}${ibtn('layout-grid', 'Галерея изображений (Alt+3)', { s: 'm', active: mode === 'gallery', go: 'library' })}`);
+  // From the scene, «Карта» opens the second level of the scene on the canvas, in the map view chosen last (owner,
+  // 2026-12-14); the sketch shows it with «Маршруты» as that view.
+  const modeBtns = group(`${ibtn('square-mouse-pointer', 'Сцена (Alt+1)', { s: 'm', active: mode !== 'map' && mode !== 'gallery', go: 'scene' })}${ibtn('waypoints', 'Карта (Alt+2)', { s: 'm', active: mode === 'map', go: mode === 'map' || mode === 'gallery' ? 'map' : 'scene-ms-all' })}${ibtn('layout-grid', 'Галерея изображений (Alt+3)', { s: 'm', active: mode === 'gallery', go: 'library' })}`);
   // Only the menu bar on top (decision 90): the name goes to the window title, the window closes with its own × or
   // «Файл › Закрыть» — a header with a title and a × would repeat the window frame.
   return `<nav class="tb-simed-menubar" aria-label="Меню редактора">${menus}</nav>
@@ -446,7 +448,9 @@ export function state(p) {
   // The second level of the map has no drawing tools: zones are drawn in the scene editor (decision 85).
   const ms = /<!--wf-ctx-ms:([^>]*)-->/.exec(p.center ?? '');
   const base = m ? decodeURIComponent(m[1]) : (p.map ? mapCtx : sceneTools());
-  const ctx = (ms ? base.replace(/^<div class="ou-iconbtn-group">[\s\S]*?<\/div>/, decodeURIComponent(ms[1])) : base) + (ex ? `${decodeURIComponent(ex[1])}<span class="ou-separator ou-separator--vertical" role="separator"></span>` : '');
+  // Nor the layer of entries and exits: routes and that layer never share a canvas (decision 126, addendum 2026-12-14).
+  const noExits = (h) => h.replace(/<button type="button" class="ou-iconbtn[^"]*" aria-label="Показывать выходы со сцены"[^>]*>[\s\S]*?<\/button>/, '');
+  const ctx = (ms ? noExits(base).replace(/^<div class="ou-iconbtn-group">[\s\S]*?<\/div>/, decodeURIComponent(ms[1])) : base) + (ex ? `${decodeURIComponent(ex[1])}<span class="ou-separator ou-separator--vertical" role="separator"></span>` : '');
   const vsepRe = /(<span class="ou-separator ou-separator--vertical" role="separator"><\/span>\s*){2,}/g;
   const rawHead = (p.head ?? header()).replace('<!--wf-ctx-->', ctx).replace(vsepRe, '<span class="ou-separator ou-separator--vertical" role="separator"></span>\n  ');
   const sm = /<!--wf-status:([^>]*)-->/.exec(rawHead);
@@ -489,22 +493,23 @@ export function zoomCtl(value) {
 }
 
 export function tools(o = {}) {
-  const { tool = 0, fields = false, order = false, focusPreview = false, status } = o;
-  return `<!--wf-ctx:${encodeURIComponent(sceneTools({ tool, fields, order, focusPreview }))}-->${status ? row(txt(status, 'body-s tone-muted')) : ''}`;
+  const { tool = 0, fields = false, order = false, focusPreview = false, exits = false, status } = o;
+  return `<!--wf-ctx:${encodeURIComponent(sceneTools({ tool, fields, order, focusPreview, exits }))}-->${status ? row(txt(status, 'body-s tone-muted')) : ''}`;
 }
 
 /**
  * Drawing tools and display toggles of the scene mode, as toolbar buttons.
- * @param {{tool?: number, fields?: boolean, order?: boolean, focusPreview?: boolean}} [o]
+ * @param {{tool?: number, fields?: boolean, order?: boolean, focusPreview?: boolean, exits?: boolean}} [o] `exits` — the
+ *   layer of the exits of the scene (decision 126); the states drawn before it show the layer switched off
  * @returns {string}
  */
 export function sceneTools(o = {}) {
-  const { tool = 0, fields = false, order = false, focusPreview = false } = o;
+  const { tool = 0, fields = false, order = false, focusPreview = false, exits = false } = o;
   const vsep = '<span class="ou-separator ou-separator--vertical" role="separator"></span>';
   const drawing = [['mouse-pointer-2', 'Выбор (V)'], ['square', 'Прямоугольная зона (R)'], ['circle', 'Эллипс (E)'], ['pentagon', 'Многоугольник (P)'], ['text-cursor-input', 'Место поля (F)']]
     .map(([i, l], n) => ibtn(i, l, { s: 'l', active: n === tool })).join('');
   // Two groups, as in the tree: what is on the scene (fields, action zones) and how the keyboard focus moves.
-  const show = [['rectangle-ellipsis', 'Показывать поля', fields], ['square-dashed', 'Показывать зоны действий', true]]
+  const show = [['rectangle-ellipsis', 'Показывать поля', fields], ['square-dashed', 'Показывать зоны действий', true], ['log-out', 'Показывать выходы со сцены', exits]]
     .map(([i, l, on]) => ibtn(i, l, { s: 'l', active: on })).join('');
   const nav = [['list-ordered', 'Показывать порядок обхода', order], ['focus', 'Показывать вид в фокусе', focusPreview]]
     .map(([i, l, on]) => ibtn(i, l, { s: 'l', active: on })).join('');

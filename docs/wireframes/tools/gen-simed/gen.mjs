@@ -10,7 +10,7 @@ import {
   ROOT, SC, V, S, MEDIA, ROUTES, SCENE_TITLE, FT, IMG, endsOf, checkKey, zt, USED, iconSymbol, ic, btn, ibtn, seg, tag, sel, inp, sw, row, col, grow,
   txt, grid, kpi, canvas, box, HANDLES, ff, area, OT,
 } from './lib.mjs';
-import { mapView2 } from './map2.mjs';
+import { mapView2, transitionPairs } from './map2.mjs';
 import {
   MENUS, OVERRIDE, CTX, frames, levelPicture, recolored, contextPicture, pointer, expanders, menuDescNodes, placeNodes, menuDescPanel,
   barPlacePanel, dropPlacePanel, pickPanel, contextPlacePanel,
@@ -21,6 +21,7 @@ import { deviceProps, devicesPanel, stageDevicePanel, deviceCopyBody, customDevi
 import { DEVICES } from './shell.mjs';
 import { ACCEPTED } from './acceptance.mjs';
 import { lookOverlay, pipetteOverlay, lookPanel } from './look.mjs';
+import { exitsLayer, exitsSection, entriesSection, exitsOf, exitPanel, exitsLegend, linkLabel } from './exits.mjs';
 import { header, tree, left, dock, state, tools, caption, endTags, STAGES, zoomCtl, phead, node } from './shell.mjs';
 import {
   scenePanel, startFinale, zonePanel, elementPanel, fieldPanel, fieldNewPanel, keyPanel, routePanel, routesPanel, orderPanel,
@@ -55,7 +56,7 @@ function routeLayers(o = {}) {
 
 /**
  * Map toolbar (decision 84): minimap and auto layout, then the route layers and «Подсветить оптимум».
- * @param {{off?: string[], open?: boolean, single?: {title: string, color: string}, opt?: boolean}} [o]
+ * @param {{off?: string[], open?: boolean, single?: {title: string, color: string}, opt?: boolean, view?: 'transitions'}} [o]
  * @returns {string}
  */
 function mapTools(o = {}) {
@@ -67,8 +68,50 @@ function mapTools(o = {}) {
   const optHidden = (o.off ?? []).includes('keys');
   const optTip = shown < 2 ? 'Подсветить оптимум — нужно больше одного маршрута на карте' : optHidden ? 'Подсветить оптимум — маршрут-оптимум скрыт' : 'Подсветить оптимум';
   const opt = ibtn('sparkles', optTip, { s: 'l', active: o.opt, dis: shown < 2 || optHidden }).replace('<button ', `<button aria-pressed="${!!o.opt}" `);
-  return `<!--wf-ctx:${encodeURIComponent(`${toggles}${vsep}${routeLayers(o)}${opt}${vsep}`)}-->`;
+  // Two views of the map, never mixed (decision 126, addendum 2026-12-14): «Маршруты» and «Переходы». The route layers and
+  // the optimum belong to «Маршруты» only.
+  const views = seg([{ label: 'Маршруты', icon: 'route', go: 'map' }, { label: 'Переходы', icon: 'arrow-right-left', go: 'map-transitions' }], o.view === 'transitions' ? 1 : 0, { label: 'Вид карты' });
+  const routesPart = o.view === 'transitions' ? `${transFilterBtn(o.filter)}${vsep}` : `${routeLayers(o)}${opt}${vsep}`;
+  return `<!--wf-ctx:${encodeURIComponent(`${toggles}${vsep}${views}${vsep}${routesPart}`)}-->`;
 }
+
+/**
+ * Filter of the lines of the «Переходы» view (owner, 2026-12-14), the usual «filter button + applied conditions» pattern
+ * of the DS filter bar. The button is a funnel and «Фильтр»; with a filter on it carries the count of hidden conditions,
+ * the menu keeps the check boxes. Hiding a stage hides every line that has a scene in it; the counters on the cards stay
+ * whole.
+ * @param {{plain?: boolean, cond?: boolean, hiddenStages?: string[], open?: boolean}} [o]
+ * @returns {string}
+ */
+function transFilterBtn(o = {}) {
+  const { plain = true, cond = true, hiddenStages = [], open = false } = o;
+  const n = transHidden(o).length;
+  const check = (on, title, sample = '') => `<button type="button" class="ou-menu__item${on ? ' is-selected' : ''}" role="menuitemcheckbox" aria-checked="${on}"><span class="ou-menu__check">${ic('check', 14)}</span>${sample}<span class="ou-menu__item-text"><span class="ou-menu__item-title">${title}</span></span></button>`;
+  const sample = (dashed) => `<span class="tb-simed-legend" style="border-top-color:var(--ou-fg-default)${dashed ? ';border-top-style:dashed' : ''}"></span>`;
+  const group = (title) => `<div class="ou-menu__label" style="position:static">${title}</div>`;
+  const menu = open ? `<div class="ou-menu ou-menu--sm" role="menu" aria-label="Фильтр переходов" style="position:absolute;left:0;top:calc(100% + var(--ou-space-1));z-index:30;min-width:var(--wf-size-360)"><div class="ou-menu__group">${group('Переходы')}${check(plain, 'Без условия', sample(false))}${check(cond, 'С условием, «иначе» или задержкой', sample(true))}</div><div class="ou-menu__divider" role="separator"></div><div class="ou-menu__group">${group('Сцены этапов')}${STAGES.map((st) => check(!hiddenStages.includes(st.id), st.title)).join('')}</div></div>` : '';
+  return `<span style="position:relative;display:inline-flex"><button type="button" class="ou-btn ou-btn--${n ? 'secondary' : 'ghost'} ou-btn--m" aria-haspopup="menu"${open ? ' aria-expanded="true"' : ''} title="Какие переходы показывать на карте" onclick="showState(null,'map-transitions-filter')"><span class="ou-btn__ico">${ic('funnel', 16)}</span><span>Фильтр</span>${n ? `<span class="ou-chip__count">${n}</span>` : ''}<span class="ou-btn__ico">${ic('chevron-down', 14)}</span></button>${menu}</span>`;
+}
+/** Hidden conditions of a filter, each as the label of its chip. */
+const transHidden = (o = {}) => [
+  ...(o.plain === false ? ['переходы без условия'] : []),
+  ...(o.cond === false ? ['переходы с условием, «иначе», задержкой'] : []),
+  ...STAGES.filter((st) => (o.hiddenStages ?? []).includes(st.id)).map((st) => `этап «${st.title}»`),
+];
+/**
+ * The strip of applied conditions above the map, only while the filter hides something: what is NOT on the map now,
+ * each condition a chip whose cross brings it back, and «Сбросить» for the whole filter.
+ * @param {{plain?: boolean, cond?: boolean, hiddenStages?: string[]}} [o]
+ * @returns {string}
+ */
+function transApplied(o = {}) {
+  const list = transHidden(o);
+  if (!list.length) return '';
+  const chip = (label) => `<span class="ou-chip ou-chip--s ou-chip--removable"><button type="button" class="ou-chip__action" aria-pressed="false">${label}</button><button type="button" class="ou-chip__close" aria-label="Снять условие: ${label}">${ic('x', 12)}</button></span>`;
+  return `<div class="ou-filterbar__applied tb-simed-filterstrip" aria-label="Скрыто фильтром">${txt('Скрыто:', 'body-s tone-muted')}${list.map(chip).join('')}<button type="button" class="ou-btn ou-btn--ghost ou-btn--s ou-filterbar__reset">Сбросить</button></div>`;
+}
+/** The map filter of a filter button state. */
+const transFilterOf = (o = {}) => ({ plain: o.plain ?? true, cond: o.cond ?? true, hiddenScenes: STAGES.filter((st) => (o.hiddenStages ?? []).includes(st.id)).flatMap((st) => st.scenes) });
 
 /* ───────────────────────── Run («Проверить») ───────────────────────── */
 const TASK = 'Зарегистрируйте входящее письмо от ООО «Ромашка» с номером ВХ-1183 и темой «Запрос коммерческого предложения», исполнитель — Петрова.';
@@ -853,7 +896,7 @@ add('pane-collapsed', 'Р1', 'окно: сценарий свёрнут', state(
 add('menu-view', 'Р1, Р2', 'меню «Вид»', state({
   id: 'menu-view', head: header({ menu: 'Вид' }), dock: dock({ open: true, err: 0, warn: 2, list: WARN_ONLY }), left: left(tree({ sel: { scene: 'form', kind: 'scene' } })),
   center: sceneCenter('form', { fields: true }, { fields: true }), right: scenePanel('form'),
-  overlay: `<div class="ou-menu ou-menu--sm" role="menu" aria-label="Вид" style="position:fixed;left:calc(var(--ou-space-6) + var(--wf-size-120));top:calc(var(--wf-nav-offset) + var(--wf-size-36));z-index:50;min-width:var(--wf-size-280)"><button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-ico">${ic('square-mouse-pointer', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Сцена</span></span><span class="ou-menu__item-meta">Alt+1</span></button><button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-ico">${ic('waypoints', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Карта</span></span><span class="ou-menu__item-meta">Alt+2</span></button><button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-ico">${ic('layout-grid', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Галерея изображений</span></span><span class="ou-menu__item-meta">Alt+3</span></button><div class="ou-menu__divider" role="separator"></div><button type="button" class="ou-menu__item is-selected" role="menuitemcheckbox" aria-checked="true"><span class="ou-menu__check">${ic('check', 14)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Показывать поля</span></span><span class="ou-menu__item-meta"></span></button><button type="button" class="ou-menu__item is-selected" role="menuitemcheckbox" aria-checked="true"><span class="ou-menu__check">${ic('check', 14)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Показывать зоны действий</span></span><span class="ou-menu__item-meta"></span></button><button type="button" class="ou-menu__item" role="menuitemcheckbox" aria-checked="false"><span class="ou-menu__check">${ic('check', 14)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Показывать порядок обхода</span></span><span class="ou-menu__item-meta"></span></button><button type="button" class="ou-menu__item" role="menuitemcheckbox" aria-checked="false"><span class="ou-menu__check">${ic('check', 14)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Показывать вид в фокусе</span></span><span class="ou-menu__item-meta"></span></button><div class="ou-menu__divider" role="separator"></div><button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-ico">${ic('maximize', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Вписать в окно</span></span><span class="ou-menu__item-meta">Ctrl+0</span></button><div class="ou-menu__divider" role="separator"></div><button type="button" class="ou-menu__item is-selected" role="menuitemcheckbox" aria-checked="true"><span class="ou-menu__check">${ic('check', 14)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Левая панель</span></span><span class="ou-menu__item-meta">Ctrl+B</span></button><button type="button" class="ou-menu__item is-selected" role="menuitemcheckbox" aria-checked="true"><span class="ou-menu__check">${ic('check', 14)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Панель свойств</span></span><span class="ou-menu__item-meta">Ctrl+Alt+B</span></button><button type="button" class="ou-menu__item is-selected" role="menuitemcheckbox" aria-checked="true"><span class="ou-menu__check">${ic('check', 14)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Проверки</span></span><span class="ou-menu__item-meta"></span></button></div>`,
+  overlay: `<div class="ou-menu ou-menu--sm" role="menu" aria-label="Вид" style="position:fixed;left:calc(var(--ou-space-6) + var(--wf-size-120));top:calc(var(--wf-nav-offset) + var(--wf-size-36));z-index:50;min-width:var(--wf-size-280)"><button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-ico">${ic('square-mouse-pointer', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Сцена</span></span><span class="ou-menu__item-meta">Alt+1</span></button><button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-ico">${ic('waypoints', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Карта</span></span><span class="ou-menu__item-meta">Alt+2</span></button><button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-ico">${ic('layout-grid', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Галерея изображений</span></span><span class="ou-menu__item-meta">Alt+3</span></button><div class="ou-menu__divider" role="separator"></div><button type="button" class="ou-menu__item is-selected" role="menuitemcheckbox" aria-checked="true"><span class="ou-menu__check">${ic('check', 14)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Показывать поля</span></span><span class="ou-menu__item-meta"></span></button><button type="button" class="ou-menu__item is-selected" role="menuitemcheckbox" aria-checked="true"><span class="ou-menu__check">${ic('check', 14)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Показывать зоны действий</span></span><span class="ou-menu__item-meta"></span></button><button type="button" class="ou-menu__item" role="menuitemcheckbox" aria-checked="false"><span class="ou-menu__check">${ic('check', 14)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Показывать выходы со сцены</span></span><span class="ou-menu__item-meta"></span></button><button type="button" class="ou-menu__item" role="menuitemcheckbox" aria-checked="false"><span class="ou-menu__check">${ic('check', 14)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Показывать порядок обхода</span></span><span class="ou-menu__item-meta"></span></button><button type="button" class="ou-menu__item" role="menuitemcheckbox" aria-checked="false"><span class="ou-menu__check">${ic('check', 14)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Показывать вид в фокусе</span></span><span class="ou-menu__item-meta"></span></button><div class="ou-menu__divider" role="separator"></div><button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-ico">${ic('maximize', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Вписать в окно</span></span><span class="ou-menu__item-meta">Ctrl+0</span></button><div class="ou-menu__divider" role="separator"></div><button type="button" class="ou-menu__item is-selected" role="menuitemcheckbox" aria-checked="true"><span class="ou-menu__check">${ic('check', 14)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Левая панель</span></span><span class="ou-menu__item-meta">Ctrl+B</span></button><button type="button" class="ou-menu__item is-selected" role="menuitemcheckbox" aria-checked="true"><span class="ou-menu__check">${ic('check', 14)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Панель свойств</span></span><span class="ou-menu__item-meta">Ctrl+Alt+B</span></button><button type="button" class="ou-menu__item is-selected" role="menuitemcheckbox" aria-checked="true"><span class="ou-menu__check">${ic('check', 14)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Проверки</span></span><span class="ou-menu__item-meta"></span></button></div>`,
 }));
 // Objects of the scenario follow the objects of the scene (decision 40: the same types as «+» in the tree). A new route, check or
 // device goes to the end of its only branch; a scene and a stage go next to the selection, or the tree asks for the place.
@@ -2064,6 +2107,106 @@ add('reactions-event-menu', 'Р1', 'реакции: меню строки соб
     cmItem('trash-2', 'Убрать все реакции', { danger: true }),
   ]),
 }));
+// Exits of a scene on the scene canvas (decision 126): every «Перейти на сцену», «Завершить прогон» and «Провал» of the
+// scene's events is a plaque beyond the right edge of the frame with a link from its source; conditions, «иначе» and
+// delays are written on the link. Illustrative: «Сохранить и закрыть» moves to the confirmation 0,3 s later.
+const EXIT_OVER = { 'form-save-close': { when: { filled: ['corr', 'num', 'topic', 'exec'] }, effects: [{ hide: 'save-error' }, { goto: 'form-confirm', delayMs: 300 }], otherwise: [{ refuse: true }, { show: 'save-error' }] } };
+const withExits = (panel, sceneId, over, go) => `${panel}\n${entriesSection(sceneId)}\n${exitsSection(sceneId, over, go)}`;
+add('scene-exits', 'Р1', 'холст: входы и выходы сцены', state({
+  id: 'scene-exits', left: left(tree({ sel: { scene: 'form', kind: 'scene' } })),
+  center: sceneCenter('form', { fields: true, extra: exitsLayer('form', { over: EXIT_OVER }) }, { fields: true, exits: true }) + exitsLegend(),
+  right: withExits(scenePanel('form'), 'form', EXIT_OVER, 'scene-exit-sel'),
+}));
+{
+  const e = exitsOf('form', EXIT_OVER).find((x) => x.source === 'form-save-close' && x.kind === 'goto');
+  add('scene-exit-sel', 'Р1', 'холст: выделен выход', state({
+    id: 'scene-exit-sel', left: left(tree({ sel: { scene: 'form', kind: 'scene' } })),
+    center: sceneCenter('form', { fields: true, extra: exitsLayer('form', { over: EXIT_OVER, sel: 'form-save-close>goto:form-confirm' }) }, { fields: true, exits: true }) + exitsLegend(),
+    right: exitPanel('form', e, 'zone-cond'),
+  }));
+}
+// A new exit from the canvas: the selected zone shows a port on its right edge; pulled onto a plaque, the link adds
+// «Перейти на сцену» of that plaque; onto «Выход на сцену…» — a menu of the scenes.
+add('scene-exit-drag', 'Р1', 'холст: новый выход', state({
+  id: 'scene-exit-drag', left: left(tree({ sel: { scene: 'list', kind: 'zone', id: 'list-table' } })),
+  center: sceneCenter('list', { selZone: 'list-table', extra: exitsLayer('list', { port: 'list-table', drag: { from: 'list-table', to: 'goto:form' }, drop: 'goto:form', newPlaque: true }) }, { exits: true }) + exitsLegend(),
+  right: zonePanel('list', 'list-table'),
+}));
+{
+  const item = (id, o = {}) => `<button type="button" class="ou-menu__item" role="menuitem"${o.dis ? ` aria-disabled="true" title="${o.dis}"` : ''}><span class="ou-menu__item-text"><span class="ou-menu__item-title">${SCENE_TITLE[id]}</span></span><span class="ou-menu__item-meta">${o.meta ?? ''}</span></button>`;
+  const already = new Set(exitsOf('list').filter((x) => x.kind === 'goto').map((x) => x.target));
+  const groups = STAGES.map((st) => `<div class="ou-menu__group"><div class="ou-menu__label" style="position:static">${st.title}</div>${st.scenes.map((id) => item(id, id === 'list' ? { dis: 'Это текущая сцена', meta: 'эта сцена' } : { meta: already.has(id) ? 'уже выход' : '' })).join('')}</div>`).join('');
+  const menu = `<div class="ou-menu ou-menu--sm" role="menu" aria-label="Перейти на сцену" style="left:auto;right:calc(-1 * var(--wf-size-240));top:0;width:var(--wf-size-280);max-width:none;max-height:calc(100% - var(--ou-space-8));overflow:auto;z-index:20"><div class="ou-menu__head"><div class="ou-menu__head-text"><span class="ou-menu__head-title">Перейти на сцену</span><span class="ou-menu__head-meta">Клик «Таблица»</span></div></div>${groups}</div>`;
+  add('scene-exit-pick', 'Р1', 'холст: выход на сцену', state({
+    id: 'scene-exit-pick', left: left(tree({ sel: { scene: 'list', kind: 'zone', id: 'list-table' } })),
+    center: sceneCenter('list', { selZone: 'list-table', extra: exitsLayer('list', { port: 'list-table', drag: { from: 'list-table', to: 'new' }, drop: 'new', newPlaque: true }) + menu }, { exits: true }) + exitsLegend(),
+    right: zonePanel('list', 'list-table'),
+  }));
+}
+// The «Переходы» view of the map (decision 126, addendum 2026-12-14): the moves the reactions make, never mixed with the
+// routes — the author switches the views in the toolbar, the routes stay in «Маршруты».
+{
+  const pairTitle = (a, b) => `${SCENE_TITLE[a]} ⇄ ${SCENE_TITLE[b]}`;
+  const moveRow = (from, e) => `<div class="tb-simed-routescene tb-simed-exitrow"><span class="tb-simed-routescene__ico">${ic('arrow-right', 16)}</span><span class="ou-stack ou-stack--gap-0">${txt(`${e.event} → «${SCENE_TITLE[e.target]}»`, 'body-s')}${txt(linkLabel(e) || 'без условия', 'caption tone-muted')}</span></div>`;
+  const pairPanel = (a, b) => {
+    const ab = exitsOf(a).filter((e) => e.kind === 'goto' && e.target === b);
+    const ba = exitsOf(b).filter((e) => e.kind === 'goto' && e.target === a);
+    const part = (from, list) => (list.length ? ff(`Из «${SCENE_TITLE[from]}»`, `<div>${list.map((e) => moveRow(from, e)).join('')}</div>`) : '');
+    return `${phead('Карта › Переход', pairTitle(a, b))}
+${part(a, ab)}
+${part(b, ba)}
+${txt('Переход задаёт реакция события: изменить его можно на сцене, в разделе «Выходы со сцены» или в инспекторе реакции.', 'caption tone-muted')}
+${row(`${btn(`Открыть «${SCENE_TITLE[a]}»`, { v: 'ghost', s: 's', icon: 'pencil', go: 'scene-exits' })}`, 'ou-stack--gap-2')}`;
+  };
+  add('map-transitions', 'Р3', 'карта: вид «Переходы»', state({
+    id: 'map-transitions', head: r2head({ mode: 'map' }),
+    left: left(tree({ sel: { kind: 'device', id: 'wuxga' }, stages: true, focus: true })),
+    center: `${mapTools({ view: 'transitions' })}${mapView2({ view: 'transitions' })}`, right: deviceProps(),
+  }));
+  // The filter open: conditional moves and the stage «Начало работы» hidden; the strip above the map names both.
+  const F = { cond: false, hiddenStages: ['start'], open: true };
+  add('map-transitions-filter', 'Р3', 'карта: фильтр переходов', state({
+    id: 'map-transitions-filter', head: r2head({ mode: 'map' }),
+    left: left(tree({ sel: { kind: 'device', id: 'wuxga' }, stages: true, focus: true })),
+    center: `${mapTools({ view: 'transitions', filter: F })}${transApplied(F)}${mapView2({ view: 'transitions', transFilter: transFilterOf(F) })}`, right: deviceProps(),
+  }));
+  // The same filter with the menu closed: the strip says what the map does not show now.
+  const F2 = { cond: false, hiddenStages: ['start'] };
+  add('map-transitions-filtered', 'Р3', 'карта: переходы под фильтром', state({
+    id: 'map-transitions-filtered', head: r2head({ mode: 'map' }),
+    left: left(tree({ sel: { kind: 'device', id: 'wuxga' }, stages: true, focus: true })),
+    center: `${mapTools({ view: 'transitions', filter: F2 })}${transApplied(F2)}${mapView2({ view: 'transitions', transFilter: transFilterOf(F2) })}`, right: deviceProps(),
+  }));
+  // A check of the map (owner, 2026-12-14): the reactions of «Входящие · удалить?» are not written yet — a dead end;
+  // nothing leads to «Исходящие» — unreachable. Both counters in the warning colour.
+  const BROKEN = { drop: [['list-delete', '*'], ['*', 'outgoing']] };
+  add('map-transitions-check', 'Р3', 'карта: тупик и недостижимая сцена', state({
+    id: 'map-transitions-check', head: r2head({ mode: 'map' }),
+    left: left(tree({ sel: { kind: 'device', id: 'wuxga' }, stages: true, focus: true })),
+    center: `${mapTools({ view: 'transitions' })}${mapView2({ view: 'transitions', transFilter: BROKEN })}`, right: deviceProps(),
+  }));
+  add('map-transitions-scene', 'Р3', 'карта: переходы выделенной сцены', state({
+    id: 'map-transitions-scene', head: r2head({ mode: 'map' }),
+    left: left(tree({ sel: { scene: 'form', kind: 'scene' }, stages: true, focus: true, sceneFolded: true })),
+    center: `${mapTools({ view: 'transitions' })}${mapView2({ view: 'transitions', selScene: 'form' })}`,
+    right: withExits(scenePanel('form'), 'form', {}, 'scene-exit-sel'),
+  }));
+  add('map-transitions-sel', 'Р3', 'карта: выделен переход', state({
+    id: 'map-transitions-sel', head: r2head({ mode: 'map' }),
+    left: left(tree({ sel: { scene: 'form', kind: 'scene' }, stages: true, focus: true, sceneFolded: true })),
+    center: `${mapTools({ view: 'transitions' })}${mapView2({ view: 'transitions', selPair: ['form', 'form-confirm'].sort().join('|') })}`,
+    right: pairPanel(...['form', 'form-confirm'].sort()),
+  }));
+  // The second level in «Переходы»: the scene with its entries and exits, no milestones. The pencil goes to the scene, the
+  // views switch the same way as on the whole map.
+  const views2 = seg([{ label: 'Маршруты', icon: 'route', go: 'scene-ms-all' }, { label: 'Переходы', icon: 'arrow-right-left', go: 'scene-ms-transitions' }], 1, { label: 'Вид карты' });
+  const crumbs = `<!--wf-ctx-ms:${encodeURIComponent(`<div class="ou-iconbtn-group">${ibtn('pencil', 'Редактировать сцену (Alt+1)', { s: 'l', go: 'scene-exits' })}</div>`)}--><!--wf-ctx-extra:${encodeURIComponent(views2)}-->${row(`<nav class="ou-crumbs" aria-label="Хлебные крошки"><ol class="ou-crumbs__list"><li class="ou-crumbs__item"><a class="ou-crumbs__crumb" href="#" onclick="showState(null,'map-transitions-scene');return false"><span class="ou-crumbs__label">Карта</span></a></li><li aria-hidden="true" class="ou-crumbs__sep">${ic('chevron-right', 12)}</li><li class="ou-crumbs__item is-current"><span class="ou-crumbs__crumb" aria-current="page"><span class="ou-crumbs__label">${SCENE_TITLE.form}</span></span></li></ol></nav>`)}`;
+  add('scene-ms-transitions', 'Р3', 'карта: переходы в сцене', state({
+    id: 'scene-ms-transitions', head: r2head({ mode: 'map' }), left: left(tree({ sel: { scene: 'form', kind: 'scene' }, stages: true, focus: true, sceneFolded: true })),
+    center: `${crumbs}${sceneCenter('form', { fields: true, faded: new Set(S.form.zones.map((z) => z.id)), extra: exitsLayer('form') }, { fields: true })}${exitsLegend()}`,
+    right: withExits(scenePanel('form'), 'form', {}, 'scene-exit-sel'),
+  }));
+}
 // «…» of a key binding (owner, 2026-12-13): record the keys again, its reactions, remove it. Nothing to duplicate: the same
 // keys twice on a scene are an error.
 add('tree-menu-key', 'Р1', 'дерево: меню строки сочетания', state({
@@ -2378,11 +2521,11 @@ const SECTIONS = [
   ['Окно и дерево', ['panels-hidden', 'pane-collapsed', 'tree-add', 'tree-menu', 'tree-drag', 'menu-file', 'menu-edit', 'menu-view', 'menu-insert', 'insert-place-scene', 'insert-place-stage', 'menu-scenario', 'tree-menu-zone', 'tree-menu-element', 'tree-menu-field', 'tree-menu-route', 'menu-help', 'keys-help', 'tree-add-field', 'tree-menu-field-def', 'tree-menu-key', 'tree-menu-operation', 'tree-menu-check', 'tree-menu-menu']],
   ['Холст', ['scene', 'zone', 'polygon', 'element', 'element-affects', 'zone-element', 'polygon-edit', 'polygon-vertex-drag', 'polygon-vertex-min', 'polygon-vertex-menu', 'element-delete', 'canvas-menu-object', 'canvas-menu-empty', 'polygon-edge-menu', 'canvas-menu-element', 'canvas-marquee', 'canvas-menu-insert', 'insert-gallery', 'element-error', 'canvas-drop-file']],
   ['Поля', ['field-def', 'field-def-choice', 'field-option-delete', 'field-def-check', 'field', 'field-choice', 'field-check', 'field-list', 'field-pick', 'field-new', 'field-new-tree', 'field-delete']],
-  ['Реакции', ['reactions-add', 'zone-cond', 'reactions-kinds', 'reactions-add-case', 'reactions-edit-fx', 'reactions', 'field-commit', 'reactions-choice', 'reactions-hover', 'end-finish', 'end', 'end-cond', 'reactions-op', 'reactions-op-new', 'reactions-event-menu']],
+  ['Реакции', ['reactions-add', 'zone-cond', 'reactions-kinds', 'reactions-add-case', 'reactions-edit-fx', 'reactions', 'field-commit', 'reactions-choice', 'reactions-hover', 'end-finish', 'end', 'end-cond', 'reactions-op', 'reactions-op-new', 'reactions-event-menu', 'scene-exits', 'scene-exit-sel', 'scene-exit-drag', 'scene-exit-pick']],
   ['Клавиатура', ['key', 'focus-order', 'menu-bar', 'group', 'menu-pick', 'cost', 'menu-desc', 'menu-context', 'menu-frame-edit', 'key-record', 'focus-order-clicks', 'menu-context-object']],
   ['Сценарий и цель', ['scenario', 'scenario-settings', 'scenario-settings-research', 'goal-check', 'research', 'stage', 'look', 'look-pick', 'look-fonts', 'look-font-pick', 'look-font-custom', 'field-inherit', 'operation-def', 'goal-check-multi', 'goal', 'operation-delete', 'goal-empty', 'look-font-edit', 'stage-delete', 'research-finale-new', 'scenario-kind']],
   ['Устройства', ['device', 'devices', 'device-start', 'devices-two', 'device-copy', 'device-copied', 'scene-mirror', 'paste-recalc', 'paste-clear', 'device-preset', 'device-custom']],
-  ['Маршруты и карта', ['routes', 'routes-empty', 'route-new', 'route-first-link', 'route-first-path', 'route-edit', 'map', 'map-select', 'map-link-sel', 'map-link', 'map-link-menu', 'map-opt', 'map-zoom', 'map-routes-off', 'scene-ms', 'scene-ms-place', 'scene-ms-trap', 'scene-ms-draw', 'scene-ms-enter', 'scene-ms-link', 'scene-ms-fail', 'scene-ms-menu', 'scene-ms-menu-folded', 'map-link-action', 'scene-ms-all', 'scene-ms-final', 'scene-ms-key', 'scene-ms-final-event']],
+  ['Маршруты и карта', ['routes', 'routes-empty', 'route-new', 'route-first-link', 'route-first-path', 'route-edit', 'map', 'map-select', 'map-link-sel', 'map-link', 'map-link-menu', 'map-opt', 'map-zoom', 'map-routes-off', 'scene-ms', 'scene-ms-place', 'scene-ms-trap', 'scene-ms-draw', 'scene-ms-enter', 'scene-ms-link', 'scene-ms-fail', 'scene-ms-menu', 'scene-ms-menu-folded', 'map-link-action', 'scene-ms-all', 'scene-ms-final', 'scene-ms-key', 'scene-ms-final-event', 'map-transitions', 'map-transitions-scene', 'map-transitions-sel', 'scene-ms-transitions', 'map-transitions-filter', 'map-transitions-filtered', 'map-transitions-check']],
   ['Прогон', ['run-device', 'run', 'run-done', 'run-axes', 'run-research', 'route-record', 'run-context']],
   ['Изображения', ['images-open', 'images-drag', 'library', 'upload-drop', 'upload', 'library-view', 'library-small', 'library-menu', 'library-preview', 'library-folder', 'replace-menu', 'replace-size', 'fragment', 'fragment-menu', 'fragment-mark', 'library-move', 'replace-done', 'replace-gallery', 'library-folder-off', 'library-folder-synced', 'library-rename', 'images-folder-new', 'images-folder-menu', 'library-replaced', 'images-folder-delete', 'library-folder-paused']],
   ['Проверки и сохранение', ['checks', 'checks-clean', 'save-dirty', 'save-unpublished', 'save-close', 'save-revert', 'restore', 'conflict', 'load-confirm', 'load-error']],
@@ -2528,7 +2671,7 @@ const html = `<!doctype html>
   <link rel="stylesheet" href="/docs/wireframes/prd7-shared.css?v=4" />
   <script defer src="/docs/wireframes/prd7-shared.js?v=2"></script>
   <link rel="stylesheet" href="/docs/wireframes/ds/wf-utils.css?v=4" />
-  <link rel="stylesheet" href="/docs/wireframes/tb-components.css?v=103" />
+  <link rel="stylesheet" href="/docs/wireframes/tb-components.css?v=111" />
   <style>
     /* ─── Эскизный фрейм ─── */
     body { --wf-nav-offset: var(--wf-size-52); }

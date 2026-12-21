@@ -3530,6 +3530,45 @@
 /* A key binding with an end on the second level of the map (decision 87): a plaque under the frame, the view leaves room for it. */
 .tb-simed-msplaque { display: flex; align-items: center; justify-content: center; z-index: 4; }
 .wf-simed__view:has(.tb-simed-msplaque) { padding-bottom: var(--ou-space-8); }
+/* Exits of a scene on the scene canvas (decision 126): a plaque per target beyond the right edge of the screenshot, a
+   link to it from the source of each event with «Перейти на сцену», «Завершить прогон» or «Провал». The view leaves a
+   gutter on the right for the plaques; a link under a condition, in «Иначе» or with a delay is dashed. */
+.wf-simed__view:has(.tb-simed-exit) { padding-right: var(--wf-size-220); padding-bottom: var(--ou-space-8); }
+/* Entries mirror the exits beyond the left edge: a plaque per scene the run comes from, the start of the run first. */
+.wf-simed__view:has(.tb-simed-entry) { padding-left: var(--wf-size-220); }
+.wf-simed__view:has(.tb-simed-entry) > .tb-simed-canvas { overflow: visible; }
+.tb-simed-entry { display: inline-flex; align-items: center; gap: var(--ou-space-1); max-width: var(--wf-size-200); padding: var(--ou-space-1) var(--ou-space-2); transform: translateY(-50%); border: var(--wf-border-w) solid var(--ou-border-default); border-radius: var(--ou-radius-s); background: var(--ou-bg-elevated); box-shadow: var(--ou-shadow-xs); color: var(--ou-fg-default); font: var(--ou-text-caption); white-space: nowrap; z-index: 5; }
+.tb-simed-entry[role="button"] { cursor: pointer; }
+.tb-simed-entry--start { color: var(--ou-accent-default); border-color: var(--ou-accent-default); }
+.wf-simed__view:has(.tb-simed-exit) > .tb-simed-canvas { overflow: visible; }
+.tb-simed-exit { display: inline-flex; align-items: center; gap: var(--ou-space-1); max-width: var(--wf-size-200); padding: var(--ou-space-1) var(--ou-space-2); transform: translateY(-50%); border: var(--wf-border-w) solid var(--ou-border-default); border-radius: var(--ou-radius-s); background: var(--ou-bg-elevated); box-shadow: var(--ou-shadow-xs); color: var(--ou-fg-default); font: var(--ou-text-caption); white-space: nowrap; z-index: 5; }
+.tb-simed-exit[role="button"] { cursor: pointer; }
+.tb-simed-exit__ico { display: inline-flex; flex: none; }
+.tb-simed-exit__text { overflow: hidden; text-overflow: ellipsis; }
+.tb-simed-exit__count { flex: none; min-width: var(--ou-space-4); padding: 0 var(--ou-space-1); border-radius: var(--ou-radius-pill); background: var(--ou-bg-surface-2); color: var(--ou-fg-muted); text-align: center; }
+.tb-simed-exit--finish { color: var(--ou-fg-muted); }
+.tb-simed-exit--fail { border-color: var(--ou-error-default); color: var(--ou-error-default); }
+.tb-simed-exit--new { border-style: dashed; color: var(--ou-fg-muted); box-shadow: none; }
+.tb-simed-exit.is-linked { border-color: var(--ou-accent-default); box-shadow: 0 0 0 var(--wf-border-w) var(--ou-accent-default); }
+.tb-simed-exit.is-drop { border-color: var(--ou-accent-default); border-style: solid; background: var(--ou-accent-soft); color: var(--ou-fg-default); box-shadow: 0 0 0 calc(var(--wf-border-w) * 2) var(--ou-accent-default); }
+.tb-simed-exitlink { stroke-width: 4; fill: none; }
+.tb-simed-exitlink__halo { stroke: var(--ou-neutral-0); stroke-width: 10; opacity: .85; }
+.tb-simed-exitlink.is-cond { stroke-dasharray: 14 10; }
+.tb-simed-exitlink.is-selected { stroke: var(--ou-accent-default) !important; stroke-width: 8; filter: drop-shadow(0 0 var(--ou-space-2) color-mix(in srgb, var(--ou-accent-default) 55%, transparent)); }
+.tb-simed-exitlink.is-drag { stroke: var(--ou-accent-default); stroke-dasharray: 14 10; }
+.tb-simed-exitmark { transform: translate(-50%, -50%); z-index: 5; }
+/* «Переходы» view of the map (decision 126, addendum): neutral lines of the moves the reactions make, never route colours. */
+.tb-simed-transline { fill: none; stroke: var(--ou-fg-muted); stroke-width: 2; }
+.tb-simed-transline.is-cond { stroke-dasharray: 12 8; }
+.tb-simed-transline.is-hl { stroke: var(--ou-fg-default); stroke-width: 3; }
+.tb-simed-transline.is-faded { opacity: .15; }
+.tb-simed-transline.is-selected { stroke: var(--ou-accent-default); stroke-width: 4; }
+.tb-simed-card.is-faded { opacity: .45; }
+/* Applied conditions of the «Переходы» filter: a strip above the map, only while something is hidden. */
+/* A dead end or an unreachable scene on the «Переходы» map: the counter in the warning colour. */
+.tb-simed-card__warn { display: inline-flex; align-items: center; gap: var(--ou-space-1); color: var(--ou-warning-on-soft); background: var(--ou-warning-soft); border-radius: var(--ou-radius-xs); padding: 0 var(--ou-space-1); }
+.tb-simed-filterstrip { padding: var(--ou-space-2) var(--ou-space-4); }
+.tb-simed-exitport { position: absolute; width: var(--ou-space-3); height: var(--ou-space-3); transform: translate(-50%, -50%); border-radius: 50%; border: calc(var(--wf-border-w) * 2) solid var(--ou-accent-default); background: var(--ou-bg-elevated); cursor: crosshair; z-index: 6; }
 /* The route's last arrow to the source of the end when that source is no declared milestone: an implicit milestone. */
 .tb-simed-mslink.is-implicit { stroke-dasharray: 16 12; }
 .tb-simed-card__marks { display: flex; align-items: center; gap: var(--ou-space-2); }
