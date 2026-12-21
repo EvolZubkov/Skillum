@@ -160,6 +160,8 @@ export interface RouteSummaryProps {
   onOpenScene: (scene: string) => void;
   /** «Записать прогоном» / «Записать маршрут» (card 11.6). */
   onRecord?: () => void;
+  /** Why the route cannot be recorded now: the button stands disabled with it as its hint. */
+  recordHint?: string | null;
 }
 
 /**
@@ -230,7 +232,7 @@ export function RouteSummary(p: RouteSummaryProps) {
           art={<Icon name="route" size={24} />}
           title="Маршрут пока пуст"
           description="Протяните стрелку от сцены к сцене на карте, начиная со старта, — каждый переход станет вехой маршрута. Или пройдите путь сами: запись расставит вехи по вашим действиям."
-          actions={<Button variant="secondary" size="s" leadingIcon={<Icon name="circle-dot" />} disabled={!p.onRecord} onClick={p.onRecord}>Записать прогоном</Button>}
+          actions={<Button variant="secondary" size="s" leadingIcon={<Icon name="circle-dot" />} disabled={!p.onRecord || !!p.recordHint} title={p.recordHint ?? undefined} onClick={p.onRecord}>Записать прогоном</Button>}
         />
         <Text variant="caption" tone="muted">Вехи внутри сцены — поля, кнопки без перехода — ставят на её втором уровне: двойной клик по сцене на карте.</Text>
       </>
@@ -269,7 +271,7 @@ export function RouteSummary(p: RouteSummaryProps) {
         </div>
       ) : <Text variant="body-s" tone="muted">Ошибок нет</Text>}
       <div>
-        <Button variant="secondary" size="s" leadingIcon={<Icon name="circle-dot" />} disabled={!p.onRecord} onClick={p.onRecord}>Записать маршрут</Button>
+        <Button variant="secondary" size="s" leadingIcon={<Icon name="circle-dot" />} disabled={!p.onRecord || !!p.recordHint} title={p.recordHint ?? undefined} onClick={p.onRecord}>Записать маршрут</Button>
       </div>
     </>
   );

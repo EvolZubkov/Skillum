@@ -11,6 +11,7 @@
  * fail the run while the author lays a new way.
  */
 import type { Scenario, SimEvent, Variant } from "@shared/sim/contract";
+import type { ValidationIssue } from "@shared/sim/validate";
 import type { RecordedStep } from "../document/route-edit";
 
 /**
@@ -22,6 +23,29 @@ import type { RecordedStep } from "../document/route-edit";
  */
 export function recordingScenario(s: Scenario, device: string): Scenario {
   return { ...s, variants: s.variants.map((v) => (v.id === device ? { ...v, routes: [] } : v)) };
+}
+
+/** Why a recording cannot start: the device has nothing to play. */
+export const RECORD_NO_SCENES = "В устройстве нет сцен";
+/** Why a recording cannot start: an error outside the routes breaks the run itself. */
+export const RECORD_FIX_ERRORS = "Исправьте ошибки, чтобы записать маршрут";
+
+/**
+ * Why a recording of a route cannot start, or `null` when it can (owner, 2026-12-22, finding 2 of the Э8 acceptance).
+ *
+ * Only what breaks the run itself blocks it: a device without scenes, an error outside the routes. An error of a
+ * route — of the recorded one or of another — does not: the recording plays the device without its routes
+ * ({@link recordingScenario}), and recording is how a broken route gets laid anew.
+ *
+ * @param s - The scenario.
+ * @param issues - The problems the checks found in it.
+ * @param device - The device recorded on.
+ * @returns The reason, worded for the disabled button, or `null`.
+ */
+export function recordBlocker(s: Scenario, issues: readonly ValidationIssue[], device: string): string | null {
+  const v = s.variants.find((x) => x.id === device);
+  if (!v || v.scenes.length === 0) return RECORD_NO_SCENES;
+  return issues.some((x) => x.level === "error" && x.where.kind !== "route") ? RECORD_FIX_ERRORS : null;
 }
 
 /**

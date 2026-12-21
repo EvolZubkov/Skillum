@@ -6,14 +6,14 @@
  */
 import { describe, expect, it } from "vitest";
 import type { SimEvent } from "@shared/sim/contract";
-import { validateScenario } from "@shared/sim/validate";
+import { validateScenario, type ValidationIssue } from "@shared/sim/validate";
 import {
   actionsTo, addMilestone, addRouteLink, mergeRecorded, milestoneTitle, moveMilestone, removeMilestone, routeIn,
   routeLines, setMilestoneVia, toggleMilestone,
 } from "../document/route-edit";
 import { addRoute } from "../document/routes";
 import { layoutMap } from "../map/map-layout";
-import { recordedSteps, recordingScenario } from "../run/record";
+import { RECORD_FIX_ERRORS, RECORD_NO_SCENES, recordBlocker, recordedSteps, recordingScenario } from "../run/record";
 import { archiveFilesOf, exampleFull } from "../../../../../tests/helpers/sim-example";
 
 const MON = "monitor-wuxga";
@@ -116,6 +116,19 @@ describe("recording", () => {
     const s = exampleFull();
     expect(recordingScenario(s, MON).variants[0].routes).toEqual([]);
     expect(s.variants[0].routes!.length).toBe(3);
+  });
+
+  it("is blocked only by what breaks the run: no scenes or an error outside the routes, never a route error", () => {
+    const s = exampleFull();
+    const routeError: ValidationIssue = { level: "error", message: "не доходит", where: { kind: "route", device: MON, route: "r1" } };
+    const sceneError: ValidationIssue = { level: "error", message: "нет картинки", where: { kind: "scene", device: MON, scene: "home" } };
+    const warning: ValidationIssue = { level: "warning", message: "нет вех", where: { kind: "goal" } };
+    expect(recordBlocker(s, [], MON)).toBeNull();
+    expect(recordBlocker(s, [routeError, warning], MON)).toBeNull();
+    expect(recordBlocker(s, [routeError, sceneError], MON)).toBe(RECORD_FIX_ERRORS);
+    expect(recordBlocker(s, [], "nowhere")).toBe(RECORD_NO_SCENES);
+    const empty = { ...s, variants: s.variants.map((v) => ({ ...v, scenes: [] })) };
+    expect(recordBlocker(empty, [], MON)).toBe(RECORD_NO_SCENES);
   });
 
   it("turns accepted actions and field commits into steps; misses, menus, refusals and the fouling action are left out", () => {

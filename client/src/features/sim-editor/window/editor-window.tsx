@@ -91,7 +91,7 @@ import { addRoute, deleteRoute, duplicateRoute, moveRoute, setRouteProps } from 
 import { actionsTo, addMilestone, addRouteLink, mergeRecorded, removeMilestone, toggleMilestone, type SceneAction } from "../document/route-edit";
 import { MapView, type PendingLink } from "../map/map-view";
 import { SceneLevel } from "../map/scene-level";
-import { recordedSteps, recordingScenario } from "../run/record";
+import { recordBlocker, recordedSteps, recordingScenario } from "../run/record";
 import { useOptimum } from "../routes/use-optimum";
 import { addDevice, copyFromDevice, copyScenesTo, deleteDevice, layoutCount, moveDevice, sameStage, type LayoutMode } from "../document/devices";
 import { addStage, placeScene, renameStage, scenePlaces, type ScenePlace } from "../document/stages";
@@ -379,6 +379,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     .filter((x) => x.level === "error" && x.where.kind === "route" && x.where.device === dev && x.where.route === route)
     .map((x) => x.message), [checks.issues]);
   const issues = useMemo(() => orderProblems(checks.issues), [checks.issues]);
+  // Why a route of the device cannot be recorded (finding 2 of the Э8 acceptance): route errors do not block it.
+  const recordHintOf = useCallback((dev: string) => recordBlocker(present, checks.issues, dev), [present, checks.issues]);
   const errors = checks.errors.length;
   const warnings = checks.warnings.length;
   const status = saveStatus({
@@ -1894,7 +1896,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "recordRoute": {
         const w = cur?.kind === "route" || cur?.kind === "milestone" ? cur : null;
         if (!w) break;
-        if (issues.some((x) => x.level === "error")) { toast({ tone: "warning", title: "Исправьте ошибки, чтобы записать маршрут" }); break; }
+        const why = recordHintOf(w.device);
+        if (why) { toast({ tone: "warning", title: why }); break; }
         setRecording({ device: w.device, route: w.route });
         break;
       }
@@ -1957,7 +1960,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       default:
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status.canSave, status.canPublish, save, dirty, apply, prefs, issues, problem, goProblem, sceneMenuAt, view, shownScene, tool, menu, renamingMedia, openG, sceneOpen, showFields, pendingPlace, runHint, runScene, mapScene]);
+  }, [status.canSave, status.canPublish, save, dirty, apply, prefs, issues, problem, goProblem, sceneMenuAt, view, shownScene, tool, menu, renamingMedia, openG, sceneOpen, showFields, pendingPlace, runHint, runScene, mapScene, recordHintOf]);
 
   /**
    * Keys of the canvas the key map leaves to it: arrows move the selected objects or vertex by 1 px, with Shift by
@@ -2058,7 +2061,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   }, [run, view, noScenes, openG, gBack]);
 
   const menus = editorMenus({
-    recordHint: sel?.kind === "route" || sel?.kind === "milestone" ? (errors > 0 ? "Исправьте ошибки, чтобы записать маршрут" : false) : "Выделите маршрут в дереве",
+    recordHint: sel?.kind === "route" || sel?.kind === "milestone" ? (recordHintOf(sel.device) ?? false) : "Выделите маршрут в дереве",
     canSave: status.canSave,
     saveHint: status.saveHint,
     canPublish: status.canPublish,
@@ -2682,10 +2685,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
               onMakeStart={(d, x) => apply("Сделать сцену стартовой", (doc) => setStartScene(doc, d, x))}
               onMakeFinale={(d, x) => apply("Сделать сцену финальной", (doc) => makeFinale(doc, d, x))}
               onOpenRouteScene={(_d, x) => { setMapScene(x); setView("map"); }}
-              onRecordRoute={(d, r) => {
-                if (errors > 0) { toast({ tone: "warning", title: "Исправьте ошибки, чтобы записать маршрут" }); return; }
-                setRecording({ device: d, route: r });
-              }}
+              onRecordRoute={(d, r) => { if (!recordHintOf(d)) setRecording({ device: d, route: r }); }}
+              recordHint={recordHintOf}
               onMenu={inspectorMenuAt}
               onSceneId={onSceneId}
               vertex={st.vertex}
