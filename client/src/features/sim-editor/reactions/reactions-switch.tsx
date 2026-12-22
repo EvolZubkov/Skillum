@@ -58,6 +58,11 @@ export interface ReactionsSwitchProps {
   onHold?: (on: boolean) => void;
   /** What stands in place of the switch for a holder without reactions; «Добавить реакцию» by default. */
   empty?: ReactNode;
+  /**
+   * A holder without a branch with a condition read as one case (cards 17.12, 17.13): its title, «Выполняется,
+   * если», the line that says it has no condition, then «Реакции». Without it such a holder shows the bare list.
+   */
+  bare?: { title: string; hint: string };
 }
 
 /** The switch of a holder of reactions. */
@@ -195,6 +200,23 @@ export function ReactionsSwitch(p: ReactionsSwitchProps) {
               <Text variant="body-s" weight="semibold">{p.elseTitle ?? "иначе"}</Text>
             </div>
             <div className="tb-simed-sw__body">{list(tailAt, tailEffects, refusalLine)}</div>
+          </div>
+        ) : p.bare && layout.cases.length === 0 ? (
+          <div className="tb-simed-sw__case">
+            <div className="tb-simed-sw__when">
+              <span className="tb-simed-rx__if" role="img" aria-label="Если"><Icon name="split" size={16} /></span>
+              <Text variant="body-s" weight="semibold" className="ou-grow">{p.bare.title}</Text>
+            </div>
+            <div className="tb-simed-sw__body">
+              <Text variant="body-s" tone="muted">{p.bare.hint}</Text>
+              <span className="ou-formfield__lbl">Реакции</span>
+              {written ? list(tailAt, tailEffects) : (
+                <>
+                  {p.empty}
+                  <Button variant="ghost" size="s" leadingIcon={<Icon name="plus" />} onClick={addFirst}>Добавить реакцию</Button>
+                </>
+              )}
+            </div>
           </div>
         ) : written ? (
           <div className="tb-simed-sw__case">{list(tailAt, tailEffects)}</div>

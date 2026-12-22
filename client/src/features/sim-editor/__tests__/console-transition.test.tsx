@@ -19,7 +19,7 @@ import { editorReducer, initEditorState } from "../document/editor-state";
 import type { Selection } from "../document/selection";
 import { previewLines, wrapMarkup } from "../console/effect-editors";
 import { ModePanel } from "../console/mode-panel";
-import { ScopePanel } from "../console/scope-panel";
+import { ASK_CAPTION, BARE_CASE, EDGE_CAPTION, HERE_CAPTION, ScopePanel, scopeCaption } from "../console/scope-panel";
 import {
   atomKind, atomKinds, consoleRxScope, effectKind, effectKinds, effectLineIn, newAtom, newEffectIn, valueParams,
 } from "../reactions/reactions-model";
@@ -208,6 +208,39 @@ describe("К2, task 6: the properties of an arrow and of a command on the spot",
     expect(screen.getByText("Значение атрибута")).toBeTruthy();
     expect(screen.getByText("Значение аргумента")).toBeTruthy();
     expect(screen.getByText("вписать: eth0: IP-адрес ← {{arg.address}}")).toBeTruthy();
+  });
+});
+
+describe("К2, task 13.5: the headings and the caption of the panel (cards 17.12, 17.13)", () => {
+  it("a command without a condition reads as one case: «Выполняется, если», «Без условия…», «Реакции»", () => {
+    render(<LiveScope s={withConsole()} sel={{ kind: "consoleScope", console: "router", mode: "user", command: "enable", to: "priv" }} log={[]} />);
+    const head = screen.getByText(BARE_CASE.title);
+    const kase = head.closest(".tb-simed-sw__case") as HTMLElement;
+    expect(within(kase).getByText(BARE_CASE.hint)).toBeTruthy();
+    expect(within(kase).getByText("Реакции")).toBeTruthy();
+    expect(within(kase).getByText("спросить, скрытый ввод: Password:")).toBeTruthy();
+    // An arrow that asks speaks of its prompt.
+    expect(screen.getByText(ASK_CAPTION)).toBeTruthy();
+    expect(screen.queryByText(EDGE_CAPTION)).toBeNull();
+  });
+
+  it("an arrow with a condition keeps its branches and speaks of the condition", () => {
+    render(<LiveScope s={withConsole()} sel={{ kind: "consoleScope", console: "router", mode: "config", command: "interface", to: "iface" }} log={[]} />);
+    expect(screen.queryByText(BARE_CASE.hint)).toBeNull();
+    expect(screen.getByText(EDGE_CAPTION)).toBeTruthy();
+  });
+
+  it("a command on the spot speaks of attributes only when it writes one", () => {
+    render(<LiveScope s={withConsole()} sel={{ kind: "consoleScope", console: "router", mode: "iface", command: "ip/address" }} log={[]} />);
+    expect(screen.getByText(HERE_CAPTION)).toBeTruthy();
+  });
+
+  it("the caption by case, over the document", () => {
+    const s = withConsole();
+    expect(scopeCaption(s, { branches: [{ effects: [{ clear: "console:router" }] }] }, false)).toBeUndefined();
+    expect(scopeCaption(s, { branches: [{ effects: [{ print: "ok" }] }] }, false)).toBeUndefined();
+    expect(scopeCaption(s, { branches: [{ effects: [{ set: "ip0", value: "1" }] }] }, false)).toBe(HERE_CAPTION);
+    expect(scopeCaption(s, { branches: [{ effects: [{ mode: "priv" }] }] }, true)).toBe(EDGE_CAPTION);
   });
 });
 

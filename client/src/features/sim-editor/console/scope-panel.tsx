@@ -11,9 +11,9 @@
  * another (card 17.9, «Вторая стрелка той же команды из того же режима — её следующая ветка»).
  */
 import { FormField, IconButton, Select, Text } from "@skillum/ui-kit";
-import type { ConsoleDef, Scenario } from "@shared/sim/contract";
+import type { ConsoleDef, Reactions, Scenario } from "@shared/sim/contract";
 import {
-  allEffects, commandPaths, commandText, moveScope, retargetTransition, scopeCommands, scopeSlot, setScopeCommand, type ScopeAt,
+  allEffects, commandPaths, commandText, isAttribute, moveScope, retargetTransition, scopeCommands, scopeSlot, setScopeCommand, type ScopeAt,
 } from "../document/consoles";
 import type { Selection } from "../document/selection";
 import type { EventApply } from "../reactions/effects-list";
@@ -23,9 +23,29 @@ import { Icon } from "../window/icons";
 import { consoleBodies } from "./effect-editors";
 import { EVERYWHERE } from "./graph-model";
 
-/** The caption under an arrow and under a command on the spot. */
+/** The caption under an arrow without a prompt. */
 export const EDGE_CAPTION = "Условие решает, состоится ли переход: не выполнено — сессия остаётся в прежнем режиме. Виды условия: флаг, значение аргумента, строка, режим консоли, поля и атрибуты";
+/** The caption under an arrow that asks first (card 17.13). */
+export const ASK_CAPTION = "Запрос на стрелке решает, состоится ли переход: верный ответ — смена режима, иначе режим прежний";
+/** The caption under a command on the spot that writes an attribute of the system (card 17.10). */
 export const HERE_CAPTION = "Атрибут хранит последний ввод: цель смотрит на значение при проверке, переход — в момент перехода. Ошибка в синтаксисе строки до записи не доходит";
+/** The case of a command without a condition (cards 17.12, 17.13). */
+export const BARE_CASE = { title: "Выполняется, если", hint: "Без условия — всегда, когда строка разобрана" };
+
+/**
+ * The caption under the panel, by what the command does (owner, 2026-12-23): an arrow speaks of its prompt when it
+ * asks and of its condition otherwise; a command on the spot speaks of attributes only when it writes one.
+ *
+ * @param s - The scenario: which fields are attributes.
+ * @param r - The reactions of the command.
+ * @param arrow - The command is an arrow.
+ * @returns The caption, or `undefined` for none.
+ */
+export function scopeCaption(s: Scenario, r: Reactions, arrow: boolean): string | undefined {
+  const effects = allEffects(r);
+  if (arrow) return effects.some((e) => "ask" in e) ? ASK_CAPTION : EDGE_CAPTION;
+  return effects.some((e) => "set" in e && isAttribute(s, e.set)) ? HERE_CAPTION : undefined;
+}
 
 /** Props of {@link ScopePanel}. */
 export interface ScopePanelProps {
@@ -49,7 +69,8 @@ export function ScopePanel(p: ScopePanelProps) {
   const here = scopeCommands(c, at) ?? [];
   const mc = here.find((x) => x.command === sel.command);
   const scope = consoleRxScope(s, { console: c.id, command: sel.command, ...(sel.mode !== undefined ? { mode: sel.mode } : {}) });
-  const r = { ...(mc?.branches ? { branches: mc.branches } : {}), ...(mc?.otherwise ? { otherwise: mc.otherwise } : {}) };
+  const r: Reactions = { ...(mc?.branches ? { branches: mc.branches } : {}), ...(mc?.otherwise ? { otherwise: mc.otherwise } : {}) };
+  const caption = scopeCaption(s, r, sel.to !== undefined);
   const into = (e: { mode?: string; console?: string }) => e.mode === sel.to && (e.console === undefined || e.console === c.id);
   const marked = sel.to === undefined ? [] : (mc?.branches ?? []).flatMap((b, i) => (allEffects({ branches: [b] }).some((e) => "mode" in e && into(e)) ? [i] : []));
   const from = title(sel.mode);
@@ -140,11 +161,12 @@ export function ScopePanel(p: ScopePanelProps) {
           whenTitle={sel.to !== undefined ? "Выполняется, если" : "Если"}
           elseTitle={sel.to !== undefined && sel.mode !== undefined && stays ? `иначе — остаётся в «${from}»` : "иначе"}
           marked={marked}
+          bare={BARE_CASE}
           first={() => newEffectIn(s, scope, "print")}
           extra={consoleBodies({ scenario: s, console: c, scope, apply: p.apply, ...(sel.mode !== undefined ? { stay: from } : {}) })}
         />
       )}
-      <Text variant="caption" tone="muted">{sel.to !== undefined ? EDGE_CAPTION : HERE_CAPTION}</Text>
+      {caption && <Text variant="caption" tone="muted">{caption}</Text>}
     </div>
   );
 }
