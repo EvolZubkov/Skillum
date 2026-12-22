@@ -194,14 +194,34 @@ function entriesPart(sceneId, uid) {
 let seq = 0;
 
 /**
+ * The box of a zone or of a field place (`field:<поле>`) of a scene.
+ * @param {string} sceneId
+ * @param {string} id
+ * @param {object[]} extraZones
+ * @returns {{x: number, y: number, w: number, h: number}}
+ */
+function boxOf(sceneId, id, extraZones) {
+  const sc = S[sceneId];
+  if (id.startsWith('field:')) return (sc.fields ?? []).find((x) => x.field === id.slice(6));
+  return [...(sc.zones ?? []), ...extraZones].find((x) => x.id === id);
+}
+
+/** Step between the ends of links that meet at one plaque, and the most they spread from its middle, in scene units. */
+const END_STEP = 14;
+const END_SPREAD = 21;
+
+/**
  * The «Переходы» layer of the scene canvas.
  * @param {string} sceneId
  * @param {object} [o]
  * @param {Record<string, object>} [o.over] reaction overrides
  * @param {object[]} [o.extraZones] zones added by one state only
  * @param {string} [o.sel] selected link: `<source>><plaque key>`
- * @param {string} [o.port] zone id that shows the port to pull a new exit from
- * @param {{from: string, to?: string, at?: number[]}} [o.drag] a link being pulled: from a zone to a plaque key, or to a point
+ * @param {string} [o.port] zone id or `field:<поле>` of a field place that shows the port to pull a new exit from
+ * @param {{from: string, to?: string, at?: number[]}} [o.drag] a link being pulled: from a zone or a field place to a plaque
+ *   key, or to a point
+ * @param {{sel: string, at: number[], over?: string}} [o.dragStart] the start of the selected link `sel` being pulled to
+ *   the point `at`; `over` — the zone or `field:<поле>` under it, outlined as the drop target (card 6.20)
  * @param {boolean} [o.newPlaque] show the plaque «Выход на сцену…» a link can be dropped on
  * @param {string} [o.drop] plaque key highlighted as the drop target
  * @param {boolean} [o.entries=true] draw the entries beyond the left edge
@@ -224,28 +244,39 @@ export function exitsLayer(sceneId, o = {}) {
   const Y = placeY(items);
   const uid = `exit-${(seq += 1)}`;
   const defs = Object.entries(LINK_COLOR).map(([k, c]) => `<marker id="${uid}-${k}" markerUnits="userSpaceOnUse" markerWidth="20" markerHeight="20" viewBox="0 0 10 10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill:${c}"/></marker>`).join('');
+  // Links that meet at one plaque come to their own points of its left edge, in the order of the events top to bottom
+  // (owner, 2026-12-22): a click near the plaque picks the link it means. More links than fit with a sensible step
+  // share the spread.
+  const endY = new Map();
+  for (const g of groups.values()) {
+    const list = exits.filter((e) => plaqueKey(e) === g.key);
+    const n = list.length;
+    const step = n > 1 ? Math.min(END_STEP, (END_SPREAD * 2) / (n - 1)) : 0;
+    list.forEach((e, i) => endY.set(e, Y[g.key] + (i - (n - 1) / 2) * step));
+  }
   const labels = [];
   const lines = exits.map((e, idx) => {
-    const [ax, ay] = from(e.source);
     const k = plaqueKey(e);
-    const [bx, by] = [LINK_END_X, Y[k]];
-    const sel = o.sel === `${e.source}>${k}`;
+    const pulled = o.dragStart?.sel === `${e.source}>${k}`;
+    const [ax, ay] = pulled ? o.dragStart.at : from(e.source);
+    const [bx, by] = [LINK_END_X, endY.get(e)];
+    const sel = o.sel === `${e.source}>${k}` || pulled;
     const dashed = e.when || e.otherwise || e.delayMs ? ' is-cond' : '';
     const lbl = linkMark(e);
     // The mark stands near the middle of its link: links converge on a plaque and start close to each other.
-    if (lbl) {
+    if (lbl && !pulled) {
       // Neighbouring links alternate the place of their marks, so the marks of close links do not touch.
       const t = idx % 2 ? 0.58 : 0.42;
       const [lx, ly] = [ax + (bx - ax) * t, ay + (by - ay) * t];
       labels.push(`<span class="tb-simed-mscond tb-simed-exitmark" style="left:${(lx / W) * 100}%;top:${(ly / H) * 100}%;--rc:${LINK_COLOR[e.kind]}" title="${esc(`${e.event}: ${linkLabel(e)}`)}">${lbl}</span>`);
     }
-    const handles = sel ? `<circle class="tb-simed-mslink__end" cx="${ax}" cy="${ay}" r="9" style="stroke:${LINK_COLOR[e.kind]}"/><circle class="tb-simed-mslink__end" cx="${bx - 4}" cy="${by}" r="9" style="stroke:${LINK_COLOR[e.kind]}"/>` : '';
-    return `<line class="tb-simed-exitlink__halo" x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}"/><line class="tb-simed-exitlink${dashed}${sel ? ' is-selected' : ''}" x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" style="stroke:${LINK_COLOR[e.kind]};--rc:${LINK_COLOR[e.kind]}" marker-end="url(#${uid}-${e.kind})"/>${handles}`;
+    const handles = pulled ? `<circle class="tb-simed-mslink__end" cx="${ax}" cy="${ay}" r="9" style="stroke:var(--ou-accent-default)"/>` : sel ? `<circle class="tb-simed-mslink__end" cx="${ax}" cy="${ay}" r="9" style="stroke:${LINK_COLOR[e.kind]}"/><circle class="tb-simed-mslink__end" cx="${bx - 4}" cy="${by}" r="9" style="stroke:${LINK_COLOR[e.kind]}"/>` : '';
+    return `<line class="tb-simed-exitlink__halo" x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}"/><line class="tb-simed-exitlink${pulled ? ' is-drag' : `${dashed}${sel ? ' is-selected' : ''}`}" x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" style="stroke:${pulled ? 'var(--ou-accent-default)' : LINK_COLOR[e.kind]};--rc:${LINK_COLOR[e.kind]}" marker-end="url(#${uid}-${e.kind})"/>${handles}`;
   }).join('');
   // A link being pulled from the port of a zone: dashed, in the accent colour, its head at the plaque it is over.
   let drag = '';
   if (o.drag) {
-    const z = [...(sc.zones ?? []), ...extraZones].find((x) => x.id === o.drag.from);
+    const z = boxOf(sceneId, o.drag.from, extraZones);
     const [ax, ay] = [z.x + z.w + 28, z.y + z.h / 2];
     const [bx, by] = o.drag.to ? [LINK_END_X, Y[o.drag.to]] : o.drag.at;
     drag = `<line class="tb-simed-exitlink is-drag" x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" marker-end="url(#${uid}-goto)"/>`;
@@ -255,7 +286,7 @@ export function exitsLayer(sceneId, o = {}) {
     const n = g.ys.length;
     const tip = `${plaqueText(e)} · событий: ${n}`;
     const drop = o.drop === g.key ? ' is-drop' : '';
-    const selP = o.sel?.endsWith(`>${g.key}`) ? ' is-linked' : '';
+    const selP = (o.sel ?? o.dragStart?.sel)?.endsWith(`>${g.key}`) ? ' is-linked' : '';
     return `<span class="tb-simed-exit tb-simed-exit--${e.kind}${drop}${selP}" style="left:${(PLAQUE_X / W) * 100}%;top:${(Y[g.key] / H) * 100}%" title="${esc(tip)}"${e.kind === 'goto' ? ' role="button" tabindex="0"' : ''}><span class="tb-simed-exit__ico">${ic(PLAQUE_ICON[e.kind], 14)}</span><span class="tb-simed-exit__text">${plaqueText(e)}</span>${n > 1 ? `<span class="tb-simed-exit__count">${n}</span>` : ''}</span>`;
   }).join('');
   const newPlaque = o.newPlaque ? `<span class="tb-simed-exit tb-simed-exit--new${o.drop === 'new' ? ' is-drop' : ''}" style="left:${(PLAQUE_X / W) * 100}%;top:${(Y.new / H) * 100}%"><span class="tb-simed-exit__ico">${ic('plus', 14)}</span><span class="tb-simed-exit__text">Выход на сцену…</span></span>` : '';
@@ -263,12 +294,16 @@ export function exitsLayer(sceneId, o = {}) {
     const [cx, cy] = keyAt(i);
     return `<span class="tb-simed-msplaque" style="${box(cx - 96, cy - 28, 192, 56)}" title="Сочетание клавиш сцены"><span class="ou-kbd">${sc.keys.find((k) => k.id === id).keys}</span></span>`;
   }).join('');
+  const startDrop = o.dragStart?.over ? (() => {
+    const b = boxOf(sceneId, o.dragStart.over, extraZones);
+    return `<span class="tb-simed-exits__zonedrop" style="${box(b.x, b.y, b.w, b.h)}"></span>`;
+  })() : '';
   const port = o.port ? (() => {
-    const z = [...(sc.zones ?? []), ...extraZones].find((x) => x.id === o.port);
+    const z = boxOf(sceneId, o.port, extraZones);
     return `<span class="tb-simed-exitport" style="left:${((z.x + z.w + 28) / W) * 100}%;top:${((z.y + z.h / 2) / H) * 100}%" title="Потяните к выходу, чтобы добавить реакцию «Перейти на сцену»"></span>`;
   })() : '';
   const ent = o.entries === false ? { svg: '', html: '' } : entriesPart(sceneId, uid);
-  return `<svg class="tb-simed-overlay" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs>${defs}</defs>${ent.svg}${lines}${drag}</svg>${ent.html}${labels.join('')}${plaques}${newPlaque}${keyPlaques}${port}`;
+  return `<svg class="tb-simed-overlay" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs>${defs}</defs>${ent.svg}${lines}${drag}</svg>${ent.html}${labels.join('')}${plaques}${newPlaque}${keyPlaques}${startDrop}${port}`;
 }
 
 /**

@@ -192,4 +192,9 @@ export const ACCEPTED = Object.freeze({
   'goal-empty': '2026-12-14', // 8.17
   'look-font-edit': '2026-12-14', // 8.18
   'device-preset': '2026-12-13', // 9.10
+  'scene-exits': '2026-12-22', // 6.16
+  'scene-exit-sel': '2026-12-22', // 6.17
+  'scene-exit-pick': '2026-12-22', // 6.19
+  'scene-exit-move': '2026-12-22', // 6.20
+  'scene-exit-branch': '2026-12-22', // 6.21
 });

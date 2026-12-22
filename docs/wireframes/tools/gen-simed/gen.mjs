@@ -1432,7 +1432,7 @@ const endsLegend = (sceneId, extraKeys) => {
 };
 // «Карта» in the crumbs goes back to the map as it was (step 2 of the 10.x plan): the route that is selected, or every route.
 const CRUMB_MAP = { new: 'route-first-path', file: 'route-edit' };
-const layersRow = (off = [], scene = 'Карточка документа', single = ROUTES.filter((r) => !off.includes(r.id)).length === 1 ? ROUTES.find((r) => !off.includes(r.id)) : undefined, extraKeys = undefined) => `<!--wf-ctx-ms:${encodeURIComponent(`<div class="ou-iconbtn-group">${ibtn('pencil', 'Редактировать сцену (Alt+1)', { s: 'l', go: 'scene' })}</div>`)}--><!--wf-ctx-extra:${encodeURIComponent(routeLayers({ off, single }))}-->${row(`<nav class="ou-crumbs" aria-label="Хлебные крошки"><ol class="ou-crumbs__list"><li class="ou-crumbs__item"><a class="ou-crumbs__crumb" href="#" onclick="showState(null,'${CRUMB_MAP[single?.id] ?? 'routes'}');return false"><span class="ou-crumbs__label">Карта</span></a></li><li aria-hidden="true" class="ou-crumbs__sep">${ic('chevron-right', 12)}</li><li class="ou-crumbs__item is-current"><span class="ou-crumbs__crumb" aria-current="page"><span class="ou-crumbs__label">${scene}</span></span></li></ol></nav>`)}<div class="tb-simed-scenelegend" aria-label="Легенда">${ROUTES.filter((r) => !off.includes(r.id)).map((r) => `<span class="tb-simed-maplegend__item"><span class="tb-simed-legend" style="border-top-color:${r.color}"></span>${r.title}</span>`).join('')}<span class="tb-simed-maplegend__item"><span class="tb-simed-scenelegend__disc">${ic('flag', 10)}</span>веха</span><span class="tb-simed-maplegend__item"><span class="tb-simed-scenelegend__disc">${ic('x', 10)}</span>провал маршрута</span><span class="tb-simed-maplegend__item"><span class="tb-simed-routedot-sample"></span>вход в сцену</span><span class="tb-simed-maplegend__item"><span class="tb-simed-routedot-sample is-filled"></span>выход из сцены</span><span class="tb-simed-maplegend__item"><span class="tb-simed-legend tb-simed-legend--arrow"></span>следующая веха</span>${endsLegend(Object.keys(SCENE_TITLE).find((k) => SCENE_TITLE[k] === scene), extraKeys)}</div>`;
+const layersRow = (off = [], scene = 'Карточка документа', single = ROUTES.filter((r) => !off.includes(r.id)).length === 1 ? ROUTES.find((r) => !off.includes(r.id)) : undefined, extraKeys = undefined) => `<!--wf-ctx-ms:${encodeURIComponent(`<div class="ou-iconbtn-group">${ibtn('pencil', 'Редактировать сцену (Alt+1)', { s: 'l', go: 'scene' })}</div>`)}--><!--wf-ctx-extra:${encodeURIComponent(`${seg([{ label: 'Маршруты', icon: 'route', go: 'scene-ms-all' }, { label: 'Переходы', icon: 'arrow-right-left', go: 'scene-ms-transitions' }], 0, { label: 'Вид карты' })}<span class="ou-separator ou-separator--vertical" role="separator"></span>${routeLayers({ off, single })}`)}-->${row(`<nav class="ou-crumbs" aria-label="Хлебные крошки"><ol class="ou-crumbs__list"><li class="ou-crumbs__item"><a class="ou-crumbs__crumb" href="#" onclick="showState(null,'${CRUMB_MAP[single?.id] ?? 'routes'}');return false"><span class="ou-crumbs__label">Карта</span></a></li><li aria-hidden="true" class="ou-crumbs__sep">${ic('chevron-right', 12)}</li><li class="ou-crumbs__item is-current"><span class="ou-crumbs__crumb" aria-current="page"><span class="ou-crumbs__label">${scene}</span></span></li></ol></nav>`)}<div class="tb-simed-scenelegend" aria-label="Легенда">${ROUTES.filter((r) => !off.includes(r.id)).map((r) => `<span class="tb-simed-maplegend__item"><span class="tb-simed-legend" style="border-top-color:${r.color}"></span>${r.title}</span>`).join('')}<span class="tb-simed-maplegend__item"><span class="tb-simed-scenelegend__disc">${ic('flag', 10)}</span>веха</span><span class="tb-simed-maplegend__item"><span class="tb-simed-scenelegend__disc">${ic('x', 10)}</span>провал маршрута</span><span class="tb-simed-maplegend__item"><span class="tb-simed-routedot-sample"></span>вход в сцену</span><span class="tb-simed-maplegend__item"><span class="tb-simed-routedot-sample is-filled"></span>выход из сцены</span><span class="tb-simed-maplegend__item"><span class="tb-simed-legend tb-simed-legend--arrow"></span>следующая веха</span>${endsLegend(Object.keys(SCENE_TITLE).find((k) => SCENE_TITLE[k] === scene), extraKeys)}</div>`;
 const msPanel = `${phead('Маршрут «Кнопка „+ Создать“» › Веха', 'Ввод в «рег. номер»')}
 ${ff('Засчитана, если', sel('Значение верное', ['Значение верное', 'Любое значение', 'Совпадает с правилом'], { label: 'Засчитана, если' }))}
 ${txt('По правилам поля «рег. номер»: шаблон ^вх[-\\s]?1183$', 'caption tone-muted')}
@@ -2169,12 +2169,41 @@ add('scene-exit-drag', 'Р1', 'холст: новый выход', state({
 {
   const item = (id, o = {}) => `<button type="button" class="ou-menu__item" role="menuitem"${o.dis ? ` aria-disabled="true" title="${o.dis}"` : ''}><span class="ou-menu__item-text"><span class="ou-menu__item-title">${SCENE_TITLE[id]}</span></span><span class="ou-menu__item-meta">${o.meta ?? ''}</span></button>`;
   const already = new Set(exitsOf('list').filter((x) => x.kind === 'goto').map((x) => x.target));
-  const groups = STAGES.map((st) => `<div class="ou-menu__group"><div class="ou-menu__label" style="position:static">${st.title}</div>${st.scenes.map((id) => item(id, id === 'list' ? { dis: 'Это текущая сцена', meta: 'эта сцена' } : { meta: already.has(id) ? 'уже выход' : '' })).join('')}</div>`).join('');
-  const menu = `<div class="ou-menu ou-menu--sm" role="menu" aria-label="Перейти на сцену" style="left:auto;right:calc(-1 * var(--wf-size-240));top:0;width:var(--wf-size-280);max-width:none;max-height:calc(100% - var(--ou-space-8));overflow:auto;z-index:20"><div class="ou-menu__head"><div class="ou-menu__head-text"><span class="ou-menu__head-title">Перейти на сцену</span><span class="ou-menu__head-meta">Клик «Таблица»</span></div></div>${groups}</div>`;
+  // The search row of a searchable Select (owner, 2026-12-22): the author sees what is typed; «спр» narrows the list to
+  // the scenes with a word starting so.
+  const QUERY = 'спр';
+  const hit = (id) => SCENE_TITLE[id].toLocaleLowerCase('ru').split(/[\s«»·"(,]+/).some((w) => w.startsWith(QUERY));
+  const groups = STAGES.map((st) => ({ st, ids: st.scenes.filter(hit) })).filter((g) => g.ids.length).map(({ st, ids }) => `<div class="ou-menu__group"><div class="ou-menu__label" style="position:static">${st.title}</div>${ids.map((id) => item(id, id === 'list' ? { dis: 'Это текущая сцена', meta: 'эта сцена' } : { meta: already.has(id) ? 'уже выход' : '' })).join('')}</div>`).join('');
+  const search = `<div class="ou-select__search"><svg class="ou-select__search-ico" width="16" height="16" aria-hidden="true"><use href="#i-search"/></svg><input type="text" class="ou-select__search-input" value="${QUERY}" placeholder="Поиск…" aria-label="Поиск сцены" role="combobox" aria-expanded="true" /></div>`;
+  const menu = `<div class="ou-menu ou-menu--sm" role="menu" aria-label="Перейти на сцену" style="left:auto;right:calc(-1 * var(--wf-size-240));top:0;width:var(--wf-size-280);max-width:none;max-height:calc(100% - var(--ou-space-8));overflow:auto;z-index:20"><div class="ou-menu__head"><div class="ou-menu__head-text"><span class="ou-menu__head-title">Перейти на сцену</span><span class="ou-menu__head-meta">Клик «Таблица»</span></div></div>${search}${groups}</div>`;
   add('scene-exit-pick', 'Р1', 'холст: выход на сцену', state({
     id: 'scene-exit-pick', left: left(tree({ sel: { scene: 'list', kind: 'zone', id: 'list-table' } })),
     center: sceneCenter('list', { selZone: 'list-table', extra: exitsLayer('list', { port: 'list-table', drag: { from: 'list-table', to: 'new' }, drop: 'new', newPlaque: true }) + menu }, { exits: true }) + exitsLegend(),
     right: zonePanel('list', 'list-table'),
+  }));
+}
+// The start of a selected link moved to a field place (owner, 2026-12-22): starts move between zones and the places
+// of fields the participant commits, both ways; the place under the pointer is outlined. Illustrative: the directory of
+// correspondents opens on input into the field, not on the «…» button beside it.
+{
+  const e = exitsOf('form').find((x) => x.source === 'form-corr' && x.kind === 'goto');
+  add('scene-exit-move', 'Р1', 'холст: перенос начала связи', state({
+    id: 'scene-exit-move', left: left(tree({ sel: { scene: 'form', kind: 'scene' } })),
+    center: sceneCenter('form', { fields: true, extra: exitsLayer('form', { dragStart: { sel: 'form-corr>goto:form-dir', at: [880, 276], over: 'field:corr' } }) }, { fields: true, exits: true }) + exitsLegend(),
+    right: exitPanel('form', e, 'zone-cond'),
+  }));
+}
+// «В какую ветку» (owner, 2026-12-22): a new link or a moved start on an event with conditions asks for the branch; each
+// row says where the branch leads now, so the author sees what a pick replaces. Illustrative: input into «рег. номер»
+// moves to the confirmation when the fields are filled; a new link from its port is dropped on «Входящие».
+{
+  const NUM_OVER = { 'field:num': { onCommit: { branches: [{ when: { filled: ['corr', 'num'] }, effects: [{ goto: 'form-confirm' }] }], otherwise: [{ show: 'save-error' }] } } };
+  const bItem = (title, meta) => `<button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-text"><span class="ou-menu__item-title">${title}</span></span><span class="ou-menu__item-meta">${meta}</span></button>`;
+  const menu = `<div class="ou-menu ou-menu--sm" role="menu" aria-label="В какую ветку" style="left:auto;right:calc(-1 * var(--wf-size-240));top:0;width:max-content;max-width:none;z-index:20"><div class="ou-menu__head"><div class="ou-menu__head-text"><span class="ou-menu__head-title">В какую ветку</span><span class="ou-menu__head-meta">Ввод в «рег. номер» → «${SCENE_TITLE.list}»</span></div></div>${bItem('Ветка 1: если заполнены «корреспондент», «рег. номер»', `→ «${SCENE_TITLE['form-confirm']}»`)}${bItem('Иначе', 'нет перехода')}</div>`;
+  add('scene-exit-branch', 'Р1', 'холст: в какую ветку', state({
+    id: 'scene-exit-branch', left: left(tree({ sel: { scene: 'form', kind: 'field', id: 'num' } })),
+    center: sceneCenter('form', { selField: 'num', fields: true, faded: new Set(S.form.zones.map((z) => z.id)), extra: exitsLayer('form', { over: NUM_OVER, port: 'field:num', drag: { from: 'field:num', to: 'goto:list' }, drop: 'goto:list' }) + menu }, { fields: true, exits: true }) + exitsLegend(),
+    right: fieldPanel('form', 'num', { over: NUM_OVER }),
   }));
 }
 // The «Переходы» view of the map (decision 126, addendum 2026-12-14): the moves the reactions make, never mixed with the
@@ -2555,7 +2584,7 @@ const SECTIONS = [
   ['Окно и дерево', ['panels-hidden', 'pane-collapsed', 'tree-add', 'tree-menu', 'tree-drag', 'menu-file', 'menu-edit', 'menu-view', 'menu-insert', 'insert-place-scene', 'insert-place-stage', 'menu-scenario', 'tree-menu-zone', 'tree-menu-element', 'tree-menu-field', 'tree-menu-route', 'menu-help', 'keys-help', 'tree-add-field', 'tree-menu-field-def', 'tree-menu-key', 'tree-menu-operation', 'tree-menu-check', 'tree-menu-menu', 'toolbar-narrow', 'toolbar-narrow-map', 'toolbar-narrow-1280', 'toolbar-more']],
   ['Холст', ['scene', 'zone', 'polygon', 'element', 'element-affects', 'zone-element', 'polygon-edit', 'polygon-vertex-drag', 'polygon-vertex-min', 'polygon-vertex-menu', 'element-delete', 'canvas-menu-object', 'canvas-menu-empty', 'polygon-edge-menu', 'canvas-menu-element', 'canvas-marquee', 'canvas-menu-insert', 'insert-gallery', 'element-error', 'canvas-drop-file']],
   ['Поля', ['field-def', 'field-def-choice', 'field-option-delete', 'field-def-check', 'field', 'field-choice', 'field-check', 'field-list', 'field-pick', 'field-new', 'field-new-tree', 'field-delete']],
-  ['Реакции', ['reactions-add', 'zone-cond', 'reactions-kinds', 'reactions-add-case', 'reactions-edit-fx', 'reactions', 'field-commit', 'reactions-choice', 'reactions-hover', 'end-finish', 'end', 'end-cond', 'reactions-op', 'reactions-op-new', 'reactions-event-menu', 'scene-exits', 'scene-exit-sel', 'scene-exit-drag', 'scene-exit-pick']],
+  ['Реакции', ['reactions-add', 'zone-cond', 'reactions-kinds', 'reactions-add-case', 'reactions-edit-fx', 'reactions', 'field-commit', 'reactions-choice', 'reactions-hover', 'end-finish', 'end', 'end-cond', 'reactions-op', 'reactions-op-new', 'reactions-event-menu', 'scene-exits', 'scene-exit-sel', 'scene-exit-drag', 'scene-exit-pick', 'scene-exit-move', 'scene-exit-branch']],
   ['Клавиатура', ['key', 'focus-order', 'menu-bar', 'group', 'menu-pick', 'cost', 'menu-desc', 'menu-context', 'menu-frame-edit', 'key-record', 'focus-order-clicks', 'menu-context-object']],
   ['Сценарий и цель', ['scenario', 'scenario-settings', 'scenario-settings-research', 'goal-check', 'research', 'stage', 'look', 'look-pick', 'look-fonts', 'look-font-pick', 'look-font-custom', 'field-inherit', 'operation-def', 'goal-check-multi', 'goal', 'operation-delete', 'goal-empty', 'look-font-edit', 'stage-delete', 'research-finale-new', 'scenario-kind']],
   ['Устройства', ['device', 'devices', 'device-start', 'devices-two', 'device-copy', 'device-copied', 'scene-mirror', 'paste-recalc', 'paste-clear', 'device-preset', 'device-custom']],
@@ -2705,7 +2734,7 @@ const html = `<!doctype html>
   <link rel="stylesheet" href="/docs/wireframes/prd7-shared.css?v=4" />
   <script defer src="/docs/wireframes/prd7-shared.js?v=2"></script>
   <link rel="stylesheet" href="/docs/wireframes/ds/wf-utils.css?v=4" />
-  <link rel="stylesheet" href="/docs/wireframes/tb-components.css?v=111" />
+  <link rel="stylesheet" href="/docs/wireframes/tb-components.css?v=112" />
   <style>
     /* ─── Эскизный фрейм ─── */
     body { --wf-nav-offset: var(--wf-size-52); }
