@@ -1296,7 +1296,7 @@ add('map-link-sel', 'Р3', 'карта: выделена связь', state({
   center: `${mapTools({ single: ROUTES.find((r) => r.id === 'file') })}${mapView2({ routes: true, routesOff: ['create', 'keys'], selEdge: { key: 'list>list-menu', route: 'file' } })}`, right: transitionPanel(),
 }));
 add('map-zoom', 'Р3', 'карта: 100 %, миникарта', state({
-  id: 'map-zoom', head: r2head({ mode: 'map' }).replace('Вписать · 42 %', '100 %'),
+  id: 'map-zoom', head: r2head({ mode: 'map' }).replace('42 %', '100 %'),
   left: left(tree({ sel: { kind: 'device', id: 'wuxga' }, stages: true, focus: true })),
   center: `${mapTools()}${mapView2({ zoom100: true })}`, right: deviceProps(),
 }));

@@ -108,7 +108,7 @@ export function header(o = {}) {
   ${modeBtns}
   ${vsep}
   <!--wf-ctx-->
-  ${empty || noCanvas || mode === 'gallery' ? '' : zoomCtl(mode === 'map' ? 'Вписать · 42 %' : '62 %', compact)}
+  ${empty || noCanvas || mode === 'gallery' ? '' : zoomCtl(mode === 'map' ? '42 %' : '62 %', compact)}
   ${vsep}
   ${checks}
   ${vsep}
