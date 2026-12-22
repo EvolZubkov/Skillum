@@ -321,6 +321,8 @@ export type StatusFact =
   | { kind: "marquee"; zones: number; elements: number; fields?: number; consoles?: number }
   /** The one selected object is a console place (card 17.15). */
   | { kind: "consolePlace" }
+  /** A console is selected: the canvas shows a scene it stands on (card 17.1); `scenes` — its scenes on the device. */
+  | { kind: "consoleScenes"; console: string; scenes: string[] }
   /** The frame of a new field place being drawn, or waiting for its field (card 5.8). */
   | { kind: "fieldFrame"; w: number; h: number }
   /** «Записать» of a key binding waits for the combination (card 7.10). */
@@ -367,6 +369,10 @@ export function statusLine(f: StatusFact): string {
       return `Место поля · ${f.w} × ${f.h}`;
     case "consolePlace":
       return "Выделено место консоли · тяните — сдвинуть · маркеры — размер · стрелки — 1 px, Shift — 10 px";
+    case "consoleScenes":
+      return f.scenes.length
+        ? `Консоль «${f.console}» стоит на ${plural(f.scenes.length, ["сцене", "сценах", "сценах"])}: ${f.scenes.join(", ")}`
+        : `Консоль «${f.console}» не стоит ни на одной сцене устройства`;
     case "keyRecord":
       return "Нажмите сочетание · клик мимо или «Отмена» — оставить прежнее";
     case "dropFile":

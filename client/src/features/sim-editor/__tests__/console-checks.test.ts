@@ -34,3 +34,16 @@ describe("К2, task 11: the place of a console problem", () => {
       .toBe("Консоли › Консоль маршрутизатора › Во всех режимах › clear");
   });
 });
+
+describe("К2, task 13: the place of an attribute problem", () => {
+  it("an attribute is labelled in «Атрибуты системы», a field with a place in «Поля»", () => {
+    const s = withConsole((x) => {
+      const v = x.variants[0];
+      const scene = v.scenes.find((y) => y.id === v.start)!;
+      x.fields = [...(x.fields ?? []), { id: "placed", title: "Тема", kind: "text" }];
+      scene.fields = [...(scene.fields ?? []), { field: "placed", x: 0, y: 0, w: 100, h: 20 }];
+    });
+    expect(whereLabel(s, { kind: "field", field: "ip0" })).toBe("Атрибуты системы › eth0: IP-адрес");
+    expect(whereLabel(s, { kind: "field", field: "placed" })).toBe("Поля › Тема");
+  });
+});

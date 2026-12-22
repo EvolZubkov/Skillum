@@ -147,3 +147,12 @@ describe("К2, task 9: the properties of a console place", () => {
     expect(onGraph).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("К2, task 13: a selected console shows its scenes over the canvas (card 17.1)", () => {
+  it("the line names the scenes it stands on, or says it stands on none", () => {
+    expect(statusLine({ kind: "consoleScenes", console: "Консоль администратора", scenes: ["Рабочий стол"] }))
+      .toBe("Консоль «Консоль администратора» стоит на 1 сцене: Рабочий стол");
+    expect(statusLine({ kind: "consoleScenes", console: "К", scenes: ["А", "Б"] })).toBe("Консоль «К» стоит на 2 сценах: А, Б");
+    expect(statusLine({ kind: "consoleScenes", console: "К", scenes: [] })).toBe("Консоль «К» не стоит ни на одной сцене устройства");
+  });
+});

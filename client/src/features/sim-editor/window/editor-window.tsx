@@ -821,9 +821,16 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   // else the start.
   // A route or the routes of a device keep the canvas of the scene open last: the map comes with stage Э8 (Э7-1).
   const keepsScene = sel?.kind === "route" || sel?.kind === "section";
-  const shownScene = sel && "scene" in sel ? sel.scene
+  const baseScene = sel && "scene" in sel ? sel.scene
     : (!(sel && "device" in sel) || keepsScene) && last && last.device === device ? last.scene
       : variant ? (variant.scenes.find((x) => x.id === variant.start) ?? variant.scenes[0])?.id : undefined;
+  // A selected console shows a scene it stands on, with the line «стоит на N сценах» over it (card 17.1).
+  const shownScene = sel?.kind === "console" && device ? consoleRunScene(present, device, sel.console, baseScene) : baseScene;
+  const consoleScenes: StatusFact | null = sel?.kind === "console" && variant ? {
+    kind: "consoleScenes",
+    console: consoleOf(present, sel.console)?.title ?? sel.console,
+    scenes: variant.scenes.filter((x) => x.consoles?.some((c) => c.console === sel.console)).map((x) => x.title ?? x.id),
+  } : null;
   const openG = gFolder !== undefined && folderOf(present, gFolder) ? gFolder : undefined;
   const selMedia = sel?.kind === "media" ? sel.media : null;
   const selFolder = sel?.kind === "mediaFolder" ? sel.folder : null;
@@ -3192,7 +3199,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         onScale={setScale}
         onContextMenu={canvasMenu}
         onRemoveVertex={() => { removeSelectedVertex(); }}
-        status={menu?.status ?? (keyRec ? { kind: "keyRecord" } : null)}
+        status={menu?.status ?? (keyRec ? { kind: "keyRecord" } : consoleScenes)}
         pipette={!!pipette}
         onPick={(color) => { const pp = pipette; setPipette(null); pp?.take(color); }}
         vertexMin={vertexMin}

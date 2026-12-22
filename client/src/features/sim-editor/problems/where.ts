@@ -6,7 +6,7 @@
  * Shift+F8.
  */
 import type { Scenario } from "@shared/sim/contract";
-import { commandText } from "../document/consoles";
+import { commandText, isAttribute } from "../document/consoles";
 import type { IssueWhere, ValidationIssue } from "@shared/sim/validate";
 import { eventOf, eventTitle } from "../reactions/reactions-model";
 import type { Selection } from "../document/selection";
@@ -61,7 +61,8 @@ export function whereLabel(s: Scenario, w: IssueWhere): string {
     case "scenario": return "Сценарий";
     case "goal": return "Цель";
     case "goalCheck": return path("Цель", s.goal?.checks[w.index]?.title ?? `Проверка ${w.index + 1}`);
-    case "field": return path("Поля", s.fields?.find((f) => f.id === w.field)?.title ?? w.field);
+    // An attribute — a field without a place on a scene — stands in «Атрибуты системы» of the tree (stage К2, card 17.11).
+    case "field": return path(isAttribute(s, w.field) ? "Атрибуты системы" : "Поля", s.fields?.find((f) => f.id === w.field)?.title ?? w.field);
     case "operation": return path("Операции", s.operations?.find((o) => o.id === w.operation)?.title ?? w.operation);
     case "media": return path("Изображения", s.media.find((m) => m.id === w.media)?.title ?? w.media);
     case "mediaFolder": return path("Изображения", s.mediaFolders?.find((f) => f.id === w.folder)?.title ?? w.folder);
