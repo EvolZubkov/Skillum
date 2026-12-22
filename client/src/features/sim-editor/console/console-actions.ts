@@ -14,9 +14,12 @@ import type { Selection } from "../document/selection";
 import {
   addCommand, addConsole, addMode, commandAt, commandText, commandUses, consoleOf, consolePlaces, modeOf, moveCommand,
   placeConsole, removeCommand, removeConsole, removeConsolePlace, removeMode, removeScope, removeTransition, setConsole,
-  setCommand, setConsolePlace, setMode, setStartMode, addScope, commandPaths, scopeCommands,
+  setCommand, setConsolePlace, setMode, setStartMode, addScope, commandPaths, commandScopes, makeEverywhere, scopeCommands,
 } from "../document/consoles";
+import { promptPreview } from "../tree/tree-model";
 import { DIV, item, type MenuCommand, type MenuDividerEntry, type MenuEntry } from "../window/menus";
+import { SCOPE_HELD } from "./dict-model";
+import { EVERYWHERE } from "./graph-model";
 
 /** Why an item of a later task of stage К2 stands disabled. */
 export const CONSOLE_LATER = "Появится на следующих этапах редактора";
@@ -93,6 +96,33 @@ export function modeCommandItems(s: Scenario, console: string, mode: string, com
 export function targetModeItems(s: Scenario, console: string, from: string): MenuEntry[] {
   const c = consoleOf(s, console);
   return (c?.modes ?? []).filter((m) => m.id !== from).map((m) => item("consoleOutTo", m.title, m.start ? "circle-play" : "circle-dot", { arg: m.id }));
+}
+
+/**
+ * The modes to add a scope of a command in (card 17.8, «Добавить область действия»): every mode with its prompt, the
+ * modes where the command already acts disabled with «уже есть», then «Во всех режимах».
+ *
+ * @param s - The scenario.
+ * @param console - The console id.
+ * @param command - The dictionary address.
+ * @returns The entries.
+ */
+export function scopeModeItems(s: Scenario, console: string, command: string): (MenuEntry | MenuDividerEntry)[] {
+  const c = consoleOf(s, console);
+  if (!c) return [];
+  const held = commandScopes(c, command);
+  const modes = c.modes.map((m) => {
+    const there = held.includes(m.id);
+    return item("consoleAddScope", m.title || m.id, m.start ? "circle-play" : "circle-dot", {
+      arg: m.id, disabled: there ? IN_MODE : false, meta: there ? SCOPE_HELD : promptPreview(s, m.prompt ?? c.prompt ?? "") || undefined,
+    });
+  });
+  const every = held.some((x) => typeof x !== "string");
+  return [
+    ...modes,
+    DIV,
+    item("consoleAddScope", "Во всех режимах", "layers-2", { arg: EVERYWHERE, disabled: every ? IN_MODE : false, ...(every ? { meta: SCOPE_HELD } : {}) }),
+  ];
 }
 
 /**
@@ -267,6 +297,28 @@ export function consoleAction(s: Scenario, cmd: MenuCommand, arg: string | undef
       return {
         kind: "apply", label: "Добавить команду на месте", run: (d) => addScope(d, console, mode, arg),
         select: { kind: "consoleScope", console, mode, command: arg },
+      };
+    }
+    case "consoleAddScope": {
+      if (cur?.kind !== "consoleCommand" || !arg) return null;
+      const c = consoleOf(s, cur.console);
+      if (!c) return null;
+      const { console, command } = cur;
+      if (arg !== EVERYWHERE) {
+        return { kind: "apply", label: "Добавить область действия", run: (d) => addScope(d, console, arg, command), select: cur };
+      }
+      // «Во всех режимах» takes the scopes of single modes away (card 17.8): it asks first when they react.
+      const base: ConsoleAction = { kind: "apply", label: "Сделать команду доступной во всех режимах", run: (d) => makeEverywhere(d, console, command), select: cur };
+      const holding = c.modes.filter((m) => m.commands?.some((mc) => mc.command === command));
+      const reacts = holding.some((m) => m.commands!.some((mc) => mc.command === command && (mc.otherwise?.length || mc.branches?.some((b) => b.when !== undefined || b.effects.length))));
+      if (!reacts) return base;
+      const name = (m: { title: string; id: string }) => `«${m.title || m.id}»`;
+      const [first, ...rest] = holding;
+      return {
+        ...base, kind: "ask", title: `Команда «${commandText(c, command)}» во всех режимах?`, confirm: "Во всех режимах",
+        text: rest.length
+          ? `Области действия в режимах ${holding.map(name).join(", ")} уйдут: условия и реакции из ${name(first)} перейдут во «Все режимы», из остальных — пропадут.`
+          : `Область действия в режиме ${name(first)} уйдёт: её условия и реакции перейдут во «Все режимы».`,
       };
     }
     case "delete":

@@ -317,6 +317,8 @@ export interface InspectorProps {
   onOpenConsoleGraph?: (console: string) => void;
   /** «Добавить команду на месте» and «Добавить переход» of a mode: the window offers the choices at a point (card 17.6). */
   onModeAddHere?: (console: string, mode: string, at: { x: number; y: number }) => void;
+  /** «Добавить область действия» of a dictionary command (card 17.8): the window offers the modes at that point. */
+  onConsoleAddScope?: (console: string, command: string, at: { x: number; y: number }) => void;
   onModeAddOut?: (console: string, mode: string, at: { x: number; y: number }) => void;
 }
 
@@ -661,6 +663,7 @@ export function Inspector(p: InspectorProps) {
             apply={p.applyMerged}
             onSelect={p.onSelect}
             onAddSub={() => p.onAddConsoleSub?.(c.id, sel.command)}
+            onAddScope={p.onConsoleAddScope ? (at) => p.onConsoleAddScope?.(c.id, sel.command, at) : undefined}
           />
         )}
       </div>

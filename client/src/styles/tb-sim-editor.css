@@ -591,3 +591,60 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 .tb-simed-insertmenu { max-height: 240px; overflow-y: auto; }
 .tb-simed-insertmenu__group { display: block; padding: var(--ou-space-1) var(--ou-space-2) 0; }
 .tb-simed-fromto { grid-template-columns: repeat(2, minmax(0, 1fr)); --ou-select-min-width: 0; }
+
+/* The view «Словарь» of a console (stage К2, card 17.7). */
+.tb-simed-dict {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ou-space-3);
+  height: 100%;
+  min-height: 0;
+  padding: var(--ou-space-4) var(--ou-space-6);
+  overflow: auto;
+}
+
+.tb-simed-dict__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--ou-space-3);
+}
+
+.tb-simed-dict__bar .ou-field {
+  width: 280px;
+}
+
+.tb-simed-dict__syntax {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ou-space-2);
+  white-space: nowrap;
+}
+
+.tb-simed-dict__scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ou-space-1);
+}
+
+.tb-simed-dict__nowhere {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ou-space-1);
+  color: var(--ou-warning-700);
+}
+
+/* The description and the scopes wrap, so the cross of a row stays in sight. */
+.tb-simed-dict .ou-grid__table tbody td {
+  vertical-align: top;
+  white-space: normal;
+}
+
+/* A scope of a dictionary command in its properties (cards 17.7, 17.8). */
+.tb-simed-scope {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--ou-space-1);
+  --ou-select-min-width: 0;
+}

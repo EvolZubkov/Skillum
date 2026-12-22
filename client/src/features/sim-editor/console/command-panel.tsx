@@ -7,6 +7,8 @@
  * and «Справка» printed by the player's own code. A subcommand: the name, the description, its arguments and flags,
  * the help and its address. A command parsed by a regular expression: the expression, «Группы» with the field each
  * writes into, «Проверка на примере» recomputed as the author types, and the help that holds only the description.
+ * Every command has «Где действует» (cards 17.7, 17.8): its scopes — the mode, what it does there, «Открыть на графе»,
+ * «Убрать» — and «Добавить область действия»; a scope is the mode command the graph draws.
  * Every change is one command of the document with undo; typing a rule is one edit however long it goes.
  */
 import {
@@ -17,8 +19,8 @@ import { useState } from "react";
 import type { AnswerRuleSet } from "@shared/answer-check";
 import type { ConsoleArg, ConsoleCommand, ConsoleDef, ConsoleFlag, Scenario } from "@shared/sim/contract";
 import {
-  addArg, addFlag, commandAt, removeArg, removeFlag, setArg, setCommand, setCommandParse, setFlag, type ArgPatch, type CommandPatch,
-  type FlagPatch,
+  addArg, addFlag, commandAt, moveScope, removeArg, removeFlag, removeScope, setArg, setCommand, setCommandParse, setFlag,
+  setScopeTarget, type ArgPatch, type CommandPatch, type FlagPatch, type ScopeAt,
 } from "../document/consoles";
 import type { Selection } from "../document/selection";
 import { CommitInput } from "../inspector/fields";
@@ -26,6 +28,8 @@ import { RuleSetEditor } from "../reactions/rule-set-editor";
 import type { FieldApply } from "../inspector/field-def-panel";
 import { Icon } from "../window/icons";
 import { PATTERN_NO_SUB } from "./console-actions";
+import { scopeLines, SCOPES_CAPTION, type ScopeLine } from "./dict-model";
+import { EVERYWHERE } from "./graph-model";
 import {
   argInner, argName, argSubtitle, argTitleOf, captureOptions, commandHelp, effectiveConsoleLook, flagName, flagSubtitle,
   flagValueMode, pairsSubtitle, patternError, patternGroups, patternProbe, type FlagValueMode,
@@ -81,6 +85,8 @@ export interface CommandPanelProps {
   onSelect: (sel: Selection) => void;
   /** «Добавить подкоманду»: a new subcommand, opened. */
   onAddSub: () => void;
+  /** «Добавить область действия» (card 17.8): the window offers the modes at that point. */
+  onAddScope?: (at: { x: number; y: number }) => void;
 }
 
 /**
@@ -98,6 +104,9 @@ export function CommandPanel(p: CommandPanelProps) {
   const set = (label: string, patch: CommandPatch) => apply(label, (d) => setCommand(d, c.id, path, patch));
   const help = commandHelp(s, c, path);
   const font = effectiveConsoleLook(s, c).font;
+  const scopes = scopeLines(s, c, path);
+  const whereSubtitle = scopesSubtitle(scopes);
+  const whereSection = <WhereSection scenario={s} console={c} path={path} scopes={scopes} apply={apply} onSelect={p.onSelect} onAdd={p.onAddScope} />;
   const helpPre = <pre className="tb-simed-conpre" style={{ fontFamily: `"${font}", Consolas, "Courier New", monospace` }}>{help.join("\n")}</pre>;
   const main = (
     <div className="tb-simed-stack">
@@ -165,7 +174,7 @@ export function CommandPanel(p: CommandPanelProps) {
   if (pattern) {
     return (
       <>
-        <Accordion key={path} variant="plain" type="multiple" defaultValue={["main", "groups", "probe"]}>
+        <Accordion key={path} variant="plain" type="multiple" defaultValue={["main", "groups", "probe", "where"]}>
           <AccordionItem value="main" title="Основное">{main}</AccordionItem>
           <AccordionItem value="groups" title="Группы" subtitle={`${patternGroups(cmd.pattern!).length} из выражения`}>
             <GroupsTable scenario={s} command={cmd} onCapture={(capture) => set("Изменить запись группы", { capture })} />
@@ -173,6 +182,7 @@ export function CommandPanel(p: CommandPanelProps) {
           <AccordionItem value="probe" title="Проверка на примере">
             <PatternProbeSection console={c} pattern={cmd.pattern!} />
           </AccordionItem>
+          <AccordionItem value="where" title="Где действует" subtitle={whereSubtitle}>{whereSection}</AccordionItem>
           <AccordionItem value="help" title="Справка" subtitle="только описание: выражение в справку не попадает">{helpPre}</AccordionItem>
         </Accordion>
         <Text variant="caption" tone="muted">{PATTERN_CAPTION}</Text>
@@ -187,10 +197,11 @@ export function CommandPanel(p: CommandPanelProps) {
     const parent = commandAt(c, top);
     return (
       <>
-        <Accordion key={path} variant="plain" type="multiple" defaultValue={["main", "args", "help"]}>
+        <Accordion key={path} variant="plain" type="multiple" defaultValue={["main", "args", "where", "help"]}>
           <AccordionItem value="main" title="Основное">{main}</AccordionItem>
           <AccordionItem value="args" title="Аргументы" subtitle={cmd.args?.length ? String(cmd.args.length) : undefined}>{args}</AccordionItem>
           <AccordionItem value="flags" title="Флаги" subtitle={cmd.flags?.length ? String(cmd.flags.length) : undefined}>{flags}</AccordionItem>
+          <AccordionItem value="where" title="Где действует" subtitle={whereSubtitle}>{whereSection}</AccordionItem>
           <AccordionItem value="help" title="Справка" subtitle="собрана из описания">{helpPre}</AccordionItem>
         </Accordion>
         <Text variant="caption" tone="muted">{`Адрес подкоманды в условиях и вехах — ${parent?.name ?? top}/${cmd.name}`}</Text>
@@ -199,7 +210,7 @@ export function CommandPanel(p: CommandPanelProps) {
   }
   const pairs = cmd.conflicts ?? [];
   return (
-    <Accordion key={path} variant="plain" type="multiple" defaultValue={["main", "flags", "args", "conflicts", "help"]}>
+    <Accordion key={path} variant="plain" type="multiple" defaultValue={["main", "flags", "args", "conflicts", "where", "help"]}>
       <AccordionItem value="main" title="Основное">{main}</AccordionItem>
       <AccordionItem value="flags" title="Флаги" subtitle={cmd.flags?.length ? String(cmd.flags.length) : undefined}>{flags}</AccordionItem>
       <AccordionItem value="args" title="Аргументы" subtitle={cmd.args?.length ? String(cmd.args.length) : undefined}>{args}</AccordionItem>
@@ -209,6 +220,7 @@ export function CommandPanel(p: CommandPanelProps) {
       <AccordionItem value="conflicts" title="Несовместимые флаги" subtitle={pairsSubtitle(pairs.length) || undefined}>
         <ConflictsSection command={cmd} onChange={(conflicts, label) => set(label, { conflicts: conflicts.length ? conflicts : undefined })} />
       </AccordionItem>
+      <AccordionItem value="where" title="Где действует" subtitle={whereSubtitle}>{whereSection}</AccordionItem>
       <AccordionItem value="help" title="Справка" subtitle="собрана из описания">{helpPre}</AccordionItem>
     </Accordion>
   );
@@ -635,6 +647,107 @@ function PatternProbeSection(p: { console: ConsoleDef; pattern: string }) {
         {r.state === "bad" && <Tag size="s" tone="error">ошибка в выражении</Tag>}
       </div>
       {r.state === "match" && r.groups.length > 0 && <DataGrid columns={columns} rows={r.groups} rowKey={([g]) => g} />}
+    </div>
+  );
+}
+
+/**
+ * The subtitle of «Где действует»: «1 режим», «2 режима», «во всех режимах», «нигде».
+ *
+ * @param scopes - The scopes.
+ * @returns The text.
+ */
+export function scopesSubtitle(scopes: ScopeLine[]): string {
+  if (!scopes.length) return "нигде";
+  const modes = scopes.filter((x) => typeof x.at === "string").length;
+  const every = scopes.length > modes;
+  const n10 = modes % 10;
+  const n100 = modes % 100;
+  const word = n10 === 1 && n100 !== 11 ? "режим" : n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14) ? "режима" : "режимов";
+  return [modes ? `${modes} ${word}` : "", every ? "во всех режимах" : ""].filter(Boolean).join(" · ");
+}
+
+/** The key of a scope in the list «Режим». */
+const atKey = (at: ScopeAt): string => (typeof at === "string" ? at : EVERYWHERE);
+const keyAt = (key: string): ScopeAt => (key === EVERYWHERE ? { everywhere: true } : key);
+
+/** The value «Что делает» of a scope that leads into several modes. */
+const MANY = "*many";
+/** The value «Что делает» «На месте». */
+const HERE = "*here";
+
+/**
+ * «Где действует» (cards 17.7, 17.8): a line per scope — the mode, what the command does there, «Открыть на графе» and
+ * «Убрать область действия» — then «Добавить область действия». A scope is the mode command of the graph: a change
+ * here is a change of its arrow or its command on the spot.
+ *
+ * @param p - The command, its scopes and what changes them.
+ * @returns The section.
+ */
+function WhereSection(p: {
+  scenario: Scenario; console: ConsoleDef; path: string; scopes: ScopeLine[]; apply: FieldApply;
+  onSelect: (sel: Selection) => void; onAdd?: (at: { x: number; y: number }) => void;
+}) {
+  const { console: c, path } = p;
+  const held = new Set(p.scopes.map((x) => atKey(x.at)));
+  return (
+    <div className="tb-simed-stack">
+      {p.scopes.map((x) => {
+        const key = atKey(x.at);
+        const does = x.targets.length > 1 ? MANY : x.targets[0] ?? HERE;
+        const open = () => p.onSelect({
+          kind: "consoleScope", console: c.id, command: path,
+          ...(typeof x.at === "string" ? { mode: x.at } : {}), ...(x.targets[0] !== undefined ? { to: x.targets[0] } : {}),
+        });
+        return (
+          <div key={x.key} className="tb-simed-scope" role="group" aria-label={`Область действия «${x.title}»`}>
+            <Select
+              size="s"
+              fullWidth
+              aria-label="Режим"
+              value={key}
+              options={[
+                ...c.modes.map((m) => ({ value: m.id, label: m.title || m.id, disabled: m.id !== key && held.has(m.id) })),
+                { value: EVERYWHERE, label: "Во всех режимах", disabled: key !== EVERYWHERE && held.has(EVERYWHERE) },
+              ]}
+              onChange={(v) => p.apply("Изменить область действия", (d) => moveScope(d, c.id, x.at, path, keyAt(v)))}
+            />
+            <Select
+              size="s"
+              fullWidth
+              aria-label="Что делает"
+              value={does}
+              options={[
+                { value: HERE, label: "На месте" },
+                ...c.modes.filter((m) => m.id !== key).map((m) => ({ value: m.id, label: `→ ${m.title || m.id}` })),
+                ...(does === MANY ? [{ value: MANY, label: "В несколько режимов", disabled: true }] : []),
+              ]}
+              onChange={(v) => p.apply("Изменить действие команды", (d) => setScopeTarget(d, c.id, x.at, path, v === HERE ? undefined : v))}
+            />
+            <IconButton icon={<Icon name="workflow" size={16} />} aria-label="Открыть на графе" title="Открыть на графе" size="xs" onClick={open} />
+            <IconButton
+              icon={<Icon name="x" size={16} />}
+              aria-label="Убрать область действия"
+              title="Убрать область действия"
+              size="xs"
+              onClick={() => p.apply("Убрать область действия", (d) => removeScope(d, c.id, x.at, path))}
+            />
+          </div>
+        );
+      })}
+      {p.onAdd && (
+        <div>
+          <Button
+            variant="ghost"
+            size="s"
+            leadingIcon={<Icon name="plus" />}
+            onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); p.onAdd?.({ x: r.left, y: r.bottom + 4 }); }}
+          >
+            Добавить область действия
+          </Button>
+        </div>
+      )}
+      <Text variant="caption" tone="muted">{SCOPES_CAPTION}</Text>
     </div>
   );
 }

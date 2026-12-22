@@ -62,13 +62,20 @@ export interface MapTools {
   filter?: { stages: { id: string; title: string }[]; hidden: string[]; onHidden: (hidden: string[]) => void };
 }
 
+/** The view of a console: its session graph or its dictionary (cards 17.6, 17.7). */
+export type ConsoleView = "graph" | "dict";
+
 /**
- * The tools of the graph of a console session (card 17.6), in place of the canvas tools: «Добавить режим»,
- * «Упорядочить автоматически», the view «Граф / Словарь», «Маршрут» and the scale.
+ * The tools of a console (cards 17.6, 17.7), in place of the canvas tools. The graph: «Добавить режим», «Упорядочить
+ * автоматически», the view «Граф / Словарь», «Маршрут» and the scale. The dictionary: «Добавить команду», the view and
+ * «Маршрут» — a table has no scale.
  */
 export interface ConsoleTools {
+  view: ConsoleView;
+  onView: (view: ConsoleView) => void;
   onAddMode: () => void;
   onArrange: () => void;
+  onAddCommand: () => void;
   scale: number;
   onZoom: (scale: number) => void;
 }
@@ -464,34 +471,46 @@ function DeviceButton(p: { devices: ToolbarProps["devices"]; device?: string; on
 }
 
 /**
- * The tools of the graph of a console (card 17.6): «Добавить режим», «Упорядочить автоматически», «Граф / Словарь» —
- * the dictionary view comes with task 7 — «Маршрут» — with task 10 — and the scale.
+ * The tools of a console (cards 17.6, 17.7): on the graph «Добавить режим» and «Упорядочить автоматически», in the
+ * dictionary «Добавить команду»; then «Граф / Словарь», «Маршрут» — it comes with task 10 — and on the graph the scale.
  *
  * @param p - The tools, the commands of the scale and the narrow form.
  * @returns The tools.
  */
 function ConsoleToolbar(p: { tools: ConsoleTools; onCommand: (c: MenuCommand) => void; compact: boolean }) {
+  const dict = p.tools.view === "dict";
   return (
     <>
       <Group>
-        <Tool icon="square-plus" label="Добавить режим" onClick={p.tools.onAddMode} />
-        <Tool icon="layout-grid" label="Упорядочить автоматически" onClick={p.tools.onArrange} />
+        {dict
+          ? <Tool icon="square-plus" label="Добавить команду" onClick={p.tools.onAddCommand} />
+          : (
+            <>
+              <Tool icon="square-plus" label="Добавить режим" onClick={p.tools.onAddMode} />
+              <Tool icon="layout-grid" label="Упорядочить автоматически" onClick={p.tools.onArrange} />
+            </>
+          )}
       </Group>
       <Sep />
-      <SegmentedControl
+      <SegmentedControl<ConsoleView>
         size="s"
         aria-label="Вид консоли"
-        value="graph"
+        value={p.tools.view}
+        onChange={p.tools.onView}
         items={[
           { value: "graph", label: "Граф", icon: <Icon name="workflow" size={16} /> },
-          { value: "dict", label: <span title={`Словарь — ${LATER.toLowerCase()}`}>Словарь</span>, ariaLabel: "Словарь", icon: <Icon name="book-open" size={16} />, disabled: true },
+          { value: "dict", label: "Словарь", icon: <Icon name="book-open" size={16} /> },
         ]}
       />
       <Sep />
       <Button variant="ghost" size="m" leadingIcon={<Icon name="route" />} disabled title={`Маршрут — ${LATER.toLowerCase()}`}>Маршрут</Button>
       <Sep />
-      <ZoomControl scale={p.tools.scale} onCommand={p.onCommand} onZoom={p.tools.onZoom} compact={p.compact} />
-      <Sep />
+      {!dict && (
+        <>
+          <ZoomControl scale={p.tools.scale} onCommand={p.onCommand} onZoom={p.tools.onZoom} compact={p.compact} />
+          <Sep />
+        </>
+      )}
     </>
   );
 }

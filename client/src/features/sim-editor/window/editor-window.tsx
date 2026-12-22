@@ -116,10 +116,11 @@ import {
   addMenuDef, framePick, framesBlocked, levelMenu, placeLevel, placeMenu, removeLevel, removeMenuDef, removeMenuPlace, setItemFrame, setLevel, setMenuDef,
 } from "../document/menus";
 import {
-  consoleAction, consoleRowMenu, hiddenAction, insertConsoleItems, isConsoleRow, modeCommandItems, renameAction, targetModeItems,
+  consoleAction, consoleRowMenu, hiddenAction, insertConsoleItems, isConsoleRow, modeCommandItems, renameAction, scopeModeItems, targetModeItems,
   type ConsoleAction,
 } from "../console/console-actions";
 import { ConsoleGraph } from "../console/graph-view";
+import { DictView } from "../console/dict-view";
 import { autoLayout } from "../console/graph-model";
 import { addMode, addTransition, consoleOf, setMode } from "../document/consoles";
 import type { MenuPick, MenuView } from "../canvas/menu-layer";
@@ -137,7 +138,7 @@ import { readPanels, togglePart, writePanels, type PanelPrefs } from "./panels";
 import { PopupMenu } from "./popup-menu";
 import { saveStatus } from "./save-status";
 import { Dock, scenarioSummary } from "./statusbar";
-import { Toolbar, type ConsoleTools, type EditorView, type MapTools } from "./toolbar";
+import { Toolbar, type ConsoleTools, type ConsoleView, type EditorView, type MapTools } from "./toolbar";
 import { useChecks } from "./use-checks";
 import { RunLayer, type RunStart } from "../run/run-layer";
 import { downloadRunProtocol } from "../run/export-protocol";
@@ -635,6 +636,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
    * the graph selected, or «Открыть граф»; anything that stands on a scene brings the canvas back.
    */
   const [graph, setGraph] = useState<string | null>(null);
+  /** The view of that console: its session graph or its dictionary (cards 17.6, 17.7). */
+  const [consoleView, setConsoleView] = useState<ConsoleView>("graph");
   const graphView = useRef<MapViewHandle>(null);
   const [graphScale, setGraphScale] = useState(1);
   /** A new arrow of the graph waiting for its command in the menu, or the mode and command of «Добавить переход». */
@@ -833,6 +836,12 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     if (!sel) return;
     if ((sel.kind === "console" && sel.mode !== undefined) || sel.kind === "consoleScope") {
       setGraph(sel.console);
+      setConsoleView("graph");
+      if (view !== "scene") setView("scene");
+    } else if (sel.kind === "consoleCommand" || (sel.kind === "section" && sel.section === "consoleCommands" && sel.console !== undefined)) {
+      // «Команды» or a command in the tree: the view «Словарь» (card 17.7).
+      setGraph(sel.console!);
+      setConsoleView("dict");
       if (view !== "scene") setView("scene");
     } else if ("scene" in sel || sel.kind === "sceneFolder" || sel.kind === "device" || sel.kind === "stage") setGraph(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new selection moves the centre
@@ -3001,6 +3010,19 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   } else if (graphCon) {
     const con = graphCon.id;
     graphTools = {
+      view: consoleView,
+      onView: (v) => {
+        setConsoleView(v);
+        // The graph shows the modes, the dictionary the commands: a command of the graph opens as its row, a command of
+        // the dictionary lets go on the graph.
+        const cur = stRef.current.selection;
+        if (v === "graph" && cur?.kind === "consoleCommand") dispatch({ type: "select", where: { kind: "console", console: con } });
+        if (v === "dict" && cur?.kind === "consoleScope") dispatch({ type: "select", where: { kind: "consoleCommand", console: con, command: cur.command } });
+      },
+      onAddCommand: () => {
+        const a = consoleAction(stRef.current.history.present, "addConsoleCommand", undefined, { kind: "console", console: con });
+        if (a) doConsole(a);
+      },
       onAddMode: () => {
         const r = addMode(stRef.current.history.present, con);
         if (r) apply("Добавить режим", () => r.scenario, { kind: "console", console: con, mode: r.id });
@@ -3014,7 +3036,19 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       scale: graphScale,
       onZoom: (z) => graphView.current?.zoomTo(z),
     };
-    center = (
+    center = consoleView === "dict" ? (
+      <DictView
+        key={con}
+        scenario={present}
+        console={graphCon}
+        selected={sel?.kind === "consoleCommand" && sel.console === con ? sel.command : undefined}
+        onOpen={(command) => dispatch({ type: "select", where: { kind: "consoleCommand", console: con, command } })}
+        onDelete={(command) => {
+          const a = consoleAction(stRef.current.history.present, "delete", undefined, { kind: "consoleCommand", console: con, command });
+          if (a) doConsole(a);
+        }}
+      />
+    ) : (
       <ConsoleGraph
         key={con}
         ref={graphView}
@@ -3337,6 +3371,10 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
               onAddConsoleSub={(id, command) => { const a = consoleAction(stRef.current.history.present, "addSubcommand", undefined, { kind: "consoleCommand", console: id, command }); if (a) doConsole(a); }}
               onAddConsoleCommand={(id) => { const a = consoleAction(stRef.current.history.present, "addConsoleCommand", undefined, { kind: "console", console: id }); if (a) doConsole(a); }}
               onOpenConsoleGraph={(id) => { setGraph(id); setView("scene"); }}
+              onConsoleAddScope={(id, command, at) => setMenu({
+                label: "Добавить область действия", head: { title: "Область действия" }, at,
+                entries: scopeModeItems(stRef.current.history.present, id, command),
+              })}
               onModeAddHere={(id, mode, at) => setMenu({
                 label: "Добавить команду на месте", head: { title: "Команда на месте" }, at,
                 entries: modeCommandItems(stRef.current.history.present, id, mode, "consoleAddHere"),

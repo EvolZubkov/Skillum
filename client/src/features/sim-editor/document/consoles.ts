@@ -1364,6 +1364,46 @@ export function retargetTransition(s: Scenario, console: string, at: ScopeAt, co
   });
 }
 
+/**
+ * What a scope does (card 17.7, «Где действует», «Что делает»): stays — every reaction `mode` of the command goes — or
+ * leads into `next` — every reaction `mode` leads there; a command that moved nowhere gets `{ mode: next }` at the end of
+ * each branch and of «иначе», or a first branch with it when it had none.
+ *
+ * @param s - The scenario.
+ * @param console - The console id.
+ * @param at - The mode or `everywhere`.
+ * @param command - The dictionary address.
+ * @param next - The mode it will lead into; absent — on the spot.
+ * @returns The new scenario or `null` when nothing changes.
+ */
+export function setScopeTarget(s: Scenario, console: string, at: ScopeAt, command: string, next?: string): Scenario | null {
+  const c = consoleOf(s, console);
+  if (!c || (next !== undefined && !modeOf(c, next))) return null;
+  const own = (e: Effect): e is Extract<Effect, { mode: string }> => "mode" in e && (e.console === undefined || e.console === console);
+  return withScope(s, console, at, (list) => {
+    const i = list.findIndex((x) => x.command === command);
+    if (i < 0) return null;
+    const mc = list[i];
+    let r: Reactions | null;
+    if (allEffects(mc).some(own)) {
+      r = walkReactions(mc, (e) => (!own(e) ? true : next === undefined ? false : e.mode === next ? true : { ...e, mode: next }));
+    } else {
+      if (next === undefined) return null;
+      const lead = (l: Effect[]): Effect[] => [...l, { mode: next }];
+      r = !mc.branches?.length && !mc.otherwise
+        ? { branches: [{ effects: [{ mode: next }] }] }
+        : {
+          ...(mc.branches ? { branches: mc.branches.map((b) => ({ ...b, effects: lead(b.effects) })) } : {}),
+          ...(mc.otherwise ? { otherwise: lead(mc.otherwise) } : {}),
+        };
+    }
+    if (!r) return null;
+    const out = list.slice();
+    out[i] = withReactions(mc, r);
+    return out;
+  });
+}
+
 // ── Attributes ──────────────────────────────────────────────────────────────
 
 /**
