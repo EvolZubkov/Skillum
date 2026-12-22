@@ -88,7 +88,7 @@ import {
   type FitMode,
 } from "../media/replace";
 import {
-  deviceAddMenu, deviceRowMenu, eventRowMenu, fieldAddMenu, fieldRowMenu, goalCheckRowMenu, keyRowMenu, menuDefAddMenu, menuDefRowMenu,
+  attributeAddMenu, deviceAddMenu, deviceRowMenu, eventRowMenu, fieldAddMenu, fieldRowMenu, goalCheckRowMenu, keyRowMenu, menuDefAddMenu, menuDefRowMenu,
   menuFrameRowMenu, menuLevelRowMenu, menuPlaceRowMenu, operationRowMenu, placeMenuItems, routeAddMenu, routeRowMenu, sceneAddMenu, sceneRowMenu,
 } from "../tree/row-menus";
 import { addRoute, deleteRoute, duplicateRoute, moveRoute, setRouteProps } from "../document/routes";
@@ -104,7 +104,7 @@ import type { DeviceOptimum } from "../routes/optimum-calc";
 import { shownRoutes } from "../map/layers";
 import { hiddenChips, liveHidden, toggleHidden, type MapKind } from "../map/transition-view";
 import { addDevice, copyFromDevice, copyScenesTo, deleteDevice, layoutCount, moveDevice, sameStage, type LayoutMode } from "../document/devices";
-import { addStage, placeScene, renameStage, scenePlaces, stagedNotice, withStagedScenes, type ScenePlace, type StagedScenes } from "../document/stages";
+import { addStage, numberedTitle, placeScene, renameStage, scenePlaces, stagedNotice, withStagedScenes, type ScenePlace, type StagedScenes } from "../document/stages";
 import { DeviceCopyDialog, DeviceStartDialog, MirrorDialog, PasteClearDialog, PasteRecalcDialog, shotText } from "../inspector/device-dialogs";
 import type { TreeDrop } from "../tree/scenario-tree";
 import { addGoalCheck, addOperation, deleteOperation, newOperationTitle, removeGoalCheck, renameOperationId } from "../document/goal";
@@ -121,8 +121,8 @@ import {
 } from "../console/console-actions";
 import { ConsoleGraph } from "../console/graph-view";
 import { DictView } from "../console/dict-view";
-import { autoLayout } from "../console/graph-model";
-import { addMode, addTransition, consoleOf, setMode } from "../document/consoles";
+import { autoLayout, writerConsole } from "../console/graph-model";
+import { addMode, addTransition, consoleOf, isAttribute, setMode } from "../document/consoles";
 import type { MenuPick, MenuView } from "../canvas/menu-layer";
 import { focusOrder } from "@shared/sim/focus";
 import { addBranch, makeFinale, reactionsOfEvent, withEvent } from "../document/reactions";
@@ -838,6 +838,14 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       setGraph(sel.console);
       setConsoleView("graph");
       if (view !== "scene") setView("scene");
+    } else if (sel.kind === "field" && isAttribute(stRef.current.history.present, sel.field)) {
+      // An attribute: the graph of the console whose commands write it, with them lit (card 17.11).
+      const con = writerConsole(stRef.current.history.present, sel.field);
+      if (con !== undefined) {
+        setGraph(con);
+        setConsoleView("graph");
+        if (view !== "scene") setView("scene");
+      }
     } else if (sel.kind === "consoleCommand" || (sel.kind === "section" && sel.section === "consoleCommands" && sel.console !== undefined)) {
       // «Команды» or a command in the tree: the view «Словарь» (card 17.7).
       setGraph(sel.console!);
@@ -1836,6 +1844,14 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       return;
     }
     if (cmd === "pickField") { if (arg) placePending(arg); return; }
+    // «+» of «Атрибуты системы» (card 17.11): a field with no place, opened at once.
+    if (cmd === "newAttribute") {
+      const kind = (arg ?? "text") as FieldKind;
+      const title = numberedTitle("Атрибут", new Set((doc.fields ?? []).map((f) => f.title ?? f.id)));
+      const r = addField(doc, { title, kind, fill: kind === "text" ? "effect" : undefined });
+      if (r) apply("Добавить атрибут", () => r.scenario, { kind: "field", field: r.id });
+      return;
+    }
     // The session graph (card 17.6): «Открыть граф», the command of a new arrow, «Добавить переход».
     if (cmd === "openConsoleGraph") {
       const id = cur && "console" in cur ? cur.console : undefined;
@@ -2597,6 +2613,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       setMenu({ label: "Новое меню", at, entries: menuDefAddMenu() });
     } else if (item.add === "fieldMenu") {
       setMenu({ label: "Новое поле", at, entries: fieldAddMenu() });
+    } else if (item.add === "attributeMenu") {
+      setMenu({ label: "Новый атрибут", at, entries: attributeAddMenu() });
     } else if (item.add === "operation") {
       const r = addOperation(present, newOperationTitle(present));
       if (r) {
@@ -3068,6 +3086,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           setMenu({ label: "Команда перехода", head: { title: "Команда перехода", meta: `${fromT} → ${toT}` }, at, entries: modeCommandItems(present, con, from, "consoleLink", false) });
         }}
         pending={graphLink && graphLink.console === con ? { from: graphLink.from, to: graphLink.to } : null}
+        lit={sel?.kind === "field" && isAttribute(present, sel.field) ? { field: sel.field, title: present.fields?.find((f) => f.id === sel.field)?.title ?? sel.field } : undefined}
         onScale={setGraphScale}
       />
     );

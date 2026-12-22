@@ -39,7 +39,7 @@ describe("К2, task 2: the tree", () => {
     expect(attrs.children!.map((r) => [r.label, r.meta])).toEqual([
       ["Имя устройства", "= router"], ["Текущий интерфейс", undefined], ["eth0: IP-адрес", undefined],
     ]);
-    expect(attrs.add).toBe("fieldMenu");
+    expect(attrs.add).toBe("attributeMenu");
     expect(Number(fields.meta) + Number(attrs.meta)).toBe(s.fields!.length);
   });
 

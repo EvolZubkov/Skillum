@@ -110,7 +110,7 @@ function MaskSection(p: { field: FieldDef; apply: FieldApply }) {
 }
 
 /** The options of a choice: rename in place, drag by the grip, «Убрать вариант», «Добавить вариант». */
-function OptionsSection(p: { field: FieldDef; apply: FieldApply; onRemove: (value: string) => void }) {
+export function OptionsSection(p: { field: FieldDef; apply: FieldApply; onRemove: (value: string) => void }) {
   const options = p.field.options ?? [];
   const [drag, setDrag] = useState<string | null>(null);
   const [over, setOver] = useState<number | null>(null);

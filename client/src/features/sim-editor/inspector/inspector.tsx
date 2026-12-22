@@ -36,6 +36,7 @@ import type { FocusItem } from "../document/focus-order";
 import { LookPanel } from "./look-panel";
 import { ConsolePanel } from "../console/console-panel";
 import { CommandPanel } from "../console/command-panel";
+import { AttributePanel } from "./attribute-panel";
 import { ModePanel } from "../console/mode-panel";
 import { ScopePanel } from "../console/scope-panel";
 import { commandText } from "../document/consoles";
@@ -709,7 +710,19 @@ export function Inspector(p: InspectorProps) {
     return (
       <div className="ou-formgroup ou-formgroup--one">
         {heading}
-        {f && (
+        {f && isAttribute(p.scenario, f.id) && (
+          <AttributePanel
+            key={f.id}
+            scenario={p.scenario}
+            field={f}
+            apply={p.applyMerged}
+            onKind={(k) => p.onFieldKind(f.id, k)}
+            onFieldId={(id) => p.onFieldId(f.id, id)}
+            onRemoveOption={(v) => p.onRemoveOption(f.id, v)}
+            onGo={(where) => (where.kind === "event" ? p.onOpenEvent?.(where) : p.onGoSource?.(where))}
+          />
+        )}
+        {f && !isAttribute(p.scenario, f.id) && (
           <FieldDefPanel
             key={f.id}
             scenario={p.scenario}

@@ -15,7 +15,7 @@
  * Pure and framework-free.
  */
 import type { ConsoleDef, ConsoleModeCommand, Reactions, Scenario } from "@shared/sim/contract";
-import { allEffects, commandText, modeTargets } from "../document/consoles";
+import { allEffects, commandAt, commandText, modeTargets } from "../document/consoles";
 import { promptPreview } from "../tree/tree-model";
 
 /** The node id of the card «Во всех режимах». */
@@ -46,8 +46,13 @@ export interface Rect extends Pt {
 
 /** What a command does besides moving the session. */
 export interface CommandFacts {
-  /** The titles of the fields and attributes it writes, in order, once each. */
+  /** The titles of the fields and attributes it writes ({@link CommandFacts.writeIds}), in order, once each. */
   writes: string[];
+  /**
+   * The ids of the fields and attributes it writes: by `set`, by `clear`, by the answer of a prompt and by the captures
+   * of its dictionary command (card 17.11 lights the writers of an attribute).
+   */
+  writeIds: string[];
   prints: boolean;
   clears: boolean;
   asks: boolean;
@@ -93,21 +98,30 @@ export interface GraphEdge {
  * @param mc - The mode command.
  * @returns The facts.
  */
-export function commandFacts(s: Scenario, c: ConsoleDef, mc: Reactions): CommandFacts {
+export function commandFacts(s: Scenario, c: ConsoleDef, mc: Reactions & { command?: string }): CommandFacts {
   const writes: string[] = [];
+  const writeIds: string[] = [];
+  const wrote = (id: string) => { if (!writeIds.includes(id)) writeIds.push(id); };
   let prints = false;
   let clears = false;
   let asks = false;
   for (const e of allEffects(mc)) {
-    if ("set" in e) {
-      const t = s.fields?.find((f) => f.id === e.set)?.title ?? e.set;
-      if (!writes.includes(t)) writes.push(t);
-    }
+    if ("set" in e) wrote(e.set);
+    if ("clear" in e && !e.clear.startsWith("console:")) wrote(e.clear);
+    if ("ask" in e && e.ask.field) wrote(e.ask.field);
     if ("print" in e && (e.console === undefined || e.console === c.id)) prints = true;
     if ("clear" in e && e.clear === `console:${c.id}`) clears = true;
     if ("ask" in e) asks = true;
   }
-  return { writes, prints, clears, asks };
+  // The captures of the dictionary command write before its reactions (exchange-format.md, 3.9).
+  const cmd = mc.command !== undefined ? commandAt(c, mc.command) : undefined;
+  for (const a of cmd?.args ?? []) if (a.capture) wrote(a.capture);
+  for (const f of Object.values(cmd?.capture ?? {})) wrote(f);
+  for (const id of writeIds) {
+    const t = s.fields?.find((f) => f.id === id)?.title ?? id;
+    if (!writes.includes(t)) writes.push(t);
+  }
+  return { writes, writeIds, prints, clears, asks };
 }
 
 /**
@@ -431,4 +445,17 @@ export function graphSize(rects: Rect[]): { w: number; h: number } {
   const w = Math.max(...rects.map((r) => r.x + r.w), MARGIN) + MARGIN + 60;
   const h = Math.max(...rects.map((r) => r.y + r.h), MARGIN) + MARGIN;
   return { w, h };
+}
+
+/**
+ * The console whose graph shows the writers of an attribute (card 17.11): the first console where a command of a mode
+ * or of «Во всех режимах» writes it.
+ *
+ * @param s - The scenario.
+ * @param field - The field id.
+ * @returns The console id, or `undefined` when no console command writes it.
+ */
+export function writerConsole(s: Scenario, field: string): string | undefined {
+  return (s.consoles ?? []).find((c) => [...c.modes.flatMap((m) => m.commands ?? []), ...(c.everywhere ?? [])]
+    .some((mc) => commandFacts(s, c, mc).writeIds.includes(field)))?.id;
 }

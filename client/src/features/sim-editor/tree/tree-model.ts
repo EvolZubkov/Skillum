@@ -28,6 +28,8 @@ export type TreeAdd =
   | "sceneMenu"
   /** Opens the menu of the kinds of a new field of the scenario (plan Э4, task 2). */
   | "fieldMenu"
+  /** Opens the menu of the types of a new system attribute (stage К2, card 17.11). */
+  | "attributeMenu"
   /** Adds a branch with a condition to an event of the «Реакции» tab (decision 31). */
   | "case"
   /** Adds «Новая операция» and selects it (plan Э4, task 6). */
@@ -450,7 +452,7 @@ export function buildTree(s: Scenario): TreeItem {
   const placed = fields.filter((f) => !attrs.includes(f));
   kids.push(section({ kind: "section", section: "fields" }, "Поля", "text-cursor-input", String(placed.length), placed.map((f) => fieldRow(f)), "fieldMenu"));
   kids.push(section({ kind: "section", section: "attributes" }, "Атрибуты системы", "database", String(attrs.length),
-    attrs.map((f) => fieldRow(f, initialMeta(f))), "fieldMenu"));
+    attrs.map((f) => fieldRow(f, initialMeta(f))), "attributeMenu"));
   const consoles = s.consoles ?? [];
   kids.push(section({ kind: "section", section: "consoles" }, "Консоли", CONSOLE_ICON, String(consoles.length), consoles.map((c) => consoleRow(s, c)), "console"));
   if (control) {

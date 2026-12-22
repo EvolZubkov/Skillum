@@ -190,12 +190,13 @@ function BannerArea(p: { value: string; onCommit: (v: string) => void }) {
 }
 
 /**
- * A row that opens an object: its icon, title, caption and the chevron (the rows of «Режимы» and «Где стоит»).
+ * A row that opens an object: its icon, title, caption and the chevron (the rows of «Режимы» and «Где стоит», of «Кто
+ * пишет» and «Кто читает» of an attribute). A command as typed is shown in the monospace font.
  *
  * @param p - What the row shows and opens.
  * @returns The row.
  */
-function PanelRow(p: { icon: string; title: string; caption: string; onGo: () => void }) {
+export function PanelRow(p: { icon: string; title: string; caption: string; onGo: () => void; mono?: boolean }) {
   return (
     <div
       className="tb-simed-routescene"
@@ -205,7 +206,7 @@ function PanelRow(p: { icon: string; title: string; caption: string; onGo: () =>
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); p.onGo(); } }}
     >
       <Icon name={p.icon} size={14} />
-      <Text variant="body-s">{p.title}</Text>
+      {p.mono ? <span className="tb-simed-nowrap"><Text variant="mono-s">{p.title}</Text></span> : <Text variant="body-s">{p.title}</Text>}
       <span className="ou-grow" />
       {p.caption && <Text variant="caption" tone="muted">{p.caption}</Text>}
       <Icon name="chevron-right" size={14} />

@@ -37,7 +37,7 @@ describe("К2, task 5: what the graph shows", () => {
     // `interface` moves the session: an arrow, not a command on the spot.
     expect(cards.find((c) => c.id === "config")!.here).toEqual([]);
     expect(cards.find((c) => c.id === "iface")!.here).toEqual([
-      { command: "ip/address", text: "ip address", facts: { writes: ["eth0: IP-адрес"], prints: false, clears: false, asks: false } },
+      { command: "ip/address", text: "ip address", facts: { writes: ["eth0: IP-адрес"], writeIds: ["ip0"], prints: false, clears: false, asks: false } },
     ]);
     expect(cards.find((c) => c.id === EVERYWHERE)!.here[0]).toMatchObject({ text: "clear", facts: { clears: true } });
   });

@@ -4,7 +4,7 @@
  * the crumbs and the legend over it, the cards of the modes with their commands on the spot, the card «Во всех
  * режимах» dashed, the arrows of the commands that move the session, their names on the labels.
  *
- * A click on a card selects the mode, on a command inside a card — the command on the spot, on an arrow or a name on
+ * With an attribute selected (card 17.11) the commands that write it are lit. A click on a card selects the mode, on a command inside a card — the command on the spot, on an arrow or a name on
  * its label — that arrow. A card is dragged by its body: released, it stays there (`at`). A double click on the empty
  * graph adds a mode at that point. The point on the right edge of the selected mode starts a new arrow: released on
  * another mode, the window asks which command of the dictionary it is. Esc drops the arrow. The empty graph pans, the
@@ -48,6 +48,8 @@ export interface ConsoleGraphProps {
   pending?: { from: string; to: string } | null;
   /** The scale changed: the toolbar shows it. */
   onScale?: (scale: number) => void;
+  /** An attribute selected (card 17.11): the commands that write it are lit. */
+  lit?: { field: string; title: string };
 }
 
 /**
@@ -350,7 +352,7 @@ export const ConsoleGraph = forwardRef<MapViewHandle, ConsoleGraphProps>(functio
                         data-chip=""
                         role="button"
                         tabIndex={0}
-                        className={`tb-simed-cgraph__cmd${on ? " is-selected" : ""}`}
+                        className={`tb-simed-cgraph__cmd${on ? " is-selected" : ""}${p.lit && h.facts.writeIds.includes(p.lit.field) ? " is-lit" : ""}`}
                         title={writesText(h.facts) || undefined}
                         onClick={() => p.onSelect({ kind: "consoleScope", console: c.id, ...(global ? {} : { mode: card.id }), command: h.command })}
                         onKeyDown={(e) => { if (e.key === "Enter") p.onSelect({ kind: "consoleScope", console: c.id, ...(global ? {} : { mode: card.id }), command: h.command }); }}
@@ -375,7 +377,7 @@ export const ConsoleGraph = forwardRef<MapViewHandle, ConsoleGraphProps>(functio
             return (
               <span key={`lbl-${ed.key}`} data-edge="" className={`tb-simed-cgraph__label${on ? " is-selected" : ""}`} style={{ left: g.label.x, top: g.label.y }}>
                 {ed.commands.map((x, i) => (
-                  <span key={x.command} className="tb-simed-cgraph__lcmd">
+                  <span key={x.command} className={`tb-simed-cgraph__lcmd${p.lit && x.facts.writeIds.includes(p.lit.field) ? " is-lit" : ""}`}>
                     {i > 0 && <span aria-hidden="true">·</span>}
                     <span
                       className={`tb-simed-mono${on && scope?.command === x.command ? " is-current" : ""}`}
@@ -395,7 +397,9 @@ export const ConsoleGraph = forwardRef<MapViewHandle, ConsoleGraphProps>(functio
           })}
         </div>
       </div>
-      <Text variant="caption" tone="muted">{selTitle ? `Выделен режим «${selTitle}». ${GRAPH_HINT}` : GRAPH_HINT}</Text>
+      <Text variant="caption" tone="muted">
+        {p.lit ? `Выделен атрибут «${p.lit.title}» · подсвечены команды, которые его пишут` : selTitle ? `Выделен режим «${selTitle}». ${GRAPH_HINT}` : GRAPH_HINT}
+      </Text>
     </div>
   );
 });
