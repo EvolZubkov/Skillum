@@ -175,7 +175,7 @@ export function routerNodes(s = {}) {
   })).join('');
   const cmds = DICT.slice(0, 9).map((d) => node({ label: d.c, mono: true, icon: 'terminal', sel: s.kind === 'gcmd' && s.id === d.c })).join('') + node({ label: '…', icon: 'ellipsis' });
   return node({
-    label: ROUTER.title, icon: 'square-terminal', meta: 'режимов 4', open: true, sel: s.kind === 'router',
+    label: ROUTER.title, icon: 'square-terminal', meta: 'режимов 4', open: true, sel: s.kind === 'router', noAdd: true,
     kids: `${node({ label: 'Режимы', icon: 'workflow', meta: '4', open: s.kind !== 'gcmd', kids: st })}${node({ label: 'Команды', icon: 'book-open', meta: String(DICT.length), open: s.kind === 'gcmd', kids: cmds, go: s.kind === 'gcmd' ? undefined : 'console-dict' })}`,
   });
 }
@@ -337,7 +337,10 @@ export function groutePanel() {
   };
   const list = ROUTE_MS.map((m) => {
     const [c, s] = where(m);
-    return `<div class="tb-simed-routescene">${disc(m.n)}<span class="tb-simed-mono">${c}</span>${grow}${txt(s, 'caption tone-muted')}</div>`;
+    // Milestone 3 carries a condition: its row opens the milestone inspector (console-graph-route-ms).
+    const open = m.n === 3 ? ` role="button" tabindex="0" onclick="showState(null,'console-graph-route-ms')"` : '';
+    const cond = m.n === 3 ? hint('split', 'С условием: имя = eth0') : '';
+    return `<div class="tb-simed-routescene"${open}>${disc(m.n)}<span class="tb-simed-mono">${c}</span>${cond}${grow}${txt(s, 'caption tone-muted')}</div>`;
   }).join('');
   const goal = [[RA.ip0, '= 10.0.0.1'], [RA.mask0, '= 255.255.255.0'], [RA.up0, '= да'], [RA.saved, '= да']]
     .map(([f, v]) => row(`${ic('circle-check', 14)}${txt(`${f} ${v}`, 'body-s')}`)).join('');
@@ -346,6 +349,21 @@ ${ff('Вехи по порядку', `<div class="ou-stack ou-stack--gap-0">${li
 ${ff('Цель проверяет атрибуты', col(goal, 1), { desc: 'Результат настройки — значения атрибутов системы, которые пишут команды. Режим консоли цель тоже может проверить — например, «вышел из режима настройки»' })}
 ${txt('Порядок команд держит граф: команда доступна только в своём режиме. Маршрут — эталонный путь для оценки: участник, который дошёл до цели другим путём, тоже выполнил задание', 'caption tone-muted')}
 ${ff('Оценка маршрута', inp('1', { label: 'Оценка маршрута', w: 'var(--wf-size-72)' }))}`;
+}
+
+/**
+ * Inspector of one milestone of the route over the graph (owner, 2026-12-23): milestone 3 — the arrow `interface` from
+ * «Настройка» to «Интерфейс», counted only for the interface eth0. The condition takes the same kinds as a command of
+ * the graph; without one, any parsed line of the command counts.
+ * @returns {string}
+ */
+export function gmsPanel() {
+  const cond = termRow('Значение аргумента', `${full(sel('имя', ['имя'], { label: 'Аргумент' }))}${rulesBlock([{ title: '^eth0$', kind: 'Регулярное выражение' }])}`);
+  return `${phead('Маршрут «Настройка через консоль» › Веха 3', '<span class="tb-simed-mono">interface</span>')}
+${ff('Где', row(`${txt('Переход «Настройка → Интерфейс»', 'body-s')}${grow}${btn('Открыть переход', { v: 'ghost', s: 's', icon: 'arrow-right', go: 'console-graph-edge' })}`), { desc: 'Веха стоит на стрелке или на команде на месте; поменять место — снять веху и поставить на другой команде' })}
+${ff('Засчитана, если', `<div class="tb-simed-sw__terms">${cond}</div>${btn('Добавить условие', { v: 'ghost', s: 's', icon: 'plus' })}`, { desc: 'Без условия — на любой строке этой команды, которую консоль разобрала' })}
+${txt('Условие — те же виды, что у команды: флаг, значение аргумента, строка, режим консоли, поля и атрибуты. Здесь участник должен войти в настройку именно eth0: interface eth1 переводит в «Интерфейс», но веху не засчитывает', 'caption tone-muted')}
+${btn('Убрать веху', { v: 'ghost', s: 's', icon: 'trash-2' })}`;
 }
 
 /**

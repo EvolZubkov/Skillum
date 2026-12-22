@@ -62,6 +62,28 @@ export interface MapTools {
   filter?: { stages: { id: string; title: string }[]; hidden: string[]; onHidden: (hidden: string[]) => void };
 }
 
+/** The view of a console: its session graph or its dictionary (cards 17.6, 17.7). */
+export type ConsoleView = "graph" | "dict";
+
+/**
+ * The tools of a console (cards 17.6, 17.7), in place of the canvas tools. The graph: «Добавить режим», «Упорядочить
+ * автоматически», the view «Граф / Словарь», «Маршрут» and the scale. The dictionary: «Добавить команду», the view and
+ * «Маршрут» — a table has no scale.
+ */
+export interface ConsoleTools {
+  view: ConsoleView;
+  onView: (view: ConsoleView) => void;
+  onAddMode: () => void;
+  onArrange: () => void;
+  onAddCommand: () => void;
+  scale: number;
+  onZoom: (scale: number) => void;
+  /** The route shown over the graph (card 17.14), `null` — none. */
+  route?: string | null;
+  /** «Маршрут»: the list of the routes under the button. */
+  onRoute?: (at: { x: number; y: number }) => void;
+}
+
 /** The view of the centre. */
 export type EditorView = "scene" | "map" | "gallery";
 
@@ -111,6 +133,10 @@ export interface ToolbarProps {
   runHint?: string | null;
   /** The map of a device is shown: its tools stand in place of the canvas tools. */
   map?: MapTools;
+  /** The graph of a console is shown in the «Сцена» view: its tools stand in place of the canvas tools. */
+  console?: ConsoleTools;
+  /** A console place is selected on the canvas: «Открыть граф» follows the canvas tools (card 17.15). */
+  consolePlace?: boolean;
   /** A fixed fold instead of the one measured from the window width (tests): see {@link FOLD}. */
   fold?: number;
 }
@@ -294,9 +320,16 @@ export function Toolbar(p: ToolbarProps) {
           )}
           <ZoomControl scale={p.scale ?? 1} onCommand={run} onZoom={p.onZoom} compact={compact} />
           <Sep />
+          {p.consolePlace && (
+            <>
+              <Button variant="ghost" size="m" leadingIcon={<Icon name="workflow" />} onClick={() => run("openConsoleGraph")}>Открыть граф</Button>
+              <Sep />
+            </>
+          )}
         </>
       )}
       {p.map && <MapToolbar map={p.map} onCommand={run} fold={fold} />}
+      {p.console && <ConsoleToolbar tools={p.console} onCommand={run} compact={compact} />}
       <span className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
         <Tool icon="bug" label="Проверки" active={p.checksOpen} style={{ color: checksColor }} onClick={() => run("toggleChecks")} />
         {p.errors > 0 && <Tag tone="error" size="s">{String(p.errors)}</Tag>}
@@ -445,6 +478,63 @@ function DeviceButton(p: { devices: ToolbarProps["devices"]; device?: string; on
         onClick={toggle}
       />
       {at && <PopupMenu label="Устройство прогона" entries={entries} at={at} onCommand={(_c, arg) => { if (arg) p.onPick(arg); }} onClose={close} />}
+    </>
+  );
+}
+
+/**
+ * The tools of a console (cards 17.6, 17.7): on the graph «Добавить режим» and «Упорядочить автоматически», in the
+ * dictionary «Добавить команду»; then «Граф / Словарь», «Маршрут» with the list of the routes, and on the graph the scale.
+ *
+ * @param p - The tools, the commands of the scale and the narrow form.
+ * @returns The tools.
+ */
+function ConsoleToolbar(p: { tools: ConsoleTools; onCommand: (c: MenuCommand) => void; compact: boolean }) {
+  const dict = p.tools.view === "dict";
+  return (
+    <>
+      <Group>
+        {dict
+          ? <Tool icon="square-plus" label="Добавить команду" onClick={p.tools.onAddCommand} />
+          : (
+            <>
+              <Tool icon="square-plus" label="Добавить режим" onClick={p.tools.onAddMode} />
+              <Tool icon="layout-grid" label="Упорядочить автоматически" onClick={p.tools.onArrange} />
+            </>
+          )}
+      </Group>
+      <Sep />
+      <SegmentedControl<ConsoleView>
+        size="s"
+        aria-label="Вид консоли"
+        value={p.tools.view}
+        onChange={p.tools.onView}
+        items={[
+          { value: "graph", label: "Граф", icon: <Icon name="workflow" size={16} /> },
+          { value: "dict", label: "Словарь", icon: <Icon name="book-open" size={16} /> },
+        ]}
+      />
+      <Sep />
+      {dict
+        ? <Button variant="ghost" size="m" leadingIcon={<Icon name="route" />} disabled title="Маршрут размечается на графе">Маршрут</Button>
+        : (
+          <Button
+            variant={p.tools.route ? "secondary" : "ghost"}
+            size="m"
+            leadingIcon={<Icon name="route" />}
+            trailingIcon={<Icon name="chevron-down" size={14} />}
+            onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); p.tools.onRoute?.({ x: r.left, y: r.bottom + 4 }); }}
+          >
+            {p.tools.route ? `Маршрут: ${p.tools.route}` : "Маршрут"}
+          </Button>
+        )}
+      <Sep />
+      {!dict && (
+        <>
+          <ZoomControl scale={p.tools.scale} onCommand={p.onCommand} onZoom={p.tools.onZoom} compact={p.compact} />
+          <Sep />
+        </>
+      )}
     </>
   );
 }

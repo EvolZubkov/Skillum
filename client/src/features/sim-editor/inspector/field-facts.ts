@@ -5,6 +5,7 @@
  * texts are tested without rendering.
  */
 import type { Effect, FieldDef, Scenario } from "@shared/sim/contract";
+import { commandText, consoleOf } from "../document/consoles";
 import { goalCheckName } from "../document/goal";
 import { referencesTo, type Reference } from "../document/references";
 import { conditionText, describeEffect, eventTitle, nested } from "./reaction-text";
@@ -113,7 +114,25 @@ export function referencePlace(s: Scenario, r: Reference): string {
       const v = s.variants.find((x) => x.id === w.device);
       return `Ловушка маршрута «${v?.routes?.find((x) => x.id === w.route)?.title ?? w.route}»`;
     }
+    case "consoleCommand": {
+      const c = consoleOf(s, w.console);
+      const where = w.mode === undefined ? "во всех режимах" : `в режиме «${c?.modes.find((m) => m.id === w.mode)?.title ?? w.mode}»`;
+      const head = `Команда «${commandWords(s, w.console, w.command)}» ${where} консоли «${c?.title ?? w.console}»`;
+      return w.branch === "otherwise" ? `«Иначе»: ${head}` : head;
+    }
+    case "consoleTrap": {
+      const c = consoleOf(s, w.console);
+      return `Недоступная команда в режиме «${c?.modes.find((m) => m.id === w.mode)?.title ?? w.mode}» консоли «${c?.title ?? w.console}»`;
+    }
+    case "consoleDict":
+      return `Команда «${commandWords(s, w.console, w.command)}» в словаре консоли «${consoleOf(s, w.console)?.title ?? w.console}»`;
   }
+}
+
+/** A dictionary command as it is typed, or its address when the console is gone. */
+function commandWords(s: Scenario, console: string, path: string): string {
+  const c = consoleOf(s, console);
+  return c ? commandText(c, path) : path;
 }
 
 /**
@@ -127,6 +146,9 @@ export function referencePlace(s: Scenario, r: Reference): string {
 export function referenceChange(s: Scenario, r: Reference, what: RefWhat = "option"): string {
   const out: string[] = [];
   if (r.gone) return "Место уберётся со сцены";
+  if (r.captures) return r.captures === 1 ? "Значение команды больше не запишется в поле" : "Значения команды больше не запишутся в поле";
+  if (r.askField) out.push("Ответ на вопрос в консоли больше не запишется в поле");
+  if (r.askCondition) out.push("Условие с полем уберётся из ветки ответа на вопрос в консоли");
   if (r.frames) out.push(r.frames === 1 ? "Рамки отметки и зоны нажатия варианта удалятся" : "Рамки и строки списка варианта удалятся");
   if (r.values?.includes("initial")) out.push("Начальное значение станет «не выбрано»");
   if (r.values?.includes("correct")) out.push("Верное значение станет «не задано», «Неверный ввод — сбой» выключится");

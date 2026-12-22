@@ -135,7 +135,8 @@ export function consoleNodes(sel = {}) {
   const modes = node({ label: 'Режимы', icon: 'workflow', meta: '1', open: sel.kind === 'console', kids: node({ label: 'Оболочка', icon: 'circle-play', meta: CON.prompt }) });
   const cmds = node({ label: 'Команды', icon: 'book-open', meta: String(CON.commands.length), open: sel.kind === 'command', kids: CON.commands.map(cmdNode).join('') });
   return node({
-    label: CON.title, icon: 'square-terminal', meta: 'режим 1', open, sel: sel.kind === 'console',
+    // No «+» on the console row (owner, 2026-12-23): modes and commands are added on their own rows.
+    label: CON.title, icon: 'square-terminal', meta: 'режим 1', open, sel: sel.kind === 'console', noAdd: true,
     kids: modes + cmds, go: sel.kind === 'console' ? undefined : 'consoles',
   });
 }

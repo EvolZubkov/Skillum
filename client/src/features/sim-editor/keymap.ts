@@ -191,6 +191,19 @@ export function resolveKey(chord: string | null, inTextField: boolean): KeyComma
 }
 
 /**
+ * Whether the author's test run is open over the window (card 11.2; stage К2, task 12). While it is, the keyboard
+ * belongs to the player: the console window takes Enter, the arrows, Tab, Ctrl+C and Ctrl+L, the player takes Esc.
+ * The views under the run layer stay mounted, so every key listener of the editor that does not belong to a passing
+ * gesture asks this first and leaves the key alone.
+ *
+ * @param doc - The document; the current one by default.
+ * @returns `true` while the run layer is in the document.
+ */
+export function inTestRun(doc: Document = document): boolean {
+  return doc.querySelector(".tb-simed-run") !== null;
+}
+
+/**
  * Whether an element is a text field, where the field keeps its keys.
  *
  * @param el - The focused element.

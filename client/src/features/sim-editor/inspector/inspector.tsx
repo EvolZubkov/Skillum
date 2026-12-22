@@ -17,6 +17,7 @@
 import { Button, FormField, IconButton, Text } from "@skillum/ui-kit";
 import type { Box, Scenario } from "@shared/sim/contract";
 import { sceneOf } from "../document/objects";
+import { commandAt, consoleOf, isAttribute } from "../document/consoles";
 import type { Selection, TreeSection } from "../document/selection";
 import { Icon } from "../window/icons";
 import { ImagePanel, imageParent, type ImageActions } from "../gallery/image-panel";
@@ -33,6 +34,13 @@ import { MenuDescPanel, MenuLevelPanel, MenuPickPanel, MenuPlacePanel } from "./
 import type { MenuPick } from "../canvas/menu-layer";
 import type { FocusItem } from "../document/focus-order";
 import { LookPanel } from "./look-panel";
+import { ConsolePanel } from "../console/console-panel";
+import { CommandPanel } from "../console/command-panel";
+import { AttributePanel } from "./attribute-panel";
+import { ConsolePlacePanel } from "./console-place-panel";
+import { ModePanel } from "../console/mode-panel";
+import { ScopePanel } from "../console/scope-panel";
+import { commandText } from "../document/consoles";
 import { DevicePanel } from "./device-panel";
 import { shotText } from "./device-dialogs";
 import { shotMismatch } from "../document/devices";
@@ -58,18 +66,23 @@ export const SCENE_REACTIONS_HINT = "Здесь — реакции на вход
 const KIND_ICON: Record<string, string> = {
   Сцена: "app-window", Поля: "text-cursor-input", Операции: "list-checks", Маршруты: "route", Этапы: "layers", Цель: "target",
   Устройства: "monitor-smartphone", Зона: "mouse-pointer-click", Элемент: "image", "Поле на сцене": "text-cursor-input",
-  "Сочетание клавиш": "keyboard",
+  "Сочетание клавиш": "keyboard", Консоли: "square-terminal",
 };
 
 /** Titles of the tree sections. */
 const SECTION_TITLE: Record<TreeSection, string> = {
-  fields: "Поля", operations: "Операции", menus: "Меню", devices: "Устройства", routes: "Маршруты", scenes: "Сцены",
+  fields: "Поля", attributes: "Атрибуты системы", consoles: "Консоли", operations: "Операции", menus: "Меню", devices: "Устройства",
+  routes: "Маршруты", scenes: "Сцены", consoleModes: "Режимы", consoleCommands: "Команды",
 };
 
 /** The heading of the inspector: parent path and title. */
 export interface InspectorHead {
   parent: string;
   title: string;
+  /** The title is a name typed in the console: monospace (cards 17.3–17.5). */
+  mono?: boolean;
+  /** The kind icon when the parent path does not tell it. */
+  icon?: string;
 }
 
 /**
@@ -83,10 +96,39 @@ export function inspectorHead(s: Scenario, sel: Selection): InspectorHead {
   const device = "device" in sel ? s.variants.find((v) => v.id === sel.device) : undefined;
   switch (sel.kind) {
     case "scenario": return { parent: "Сценарий", title: s.meta.title };
-    case "section": return device
+    case "section": return sel.console !== undefined
+      ? { parent: consoleOf(s, sel.console)?.title ?? sel.console, title: SECTION_TITLE[sel.section] }
+      : device
       ? { parent: `Сценарий › ${SECTION_TITLE[sel.section]}`, title: device.title }
       : { parent: "Сценарий", title: SECTION_TITLE[sel.section] };
-    case "field": return { parent: "Сценарий › Поля", title: s.fields?.find((f) => f.id === sel.field)?.title ?? sel.field };
+    case "field": return { parent: isAttribute(s, sel.field) ? "Сценарий › Атрибуты системы" : "Сценарий › Поля", title: s.fields?.find((f) => f.id === sel.field)?.title ?? sel.field };
+    case "console": {
+      const c = consoleOf(s, sel.console);
+      const title = c?.title ?? sel.console;
+      if (sel.mode === undefined) return { parent: "Сценарий › Консоли", title };
+      return { parent: `${title} › Режим`, title: c?.modes.find((m) => m.id === sel.mode)?.title ?? sel.mode };
+    }
+    case "consoleCommand": {
+      const c = consoleOf(s, sel.console);
+      const title = c?.title ?? sel.console;
+      const [top, sub] = sel.command.split("/");
+      const cmd = c && commandAt(c, sel.command);
+      const icon = cmd?.pattern !== undefined ? "regex" : "terminal";
+      if (sub === undefined) return { parent: `${title} › Команда`, title: cmd?.name ?? top, mono: true, icon };
+      return { parent: `${title} › ${(c && commandAt(c, top)?.name) ?? top} › Подкоманда`, title: cmd?.name ?? sub, mono: true, icon };
+    }
+    case "consoleScope": {
+      const c = consoleOf(s, sel.console);
+      const title = c?.title ?? sel.console;
+      const text = c ? commandText(c, sel.command) : sel.command;
+      if (sel.to !== undefined) return { parent: `${title} › Переход`, title: text, mono: true, icon: "arrow-right" };
+      const where = sel.mode === undefined ? "Во всех режимах" : c?.modes.find((m) => m.id === sel.mode)?.title ?? sel.mode;
+      return { parent: `${title} › ${where} › Команда на месте`, title: text, mono: true, icon: "corner-down-left" };
+    }
+    case "consolePlace": {
+      const sc = device?.scenes.find((x) => x.id === sel.scene);
+      return { parent: `${sc?.title ?? sel.scene} › Место консоли`, title: consoleOf(s, sel.console)?.title ?? sel.console };
+    }
     case "operation": return { parent: "Сценарий › Операции", title: s.operations?.find((o) => o.id === sel.operation)?.title ?? sel.operation };
     case "goal": return { parent: "Сценарий", title: "Цель" };
     case "goalCheck": {
@@ -269,6 +311,17 @@ export interface InspectorProps {
   onMenuPickRow?: (item: string, edit: boolean) => void;
   onMenuPickRemove?: (item: string) => void;
   onMenuPickDone?: () => void;
+  /** «Добавить команду» of the dictionary of a console: a new command, opened (card 17.2). */
+  onAddConsoleCommand?: (console: string) => void;
+  /** «Добавить подкоманду» of a dictionary command: a new subcommand, opened (card 17.3). */
+  onAddConsoleSub?: (console: string, command: string) => void;
+  /** «Открыть граф» of a console (cards 17.1, 17.6). */
+  onOpenConsoleGraph?: (console: string) => void;
+  /** «Добавить команду на месте» and «Добавить переход» of a mode: the window offers the choices at a point (card 17.6). */
+  onModeAddHere?: (console: string, mode: string, at: { x: number; y: number }) => void;
+  /** «Добавить область действия» of a dictionary command (card 17.8): the window offers the modes at that point. */
+  onConsoleAddScope?: (console: string, command: string, at: { x: number; y: number }) => void;
+  onModeAddOut?: (console: string, mode: string, at: { x: number; y: number }) => void;
 }
 
 /** The inspector. */
@@ -288,25 +341,31 @@ export function Inspector(p: InspectorProps) {
     const m = p.scenario.media.find((x) => x.id === sel.media);
     if (m) return <ImagePanel scenario={p.scenario} media={m} actions={p.image} />;
   }
+  // The «Команды» and «Режимы» rows of a console show the console itself, the section unfolded (card 17.2).
+  const consoleSel = (sel.kind === "console" && sel.mode === undefined) || (sel.kind === "section" && sel.console !== undefined)
+    ? (sel as { console: string }).console
+    : undefined;
   const head = pending
     ? { parent: `${sceneOf(p.scenario, pending.device, pending.scene)?.title ?? pending.scene} › Поле на сцене`, title: "Новое место поля" }
     : newKey
       ? { parent: `${sceneOf(p.scenario, newKey.device, newKey.scene)?.title ?? newKey.scene} › Сочетание клавиш`, title: "Новое сочетание клавиш" }
-      : inspectorHead(p.scenario, sel);
-  const kind = KIND_ICON[head.parent.split(" › ").pop() ?? ""];
+      : consoleSel !== undefined
+        ? inspectorHead(p.scenario, { kind: "console", console: consoleSel })
+        : inspectorHead(p.scenario, sel);
+  const kind = head.icon ?? KIND_ICON[head.parent.split(" › ").pop() ?? ""];
   const heading = (
     <div className="ou-stack ou-stack--gap-1">
       <Text variant="caption" tone="muted">{head.parent}</Text>
       <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1 ou-stack--full">
         {kind && <span className="tb-simed-phead__ico" role="img" aria-hidden="true"><Icon name={kind} size={20} /></span>}
-        <h2 className="ou-text ou-text--heading-s">{head.title}</h2>
+        <h2 className="ou-text ou-text--heading-s">{head.mono ? <span className="tb-simed-mono">{head.title}</span> : head.title}</h2>
         <span className="ou-grow" />
         <IconButton
           icon={<Icon name="ellipsis" size={14} />}
           aria-label="Действия"
           title="Действия"
           size="s"
-          disabled={!!pending || !!newKey || (sel.kind !== "scene" && sel.kind !== "zone" && sel.kind !== "element" && sel.kind !== "fieldPlace" && sel.kind !== "event" && sel.kind !== "key" && sel.kind !== "operation" && sel.kind !== "goalCheck" && sel.kind !== "field" && sel.kind !== "device" && sel.kind !== "sceneFolder" && sel.kind !== "route")}
+          disabled={!!pending || !!newKey || (sel.kind !== "scene" && sel.kind !== "zone" && sel.kind !== "element" && sel.kind !== "fieldPlace" && sel.kind !== "event" && sel.kind !== "key" && sel.kind !== "operation" && sel.kind !== "goalCheck" && sel.kind !== "field" && sel.kind !== "device" && sel.kind !== "sceneFolder" && sel.kind !== "route" && sel.kind !== "console" && sel.kind !== "consoleCommand" && sel.kind !== "consolePlace")}
           onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); p.onMenu({ x: r.right - 220, y: r.bottom + 4 }); }}
         />
       </div>
@@ -506,6 +565,27 @@ export function Inspector(p: InspectorProps) {
       </div>
     );
   }
+  if (sel.kind === "consolePlace") {
+    const scene = sceneOf(p.scenario, sel.device, sel.scene);
+    const place = scene?.consoles?.find((x) => x.console === sel.console);
+    const toDef = () => p.onSelect({ kind: "console", console: sel.console });
+    return (
+      <div className="ou-formgroup ou-formgroup--one">
+        {heading}
+        {scene && place && (
+          <ConsolePlacePanel
+            scenario={p.scenario}
+            device={sel.device}
+            scene={scene}
+            place={place}
+            apply={p.applyMerged}
+            onOpenDef={toDef}
+            onOpenGraph={() => { toDef(); p.onOpenConsoleGraph?.(sel.console); }}
+          />
+        )}
+      </div>
+    );
+  }
   if (sel.kind === "stage") {
     const st = p.scenario.stages?.find((x) => x.id === sel.stage);
     // Card 8.6: the name and «Удалить этап». Its message with «Отменить» (card 8.19) waits for the owner's acceptance of
@@ -540,6 +620,75 @@ export function Inspector(p: InspectorProps) {
       <div className="ou-formgroup ou-formgroup--one">
         {heading}
         <LookPanel key={p.lookFonts ?? 0} scenario={p.scenario} apply={p.apply} pipette={p.pipette ?? { key: null, toggle: () => {} }} fonts={!!p.lookFonts} />
+      </div>
+    );
+  }
+  if (consoleSel !== undefined) {
+    const c = p.scenario.consoles?.find((x) => x.id === consoleSel);
+    return (
+      <div className="ou-formgroup ou-formgroup--one">
+        {heading}
+        {c && (
+          <ConsolePanel
+            scenario={p.scenario}
+            console={c}
+            apply={p.apply}
+            pipette={p.pipette ?? { key: null, toggle: () => {} }}
+            onSelect={p.onSelect}
+            onAddCommand={() => p.onAddConsoleCommand?.(c.id)}
+            onOpenGraph={() => p.onOpenConsoleGraph?.(c.id)}
+            commands={sel.kind === "section" && sel.section === "consoleCommands"}
+          />
+        )}
+      </div>
+    );
+  }
+  if (sel.kind === "console" && sel.mode !== undefined) {
+    const c = p.scenario.consoles?.find((x) => x.id === sel.console);
+    const m = c?.modes.find((x) => x.id === sel.mode);
+    return (
+      <div className="ou-formgroup ou-formgroup--one">
+        {heading}
+        {c && m && (
+          <ModePanel
+            scenario={p.scenario}
+            console={c}
+            mode={m}
+            apply={p.applyMerged}
+            onSelect={p.onSelect}
+            onAddHere={(at) => p.onModeAddHere?.(c.id, m.id, at)}
+            onAddOut={(at) => p.onModeAddOut?.(c.id, m.id, at)}
+          />
+        )}
+      </div>
+    );
+  }
+  if (sel.kind === "consoleScope") {
+    const c = p.scenario.consoles?.find((x) => x.id === sel.console);
+    return (
+      <div className="ou-formgroup ou-formgroup--one">
+        {heading}
+        {c && <ScopePanel scenario={p.scenario} console={c} sel={sel} apply={p.applyMerged} onSelect={p.onSelect} />}
+      </div>
+    );
+  }
+  if (sel.kind === "consoleCommand") {
+    const c = p.scenario.consoles?.find((x) => x.id === sel.console);
+    return (
+      <div className="ou-formgroup ou-formgroup--one">
+        {heading}
+        {c && (
+          <CommandPanel
+            key={sel.command}
+            scenario={p.scenario}
+            console={c}
+            path={sel.command}
+            apply={p.applyMerged}
+            onSelect={p.onSelect}
+            onAddSub={() => p.onAddConsoleSub?.(c.id, sel.command)}
+            onAddScope={p.onConsoleAddScope ? (at) => p.onConsoleAddScope?.(c.id, sel.command, at) : undefined}
+          />
+        )}
       </div>
     );
   }
@@ -583,7 +732,19 @@ export function Inspector(p: InspectorProps) {
     return (
       <div className="ou-formgroup ou-formgroup--one">
         {heading}
-        {f && (
+        {f && isAttribute(p.scenario, f.id) && (
+          <AttributePanel
+            key={f.id}
+            scenario={p.scenario}
+            field={f}
+            apply={p.applyMerged}
+            onKind={(k) => p.onFieldKind(f.id, k)}
+            onFieldId={(id) => p.onFieldId(f.id, id)}
+            onRemoveOption={(v) => p.onRemoveOption(f.id, v)}
+            onGo={(where) => (where.kind === "event" ? p.onOpenEvent?.(where) : p.onGoSource?.(where))}
+          />
+        )}
+        {f && !isAttribute(p.scenario, f.id) && (
           <FieldDefPanel
             key={f.id}
             scenario={p.scenario}

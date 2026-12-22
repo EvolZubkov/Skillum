@@ -42,7 +42,7 @@ import { ID_PATTERN, SCENE_ID_ERRORS, renameSceneId, sceneIdError } from "../doc
 import { insertVertex, nudgeStep, removeVertex } from "../canvas/geometry";
 import { isPolygon, zoneOf, type CanvasTool, type Hit, type StatusFact } from "../canvas/gesture";
 import {
-  edgeMenu, elementDeleteText, elementRowMenu, emptyMenu, fieldPickMenu, fieldPlaceMenu, objectMenu, ONCE_TIP, placeRefusalText, replaceItem, vertexMenu,
+  edgeMenu, elementDeleteText, elementRowMenu, emptyMenu, fieldPickMenu, fieldPlaceMenu, hiddenOf, objectMenu, ONCE_TIP, placeRefusalText, replaceItem, vertexMenu,
   zoneRowMenu,
 } from "../canvas/menus";
 import { SceneCanvas, canvasSelection, selectionOf, type SceneCanvasHandle } from "../canvas/scene-canvas";
@@ -88,7 +88,7 @@ import {
   type FitMode,
 } from "../media/replace";
 import {
-  deviceAddMenu, deviceRowMenu, eventRowMenu, fieldAddMenu, fieldRowMenu, goalCheckRowMenu, keyRowMenu, menuDefAddMenu, menuDefRowMenu,
+  attributeAddMenu, deviceAddMenu, deviceRowMenu, eventRowMenu, fieldAddMenu, fieldRowMenu, goalCheckRowMenu, keyRowMenu, menuDefAddMenu, menuDefRowMenu,
   menuFrameRowMenu, menuLevelRowMenu, menuPlaceRowMenu, operationRowMenu, placeMenuItems, routeAddMenu, routeRowMenu, sceneAddMenu, sceneRowMenu,
 } from "../tree/row-menus";
 import { addRoute, deleteRoute, duplicateRoute, moveRoute, setRouteProps } from "../document/routes";
@@ -104,7 +104,7 @@ import type { DeviceOptimum } from "../routes/optimum-calc";
 import { shownRoutes } from "../map/layers";
 import { hiddenChips, liveHidden, toggleHidden, type MapKind } from "../map/transition-view";
 import { addDevice, copyFromDevice, copyScenesTo, deleteDevice, layoutCount, moveDevice, sameStage, type LayoutMode } from "../document/devices";
-import { addStage, placeScene, renameStage, scenePlaces, stagedNotice, withStagedScenes, type ScenePlace, type StagedScenes } from "../document/stages";
+import { addStage, numberedTitle, placeScene, renameStage, scenePlaces, stagedNotice, withStagedScenes, type ScenePlace, type StagedScenes } from "../document/stages";
 import { DeviceCopyDialog, DeviceStartDialog, MirrorDialog, PasteClearDialog, PasteRecalcDialog, shotText } from "../inspector/device-dialogs";
 import type { TreeDrop } from "../tree/scenario-tree";
 import { addGoalCheck, addOperation, deleteOperation, newOperationTitle, removeGoalCheck, renameOperationId } from "../document/goal";
@@ -115,6 +115,17 @@ import { addToFocus } from "../document/focus-order";
 import {
   addMenuDef, framePick, framesBlocked, levelMenu, placeLevel, placeMenu, removeLevel, removeMenuDef, removeMenuPlace, setItemFrame, setLevel, setMenuDef,
 } from "../document/menus";
+import {
+  consoleAction, consoleRowMenu, hiddenAction, insertConsoleItems, isConsoleRow, modeCommandItems, renameAction, scopeModeItems, targetModeItems,
+  type ConsoleAction,
+} from "../console/console-actions";
+import { ConsoleGraph } from "../console/graph-view";
+import { ConsoleRoutePanel } from "../console/route-panel";
+import { ConsoleMilestonePanel } from "../console/milestone-panel";
+import { consoleMilestones, routeKey, routeNumbers, toggleConsoleMilestone } from "../console/route-model";
+import { DictView } from "../console/dict-view";
+import { autoLayout, writerConsole } from "../console/graph-model";
+import { addMode, addTransition, consoleOf, consoleRunScene, isAttribute, removeConsolePlace, setConsolePlace, setMode } from "../document/consoles";
 import type { MenuPick, MenuView } from "../canvas/menu-layer";
 import { focusOrder } from "@shared/sim/focus";
 import { addBranch, makeFinale, reactionsOfEvent, withEvent } from "../document/reactions";
@@ -130,7 +141,7 @@ import { readPanels, togglePart, writePanels, type PanelPrefs } from "./panels";
 import { PopupMenu } from "./popup-menu";
 import { saveStatus } from "./save-status";
 import { Dock, scenarioSummary } from "./statusbar";
-import { Toolbar, type EditorView, type MapTools } from "./toolbar";
+import { Toolbar, type ConsoleTools, type ConsoleView, type EditorView, type MapTools } from "./toolbar";
 import { useChecks } from "./use-checks";
 import { RunLayer, type RunStart } from "../run/run-layer";
 import { downloadRunProtocol } from "../run/export-protocol";
@@ -408,7 +419,8 @@ const LAYER_LABEL: Record<LayerMove, string> = {
  */
 function objectsOf(sel: readonly Selection[]): { device: string; scene: string; refs: ObjectRef[] } | null {
   // A field place is an object of its scene as a zone is (decision Э4-7).
-  const first = sel.find((w) => w.kind === "zone" || w.kind === "element" || w.kind === "fieldPlace");
+  // So is a console place (card 17.15).
+  const first = sel.find((w) => w.kind === "zone" || w.kind === "element" || w.kind === "fieldPlace" || w.kind === "consolePlace");
   if (!first || !("scene" in first)) return null;
   const c = canvasSelection(sel, first.device, first.scene);
   return c.objects.length ? { device: first.device, scene: first.scene, refs: c.objects } : null;
@@ -613,6 +625,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   // A target clicked on the second level without a route chosen: the menu «Для какого маршрута» is open for it (card 10.23).
   const levelAsk = useRef<{ device: string; scene: string; on: EventRef } | null>(null);
   const [askDelete, setAskDelete] = useState<{ device: string; scene: string } | null>(null);
+  // Deleting a console, a mode or a dictionary command that takes more than its row asks first (card 17.7).
+  const [askConsole, setAskConsole] = useState<Extract<ConsoleAction, { kind: "ask" }> | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
   const [problem, setProblem] = useState<number | null>(null);
   const menubar = useRef<MenubarHandle>(null);
@@ -621,6 +635,26 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   /** The map of a device, while it is shown: the scale buttons of the toolbar drive it (finding 6 of the Э8 acceptance). */
   const mapView = useRef<MapViewHandle>(null);
   const [mapScale, setMapScale] = useState(1);
+  /**
+   * The console whose session graph the «Сцена» view shows in place of the canvas (card 17.6): a mode or a command of
+   * the graph selected, or «Открыть граф»; anything that stands on a scene brings the canvas back.
+   */
+  const [graph, setGraph] = useState<string | null>(null);
+  // The route shown over the graph of a console (card 17.14): a route of the device in the window; another graph or
+  // closing it drops the layer.
+  const [graphRoute, setGraphRoute] = useState<string | null>(null);
+  /** The milestone of the console route open in the panel (card 17.23); `null` — the route itself. */
+  const [conMs, setConMs] = useState<string | null>(null);
+  useEffect(() => { setGraphRoute(null); }, [graph]);
+  /** The view of that console: its session graph or its dictionary (cards 17.6, 17.7). */
+  const [consoleView, setConsoleView] = useState<ConsoleView>("graph");
+  const graphView = useRef<MapViewHandle>(null);
+  const [graphScale, setGraphScale] = useState(1);
+  /** A new arrow of the graph waiting for its command in the menu, or the mode and command of «Добавить переход». */
+  const [graphLink, setGraphLink] = useState<{ console: string; from: string; to: string } | null>(null);
+  const graphLinkRef = useRef(graphLink);
+  graphLinkRef.current = graphLink;
+  const graphOut = useRef<{ console: string; from: string; at: { x: number; y: number }; command?: string } | null>(null);
   const [tool, setTool] = useState<CanvasTool>("select");
   const [showZones, setShowZones] = useState(true);
   const [showFields, setShowFields] = useState(true);
@@ -790,9 +824,16 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   // else the start.
   // A route or the routes of a device keep the canvas of the scene open last: the map comes with stage Э8 (Э7-1).
   const keepsScene = sel?.kind === "route" || sel?.kind === "section";
-  const shownScene = sel && "scene" in sel ? sel.scene
+  const baseScene = sel && "scene" in sel ? sel.scene
     : (!(sel && "device" in sel) || keepsScene) && last && last.device === device ? last.scene
       : variant ? (variant.scenes.find((x) => x.id === variant.start) ?? variant.scenes[0])?.id : undefined;
+  // A selected console shows a scene it stands on, with the line «стоит на N сценах» over it (card 17.1).
+  const shownScene = sel?.kind === "console" && device ? consoleRunScene(present, device, sel.console, baseScene) : baseScene;
+  const consoleScenes: StatusFact | null = sel?.kind === "console" && variant ? {
+    kind: "consoleScenes",
+    console: consoleOf(present, sel.console)?.title ?? sel.console,
+    scenes: variant.scenes.filter((x) => x.consoles?.some((c) => c.console === sel.console)).map((x) => x.title ?? x.id),
+  } : null;
   const openG = gFolder !== undefined && folderOf(present, gFolder) ? gFolder : undefined;
   const selMedia = sel?.kind === "media" ? sel.media : null;
   const selFolder = sel?.kind === "mediaFolder" ? sel.folder : null;
@@ -804,10 +845,56 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   // Why the test run cannot start (decision Э5-2): a broken scenario is not played.
   const runHint = !runVariant || runVariant.scenes.length === 0 ? "В устройстве нет сцен" : errors > 0 ? "Исправьте ошибки, чтобы запустить прогон" : null;
   // «С выбранной сцены» — only a scene of the device played.
-  const runScene = device === runDevice ? shownScene : undefined;
+  // A console shown in its own view starts the run on a scene it stands on (stage К2, task 12).
+  const shownConsole = sel && "console" in sel && typeof sel.console === "string" ? sel.console : undefined;
+  const runScene = device !== runDevice ? undefined
+    : shownConsole && runDevice ? consoleRunScene(present, runDevice, shownConsole, shownScene) : shownScene;
   const objs = selectedObjects(st);
   const objects = objectsOf(objs);
-  const sceneOpen = view === "scene" && !noScenes && !!device && !!shownScene;
+  // The graph of a console follows the selection: a mode or a command of the graph opens it, a scene object closes it.
+  useEffect(() => {
+    if (!sel) return;
+    if ((sel.kind === "console" && sel.mode !== undefined) || sel.kind === "consoleScope") {
+      setGraph(sel.console);
+      setConsoleView("graph");
+      if (view !== "scene") setView("scene");
+    } else if (sel.kind === "field" && isAttribute(stRef.current.history.present, sel.field)) {
+      // An attribute: the graph of the console whose commands write it, with them lit (card 17.11).
+      const con = writerConsole(stRef.current.history.present, sel.field);
+      if (con !== undefined) {
+        setGraph(con);
+        setConsoleView("graph");
+        if (view !== "scene") setView("scene");
+      }
+    } else if (sel.kind === "consoleCommand" || (sel.kind === "section" && sel.section === "consoleCommands" && sel.console !== undefined)) {
+      // «Команды» or a command in the tree: the view «Словарь» (card 17.7).
+      setGraph(sel.console!);
+      setConsoleView("dict");
+      if (view !== "scene") setView("scene");
+    } else if ("scene" in sel || sel.kind === "sceneFolder" || sel.kind === "device" || sel.kind === "stage") setGraph(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new selection moves the centre
+  }, [sel]);
+  // The menu of a new arrow closed without a choice: the arrow goes.
+  useEffect(() => { if (!menu && graphLink) setGraphLink(null); }, [menu, graphLink]);
+  const graphCon = view === "scene" && graph !== null ? consoleOf(present, graph) : undefined;
+  const conRoute = graphCon && graphRoute !== null && consoleView === "graph" ? variant?.routes?.find((r) => r.id === graphRoute) : undefined;
+  /** A click on a command of the graph in the route layer, or «Убрать веху» of the panel. */
+  const toggleConRoute = (mode: string | undefined, command: string) => {
+    if (!graphCon || !conRoute || !variant) return;
+    const r = toggleConsoleMilestone(stRef.current.history.present, variant.id, conRoute.id, graphCon.id, mode, command);
+    if (r) apply(r.added ? "Поставить веху" : "Убрать веху", () => r.scenario);
+  };
+  // The open milestone of the route layer: gone with the layer, the route or the milestone itself.
+  const openMs = conRoute && graphCon && conMs !== null ? consoleMilestones(conRoute, graphCon.id).find((m) => m.id === conMs) : undefined;
+  useEffect(() => { if (conMs !== null && !openMs) setConMs(null); }, [conMs, openMs]);
+  /** A click on the number of a milestone on the graph: opens the milestone standing on that command. */
+  const openConMs = (mode: string | undefined, command: string) => {
+    if (!conRoute || !graphCon) return;
+    const mine = consoleMilestones(conRoute, graphCon.id);
+    const m = mine.find((x) => x.on.command === command && x.on.mode === mode) ?? mine.find((x) => x.on.command === command && x.on.mode === undefined);
+    if (m) setConMs(m.id);
+  };
+  const sceneOpen = view === "scene" && !graphCon && !noScenes && !!device && !!shownScene;
   /**
    * «Расставить рамки» of the selected menu place (`level` absent), level or context menu — from the inspector or by a
    * double click on the picture on the canvas (cards 7.4, 7.5): the pick starts at the first item without a frame.
@@ -848,6 +935,13 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const apply = useCallback((label: string, run: (s: Scenario) => Scenario | null, select?: Selection | null) => {
     dispatch({ type: "apply", label, run, select });
   }, []);
+
+  /** Carries out an action over consoles (stage К2): applies it, asks first, or selects. */
+  const doConsole = useCallback((a: ConsoleAction) => {
+    if (a.kind === "apply") apply(a.label, a.run, a.select);
+    else if (a.kind === "ask") setAskConsole(a);
+    else dispatch({ type: "select", where: a.where });
+  }, [apply]);
 
   const addShots = useCallback((shots: Screenshot[], place?: ShotPlace) => {
     const s = stRef.current;
@@ -1327,6 +1421,11 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       setMenu({ label: `Устройство «${v?.title ?? w.device}»`, at, entries: deviceRowMenu(doc, w.device) });
       return;
     }
+    if (isConsoleRow(w)) {
+      const m = consoleRowMenu(stRef.current.history.present, w);
+      if (m) setMenu({ label: m.label, at, entries: m.entries });
+      return;
+    }
     // The rows of menus (card 3.24): a description, a place on a scene, an expanded level.
     if (w.kind === "menu" || w.kind === "menuPlace" || w.kind === "menuLevel") {
       const doc = stRef.current.history.present;
@@ -1367,7 +1466,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const inspectorMenuAt = (at: { x: number; y: number }) => {
     const cur = stRef.current.selection;
     if (cur?.kind === "media") mediaMenuAt(cur.media, at);
-    else if (cur?.kind === "zone" || cur?.kind === "element" || cur?.kind === "fieldPlace" || cur?.kind === "event" || cur?.kind === "key" || cur?.kind === "operation" || cur?.kind === "goalCheck" || cur?.kind === "field" || cur?.kind === "device" || cur?.kind === "sceneFolder" || cur?.kind === "route") rowMenuAt(cur, at);
+    else if (cur?.kind === "zone" || cur?.kind === "element" || cur?.kind === "fieldPlace" || cur?.kind === "event" || cur?.kind === "key" || cur?.kind === "operation" || cur?.kind === "goalCheck" || cur?.kind === "field" || cur?.kind === "device" || cur?.kind === "sceneFolder" || cur?.kind === "route" || isConsoleRow(cur)) rowMenuAt(cur, at);
     else sceneMenuAt(at);
   };
 
@@ -1412,8 +1511,16 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       }
     }
     // Removing a field place keeps the field of the scenario (card 3.15).
-    const label = own.every((r) => r.kind === "field") ? "Убрать со сцены" : "Удалить";
-    apply(label, (d) => deleteObjects(d, dev, scene, own), { kind: "scene", device: dev, scene });
+    const label = own.every((r) => r.kind === "field" || r.kind === "console") ? "Убрать со сцены" : "Удалить";
+    // A console place goes with its place in the Tab order and the reactions showing or hiding it (card 17.15), also
+    // when the element it belongs to goes.
+    const gone = new Set(own.filter((r) => r.kind === "element").map((r) => r.id));
+    const cons = (sc.consoles ?? []).filter((c) => own.some((r) => r.kind === "console" && r.id === c.console) || (c.element !== undefined && gone.has(c.element)));
+    apply(label, (d) => {
+      const off = cons.reduce<Scenario>((acc, c) => removeConsolePlace(acc, dev, scene, c.console) ?? acc, d);
+      const rest = own.filter((r) => r.kind !== "console");
+      return (rest.length ? deleteObjects(off, dev, scene, rest) : null) ?? (off === d ? null : off);
+    }, { kind: "scene", device: dev, scene });
   };
 
   /**
@@ -1522,7 +1629,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     const fieldTitle = (id: string) => doc.fields?.find((f) => f.id === id)?.title ?? id;
     const label = !one ? `Объектов: ${refs.length}`
       : one.kind === "zone" ? `Зона «${zoneOf(sc, one.id)?.title ?? one.id}»`
-        : one.kind === "field" ? `Место поля «${fieldTitle(one.id)}»` : `Элемент «${one.id}»`;
+        : one.kind === "field" ? `Место поля «${fieldTitle(one.id)}»`
+          : one.kind === "console" ? `Место консоли «${consoleOf(doc, one.id)?.title ?? one.id}»` : `Элемент «${one.id}»`;
     setMenu({ label, at, entries: objectMenu(sc, refs, state), status: { kind: "objectMenu", label } });
   };
 
@@ -1782,8 +1890,69 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       return;
     }
     if (cmd === "pickField") { if (arg) placePending(arg); return; }
+    // «+» of «Атрибуты системы» (card 17.11): a field with no place, opened at once.
+    if (cmd === "newAttribute") {
+      const kind = (arg ?? "text") as FieldKind;
+      const title = numberedTitle("Атрибут", new Set((doc.fields ?? []).map((f) => f.title ?? f.id)));
+      const r = addField(doc, { title, kind, fill: kind === "text" ? "effect" : undefined });
+      if (r) apply("Добавить атрибут", () => r.scenario, { kind: "field", field: r.id });
+      return;
+    }
+    // The session graph (card 17.6): «Открыть граф», the command of a new arrow, «Добавить переход».
+    if (cmd === "openConsoleGraph") {
+      const id = cur && "console" in cur ? cur.console : undefined;
+      if (!id) return;
+      if (cur?.kind === "consolePlace") dispatch({ type: "select", where: { kind: "console", console: id } });
+      setGraph(id);
+      setView("scene");
+      return;
+    }
+    // «Маршрут» of the graph (card 17.14): a route of the device over the graph, a new one, or the layer off.
+    if (cmd === "consoleRoute") {
+      if (!arg) { setGraphRoute(null); return; }
+      const dev = devOf(doc, cur);
+      if (arg === "+") {
+        const r = dev ? addRoute(doc, dev) : null;
+        if (r) { apply("Новый маршрут", () => r.scenario); setGraphRoute(r.id); }
+        return;
+      }
+      setGraphRoute(arg);
+      return;
+    }
+    if (cmd === "consoleLink") {
+      const l = graphLinkRef.current;
+      setGraphLink(null);
+      if (!l || !arg) return;
+      const r = addTransition(doc, l.console, l.from, arg, l.to);
+      if (r) apply("Добавить переход", () => r.scenario, { kind: "consoleScope", console: l.console, mode: l.from, command: arg, to: l.to });
+      return;
+    }
+    if (cmd === "consoleOutCmd") {
+      const o = graphOut.current;
+      if (!o || !arg) return;
+      graphOut.current = { ...o, command: arg };
+      const at = o.at;
+      setTimeout(() => setMenu({ label: "В режим", head: { title: "В режим" }, at, entries: targetModeItems(stRef.current.history.present, o.console, o.from) }), 0);
+      return;
+    }
+    if (cmd === "consoleOutTo") {
+      const o = graphOut.current;
+      graphOut.current = null;
+      if (!o?.command || !arg) return;
+      const r = addTransition(doc, o.console, o.from, o.command, arg);
+      if (r) apply("Добавить переход", () => r.scenario, { kind: "consoleScope", console: o.console, mode: o.from, command: o.command, to: arg });
+      return;
+    }
     // «Новое поле ▸» of the field pick: the window of card 5.10, the field stands in the waiting frame.
     if (cmd === "pickNewField") { if (arg) setNewField(arg as FieldKind); return; }
+    // Consoles (stage К2): their rows, «Вставка › Консоль ▸» and Delete on a console row. A console place among
+    // several selected objects is one of them: the common commands of the objects take it (card 17.15).
+    if (!(cur?.kind === "consolePlace" && (curObjects()?.refs.length ?? 0) > 1)) {
+      const dev = devOf(doc, cur);
+      const at = cur && "scene" in cur && "device" in cur && cur.device === dev ? cur.scene : shownScene;
+      const act = consoleAction(doc, cmd, arg, cur, { device: dev, scene: at ?? undefined });
+      if (act) { doConsole(act); return; }
+    }
     if (cmd === "escape" && !menu && view === "gallery") {
       if (renamingMedia) setRenamingMedia(null);
       else setView("scene");
@@ -1895,6 +2064,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         if (!dev || !sc || !shownScene) return;
         const refs: ObjectRef[] = [
           ...(sc.elements ?? []).filter((e) => !isSceneShot(sc, e.id)).map((e): ObjectRef => ({ kind: "element", id: e.id })),
+          ...(sc.consoles ?? []).map((c): ObjectRef => ({ kind: "console", id: c.console })),
           ...(showFields ? sc.fields ?? [] : []).map((p): ObjectRef => ({ kind: "field", id: p.field })),
           ...(sc.zones ?? []).map((z): ObjectRef => ({ kind: "zone", id: z.id })),
         ];
@@ -1904,9 +2074,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "toggleHidden":
         if (obj) {
           const sc = sceneOf(doc, obj.device, obj.scene);
-          const hidden = obj.refs.every((r) => (r.kind === "zone" ? sc?.zones?.find((z) => z.id === r.id)?.hidden
-            : r.kind === "field" ? sc?.fields?.find((p) => p.field === r.id)?.hidden
-              : sc?.elements?.find((e) => e.id === r.id)?.hidden) === true);
+          const hidden = !!sc && obj.refs.every((r) => hiddenOf(sc, r) === true);
           apply(hidden ? "Показать" : "Скрыть", (d) => setHidden(d, obj.device, obj.scene, obj.refs, !hidden));
         }
         return;
@@ -1918,10 +2086,11 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         return;
       case "bindElement":
         if (obj) {
-          const zones = obj.refs.filter((r) => r.kind === "zone" || r.kind === "field");
+          const zones = obj.refs.filter((r) => r.kind === "zone" || r.kind === "field" || r.kind === "console");
           const bind = (d: Scenario, r: ObjectRef) => (r.kind === "field"
             ? bindField(d, obj.device, obj.scene, r.id, arg || undefined)
-            : bindZone(d, obj.device, obj.scene, r.id, arg || undefined));
+            : r.kind === "console" ? setConsolePlace(d, obj.device, obj.scene, r.id, { element: arg || undefined })
+              : bindZone(d, obj.device, obj.scene, r.id, arg || undefined));
           apply("Привязать к элементу", (d) => zones.reduce<Scenario | null>((acc, z) => bind(acc ?? d, z) ?? acc, null));
         }
         return;
@@ -2035,9 +2204,9 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "toolEllipse": setTool("ellipse"); return;
       case "toolPolygon": setTool("polygon"); return;
       case "showZones": setShowZones((v) => !v); return;
-      case "fitWindow": if (mapView.current) mapView.current.fit(); else canvas.current?.fit(); return;
-      case "zoomIn": if (mapView.current) mapView.current.zoom(1); else canvas.current?.zoom(1); return;
-      case "zoomOut": if (mapView.current) mapView.current.zoom(-1); else canvas.current?.zoom(-1); return;
+      case "fitWindow": if (graphView.current) graphView.current.fit(); else if (mapView.current) mapView.current.fit(); else canvas.current?.fit(); return;
+      case "zoomIn": if (graphView.current) graphView.current.zoom(1); else if (mapView.current) mapView.current.zoom(1); else canvas.current?.zoom(1); return;
+      case "zoomOut": if (graphView.current) graphView.current.zoom(-1); else if (mapView.current) mapView.current.zoom(-1); else canvas.current?.zoom(-1); return;
       default:
     }
     switch (cmd) {
@@ -2072,7 +2241,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         }
         break;
       case "rename": {
-        const target = scene ?? (one && cur && (cur.kind === "zone" || cur.kind === "element") ? cur : cur?.kind === "stage" || cur?.kind === "route" || cur?.kind === "menu" ? cur : null);
+        const target = scene ?? (one && cur && (cur.kind === "zone" || cur.kind === "element") ? cur
+          : cur?.kind === "stage" || cur?.kind === "route" || cur?.kind === "menu" || cur?.kind === "console" || cur?.kind === "consoleCommand" ? cur : null);
         if (target) {
           if (!prefs.left || prefs.scenarioFolded) setPrefs({ ...prefs, left: true, scenarioFolded: false });
           setRenaming(selectionKey(target));
@@ -2191,6 +2361,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           const dev = devOf(doc, cur);
           if (dev) dispatch({ type: "select", where: { kind: "scene", device: dev, scene: mapScene } });
         }
+        // On the graph of a console: back to the canvas.
+        if (view === "scene") setGraph(null);
         setView("scene");
         break;
       case "viewMap":
@@ -2291,7 +2463,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       default:
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status.canSave, status.canPublish, save, dirty, apply, prefs, issues, problem, goProblem, sceneMenuAt, view, shownScene, tool, menu, renamingMedia, openG, sceneOpen, showFields, pendingPlace, runHint, runScene, mapScene, recordHintOf]);
+  }, [status.canSave, status.canPublish, save, dirty, apply, doConsole, prefs, issues, problem, goProblem, sceneMenuAt, view, shownScene, tool, menu, renamingMedia, openG, sceneOpen, showFields, pendingPlace, runHint, runScene, mapScene, recordHintOf]);
 
   /**
    * Keys of the canvas the key map leaves to it: arrows move the selected objects or vertex by 1 px, with Shift by
@@ -2430,6 +2602,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     menuItems: placeMenuItems(present, device && shownScene ? sceneOf(present, device, shownScene) : undefined),
     deviceItems: deviceAddMenu(present),
     routeItems: routeAddMenu(present),
+    consoleItems: insertConsoleItems(present, device, shownScene ?? undefined),
     runHint,
     sceneShown: !!shownScene,
   });
@@ -2490,10 +2663,17 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         setView("scene");
       }
       setMenu({ label: "Добавить", at, entries: sceneAddMenu(placeMenuItems(present, item.sel.kind === "scene" ? sceneOf(present, item.sel.device, item.sel.scene) : undefined)) });
+    } else if (item.add === "console" || item.add === "consoleMode" || item.add === "consoleCommand") {
+      const cmd = item.add === "console" ? "newConsole" : item.add === "consoleMode" ? "addConsoleMode"
+        : item.sel.kind === "consoleCommand" ? "addSubcommand" : "addConsoleCommand";
+      const act = consoleAction(present, cmd, undefined, item.sel);
+      if (act) doConsole(act);
     } else if (item.add === "menuDef") {
       setMenu({ label: "Новое меню", at, entries: menuDefAddMenu() });
     } else if (item.add === "fieldMenu") {
       setMenu({ label: "Новое поле", at, entries: fieldAddMenu() });
+    } else if (item.add === "attributeMenu") {
+      setMenu({ label: "Новый атрибут", at, entries: attributeAddMenu() });
     } else if (item.add === "operation") {
       const r = addOperation(present, newOperationTitle(present));
       if (r) {
@@ -2682,6 +2862,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
 
   const onTreeHidden = (item: TreeItem) => {
     const w = item.sel;
+    const con = hiddenAction(w, item.hidden === true);
+    if (con) doConsole(con);
     if (w.kind === "fieldPlace") apply(item.hidden ? "Показать" : "Скрыть", (d) => setHidden(d, w.device, w.scene, [{ kind: "field", id: w.field }], !item.hidden));
     if (w.kind === "zone") apply(item.hidden ? "Показать" : "Скрыть", (d) => setHidden(d, w.device, w.scene, [{ kind: "zone", id: w.zone }], !item.hidden));
     if (w.kind === "element") apply(item.hidden ? "Показать" : "Скрыть", (d) => setHidden(d, w.device, w.scene, [{ kind: "element", id: w.element }], !item.hidden));
@@ -2693,6 +2875,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     if (w.kind === "scene") apply("Переименовать сцену", (doc) => renameScene(doc, w.device, w.scene, title));
     if (w.kind === "zone") apply("Переименовать зону", (doc) => setZoneProps(doc, w.device, w.scene, w.zone, { title }));
     if (w.kind === "menu" && title.trim()) apply("Переименовать меню", (doc) => setMenuDef(doc, w.menu, { title: title.trim() }));
+    const con = renameAction(present, w, title);
+    if (con) doConsole(con);
     if (w.kind === "element") {
       const id = title.trim();
       if (id === w.element) return;
@@ -2734,6 +2918,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
 
   let center: React.ReactNode;
   let mapTools: MapTools | undefined;
+  let graphTools: ConsoleTools | undefined;
   let optimum: { route: string; scenes: string[] } | null = null;
   // Only the routes the device still has: a deleted route leaves the kept choice, a new one starts shown.
   const layersOf = (d: { id: string; routes?: { id: string }[] }) => (layers[d.id] ?? []).filter((id) => d.routes?.some((r) => r.id === id));
@@ -2899,6 +3084,86 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         onFiles={loadLibrary}
       />
     );
+  } else if (graphCon) {
+    const con = graphCon.id;
+    graphTools = {
+      view: consoleView,
+      onView: (v) => {
+        setConsoleView(v);
+        // The graph shows the modes, the dictionary the commands: a command of the graph opens as its row, a command of
+        // the dictionary lets go on the graph.
+        const cur = stRef.current.selection;
+        if (v === "graph" && cur?.kind === "consoleCommand") dispatch({ type: "select", where: { kind: "console", console: con } });
+        if (v === "dict" && cur?.kind === "consoleScope") dispatch({ type: "select", where: { kind: "consoleCommand", console: con, command: cur.command } });
+      },
+      onAddCommand: () => {
+        const a = consoleAction(stRef.current.history.present, "addConsoleCommand", undefined, { kind: "console", console: con });
+        if (a) doConsole(a);
+      },
+      onAddMode: () => {
+        const r = addMode(stRef.current.history.present, con);
+        if (r) apply("Добавить режим", () => r.scenario, { kind: "console", console: con, mode: r.id });
+      },
+      onArrange: () => apply("Упорядочить граф", (d) => {
+        const c = consoleOf(d, con);
+        if (!c) return null;
+        const places = autoLayout(c);
+        return c.modes.reduce<Scenario | null>((acc, m) => (acc && (setMode(acc, con, m.id, { at: places.get(m.id) }) ?? acc)), d);
+      }),
+      scale: graphScale,
+      onZoom: (z) => graphView.current?.zoomTo(z),
+      route: conRoute?.title ?? null,
+      onRoute: (at) => setMenu({
+        label: "Маршрут",
+        at,
+        entries: [
+          ...(variant?.routes ?? []).map((r): MenuEntry => ({ kind: "item", command: "consoleRoute", arg: r.id, label: r.title, checked: r.id === conRoute?.id })),
+          ...((variant?.routes ?? []).length ? [{ kind: "divider" } as MenuDividerEntry] : []),
+          { kind: "item", command: "consoleRoute", arg: "+", icon: "plus", label: "Новый маршрут" },
+          ...(conRoute ? [{ kind: "item", command: "consoleRoute", arg: "", icon: "eye-off", label: "Скрыть маршрут" } as MenuEntry] : []),
+        ],
+      }),
+    };
+    center = consoleView === "dict" ? (
+      <DictView
+        key={con}
+        scenario={present}
+        console={graphCon}
+        selected={sel?.kind === "consoleCommand" && sel.console === con ? sel.command : undefined}
+        onOpen={(command) => dispatch({ type: "select", where: { kind: "consoleCommand", console: con, command } })}
+        onDelete={(command) => {
+          const a = consoleAction(stRef.current.history.present, "delete", undefined, { kind: "consoleCommand", console: con, command });
+          if (a) doConsole(a);
+        }}
+      />
+    ) : (
+      <ConsoleGraph
+        key={con}
+        ref={graphView}
+        scenario={present}
+        console={graphCon}
+        selection={sel}
+        onSelect={(where) => dispatch({ type: "select", where })}
+        onMove={(mode, at) => apply("Переместить режим", (d) => setMode(d, con, mode, { at }), { kind: "console", console: con, mode })}
+        onAddMode={(at) => {
+          const r = addMode(stRef.current.history.present, con, at);
+          if (r) apply("Добавить режим", () => r.scenario, { kind: "console", console: con, mode: r.id });
+        }}
+        onLink={(from, to, at) => {
+          setGraphLink({ console: con, from, to });
+          const fromT = graphCon.modes.find((m) => m.id === from)?.title ?? from;
+          const toT = graphCon.modes.find((m) => m.id === to)?.title ?? to;
+          setMenu({ label: "Команда перехода", head: { title: "Команда перехода", meta: `${fromT} → ${toT}` }, at, entries: modeCommandItems(present, con, from, "consoleLink", false) });
+        }}
+        pending={graphLink && graphLink.console === con ? { from: graphLink.from, to: graphLink.to } : null}
+        route={conRoute ? {
+          title: conRoute.title, numbers: routeNumbers(conRoute, con), onToggle: toggleConRoute, onOpen: openConMs,
+          ...(openMs ? { open: routeKey(openMs.on.mode, openMs.on.command) } : {}),
+        } : undefined}
+        lit={sel?.kind === "field" && isAttribute(present, sel.field) ? { field: sel.field, title: present.fields?.find((f) => f.id === sel.field)?.title ?? sel.field } : undefined}
+        onScale={setGraphScale}
+      />
+    );
   } else if (sel?.kind === "sceneFolder" && variant && !variant.scenes.some((x) => x.stage === sel.stage) && (present.stages ?? []).length > 0) {
     // An empty device folder of a stage (card 9.4): its own screenshots become its scenes (decision Э7-6).
     center = <FolderUploader upload={upload} stage={present.stages?.find((x) => x.id === sel.stage)?.title} device={variant.title} size={shotText(variant)} />;
@@ -2950,7 +3215,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         onScale={setScale}
         onContextMenu={canvasMenu}
         onRemoveVertex={() => { removeSelectedVertex(); }}
-        status={menu?.status ?? (keyRec ? { kind: "keyRecord" } : null)}
+        status={menu?.status ?? (keyRec ? { kind: "keyRecord" } : consoleScenes)}
         pipette={!!pipette}
         onPick={(color) => { const pp = pipette; setPipette(null); pp?.take(color); }}
         vertexMin={vertexMin}
@@ -2997,7 +3262,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         canRedo={st.history.future.length > 0}
         undoLabel={undoLabel(st.history)}
         redoLabel={redoLabel(st.history)}
-        canDelete={selScene !== null || !!objects || sel?.kind === "key" || sel?.kind === "operation" || sel?.kind === "goalCheck" || sel?.kind === "menu" || sel?.kind === "menuPlace" || sel?.kind === "menuLevel" || sel?.kind === "route" || sel?.kind === "milestone" || sel?.kind === "exit" || (sel?.kind === "device" && present.variants.length > 1)}
+        canDelete={selScene !== null || !!objects || sel?.kind === "key" || sel?.kind === "operation" || sel?.kind === "goalCheck" || sel?.kind === "menu" || sel?.kind === "menuPlace" || sel?.kind === "menuLevel" || sel?.kind === "route" || sel?.kind === "milestone" || sel?.kind === "exit" || (sel?.kind === "device" && present.variants.length > 1) || sel?.kind === "consoleScope" || (sel?.kind === "console" && sel.mode !== undefined && (consoleOf(present, sel.console)?.modes.length ?? 0) > 1)}
         canCut={!!objects}
         canPaste={canPaste}
         tool={tool}
@@ -3020,6 +3285,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         rightPanel={prefs.right}
         runHint={runHint}
         map={mapTools}
+        console={graphTools}
+        consolePlace={sceneOpen && sel?.kind === "consolePlace"}
         onCommand={run}
       />
       {opened.readError && (
@@ -3138,6 +3405,30 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         </section>
         {prefs.right && (
           <aside className="tb-simed-right">
+            {graphCon && conRoute && variant && openMs ? (
+              <ConsoleMilestonePanel
+                scenario={present}
+                console={graphCon}
+                device={variant.id}
+                route={conRoute}
+                milestone={openMs.id}
+                apply={(label, run, merge) => (merge ? dispatch({ type: "apply", label, run, merge }) : apply(label, run))}
+                onBack={() => setConMs(null)}
+                onToggle={toggleConRoute}
+                onSelect={(where) => { setConMs(null); setGraphRoute(null); dispatch({ type: "select", where }); }}
+              />
+            ) : graphCon && conRoute && variant ? (
+              <ConsoleRoutePanel
+                scenario={present}
+                console={graphCon}
+                device={variant.id}
+                route={conRoute}
+                apply={(label, run) => apply(label, run)}
+                onToggle={toggleConRoute}
+                onSelect={(where) => { setGraphRoute(null); dispatch({ type: "select", where }); }}
+                onOpen={setConMs}
+              />
+            ) : (
             <Inspector
               scenario={present}
               selection={pipette ? pipette.sel : linkSel ?? sel}
@@ -3195,6 +3486,21 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
                 if (mp) apply("Убрать рамку", (d) => setItemFrame(d, mp.device, mp.scene, mp.menu, mp.level, item, null));
               }}
               onMenuPickDone={() => setMenuPick(null)}
+              onAddConsoleSub={(id, command) => { const a = consoleAction(stRef.current.history.present, "addSubcommand", undefined, { kind: "consoleCommand", console: id, command }); if (a) doConsole(a); }}
+              onAddConsoleCommand={(id) => { const a = consoleAction(stRef.current.history.present, "addConsoleCommand", undefined, { kind: "console", console: id }); if (a) doConsole(a); }}
+              onOpenConsoleGraph={(id) => { setGraph(id); setView("scene"); }}
+              onConsoleAddScope={(id, command, at) => setMenu({
+                label: "Добавить область действия", head: { title: "Область действия" }, at,
+                entries: scopeModeItems(stRef.current.history.present, id, command),
+              })}
+              onModeAddHere={(id, mode, at) => setMenu({
+                label: "Добавить команду на месте", head: { title: "Команда на месте" }, at,
+                entries: modeCommandItems(stRef.current.history.present, id, mode, "consoleAddHere"),
+              })}
+              onModeAddOut={(id, mode, at) => {
+                graphOut.current = { console: id, from: mode, at };
+                setMenu({ label: "Команда перехода", head: { title: "Команда перехода" }, at, entries: modeCommandItems(stRef.current.history.present, id, mode, "consoleOutCmd", false) });
+              }}
               onMenuPick={startMenuPick}
               onMenuImage={(level) => { if (sel?.kind === "menuPlace" || sel?.kind === "menuLevel") setLevelPick({ device: sel.device, scene: sel.scene, menu: sel.menu, level }); }}
               onFocusAddMenu={(at, items) => setMenu({
@@ -3222,6 +3528,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
               recordingKey={!!keyRec && sel?.kind === "key" && keyRec.key === sel.key && keyRec.scene === sel.scene && keyRec.device === sel.device}
               onRecordingKey={(on) => setKeyRec(on && sel?.kind === "key" ? { device: sel.device, scene: sel.scene, key: sel.key } : null)}
             />
+            )}
           </aside>
         )}
       </div>
@@ -3315,6 +3622,31 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       />
       {menu && <PopupMenu label={menu.label} heading={menu.heading} head={menu.head} entries={menu.entries} at={menu.at} onCommand={run} onClose={closeMenu} onCancel={menu.onCancel} />}
 
+      <ModalDialog
+        open={askConsole !== null}
+        onClose={() => setAskConsole(null)}
+        size="m"
+        icon={<Icon16 name="trash-2" size={20} />}
+        iconTone="danger"
+        title={askConsole?.title ?? ""}
+        description={askConsole?.text}
+        footer={(
+          <>
+            <Button variant="secondary" onClick={() => setAskConsole(null)}>Отмена</Button>
+            <Button
+              variant="destructive"
+              leadingIcon={<Icon16 name="trash-2" />}
+              onClick={() => {
+                const a = askConsole;
+                setAskConsole(null);
+                if (a) apply(a.label, a.run, a.select);
+              }}
+            >
+              {askConsole?.confirm ?? "Удалить"}
+            </Button>
+          </>
+        )}
+      />
       <ModalDialog
         open={askDelete !== null}
         onClose={() => setAskDelete(null)}
@@ -3701,8 +4033,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           mediaUrl={(f) => f}
           onBack={() => setRunOpen(null)}
           optimum={(() => { const why = optimumHintOf(runDevice); return why ? { hint: why } : { onShow: () => showOptimum(runDevice) }; })()}
-          onExport={(events, result) => {
-            downloadRunProtocol(questionId, { scenario: present, device: runDevice, events, result }).catch((e: Error) =>
+          onExport={(events, result, startScene) => {
+            downloadRunProtocol(questionId, { scenario: present, device: runDevice, events, result, ...(startScene !== undefined ? { startScene } : {}) }).catch((e: Error) =>
               toast({ tone: "error", title: "Протокол не выгружен", description: e.message === "Failed to fetch" ? "Нет связи с сервером" : e.message }));
           }}
         />

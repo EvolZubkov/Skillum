@@ -6,7 +6,7 @@
  * command in a mode and in every mode, attributes of the system nobody writes or reads.
  */
 import { describe, expect, it } from "vitest";
-import { validateScenario } from "@shared/sim/validate";
+import { summarizeScenario, validateScenario } from "@shared/sim/validate";
 import type { Scenario } from "@shared/sim/contract";
 import { archiveFilesOf, exampleTwoDevices } from "./helpers/sim-example";
 import { router, rule, withConsole } from "./helpers/sim-console";
@@ -27,7 +27,7 @@ describe("проверки консоли: исходная консоль", () 
     has(r.warnings, "команды «ls» нет ни в одном режиме");
     has(r.warnings, "Атрибут системы «Имя устройства»: его не пишет");
     has(r.warnings, "Атрибут системы «eth0: IP-адрес»: его не читает");
-    expect(r.issues.find((i) => i.message.includes("«ls»"))?.where).toEqual({ kind: "console", console: "router" });
+    expect(r.issues.find((i) => i.message.includes("«ls»"))?.where).toEqual({ kind: "consoleCommand", console: "router", command: "ls" });
   });
 });
 
@@ -169,5 +169,34 @@ describe("проверки консоли: предупреждения", () => 
       c0(s).modes[1].prompt = "{{hostname}}#{{ip0}}";
     });
     expect(w.filter((x) => x.includes("Атрибут системы"))).toEqual([]);
+  });
+});
+
+describe("проверки консоли: место ошибки (этап К2, задача 11)", () => {
+  const whereOf = (mutate: (s: Scenario) => void, part: string) => check(withConsole(mutate)).issues.find((i) => i.message.includes(part))?.where;
+
+  it("ошибка команды словаря и подкоманды ведёт к команде", () => {
+    expect(whereOf((s) => { cmd(s, "ls").flags![1].rule = rule("^1$"); }, "допустимые значения и правило вместе"))
+      .toEqual({ kind: "consoleCommand", console: "router", command: "ls" });
+    expect(whereOf((s) => { cmd(s, "ip").sub!.push({ id: "address2", name: "address" }); }, "имя address у двух команд"))
+      .toEqual({ kind: "consoleCommand", console: "router", command: "ip" });
+  });
+
+  it("ошибка команды режима ведёт к стрелке или к команде на месте", () => {
+    expect(whereOf((s) => { c0(s).modes[2].commands![0].branches![0].effects.push({ print: "{{nope}}" }); }, "nope"))
+      .toEqual({ kind: "consoleScope", console: "router", mode: "config", command: "interface", to: "iface" });
+    expect(whereOf((s) => { c0(s).modes[3].commands![0].branches![0].effects.push({ print: "{{nope}}" }); }, "nope"))
+      .toEqual({ kind: "consoleScope", console: "router", mode: "iface", command: "ip/address" });
+    expect(whereOf((s) => { c0(s).everywhere!.push({ command: "zzz" }); }, "команды zzz нет в словаре"))
+      .toEqual({ kind: "consoleScope", console: "router", command: "zzz" });
+  });
+});
+
+describe("сводка сценария: ловушки консоли (этап К2, задача 11)", () => {
+  it("режим со своей ловушкой и «Провал» в реакциях команды считаются, консоль не на сцене — нет", () => {
+    const base = summarizeScenario(withConsole((s) => { delete s.consoles![0].modes[3].unavailable; })).traps;
+    expect(summarizeScenario(withConsole()).traps).toBe(base + 1);
+    expect(summarizeScenario(withConsole((s) => { c0(s).modes[1].commands![0].branches!.push({ when: { line: "x" }, effects: [{ fail: { error: "Не тот режим" } }] }); })).traps).toBe(base + 2);
+    expect(summarizeScenario(withConsole((s) => { startOf(s).consoles = []; })).traps).toBe(base);
   });
 });

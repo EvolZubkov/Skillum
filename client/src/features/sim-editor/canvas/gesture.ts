@@ -77,13 +77,15 @@ export const isPolygon = (z: Zone): z is Zone & { shape: "polygon"; points: Poin
 export const zoneOf = (scene: Scene, id: string): Zone | undefined => scene.zones?.find((z) => z.id === id);
 
 /**
- * Whether an object can be resized by handles: a rectangle or ellipse zone, an element other than the screenshot.
+ * Whether an object can be resized by handles: a rectangle or ellipse zone, a console place, an element other than the
+ * screenshot.
  *
  * @param scene - The scene.
  * @param ref - The object.
  * @returns `true` when the frame has handles.
  */
 export function hasHandles(scene: Scene, ref: ObjectRef): boolean {
+  if (ref.kind === "console") return (scene.consoles ?? []).some((c) => c.console === ref.id);
   if (ref.kind === "field") {
     const p = scene.fields?.find((x) => x.field === ref.id);
     return !!p && placeHasOwnFrame(p);
@@ -161,6 +163,14 @@ export function hitAt(s: Scenario, scene: Scene, p: Point, tol: number, sel: Can
       const b = placeFrame(f)!;
       if (within([b.x, b.y, b.w, b.h])) return { kind: "object", ref };
     }
+  }
+  // Console windows lie over the elements, under the zones and field places (card 17.15); a hidden one is hit only
+  // while it is selected, as a hidden element is.
+  const cons = scene.consoles ?? [];
+  for (let i = cons.length - 1; i >= 0; i -= 1) {
+    const c = cons[i];
+    if (c.hidden && !sel.objects.some((r) => r.kind === "console" && r.id === c.console)) continue;
+    if (x >= c.x && y >= c.y && x <= c.x + c.w && y <= c.y + c.h) return { kind: "object", ref: { kind: "console", id: c.console } };
   }
   const els = scene.elements ?? [];
   for (let i = els.length - 1; i >= 1; i -= 1) {
@@ -308,7 +318,11 @@ export type StatusFact =
   | { kind: "dropMedia"; scene: string }
   | { kind: "dropFile"; scene: string; element: string | null }
   /** A marquee drag: what the frame touches now (card 4.16). */
-  | { kind: "marquee"; zones: number; elements: number; fields?: number }
+  | { kind: "marquee"; zones: number; elements: number; fields?: number; consoles?: number }
+  /** The one selected object is a console place (card 17.15). */
+  | { kind: "consolePlace" }
+  /** A console is selected: the canvas shows a scene it stands on (card 17.1); `scenes` — its scenes on the device. */
+  | { kind: "consoleScenes"; console: string; scenes: string[] }
   /** The frame of a new field place being drawn, or waiting for its field (card 5.8). */
   | { kind: "fieldFrame"; w: number; h: number }
   /** «Записать» of a key binding waits for the combination (card 7.10). */
@@ -345,6 +359,7 @@ export function statusLine(f: StatusFact): string {
         f.zones ? plural(f.zones, ["зона", "зоны", "зон"]) : "",
         f.elements ? plural(f.elements, ["элемент", "элемента", "элементов"]) : "",
         f.fields ? plural(f.fields, ["место поля", "места полей", "мест полей"]) : "",
+        f.consoles ? plural(f.consoles, ["место консоли", "места консолей", "мест консолей"]) : "",
       ].filter(Boolean);
       return parts.length
         ? `Выделится: ${parts.join(", ")} · Shift — добавить к выделению · Esc — отменить`
@@ -352,6 +367,12 @@ export function statusLine(f: StatusFact): string {
     }
     case "fieldFrame":
       return `Место поля · ${f.w} × ${f.h}`;
+    case "consolePlace":
+      return "Выделено место консоли · тяните — сдвинуть · маркеры — размер · стрелки — 1 px, Shift — 10 px";
+    case "consoleScenes":
+      return f.scenes.length
+        ? `Консоль «${f.console}» стоит на ${plural(f.scenes.length, ["сцене", "сценах", "сценах"])}: ${f.scenes.join(", ")}`
+        : `Консоль «${f.console}» не стоит ни на одной сцене устройства`;
     case "keyRecord":
       return "Нажмите сочетание · клик мимо или «Отмена» — оставить прежнее";
     case "dropFile":

@@ -73,6 +73,38 @@ export function layerItems(scene: Scene, element: string): Entries {
 }
 
 /**
+ * Whether an object of a scene is hidden at first.
+ *
+ * @param scene - The scene.
+ * @param r - The object.
+ * @returns Its `hidden`.
+ */
+export function hiddenOf(scene: Scene, r: ObjectRef): boolean | undefined {
+  switch (r.kind) {
+    case "zone": return scene.zones?.find((z) => z.id === r.id)?.hidden;
+    case "field": return scene.fields?.find((p) => p.field === r.id)?.hidden;
+    case "console": return scene.consoles?.find((c) => c.console === r.id)?.hidden;
+    default: return scene.elements?.find((e) => e.id === r.id)?.hidden;
+  }
+}
+
+/**
+ * The element an object of a scene belongs to, `""` for the scene itself.
+ *
+ * @param scene - The scene.
+ * @param r - A zone, a field place or a console place.
+ * @returns The element id or `""`.
+ */
+export function ownerOf(scene: Scene, r: ObjectRef): string {
+  switch (r.kind) {
+    case "field": return scene.fields?.find((p) => p.field === r.id)?.element ?? "";
+    case "console": return scene.consoles?.find((c) => c.console === r.id)?.element ?? "";
+    case "zone": return scene.zones?.find((z) => z.id === r.id)?.element ?? "";
+    default: return "";
+  }
+}
+
+/**
  * «Скрыто» as a check box: checked when every object is hidden.
  *
  * @param scene - The scene.
@@ -80,11 +112,7 @@ export function layerItems(scene: Scene, element: string): Entries {
  * @returns The entry.
  */
 function hiddenItem(scene: Scene, refs: readonly ObjectRef[]): MenuEntry {
-  const hidden = refs.every((r) => (r.kind === "zone"
-    ? scene.zones?.find((z) => z.id === r.id)?.hidden
-    : r.kind === "field"
-      ? scene.fields?.find((p) => p.field === r.id)?.hidden
-      : scene.elements?.find((e) => e.id === r.id)?.hidden) === true);
+  const hidden = refs.every((r) => hiddenOf(scene, r) === true);
   return item("toggleHidden", "Скрыто", undefined, { checked: hidden });
 }
 
@@ -92,13 +120,11 @@ function hiddenItem(scene: Scene, refs: readonly ObjectRef[]): MenuEntry {
  * «Привязать к элементу ▸»: «Сцене» and every element over the screenshot, the present one checked (decision 58).
  *
  * @param scene - The scene.
- * @param refs - The zones and field places.
+ * @param refs - The zones, field places and console places.
  * @returns The entry.
  */
 export function bindItem(scene: Scene, refs: readonly ObjectRef[]): MenuEntry {
-  const owners = new Set(refs.map((r) => (r.kind === "field"
-    ? scene.fields?.find((p) => p.field === r.id)?.element
-    : scene.zones?.find((z) => z.id === r.id)?.element) ?? ""));
+  const owners = new Set(refs.map((r) => ownerOf(scene, r)));
   const one = owners.size === 1 ? [...owners][0] : null;
   const els = (scene.elements ?? []).filter((e) => !isSceneShot(scene, e.id));
   return item("bindElement", "Привязать к элементу", "link", {
@@ -136,11 +162,20 @@ export function replaceItem(): MenuEntry {
  * @returns The entries.
  */
 export function objectMenu(scene: Scene, refs: readonly ObjectRef[], s: CanvasMenuState): Entries {
-  const zones = refs.every((r) => r.kind === "zone" || r.kind === "field");
-  const once = refs.some((r) => r.kind === "field");
+  const zones = refs.every((r) => r.kind === "zone" || r.kind === "field" || r.kind === "console");
+  const once = refs.some((r) => r.kind === "field" || r.kind === "console");
   const one = refs.length === 1 ? refs[0] : null;
   const del = item("delete", "Удалить", "trash-2", { danger: true });
   if (one?.kind === "field") return fieldPlaceMenu(scene, one.id, s);
+  // A console place (card 17.15): its logic lives in the description and the graph; the place itself is not copied.
+  if (one?.kind === "console") {
+    return [
+      item("openConsoleDef", "Открыть описание", "arrow-right"),
+      item("openConsoleGraph", "Открыть граф", "workflow"), DIV,
+      hiddenItem(scene, refs), bindItem(scene, refs), DIV,
+      item("delete", "Убрать со сцены", "trash-2", { danger: true }),
+    ];
+  }
   if (one?.kind === "element") {
     return [
       ...clipboardItems(s), DIV,

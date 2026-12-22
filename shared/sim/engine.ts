@@ -201,6 +201,12 @@ export interface RunOptions {
    * the selected scene». Fields start with their initial values; an unknown id falls back to the start.
    */
   startScene?: string;
+  /**
+   * Every write of a reaction into a field or attribute (`set`, a capture), with the value written. The protocol
+   * records the inputs, not their effects; the protocol rows of a console read the attributes a line wrote through
+   * this observer on a replay (stage К2, task 13.2). Not called for the participant's own input.
+   */
+  onWrite?: (field: string, value: FieldValue) => void;
 }
 
 /** The counters the participant may see (decision 121). */
@@ -618,6 +624,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
   /** Write a value into a field or attribute, as `set` does. */
   function write(field: string, value: FieldValue): void {
     values.set(field, value);
+    options.onWrite?.(field, value);
     if (isCorrect(fieldDefs.get(field), value) === false) wrong.add(field);
     else wrong.delete(field);
   }

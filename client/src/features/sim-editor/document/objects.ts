@@ -23,8 +23,12 @@ import { placeFrame, placeHasOwnFrame, shiftPlace } from "./place-geometry";
 import { maxSerial, suffixedId } from "./ids";
 import { ID_PATTERN } from "./scene-id";
 
-/** An object of a scene the canvas selects; a field place is named by its field. */
-export type ObjectRef = { kind: "zone"; id: string } | { kind: "element"; id: string } | { kind: "field"; id: string };
+/**
+ * An object of a scene the canvas selects; a field place is named by its field, a console place by its console (stage
+ * К2, card 17.15: a console stands on a scene at most once).
+ */
+export type ObjectRef =
+  | { kind: "zone"; id: string } | { kind: "element"; id: string } | { kind: "field"; id: string } | { kind: "console"; id: string };
 
 /** The result of a command that creates objects. */
 export interface CreatedObjects {
@@ -202,6 +206,10 @@ export function addElement(s: Scenario, device: string, scene: string, media: st
  * @returns The frame, or `undefined` when there is no such object.
  */
 export function frameOf(s: Scenario, scene: Scene, ref: ObjectRef): Box | undefined {
+  if (ref.kind === "console") {
+    const c = scene.consoles?.find((x) => x.console === ref.id);
+    return c ? { x: c.x, y: c.y, w: c.w, h: c.h } : undefined;
+  }
   if (ref.kind === "field") {
     const p = scene.fields?.find((x) => x.field === ref.id);
     return p ? placeFrame(p) : undefined;
@@ -247,7 +255,13 @@ export function moveObjects(s: Scenario, device: string, scene: string, refs: re
     const els = new Set(refs.filter((r) => r.kind === "element").map((r) => r.id));
     const zs = new Set(refs.filter((r) => r.kind === "zone").map((r) => r.id));
     const fs = new Set(refs.filter((r) => r.kind === "field").map((r) => r.id));
+    const cs = new Set(refs.filter((r) => r.kind === "console").map((r) => r.id));
     let changed = false;
+    const consoles = x.consoles?.map((c) => {
+      if (!cs.has(c.console) && !(c.element !== undefined && els.has(c.element))) return c;
+      changed = true;
+      return { ...c, x: Math.round(c.x + dx), y: Math.round(c.y + dy) };
+    });
     const zones = x.zones?.map((z) => {
       if (zs.has(z.id) || (z.element !== undefined && els.has(z.element))) {
         changed = true;
@@ -270,12 +284,13 @@ export function moveObjects(s: Scenario, device: string, scene: string, refs: re
     if (zones) next.zones = zones;
     if (elements) next.elements = elements;
     if (fields) next.fields = fields;
+    if (consoles) next.consoles = consoles;
     return next;
   });
 }
 
 /**
- * Sets the frame of a rectangle or ellipse zone, or of an element (the handles of card 4.2; the place and size of
+ * Sets the frame of a rectangle or ellipse zone, of a console place, or of an element (the handles of card 4.2; the place and size of
  * card 4.4). A polygon has no frame: its vertices change with {@link setZonePoints}.
  *
  * @param s - The scenario.
@@ -289,6 +304,14 @@ export function setFrame(s: Scenario, device: string, scene: string, ref: Object
   const f = { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) };
   if (f.w <= 0 || f.h <= 0) return null;
   return withSceneOf(s, device, scene, (x) => {
+    if (ref.kind === "console") {
+      const i = (x.consoles ?? []).findIndex((c) => c.console === ref.id);
+      const c = x.consoles?.[i];
+      if (!c || (c.x === f.x && c.y === f.y && c.w === f.w && c.h === f.h)) return null;
+      const consoles = x.consoles!.slice();
+      consoles[i] = { ...c, ...f };
+      return { ...x, consoles };
+    }
     if (ref.kind === "field") {
       const i = (x.fields ?? []).findIndex((p) => p.field === ref.id);
       const p = x.fields?.[i];
@@ -520,8 +543,16 @@ export function setHidden(s: Scenario, device: string, scene: string, refs: read
       else delete next.hidden;
       return next;
     });
+    const consoles = x.consoles?.map((c) => {
+      if (!refs.some((r) => r.kind === "console" && r.id === c.console) || !!c.hidden === hidden) return c;
+      changed = true;
+      const next = { ...c };
+      if (hidden) next.hidden = true;
+      else delete next.hidden;
+      return next;
+    });
     if (!changed) return null;
-    return { ...x, ...(zones ? { zones } : {}), ...(elements ? { elements } : {}), ...(fields ? { fields } : {}) };
+    return { ...x, ...(zones ? { zones } : {}), ...(elements ? { elements } : {}), ...(fields ? { fields } : {}), ...(consoles ? { consoles } : {}) };
   });
 }
 
@@ -710,11 +741,19 @@ export function deleteObjects(s: Scenario, device: string, scene: string, refs: 
     const zones = (x.zones ?? []).filter((z) => !zs.has(z.id) && !(z.element !== undefined && els.has(z.element)));
     const elements = (x.elements ?? []).filter((e) => !els.has(e.id));
     const fields = (x.fields ?? []).filter((p) => !fs.has(p.field) && !(p.element !== undefined && els.has(p.element)));
-    if (zones.length === (x.zones ?? []).length && elements.length === (x.elements ?? []).length && fields.length === (x.fields ?? []).length) return null;
+    // A console place leaves the scene; the console itself stays in the scenario (card 17.15).
+    const cs = new Set(refs.filter((r) => r.kind === "console").map((r) => r.id));
+    const consoles = (x.consoles ?? []).filter((c) => !cs.has(c.console) && !(c.element !== undefined && els.has(c.element)));
+    if (zones.length === (x.zones ?? []).length && elements.length === (x.elements ?? []).length && fields.length === (x.fields ?? []).length
+      && consoles.length === (x.consoles ?? []).length) return null;
     const next: Scene = { ...x };
     if (x.zones) next.zones = zones;
     if (x.elements) next.elements = elements;
     if (x.fields) next.fields = fields;
+    if (x.consoles) {
+      if (consoles.length) next.consoles = consoles;
+      else delete next.consoles;
+    }
     return next;
   });
 }
@@ -930,6 +969,7 @@ export function objectsInFrame(s: Scenario, scene: Scene, frame: Box, intersects
     const b = placeFrame(p);
     if (b && intersects(b, frame)) out.push({ kind: "field", id: p.field });
   }
+  for (const c of scene.consoles ?? []) if (intersects({ x: c.x, y: c.y, w: c.w, h: c.h }, frame)) out.push({ kind: "console", id: c.console });
   for (const z of scene.zones ?? []) if (intersects(boundsOf(z), frame)) out.push({ kind: "zone", id: z.id });
   return out;
 }

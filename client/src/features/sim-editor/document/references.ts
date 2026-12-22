@@ -17,6 +17,10 @@
  *   conditions on it leave every condition, «Поля заполнены» and «Поля пустые» only lose the field; the reactions
  *   `set`, `clear`, and showing or hiding its place leave the branches.
  *
+ * - in the consoles (stage К2, task 1): the commands of the modes and of «Во всех режимах» are events like the others,
+ *   the traps of the modes are lists of reactions; the prompts `ask` nest reactions of their own, swept the same way,
+ *   and a deleted field also leaves the prompts writing into it and the captures of the dictionary.
+ *
  * A condition with nothing left becomes `{ all: [] }` (`EMPTY_WHEN` of the conditions module): the branch, the check, the milestone or
  * the trap stays and the checks report it.
  *
@@ -25,7 +29,8 @@
  * a field milestone means «the value is correct» (`shared/sim/routes`) — and the goal checks over the field.
  */
 import type {
-  ConditionAtom, Effect, EventRef, FieldDef, FieldPlacement, Reactions, Scenario, Scene, Variant,
+  AskDef, ConditionAtom, ConsoleCommand, ConsoleDef, ConsoleModeCommand, Effect, EventRef, FieldDef, FieldPlacement,
+  Reactions, Scenario, Scene, Variant,
 } from "@shared/sim/contract";
 import { atomsOf, groupsOf, trimReactionWhen, trimWhen, type ConditionChange, type ConditionDrop } from "./conditions";
 
@@ -57,7 +62,13 @@ export type RefPlace =
   /** A milestone of a route. */
   | { kind: "milestone"; device: string; route: string; milestone: string }
   /** A trap of a route, by its index. */
-  | { kind: "trap"; device: string; route: string; trap: number };
+  | { kind: "trap"; device: string; route: string; trap: number }
+  /** A branch of a mode command of a console; no `mode` — a command of «Во всех режимах». */
+  | { kind: "consoleCommand"; console: string; mode?: string; command: string; branch: BranchAt }
+  /** The trap of a mode: what a dictionary command unavailable there prints. */
+  | { kind: "consoleTrap"; console: string; mode: string }
+  /** A command of a console dictionary: its captures. */
+  | { kind: "consoleDict"; console: string; command: string };
 
 /** One reference and what the deletion does to it. */
 export interface Reference {
@@ -74,6 +85,12 @@ export interface Reference {
   values?: ("initial" | "correct")[];
   /** The place leaves the scene: the field it shows is deleted. */
   gone?: true;
+  /** How many captures of a dictionary command go. */
+  captures?: number;
+  /** A prompt inside the list loses what it writes into: the answer goes nowhere. */
+  askField?: true;
+  /** A branch of a prompt inside the list loses conditions. */
+  askCondition?: true;
 }
 
 /** What a deletion takes away; every part is optional. */
@@ -84,37 +101,117 @@ interface Rule {
   field?: (f: FieldDef) => { def: FieldDef; values: ("initial" | "correct")[] } | null;
   /** The place leaves the scene. */
   dropPlace?: (p: FieldPlacement) => boolean;
+  /** A prompt stops writing into the field. */
+  askField?: (a: AskDef) => boolean;
+  /** A dictionary command loses captures. */
+  capture?: (c: ConsoleCommand) => { cmd: ConsoleCommand; count: number } | null;
+}
+
+/** What changed inside the prompts of a list. */
+interface Nested {
+  field?: true;
+  condition?: true;
 }
 
 /** An event holder of a scene and the event it is. */
 type Holder = { r: Reactions; at: (branch: BranchAt) => RefPlace };
 
-function sweepList(effects: Effect[] | undefined, rule: Rule): { list: Effect[]; removed: Effect[] } | null {
-  if (!effects || !rule.effect) return null;
-  const removed = effects.filter(rule.effect);
-  return removed.length ? { list: effects.filter((e) => !rule.effect!(e)), removed } : null;
+/**
+ * Clears a list of reactions, the prompts in it included: their branches lose the conditions and reactions on the
+ * target, `otherwise` and Ctrl+C lose the reactions, and a prompt writing into a deleted field stops.
+ *
+ * @param effects - The list.
+ * @param rule - What the deletion takes away.
+ * @param nested - Collects what changed inside the prompts.
+ * @returns The list left and every reaction removed, nested ones included; `null` — nothing changed.
+ */
+function sweepList(effects: Effect[] | undefined, rule: Rule, nested: Nested = {}): { list: Effect[]; removed: Effect[] } | null {
+  if (!effects) return null;
+  let changed = false;
+  const removed: Effect[] = [];
+  const list = effects.flatMap((e): Effect[] => {
+    if (rule.effect?.(e)) {
+      changed = true;
+      removed.push(e);
+      return [];
+    }
+    if (!("ask" in e)) return [e];
+    const ask = sweepAsk(e.ask, rule, removed, nested);
+    if (!ask) return [e];
+    changed = true;
+    return [{ ...e, ask } as Effect];
+  });
+  return changed ? { list, removed } : null;
 }
+
+/** Clears one prompt; `null` — nothing in it refers to the target. */
+function sweepAsk(a: AskDef, rule: Rule, removed: Effect[], nested: Nested): AskDef | null {
+  let next: AskDef = a;
+  if (rule.askField?.(a)) {
+    next = { ...next };
+    delete next.field;
+    nested.field = true;
+  }
+  let hit = next !== a;
+  const branches = a.branches?.map((b) => {
+    const cond = rule.atom && b.when !== undefined ? trimReactionWhen(b.when, rule.atom) : null;
+    const fx = sweepList(b.effects, rule, nested);
+    if (!cond && !fx) return b;
+    hit = true;
+    if (cond) nested.condition = true;
+    if (fx) removed.push(...fx.removed);
+    return { ...b, ...(cond ? { when: cond.when } : {}), ...(fx ? { effects: fx.list } : {}) };
+  });
+  const lists = (["otherwise", "cancel"] as const).map((k) => {
+    const fx = sweepList(a[k], rule, nested);
+    if (!fx) return null;
+    hit = true;
+    removed.push(...fx.removed);
+    return fx.list;
+  });
+  if (!hit) return null;
+  return {
+    ...next,
+    ...(branches ? { branches } : {}),
+    ...(lists[0] ? { otherwise: lists[0] } : {}),
+    ...(lists[1] ? { cancel: lists[1] } : {}),
+  };
+}
+
+/** The marks of what changed inside the prompts, for a reference. */
+const nestedMarks = (n: Nested): Partial<Reference> => ({
+  ...(n.field ? { askField: true } : {}),
+  ...(n.condition ? { askCondition: true } : {}),
+});
 
 /** Clears one set of reactions; `null` — nothing in it refers to the target. */
 function sweepReactions(h: Holder, rule: Rule, refs: Reference[]): Reactions | null {
   let changed = false;
   const branches = h.r.branches?.map((b, i) => {
     const cond = rule.atom && b.when !== undefined ? trimReactionWhen(b.when, rule.atom) : null;
-    const fx = sweepList(b.effects, rule);
+    const nested: Nested = {};
+    const fx = sweepList(b.effects, rule, nested);
     if (!cond && !fx) return b;
     changed = true;
     refs.push({
       where: h.at(i),
       ...(cond ? { condition: cond.change } : {}),
-      ...(fx ? { removed: fx.removed } : {}),
+      ...(fx?.removed.length ? { removed: fx.removed } : {}),
+      ...nestedMarks(nested),
       kept: fx ? fx.list : b.effects,
     });
     return { ...b, ...(cond ? { when: cond.when } : {}), ...(fx ? { effects: fx.list } : {}) };
   });
-  const other = sweepList(h.r.otherwise, rule);
+  const nested: Nested = {};
+  const other = sweepList(h.r.otherwise, rule, nested);
   if (other) {
     changed = true;
-    refs.push({ where: h.at("otherwise"), removed: other.removed, kept: other.list });
+    refs.push({
+      where: h.at("otherwise"),
+      ...(other.removed.length ? { removed: other.removed } : {}),
+      ...nestedMarks(nested),
+      kept: other.list,
+    });
   }
   if (!changed) return null;
   return { ...(branches ? { branches } : {}), ...(other ? { otherwise: other.list } : h.r.otherwise ? { otherwise: h.r.otherwise } : {}) };
@@ -239,13 +336,70 @@ function sweepVariant(v: Variant, rule: Rule, refs: Reference[]): Variant {
   return changed ? { ...v, scenes, ...(routes ? { routes } : {}) } : v;
 }
 
+/** Clears the mode commands of one list: of a mode, or of «Во всех режимах» (`mode` absent). */
+function sweepModeCommands(
+  list: ConsoleModeCommand[] | undefined, console: string, mode: string | undefined, rule: Rule, refs: Reference[],
+): ConsoleModeCommand[] | undefined {
+  if (!list) return list;
+  let hit = false;
+  const out = list.map((mc) => {
+    const r = sweepReactions({ r: mc, at: (branch) => ({ kind: "consoleCommand", console, ...(mode !== undefined ? { mode } : {}), command: mc.command, branch }) }, rule, refs);
+    if (!r) return mc;
+    hit = true;
+    return mergeReactions(mc, r);
+  });
+  return hit ? out : list;
+}
+
+/**
+ * Clears one console: the captures of its dictionary, the commands of its modes and of «Во всех режимах», the traps of
+ * its modes.
+ */
+function sweepConsole(c: ConsoleDef, rule: Rule, refs: Reference[]): ConsoleDef {
+  let next = c;
+  if (rule.capture && c.commands) {
+    let hit = false;
+    const take = (cmd: ConsoleCommand, path: string): ConsoleCommand => {
+      const r = rule.capture!(cmd);
+      if (!r) return cmd;
+      hit = true;
+      refs.push({ where: { kind: "consoleDict", console: c.id, command: path }, captures: r.count });
+      return r.cmd;
+    };
+    const commands = c.commands.map((cmd) => {
+      const own = take(cmd, cmd.id);
+      if (!own.sub) return own;
+      const sub = own.sub.map((x) => take(x, `${cmd.id}/${x.id}`));
+      return sub.some((x, i) => x !== own.sub![i]) ? { ...own, sub } : own;
+    });
+    if (hit) next = { ...next, commands };
+  }
+  const modes = c.modes.map((m) => {
+    let mode = m;
+    const commands = sweepModeCommands(m.commands, c.id, m.id, rule, refs);
+    if (commands !== m.commands) mode = { ...mode, commands };
+    if (m.unavailable) {
+      const fx = sweepList(m.unavailable.effects, rule);
+      if (fx) {
+        refs.push({ where: { kind: "consoleTrap", console: c.id, mode: m.id }, ...(fx.removed.length ? { removed: fx.removed } : {}), kept: fx.list });
+        mode = { ...mode, unavailable: { effects: fx.list } };
+      }
+    }
+    return mode;
+  });
+  if (modes.some((m, i) => m !== c.modes[i])) next = { ...next, modes };
+  const everywhere = sweepModeCommands(c.everywhere, c.id, undefined, rule, refs);
+  if (everywhere !== c.everywhere) next = { ...next, everywhere };
+  return next;
+}
+
 /**
  * Walks the whole scenario, finds what refers to the target and takes it away.
  *
  * @param s - The scenario.
  * @param rule - What the deletion takes away.
  * @returns The cleared scenario and the references, in document order: field description, devices with their scenes
- * and routes, scenario menus, goal checks.
+ * and routes, scenario menus, consoles, goal checks.
  */
 function sweep(s: Scenario, rule: Rule): { scenario: Scenario; refs: Reference[] } {
   const refs: Reference[] = [];
@@ -279,6 +433,11 @@ function sweep(s: Scenario, rule: Rule): { scenario: Scenario; refs: Reference[]
       return { ...m, items };
     });
     if (hit) next = { ...next, menus };
+  }
+
+  if (s.consoles) {
+    const consoles = s.consoles.map((c) => sweepConsole(c, rule, refs));
+    if (consoles.some((c, i) => c !== s.consoles![i])) next = { ...next, consoles };
   }
 
   if (s.goal && rule.atom) {
@@ -354,6 +513,26 @@ function fieldRule(field: string): Rule {
     effect: (e) => ("set" in e && e.set === field) || ("clear" in e && e.clear === field)
       || ("show" in e && e.show === own) || ("hide" in e && e.hide === own) || ("toggle" in e && e.toggle === own),
     dropPlace: (p) => p.field === field,
+    askField: (a) => a.field === field,
+    capture: (c) => {
+      let count = 0;
+      const next: ConsoleCommand = { ...c };
+      if (c.args?.some((a) => a.capture === field)) {
+        next.args = c.args.map((a) => {
+          if (a.capture !== field) return a;
+          count += 1;
+          const { capture: _gone, ...rest } = a;
+          return rest;
+        });
+      }
+      if (c.capture && Object.values(c.capture).includes(field)) {
+        const kept = Object.entries(c.capture).filter(([, f]) => f !== field);
+        count += Object.keys(c.capture).length - kept.length;
+        if (kept.length) next.capture = Object.fromEntries(kept);
+        else delete next.capture;
+      }
+      return count ? { cmd: next, count } : null;
+    },
   };
 }
 

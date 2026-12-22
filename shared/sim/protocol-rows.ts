@@ -18,16 +18,41 @@
  * and a value chosen with a key says «клавиша».
  *
  * Stage К1 adds the console: a line sent, an answer to a prompt (a secret one without its text) and a console
- * key, with the costs `command` and `fieldKey`; a line that did not run is tagged «ошибка».
+ * key, with the costs `command` and `fieldKey`.
+ *
+ * Stage К2 (task 13.2, cards 17.17 - 17.22) words them as the author reads a session: «Команда: <line>» with the
+ * mode change «Пользователь → Привилегированный», the mode it ran in, or why it did not run («не разобрана: команды
+ * нет», «нет в режиме «Интерфейс»»); «Ответ на запрос: скрыт» with «верный» / «неверный»; a cancelled prompt with
+ * «Ctrl+C»; the way is «клавиатура». The attributes a line wrote are not in the protocol: {@link attributeWrites}
+ * replays the run to learn them and {@link withWriteRows} puts a row «Атрибут «…»: …» with «записано» after the event
+ * that wrote it — the format of the protocol does not change.
  *
  * Pure and framework-free.
  */
-import type { ActionCosts, FieldDef, KeyBinding, MenuDef, Scene, SimEvent, Zone } from "./contract";
+import type { ActionCosts, ConsoleError, FieldDef, FieldValue, KeyBinding, MenuDef, Scene, SimEvent, Zone } from "./contract";
 import { actionCost, fieldCost, kindCost, missCost } from "./costs";
+import { replayRun } from "./replay";
 import type { PlayableScenario } from "./variant";
 
 /** The tone of a row's tag: the colours of the editor's `Tag`. */
-export type ProtocolTagTone = "error" | "success" | "accent" | "warning";
+export type ProtocolTagTone = "error" | "success" | "accent" | "warning" | "neutral";
+
+/** Why a line did not run, as the tag of its row says it (card 17.19). */
+const CONSOLE_ERROR_WORDS: Record<Exclude<ConsoleError, "unavailable">, string> = {
+  unknown: "не разобрана: команды нет",
+  ruleFailed: "не разобрана: правило",
+  unknownFlag: "не разобрана: неизвестный флаг",
+  missingArg: "не разобрана: нет аргумента",
+  badChoice: "не разобрана: недопустимое значение",
+  conflict: "не разобрана: несовместимые флаги",
+};
+
+/** Tags of the console keys (card 17.21): Tab completes, the arrows recall the history. */
+const CONSOLE_KEY_TAGS: Partial<Record<string, string>> = {
+  Tab: "дополнение",
+  ArrowUp: "история",
+  ArrowDown: "история",
+};
 
 /** One row of the protocol. */
 export interface ProtocolRow {
@@ -111,8 +136,8 @@ export function protocolRows(events: readonly SimEvent[], scenario: PlayableScen
   const fields = new Map<string, FieldDef>(scenario.fields.map((f) => [f.id, f]));
   const costs: ActionCosts | undefined = scenario.settings.costs;
   const menus = new Map<string, MenuDef>(scenario.menus.map((m) => [m.id, m]));
-  const consoleTitle = (id: string) => `«${scenario.consoles.find((c) => c.id === id)?.title ?? id}»`;
-  const modeTitle = (console: string, mode: string) => `«${scenario.consoles.find((c) => c.id === console)?.modes.find((m) => m.id === mode)?.title ?? mode}»`;
+  const modeName = (console: string, mode: string) => scenario.consoles.find((c) => c.id === console)?.modes.find((m) => m.id === mode)?.title ?? mode;
+  const modeTitle = (console: string, mode: string) => `«${modeName(console, mode)}»`;
   const menuTitle = (id: string) => `«${menus.get(id)?.title ?? id}»`;
   const itemTitle = (menu: string, item: string) => `«${menus.get(menu)?.items.find((i) => i.id === item)?.title ?? item}»`;
   const targetWords = (scene: string, target: string): string => {
@@ -235,27 +260,102 @@ export function protocolRows(events: readonly SimEvent[], scenario: PlayableScen
       case "command": {
         // An unparsed line is a fault unless the console says otherwise: a fault costs nothing (result-format.md, section 9).
         const fault = e.error !== undefined && scenario.consoles.find((c) => c.id === e.console)?.parseFault !== false;
+        const tag = e.error === "unavailable" ? { text: `нет в режиме ${modeTitle(e.console, e.mode)}`, tone: "error" as const }
+          : e.error !== undefined ? { text: CONSOLE_ERROR_WORDS[e.error] ?? "не разобрана", tone: "error" as const }
+            : e.next !== undefined ? { text: `${modeName(e.console, e.mode)} → ${modeName(e.console, e.next)}`, tone: "accent" as const }
+              : { text: modeName(e.console, e.mode), tone: "neutral" as const };
+        return { ...base, action: `Команда: ${e.line}`, tag, via: "клавиатура", cost: fault ? "—" : costText(kindCost("command", costs)) };
+      }
+      case "answer": {
+        if (e.cancelled) return { ...base, action: "Ответ на запрос: отменён", tag: { text: "Ctrl+C", tone: "neutral" }, via: "клавиатура", cost: "—" };
+        // A branch with a condition is the answer the prompt waits for; «иначе» (`-1`) is any other.
+        const right = typeof e.branch === "number" && e.branch >= 0;
         return {
           ...base,
-          action: `${consoleTitle(e.console)}: ${e.line}${e.next !== undefined ? ` → ${modeTitle(e.console, e.next)}` : ""}`,
-          ...(e.error !== undefined ? { tag: { text: fault ? "отказ" : "ошибка", tone: "error" as const } } : {}),
-          via: "набор",
-          cost: fault ? "—" : costText(kindCost("command", costs)),
+          action: `Ответ на запрос: ${e.line !== undefined ? `«${e.line}»` : "скрыт"}${e.next !== undefined ? ` → ${modeName(e.console, e.next)}` : ""}`,
+          tag: right ? { text: "верный", tone: "success" } : { text: "неверный", tone: "error" },
+          via: "клавиатура",
+          cost: costText(kindCost("command", costs)),
         };
       }
-      case "answer":
-        return {
-          ...base,
-          action: e.cancelled
-            ? `${consoleTitle(e.console)}: запрос отменён`
-            : `${consoleTitle(e.console)}: ответ ${e.line !== undefined ? `«${e.line}»` : "скрыт"}${e.next !== undefined ? ` → ${modeTitle(e.console, e.next)}` : ""}`,
-          via: e.cancelled ? "клавиатура" : "набор",
-          cost: e.cancelled ? "—" : costText(kindCost("command", costs)),
-        };
       case "consolekey": {
         const free = e.key === "Ctrl+L" || e.key === "Ctrl+C";
-        return { ...base, action: `${consoleTitle(e.console)}: ${e.key}`, via: "клавиатура", cost: free ? "—" : costText(kindCost("fieldKey", costs)) };
+        const tag = CONSOLE_KEY_TAGS[e.key];
+        return {
+          ...base,
+          action: `Клавиша: ${e.key}`,
+          ...(tag ? { tag: { text: tag, tone: "neutral" as const } } : {}),
+          via: "клавиатура",
+          cost: free ? "—" : costText(kindCost("fieldKey", costs)),
+        };
       }
     }
   });
+}
+
+/** A write of a reaction into an attribute of the system, in the order the run made it. */
+export interface AttributeWrite {
+  field: string;
+  value: FieldValue;
+}
+
+/**
+ * The writes into attributes of the system — fields without a place on any scene of the device — that each event of a
+ * protocol caused. The protocol records inputs only, so the run is replayed through the engine; a protocol that does
+ * not replay cleanly yields what replayed up to the break.
+ *
+ * @param events - The protocol.
+ * @param scenario - The played device view of the scenario.
+ * @param startScene - The scene the run entered first, for the author's run «from the selected scene».
+ * @returns The writes by the index of the event that caused them; empty when the scenario has no attributes.
+ */
+export function attributeWrites(events: readonly SimEvent[], scenario: PlayableScenario, startScene?: string): Map<number, AttributeWrite[]> {
+  const out = new Map<number, AttributeWrite[]>();
+  const placed = new Set(scenario.scenes.flatMap((s) => (s.fields ?? []).map((f) => f.field)));
+  const attributes = new Set(scenario.fields.filter((f) => !placed.has(f.id)).map((f) => f.id));
+  if (attributes.size === 0 || events.length === 0) return out;
+  replayRun(scenario, { device: scenario.deviceId, events }, {
+    ...(startScene !== undefined ? { startScene } : {}),
+    onWrite: (index, field, value) => {
+      if (!attributes.has(field)) return;
+      const list = out.get(index) ?? [];
+      list.push({ field, value });
+      out.set(index, list);
+    },
+  });
+  return out;
+}
+
+/**
+ * Puts a row «Атрибут «…»: …» with «записано» after each event that wrote attributes (card 17.22). The rows of the
+ * events keep their order; the inserted rows are no actions — no way, no cost.
+ *
+ * @param rows - One row per event, in order: the shared rows or the window's rows over them.
+ * @param writes - {@link attributeWrites} of the same events.
+ * @param scenario - The played device view of the scenario.
+ * @returns The rows with the writes.
+ */
+export function withWriteRows<R extends Pick<ProtocolRow, "t" | "time" | "action" | "via" | "cost">>(
+  rows: readonly R[],
+  writes: ReadonlyMap<number, AttributeWrite[]>,
+  scenario: PlayableScenario,
+): Array<R | ProtocolRow> {
+  if (writes.size === 0) return [...rows];
+  const fields = new Map<string, FieldDef>(scenario.fields.map((f) => [f.id, f]));
+  const words = (w: AttributeWrite): string => {
+    const def = fields.get(w.field);
+    if (def?.kind === "check") return w.value === true || w.value === "true" ? "да" : "нет";
+    return fieldValueWords(def, typeof w.value === "string" ? w.value : String(w.value));
+  };
+  return rows.flatMap((r, i): Array<R | ProtocolRow> => [
+    r,
+    ...(writes.get(i) ?? []).map((w): ProtocolRow => ({
+      t: r.t,
+      time: r.time,
+      action: `Атрибут «${fields.get(w.field)?.title ?? w.field}»: ${words(w)}`,
+      tag: { text: "записано", tone: "success" },
+      via: "",
+      cost: "",
+    })),
+  ]);
 }

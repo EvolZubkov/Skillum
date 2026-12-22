@@ -201,17 +201,42 @@ export function setFieldProps(s: Scenario, id: string, patch: FieldPatch): Scena
   });
 }
 
-/** Rewrites the references to a field inside a part of the scenario. */
+/** The keys whose string value is the id of a field. */
+const FIELD_KEYS = new Set(["field", "set", "clear", "filled", "empty", "capture"]);
+
+/** The keys whose value is a text of the author (an answer rule, a regular expression), never a reference. */
+const RULE_KEYS = new Set(["check", "matches", "correct", "rule", "pattern"]);
+
+/** Rewrites the substitutions `{{<field>}}` of a template text (decision 140, card 17.11). */
+function rewriteTemplate(text: string, from: string, to: string): { value: string; count: number } {
+  const mark = `{{${from}}}`;
+  const parts = text.split(mark);
+  return parts.length === 1 ? { value: text, count: 0 } : { value: parts.join(`{{${to}}}`), count: parts.length - 1 };
+}
+
+/**
+ * Rewrites the references to a field inside a part of the scenario: the keys naming a field, `field:<id>` of showing
+ * and hiding, the substitutions `{{<id>}}` of texts, the captures of console commands — an argument names its field,
+ * a regular expression maps its groups to fields (exchange-format.md, section 3.9).
+ */
 function rewriteField(value: unknown, from: string, to: string, key = ""): { value: unknown; count: number } {
-  if (typeof value === "string") {
-    if ((key === "field" || key === "set" || key === "clear" || key === "filled" || key === "empty") && value === from) {
-      return { value: to, count: 1 };
-    }
-    if (value === `field:${from}`) return { value: `field:${to}`, count: 1 };
-    return { value, count: 0 };
-  }
   // Answer rules are texts of the author, not references.
-  if (key === "check" || key === "matches" || key === "correct") return { value, count: 0 };
+  if (RULE_KEYS.has(key)) return { value, count: 0 };
+  if (typeof value === "string") {
+    if (FIELD_KEYS.has(key) && value === from) return { value: to, count: 1 };
+    if (value === `field:${from}`) return { value: `field:${to}`, count: 1 };
+    return rewriteTemplate(value, from, to);
+  }
+  if (key === "capture" && value && typeof value === "object" && !Array.isArray(value)) {
+    // The groups of a regular expression are its own names: only the fields they go into change.
+    let count = 0;
+    const out = Object.fromEntries(Object.entries(value).map(([group, f]) => {
+      if (f !== from) return [group, f];
+      count += 1;
+      return [group, to];
+    }));
+    return { value: out, count };
+  }
   if (Array.isArray(value)) {
     let count = 0;
     const out = value.map((v) => {
@@ -236,7 +261,9 @@ function rewriteField(value: unknown, from: string, to: string, key = ""): { val
 
 /**
  * Changes the id of a field and rewrites every reference to it: its places, the conditions, the reactions `set`,
- * `clear` and those naming `field:<id>`, the milestones and traps of its events, the focus order.
+ * `clear` and those naming `field:<id>`, the milestones and traps of its events, the focus order, and in the consoles
+ * the captures of the dictionary, the prompts `ask` writing into it and the substitutions `{{<id>}}` of every text
+ * (card 17.11: renaming an attribute changes them).
  *
  * @param s - The scenario.
  * @param field - The current id.
@@ -248,7 +275,7 @@ export function renameFieldId(s: Scenario, field: string, id: string): { scenari
   if (next === field || fieldIdError(s, field, next) !== null || !fieldOf(s, field)) return null;
   const fields = s.fields!.map((f) => (f.id === field ? { ...f, id: next } : f));
   let count = 0;
-  const parts = ["variants", "menus", "goal"] as const;
+  const parts = ["variants", "menus", "goal", "consoles"] as const;
   const out: Scenario = { ...s, fields };
   for (const k of parts) {
     if (s[k] === undefined) continue;

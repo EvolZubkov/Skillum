@@ -20,6 +20,7 @@ import type { Scenario } from "@shared/sim/contract";
 import { findTransition } from "@shared/sim/transitions";
 import { createHistory, pushHistory, redoHistory, undoHistory, type History } from "./history";
 import { allSceneIds, maxSerial } from "./ids";
+import { commandAt, modeTargets, scopeCommands } from "./consoles";
 import { changeFieldKind, type FieldKind, type KindStash } from "./fields";
 import type { ObjectClipboard } from "./objects";
 import { sameSelection, type Selection } from "./selection";
@@ -123,7 +124,7 @@ export function selectionExists(s: Scenario, w: Selection): boolean {
     case "look":
       return true;
     case "section":
-      return w.device === undefined || device !== undefined;
+      return (w.device === undefined || device !== undefined) && (w.console === undefined || (s.consoles ?? []).some((c) => c.id === w.console));
     case "sceneFolder":
       return device !== undefined;
     case "goal":
@@ -169,10 +170,23 @@ export function selectionExists(s: Scenario, w: Selection): boolean {
       return (scene?.menus ?? []).some((m) => m.menu === w.menu);
     case "menuLevel":
       return (scene?.menus ?? []).some((m) => m.menu === w.menu && (m.levels ?? []).some((l) => l.item === w.level));
-    case "console":
-      return (s.consoles ?? []).some((c) => c.id === w.console);
+    case "console": {
+      const c = (s.consoles ?? []).find((x) => x.id === w.console);
+      return !!c && (w.mode === undefined || c.modes.some((m) => m.id === w.mode));
+    }
+    case "consoleCommand": {
+      const c = (s.consoles ?? []).find((x) => x.id === w.console);
+      return !!c && commandAt(c, w.command) !== undefined;
+    }
     case "consolePlace":
       return (scene?.consoles ?? []).some((p) => p.console === w.console);
+    case "consoleScope": {
+      const c = (s.consoles ?? []).find((x) => x.id === w.console);
+      const mc = c && scopeCommands(c, w.mode ?? { everywhere: true })?.find((x) => x.command === w.command);
+      if (!c || !mc) return false;
+      const targets = modeTargets(c, mc);
+      return w.to === undefined ? !targets.length : targets.includes(w.to);
+    }
     case "event": {
       if (!scene) return false;
       if (w.event === "enter") return true;
@@ -199,7 +213,28 @@ export function selectionExists(s: Scenario, w: Selection): boolean {
  * @returns The selection or `null`.
  */
 function keepSelection(s: Scenario, w: Selection | null): Selection | null {
-  return w && selectionExists(s, w) ? w : null;
+  if (!w) return null;
+  if (selectionExists(s, w)) return w;
+  return w.kind === "consoleScope" ? nearScope(s, w) : null;
+}
+
+/**
+ * Where the selection of a graph command goes when an edit took it away (stage К2, task 6): the reactions of an arrow
+ * now lead into another mode, or into none, or the command left the mode. The same command in the same mode stays
+ * selected — as its first arrow, or as a command on the spot; a command gone leaves its mode selected.
+ *
+ * @param s - The document.
+ * @param w - The selection that no longer names anything.
+ * @returns The nearest selection, or `null`.
+ */
+function nearScope(s: Scenario, w: Extract<Selection, { kind: "consoleScope" }>): Selection | null {
+  const c = (s.consoles ?? []).find((x) => x.id === w.console);
+  if (!c) return null;
+  const mc = scopeCommands(c, w.mode ?? { everywhere: true })?.find((x) => x.command === w.command);
+  if (!mc) return w.mode !== undefined && c.modes.some((m) => m.id === w.mode) ? { kind: "console", console: c.id, mode: w.mode } : { kind: "console", console: c.id };
+  const { to: _to, ...rest } = w;
+  const targets = modeTargets(c, mc);
+  return targets.length ? { ...rest, to: targets[0] } : rest;
 }
 
 /**

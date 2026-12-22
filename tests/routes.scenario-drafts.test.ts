@@ -12,6 +12,7 @@ import request from "supertest";
 import express from "express";
 import session from "express-session";
 import { exampleE1 } from "./helpers/sim-example";
+import { withConsole } from "./helpers/sim-console";
 
 vi.hoisted(() => {
   process.env.DATABASE_URL = "postgresql://fake/test";
@@ -303,6 +304,32 @@ describe("протокол тестового прогона в Excel (PLAN_sim_
     ]);
     expect(storageMock.saveScenarioDraft).not.toHaveBeenCalled();
     expect(storageMock.updateQuestion).not.toHaveBeenCalled();
+  });
+
+  it("консоль: строки команды и записанные атрибуты — те же, что в окне (К2, задача 13.2)", async () => {
+    const con = withConsole();
+    const cevents = [
+      { t: 1000, type: "command", scene: "home", console: "router", mode: "user", line: "enable" },
+      { t: 2000, type: "answer", scene: "home", console: "router", branch: 0, next: "priv" },
+      { t: 3000, type: "command", scene: "home", console: "router", mode: "priv", line: "configure terminal", next: "config" },
+      { t: 4000, type: "command", scene: "home", console: "router", mode: "config", line: "interface eth0", next: "iface" },
+    ];
+    const res = await as("post", "/api/questions/q1/scenario-draft/run-protocol")
+      .send({ scenario: con, device: con.variants[0].id, events: cevents })
+      .buffer(true)
+      .parse(binary);
+    expect(res.status).toBe(200);
+    const book = new (await ExcelJS()).Workbook();
+    await book.xlsx.load(res.body as Buffer);
+    const sheet = book.getWorksheet("Протокол")!;
+    const values = [2, 3, 4, 5, 6].map((n) => (sheet.getRow(n).values as unknown[]).slice(1));
+    expect(values).toEqual([
+      ["0:01", "Команда: enable", "Пользователь", "клавиатура", "1"],
+      ["0:02", "Ответ на запрос: скрыт → Привилегированный", "верный", "клавиатура", "1"],
+      ["0:03", "Команда: configure terminal", "Привилегированный → Настройка", "клавиатура", "1"],
+      ["0:04", "Команда: interface eth0", "Настройка → Интерфейс", "клавиатура", "1"],
+      ["0:04", "Атрибут «Текущий интерфейс»: eth0", "записано", "", ""],
+    ]);
   });
 
   it("с итогом — лист «Итог» с проверками и долей по весам", async () => {

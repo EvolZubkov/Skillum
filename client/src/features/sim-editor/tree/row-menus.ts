@@ -67,6 +67,19 @@ export function fieldAddMenu(): (MenuEntry | MenuDividerEntry)[] {
 }
 
 /**
+ * «+» of «Атрибуты системы» (card 17.11): the types of a new attribute; it is created at once, with no place.
+ *
+ * @returns The entries.
+ */
+export function attributeAddMenu(): (MenuEntry | MenuDividerEntry)[] {
+  return [
+    item("newAttribute", "Текст", "text-cursor-input", { arg: "text" }),
+    item("newAttribute", "Признак", "square-check", { arg: "check" }),
+    item("newAttribute", "Выбор", "circle-dot", { arg: "choice" }),
+  ];
+}
+
+/**
  * «…» of an event of the «Реакции» tab: what its panel does, and the source of the event.
  *
  * @param written - The event has reactions.
