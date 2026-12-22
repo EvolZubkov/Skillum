@@ -104,7 +104,7 @@ function MenuList(p: MenuListProps) {
             danger={e.danger}
             checkSlot={checkbox}
             selected={e.checked === true}
-            icon={!checkbox && e.icon ? <Icon name={e.icon} /> : undefined}
+            icon={checkbox ? undefined : e.swatch ? <span className="tb-simed-layer__swatch" style={{ background: e.swatch }} /> : e.icon ? <Icon name={e.icon} /> : undefined}
             hasSubmenu={e.submenu}
             shortcut={e.shortcut ? <span className="ou-menu__item-meta">{e.shortcut}</span> : undefined}
             trailing={e.meta ? <span className="ou-menu__item-meta">{e.meta}</span> : undefined}

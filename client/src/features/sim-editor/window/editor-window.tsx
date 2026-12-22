@@ -1470,7 +1470,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       label: "Для какого маршрута",
       head: { title: "Для какого маршрута", meta: `${sceneTitle(from)} → ${sceneTitle(to)}` },
       at,
-      entries: routes.map((r): MenuEntry => ({ kind: "item", command: "linkRoute", label: r.title, icon: "route", arg: r.id })),
+      entries: routes.map((r, i): MenuEntry => ({ kind: "item", command: "linkRoute", label: r.title, swatch: routeColor(i), arg: r.id })),
     });
   };
 

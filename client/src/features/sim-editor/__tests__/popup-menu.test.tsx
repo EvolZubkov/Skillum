@@ -1,7 +1,8 @@
 /**
  * @module features/sim-editor/__tests__/popup-menu
  * @description The popup menu of the editor window with the parts of card 10.22 (finding 4 of the Э8 acceptance): a
- * head with a title and a line under it, captions of item groups and a note; only items take the focus and run.
+ * head with a title and a line under it, captions of item groups and a note; only items take the focus and run. A
+ * route item of card 10.9 (finding 5) shows the colour swatch of its layer in place of an icon.
  */
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -35,5 +36,20 @@ describe("всплывающее меню", () => {
     expect(screen.getAllByRole("menuitem")).toHaveLength(2);
     fireEvent.click(screen.getByRole("menuitem", { name: /Входящие/ }));
     expect(onCommand).toHaveBeenCalledWith("linkAction", "0");
+  });
+
+  it("рисует у пункта маршрута цветной квадратик слоя вместо значка (10.9)", () => {
+    render(
+      <PopupMenu
+        label="Для какого маршрута"
+        at={{ x: 10, y: 10 }}
+        onCommand={vi.fn()}
+        onClose={vi.fn()}
+        entries={[{ kind: "item", command: "linkRoute", label: "Маршрут 4", swatch: "rgb(1, 2, 3)", arg: "route-1" }]}
+      />,
+    );
+    // The menu renders into a portal on the page body.
+    const swatch = document.body.querySelector<HTMLElement>(".tb-simed-layer__swatch");
+    expect(swatch?.style.background).toBe("rgb(1, 2, 3)");
   });
 });

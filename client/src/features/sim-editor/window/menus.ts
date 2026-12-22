@@ -56,6 +56,8 @@ export interface MenuEntry {
   accessIndex?: number;
   /** A lucide icon name. */
   icon?: string;
+  /** A colour swatch in place of the icon: the layer colour of a route (card 10.9). */
+  swatch?: string;
   shortcut?: string;
   /** Disabled; a string is the tip that says why. */
   disabled?: boolean | string;
