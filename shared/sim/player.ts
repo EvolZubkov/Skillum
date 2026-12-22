@@ -82,6 +82,7 @@ import type {
 } from "./contract";
 import { asScenario, unplayableReason, type ScenarioInput } from "./upgrade";
 import { isPlayable, playable, type PlayableScenario } from "./variant";
+import { CONSOLE_CSS, mountConsole, type ConsoleWindow } from "./console-view";
 
 /** Options of a mounted player. */
 export interface PlayerOptions {
@@ -232,7 +233,7 @@ function addStyle(scope: PlayerScope, doc: Document, id: string, css: string): H
 
 /** The player's own stylesheet, once per scope. */
 function ensureStyle(scope: PlayerScope, doc: Document): void {
-  if (!scope.getElementById("tbsim-css")) addStyle(scope, doc, "tbsim-css", CSS);
+  if (!scope.getElementById("tbsim-css")) addStyle(scope, doc, "tbsim-css", CSS + CONSOLE_CSS);
 }
 
 function h<K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -499,6 +500,41 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   /** The nodes of a field place: the input or label, and the check box or option parts. */
   const fieldNodes = new Map<string, HTMLElement[]>();
   const inputs = new Map<string, HTMLInputElement>();
+
+  // ── Consoles (stage К1): a window per console on the scene, kept across scenes ──
+  const consoleDefs = new Map(scenario.consoles.map((c) => [c.id, c]));
+  const consoleWins = new Map<string, { win: ConsoleWindow; stackedOn: Scene | null }>();
+
+  /** Create, move and redraw the console windows of the scene; remove those it does not place. */
+  function drawConsoles(): void {
+    const scene = run.scene();
+    const placed = new Set<string>();
+    for (const p of scene.consoles ?? []) {
+      const def = consoleDefs.get(p.console);
+      if (!def || placed.has(p.console)) continue;
+      placed.add(p.console);
+      let entry = consoleWins.get(p.console);
+      if (!entry) {
+        entry = { win: mountConsole(doc, { run, def, place: p, look, react: (r) => react(r) }), stackedOn: null };
+        consoleWins.set(p.console, entry);
+      }
+      const { win } = entry;
+      // Restack only when the scene changes: moving a focused node in the tree takes its focus away.
+      if (entry.stackedOn !== scene) {
+        const st = fieldStacking(scene, { field: p.console, x: p.x, y: p.y, w: p.w, h: p.h }, media, (id) => run.isVisible(id));
+        const els = scene.elements ?? [];
+        const above = st.host < 0 ? null : els.slice(st.host + 1).map((el) => nodes.get(el.id)).find((n) => n) ?? null;
+        canvas.insertBefore(win.el, above ?? overlay);
+        entry.stackedOn = scene;
+      }
+      win.update(p);
+    }
+    for (const [id, entry] of consoleWins) {
+      if (placed.has(id)) continue;
+      entry.win.destroy();
+      consoleWins.delete(id);
+    }
+  }
   const committed = new Map<string, string>();
   /** The text last pasted into a field since its last commit. */
   const pasted = new Map<string, string>();
@@ -780,6 +816,9 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
         const box = placeBox(p);
         if (box && run.isVisible(`field:${p.field}`)) overlay.append(outline(doc, "tbsim__zonebox", box));
       }
+      for (const p of run.scene().consoles ?? []) {
+        if (run.isVisible(`console:${p.console}`)) overlay.append(outline(doc, "tbsim__zonebox", p));
+      }
     }
     const hint = run.hint();
     if (hint) {
@@ -882,11 +921,16 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   function syncFocus(): void {
     if (run.done()) return;
     const f = run.focused();
+    const con = f?.startsWith("console:") && !run.menuView() ? consoleWins.get(f.slice(8))?.win : undefined;
+    if (con) {
+      if (!con.hasFocus()) con.focus();
+      return;
+    }
     const want = f?.startsWith("field:") && !run.menuView() ? inputs.get(f.slice(6)) : undefined;
     const active = scope.activeElement as HTMLElement | null;
     if (want) {
       if (active !== want && want.style.visibility !== "hidden" && want.tabIndex >= 0 && want.isConnected) want.focus();
-    } else if (active?.classList?.contains("tbsim__input")) {
+    } else if (active?.classList?.contains("tbsim__input") || active?.classList?.contains("tbsim__con-field") || active?.classList?.contains("tbsim__con")) {
       active.blur();
     }
   }
@@ -1008,6 +1052,7 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     if (drawn !== run.scene()) drawScene();
     drawVisibility();
     drawFields();
+    drawConsoles();
     drawOverlay();
     drawBar();
     syncFocus();
@@ -1174,6 +1219,8 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     // The listener sits on the document, where an event from a shadow tree is retargeted to the
     // shadow host: the real target is the first node of the composed path.
     const target = (e.composedPath?.()[0] ?? e.target) as HTMLElement | null;
+    // The console window handles its own keys (`shared/sim/console-view`).
+    if (target?.classList?.contains("tbsim__con-field") || target?.classList?.contains("tbsim__con")) return;
     // An open menu takes the keys even from a field.
     const inInput = target?.classList?.contains("tbsim__input") && !run.menuView();
     // Inside a field only shortcuts reach the scenario; plain typing stays in the field.
@@ -1224,6 +1271,8 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
       doc.removeEventListener("keyup", onKeyUp);
       doc.defaultView?.removeEventListener("resize", onResize);
       fonts?.remove();
+      consoleWins.forEach((e) => e.win.destroy());
+      consoleWins.clear();
       shell.remove();
     },
   };

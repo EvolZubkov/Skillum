@@ -1395,7 +1395,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
         // The second Tab on the same input prints the list.
         if (s.lastTab === text) {
           echoInput(s, promptOf(s), text);
-          printLines(s, "out", c.matches.join("  "));
+          printLines(s, "out", c.matches.join("   "));
           s.lastTab = null;
         } else s.lastTab = text;
       } else s.lastTab = null;

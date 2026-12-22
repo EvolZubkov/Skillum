@@ -231,7 +231,7 @@ describe("консоль в движке: запрос, вывод с задер
     expect(run.consoleKey("router", "Tab", "con")).toMatchObject({ text: "con", matches: [] });
     expect(run.consoleKey("router", "Tab", "e")).toMatchObject({ text: "e", matches: ["enable", "exit", "exec"] });
     run.consoleKey("router", "Tab", "e");
-    expect(texts(run).slice(-2)).toEqual(["router> e", "enable  exit  exec"]);
+    expect(texts(run).slice(-2)).toEqual(["router> e", "enable   exit   exec"]);
     toPriv(run);
     expect(run.consoleKey("router", "Tab", "configure t")).toMatchObject({ text: "configure terminal " });
   });
