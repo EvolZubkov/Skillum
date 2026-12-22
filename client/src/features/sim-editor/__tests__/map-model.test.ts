@@ -2,7 +2,8 @@
  * @module features/sim-editor/__tests__/map-model
  * @description The model of the map (stage Э8, PLAN_sim_e8_map.md, tasks 1, 2 and 5; cards 10.5, 10.7, 10.14 – 10.17,
  * 10.22, 10.28, 11.6): the actions that lead from one scene to another, the lines of a route derived from its
- * milestones, the commands on milestones and arrows, the layout of the cards and the steps of a recording.
+ * milestones, the commands on milestones and arrows, the layout of the cards, the steps of a recording and the marks of
+ * its protocol rows (finding 8 of the Э8 acceptance).
  */
 import { describe, expect, it } from "vitest";
 import type { SimEvent } from "@shared/sim/contract";
@@ -13,7 +14,7 @@ import {
 } from "../document/route-edit";
 import { addRoute } from "../document/routes";
 import { layoutMap } from "../map/map-layout";
-import { RECORD_FIX_ERRORS, RECORD_NO_SCENES, recordBlocker, recordedSteps, recordingScenario } from "../run/record";
+import { RECORD_FIX_ERRORS, RECORD_NO_SCENES, recordBlocker, recordTags, recordedSteps, recordingScenario } from "../run/record";
 import { archiveFilesOf, exampleFull } from "../../../../../tests/helpers/sim-example";
 
 const MON = "monitor-wuxga";
@@ -207,6 +208,12 @@ describe("recording", () => {
       { scene: "list", on: { menu: "file", item: "create" } },
       { scene: "form", on: { field: "topic" } },
       { scene: "form", on: { field: "num" } },
+    ]);
+    // The marks of the same protocol: «веха N» in the order of the milestones, «шаг» on the menu and the replaced value;
+    // the miss, the refusal and the fouling action keep their own rows' marks.
+    const tags = recordTags(events, v);
+    expect([...tags.entries()].sort((a, b) => a[0] - b[0]).map(([i, t]) => `${i}:${t.text}`)).toEqual([
+      "2:веха 1", "3:шаг", "4:веха 2", "5:шаг", "6:веха 3", "7:веха 4",
     ]);
   });
 

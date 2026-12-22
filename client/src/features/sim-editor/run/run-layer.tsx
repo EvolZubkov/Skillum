@@ -15,11 +15,13 @@
  *
  * «Запись маршрута» (stage Э8; card 11.6) is the same layer with `record`: the header says what is recorded, carries
  * «Остановить запись» and «Отменить запись» instead of «К редактированию», the run starts from the start, and the
- * protocol goes to the window on stop, where its actions become the milestones of the route.
+ * protocol goes to the window on stop, where its actions become the milestones of the route. Over the protocol stands
+ * the card of the recording — the route, «вех N» so far and the rules of the recording — and the rows carry «веха N» or
+ * «шаг» (finding 8 of the Э8 acceptance).
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FileSpreadsheet } from "lucide-react";
-import { Button, DataGrid, IconButton, Select, Switch, Tag, Text, type DataGridColumn } from "@skillum/ui-kit";
+import { Button, Card, DataGrid, IconButton, Select, Switch, Tag, Text, type DataGridColumn } from "@skillum/ui-kit";
 import type { Scenario, SimEvent, SimResult } from "@shared/sim/contract";
 import { mountPlayer, type MountedPlayer } from "@shared/sim/player";
 import { protocolRows, protocolTime } from "@shared/sim/protocol-rows";
@@ -28,6 +30,7 @@ import { Icon } from "../window/icons";
 import { RunResult } from "./run-result";
 import { useRunFacts } from "./use-run-facts";
 import { withContextRows, type RunRow } from "./context-rows";
+import { recordTags } from "./record";
 
 /** Where the run starts: the scenario's start, or the scene selected in the window before the run. */
 export type RunStart = "start" | "scene";
@@ -112,13 +115,19 @@ export function RunLayer(p: RunLayerProps) {
   }, [result]);
 
   const facts = useRunFacts(p.scenario, result);
-  const rows = useMemo(() => withContextRows(events, protocolRows(events, view), view), [events, view]);
+  const variant = p.scenario.variants.find((v) => v.id === p.device);
+  const marks = useMemo(() => (p.record && variant ? recordTags(events, variant) : null), [p.record, variant, events]);
+  const rows = useMemo(() => {
+    const base = withContextRows(events, protocolRows(events, view), view);
+    // A recording marks what becomes a milestone and what is only a step; a refusal and a miss keep their own marks.
+    return marks ? base.map((r, i): RunRow => (marks.has(i) ? { ...r, tag: marks.get(i) } : r)) : base;
+  }, [events, view, marks]);
+  const recorded = marks ? [...marks.values()].filter((m) => m.tone === "accent").length : 0;
   const actions = events.filter((e) => ACTION_TYPES.has(e.type)).length;
   const misses = events.filter((e) => e.type === "miss").length;
   const hints = events.filter((e) => e.type === "hint").length;
   const elapsed = result ? result.durationMs : now - startedAt;
   const sceneTitle = p.scene ? view.scenes.find((s) => s.id === p.scene)?.title ?? p.scene : null;
-  const variant = p.scenario.variants.find((v) => v.id === p.device);
 
   const columns: DataGridColumn<RunRow & { i: number }>[] = [
     { key: "time", header: "Время", width: "64px", align: "center", render: (r) => r.time },
@@ -189,6 +198,27 @@ export function RunLayer(p: RunLayerProps) {
         </section>
         <aside className="tb-simed-run__right" aria-label="Протокол прогона">
           {result && <RunResult result={result} scenario={view} facts={facts} />}
+          {p.record && !result && (
+            <Card variant="outlined" size="sm" className="tb-simed-run__result">
+              <div className="ou-card__header">
+                <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
+                  <h2 className="ou-text ou-text--heading-s">{`Маршрут «${p.record.title}»`}</h2>
+                  <span className="tb-simed-run__grow" />
+                  <Tag tone="accent">{`вех ${recorded}`}</Tag>
+                </div>
+              </div>
+              <div className="ou-card__body">
+                <div className="ou-stack ou-stack--gap-2">
+                  <dl className="tb-simed-kv">
+                    <dt>Записывается</dt><dd>каждое принятое действие — веха, по порядку</dd>
+                    <dt>Не вехи</dt><dd>раскрытие и закрытие меню, промахи</dd>
+                    <dt>Вехи до записи</dt><dd>остаются, записанные добавляются</dd>
+                  </dl>
+                  <Text variant="caption" tone="muted">После остановки маршрут открывается на карте: лишние вехи и стрелки — например, между полями, которые заполняются в любом порядке, — снимаются там</Text>
+                </div>
+              </div>
+            </Card>
+          )}
           <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
             <h2 className="ou-text ou-text--heading-s">Протокол</h2>
             <span className="tb-simed-run__grow" />

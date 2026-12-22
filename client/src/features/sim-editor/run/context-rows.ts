@@ -9,8 +9,8 @@ import type { MenuDef, SimEvent } from "@shared/sim/contract";
 import type { ProtocolRow, ProtocolTagTone } from "@shared/sim/protocol-rows";
 import type { PlayableScenario } from "@shared/sim/variant";
 
-/** A protocol row of the window: the shared tones plus «info» for an opened context menu. */
-export type RunRow = Omit<ProtocolRow, "tag"> & { tag?: { text: string; tone: ProtocolTagTone | "info" } };
+/** A protocol row of the window: the shared tones plus «info» for an opened context menu and «neutral» for «шаг» of a recording. */
+export type RunRow = Omit<ProtocolRow, "tag"> & { tag?: { text: string; tone: ProtocolTagTone | "info" | "neutral" } };
 
 /**
  * Rewrites the rows of context menu openings.
