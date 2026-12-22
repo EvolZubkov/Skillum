@@ -27,7 +27,7 @@ describe("карта", () => {
     const onSelect = vi.fn();
     const onOpen = vi.fn();
     const { container } = render(
-      <MapView scenario={s} device={v} selection={null} route="toolbar" pending={null} onSelect={onSelect} onOpenScene={onOpen} onLink={vi.fn()} onAllRoutes={vi.fn()} />,
+      <MapView scenario={s} device={v} selection={null} route="toolbar" pending={null} onSelect={onSelect} onOpenScene={onOpen} onLink={vi.fn()} />,
     );
     expect(container.querySelectorAll("[data-scene]")).toHaveLength(v.scenes.length);
     const hits = container.querySelectorAll(".tb-simed-mapline__hit");
@@ -36,14 +36,17 @@ describe("карта", () => {
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ kind: "milestone", device: MON, route: "toolbar" }));
     fireEvent.doubleClick(screen.getByRole("button", { name: "Сцена «Карточка документа»" }));
     expect(onOpen).toHaveBeenCalledWith("form");
-    // The route drawn alone: its name on the button of the layers, «Все маршруты» next to it.
-    expect(screen.getByRole("button", { name: "Все маршруты" })).toBeTruthy();
+    // The route drawn alone: the legend over the map names it and no other route (finding 6 of the Э8 acceptance).
+    const legend = container.querySelector(".tb-simed-maplegend");
+    expect(legend?.closest(".tb-simed-map")).toBeTruthy();
+    expect(legend?.querySelectorAll(".tb-simed-legend")).toHaveLength(1);
+    expect(legend?.textContent).toContain(v.routes!.find((r) => r.id === "toolbar")!.title);
   });
 
   it("выделенная сцена получает точку для стрелки нового перехода", () => {
     const s = exampleFull();
     const { container } = render(
-      <MapView scenario={s} device={s.variants[0]} selection={{ kind: "scene", device: MON, scene: "home" }} route={null} pending={null} onSelect={vi.fn()} onOpenScene={vi.fn()} onLink={vi.fn()} onAllRoutes={vi.fn()} />,
+      <MapView scenario={s} device={s.variants[0]} selection={{ kind: "scene", device: MON, scene: "home" }} route={null} pending={null} onSelect={vi.fn()} onOpenScene={vi.fn()} onLink={vi.fn()} />,
     );
     expect(container.querySelectorAll("[data-link-from]")).toHaveLength(1);
     expect(container.querySelector("[data-link-from]")?.getAttribute("data-link-from")).toBe("home");

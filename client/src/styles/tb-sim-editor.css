@@ -385,10 +385,12 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 /* ── The map and its second level (stage Э8, PLAN_sim_e8_map.md; cards 10.5 – 10.17, 10.28, 10.29) ── */
 .tb-simed-center:has(> .tb-simed-mapwrap), .tb-simed-center:has(> .tb-simed-level) { overflow: hidden; }
 .tb-simed-mapwrap, .tb-simed-level { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: var(--ou-space-2); }
-.tb-simed-maptools { display: flex; align-items: center; gap: var(--ou-space-2); flex-wrap: wrap; }
+/* An option of the route shown on the map: its mark, then its title. */
+.tb-simed-routeopt { display: inline-flex; align-items: center; gap: var(--ou-space-2); }
 .tb-simed-maplayers { display: inline-flex; align-items: center; gap: var(--ou-space-2); padding: var(--ou-space-1) var(--ou-space-2); border: 1px solid var(--ou-border-soft); border-radius: var(--ou-radius-s); background: var(--ou-bg-elevated); }
-.tb-simed-mapwrap .tb-simed-maplegend { display: flex; flex-wrap: wrap; gap: var(--ou-space-3); font: var(--ou-text-caption); color: var(--ou-fg-muted); }
-.tb-simed-mapwrap .tb-simed-maplegend__item { display: inline-flex; align-items: center; gap: var(--ou-space-1); white-space: nowrap; }
+/* The legend: a card over the map, bottom left, its items in a column (finding 6 of the Э8 acceptance); it never takes the pointer from the map. */
+.tb-simed-mapwrap .tb-simed-maplegend { position: absolute; left: var(--ou-space-3); bottom: var(--ou-space-3); z-index: 3; display: flex; flex-direction: column; gap: var(--ou-space-1); padding: var(--ou-space-2) var(--ou-space-3); font: var(--ou-text-caption); color: var(--ou-fg-muted); box-shadow: var(--ou-shadow-md); pointer-events: none; }
+.tb-simed-mapwrap .tb-simed-maplegend__item { display: flex; align-items: center; gap: var(--ou-space-2); white-space: nowrap; }
 .tb-simed-mapwrap .tb-simed-legend { display: inline-block; width: var(--ou-space-6); height: 0; border-top: 3px solid var(--ou-accent-default); }
 .tb-simed-map { position: relative; flex: 1 1 0; min-height: 240px; overflow: hidden; border: 1px solid var(--ou-border-soft); border-radius: var(--ou-radius-m); background: var(--ou-bg-surface-2); touch-action: none; cursor: grab; }
 .tb-simed-map.is-linking { cursor: crosshair; }

@@ -9,10 +9,13 @@
  * The point on the right edge of the selected card starts the arrow of a new transition: released on another card it
  * asks the window which route and which action (cards 10.9, 10.22). Esc drops the arrow.
  *
+ * The tools of the map stand on the toolbar of the window (finding 6 of the Э8 acceptance, owner decision 2026-10-17):
+ * the map gives its scale through {@link MapViewHandle} and `onScale`; the legend is a card over the map, bottom left.
+ *
  * The map draws, it does not edit: every change goes through the callbacks.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Button, IconButton, Text } from "@skillum/ui-kit";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Text } from "@skillum/ui-kit";
 import type { Scenario, Variant } from "@shared/sim/contract";
 import { routeLines } from "../document/route-edit";
 import type { Selection } from "../document/selection";
@@ -53,9 +56,24 @@ export interface MapViewProps {
   onLink: (from: string, to: string, at: { x: number; y: number }) => void;
   /** The arrow of a new transition is being drawn from a scene; `null` — it is released or cancelled. */
   onLinkDrag?: (from: string | null) => void;
-  /** «Все маршруты»: the selection goes to the routes of the device (decision 85). */
-  onAllRoutes: () => void;
+  /** The scale of the map changed: the toolbar shows it. */
+  onScale?: (scale: number) => void;
 }
+
+/** The scale of the map, driven from the toolbar of the window. */
+export interface MapViewHandle {
+  /** Fit the whole map into its field. */
+  fit: () => void;
+  /** One step in (`1`) or out (`-1`). */
+  zoom: (dir: 1 | -1) => void;
+  /** A scale picked in the list. */
+  zoomTo: (scale: number) => void;
+}
+
+/** The limits of the scale of the map and one step of «−» and «+». */
+const MIN_SCALE = 0.2;
+const MAX_SCALE = 2;
+const ZOOM_STEP = 1.25;
 
 /** A line as drawn: its route, milestone, ends and its offset among parallel lines. */
 interface DrawnLine {
@@ -119,9 +137,10 @@ function linePath(a: { x: number; y: number }, b: { x: number; y: number }, off:
  * The map.
  *
  * @param p - The device, the selection and the ways out.
+ * @param ref - The scale, driven from the toolbar.
  * @returns The map.
  */
-export function MapView(p: MapViewProps) {
+export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(p, ref) {
   const { scenario, device } = p;
   const layout = useMemo(() => layoutMap(scenario, device), [scenario, device]);
   const at = useCallback((scene: string) => {
@@ -160,7 +179,7 @@ export function MapView(p: MapViewProps) {
     const el = box.current;
     if (!el) return;
     const k = Math.min(1, (el.clientWidth - 16) / width, (el.clientHeight - 16) / height);
-    const scale = Math.max(0.2, k);
+    const scale = Math.max(MIN_SCALE, k);
     setView({ scale, x: (el.clientWidth - width * scale) / 2, y: Math.max(8, (el.clientHeight - height * scale) / 2) });
   }, [width, height]);
   const fitted = useRef(false);
@@ -172,11 +191,22 @@ export function MapView(p: MapViewProps) {
   const zoomTo = (scale: number) => {
     const el = box.current;
     if (!el) return;
-    const s = Math.max(0.2, Math.min(2, scale));
+    const s = Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale));
     const cx = el.clientWidth / 2;
     const cy = el.clientHeight / 2;
     setView((v) => ({ scale: s, x: cx - ((cx - v.x) / v.scale) * s, y: cy - ((cy - v.y) / v.scale) * s }));
   };
+  const zoomRef = useRef(zoomTo);
+  zoomRef.current = zoomTo;
+  const scaleRef = useRef(view.scale);
+  scaleRef.current = view.scale;
+  useImperativeHandle(ref, () => ({
+    fit,
+    zoom: (dir) => zoomRef.current(scaleRef.current * (dir > 0 ? ZOOM_STEP : 1 / ZOOM_STEP)),
+    zoomTo: (scale) => zoomRef.current(scale),
+  }), [fit]);
+  const onScale = p.onScale;
+  useEffect(() => { onScale?.(view.scale); }, [view.scale, onScale]);
 
   // A drag: panning the empty map, or the arrow of a new transition from the point of the selected card.
   const drag = useRef<{ kind: "pan"; sx: number; sy: number; vx: number; vy: number } | { kind: "link"; from: string } | null>(null);
@@ -255,30 +285,6 @@ export function MapView(p: MapViewProps) {
 
   return (
     <div className="tb-simed-mapwrap">
-      <div className="tb-simed-maptools">
-        <span className="tb-simed-maplayers" title={one ? `Показан маршрут «${one.title}»` : "Показаны все маршруты устройства"}>
-          {one
-            ? <><span className="tb-simed-layer__swatch" style={{ background: oneColor }} /><Text variant="body-s">{one.title}</Text></>
-            : <><Icon name="layers" size={14} /><Text variant="body-s">{routes.length ? "Все маршруты" : "Маршрутов нет"}</Text></>}
-        </span>
-        {one && <Button variant="ghost" size="s" onClick={p.onAllRoutes}>Все маршруты</Button>}
-        <div className="tb-simed-maplegend" aria-label="Легенда">
-          {(one ? [one] : routes).map((r) => (
-            <span key={r.id} className="tb-simed-maplegend__item">
-              <span className="tb-simed-legend" style={{ borderTopColor: routeColor(routes.indexOf(r)) }} />
-              {r.title}
-            </span>
-          ))}
-          <span className="tb-simed-maplegend__item"><Icon name="circle-play" size={14} />старт</span>
-          <span className="tb-simed-maplegend__item"><Icon name="circle-stop" size={14} />конец</span>
-        </div>
-        <span className="ou-grow" />
-        <IconButton icon={<Icon name="minus" />} aria-label="Уменьшить" title="Уменьшить" size="s" onClick={() => zoomTo(view.scale / 1.25)} />
-        <Text variant="body-s" tone="muted">{`${Math.round(view.scale * 100)} %`}</Text>
-        <IconButton icon={<Icon name="plus" />} aria-label="Увеличить" title="Увеличить" size="s" onClick={() => zoomTo(view.scale * 1.25)} />
-        <Button variant="ghost" size="s" onClick={() => zoomTo(1)}>100 %</Button>
-        <Button variant="ghost" size="s" leadingIcon={<Icon name="maximize" size={14} />} onClick={fit}>Вписать</Button>
-      </div>
       <div
         ref={box}
         className={`tb-simed-map${arrow ? " is-linking" : ""}`}
@@ -371,6 +377,16 @@ export function MapView(p: MapViewProps) {
             );
           })}
         </div>
+        <div className="ou-card ou-card--outlined tb-simed-maplegend" aria-label="Легенда">
+          {(one ? [one] : routes).map((r) => (
+            <span key={r.id} className="tb-simed-maplegend__item">
+              <span className="tb-simed-legend" style={{ borderTopColor: routeColor(routes.indexOf(r)) }} />
+              {r.title}
+            </span>
+          ))}
+          <span className="tb-simed-maplegend__item"><Icon name="circle-play" size={14} />старт</span>
+          <span className="tb-simed-maplegend__item"><Icon name="circle-stop" size={14} />конец</span>
+        </div>
       </div>
       <Text variant="caption" tone="muted">
         {one
@@ -379,4 +395,4 @@ export function MapView(p: MapViewProps) {
       </Text>
     </div>
   );
-}
+});

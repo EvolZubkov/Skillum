@@ -7,9 +7,12 @@
  * stand in place and are disabled (plan Э2, decision Э2-9). Stage Э3 brings the canvas tools to life: «Выбор» and
  * the three zone shapes, «Показывать зоны действий», the scale (decisions Э3-6, Э3-7); the gallery view has neither
  * the canvas tools nor the scale (decision Э3-17). Stage Э4 brings «Место поля» and «Показывать поля» (decision Э4-7).
+ * Stage Э8: on the map the same place holds the tools of the map (finding 6 of the Э8 acceptance, owner decision
+ * 2026-10-17; card 10.5): «Миникарта» and «Упорядочить автоматически», the views «Маршруты» and «Переходы», the route
+ * shown, «Подсветить оптимум» and the scale. The tools of the next step of Э8 stand disabled (rule Э2-9).
  */
 import type { ReactNode } from "react";
-import { IconButton, Select, Separator, Tag } from "@skillum/ui-kit";
+import { IconButton, SegmentedControl, Select, Separator, Tag } from "@skillum/ui-kit";
 import { shortcutOf, type KeyCommand } from "../keymap";
 import { Icon } from "./icons";
 import { NO_SCENES, type MenuCommand } from "./menus";
@@ -19,6 +22,26 @@ import { scaleLabel } from "../canvas/scene-canvas";
 
 /** The scales of the zoom list besides «Вписать в окно». */
 const ZOOM_PRESETS = [0.5, 1, 1.5, 2];
+
+/** Why a tool of the next step of the editor stands disabled (rule Э2-9). */
+const LATER = "Появится на следующих этапах редактора";
+
+/** The value of «Все маршруты» in the list of the route shown on the map. */
+const ALL_ROUTES = "";
+
+/** The tools of the map on the toolbar (finding 6 of the Э8 acceptance). */
+export interface MapTools {
+  /** The routes of the device, with their layer colours. */
+  routes: { id: string; title: string; color: string }[];
+  /** The route shown alone; `null` — every route. */
+  route: string | null;
+  /** A route picked in the list; `null` — «Все маршруты». */
+  onRoute: (route: string | null) => void;
+  /** The scale of the map. */
+  scale: number;
+  /** A scale picked in the list. */
+  onZoom: (scale: number) => void;
+}
 
 /** The view of the centre. */
 export type EditorView = "scene" | "map" | "gallery";
@@ -65,6 +88,8 @@ export interface ToolbarProps {
   onZoom?: (scale: number) => void;
   /** Why the test run cannot start; `null` or absent — it can (decision Э5-2). */
   runHint?: string | null;
+  /** The map of a device is shown: its tools stand in place of the canvas tools. */
+  map?: MapTools;
 }
 
 /**
@@ -162,6 +187,7 @@ export function Toolbar(p: ToolbarProps) {
           <Sep />
         </>
       )}
+      {p.map && <MapToolbar map={p.map} onCommand={run} />}
       <span className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
         <Tool icon="bug" label="Проверки" active={p.checksOpen} style={{ color: checksColor }} onClick={() => run("toggleChecks")} />
         {p.errors > 0 && <Tag tone="error" size="s">{String(p.errors)}</Tag>}
@@ -185,6 +211,60 @@ export function Toolbar(p: ToolbarProps) {
         <Tool icon="panel-right" label={tip("Панель свойств", "toggleRight")} active={p.rightPanel} onClick={() => run("toggleRight")} />
       </Group>
     </div>
+  );
+}
+
+/**
+ * The tools of the map (card 10.5): the toggles of the next step, the views, the route shown, the optimum, the scale.
+ *
+ * @param p - The map tools and the commands of the window.
+ * @returns The tools, each group followed by a rule.
+ */
+function MapToolbar(p: { map: MapTools; onCommand: (c: MenuCommand) => void }) {
+  const { map } = p;
+  // The mark stands inside the label, so the closed list shows it too: the layers icon or the colour of the route.
+  const option = (value: string, title: string, mark: ReactNode) => ({
+    value,
+    label: <span className="tb-simed-routeopt">{mark}{title}</span>,
+    searchText: title,
+  });
+  const layers = <Icon name="layers" size={16} />;
+  const options = map.routes.length
+    ? [option(ALL_ROUTES, "Все маршруты", layers), ...map.routes.map((r) => option(r.id, r.title, <span className="tb-simed-layer__swatch" style={{ background: r.color }} />))]
+    : [option(ALL_ROUTES, "Маршрутов нет", layers)];
+  return (
+    <>
+      <Group>
+        <Tool icon="map" label="Миникарта" title={`Миникарта — ${LATER.toLowerCase()}`} disabled />
+        <Tool icon="layout-grid" label="Упорядочить автоматически" title={`Упорядочить автоматически — ${LATER.toLowerCase()}`} disabled />
+      </Group>
+      <Sep />
+      {/* Icons only, the names in the tips: with labels the toolbar does not fit a 1536 px window (owner, 2026-12-22). */}
+      <SegmentedControl
+        size="s"
+        iconOnly
+        aria-label="Вид карты"
+        value="routes"
+        items={[
+          { value: "routes", label: "Маршруты", ariaLabel: "Маршруты", icon: <span title="Маршруты" style={{ display: "inline-flex" }}><Icon name="route" size={16} /></span> },
+          { value: "transitions", label: "Переходы", ariaLabel: "Переходы", disabled: true, icon: <span title={`Переходы — ${LATER.toLowerCase()}`} style={{ display: "inline-flex" }}><Icon name="arrow-right-left" size={16} /></span> },
+        ]}
+      />
+      <Sep />
+      <span style={{ display: "inline-flex", ["--ou-select-min-width" as string]: "160px" }}>
+        <Select
+          aria-label="Маршрут на карте"
+          options={options}
+          value={map.route ?? ALL_ROUTES}
+          disabled={!map.routes.length}
+          onChange={(v) => map.onRoute(v === ALL_ROUTES ? null : v)}
+        />
+      </span>
+      <Tool icon="sparkles" label="Подсветить оптимум" title={`Подсветить оптимум — ${LATER.toLowerCase()}`} disabled />
+      <Sep />
+      <ZoomControl scale={map.scale} onCommand={p.onCommand} onZoom={map.onZoom} />
+      <Sep />
+    </>
   );
 }
 

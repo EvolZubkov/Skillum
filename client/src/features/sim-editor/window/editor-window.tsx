@@ -89,7 +89,7 @@ import {
 } from "../tree/row-menus";
 import { addRoute, deleteRoute, duplicateRoute, moveRoute, setRouteProps } from "../document/routes";
 import { actionsTo, addMilestone, addRouteLink, mergeRecorded, removeMilestone, toggleMilestone, type SceneAction } from "../document/route-edit";
-import { MapView, type PendingLink } from "../map/map-view";
+import { MapView, type MapViewHandle, type PendingLink } from "../map/map-view";
 import { SceneLevel } from "../map/scene-level";
 import { recordBlocker, recordedSteps, recordingScenario } from "../run/record";
 import { useOptimum } from "../routes/use-optimum";
@@ -120,7 +120,7 @@ import { readPanels, togglePart, writePanels, type PanelPrefs } from "./panels";
 import { PopupMenu } from "./popup-menu";
 import { saveStatus } from "./save-status";
 import { Dock, scenarioSummary } from "./statusbar";
-import { Toolbar, type EditorView } from "./toolbar";
+import { Toolbar, type EditorView, type MapTools } from "./toolbar";
 import { useChecks } from "./use-checks";
 import { RunLayer, type RunStart } from "../run/run-layer";
 import { downloadRunProtocol } from "../run/export-protocol";
@@ -433,6 +433,9 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const menubar = useRef<MenubarHandle>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const canvas = useRef<SceneCanvasHandle>(null);
+  /** The map of a device, while it is shown: the scale buttons of the toolbar drive it (finding 6 of the Э8 acceptance). */
+  const mapView = useRef<MapViewHandle>(null);
+  const [mapScale, setMapScale] = useState(1);
   const [tool, setTool] = useState<CanvasTool>("select");
   const [showZones, setShowZones] = useState(true);
   const [showFields, setShowFields] = useState(true);
@@ -1746,9 +1749,9 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "toolEllipse": setTool("ellipse"); return;
       case "toolPolygon": setTool("polygon"); return;
       case "showZones": setShowZones((v) => !v); return;
-      case "fitWindow": canvas.current?.fit(); return;
-      case "zoomIn": canvas.current?.zoom(1); return;
-      case "zoomOut": canvas.current?.zoom(-1); return;
+      case "fitWindow": if (mapView.current) mapView.current.fit(); else canvas.current?.fit(); return;
+      case "zoomIn": if (mapView.current) mapView.current.zoom(1); else canvas.current?.zoom(1); return;
+      case "zoomOut": if (mapView.current) mapView.current.zoom(-1); else canvas.current?.zoom(-1); return;
       default:
     }
     switch (cmd) {
@@ -2410,6 +2413,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const deleting = askDelete ? present.variants.find((v) => v.id === askDelete.device)?.scenes.find((x) => x.id === askDelete.scene) : undefined;
 
   let center: React.ReactNode;
+  let mapTools: MapTools | undefined;
   if (view === "map") {
     const mapDev = variant && !noScenes ? variant : undefined;
     const routeId = mapDev ? activeRouteOf(mapDev.id) : null;
@@ -2447,8 +2451,24 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       );
     } else {
       const pending: PendingLink | null = linkAsk && linkAsk.device === mapDev.id ? { from: linkAsk.from, to: linkAsk.to } : null;
+      const devRoutes = mapDev.routes ?? [];
+      mapTools = {
+        routes: devRoutes.map((r, i) => ({ id: r.id, title: r.title, color: routeColor(i) })),
+        route: routeId,
+        // A route picked on the toolbar is selected as in the tree; «Все маршруты» selects the routes of the device (decision 85).
+        onRoute: (id) => dispatch({
+          type: "select",
+          where: id
+            ? { kind: "route", device: mapDev.id, route: id }
+            : { kind: "section", section: "routes", device: present.variants.length > 1 ? mapDev.id : undefined },
+        }),
+        scale: mapScale,
+        onZoom: (z) => mapView.current?.zoomTo(z),
+      };
       center = (
         <MapView
+          ref={mapView}
+          onScale={setMapScale}
           scenario={present}
           device={mapDev}
           selection={sel}
@@ -2458,7 +2478,6 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           onOpenScene={setMapScene}
           onLink={(from, to, at) => onMapLink(mapDev.id, from, to, at)}
           onLinkDrag={(from) => setLinkDrag(from ? { device: mapDev.id, from } : null)}
-          onAllRoutes={() => dispatch({ type: "select", where: { kind: "section", section: "routes", device: present.variants.length > 1 ? mapDev.id : undefined } })}
         />
       );
     }
@@ -2580,6 +2599,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         leftPanel={prefs.left}
         rightPanel={prefs.right}
         runHint={runHint}
+        map={mapTools}
         onCommand={run}
       />
       {opened.readError && (
