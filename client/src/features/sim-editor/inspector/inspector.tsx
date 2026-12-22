@@ -42,7 +42,7 @@ import { renameStage } from "../document/stages";
 const STAGE_DELETE_LATER = "Появится на следующих этапах редактора";
 import type { Pipette } from "./look-fields";
 import { GoalCheckPanel, GoalPanel, OperationPanel, ScenarioPanel } from "./scenario-panels";
-import { MilestonePanel, RouteSummary, RoutesPanel, SceneMilestones } from "./route-panels";
+import { MilestonePanel, RouteSummary, RoutesPanel, SceneMilestones, SceneRoutes } from "./route-panels";
 import type { OptimumState } from "../routes/use-optimum";
 import { finishPlaces, type EventPlace } from "./goal-facts";
 import { goalCheckName } from "../document/goal";
@@ -210,8 +210,11 @@ export interface InspectorProps {
   recordHint?: (device: string) => string | null;
   /** An arrow of the selected route is being laid on the map: what it waits for (card 10.28). */
   routeHint?: string | null;
-  /** The scene open on the second level of the map: the selected route shows «Вехи в сцене» of it (card 10.14). */
-  level?: { device: string; scene: string } | null;
+  /**
+   * The scene open on the second level of the map: the selected route shows «Вехи в сцене» of it (card 10.14); without a
+   * route, «Вехи маршрутов в сцене» of the routes `shown` by the layers (card 10.23).
+   */
+  level?: { device: string; scene: string; shown?: string[] } | null;
   /** Not 0: a font problem was gone to — the look opens with «Шрифты»; each new value opens it again (decision Э4-12). */
   lookFonts?: number;
   /** A preset was picked for a device: the window applies it, or asks first (decision Э4-19, card 9.10). */
@@ -255,6 +258,13 @@ export interface InspectorProps {
 
 /** The inspector. */
 export function Inspector(p: InspectorProps) {
+  const lv = p.level;
+  const lvSel = p.selection;
+  // The second level without a route chosen: the routes of the scene (card 10.23).
+  if (lv && !p.pendingPlace && (!lvSel || (lvSel.kind === "scene" && lvSel.scene === lv.scene) || (lvSel.kind === "section" && lvSel.section === "routes"))) {
+    const v = p.scenario.variants.find((x) => x.id === lv.device);
+    if (v) return <SceneRoutes scenario={p.scenario} device={v} scene={lv.scene} shown={lv.shown ?? []} onSelect={p.onSelect} />;
+  }
   if (!p.selection) return null;
   const pending = p.pendingPlace;
   const newKey = pending ? null : p.newKey;

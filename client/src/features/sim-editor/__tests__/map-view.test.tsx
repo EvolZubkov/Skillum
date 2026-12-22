@@ -15,7 +15,7 @@ import { addRoute } from "../document/routes";
 import { mergeRecorded, routeIn, routeLines, toggleMilestone } from "../document/route-edit";
 import { MapView } from "../map/map-view";
 import { SceneLevel } from "../map/scene-level";
-import { MilestonePanel, SceneMilestones } from "../inspector/route-panels";
+import { MilestonePanel, SceneMilestones, SceneRoutes, sceneMarksText } from "../inspector/route-panels";
 import { recordedSteps, recordingScenario } from "../run/record";
 import { archiveFilesOf, exampleFull } from "../../../../../tests/helpers/sim-example";
 import { fillCard, saveAndConfirm, startRun, toCardByButton } from "../../../../../tests/helpers/sim-drive";
@@ -141,8 +141,64 @@ describe("вторая веха входа (решение 98)", () => {
   });
 });
 
+describe("вехи всех маршрутов на втором уровне (10.23)", () => {
+  it("флажки всех показанных маршрутов своими цветами, на одной цели — рядом; клик по цели спрашивает маршрут", () => {
+    const s = exampleFull();
+    const v = s.variants[0];
+    const routes = v.routes!.filter((r) => r.milestones.some((m) => m.scene === "form"));
+    expect(routes.length).toBeGreaterThan(1);
+    const colors = ["red", "blue", "green", "orange", "purple"];
+    const others = routes.map((r, i) => ({ route: r, color: colors[i] }));
+    const onAsk = vi.fn();
+    const onToggle = vi.fn();
+    const { container } = render(
+      <SceneLevel scenario={s} device={v} scene="form" route={null} color="red" others={others} onAsk={onAsk} selection={null} onSelect={vi.fn()} onToggle={onToggle} onLink={vi.fn()} onBack={vi.fn()} />,
+    );
+    const flags = [...container.querySelectorAll<HTMLElement>(".tb-simed-level__flag")];
+    const expected = routes.reduce((n, r) => n + r.milestones.filter((m) => m.scene === "form").length, 0);
+    expect(flags).toHaveLength(expected);
+    expect(new Set(flags.map((f) => f.style.getPropertyValue("--tb-route"))).size).toBe(routes.length);
+    // No two flags stand on one spot.
+    const spots = flags.map((f) => `${f.style.left}/${f.style.top}`);
+    expect(new Set(spots).size).toBe(spots.length);
+    // The legend names every route shown.
+    const legend = container.querySelector(".tb-simed-scenelegend")!.textContent;
+    for (const r of routes) expect(legend).toContain(r.title);
+    const target = container.querySelector<HTMLButtonElement>(".tb-simed-level__target")!;
+    expect(target.disabled).toBe(false);
+    fireEvent.click(target);
+    expect(onAsk).toHaveBeenCalledWith(expect.anything(), target.getAttribute("aria-label"), expect.anything());
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+
+  it("панель «Вехи маршрутов в сцене»: строка на маршрут с числом вех, клик открывает маршрут", () => {
+    const s = exampleFull();
+    const v = s.variants[0];
+    const shown = v.routes!.map((r) => r.id);
+    const onSelect = vi.fn();
+    render(<SceneRoutes scenario={s} device={v} scene="form" shown={shown.slice(1)} onSelect={onSelect} />);
+    expect(screen.queryByRole("button", { name: `Маршрут «${v.routes![0].title}»` })).toBeNull();
+    const r = v.routes![1];
+    const row = screen.getByRole("button", { name: `Маршрут «${r.title}»` });
+    const n = r.milestones.filter((m) => m.scene === "form").length;
+    expect(row.textContent).toContain(sceneMarksText(n, (r.traps ?? []).filter((t) => t.scene === "form").length));
+    fireEvent.click(row);
+    expect(onSelect).toHaveBeenCalledWith({ kind: "route", device: MON, route: r.id });
+    expect(screen.getByText("Клик по зоне или полю ставит веху: сначала редактор спросит, для какого маршрута.")).toBeTruthy();
+  });
+
+  it("число вех словами", () => {
+    expect(sceneMarksText(0, 0)).toBe("вех нет");
+    expect(sceneMarksText(1, 0)).toBe("1 веха");
+    expect(sceneMarksText(3, 0)).toBe("3 вехи");
+    expect(sceneMarksText(5, 1)).toBe("5 вех и провал");
+    expect(sceneMarksText(11, 2)).toBe("11 вех и 2 провала");
+    expect(sceneMarksText(21, 5)).toBe("21 веха и 5 провалов");
+  });
+});
+
 describe("второй уровень", () => {
-  it("клик по зоне, полю и входу ставит веху выбранного маршрута; без маршрута цели погашены", () => {
+  it("клик по зоне, полю и входу ставит веху выбранного маршрута; без маршрута и показанных маршрутов цели погашены", () => {
     const s = exampleFull();
     const v = s.variants[0];
     const route = routeIn(s, MON, "toolbar")!;
@@ -161,7 +217,7 @@ describe("второй уровень", () => {
       <SceneLevel scenario={s} device={v} scene="form" route={null} color="red" selection={null} onSelect={vi.fn()} onToggle={onToggle} onLink={vi.fn()} onBack={vi.fn()} />,
     );
     expect((screen.getByRole("button", { name: "Сохранить и закрыть" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText(/Выберите маршрут в дереве/)).toBeTruthy();
+    expect(screen.getByText(/Маршруты скрыты слоями карты/)).toBeTruthy();
   });
 
   it("Esc и «Карта» в крошках возвращают на карту", () => {

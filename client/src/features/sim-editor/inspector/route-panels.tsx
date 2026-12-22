@@ -358,6 +358,98 @@ export function SceneMilestones(p: SceneMilestonesProps) {
   );
 }
 
+/**
+ * How many milestones a route has in a scene, in words: «3 вехи», «5 вех и провал», «вех нет».
+ *
+ * @param n - The milestones in the scene.
+ * @param traps - The traps of the route in the scene.
+ * @returns The words.
+ */
+export function sceneMarksText(n: number, traps: number): string {
+  const ms = n === 0 ? "вех нет" : `${n} ${plural(n, "веха", "вехи", "вех")}`;
+  if (!traps) return ms;
+  return `${ms} и ${traps === 1 ? "провал" : `${traps} ${plural(traps, "провал", "провала", "провалов")}`}`;
+}
+
+/**
+ * The Russian plural form of a count.
+ *
+ * @param n - The count.
+ * @param one - The form for 1, 21…
+ * @param few - The form for 2–4, 22–24…
+ * @param many - The form for 5–20, 25…
+ * @returns The form.
+ */
+function plural(n: number, one: string, few: string, many: string): string {
+  const d = n % 10;
+  const h = n % 100;
+  if (d === 1 && h !== 11) return one;
+  if (d >= 2 && d <= 4 && (h < 12 || h > 14)) return few;
+  return many;
+}
+
+/** Props of {@link SceneRoutes}. */
+export interface SceneRoutesProps {
+  scenario: Scenario;
+  device: Variant;
+  /** The scene open on the second level of the map. */
+  scene: string;
+  /** The routes the layers of the map show. */
+  shown: string[];
+  onSelect: (sel: Selection) => void;
+}
+
+/**
+ * «Вехи маршрутов в сцене» on the second level of the map without a route selected (card 10.23): a row per route the
+ * layers show — its colour, title and how many milestones it has here; a row opens «Вехи в сцене» of its route.
+ *
+ * @param p - The scene, the routes shown and the selection.
+ * @returns The panel.
+ */
+export function SceneRoutes(p: SceneRoutesProps) {
+  const { device } = p;
+  const routes = device.routes ?? [];
+  const sc = device.scenes.find((x) => x.id === p.scene);
+  const shown = routes.filter((r) => p.shown.includes(r.id));
+  const open = (route: string) => p.onSelect({ kind: "route", device: device.id, route });
+  return (
+    <div className="ou-formgroup ou-formgroup--one">
+      <div>
+        <Text variant="caption" tone="muted">{`Карта › ${sc?.title ?? p.scene}`}</Text>
+        <h2 className="ou-text ou-text--heading-m">Вехи маршрутов в сцене</h2>
+      </div>
+      {shown.length ? (
+        <div className="ou-stack ou-stack--gap-0">
+          {shown.map((r) => (
+            <div
+              key={r.id}
+              className="tb-simed-routescene"
+              role="button"
+              tabIndex={0}
+              aria-label={`Маршрут «${r.title}»`}
+              onClick={() => open(r.id)}
+              onKeyDown={(e) => { if (e.key === "Enter") open(r.id); }}
+            >
+              <span className="tb-simed-layer__swatch" style={{ background: routeColor(routes.indexOf(r)) }} />
+              <Text variant="body-s">{r.title}</Text>
+              <span className="ou-grow" />
+              <Text variant="caption" tone="muted">
+                {sceneMarksText(r.milestones.filter((m) => m.scene === p.scene).length, (r.traps ?? []).filter((t) => t.scene === p.scene).length)}
+              </Text>
+              <Icon name="chevron-right" size={14} />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <Text variant="body-s" tone="muted">
+          {routes.length ? "Маршруты скрыты слоями карты: включите их на панели инструментов." : "У устройства нет маршрутов: «+» у «Маршрутов» в дереве."}
+        </Text>
+      )}
+      <Text variant="caption" tone="muted">Клик по зоне или полю ставит веху: сначала редактор спросит, для какого маршрута.</Text>
+    </div>
+  );
+}
+
 /** Props of {@link MilestonePanel}. */
 export interface MilestonePanelProps {
   scenario: Scenario;

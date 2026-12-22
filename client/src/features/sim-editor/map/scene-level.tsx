@@ -17,6 +17,10 @@
  * dashed and faded. «Редактировать сцену» and the route shown stand on the toolbar of the window (finding 7). A zone of an
  * element hidden on entering the scene stays a target — a reaction shows it to the participant — but is dotted, with a
  * tip naming the element (discrepancy 7 of the Э8 plan).
+ *
+ * Without a route selected the level shows the milestones and order arrows of every route the layers of the map show,
+ * each in its colour; flags of several routes on one target stand side by side (card 10.23). A click on a zone, a field
+ * place or the entry then asks the window which route the milestone is for; arrows are drawn with a route selected.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Breadcrumbs, Text } from "@skillum/ui-kit";
@@ -36,6 +40,10 @@ export interface SceneLevelProps {
   /** The route the milestones are put to; `null` — none chosen. */
   route: Route | null;
   color: string;
+  /** Without a route chosen: the routes the layers show, with their colours (card 10.23). */
+  others?: { route: Route; color: string }[];
+  /** Without a route chosen, a click on a target: the window asks which route the milestone is for (card 10.23). */
+  onAsk?: (on: EventRef, title: string, at: { x: number; y: number }) => void;
   selection: Selection | null;
   onSelect: (sel: Selection) => void;
   /** A click on a zone, a field place or the entry: put or take a milestone. */
@@ -113,7 +121,12 @@ export function SceneLevel(p: SceneLevelProps) {
       box: { x: f.x!, y: f.y!, w: f.w!, h: f.h! }, round: false, field: true,
     })),
   ];
-  const mine = (p.route?.milestones ?? []).filter((m) => m.scene === p.scene);
+  // The routes drawn: the chosen one, else every route the layers show (card 10.23).
+  const layers = p.route ? [{ route: p.route, color: p.color }] : p.others ?? [];
+  const multi = !p.route && layers.length > 0;
+  const placed = layers.map((l) => ({ ...l, mine: l.route.milestones.filter((m) => m.scene === p.scene) }));
+  const mine = placed[0] && p.route ? placed[0].mine : [];
+  const all = placed.flatMap((l, li) => l.mine.map((m) => ({ m, li })));
   // The overlay works in pixels of the frame on screen: flags and circles keep their size at any scale.
   const fw = size.w * k;
   const fh = size.h * k;
@@ -122,26 +135,28 @@ export function SceneLevel(p: SceneLevelProps) {
   const CIRCLE = 28;
   const inX = -SIDE / 2;
   const outX = fw + SIDE / 2;
-  /** Where the flag of a milestone stands: the top right corner of its target, or on the entry circle. */
-  const flagAt = (m: Milestone): { x: number; y: number } | null => {
-    if (m.on === "enter") {
-      const twins = mine.filter((x) => x.on === "enter");
-      const i = twins.indexOf(m);
-      return { x: inX + (i - (twins.length - 1) / 2) * FLAG * 1.2, y: entryY };
-    }
+  /**
+   * Where the flag of a milestone stands: the top right corner of its target, or on the entry circle; flags of several
+   * milestones on one target (entry milestones of a route, milestones of several routes) stand side by side.
+   */
+  const flagAt = (m: Milestone, li: number): { x: number; y: number } | null => {
+    const twins = all.filter((x) => (m.on === "enter" ? x.m.on === "enter" : x.m.on !== "enter" && sameOn(x.m.on, m.on)));
+    const i = twins.findIndex((x) => x.m === m && x.li === li);
+    const shift = (i - (twins.length - 1) / 2) * FLAG * 1.1;
+    if (m.on === "enter") return { x: inX + shift, y: entryY };
     const t = targets.find((x) => sameOn(x.on, m.on));
-    return t ? { x: (t.box.x + t.box.w) * k, y: t.box.y * k } : null;
+    return t ? { x: (t.box.x + t.box.w) * k + shift, y: t.box.y * k } : null;
   };
-  const endAt = (id: string): { x: number; y: number } | null => {
+  const endAt = (id: string, li = 0): { x: number; y: number } | null => {
     if (id === `in:${p.scene}`) return { x: inX, y: entryY };
     if (id === `out:${p.scene}`) return { x: outX, y: entryY };
-    const m = mine.find((x) => x.id === id);
-    return m ? flagAt(m) : null;
+    const m = placed[li]?.mine.find((x) => x.id === id);
+    return m ? flagAt(m, li) : null;
   };
   const sel = p.selection;
   const selMs = sel?.kind === "milestone" && p.route && sel.route === p.route.id ? sel.milestone : null;
-  const hasOn = (on: EventRef) => mine.some((m) => sameOn(m.on, on));
-  const enterOn = mine.some((m) => m.on === "enter");
+  const hasOn = (on: EventRef) => all.some(({ m }) => sameOn(m.on, on));
+  const enterOn = all.some(({ m }) => m.on === "enter");
   const entries = mine.filter((m) => m.on === "enter").length;
 
   const toScene = (cx: number, cy: number) => {
@@ -171,22 +186,32 @@ export function SceneLevel(p: SceneLevelProps) {
     if (to && to !== d.from) p.onLink(d.from, to);
   };
 
-  const links = (p.route?.links ?? []).map((l) => ({ l, a: endAt(l.from), b: endAt(l.to) })).filter((x) => x.a && x.b);
+  const links = placed.flatMap((pl, li) => (pl.route.links ?? []).map((l) => ({ l, li, color: pl.color, a: endAt(l.from, li), b: endAt(l.to, li) })))
+    .filter((x) => x.a && x.b);
   const title = sc.title ?? sc.id;
   const hint = p.route
     ? `Вехи маршрута «${p.route.title}»: клик по зоне, полю или входу — поставить или убрать веху · тяните от флажка к другому или к выходу — порядок · Esc — к карте`
-    : "Выберите маршрут в дереве, чтобы ставить вехи · Esc — к карте";
+    : multi
+      ? "Вехи всех показанных маршрутов: клик по зоне, полю или входу — сначала выбрать маршрут · стрелки порядка — у маршрута, выделенного в дереве · Esc — к карте"
+      : (p.device.routes ?? []).length
+        ? "Маршруты скрыты слоями карты: включите их на панели инструментов или выберите маршрут в дереве · Esc — к карте"
+        : "Выберите маршрут в дереве, чтобы ставить вехи · Esc — к карте";
+  /** A click on a target: put or take a milestone of the chosen route, or ask which route (card 10.23). */
+  const hit = (on: EventRef, name: string, e: { clientX: number; clientY: number }) => {
+    if (p.route) p.onToggle(on);
+    else if (multi) p.onAsk?.(on, name, { x: e.clientX, y: e.clientY });
+  };
 
   return (
     <div className="tb-simed-level">
       <Breadcrumbs items={[{ label: "Карта", onClick: (e) => { e.preventDefault(); p.onBack(); } }, { label: title }]} />
       <div className="tb-simed-scenelegend" aria-label="Легенда">
-        {p.route && (
-          <span className="tb-simed-scenelegend__item">
-            <span className="tb-simed-scenelegend__line" style={{ borderTopColor: p.color }} />
-            {p.route.title}
+        {layers.map((l) => (
+          <span key={l.route.id} className="tb-simed-scenelegend__item">
+            <span className="tb-simed-scenelegend__line" style={{ borderTopColor: l.color }} />
+            {l.route.title}
           </span>
-        )}
+        ))}
         <span className="tb-simed-scenelegend__item"><span className="tb-simed-scenelegend__disc"><Icon name="flag" size={10} /></span>веха</span>
         <span className="tb-simed-scenelegend__item"><span className="tb-simed-scenelegend__ring" />вход в сцену</span>
         <span className="tb-simed-scenelegend__item"><span className="tb-simed-scenelegend__dot" />выход из сцены</span>
@@ -196,7 +221,7 @@ export function SceneLevel(p: SceneLevelProps) {
         )}
       </div>
       <Text variant="body-s" tone="muted">{hint}</Text>
-      <div ref={box} className={`tb-simed-level__stage${p.route ? "" : " is-idle"}`} style={{ ["--tb-route" as string]: p.color }}>
+      <div ref={box} className={`tb-simed-level__stage${p.route || multi ? "" : " is-idle"}`} style={{ ["--tb-route" as string]: p.route ? p.color : "var(--ou-accent-default)" }}>
         <div
           className="tb-simed-level__frame"
           style={{ width: fw, height: fh, marginLeft: SIDE }}
@@ -214,23 +239,25 @@ export function SceneLevel(p: SceneLevelProps) {
                 type="button"
                 className={`tb-simed-level__target${t.field ? " tb-simed-level__target--field" : ""}${t.hiddenBy ? " tb-simed-level__target--later" : ""}${hasOn(t.on) ? " is-on" : ""}`}
                 style={{ left: t.box.x, top: t.box.y, width: t.box.w, height: t.box.h, borderRadius: t.round ? "50%" : undefined, borderWidth: 2 / k }}
-                title={`${t.title}${t.hiddenBy ? `. Появляется по реакции: элемент «${t.hiddenBy}» скрыт при входе на сцену` : ""}${hasOn(t.on) ? " — веха маршрута, клик убирает" : ""}`}
+                title={`${t.title}${t.hiddenBy ? `. Появляется по реакции: элемент «${t.hiddenBy}» скрыт при входе на сцену` : ""}${multi ? " — клик: выбрать маршрут вехи" : hasOn(t.on) ? " — веха маршрута, клик убирает" : ""}`}
                 aria-label={t.title}
                 aria-pressed={hasOn(t.on)}
-                disabled={!p.route}
-                onClick={() => p.onToggle(t.on)}
+                disabled={!p.route && !multi}
+                onClick={(e) => hit(t.on, t.title, e)}
               />
             ))}
           </div>
           <div className="tb-simed-level__overlay">
             <svg className="tb-simed-level__links" viewBox={`${-SIDE} 0 ${fw + SIDE * 2} ${fh}`} style={{ left: -SIDE, width: fw + SIDE * 2, height: fh }} aria-hidden="true">
               <defs>
-                <marker id="tb-level-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
-                  <path d="M0,0 L10,5 L0,10 z" fill={p.color} />
-                </marker>
+                {layers.map((l, li) => (
+                  <marker key={l.route.id} id={`tb-level-arrow-${li}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                    <path d="M0,0 L10,5 L0,10 z" fill={l.color} />
+                  </marker>
+                ))}
               </defs>
-              {links.map(({ l, a, b }) => (
-                <line key={`${l.from}>${l.to}`} x1={a!.x} y1={a!.y} x2={b!.x} y2={b!.y} stroke={p.color} strokeWidth={3} markerEnd="url(#tb-level-arrow)" />
+              {links.map(({ l, li, color, a, b }) => (
+                <line key={`${li}:${l.from}>${l.to}`} x1={a!.x} y1={a!.y} x2={b!.x} y2={b!.y} stroke={color} strokeWidth={3} markerEnd={`url(#tb-level-arrow-${li})`} />
               ))}
               {drag?.moved && (() => {
                 const a = endAt(drag.from);
@@ -241,13 +268,15 @@ export function SceneLevel(p: SceneLevelProps) {
               className={`tb-simed-level__circle${enterOn ? " is-on" : ""}`}
               data-end={`in:${p.scene}`}
               style={{ left: inX - CIRCLE / 2, top: entryY - CIRCLE / 2, width: CIRCLE, height: CIRCLE }}
-              title={entries > 1
+              title={multi
+                ? "Вход на сцену: клик — выбрать маршрут, чтобы поставить или убрать его веху входа"
+                : entries > 1
                 ? `Вход на сцену — вех входа ${entries}: каждую убирают через её флажок; тяните к вехе, которая должна идти первой`
                 : enterOn ? "Вход на сцену — веха маршрута, клик убирает; тяните к вехе, которая должна идти первой" : "Вход на сцену: клик — сделать вехой; тяните к вехе, которая должна идти первой"}
               role="button"
               aria-label="Вход на сцену"
               onPointerDown={startDrag(`in:${p.scene}`)}
-              onPointerUp={endDrag(() => p.onToggle("enter"))}
+              onPointerUp={(e) => { if (p.route) endDrag(() => p.onToggle("enter"))(e); else hit("enter", "Вход на сцену", e); }}
             />
             <span
               className="tb-simed-level__circle is-exit"
@@ -256,21 +285,24 @@ export function SceneLevel(p: SceneLevelProps) {
               title="Выход из сцены: отпустите стрелку здесь — после этой вехи сцена закончена"
               aria-label="Выход из сцены"
             />
-            {mine.map((m) => {
-              const at = flagAt(m);
+            {all.map(({ m, li }) => {
+              const at = flagAt(m, li);
               if (!at) return null;
+              const { route, color } = placed[li];
               const name = milestoneTitle(scenario, device, m);
               return (
                 <span
-                  key={m.id}
-                  data-end={m.id}
+                  key={`${route.id}/${m.id}`}
+                  data-end={p.route ? m.id : undefined}
                   className={`tb-simed-level__flag${selMs === m.id ? " is-selected" : ""}`}
-                  style={{ left: at.x - FLAG / 2, top: at.y - FLAG / 2, width: FLAG, height: FLAG }}
-                  title={`Веха: ${name}. Клик — свойства, тяните — порядок`}
+                  style={{ left: at.x - FLAG / 2, top: at.y - FLAG / 2, width: FLAG, height: FLAG, ["--tb-route" as string]: color }}
+                  title={multi ? `Веха маршрута «${route.title}»: ${name}. Клик — свойства` : `Веха: ${name}. Клик — свойства, тяните — порядок`}
                   role="button"
-                  aria-label={`Веха «${name}»`}
-                  onPointerDown={startDrag(m.id)}
-                  onPointerUp={endDrag(() => { if (p.route) p.onSelect({ kind: "milestone", device: device.id, route: p.route.id, milestone: m.id }); })}
+                  aria-label={multi ? `Веха «${name}» маршрута «${route.title}»` : `Веха «${name}»`}
+                  onPointerDown={p.route ? startDrag(m.id) : undefined}
+                  onPointerUp={p.route
+                    ? endDrag(() => p.onSelect({ kind: "milestone", device: device.id, route: route.id, milestone: m.id }))
+                    : () => p.onSelect({ kind: "milestone", device: device.id, route: route.id, milestone: m.id })}
                 >
                   <Icon name="flag" size={13} />
                 </span>
@@ -279,7 +311,7 @@ export function SceneLevel(p: SceneLevelProps) {
           </div>
         </div>
       </div>
-      <Text variant="caption" tone="muted">{`${title} · вех маршрута на сцене: ${mine.length}`}</Text>
+      <Text variant="caption" tone="muted">{multi ? `${title} · вех маршрутов на сцене: ${all.length}` : `${title} · вех маршрута на сцене: ${mine.length}`}</Text>
     </div>
   );
 }

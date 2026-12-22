@@ -16,7 +16,8 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useParams } from "wouter";
 import { Button, EmptyState, ModalDialog, Spinner, Text, useToast } from "@skillum/ui-kit";
-import type { Box, Scenario } from "@shared/sim/contract";
+import type { Box, EventRef, Scenario } from "@shared/sim/contract";
+import { sameOn } from "@shared/sim/routes";
 import type { Point } from "@shared/sim/geometry";
 import { emptyScenario } from "@shared/sim/presets";
 import { ScenarioReadError, asScenario } from "@shared/sim/upgrade";
@@ -512,6 +513,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const [expanded, setExpanded] = useState<string[]>(() => defaultExpanded(buildTree(opened.scenario)));
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<OpenMenu | null>(null);
+  // A target clicked on the second level without a route chosen: the menu «Для какого маршрута» is open for it (card 10.23).
+  const levelAsk = useRef<{ device: string; scene: string; on: EventRef } | null>(null);
   const [askDelete, setAskDelete] = useState<{ device: string; scene: string } | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
   const [problem, setProblem] = useState<number | null>(null);
@@ -1557,6 +1560,53 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
    * @param to - The target scene.
    * @param at - Where the pointer was released.
    */
+  /**
+   * Puts or takes a milestone of a route on a target of the second level (cards 10.14, 10.23): the milestone put is
+   * selected, a milestone taken leaves its route selected.
+   *
+   * @param dev - The device.
+   * @param route - The route.
+   * @param scene - The scene of the level.
+   * @param on - The target.
+   */
+  const toggleLevelMilestone = (dev: string, route: string, scene: string, on: EventRef) => {
+    const r = toggleMilestone(stRef.current.history.present, dev, route, scene, on);
+    if (!r) return;
+    apply(r.id ? "Поставить веху" : "Убрать веху", () => r.scenario, r.id
+      ? { kind: "milestone", device: dev, route, milestone: r.id }
+      : { kind: "route", device: dev, route });
+  };
+  /**
+   * A target clicked on the second level without a route chosen (card 10.23): the menu «Для какого маршрута» of the
+   * routes the layers show; a route that already has a milestone there says so — picking it takes the milestone.
+   *
+   * @param dev - The device.
+   * @param scene - The scene of the level.
+   * @param on - The target.
+   * @param title - The name of the target.
+   * @param shown - The routes the layers show.
+   * @param at - Where the click was.
+   */
+  const askLevelRoute = (dev: string, scene: string, on: EventRef, title: string, shown: string[], at: { x: number; y: number }) => {
+    const routes = stRef.current.history.present.variants.find((x) => x.id === dev)?.routes ?? [];
+    const list = routes.filter((r) => shown.includes(r.id));
+    if (list.length === 1) { toggleLevelMilestone(dev, list[0].id, scene, on); return; }
+    levelAsk.current = { device: dev, scene, on };
+    setMenu({
+      label: "Для какого маршрута",
+      head: { title: "Для какого маршрута", meta: title },
+      at,
+      entries: list.map((r): MenuEntry => ({
+        kind: "item",
+        command: "levelRoute",
+        label: r.title,
+        swatch: routeColor(routes.indexOf(r)),
+        arg: r.id,
+        meta: r.milestones.some((m) => m.scene === scene && sameOn(m.on, on)) ? "убрать веху" : undefined,
+      })),
+      onCancel: () => { levelAsk.current = null; },
+    });
+  };
   const onMapLink = (dev: string, from: string, to: string, at: { x: number; y: number }) => {
     const doc = stRef.current.history.present;
     const routes = doc.variants.find((x) => x.id === dev)?.routes ?? [];
@@ -2020,6 +2070,13 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         const why = recordHintOf(w.device);
         if (why) { toast({ tone: "warning", title: why }); break; }
         setRecording({ device: w.device, route: w.route });
+        break;
+      }
+      case "levelRoute": {
+        const la = levelAsk.current;
+        levelAsk.current = null;
+        if (!la || !arg) break;
+        toggleLevelMilestone(la.device, arg, la.scene, la.on);
         break;
       }
       case "linkRoute": {
@@ -2543,6 +2600,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       center = <EmptyState title="Карта" description="На карте пока нет сцен: загрузите скриншоты — каждый станет сценой" />;
     } else if (mapScene && mapDev.scenes.some((x) => x.id === mapScene)) {
       const level = mapScene;
+      const levelShown = shownRoutes(mapDev.routes ?? [], null, layersOf(mapDev));
       mapTools = {
         routes: (mapDev.routes ?? []).map((r, i) => ({ id: r.id, title: r.title, color: routeColor(i) })),
         route: routeId,
@@ -2559,16 +2617,11 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           scene={level}
           route={route}
           color={color}
+          others={levelShown.map((r) => ({ route: r, color: routeColor((mapDev.routes ?? []).indexOf(r)) }))}
+          onAsk={(on, title, at) => askLevelRoute(mapDev.id, level, on, title, levelShown.map((r) => r.id), at)}
           selection={sel}
           onSelect={(where) => dispatch({ type: "select", where })}
-          onToggle={(on) => {
-            if (!route) return;
-            const r = toggleMilestone(stRef.current.history.present, mapDev.id, route.id, level, on);
-            if (!r) return;
-            apply(r.id ? "Поставить веху" : "Убрать веху", () => r.scenario, r.id
-              ? { kind: "milestone", device: mapDev.id, route: route.id, milestone: r.id }
-              : { kind: "route", device: mapDev.id, route: route.id });
-          }}
+          onToggle={(on) => { if (route) toggleLevelMilestone(mapDev.id, route.id, level, on); }}
           onLink={(from, to) => {
             if (!route) return;
             const d = addRouteLink(stRef.current.history.present, mapDev.id, route.id, from, to);
@@ -2870,7 +2923,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
               scenario={present}
               selection={pipette ? pipette.sel : linkSel ?? sel}
               routeHint={linkSel ? linkHint : null}
-              level={view === "map" && mapScene && variant ? { device: variant.id, scene: mapScene } : null}
+              level={view === "map" && mapScene && variant ? { device: variant.id, scene: mapScene, shown: shownRoutes(variant.routes ?? [], null, layersOf(variant)).map((r) => r.id) } : null}
               pipette={pipetteHost}
               onRenameScene={(d, x, title) => apply("Переименовать сцену", (doc) => renameScene(doc, d, x, title))}
               onMakeStart={(d, x) => apply("Сделать сцену стартовой", (doc) => setStartScene(doc, d, x))}
