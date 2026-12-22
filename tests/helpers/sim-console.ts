@@ -62,7 +62,7 @@ export function router(): ConsoleDef {
       },
       {
         id: "iface", title: "Интерфейс", prompt: "{{hostname}}(config-if)#",
-        commands: [{ command: "ip/address", branches: [{ when: { all: [{ field: "cur-if", is: "eth0" }, { not: { flag: "all" } }] }, effects: [{ set: "ip0", value: "{{arg.address}}" }] }] }],
+        commands: [{ command: "ip/address", branches: [{ when: { all: [{ field: "cur-if", check: rule("^eth0$") }, { not: { arg: "mask", check: rule("^0\\.") } }] }, effects: [{ set: "ip0", value: "{{arg.address}}" }] }] }],
         unavailable: { effects: [{ print: "% Not in interface mode", stream: "err" }] },
       },
     ],

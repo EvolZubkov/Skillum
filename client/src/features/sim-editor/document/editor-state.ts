@@ -169,6 +169,10 @@ export function selectionExists(s: Scenario, w: Selection): boolean {
       return (scene?.menus ?? []).some((m) => m.menu === w.menu);
     case "menuLevel":
       return (scene?.menus ?? []).some((m) => m.menu === w.menu && (m.levels ?? []).some((l) => l.item === w.level));
+    case "console":
+      return (s.consoles ?? []).some((c) => c.id === w.console);
+    case "consolePlace":
+      return (scene?.consoles ?? []).some((p) => p.console === w.console);
     case "event": {
       if (!scene) return false;
       if (w.event === "enter") return true;

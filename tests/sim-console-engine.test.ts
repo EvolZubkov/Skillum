@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 import { createRun, type SimRun } from "@shared/sim/engine";
 import type { Scenario, SimEvent } from "@shared/sim/contract";
-import { withConsole } from "./helpers/sim-console";
+import { rule, withConsole } from "./helpers/sim-console";
 
 /** A run on a clock the test moves. */
 function start(mutate?: (s: Scenario) => void): { run: SimRun; clock: { at: number } } {
@@ -94,7 +94,7 @@ describe("консоль в движке: граф сессии", () => {
 
   it("ветка с условием: interface в своём режиме ставит атрибут и переходит, неверное имя — otherwise", () => {
     const { run } = start((s) => {
-      s.consoles![0].modes[3].commands![0].branches![0].when = { field: "cur-if", is: "eth0" };
+      s.consoles![0].modes[3].commands![0].branches![0].when = { field: "cur-if", check: rule("^eth0$") };
     });
     toPriv(run);
     run.sendLine("router", "configure terminal");
