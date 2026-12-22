@@ -54,7 +54,15 @@ export interface ConsoleGraphProps {
   /** An attribute selected (card 17.11): the commands that write it are lit. */
   lit?: { field: string; title: string };
   /** The layer of a route (card 17.14): its title, the numbers of its milestones by {@link routeKey}, the click. */
-  route?: { title: string; numbers: ReadonlyMap<string, number>; onToggle: (mode: string | undefined, command: string) => void };
+  route?: {
+    title: string;
+    numbers: ReadonlyMap<string, number>;
+    onToggle: (mode: string | undefined, command: string) => void;
+    /** The milestone open in the panel (card 17.23), by {@link routeKey}: its command is selected. */
+    open?: string;
+    /** A click on the number of a milestone opens it. */
+    onOpen?: (mode: string | undefined, command: string) => void;
+  };
 }
 
 /**
@@ -63,8 +71,21 @@ export interface ConsoleGraphProps {
  * @param p - The number and the route.
  * @returns The disc.
  */
-function Disc({ n, route }: { n: number; route: string }) {
-  return <span className="tb-simed-cgraph__ms" title={`Веха ${n} маршрута «${route}»`}>{n}</span>;
+function Disc({ n, route, onOpen }: { n: number; route: string; onOpen?: () => void }) {
+  if (!onOpen) return <span className="tb-simed-cgraph__ms" title={`Веха ${n} маршрута «${route}»`}>{n}</span>;
+  return (
+    <span
+      className="tb-simed-cgraph__ms"
+      role="button"
+      tabIndex={0}
+      aria-label={`Веха ${n}: свойства`}
+      title={`Веха ${n} маршрута «${route}» — свойства и условие`}
+      onClick={(e) => { e.stopPropagation(); onOpen(); }}
+      onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); onOpen(); } }}
+    >
+      {n}
+    </span>
+  );
 }
 
 /**
@@ -292,6 +313,10 @@ export const ConsoleGraph = forwardRef<MapViewHandle, ConsoleGraphProps>(functio
   const numberOf = (card: string, command: string) => route?.numbers.get(routeKey(modeOf(card), command)) ?? route?.numbers.get(routeKey(undefined, command));
   const onEdgeCommand = (ed: GraphEdge, command: string) => (route ? route.onToggle(modeOf(ed.from), command) : pickEdge(ed, command));
   const inRoute = (ed: GraphEdge) => ed.commands.some((x) => numberOf(ed.from, x.command) !== undefined);
+  // The milestone open in the panel: its arrow or command is drawn selected.
+  const isOpen = (card: string, command: string) => route?.open !== undefined
+    && (route.open === routeKey(modeOf(card), command) || route.open === routeKey(undefined, command));
+  const openOf = (card: string, command: string) => (route?.onOpen ? () => route.onOpen!(modeOf(card), command) : undefined);
 
   const selTitle = selMode !== undefined ? c.modes.find((m) => m.id === selMode)?.title : undefined;
   return (
@@ -325,7 +350,7 @@ export const ConsoleGraph = forwardRef<MapViewHandle, ConsoleGraphProps>(functio
               ))}
             </defs>
             {edges.map((ed) => {
-              const on = edgeSelected(ed);
+              const on = edgeSelected(ed) || ed.commands.some((x) => isOpen(ed.from, x.command));
               const ms = route ? (inRoute(ed) ? " is-route" : " is-faded") : "";
               return <path key={ed.key} d={geomOf(ed).d} className={`tb-simed-cgraph__edge${on ? " is-selected" : ""}${ms}`} markerEnd={`url(#${uid}-${on ? "sel" : "base"})`} />;
             })}
@@ -379,12 +404,12 @@ export const ConsoleGraph = forwardRef<MapViewHandle, ConsoleGraphProps>(functio
                         data-chip=""
                         role="button"
                         tabIndex={0}
-                        className={`tb-simed-cgraph__cmd${on ? " is-selected" : ""}${p.lit && h.facts.writeIds.includes(p.lit.field) ? " is-lit" : ""}${route && n === undefined ? " is-faded" : ""}`}
+                        className={`tb-simed-cgraph__cmd${on || isOpen(card.id, h.command) ? " is-selected" : ""}${p.lit && h.facts.writeIds.includes(p.lit.field) ? " is-lit" : ""}${route && n === undefined ? " is-faded" : ""}`}
                         title={writesText(h.facts) || undefined}
                         onClick={pick}
                         onKeyDown={(e) => { if (e.key === "Enter") pick(); }}
                       >
-                        {n !== undefined && route && <Disc n={n} route={route.title} />}
+                        {n !== undefined && route && <Disc n={n} route={route.title} onOpen={openOf(card.id, h.command)} />}
                         <Icon name="corner-down-left" size={12} />
                         <span className="tb-simed-mono">{h.text}</span>
                         <Marks facts={h.facts} />
@@ -401,13 +426,13 @@ export const ConsoleGraph = forwardRef<MapViewHandle, ConsoleGraphProps>(functio
           })}
           {edges.map((ed) => {
             const g = geomOf(ed);
-            const on = edgeSelected(ed);
+            const on = edgeSelected(ed) || ed.commands.some((x) => isOpen(ed.from, x.command));
             return (
               <span key={`lbl-${ed.key}`} data-edge="" className={`tb-simed-cgraph__label${on ? " is-selected" : ""}${route && !inRoute(ed) ? " is-faded" : ""}`} style={{ left: g.label.x, top: g.label.y }}>
                 {ed.commands.map((x, i) => (
                   <span key={x.command} className={`tb-simed-cgraph__lcmd${p.lit && x.facts.writeIds.includes(p.lit.field) ? " is-lit" : ""}`}>
                     {i > 0 && <span aria-hidden="true">·</span>}
-                    {route && numberOf(ed.from, x.command) !== undefined && <Disc n={numberOf(ed.from, x.command)!} route={route.title} />}
+                    {route && numberOf(ed.from, x.command) !== undefined && <Disc n={numberOf(ed.from, x.command)!} route={route.title} onOpen={openOf(ed.from, x.command)} />}
                     <span
                       className={`tb-simed-mono${on && scope?.command === x.command ? " is-current" : ""}`}
                       role="button"

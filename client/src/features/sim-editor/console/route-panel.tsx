@@ -3,7 +3,8 @@
  * @description The properties of a route shown over the graph of a console (stage К2, PLAN_sim_console_k2.md,
  * task 10; card 17.14): «Вехи по порядку» — the numbered milestones on the console with where they stand, each with
  * «Убрать веху»; «Цель проверяет атрибуты» — the goal checks that read the system, each opening its check; the caption
- * and «Оценка маршрута».
+ * and «Оценка маршрута». A click on a milestone opens its properties and condition (task 13.3, card 17.23); a milestone
+ * with a condition carries a mark.
  */
 import { FormField, IconButton, Text } from "@skillum/ui-kit";
 import type { ConsoleDef, Route, Scenario } from "@shared/sim/contract";
@@ -24,6 +25,8 @@ export interface ConsoleRoutePanelProps {
   /** «Убрать веху»: the same click as on the graph. */
   onToggle: (mode: string | undefined, command: string) => void;
   onSelect: (sel: Selection) => void;
+  /** A milestone opened: its properties and condition (card 17.23). */
+  onOpen: (milestone: string) => void;
 }
 
 /**
@@ -54,12 +57,21 @@ export function ConsoleRoutePanel(p: ConsoleRoutePanelProps) {
         <div className="ou-stack ou-stack--gap-0" aria-label="Вехи по порядку">
           {rows.length === 0 && <Text variant="body-s" tone="muted">Вех на графе нет</Text>}
           {rows.map((r) => (
-            <div key={r.milestone} className="tb-simed-routescene">
+            <div
+              key={r.milestone}
+              className="tb-simed-routescene"
+              role="button"
+              tabIndex={0}
+              aria-label={`Веха ${r.n}: ${r.text}`}
+              onClick={() => p.onOpen(r.milestone)}
+              onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) p.onOpen(r.milestone); }}
+            >
               <span className="tb-simed-cgraph__ms">{r.n}</span>
               <span className="tb-simed-mono tb-simed-nowrap">{r.text}</span>
+              {r.conditional && <span role="img" aria-label="С условием" title="С условием" style={{ display: "inline-flex" }}><Icon name="split" size={12} /></span>}
               <span className="ou-grow" />
               <Text variant="caption" tone="muted">{r.where}</Text>
-              <IconButton size="xs" icon={<Icon name="x" size={14} />} aria-label={`Убрать веху ${r.n}`} title="Убрать веху" onClick={() => p.onToggle(r.mode, r.command)} />
+              <IconButton size="xs" icon={<Icon name="x" size={14} />} aria-label={`Убрать веху ${r.n}`} title="Убрать веху" onClick={(e) => { e.stopPropagation(); p.onToggle(r.mode, r.command); }} />
             </div>
           ))}
         </div>

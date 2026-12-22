@@ -121,7 +121,8 @@ import {
 } from "../console/console-actions";
 import { ConsoleGraph } from "../console/graph-view";
 import { ConsoleRoutePanel } from "../console/route-panel";
-import { routeNumbers, toggleConsoleMilestone } from "../console/route-model";
+import { ConsoleMilestonePanel } from "../console/milestone-panel";
+import { consoleMilestones, routeKey, routeNumbers, toggleConsoleMilestone } from "../console/route-model";
 import { DictView } from "../console/dict-view";
 import { autoLayout, writerConsole } from "../console/graph-model";
 import { addMode, addTransition, consoleOf, consoleRunScene, isAttribute, removeConsolePlace, setConsolePlace, setMode } from "../document/consoles";
@@ -642,6 +643,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   // The route shown over the graph of a console (card 17.14): a route of the device in the window; another graph or
   // closing it drops the layer.
   const [graphRoute, setGraphRoute] = useState<string | null>(null);
+  /** The milestone of the console route open in the panel (card 17.23); `null` — the route itself. */
+  const [conMs, setConMs] = useState<string | null>(null);
   useEffect(() => { setGraphRoute(null); }, [graph]);
   /** The view of that console: its session graph or its dictionary (cards 17.6, 17.7). */
   const [consoleView, setConsoleView] = useState<ConsoleView>("graph");
@@ -880,6 +883,16 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     if (!graphCon || !conRoute || !variant) return;
     const r = toggleConsoleMilestone(stRef.current.history.present, variant.id, conRoute.id, graphCon.id, mode, command);
     if (r) apply(r.added ? "Поставить веху" : "Убрать веху", () => r.scenario);
+  };
+  // The open milestone of the route layer: gone with the layer, the route or the milestone itself.
+  const openMs = conRoute && graphCon && conMs !== null ? consoleMilestones(conRoute, graphCon.id).find((m) => m.id === conMs) : undefined;
+  useEffect(() => { if (conMs !== null && !openMs) setConMs(null); }, [conMs, openMs]);
+  /** A click on the number of a milestone on the graph: opens the milestone standing on that command. */
+  const openConMs = (mode: string | undefined, command: string) => {
+    if (!conRoute || !graphCon) return;
+    const mine = consoleMilestones(conRoute, graphCon.id);
+    const m = mine.find((x) => x.on.command === command && x.on.mode === mode) ?? mine.find((x) => x.on.command === command && x.on.mode === undefined);
+    if (m) setConMs(m.id);
   };
   const sceneOpen = view === "scene" && !graphCon && !noScenes && !!device && !!shownScene;
   /**
@@ -3143,7 +3156,10 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           setMenu({ label: "Команда перехода", head: { title: "Команда перехода", meta: `${fromT} → ${toT}` }, at, entries: modeCommandItems(present, con, from, "consoleLink", false) });
         }}
         pending={graphLink && graphLink.console === con ? { from: graphLink.from, to: graphLink.to } : null}
-        route={conRoute ? { title: conRoute.title, numbers: routeNumbers(conRoute, con), onToggle: toggleConRoute } : undefined}
+        route={conRoute ? {
+          title: conRoute.title, numbers: routeNumbers(conRoute, con), onToggle: toggleConRoute, onOpen: openConMs,
+          ...(openMs ? { open: routeKey(openMs.on.mode, openMs.on.command) } : {}),
+        } : undefined}
         lit={sel?.kind === "field" && isAttribute(present, sel.field) ? { field: sel.field, title: present.fields?.find((f) => f.id === sel.field)?.title ?? sel.field } : undefined}
         onScale={setGraphScale}
       />
@@ -3389,7 +3405,19 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         </section>
         {prefs.right && (
           <aside className="tb-simed-right">
-            {graphCon && conRoute && variant ? (
+            {graphCon && conRoute && variant && openMs ? (
+              <ConsoleMilestonePanel
+                scenario={present}
+                console={graphCon}
+                device={variant.id}
+                route={conRoute}
+                milestone={openMs.id}
+                apply={(label, run, merge) => (merge ? dispatch({ type: "apply", label, run, merge }) : apply(label, run))}
+                onBack={() => setConMs(null)}
+                onToggle={toggleConRoute}
+                onSelect={(where) => { setConMs(null); setGraphRoute(null); dispatch({ type: "select", where }); }}
+              />
+            ) : graphCon && conRoute && variant ? (
               <ConsoleRoutePanel
                 scenario={present}
                 console={graphCon}
@@ -3398,6 +3426,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
                 apply={(label, run) => apply(label, run)}
                 onToggle={toggleConRoute}
                 onSelect={(where) => { setGraphRoute(null); dispatch({ type: "select", where }); }}
+                onOpen={setConMs}
               />
             ) : (
             <Inspector

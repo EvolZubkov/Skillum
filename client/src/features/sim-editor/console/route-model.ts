@@ -13,7 +13,7 @@
  * Every command is a pure function returning a new document, or `null` when it does not apply.
  */
 import type { ConditionAtom, ConsoleDef, Milestone, Route, RouteLink, Scenario } from "@shared/sim/contract";
-import { atomsOf } from "../document/conditions";
+import { atomsOf, goalWhenOf, type GoalJoin } from "../document/conditions";
 import { commandText, isAttribute } from "../document/consoles";
 import { goalCheckName } from "../document/goal";
 import { maxSerial } from "../document/ids";
@@ -112,10 +112,49 @@ export function toggleConsoleMilestone(
   return scenario ? { scenario, added } : null;
 }
 
+/** The caption under the condition of a milestone (card 17.23). */
+export const MS_WHEN_HINT = "Без условия — на любой строке этой команды, которую консоль разобрала";
+/** The caption at the bottom of the panel of a milestone (card 17.23). */
+export const MS_CAPTION = "Условие — те же виды, что у команды: флаг, значение аргумента, строка, режим консоли, поля и атрибуты. Условие сужает веху, а не путь: команда работает как прежде, только веха не засчитывается";
+/** The caption under «Где» (card 17.23). */
+export const MS_WHERE_HINT = "Веха стоит на стрелке или на команде на месте; поменять место — снять веху и поставить на другой команде";
+
+/**
+ * Sets the condition of a milestone of a route (card 17.23): the milestone counts only when it holds. No conditions — the
+ * milestone has no `when` and counts on any parsed line of its command.
+ *
+ * @param s - The scenario.
+ * @param device - The device of the route.
+ * @param route - The route id.
+ * @param milestone - The milestone id.
+ * @param atoms - The conditions.
+ * @param join - «Все условия» or «Любое условие».
+ * @returns The new scenario, or `null` when there is no such milestone.
+ */
+export function setMilestoneWhen(
+  s: Scenario, device: string, route: string, milestone: string, atoms: readonly ConditionAtom[], join: GoalJoin,
+): Scenario | null {
+  return withRoutes(s, device, (list) => {
+    const i = list.findIndex((r) => r.id === route);
+    if (i < 0) return null;
+    const j = list[i].milestones.findIndex((m) => m.id === milestone);
+    if (j < 0) return null;
+    const { when: _old, ...bare } = list[i].milestones[j];
+    const ms: Milestone = atoms.length ? { ...bare, when: goalWhenOf(atoms, join) } : bare;
+    const milestones = list[i].milestones.slice();
+    milestones[j] = ms;
+    const out = list.slice();
+    out[i] = { ...list[i], milestones };
+    return out;
+  });
+}
+
 /** A row of «Вехи по порядку». */
 export interface RouteRow {
   n: number;
   milestone: string;
+  /** The milestone has a condition (card 17.23): the row shows a mark. */
+  conditional: boolean;
   /** The command as typed: `interface`, `ip address`. */
   text: string;
   /** «Пользователь → Привилегированный» for an arrow, «в «Интерфейс»» for a command on the spot. */
@@ -153,7 +192,7 @@ export function routeRows(s: Scenario, c: ConsoleDef, r: Route): RouteRow[] {
       else where = "в любом режиме";
     }
     return {
-      n: i + 1, milestone: m.id, text: commandText(c, m.on.command), where, command: m.on.command,
+      n: i + 1, milestone: m.id, conditional: m.when !== undefined, text: commandText(c, m.on.command), where, command: m.on.command,
       ...(m.on.mode === undefined ? {} : { mode: m.on.mode }), ...(edge ? { to: edge.to } : {}),
     };
   });
