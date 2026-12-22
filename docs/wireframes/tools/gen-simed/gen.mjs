@@ -23,6 +23,8 @@ import { ACCEPTED } from './acceptance.mjs';
 import { lookOverlay, pipetteOverlay, lookPanel } from './look.mjs';
 import { exitsLayer, exitsSection, entriesSection, exitsOf, exitPanel, exitsLegend, linkLabel } from './exits.mjs';
 import { header, tree, left, dock, state, tools, caption, endTags, STAGES, zoomCtl, phead, node } from './shell.mjs';
+import { consoleGraph, consoleDict, graphCenter, routerNodes, routerAttrNodes, RATTRS, gstatePanel, gedgePanel, ghere, gprintPanel, gaskPanel, groutePanel, gattrPanel, gdictPanel } from './cgraph.mjs';
+import { CON, CON_PLACE, BANNER, USAGE_JOURNAL, consoleView, consoleNodes, consolePlaceNodes, consolePanel, commandPanel, subcommandPanel, patternPanel, placePanel } from './console.mjs';
 import {
   scenePanel, startFinale, zonePanel, elementPanel, fieldPanel, fieldNewPanel, keyPanel, routePanel, routesPanel, orderPanel,
   imagePanel, dialog, reactionsTree, eventPanel, conditionRows, exprTerms,
@@ -182,7 +184,7 @@ function runState(o) {
   ${sw('Показать зоны', false)}
   ${btn('Начать заново', { icon: 'rotate-ccw' })}`}
 </header>`;
-  const bar = `<div class="wf-runplayer__bar">${txt(TASK, 'body-s')}${grow}${row(`${ic('clock', 16)}${txt(o.clock ?? '0:52', 'body-s w-semibold')}`)}${o.research ? btn('Я закончил', { s: 's', icon: 'flag' }) : ''}${btn('Выйти досрочно', { v: 'ghost', s: 's', icon: 'log-out' })}</div>`;
+  const bar = `<div class="wf-runplayer__bar">${txt(o.task ?? TASK, 'body-s')}${grow}${row(`${ic('clock', 16)}${txt(o.clock ?? '0:52', 'body-s w-semibold')}`)}${o.research ? btn('Я закончил', { s: 's', icon: 'flag' }) : ''}${btn('Выйти досрочно', { v: 'ghost', s: 's', icon: 'log-out' })}</div>`;
   const player = `<div class="wf-runplayer">${bar}<div class="wf-runplayer__stage wf-simed__view">${canvas(o.scene, { zones: false, extra: values(o.scene, vals) + (o.extra ?? '') })}</div></div>`;
   const prot = grid(['Время', 'Действие', 'Способ', 'Цена'], (o.protocolRows ?? protocol(o.rows)).map(([a, b, c, d, e]) => [a, row(b + c, 'ou-stack--wrap'), d, e]), { center: [0, 3] });
   const right = `${o.result ?? ''}${row(`<h2 class="ou-text ou-text--heading-s">Протокол</h2>${grow}${txt(`действий ${o.actions ?? Math.max(0, o.rows - 2)}`, 'body-s tone-muted')}${ibtn('file-spreadsheet', 'Выгрузить протокол в Excel', { s: 'm' })}`)}${prot}<div class="ou-lgrid ou-lgrid--cols-3 ou-lgrid--gap-1">${kpi('время', o.clock ?? '0:52')}${kpi('промахов', o.misses ?? '1')}${kpi('подсказок', '0')}</div>`;
@@ -2691,6 +2693,159 @@ ${txt('Сценарий в окне не изменился.', 'body-s tone-mute
   }),
 }));
 
+/* ───────────────────────── Консоли (plan К0, decisions 127–139, 2026-12-22) ───────────────────────── */
+// The console of the illustration stands on «Рабочий стол» over the «Лента событий» frame of the screenshot. Every state
+// of the section draws the scenario tree with the «Консоли» node after «Поля» (decision 139).
+const conLeft = (selCon, o = {}) => left(tree({ sel: o.sel ?? { kind: 'console' }, stages: true, focus: true, consoles: consoleNodes(selCon), consolePlaces: consolePlaceNodes(o.place), scrollToSel: o.scrollToSel }));
+const HOME_FADED = new Set(S.home.zones.map((z) => z.id));
+const homeCenter = (extra, toolOpts = {}) => sceneCenter('home', { faded: HOME_FADED, extra }, toolOpts);
+const conIdle = (o = {}) => consoleView(BANNER, o);
+add('consoles', 'К1', 'консоль: описание', state({
+  id: 'consoles', head: r2head(), left: conLeft({ kind: 'console' }),
+  center: homeCenter(conIdle(), { status: `Консоль «${CON.title}» стоит на 1 сцене: ${SCENE_TITLE.home}` }),
+  right: consolePanel(),
+}));
+add('console-commands', 'К1', 'консоль: словарь команд', state({
+  id: 'console-commands', head: r2head(), left: conLeft({ kind: 'console' }),
+  center: homeCenter(conIdle(), { status: 'Наведена команда journalctl · справка — ниже списка' }),
+  right: consolePanel({ open: 'commands', hover: 'journalctl' }),
+}));
+add('console-command', 'К1', 'консоль: команда с флагами', state({
+  id: 'console-command', head: r2head(), left: conLeft({ kind: 'command', id: 'journalctl' }),
+  center: homeCenter(consoleView([...BANNER, { in: 'journalctl -u sed-mail -n все' }, { err: 'journalctl: значение -n «все» не подходит: целое число от 1 до 1000' }, ...USAGE_JOURNAL]), { status: 'Образец: так плеер ответит на ошибку в команде' }),
+  right: commandPanel(),
+}));
+add('console-subcommand', 'К1', 'консоль: подкоманда с аргументом', state({
+  id: 'console-subcommand', head: r2head(), left: conLeft({ kind: 'command', id: 'systemctl/restart' }),
+  center: homeCenter(conIdle(), { status: `Консоль «${CON.title}» стоит на 1 сцене: ${SCENE_TITLE.home}` }),
+  right: subcommandPanel(),
+}));
+add('console-pattern', 'К1', 'консоль: команда по выражению', state({
+  id: 'console-pattern', head: r2head(), left: conLeft({ kind: 'command', id: 'ping' }),
+  center: homeCenter(conIdle(), { status: `Консоль «${CON.title}» стоит на 1 сцене: ${SCENE_TITLE.home}` }),
+  right: patternPanel(),
+}));
+add('console-place', 'К1', 'консоль: место на сцене', state({
+  id: 'console-place', head: r2head(), left: conLeft({}, { sel: { scene: 'home', kind: 'console-place' }, place: true }),
+  // A selected place of a console adds «Открыть граф» to the toolbar (owner, 2026-12-22): the logic of the console is one
+  // click away from the window that shows it.
+  center: `<!--wf-ctx-extra:${encodeURIComponent(btn('Открыть граф', { v: 'ghost', icon: 'workflow', go: 'console-graph' }))}-->${homeCenter(conIdle({ selected: true }), { status: 'Выделено место консоли · тяните — сдвинуть · маркеры — размер · стрелки — 1 px, Shift — 10 px' })}`,
+  right: placePanel(),
+}));
+const CON_CHECK_ROWS = [
+  [ERR_I, 'Консоль «Консоль администратора», команда «systemctl»: имя подкоманды «restart» повторяется', btn('Консоли › systemctl › restart', { v: 'ghost', s: 's', go: 'console-subcommand' })],
+  [ERR_I, 'Консоль «Консоль администратора», команда «journalctl»: у флага «-n, --lines» заданы и список значений, и правило — оставьте одно', btn('Консоли › journalctl', { v: 'ghost', s: 's', go: 'console-command' })],
+  [ERR_I, 'Консоль «Консоль маршрутизатора», режим «Интерфейс»: у команды «exit» две стрелки без условий — оставьте одну или разведите условиями', btn('Консоли › Консоль маршрутизатора', { v: 'ghost', s: 's', go: 'console-graph' })],
+  [ERR_I, 'Приглашение консоли «Консоль администратора»: поля «user» в сценарии нет', btn('Консоли › Консоль администратора', { v: 'ghost', s: 's', go: 'consoles' })],
+  ...WARN_ROWS,
+];
+add('console-checks', 'К1', 'консоль: ошибки в проверках', state({
+  id: 'console-checks', head: header({ sub: R2SUB, err: 4, warn: WARN_ROWS.length, save: 'dirty' }), left: conLeft({ kind: 'console' }),
+  center: homeCenter(conIdle()),
+  right: consolePanel(),
+  dock: dock({ open: true, err: 4, warn: WARN_ROWS.length, list: problems(CON_CHECK_ROWS) }),
+}));
+/* The test run is the player (decision 127: the player draws the console): the states of the player live here. */
+const CON_TASK = 'Почтовая служба СЭД не принимает письма. Найдите причину в журнале и перезапустите службу.';
+const conRun = (o) => runState({ scene: 'home', vals: {}, task: CON_TASK, misses: '0', ...o });
+const P0 = ['0:00', 'Вход: Рабочий стол', '', '', ''];
+const cmdRow = (t, line, note, tone = 'accent', cost = '1') => [t, `Команда: ${line}`, tag(note, tone), 'клавиатура', cost];
+add('run-console', 'К1', 'прогон: консоль', conRun({
+  id: 'run-console', clock: '0:31', actions: 2,
+  extra: consoleView([...BANNER, { in: 'systemctl status sed-mail' }, '[b]● sed-mail.service[/] — почтовая служба СЭД', '   Active: [err]failed[/] (код выхода 1) с 09:12', { in: 'journalctl -u sed-mail -n 3' }, '09:12:01 sed-mail[812]: [warn]очередь писем переполнена[/]', '09:12:02 sed-mail[812]: [err]не удалось открыть порт 25[/]', '09:12:02 systemd[1]: sed-mail.service: [err]failed[/]']),
+  protocolRows: [P0, cmdRow('0:12', 'systemctl status sed-mail', 'Оболочка', 'neutral'), cmdRow('0:31', 'journalctl -u sed-mail -n 3', 'Оболочка', 'neutral')],
+}));
+add('run-console-usage', 'К1', 'прогон: консоль, ошибка в команде', conRun({
+  id: 'run-console-usage', clock: '0:44', actions: 2,
+  extra: consoleView([...BANNER, { in: 'systemclt status sed-mail' }, { err: 'systemclt: команда не найдена' }, { in: 'journalctl -u sed-mail -n все' }, { err: 'journalctl: значение -n «все» не подходит: целое число от 1 до 1000' }, ...USAGE_JOURNAL]),
+  protocolRows: [P0, cmdRow('0:17', 'systemclt status sed-mail', 'не разобрана: команды нет', 'error'), cmdRow('0:44', 'journalctl -u sed-mail -n все', 'не разобрана: правило', 'error')],
+}));
+add('run-console-ask', 'К1', 'прогон: консоль, запрос пароля', conRun({
+  id: 'run-console-ask', clock: '1:05', actions: 3,
+  extra: consoleView([...BANNER, { in: 'sudo systemctl restart sed-mail' }, { ask: '[sudo] пароль для admin: ', value: '^C' }, { in: 'sudo systemctl restart sed-mail' }], { ask: '[sudo] пароль для admin: ' }),
+  protocolRows: [P0, cmdRow('0:48', 'sudo systemctl restart sed-mail', 'Оболочка', 'neutral'), ['0:55', 'Ответ на запрос: отменён', tag('Ctrl+C', 'neutral'), 'клавиатура', '1'], cmdRow('1:05', 'sudo systemctl restart sed-mail', 'Оболочка', 'neutral')],
+}));
+add('run-console-tab', 'К1', 'прогон: консоль, дополнение по Tab', conRun({
+  id: 'run-console-tab', clock: '0:09', actions: 3,
+  extra: consoleView([...BANNER, { in: 'systemctl ' }, 'restart   status'], { typed: 'systemctl ' }),
+  protocolRows: [P0, ['0:06', 'Tab: «sys» → «systemctl»', tag('дополнение', 'neutral'), 'клавиатура', '0,5'], ['0:08', 'Tab', tag('дополнение', 'neutral'), 'клавиатура', '0,5'], ['0:09', 'Tab: список из 2', tag('дополнение', 'neutral'), 'клавиатура', '0,5']],
+}));
+add('run-console-busy', 'К1', 'прогон: консоль, идёт вывод', conRun({
+  id: 'run-console-busy', clock: '1:31', actions: 4,
+  extra: consoleView([...BANNER, { in: 'sudo systemctl restart sed-mail' }, { ask: '[sudo] пароль для admin: ' }, '[ok]служба sed-mail перезапущена[/]', { in: 'journalctl -u sed-mail -f' }, '09:14:00 sed-mail[901]: запуск службы', '09:14:01 sed-mail[901]: [ok]порт 25 открыт[/]'], { caret: false }),
+  protocolRows: [P0, cmdRow('1:05', 'sudo systemctl restart sed-mail', 'Оболочка', 'neutral'), ['1:12', 'Ответ на запрос', tag('верный', 'success'), 'клавиатура', '1'], ['1:12', 'Атрибут «Служба перезапущена»: да', tag('записано', 'success'), '', ''], cmdRow('1:30', 'journalctl -u sed-mail -f', 'Оболочка', 'neutral')],
+}));
+
+/* The graph of a console session (owner, 2026-12-22, variant «А»): modes are nodes, commands that change the mode are
+   arrows, commands on the spot write the result into fields of the scenario; the goal checks the fields. */
+const gLeft = (sel, attr) => left(tree({ sel: { kind: 'console' }, stages: true, focus: true, consoles: consoleNodes() + routerNodes(sel), consolesCount: 2, attrs: routerAttrNodes(attr), attrsCount: RATTRS.length }));
+add('console-graph', 'К1', 'консоль: граф сессии', state({
+  id: 'console-graph', head: r2head(), left: gLeft({ kind: 'gstate', id: 'if' }),
+  center: graphCenter(consoleGraph({ selState: 'if' }), { status: 'Выделен режим «Интерфейс» · двойной клик по пустому месту — новый режим · тяните от края режима — новый переход' }),
+  right: gstatePanel(),
+}));
+// The same console read by command (owner, 2026-12-22): «Словарь» in the view switch of the console.
+add('console-dict', 'К1', 'консоль: вид «Словарь»', state({
+  id: 'console-dict', head: r2head({ noCanvas: true }), left: gLeft({ kind: 'gcmd', id: 'interface' }),
+  center: graphCenter(consoleDict('interface'), { dict: true, status: 'Выделена команда «interface» · клик по режиму в строке — к стрелке или команде на графе' }),
+  right: gdictPanel(),
+}));
+add('console-dict-scope', 'К1', 'консоль: добавить область действия', state({
+  id: 'console-dict-scope', head: r2head({ noCanvas: true }), left: gLeft({ kind: 'gcmd', id: 'interface' }),
+  center: graphCenter(consoleDict('interface'), { dict: true, status: 'Открыт список «Добавить область действия» команды «interface»' }),
+  right: gdictPanel({ menu: true }),
+}));
+add('console-graph-edge', 'К1', 'консоль: переход по команде', state({
+  id: 'console-graph-edge', head: r2head(), left: gLeft({ kind: 'gedge', id: 'interface' }),
+  center: graphCenter(consoleGraph({ selEdge: 'interface' }), { status: 'Выделен переход «interface» · тяните конец стрелки на другой режим' }),
+  right: gedgePanel(),
+}));
+add('console-graph-here', 'К1', 'консоль: команда пишет в поля', state({
+  id: 'console-graph-here', head: r2head(), left: gLeft({ kind: 'ghere', id: 'if:ip address' }),
+  center: graphCenter(consoleGraph({ selHere: 'if:ip address' }), { status: 'Выделена команда «ip address» в режиме «Интерфейс»' }),
+  right: ghere(),
+}));
+add('console-attr', 'К1', 'консоль: атрибут системы', state({
+  id: 'console-attr', head: r2head(), left: gLeft({}, 'ip0'),
+  center: graphCenter(consoleGraph({ selHere: 'if:ip address' }), { status: 'Выделен атрибут «eth0: IP-адрес» · подсвечена команда, которая его пишет' }),
+  right: gattrPanel(),
+}));
+add('console-print', 'К1', 'консоль: команда выводит текст', state({
+  id: 'console-print', head: r2head(), left: gLeft({ kind: 'ghere', id: 'priv:show running-config' }),
+  center: graphCenter(consoleGraph({ selHere: 'priv:show running-config' }), { status: 'Выделена команда «show running-config» в режиме «Привилегированный»' }),
+  right: gprintPanel(),
+}));
+add('console-ask', 'К1', 'консоль: переход спрашивает пароль', state({
+  id: 'console-ask', head: r2head(), left: gLeft({ kind: 'gedge', id: 'enable' }),
+  center: graphCenter(consoleGraph({ selEdge: 'enable' }), { status: 'Выделен переход «enable» · он спрашивает пароль' }),
+  right: gaskPanel(),
+}));
+add('console-graph-route', 'К1', 'консоль: цепочка маршрутом', state({
+  id: 'console-graph-route', head: r2head(), left: gLeft({ kind: 'router' }),
+  center: graphCenter(consoleGraph({ route: true }), { route: true, status: 'Слой маршрута «Настройка через консоль» · вехи 1–7 по порядку · остальное приглушено' }),
+  right: groutePanel(),
+}));
+/* The run of the router console: the screen grows across modes, each line keeps the prompt it was typed under. */
+const ROUTER_TASK = 'Настройте интерфейс eth0 маршрутизатора: адрес 10.0.0.1/24, включите его и сохраните конфигурацию.';
+add('run-console-graph', 'К1', 'прогон: консоль, смена режимов', runState({
+  id: 'run-console-graph', scene: 'home', vals: {}, task: ROUTER_TASK, misses: '1', clock: '1:18', actions: 8,
+  extra: consoleView([
+    'User Access Verification',
+    { in: 'enable', p: 'router>' }, { ask: 'Password: ' },
+    { in: 'configure terminal', p: 'router#' }, 'Enter configuration commands, one per line.  End with CNTL/Z.',
+    { in: 'interface eth0', p: 'router(config)#' },
+    { in: 'ip address 10.0.0.1 255.255.255.0', p: 'router(config-if)#' },
+    { in: 'no shutdown', p: 'router(config-if)#' }, '[ok]%LINK-5-CHANGED: Interface eth0, changed state to up[/]',
+    { in: 'write memory', p: 'router(config-if)#' }, { err: "% Invalid input detected at '^' marker." },
+    { in: 'end', p: 'router(config-if)#' },
+  ], { prompt: 'router#' }),
+  protocolRows: [P0,
+    cmdRow('0:08', 'enable', 'Пользователь → Привилегированный'), ['0:12', 'Ответ на запрос: скрыт', tag('верный', 'success'), 'клавиатура', '1'],
+    cmdRow('0:21', 'configure terminal', 'Привилегированный → Настройка'), cmdRow('0:30', 'interface eth0', 'Настройка → Интерфейс · Текущий интерфейс = eth0'),
+    cmdRow('0:44', 'ip address 10.0.0.1 255.255.255.0', 'пишет: eth0: IP-адрес, eth0: Маска', 'neutral'), cmdRow('0:52', 'no shutdown', 'пишет: eth0: включён = да', 'neutral'),
+    cmdRow('1:05', 'write memory', 'нет в режиме «Интерфейс»', 'error'), cmdRow('1:18', 'end', 'Интерфейс → Привилегированный')],
+}));
+
 const SECTIONS = [
   ['Начало', ['empty', 'empty-loaded']],
   ['Окно и дерево', ['panels-hidden', 'pane-collapsed', 'tree-add', 'tree-menu', 'tree-drag', 'menu-file', 'menu-edit', 'menu-view', 'menu-insert', 'insert-place-scene', 'insert-place-stage', 'menu-scenario', 'tree-menu-zone', 'tree-menu-element', 'tree-menu-field', 'tree-menu-route', 'menu-help', 'keys-help', 'tree-add-field', 'tree-menu-field-def', 'tree-menu-key', 'tree-menu-operation', 'tree-menu-check', 'tree-menu-menu', 'toolbar-narrow', 'toolbar-narrow-map', 'toolbar-narrow-1280', 'toolbar-more']],
@@ -2703,6 +2858,7 @@ const SECTIONS = [
   ['Маршруты и карта', ['routes', 'routes-empty', 'route-new', 'route-first-link', 'route-first-path', 'route-edit', 'map', 'map-select', 'map-link-sel', 'map-link', 'map-link-menu', 'map-opt', 'map-zoom', 'map-routes-off', 'scene-ms', 'scene-ms-place', 'scene-ms-trap', 'scene-ms-draw', 'scene-ms-enter', 'scene-ms-link', 'scene-ms-fail', 'scene-ms-menu', 'scene-ms-menu-folded', 'map-link-action', 'scene-ms-all', 'scene-ms-final', 'scene-ms-key', 'scene-ms-final-event', 'map-transitions', 'map-transitions-scene', 'map-transitions-sel', 'scene-ms-transitions', 'map-transitions-filter', 'map-transitions-filtered', 'map-transitions-check']],
   ['Прогон', ['run-device', 'run', 'run-done', 'run-axes', 'run-research', 'route-record', 'run-context']],
   ['Изображения', ['images-open', 'images-drag', 'library', 'upload-drop', 'upload', 'library-view', 'library-small', 'library-menu', 'library-preview', 'library-folder', 'replace-menu', 'replace-size', 'fragment', 'fragment-menu', 'fragment-mark', 'library-move', 'replace-done', 'replace-gallery', 'library-folder-off', 'library-folder-synced', 'library-rename', 'images-folder-new', 'images-folder-menu', 'library-replaced', 'images-folder-delete', 'library-folder-paused', 'fragment-polygon', 'fragment-mark-size']],
+  ['Консоли', ['consoles', 'console-commands', 'console-command', 'console-subcommand', 'console-pattern', 'console-graph', 'console-dict', 'console-dict-scope', 'console-graph-edge', 'console-graph-here', 'console-attr', 'console-print', 'console-ask', 'console-graph-route', 'console-place', 'console-checks', 'run-console-graph', 'run-console', 'run-console-usage', 'run-console-ask', 'run-console-tab', 'run-console-busy']],
   ['Проверки и сохранение', ['checks', 'checks-clean', 'save-dirty', 'save-unpublished', 'save-close', 'save-revert', 'restore', 'conflict', 'load-confirm', 'load-error']],
 ];
 const LABEL = {
@@ -2765,7 +2921,7 @@ for (const m of CARD_TEXT.matchAll(/^### (\d+\.\d+)\. (.*?) \(`([a-z0-9-]+)`\)(?
 const JOURNEY = [
   ['Загрузить скриншоты', ['Начало', 'Изображения'], 'Скриншоты системы становятся сценами; галерея хранит изображения сценария'],
   ['Разметить сцены', ['Холст'], 'На скриншоте отмечают зоны — куда можно кликнуть — и элементы: окна, сообщения, раскрытые меню'],
-  ['Поставить поля', ['Поля'], 'Поля, которые участник заполняет: текст, флажок, выбор; описание общее, место — на каждой сцене'],
+  ['Поставить поля', ['Поля', 'Консоли'], 'Поля, которые участник заполняет: текст, флажок, выбор; консоли, где он вводит команды; описание общее, место — на каждой сцене'],
   ['Задать реакции', ['Реакции', 'Клавиатура'], 'Что происходит на клик, клавиши, ввод и вход на сцену: переходы, показ и скрытие, отметка операции, конец прогона'],
   ['Задать цель', ['Сценарий и цель'], 'Задание, настройки, операции и проверки цели — по ним решается исход прогона'],
   ['Проложить маршруты', ['Маршруты и карта'], 'Правильные пути к цели с оценкой: вехи и порядок на карте сцен; самый дешёвый маршрут — оптимум'],
@@ -2846,7 +3002,7 @@ const html = `<!doctype html>
   <link rel="stylesheet" href="/docs/wireframes/prd7-shared.css?v=4" />
   <script defer src="/docs/wireframes/prd7-shared.js?v=2"></script>
   <link rel="stylesheet" href="/docs/wireframes/ds/wf-utils.css?v=4" />
-  <link rel="stylesheet" href="/docs/wireframes/tb-components.css?v=112" />
+  <link rel="stylesheet" href="/docs/wireframes/tb-components.css?v=117" />
   <style>
     /* ─── Эскизный фрейм ─── */
     body { --wf-nav-offset: var(--wf-size-52); }
@@ -3075,6 +3231,13 @@ ${notesDoc}
       while (box && box.scrollHeight <= box.clientHeight) box = box.parentElement;
       if (!row || !box || box === document.body || box === document.documentElement) return;
       box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 2;
+    });
+    // An element marked so (an editor opened in the properties) opens scrolled to the top of its scrolling panel.
+    target.querySelectorAll('[data-wf-scrollto]').forEach(function (el) {
+      var box = el.parentElement;
+      while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+      if (!box || box === document.body || box === document.documentElement) return;
+      box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - 16;
     });
     // A menu of the menu bar stands under its button.
     target.querySelectorAll('[data-wf-under]').forEach(function (m) {
