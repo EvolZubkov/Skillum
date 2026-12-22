@@ -38,31 +38,36 @@ const sceneCenter = (id, canvasOpts = {}, toolOpts = {}, capExtra = '') => `${to
  * tells what is drawn: «Все маршруты», the colours of the shown routes and «N из M», «Маршруты скрыты», or the colour
  * and the name of the route selected in the tree. It always works: checking other routes or «Все» while a route is
  * selected moves the tree selection to «Маршруты».
- * @param {{off?: string[], open?: boolean, single?: {title: string, color: string}}} [o]
+ * In a narrow window (`compact`, owner 2026-12-22) the label keeps only the colours of the shown routes; the words go to
+ * the hint of the button.
+ * @param {{off?: string[], open?: boolean, single?: {title: string, color: string}, compact?: boolean}} [o]
  * @returns {string}
  */
 function routeLayers(o = {}) {
-  const { off = [], open = false, single } = o;
+  const { off = [], open = false, single, compact } = o;
   const swatch = (r) => `<span class="tb-simed-layer__swatch" style="background:${r.color}"></span>`;
   const shown = single ? [single] : ROUTES.filter((r) => !off.includes(r.id));
   const label = single ? `${swatch(single)}<span>${single.title}</span>`
     : !ROUTES.length ? '<span>Маршрутов нет</span>'
     : !off.length ? '<span>Все маршруты</span>'
     : shown.length ? `${shown.map(swatch).join('')}<span>${shown.length} из ${ROUTES.length}</span>` : '<span>Маршруты скрыты</span>';
+  const words = label.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  const shortLabel = shown.length ? shown.map(swatch).join('') : '';
   const check = (on, inner, role = 'menuitemcheckbox') => `<button type="button" class="ou-menu__item${on ? ' is-selected' : ''}" role="${role}" aria-checked="${on}"><span class="ou-menu__check">${ic('check', 14)}</span>${inner}</button>`;
   const menu = open ? `<div class="ou-menu ou-menu--sm" role="menu" aria-label="Показывать маршруты" style="position:absolute;left:0;top:calc(100% + var(--ou-space-1));z-index:30;min-width:var(--wf-size-280)">${check(!single && !off.length, '<span class="ou-menu__item-text"><span class="ou-menu__item-title">Все</span></span>')}<div class="ou-menu__divider" role="separator"></div>${ROUTES.map((r) => check(single ? r.id === single.id : !off.includes(r.id), `${swatch(r)}<span class="ou-menu__item-text"><span class="ou-menu__item-title">${r.title}</span></span>`)).join('')}</div>` : '';
-  return `<span style="position:relative;display:inline-flex"><button type="button" class="ou-btn ou-btn--ghost ou-btn--m" aria-haspopup="menu"${open ? ' aria-expanded="true"' : ''} title="Маршруты на карте"><span class="ou-btn__ico">${ic('layers', 16)}</span>${label}<span class="ou-btn__ico">${ic('chevron-down', 14)}</span></button>${menu}</span>`;
+  return `<span style="position:relative;display:inline-flex"><button type="button" class="ou-btn ou-btn--ghost ou-btn--m" aria-haspopup="menu"${open ? ' aria-expanded="true"' : ''} title="${compact ? `Маршруты на карте: ${words}` : 'Маршруты на карте'}"><span class="ou-btn__ico">${ic('layers', 16)}</span>${compact ? shortLabel : label}<span class="ou-btn__ico">${ic('chevron-down', 14)}</span></button>${menu}</span>`;
 }
 
 /**
  * Map toolbar (decision 84): minimap and auto layout, then the route layers and «Подсветить оптимум».
- * @param {{off?: string[], open?: boolean, single?: {title: string, color: string}, opt?: boolean, view?: 'transitions'}} [o]
+ * @param {{off?: string[], open?: boolean, single?: {title: string, color: string}, opt?: boolean, view?: 'transitions', compact?: boolean, over?: string[]}} [o]
  * @returns {string}
  */
 function mapTools(o = {}) {
   // Everything of the map mode lives in the toolbar (owner decision 2026-10-17); the field above the map is gone.
   const vsep = '<span class="ou-separator ou-separator--vertical" role="separator"></span>';
-  const toggles = `<div class="ou-iconbtn-group">${ibtn('map', 'Миникарта', { s: 'l', active: true })}${ibtn('layout-grid', 'Упорядочить автоматически', { s: 'l' })}</div>`;
+  // A narrow window moves the tools of the next stage into «Ещё» (owner, 2026-12-22).
+  const toggles = (o.over ?? []).includes('next') ? '' : `<div class="ou-iconbtn-group">${ibtn('map', 'Миникарта', { s: 'l', active: true })}${ibtn('layout-grid', 'Упорядочить автоматически', { s: 'l' })}</div>${vsep}`;
   // A toggle: pressed while the optimum is highlighted; off with one route shown or the optimum layer hidden.
   const shown = o.single ? 1 : ROUTES.length - (o.off ?? []).length;
   const optHidden = (o.off ?? []).includes('keys');
@@ -72,7 +77,7 @@ function mapTools(o = {}) {
   // the optimum belong to «Маршруты» only.
   const views = seg([{ label: 'Маршруты', icon: 'route', go: 'map' }, { label: 'Переходы', icon: 'arrow-right-left', go: 'map-transitions' }], o.view === 'transitions' ? 1 : 0, { label: 'Вид карты' });
   const routesPart = o.view === 'transitions' ? `${transFilterBtn(o.filter)}${vsep}` : `${routeLayers(o)}${opt}${vsep}`;
-  return `<!--wf-ctx:${encodeURIComponent(`${toggles}${vsep}${views}${vsep}${routesPart}`)}-->`;
+  return `<!--wf-ctx:${encodeURIComponent(`${toggles}${views}${vsep}${routesPart}`)}-->`;
 }
 
 /**
@@ -1232,6 +1237,35 @@ add('map-opt', 'Р3', 'карта: оптимум', state({
   id: 'map-opt', head: r2head({ mode: 'map' }),
   left: left(tree({ sel: { kind: 'routes' }, stages: true, focus: true })),
   center: `${mapTools({ opt: true })}${mapView2({ opt: true })}`, right: routesPanel(),
+}));
+// A narrow screen (owner, 2026-12-22): the toolbar first gets compact — zoom without its select, the device of the run and
+// the route layers without words — then moves whole groups into «Ещё» at its end, right to left: the panel toggles, the
+// tools of the next stage, the view toggles of the canvas. Saving, undo, the views, the drawing tools, «Проверки» and
+// «Тестовый прогон» never leave. The window width is set on the state, so the review page shows the real fit.
+const NARROW = {
+  scene1366: { over: [] },
+  map1366: { over: ['panels', 'next'] },
+  scene1280: { over: ['panels', 'view'] },
+};
+add('toolbar-narrow', 'Р2', 'панель инструментов: окно 1366 px', state({
+  id: 'toolbar-narrow', fit: 1366, head: r2head({ compact: true, over: NARROW.scene1366.over }),
+  left: left(tree({ sel: { scene: 'form', kind: 'scene' }, stages: true, focus: true })),
+  center: sceneCenter('form', { fields: true }, { fields: true, over: NARROW.scene1366.over }), right: scenePanel('form'),
+}));
+add('toolbar-narrow-map', 'Р3', 'панель инструментов: карта в окне 1366 px', state({
+  id: 'toolbar-narrow-map', fit: 1366, head: r2head({ mode: 'map', compact: true, over: NARROW.map1366.over }),
+  left: left(tree({ sel: { kind: 'routes' }, stages: true, focus: true })),
+  center: `${mapTools({ compact: true, over: NARROW.map1366.over })}${mapView2()}`, right: routesPanel(),
+}));
+add('toolbar-narrow-1280', 'Р2', 'панель инструментов: окно 1280 px', state({
+  id: 'toolbar-narrow-1280', fit: 1280, head: r2head({ compact: true, over: NARROW.scene1280.over }),
+  left: left(tree({ sel: { scene: 'form', kind: 'scene' }, stages: true, focus: true })),
+  center: sceneCenter('form', { fields: true }, { fields: true, over: NARROW.scene1280.over }), right: scenePanel('form'),
+}));
+add('toolbar-more', 'Р2', 'панель инструментов: меню «Ещё»', state({
+  id: 'toolbar-more', fit: 1280, head: r2head({ compact: true, over: NARROW.scene1280.over, moreOpen: true, moreView: { fields: true } }),
+  left: left(tree({ sel: { scene: 'form', kind: 'scene' }, stages: true, focus: true })),
+  center: sceneCenter('form', { fields: true }, { fields: true, over: NARROW.scene1280.over }), right: scenePanel('form'),
 }));
 add('map-select', 'Р3', 'карта: выделена сцена', state({
   id: 'map-select', head: r2head({ mode: 'map' }),
@@ -2518,7 +2552,7 @@ ${txt('Сценарий в окне не изменился.', 'body-s tone-mute
 
 const SECTIONS = [
   ['Начало', ['empty', 'empty-loaded']],
-  ['Окно и дерево', ['panels-hidden', 'pane-collapsed', 'tree-add', 'tree-menu', 'tree-drag', 'menu-file', 'menu-edit', 'menu-view', 'menu-insert', 'insert-place-scene', 'insert-place-stage', 'menu-scenario', 'tree-menu-zone', 'tree-menu-element', 'tree-menu-field', 'tree-menu-route', 'menu-help', 'keys-help', 'tree-add-field', 'tree-menu-field-def', 'tree-menu-key', 'tree-menu-operation', 'tree-menu-check', 'tree-menu-menu']],
+  ['Окно и дерево', ['panels-hidden', 'pane-collapsed', 'tree-add', 'tree-menu', 'tree-drag', 'menu-file', 'menu-edit', 'menu-view', 'menu-insert', 'insert-place-scene', 'insert-place-stage', 'menu-scenario', 'tree-menu-zone', 'tree-menu-element', 'tree-menu-field', 'tree-menu-route', 'menu-help', 'keys-help', 'tree-add-field', 'tree-menu-field-def', 'tree-menu-key', 'tree-menu-operation', 'tree-menu-check', 'tree-menu-menu', 'toolbar-narrow', 'toolbar-narrow-map', 'toolbar-narrow-1280', 'toolbar-more']],
   ['Холст', ['scene', 'zone', 'polygon', 'element', 'element-affects', 'zone-element', 'polygon-edit', 'polygon-vertex-drag', 'polygon-vertex-min', 'polygon-vertex-menu', 'element-delete', 'canvas-menu-object', 'canvas-menu-empty', 'polygon-edge-menu', 'canvas-menu-element', 'canvas-marquee', 'canvas-menu-insert', 'insert-gallery', 'element-error', 'canvas-drop-file']],
   ['Поля', ['field-def', 'field-def-choice', 'field-option-delete', 'field-def-check', 'field', 'field-choice', 'field-check', 'field-list', 'field-pick', 'field-new', 'field-new-tree', 'field-delete']],
   ['Реакции', ['reactions-add', 'zone-cond', 'reactions-kinds', 'reactions-add-case', 'reactions-edit-fx', 'reactions', 'field-commit', 'reactions-choice', 'reactions-hover', 'end-finish', 'end', 'end-cond', 'reactions-op', 'reactions-op-new', 'reactions-event-menu', 'scene-exits', 'scene-exit-sel', 'scene-exit-drag', 'scene-exit-pick']],
