@@ -3417,6 +3417,8 @@
 .tb-simed-zoomview__radio.is-on { background: radial-gradient(circle, #2f6fed 0 30%, #fff 34%); }
 .tb-simed-zoomview__opt { display: flex; align-items: center; padding-left: 4%; font-size: 28px; color: #3a3f47; }
 .tb-simed-checker { display: inline-flex; align-items: center; justify-content: center; width: var(--wf-size-72); height: var(--wf-size-72); border: var(--wf-border-w) solid var(--ou-border-soft); border-radius: var(--ou-radius-s); background: repeating-conic-gradient(#d8dbe0 0 25%, #fff 0 50%) 0 0 / 12px 12px; }
+.tb-simed-cutview { position: relative; width: 100%; max-height: var(--wf-size-240); overflow: hidden; border: var(--wf-border-w) solid var(--ou-border-soft); border-radius: var(--ou-radius-s); background: repeating-conic-gradient(#d8dbe0 0 25%, #fff 0 50%) 0 0 / 12px 12px; }
+.tb-simed-cutview > * { position: absolute; box-sizing: border-box; }
 .tb-simed-checker .tb-simed-zoomview__radio { position: static; width: var(--wf-size-56); height: var(--wf-size-56); }
 .tb-simed-checker .tb-simed-zoomview__radio.is-cut { border-color: #9aa1ab; }
 /* «Список» field (owner, 2026-10-18): the closed frame shows the chosen variant as text; the open list is an image

@@ -134,9 +134,6 @@ export const ACCEPTED = Object.freeze({
   'library-folder': '2026-12-12', // 12.10
   'replace-menu': '2026-12-12', // 12.11
   'replace-size': '2026-12-12', // 12.12
-  'fragment': '2026-12-12', // 12.13
-  'fragment-menu': '2026-12-12', // 12.14
-  'fragment-mark': '2026-12-12', // 12.15
   'checks': '2026-12-12', // 13.1
   'checks-clean': '2026-12-12', // 13.2
   'save-dirty': '2026-12-12', // 13.3
@@ -197,4 +194,9 @@ export const ACCEPTED = Object.freeze({
   'scene-exit-pick': '2026-12-22', // 6.19
   'scene-exit-move': '2026-12-22', // 6.20
   'scene-exit-branch': '2026-12-22', // 6.21
+  'fragment': '2026-12-22', // 12.13
+  'fragment-menu': '2026-12-22', // 12.14
+  'fragment-mark': '2026-12-22', // 12.15
+  'fragment-polygon': '2026-12-22', // 12.27
+  'fragment-mark-size': '2026-12-22', // 12.28
 });
