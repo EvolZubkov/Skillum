@@ -3230,6 +3230,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
                 if (mp) apply("Убрать рамку", (d) => setItemFrame(d, mp.device, mp.scene, mp.menu, mp.level, item, null));
               }}
               onMenuPickDone={() => setMenuPick(null)}
+              onAddConsoleSub={(id, command) => { const a = consoleAction(stRef.current.history.present, "addSubcommand", undefined, { kind: "consoleCommand", console: id, command }); if (a) doConsole(a); }}
               onAddConsoleCommand={(id) => { const a = consoleAction(stRef.current.history.present, "addConsoleCommand", undefined, { kind: "console", console: id }); if (a) doConsole(a); }}
               onMenuPick={startMenuPick}
               onMenuImage={(level) => { if (sel?.kind === "menuPlace" || sel?.kind === "menuLevel") setLevelPick({ device: sel.device, scene: sel.scene, menu: sel.menu, level }); }}

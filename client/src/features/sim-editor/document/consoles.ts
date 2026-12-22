@@ -716,6 +716,49 @@ export function setCommand(s: Scenario, console: string, path: string, patch: Co
   return withCommand(s, console, path, (cmd) => patched(cmd, "name" in patch ? { ...patch, name: patch.name!.trim() } : patch));
 }
 
+/** A text as a regular expression that matches it literally. */
+const literal = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Switches how a command's line is parsed (cards 17.3, 17.5, «Разбор строки»): by flags and arguments, or by a
+ * regular expression over the whole line (decision 129). To the expression: the flags, the arguments and the pairs of
+ * incompatible flags go, with the conditions on them in the modes (as deleting each would), and the expression starts
+ * as the name itself. Back to words: the expression and its group captures go, with the conditions on the groups. A
+ * command with subcommands, and a subcommand, are parsed by words only.
+ *
+ * @param s - The scenario.
+ * @param console - The console id.
+ * @param path - The command address.
+ * @param by - `words` or `pattern`.
+ * @returns The new scenario or `null` when nothing changes or it does not apply.
+ */
+export function setCommandParse(s: Scenario, console: string, path: string, by: "words" | "pattern"): Scenario | null {
+  const c = consoleOf(s, console);
+  const cmd = c && commandAt(c, path);
+  if (!cmd || path.includes("/")) return null;
+  if (by === "pattern") {
+    if (cmd.pattern !== undefined || cmd.sub?.length) return null;
+    let next = s;
+    for (const f of cmd.flags ?? []) next = removeFlag(next, console, path, f.id) ?? next;
+    for (const a of cmd.args ?? []) next = removeArg(next, console, path, a.id) ?? next;
+    return withCommand(next, console, path, (x) => {
+      const out: ConsoleCommand = { ...x, pattern: `^${literal(x.name)}$` };
+      delete out.flags;
+      delete out.args;
+      delete out.conflicts;
+      return out;
+    });
+  }
+  if (cmd.pattern === undefined) return null;
+  const next = withCommand(s, console, path, (x) => {
+    const out: ConsoleCommand = { ...x };
+    delete out.pattern;
+    delete out.capture;
+    return out;
+  });
+  return next && dropCommandAtoms(next, console, path, (a) => "arg" in a);
+}
+
 /**
  * Moves a dictionary command within its list (card 17.2): the order is the order of `help` and of the Tab list.
  *

@@ -5,7 +5,7 @@
  * the search, the help of a command printed by the player's own code (decision 6 of the plan), the modes and the scenes
  * the console stands on.
  */
-import type { ConsoleDef, ConsoleLook, Scenario } from "@shared/sim/contract";
+import type { ConsoleArg, ConsoleDef, ConsoleFlag, ConsoleLook, ConsoleRequired, Scenario } from "@shared/sim/contract";
 import { consoleLook } from "@shared/sim/console-view";
 import { usageLines } from "@shared/sim/console/parse";
 import { consoleLanguage } from "@shared/sim/console/messages";
@@ -205,3 +205,162 @@ export function sectionSubtitles(s: Scenario, c: ConsoleDef): { commands: string
  */
 export const dropTarget = (from: number, to: number): number => (from < to ? to - 1 : to);
 
+
+// ── A dictionary command (cards 17.3–17.5) ──────────────────────────────────
+
+/**
+ * The names of a flag as usage writes them: «-u, --unit»; «флаг без имени» while it has none.
+ *
+ * @param f - The flag.
+ * @returns The names.
+ */
+export function flagName(f: ConsoleFlag): string {
+  const names = [f.short ? `-${f.short}` : "", f.long ? `--${f.long}` : ""].filter(Boolean).join(", ");
+  return names || "флаг без имени";
+}
+
+/** How the value of a flag is checked: «Любое», «Из списка», «По правилу». */
+export type FlagValueMode = "any" | "list" | "rule";
+
+/**
+ * How the value of a flag is checked.
+ *
+ * @param f - The flag.
+ * @returns The mode.
+ */
+export const flagValueMode = (f: ConsoleFlag): FlagValueMode => (f.choices !== undefined ? "list" : f.rule !== undefined ? "rule" : "any");
+
+/**
+ * Whether a flag or an argument is required, as its subtitle says it.
+ *
+ * @param r - The property.
+ * @returns «обязательный», «обязательный с подкомандами» or nothing.
+ */
+function requiredText(r: ConsoleRequired | undefined): string {
+  if (r === true) return "обязательный";
+  return Array.isArray(r) && r.length ? "обязательный с подкомандами" : "";
+}
+
+/**
+ * The subtitle of a flag (card 17.3): «из списка · обязательный», «по правилу», «без значения».
+ *
+ * @param f - The flag.
+ * @returns The text.
+ */
+export function flagSubtitle(f: ConsoleFlag): string {
+  const value = f.value !== true ? "без значения" : { any: "любое значение", list: "из списка", rule: "по правилу" }[flagValueMode(f)];
+  return [value, requiredText(f.required)].filter(Boolean).join(" · ");
+}
+
+/**
+ * The name of an argument in usage: its title, or `<id>` (as the player writes it).
+ *
+ * @param a - The argument.
+ * @returns «<служба>».
+ */
+export const argName = (a: ConsoleArg): string => a.title?.trim() || `<${a.id}>`;
+
+/**
+ * The text of «Имя в справке» without its angle brackets, which the field shows as its prefix.
+ *
+ * @param a - The argument.
+ * @returns «служба».
+ */
+export const argInner = (a: ConsoleArg): string => (a.title ?? "").trim().replace(/^</, "").replace(/>$/, "");
+
+/**
+ * The title an «Имя в справке» is stored as: in angle brackets; empty — none.
+ *
+ * @param inner - The typed text.
+ * @returns «<служба>» or `undefined`.
+ */
+export const argTitleOf = (inner: string): string | undefined => (inner.trim() ? `<${inner.trim()}>` : undefined);
+
+/**
+ * The subtitle of an argument (card 17.4): «обязательный · по правилу».
+ *
+ * @param s - The scenario: the field it writes into.
+ * @param a - The argument.
+ * @returns The text.
+ */
+export function argSubtitle(s: Scenario, a: ConsoleArg): string {
+  const field = a.capture ? s.fields?.find((f) => f.id === a.capture)?.title ?? a.capture : "";
+  return [
+    requiredText(a.required) || "необязательный", a.rule ? "по правилу" : "", field ? `пишет в «${field}»` : "",
+    a.rest ? "остаток строки" : "",
+  ].filter(Boolean).join(" · ");
+}
+
+/**
+ * The fields a value can be written into (cards 17.4, 17.5): the text fields and attributes of the scenario.
+ *
+ * @param s - The scenario.
+ * @returns The options of «Записать в поле», «Не записывать» first.
+ */
+export function captureOptions(s: Scenario): { value: string; label: string }[] {
+  return [{ value: "", label: "Не записывать" }, ...(s.fields ?? []).filter((f) => f.kind === "text").map((f) => ({ value: f.id, label: f.title ?? f.id }))];
+}
+
+/**
+ * The subtitle of «Несовместимые флаги»: «1 пара».
+ *
+ * @param n - The number of pairs.
+ * @returns The text, or nothing without pairs.
+ */
+export const pairsSubtitle = (n: number): string => (n ? plural(n, ["пара", "пары", "пар"]) : "");
+
+/**
+ * The named groups of a regular expression, in order: `(?<host>…)`; lookbehinds are not groups.
+ *
+ * @param pattern - The expression.
+ * @returns The names, each once.
+ */
+export function patternGroups(pattern: string): string[] {
+  const out: string[] = [];
+  for (const m of pattern.matchAll(/\(\?<([A-Za-z_][A-Za-z0-9_]*)>/g)) if (!out.includes(m[1])) out.push(m[1]);
+  return out;
+}
+
+/**
+ * Whether an expression compiles as the player compiles it.
+ *
+ * @param pattern - The expression.
+ * @returns The message of the error, or `null`.
+ */
+export function patternError(pattern: string): string | null {
+  try {
+    new RegExp(`^(?:${pattern})$`, "u");
+    return null;
+  } catch {
+    return "Выражение не разбирается";
+  }
+}
+
+/** The result of «Проверка на примере» (card 17.5). */
+export type PatternProbe =
+  | { state: "empty" }
+  | { state: "bad" }
+  | { state: "miss" }
+  | { state: "match"; groups: [string, string][] };
+
+/**
+ * «Проверка на примере»: the line against the expression as the player matches it — the whole trimmed line, case
+ * ignored when the console ignores it (exchange-format.md, section 3.9).
+ *
+ * @param c - The console.
+ * @param pattern - The expression.
+ * @param line - The example line.
+ * @returns The result with the values of the groups.
+ */
+export function patternProbe(c: ConsoleDef, pattern: string, line: string): PatternProbe {
+  if (!line.trim()) return { state: "empty" };
+  let re: RegExp;
+  try {
+    re = new RegExp(`^(?:${pattern})$`, c.caseSensitive === false ? "iu" : "u");
+  } catch {
+    return { state: "bad" };
+  }
+  const m = re.exec(line.trim());
+  if (!m) return { state: "miss" };
+  return { state: "match", groups: patternGroups(pattern).map((g) => [g, m.groups?.[g] ?? ""]) };
+}

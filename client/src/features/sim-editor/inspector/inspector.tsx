@@ -17,7 +17,7 @@
 import { Button, FormField, IconButton, Text } from "@skillum/ui-kit";
 import type { Box, Scenario } from "@shared/sim/contract";
 import { sceneOf } from "../document/objects";
-import { commandText, consoleOf, isAttribute } from "../document/consoles";
+import { commandAt, consoleOf, isAttribute } from "../document/consoles";
 import type { Selection, TreeSection } from "../document/selection";
 import { Icon } from "../window/icons";
 import { ImagePanel, imageParent, type ImageActions } from "../gallery/image-panel";
@@ -35,6 +35,7 @@ import type { MenuPick } from "../canvas/menu-layer";
 import type { FocusItem } from "../document/focus-order";
 import { LookPanel } from "./look-panel";
 import { ConsolePanel } from "../console/console-panel";
+import { CommandPanel } from "../console/command-panel";
 import { DevicePanel } from "./device-panel";
 import { shotText } from "./device-dialogs";
 import { shotMismatch } from "../document/devices";
@@ -73,6 +74,10 @@ const SECTION_TITLE: Record<TreeSection, string> = {
 export interface InspectorHead {
   parent: string;
   title: string;
+  /** The title is a name typed in the console: monospace (cards 17.3–17.5). */
+  mono?: boolean;
+  /** The kind icon when the parent path does not tell it. */
+  icon?: string;
 }
 
 /**
@@ -100,7 +105,12 @@ export function inspectorHead(s: Scenario, sel: Selection): InspectorHead {
     }
     case "consoleCommand": {
       const c = consoleOf(s, sel.console);
-      return { parent: `${c?.title ?? sel.console} › Команда`, title: c ? commandText(c, sel.command) : sel.command };
+      const title = c?.title ?? sel.console;
+      const [top, sub] = sel.command.split("/");
+      const cmd = c && commandAt(c, sel.command);
+      const icon = cmd?.pattern !== undefined ? "regex" : "terminal";
+      if (sub === undefined) return { parent: `${title} › Команда`, title: cmd?.name ?? top, mono: true, icon };
+      return { parent: `${title} › ${(c && commandAt(c, top)?.name) ?? top} › Подкоманда`, title: cmd?.name ?? sub, mono: true, icon };
     }
     case "consolePlace": {
       const sc = device?.scenes.find((x) => x.id === sel.scene);
@@ -290,6 +300,8 @@ export interface InspectorProps {
   onMenuPickDone?: () => void;
   /** «Добавить команду» of the dictionary of a console: a new command, opened (card 17.2). */
   onAddConsoleCommand?: (console: string) => void;
+  /** «Добавить подкоманду» of a dictionary command: a new subcommand, opened (card 17.3). */
+  onAddConsoleSub?: (console: string, command: string) => void;
 }
 
 /** The inspector. */
@@ -320,13 +332,13 @@ export function Inspector(p: InspectorProps) {
       : consoleSel !== undefined
         ? inspectorHead(p.scenario, { kind: "console", console: consoleSel })
         : inspectorHead(p.scenario, sel);
-  const kind = KIND_ICON[head.parent.split(" › ").pop() ?? ""];
+  const kind = head.icon ?? KIND_ICON[head.parent.split(" › ").pop() ?? ""];
   const heading = (
     <div className="ou-stack ou-stack--gap-1">
       <Text variant="caption" tone="muted">{head.parent}</Text>
       <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1 ou-stack--full">
         {kind && <span className="tb-simed-phead__ico" role="img" aria-hidden="true"><Icon name={kind} size={20} /></span>}
-        <h2 className="ou-text ou-text--heading-s">{head.title}</h2>
+        <h2 className="ou-text ou-text--heading-s">{head.mono ? <span className="tb-simed-mono">{head.title}</span> : head.title}</h2>
         <span className="ou-grow" />
         <IconButton
           icon={<Icon name="ellipsis" size={14} />}
@@ -584,6 +596,25 @@ export function Inspector(p: InspectorProps) {
             onSelect={p.onSelect}
             onAddCommand={() => p.onAddConsoleCommand?.(c.id)}
             commands={sel.kind === "section" && sel.section === "consoleCommands"}
+          />
+        )}
+      </div>
+    );
+  }
+  if (sel.kind === "consoleCommand") {
+    const c = p.scenario.consoles?.find((x) => x.id === sel.console);
+    return (
+      <div className="ou-formgroup ou-formgroup--one">
+        {heading}
+        {c && (
+          <CommandPanel
+            key={sel.command}
+            scenario={p.scenario}
+            console={c}
+            path={sel.command}
+            apply={p.applyMerged}
+            onSelect={p.onSelect}
+            onAddSub={() => p.onAddConsoleSub?.(c.id, sel.command)}
           />
         )}
       </div>
