@@ -326,7 +326,13 @@ export interface IStorage {
   getTest(id: string): Promise<Test | undefined>;
   getTestPublicLink(testId: string): Promise<TestPublicLink | undefined>;
   getTestPublicLinkByToken(token: string): Promise<TestPublicLink | undefined>;
-  upsertTestPublicLink(testId: string, token: string, createdBy: string): Promise<TestPublicLink>;
+  upsertTestPublicLink(
+    testId: string,
+    token: string,
+    createdBy: string,
+    extra?: { groupId?: string | null; packageId?: string | null },
+  ): Promise<TestPublicLink>;
+  getTestPublicLinkByPackage(packageId: string): Promise<TestPublicLink | undefined>;
   deleteTestPublicLink(testId: string): Promise<void>;
   getMigrationHealth(): Promise<{ legacyStartPageCount: number }>;
   updateTest(id: string, test: Partial<InsertTest>): Promise<Test | undefined>;
@@ -1190,8 +1196,17 @@ export class DatabaseStorage implements IStorage {
     return this.testsRepo.getTestPublicLinkByToken(token);
   }
 
-  upsertTestPublicLink(testId: string, token: string, createdBy: string): Promise<TestPublicLink> {
-    return this.testsRepo.upsertTestPublicLink(testId, token, createdBy);
+  upsertTestPublicLink(
+    testId: string,
+    token: string,
+    createdBy: string,
+    extra?: { groupId?: string | null; packageId?: string | null },
+  ): Promise<TestPublicLink> {
+    return this.testsRepo.upsertTestPublicLink(testId, token, createdBy, extra);
+  }
+
+  getTestPublicLinkByPackage(packageId: string): Promise<TestPublicLink | undefined> {
+    return this.testsRepo.getTestPublicLinkByPackage(packageId);
   }
 
   deleteTestPublicLink(testId: string): Promise<void> {

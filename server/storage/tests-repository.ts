@@ -244,15 +244,32 @@ export class TestsRepository {
     return row;
   }
 
-  /** Issue or rotate the test's public link: one row per test, the token is replaced. */
-  async upsertTestPublicLink(testId: string, token: string, createdBy: string): Promise<TestPublicLink> {
+  /**
+   * Issue or rotate the test's public link: one row per test, the token is replaced. Stage 2
+   * passes the group the passages are attributed to and the link's own telemetry package;
+   * both are replaced together with the token (changing the group means a new link).
+   */
+  async upsertTestPublicLink(
+    testId: string,
+    token: string,
+    createdBy: string,
+    extra: { groupId?: string | null; packageId?: string | null } = {},
+  ): Promise<TestPublicLink> {
+    const groupId = extra.groupId ?? null;
+    const packageId = extra.packageId ?? null;
     const [row] = await db.insert(testPublicLinks)
-      .values({ id: randomUUID(), testId, token, createdBy })
+      .values({ id: randomUUID(), testId, token, createdBy, groupId, packageId })
       .onConflictDoUpdate({
         target: testPublicLinks.testId,
-        set: { token, createdBy, createdAt: new Date() },
+        set: { token, createdBy, createdAt: new Date(), groupId, packageId },
       })
       .returning();
+    return row;
+  }
+
+  /** The public link a telemetry package belongs to, if any (stage 2). */
+  async getTestPublicLinkByPackage(packageId: string): Promise<TestPublicLink | undefined> {
+    const [row] = await db.select().from(testPublicLinks).where(eq(testPublicLinks.packageId, packageId));
     return row;
   }
 

@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      Wireframe: окно «Публичная ссылка», этап 2 — группа прохождений.
+      Окно этапа 1: client/src/features/tests/list/public-link-modal.tsx (ModalDialog size m).
+      Дельта: обязательный выбор группы при включении; группа видна во включённом окне;
+      «Выпустить новую» больше не перевыпускает сразу, а спрашивает группу; текст «Прохождения
+      не сохраняются» заменён; состояние ссылки этапа 1 без группы.
+      Спецификация: docs/specs/public-link/spec-stage2.md. Черновик, к согласованию 2026-12-22.
+    -->
+    <title>Публичная ссылка — группа прохождений</title>
+    <link rel="stylesheet" href="/vendor/ui-kit/css/skillum-ds.css" />
+    <style>
+      /* Каркас ТОЛЬКО эскиза: переключатель состояний и страница пояснений. */
+      body { margin: 0; background: var(--ou-bg-canvas, #f5f6f8); }
+      .wf-nav {
+        position: sticky; top: 0; z-index: 300;
+        display: flex; flex-wrap: wrap; align-items: center; gap: var(--ou-space-1);
+        padding: var(--ou-space-2) var(--ou-space-4);
+        background: var(--ou-bg-elevated, #fff);
+        border-bottom: 1px solid var(--ou-border-soft, #e3e5e8);
+        font: var(--ou-text-body-s);
+      }
+      .wf-nav button { font: inherit; padding: var(--ou-space-1) var(--ou-space-3); cursor: pointer; }
+      .wf-nav button.active { font-weight: 600; }
+      .wf-state { display: none; }
+      .wf-state.active { display: block; }
+      .ou-modal-root { top: 52px; }
+      .wf-notes { max-width: 960px; margin: var(--ou-space-6) auto; font: var(--ou-text-body-m); }
+      .wf-notes table { border-collapse: collapse; width: 100%; margin-bottom: var(--ou-space-6); }
+      .wf-notes td, .wf-notes th { padding: var(--ou-space-2) var(--ou-space-3); border-bottom: 1px solid var(--ou-border-soft, #e3e5e8); text-align: left; vertical-align: top; }
+    </style>
+  </head>
+  <body class="ou ou--light ou--normal">
+    <nav class="wf-nav" aria-label="Состояния эскиза">
+      <span>Публичная ссылка:</span>
+      <button type="button" data-state="off" class="active">1. Выключена, группа не выбрана</button>
+      <button type="button" data-state="off-picked">2. Выключена, группа выбрана</button>
+      <button type="button" data-state="on">3. Включена</button>
+      <button type="button" data-state="reissue">4. Выпустить новую</button>
+      <button type="button" data-state="legacy">5. Ссылка без группы</button>
+      <button type="button" data-state="notes">Пояснения</button>
+    </nav>
+
+    <!-- 1. Выключена, группа не выбрана: «Включить» недоступна. -->
+    <div class="wf-state active" data-state="off">
+      <div class="ou-modal-root" role="dialog" aria-modal="true" aria-labelledby="t1">
+        <div class="ou-modal__backdrop"></div>
+        <div class="ou-modal ou-modal--m">
+          <div class="ou-modal__head"><div class="ou-modal__head-text"><p class="ou-modal__title" id="t1">Публичная ссылка</p></div></div>
+          <div class="ou-modal__body">
+            <div class="ou-stack ou-stack--gap-3">
+              <span class="ou-text ou-text--body-s ou-text--tone-muted">Настройка интерфейса маршрутизатора</span>
+              <span class="ou-text ou-text--body-m">Ссылка выключена</span>
+              <span class="ou-text ou-text--body-s ou-text--tone-muted">После включения любой, у кого есть ссылка, сможет пройти тест без входа. Прохождения попадут в аналитику теста с отметкой выбранной группы.</span>
+              <div class="ou-select ou-field--m ou-field--full">
+                <label class="ou-field__lbl" for="g1">Группа прохождений <span class="ou-field__lbl-req">*</span></label>
+                <div class="ou-select__control">
+                  <button type="button" class="ou-field__box ou-select__trigger" id="g1" aria-haspopup="listbox" aria-expanded="false">
+                    <span class="ou-select__value is-placeholder">Выберите группу</span>
+                    <svg class="ou-select__chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div>
+                <button type="button" class="ou-btn ou-btn--primary ou-btn--s" disabled>Включить</button>
+              </div>
+            </div>
+          </div>
+          <div class="ou-modal__foot">
+            <button type="button" class="ou-btn ou-btn--ghost ou-btn--s">Закрыть</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Выключена, группа выбрана: «Включить» доступна. -->
+    <div class="wf-state" data-state="off-picked">
+      <div class="ou-modal-root" role="dialog" aria-modal="true" aria-labelledby="t2">
+        <div class="ou-modal__backdrop"></div>
+        <div class="ou-modal ou-modal--m">
+          <div class="ou-modal__head"><div class="ou-modal__head-text"><p class="ou-modal__title" id="t2">Публичная ссылка</p></div></div>
+          <div class="ou-modal__body">
+            <div class="ou-stack ou-stack--gap-3">
+              <span class="ou-text ou-text--body-s ou-text--tone-muted">Настройка интерфейса маршрутизатора</span>
+              <span class="ou-text ou-text--body-m">Ссылка выключена</span>
+              <span class="ou-text ou-text--body-s ou-text--tone-muted">После включения любой, у кого есть ссылка, сможет пройти тест без входа. Прохождения попадут в аналитику теста с отметкой выбранной группы.</span>
+              <div class="ou-select ou-field--m ou-field--full">
+                <label class="ou-field__lbl" for="g2">Группа прохождений <span class="ou-field__lbl-req">*</span></label>
+                <div class="ou-select__control">
+                  <button type="button" class="ou-field__box ou-select__trigger" id="g2" aria-haspopup="listbox" aria-expanded="false">
+                    <span class="ou-select__value">Демо 23.12</span>
+                    <svg class="ou-select__chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div>
+                <button type="button" class="ou-btn ou-btn--primary ou-btn--s" data-go="on">Включить</button>
+              </div>
+            </div>
+          </div>
+          <div class="ou-modal__foot">
+            <button type="button" class="ou-btn ou-btn--ghost ou-btn--s">Закрыть</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Включена: ссылка, группа, «Выключить» и «Выпустить новую». -->
+    <div class="wf-state" data-state="on">
+      <div class="ou-modal-root" role="dialog" aria-modal="true" aria-labelledby="t3">
+        <div class="ou-modal__backdrop"></div>
+        <div class="ou-modal ou-modal--m">
+          <div class="ou-modal__head"><div class="ou-modal__head-text"><p class="ou-modal__title" id="t3">Публичная ссылка</p></div></div>
+          <div class="ou-modal__body">
+            <div class="ou-stack ou-stack--gap-3">
+              <span class="ou-text ou-text--body-s ou-text--tone-muted">Настройка интерфейса маршрутизатора</span>
+              <div class="ou-field ou-field--m ou-field--full">
+                <div class="ou-field__box"><input class="ou-field__input" type="text" readonly value="https://skillum.example/p/4f1c9a…e07b" aria-label="Публичная ссылка" /></div>
+              </div>
+              <div><button type="button" class="ou-btn ou-btn--primary ou-btn--s">Копировать</button></div>
+              <div class="ou-formfield">
+                <div class="ou-formfield__head"><span class="ou-formfield__lbl">Группа прохождений</span></div>
+                <div class="ou-formfield__body"><span class="ou-text ou-text--body-m">Демо 23.12</span></div>
+              </div>
+              <span class="ou-text ou-text--body-s ou-text--tone-muted">Кто угодно с этой ссылкой может пройти тест. Прохождения попадают в аналитику теста с группой «Демо 23.12».</span>
+            </div>
+          </div>
+          <div class="ou-modal__foot">
+            <button type="button" class="ou-btn ou-btn--ghost ou-btn--s" data-go="off">Выключить</button>
+            <button type="button" class="ou-btn ou-btn--secondary ou-btn--s" data-go="reissue">Выпустить новую</button>
+            <button type="button" class="ou-btn ou-btn--ghost ou-btn--s">Закрыть</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. Выпустить новую: группа подставлена текущая, её можно сменить. -->
+    <div class="wf-state" data-state="reissue">
+      <div class="ou-modal-root" role="dialog" aria-modal="true" aria-labelledby="t4">
+        <div class="ou-modal__backdrop"></div>
+        <div class="ou-modal ou-modal--m">
+          <div class="ou-modal__head"><div class="ou-modal__head-text"><p class="ou-modal__title" id="t4">Публичная ссылка</p></div></div>
+          <div class="ou-modal__body">
+            <div class="ou-stack ou-stack--gap-3">
+              <span class="ou-text ou-text--body-s ou-text--tone-muted">Настройка интерфейса маршрутизатора</span>
+              <span class="ou-text ou-text--body-m">Новая ссылка</span>
+              <span class="ou-text ou-text--body-s ou-text--tone-muted">Старая ссылка перестанет работать. Начатые по ней прохождения больше не сохранятся.</span>
+              <div class="ou-select ou-field--m ou-field--full">
+                <label class="ou-field__lbl" for="g4">Группа прохождений <span class="ou-field__lbl-req">*</span></label>
+                <div class="ou-select__control">
+                  <button type="button" class="ou-field__box ou-select__trigger" id="g4" aria-haspopup="listbox" aria-expanded="false">
+                    <span class="ou-select__value">Демо 23.12</span>
+                    <svg class="ou-select__chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="ou-modal__foot">
+            <button type="button" class="ou-btn ou-btn--ghost ou-btn--s" data-go="on">Отмена</button>
+            <button type="button" class="ou-btn ou-btn--primary ou-btn--s" data-go="on">Выпустить</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5. Ссылка этапа 1: включена, но без группы и без записи. -->
+    <div class="wf-state" data-state="legacy">
+      <div class="ou-modal-root" role="dialog" aria-modal="true" aria-labelledby="t5">
+        <div class="ou-modal__backdrop"></div>
+        <div class="ou-modal ou-modal--m">
+          <div class="ou-modal__head"><div class="ou-modal__head-text"><p class="ou-modal__title" id="t5">Публичная ссылка</p></div></div>
+          <div class="ou-modal__body">
+            <div class="ou-stack ou-stack--gap-3">
+              <span class="ou-text ou-text--body-s ou-text--tone-muted">Охрана труда для руководителей</span>
+              <div class="ou-field ou-field--m ou-field--full">
+                <div class="ou-field__box"><input class="ou-field__input" type="text" readonly value="https://skillum.example/p/9b0d22…41aa" aria-label="Публичная ссылка" /></div>
+              </div>
+              <div><button type="button" class="ou-btn ou-btn--primary ou-btn--s">Копировать</button></div>
+              <div class="ou-banner ou-banner--warning ou-banner--subtle">
+                <div class="ou-banner__body">
+                  <div class="ou-banner__title">Группа не выбрана</div>
+                  <div class="ou-banner__desc">Прохождения по этой ссылке не сохраняются. Чтобы они попадали в аналитику, выпустите новую ссылку с группой.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="ou-modal__foot">
+            <button type="button" class="ou-btn ou-btn--ghost ou-btn--s" data-go="off">Выключить</button>
+            <button type="button" class="ou-btn ou-btn--secondary ou-btn--s" data-go="reissue">Выпустить новую</button>
+            <button type="button" class="ou-btn ou-btn--ghost ou-btn--s">Закрыть</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Пояснения: преамбулы состояний и привязка к API. -->
+    <div class="wf-state" data-state="notes">
+      <div class="wf-notes">
+        <h2>Задача окна и клиентский путь</h2>
+        <p>Автор раздаёт опубликованный тест людям без учётных записей (демонстрация, открытый опрос)
+          и хочет видеть их прохождения в аналитике отдельно от остальных. Окно открывается из меню
+          действий теста в списке «Тесты», пункт «Публичная ссылка». Из окна автор уходит с
+          скопированной ссылкой, которую рассылает сам; результаты потом смотрит в «Аналитике» теста,
+          отбирая по группе.</p>
+
+        <h2>Преамбулы состояний</h2>
+        <table>
+          <tr><th>Состояние</th><th>Откуда пришёл</th><th>Что делает здесь</th><th>Куда дальше</th></tr>
+          <tr><td>1. Выключена, группа не выбрана</td><td>Меню теста → «Публичная ссылка», у теста ещё нет ссылки, либо автор только что выключил ссылку</td><td>Решает, к какой группе относить прохождения, открывает список групп</td><td>Состояние 2 после выбора; «Закрыть» — обратно в список тестов</td></tr>
+          <tr><td>2. Выключена, группа выбрана</td><td>Состояние 1, выбрал группу</td><td>Нажимает «Включить»</td><td>Состояние 3 с новой ссылкой</td></tr>
+          <tr><td>3. Включена</td><td>Состояние 2 или 4, либо повторное открытие окна у теста со ссылкой</td><td>Копирует ссылку, сверяет группу</td><td>Рассылает ссылку вне системы; «Выпустить новую» — состояние 4; «Выключить» — состояние 1</td></tr>
+          <tr><td>4. Выпустить новую</td><td>Состояние 3 или 5, кнопка «Выпустить новую»</td><td>Оставляет группу или выбирает другую, подтверждает</td><td>«Выпустить» — состояние 3 с новой ссылкой и группой; «Отмена» — назад без изменений</td></tr>
+          <tr><td>5. Ссылка без группы</td><td>Повторное открытие окна у теста, ссылку которого выпустили до этапа 2 (или группу ссылки удалили)</td><td>Видит, что прохождения не сохраняются</td><td>«Выпустить новую» — состояние 4 с пустой группой; можно оставить как есть</td></tr>
+        </table>
+
+        <h2>Пояснения — Wireframe</h2>
+        <table>
+          <tr><th>Элемент</th><th>Поле API или условие</th><th>Примечание</th></tr>
+          <tr><td>Группа прохождений (выбор)</td><td><code>GET /api/tests/:id/public-link</code> → <code>groups[]</code></td><td>Обязательное поле; без группы «Включить» и «Выпустить» недоступны. Список с поиском (<code>Select searchable</code>), как в форме импорта</td></tr>
+          <tr><td>Группа прохождений (во включённом окне)</td><td><code>group.name</code></td><td>Только чтение; сменить — «Выпустить новую»</td></tr>
+          <tr><td>Включить, Выпустить</td><td><code>POST /api/tests/:id/public-link</code>, тело <code>{ groupId }</code></td><td>Заводит пакет со своим ключом, старый пакет деактивирует</td></tr>
+          <tr><td>Выключить</td><td><code>DELETE /api/tests/:id/public-link</code></td><td>Сразу, без подтверждения, как на этапе 1</td></tr>
+          <tr><td>Предупреждение «Группа не выбрана»</td><td><code>url !== null &amp;&amp; group === null</code></td><td>Говорит о данных этой ссылки: её прохождения не пишутся</td></tr>
+          <tr><td>Тест не опубликован</td><td><code>published === false</code></td><td>Как на этапе 1: пояснение и недоступная «Включить»; выбор группы не показывается</td></tr>
+        </table>
+
+        <h2>DS Mapping</h2>
+        <table>
+          <tr><th>Элемент</th><th>DS-компонент</th><th>Примечание</th></tr>
+          <tr><td>Окно</td><td><code>ModalDialog size="m"</code></td><td>Как на этапе 1</td></tr>
+          <tr><td>Выбор группы</td><td><code>Select</code> (<code>label</code>, <code>required</code>, <code>searchable</code>, <code>fullWidth</code>)</td><td></td></tr>
+          <tr><td>Группа во включённом окне</td><td><code>FormField</code> + <code>Text body-m</code></td><td></td></tr>
+          <tr><td>Предупреждение</td><td><code>Banner tone="warning"</code></td><td></td></tr>
+          <tr><td>Кнопки</td><td><code>Button</code> primary / secondary / ghost, size s</td><td>Значки lucide как на этапе 1</td></tr>
+          <tr><td>Переключатель состояний</td><td>—</td><td>Каркас эскиза (<code>wf-*</code>), в код не идёт</td></tr>
+        </table>
+      </div>
+    </div>
+
+    <script>
+      function showState(s) {
+        document.querySelectorAll('.wf-nav button').forEach(function (x) { x.classList.toggle('active', x.getAttribute('data-state') === s); });
+        document.querySelectorAll('.wf-state').forEach(function (el) { el.classList.toggle('active', el.getAttribute('data-state') === s); });
+      }
+      document.querySelectorAll('.wf-nav button').forEach(function (b) {
+        b.addEventListener('click', function () { showState(b.getAttribute('data-state')); });
+      });
+      document.querySelectorAll('[data-go]').forEach(function (b) {
+        b.addEventListener('click', function () { showState(b.getAttribute('data-go')); });
+      });
+    </script>
+  </body>
+</html>
