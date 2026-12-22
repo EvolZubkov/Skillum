@@ -3,10 +3,10 @@
  * @description The properties of a zone (cards 4.2, 4.3, 4.6, 4.7) and of an element (4.4, 4.5) in the inspector
  * (plan Э3, task 7). A zone: «Основное» with «Название», «Принадлежит элементу», «Форма», the frame or the vertices,
  * «Скругление углов», «Вехи маршрутов», «Действие» and «Скрыто»; «Реакции»; «Подсказка». An element: «Изображение»
- * with «Заменить», «Место и размер», «Скрыто», «Тень», «Что на него влияет». A zone of Р2 (plan Э7, task 3; card 7.6)
+ * with «Заменить» and «Вырезать фрагмент» (card 12.14), «Место и размер», «Скрыто», «Тень», «Что на него влияет». A zone of Р2 (plan Э7, task 3; card 7.6)
  * adds «Оценка» — «Цена клика» — and «Клавиатура» — «Вид в фокусе». Every change is one named command of the
  * document. What the later stages own stands in place, unavailable (Э2-9, Э3-12): the reactions tab (Э4), the routes
- * (Э7–Э8), «Вырезать фрагмент» (Э9). Labels and hints are those of the accepted wireframe.
+ * (Э7–Э8). Labels and hints are those of the accepted wireframe.
  */
 import {
   Accordion, AccordionItem, Button, FileItem, FormField, IconButton, SegmentedControl, Select, Switch, Text, Textarea,
@@ -329,6 +329,8 @@ export interface ElementPanelProps {
   onSelect: (sel: Selection) => void;
   /** «Заменить»: opens the menu «Из файла…», «Из галереи…», «Из буфера обмена» under the button. */
   onReplace: (at: { x: number; y: number }) => void;
+  /** «Вырезать фрагмент» of the element's image (card 12.14). */
+  onFragment?: () => void;
 }
 
 /**
@@ -375,7 +377,7 @@ export function ElementPanel(p: ElementPanelProps) {
             >
               Заменить
             </Button>
-            <Button variant="ghost" size="s" leadingIcon={<Icon name="crop" />} disabled title={LATER}>Вырезать фрагмент</Button>
+            <Button variant="ghost" size="s" leadingIcon={<Icon name="crop" />} disabled={!media || !p.onFragment} onClick={() => p.onFragment?.()}>Вырезать фрагмент</Button>
           </div>
         </div>
       </FormField>

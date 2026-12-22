@@ -49,6 +49,7 @@ import type { OptimumState } from "../routes/use-optimum";
 import { finishPlaces, type EventPlace } from "./goal-facts";
 import { goalCheckName } from "../document/goal";
 import { eventOf, eventSelection, eventTitle, sourceSelection } from "../reactions/reactions-model";
+import type { FragmentTarget, MarkState } from "../fragment/target";
 
 /** The hint of «Реакции» of a scene (card 4.1). */
 export const SCENE_REACTIONS_HINT = "Здесь — реакции на вход в сцену. Реакции зон, клавиш и полей — в их свойствах или во вкладке «Реакции»";
@@ -189,6 +190,10 @@ export interface InspectorProps {
   onFieldOption?: (option: string) => void;
   /** «Выбрать» the image of the open list of the selected place (card 5.7). */
   onPickListImage?: () => void;
+  /** «Вырезать фрагмент» of a slot: an element, a menu level, a list image, a mark (cards 12.14, 12.15). */
+  onFragment?: (t: FragmentTarget) => void;
+  /** «Выбрать» an image of a mark state of the selected place (card 5.5). */
+  onPickMark?: (state: MarkState) => void;
   /** A frame drawn for a new field place, waiting for its field (card 5.8). */
   pendingPlace?: { device: string; scene: string; frame: Box } | null;
   /** A field picked for the waiting frame. */
@@ -359,6 +364,7 @@ export function Inspector(p: InspectorProps) {
     const common = scene && place ? {
       scenario: p.scenario, device: sel.device, scene, place, apply: p.apply, onSelect: p.onSelect, onOpenEvent: p.onOpenEvent,
       onPick: p.onMenuPick, onPickImage: p.onMenuImage,
+      onFragment: p.onFragment ? (level: string) => p.onFragment!({ kind: "level", device: sel.device, scene: sel.scene, menu: sel.menu, level }) : undefined,
     } : null;
     return (
       <div className="ou-formgroup ou-formgroup--one">
@@ -491,6 +497,8 @@ export function Inspector(p: InspectorProps) {
             apply={p.applyMerged}
             onSelect={p.onSelect}
             onPickListImage={() => p.onPickListImage?.()}
+            onFragment={p.onFragment}
+            onPickMark={p.onPickMark}
             onOpenEvent={p.onOpenEvent}
             pipette={p.pipette}
           />
@@ -564,6 +572,7 @@ export function Inspector(p: InspectorProps) {
             apply={p.apply}
             onSelect={p.onSelect}
             onReplace={p.onReplace}
+            onFragment={p.onFragment ? () => p.onFragment!({ kind: "element", device: variant.id, scene: scene.id, element: sel.element }) : undefined}
           />
         )}
       </div>

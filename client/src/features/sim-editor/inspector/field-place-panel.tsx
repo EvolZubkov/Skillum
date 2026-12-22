@@ -3,7 +3,8 @@
  * @description The place of a field on a scene in the inspector (plan Э4, task 3; cards 5.4–5.8; decisions 100,
  * Э4-7). What belongs to the place: «Поле», the frame, «Редактируется пользователем», «Скрыто», for a choice «Вид на
  * сцене»; the frames of a check box or of every option with «Выровнять отметку по зоне нажатия»; for a list the image
- * of the open list and its rows; «Реакции»; «Что на него влияет». The last section, «Поле „…“», is what every scene
+ * of the open list and its rows with «Вырезать фрагмент» (card 12.14); «Отметка» of a check box and of options — the
+ * images of the checked and unchecked mark or the player's icon (card 5.5, plan Э9, decision Э9-9); «Реакции»; «Что на него влияет». The last section, «Поле „…“», is what every scene
  * placing the field shares (decision 100): the initial value and the mask are edited there with a note that the edit
  * reaches every scene; the rest is read-only, with «Изменить в описании поля».
  *
@@ -11,7 +12,7 @@
  * фон» of a text field — the scenario's values «как в сценарии», the place's own with «Вернуть как в сценарии»
  * (`look-panel`). The panel of a frame just drawn waits for its field (card 5.8, «Новое место поля»).
  */
-import { Accordion, AccordionItem, Button, FormField, IconButton, Input, SegmentedControl, Select, Switch, Text } from "@skillum/ui-kit";
+import { Accordion, AccordionItem, Button, ColorPicker, FormField, IconButton, Input, SegmentedControl, Select, Switch, Text } from "@skillum/ui-kit";
 import { useState } from "react";
 import type { Box, FieldDef, FieldPlacement, Scenario, Scene, Variant } from "@shared/sim/contract";
 import type { AnswerRuleSet } from "@shared/answer-check/rules";
@@ -23,6 +24,7 @@ import {
 import { setFrame, setHidden } from "../document/objects";
 import { placeFrame, placeHasOwnFrame, type MarkAlign } from "../document/place-geometry";
 import type { Selection } from "../document/selection";
+import { setMarkImage, type FragmentTarget, type MarkState } from "../fragment/target";
 import { eventOfSource, eventSelection, sourceSelection } from "../reactions/reactions-model";
 import { Icon } from "../window/icons";
 import { NO_AFFECTS, affectsOf, sceneEvents } from "./facts";
@@ -193,6 +195,10 @@ export interface FieldPlacePanelProps {
   onSelect: (sel: Selection) => void;
   /** «Выбрать» the image of the open list (card 5.7). */
   onPickListImage: () => void;
+  /** «Вырезать фрагмент» of the list image or of a mark image (cards 12.14, 12.15). */
+  onFragment?: (t: FragmentTarget) => void;
+  /** «Выбрать» an image of a mark state from the gallery (card 5.5). */
+  onPickMark?: (state: MarkState) => void;
   /** «Добавить реакцию» and the arrow of the event: the event in the «Реакции» tab (card 6.7). */
   onOpenEvent?: (sel: Selection) => void;
   /** The pipette of the window, for the colours of «Текст в поле» and «Рамка и фон» (card 8.8). */
@@ -376,7 +382,7 @@ export function FieldPlacePanel(p: FieldPlacePanelProps) {
             )}
             <div className="ou-stack ou-stack--row ou-stack--wrap ou-stack--ai-center ou-stack--gap-1">
               <Button variant="secondary" size="s" leadingIcon={<Icon name="image" />} onClick={p.onPickListImage}>Выбрать</Button>
-              <Button variant="ghost" size="s" leadingIcon={<Icon name="crop" />} disabled title={LATER}>Вырезать фрагмент</Button>
+              <Button variant="ghost" size="s" leadingIcon={<Icon name="crop" />} disabled={!media || !p.onFragment} onClick={() => p.onFragment?.({ kind: "list", device: d, scene: sc, field: f.id })}>Вырезать фрагмент</Button>
             </div>
           </div>
         </FormField>
@@ -458,11 +464,122 @@ export function FieldPlacePanel(p: FieldPlacePanelProps) {
     box && <FrameFields box={box} onCommit={(b: Box) => apply("Изменить место и размер", (x) => setFrame(x, d, sc, { kind: "field", id: f.id }, b))} />
   );
   return (
-    <Accordion key={`${sc}/${f.id}/${f.kind}`} variant="plain" type="multiple" defaultValue={["basics", "frames"]}>
+    <Accordion key={`${sc}/${f.id}/${f.kind}`} variant="plain" type="multiple" defaultValue={["basics", "frames", "mark"]}>
       <AccordionItem value="basics" title="Основное">{basics}</AccordionItem>
       <AccordionItem value="frames" title={choice ? "Варианты на сцене" : "Рамки"}>{frames}</AccordionItem>
+      <AccordionItem value="mark" title="Отметка">
+        <MarkLook scenario={s} device={d} scene={sc} place={place} check={!choice} option={cur} apply={apply} onFragment={p.onFragment} onPickMark={p.onPickMark} />
+      </AccordionItem>
       {tail}
     </Accordion>
+  );
+}
+
+/** Props of {@link MarkLook}. */
+interface MarkLookProps {
+  scenario: Scenario;
+  device: string;
+  scene: string;
+  place: FieldPlacement;
+  /** A check box: «Галочка», a rounded frame. */
+  check: boolean;
+  /** The option selected in the drawer: the frame a mark is cut at. */
+  option: string | undefined;
+  apply: FieldApply;
+  onFragment?: (t: FragmentTarget) => void;
+  onPickMark?: (state: MarkState) => void;
+}
+
+/**
+ * «Отметка» of a check box and of a choice shown as options (card 5.5, plan Э9 decision Э9-9 and question 3): the look
+ * of the mark — two images cut from the screenshot, one for every option, or the player's icon. The images are
+ * `marks.checked` and `marks.unchecked` of the place; without them the player draws its icon, whose settings wait for
+ * a change of the format and stand disabled.
+ *
+ * @param p - The place and what edits it.
+ * @returns The section.
+ */
+function MarkLook(p: MarkLookProps) {
+  const { scenario: s, place } = p;
+  const has = !!(place.marks?.checked || place.marks?.unchecked);
+  const [wantImage, setWantImage] = useState(false);
+  const mode = has || wantImage ? "image" : "icon";
+  const slot = (state: MarkState) => {
+    const id = place.marks?.[state];
+    const m = id ? s.media.find((x) => x.id === id) : undefined;
+    const label = state === "checked" ? "Изображение отмеченного" : "Изображение неотмеченного";
+    return (
+      <FormField key={state} label={label}>
+        <div className="ou-stack ou-stack--gap-2">
+          {m ? (
+            <div className="ou-file">
+              <div className="ou-file__thumb ou-file__thumb--img"><img src={m.file} alt="" /></div>
+              <div className="ou-file__main">
+                <div className="ou-file__name">{m.title}</div>
+                <div className="ou-file__meta">{`${m.w} × ${m.h}`}</div>
+              </div>
+            </div>
+          ) : <Text variant="body-s" tone="muted">Не выбрано</Text>}
+          <div className="ou-stack ou-stack--row ou-stack--wrap ou-stack--ai-center ou-stack--gap-1">
+            <Button variant="secondary" size="s" leadingIcon={<Icon name="image" />} disabled={!p.onPickMark} onClick={() => p.onPickMark?.(state)}>Выбрать</Button>
+            <Button
+              variant="ghost"
+              size="s"
+              leadingIcon={<Icon name="crop" />}
+              disabled={!p.onFragment}
+              onClick={() => p.onFragment?.({ kind: "mark", device: p.device, scene: p.scene, field: place.field, state, ...(p.option ? { option: p.option } : {}) })}
+            >
+              Вырезать фрагмент
+            </Button>
+          </div>
+        </div>
+      </FormField>
+    );
+  };
+  return (
+    <div className="ou-formgroup ou-formgroup--one">
+      <FormField label="Вид отметки">
+        <SegmentedControl
+          size="s"
+          stretch
+          aria-label="Вид отметки"
+          value={mode}
+          items={[{ value: "image", label: "Изображение" }, { value: "icon", label: "Значок плеера" }]}
+          onChange={(v) => {
+            if (v === "image") { setWantImage(true); return; }
+            setWantImage(false);
+            if (has) {
+              p.apply("Вид отметки: значок плеера", (x) => {
+                const a = setMarkImage(x, p.device, p.scene, place.field, "checked", undefined) ?? x;
+                const b = setMarkImage(a, p.device, p.scene, place.field, "unchecked", undefined) ?? a;
+                return b === x ? null : b;
+              });
+            }
+          }}
+        />
+      </FormField>
+      {mode === "image" ? (
+        <>
+          {slot("checked")}
+          {slot("unchecked")}
+        </>
+      ) : (
+        <div className="ou-lgrid ou-lgrid--cols-2 ou-lgrid--gap-2">
+          <FormField label="Значок">
+            <Select size="s" fullWidth aria-label="Значок" disabled title={LATER} value={p.check ? "check" : "dot"} options={[{ value: "dot", label: "Точка" }, { value: "check", label: "Галочка" }, { value: "fill", label: "Заливка рамки" }]} onChange={() => {}} />
+          </FormField>
+          <FormField label="Размер, % рамки">
+            <Input size="s" aria-label="Размер, % рамки" disabled title={LATER} value="" placeholder="—" onChange={() => {}} />
+          </FormField>
+          <FormField label="Цвет">
+            <ColorPicker value={place.style?.color ?? "#16181D"} aria-label="Цвет значка" disabled title={LATER} onChange={() => {}} />
+          </FormField>
+          <FormField label="Форма рамки">
+            <Select size="s" fullWidth aria-label="Форма рамки" disabled title={LATER} value={p.check ? "round" : "circle"} options={[{ value: "circle", label: "Круг" }, { value: "rect", label: "Прямоугольник" }, { value: "round", label: "Скругление" }]} onChange={() => {}} />
+          </FormField>
+        </div>
+      )}
+    </div>
   );
 }
 

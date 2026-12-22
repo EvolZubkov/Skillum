@@ -76,6 +76,9 @@ import { FolderDeleteDialog } from "../gallery/folder-delete-dialog";
 import { folderMenu, imageMenu, TILE_SIZES, type TileSize } from "../gallery/menus";
 import { MoveDialog } from "../gallery/move-dialog";
 import { PreviewModal } from "../gallery/preview-modal";
+import { FragmentDialog, type FragmentResult } from "../fragment/fragment-dialog";
+import { pngFile } from "../fragment/encode";
+import { fragmentSource, placeFragment, setMarkImage, type FragmentTarget, type MarkState } from "../fragment/target";
 import { copyImageToClipboard, imageFileOf, PASTE_NONE, pasteRefusal, readClipboardImage } from "../media/clipboard";
 import { FitDialog, STAY_WARNING } from "../media/fit-dialog";
 import { PickDialog } from "../media/pick-dialog";
@@ -684,6 +687,10 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   }, [pipette]);
   /** The place whose open list takes an image from the gallery (card 5.7). */
   const [listPick, setListPick] = useState<{ device: string; scene: string; field: string } | null>(null);
+  /** The window «Вырезать фрагмент» and what it was opened for (plan Э9). */
+  const [fragment, setFragment] = useState<FragmentTarget | null>(null);
+  /** The mark state of the selected place that takes an image from the gallery (card 5.5). */
+  const [markPick, setMarkPick] = useState<{ device: string; scene: string; field: string; state: MarkState } | null>(null);
   const [scale, setScale] = useState(1);
   const [vertexMin, setVertexMin] = useState(false);
   const [folded, setFolded] = useState<string[]>([]);
@@ -984,6 +991,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     rename: renameMediaTo,
     move: moveMediaTo,
     replace: (media) => pickFile({ kind: "media", media }),
+    fragment: (media) => setFragment({ kind: "media", media }),
     remove: deleteMediaNow,
     goScene: (d, x) => { dispatch({ type: "select", where: { kind: "scene", device: d, scene: x } }); setView("scene"); },
     menu: mediaMenuAt,
@@ -1004,6 +1012,28 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       return null;
     }
     return title ? { ...shot, title } : shot;
+  };
+  /**
+   * «Создать изображение» of the cut (decision Э9-7): the pixels become a PNG, the PNG is stored as an upload is, and
+   * the new image goes into the gallery and, at a slot, into the slot — one edit.
+   *
+   * @param t - What the window was opened for.
+   * @param r - The pixels, the name and the frame.
+   * @returns Whether the image was stored and placed.
+   */
+  const createFragment = async (t: FragmentTarget, r: FragmentResult): Promise<boolean> => {
+    const file = await pngFile(r.pixels, r.name);
+    if (!file) {
+      toast({ tone: "error", title: "Изображение не создано", description: "Браузер не смог записать PNG" });
+      return false;
+    }
+    const shot = await storeImage(file, r.name);
+    if (!shot) return false;
+    const placed = placeFragment(stRef.current.history.present, t, shot, r.frame);
+    if (!placed) return false;
+    apply("Вырезать фрагмент", () => placed.scenario, placed.select ?? undefined);
+    setFragment(null);
+    return true;
   };
   /** Opens the file choice for a replacement, a new element or the file of a gallery image. */
   const pickFile = (what: PickFor) => {
@@ -1771,6 +1801,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         case "mediaPreview": previewMedia(media); return;
         case "mediaMove": setMoving(media); return;
         case "mediaReplace": pickFile({ kind: "media", media }); return;
+        case "mediaFragment": setFragment({ kind: "media", media }); return;
         case "contextMenu": {
           const row = document.querySelector(".tb-simed-left .ou-tree__node.is-selected > .ou-tree__row, .tb-simed-tile.is-selected");
           if (!row) break;
@@ -2939,6 +2970,24 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     );
   }
 
+  // The window «Вырезать фрагмент» (plan Э9): gone with its source, it closes.
+  const fragSource = fragment ? fragmentSource(present, fragment) : null;
+  const fragOption = fragment?.kind === "mark"
+    ? present.fields?.find((f) => f.id === fragment.field)?.options?.find((o) => o.value === fragment.option)?.label
+    : undefined;
+  const fragmentView = fragment && fragSource ? (
+    <FragmentDialog
+      key={JSON.stringify(fragment)}
+      scenario={present}
+      source={fragSource}
+      folderTitle={folderOf(present, fragSource.folder)?.title ?? ROOT_TITLE}
+      optionLabel={fragOption}
+      mediaUrl={(f) => f}
+      onCreate={(r) => createFragment(fragment, r)}
+      onClose={() => setFragment(null)}
+    />
+  ) : null;
+
   return (
     <div className="ou tb-simed-window">
       <Menubar ref={menubar} menus={menus} onCommand={run} />
@@ -3118,6 +3167,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
               fieldOption={fieldOption}
               onFieldOption={setFieldOption}
               onPickListImage={() => { if (sel?.kind === "fieldPlace") setListPick({ device: sel.device, scene: sel.scene, field: sel.field }); }}
+              onFragment={setFragment}
+              onPickMark={(state) => { if (sel?.kind === "fieldPlace") setMarkPick({ device: sel.device, scene: sel.scene, field: sel.field, state }); }}
               pendingPlace={pendingPlace}
               onPickPending={placePending}
               onPendingFrame={(frame) => setPendingPlace((pp) => (pp ? { ...pp, frame } : pp))}
@@ -3366,6 +3417,24 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
             const r = addField(stRef.current.history.present, init);
             if (r) apply("Добавить поле", () => r.scenario, { kind: "field", field: r.id });
           }}
+        />
+      )}
+      {fragmentView}
+      {markPick && (
+        <PickDialog
+          scenario={present}
+          title={markPick.state === "checked" ? "Изображение отмеченного" : "Изображение неотмеченного"}
+          description={`Поле «${present.fields?.find((f) => f.id === markPick.field)?.title ?? markPick.field}»`}
+          current={sceneOf(present, markPick.device, markPick.scene)?.fields?.find((x) => x.field === markPick.field)?.marks?.[markPick.state]}
+          action="Выбрать"
+          actionIcon="image"
+          mediaUrl={(f) => f}
+          onPick={(media) => {
+            const t = markPick;
+            setMarkPick(null);
+            apply("Изображение отметки", (d) => setMarkImage(d, t.device, t.scene, t.field, t.state, media));
+          }}
+          onClose={() => setMarkPick(null)}
         />
       )}
       {listPick && (
