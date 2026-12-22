@@ -933,6 +933,18 @@ export const testPublicLinks = pgTable("test_public_links", {
   token: varchar("token", { length: 64 }).notNull(),
   createdBy: varchar("created_by", { length: 36 }),
   createdAt: timestamp("created_at").notNull().defaultNow(),
+  /**
+   * Stage 2: the group the link's passages are attributed to in analytics. NULL = a stage 1
+   * link (nothing is recorded) or the group was deleted (passages are recorded without a group).
+   */
+  groupId: varchar("group_id", { length: 36 })
+    .references(() => groups.id, { onDelete: "set null" }),
+  /**
+   * Stage 2: the link's own `scorm_packages` row — the telemetry identity (id + secret) the
+   * package served under the link reports with. NULL = a stage 1 link, served without telemetry.
+   */
+  packageId: varchar("package_id", { length: 36 })
+    .references(() => scormPackages.id, { onDelete: "set null" }),
 }, (table) => ({
   testIdx: uniqueIndex("test_public_links_test_idx").on(table.testId),
   tokenIdx: uniqueIndex("test_public_links_token_idx").on(table.token),

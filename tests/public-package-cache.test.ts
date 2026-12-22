@@ -62,6 +62,16 @@ describe("getPublicPackage", () => {
     expect(generateScormPackage).toHaveBeenCalledWith(expect.objectContaining({ telemetry: null }));
   });
 
+  it("bakes a link's telemetry identity, same-origin, and keeps identities apart", async () => {
+    await getPublicPackage("t1", "s1", { telemetry: { packageId: "p1", secretKey: "k1" } });
+    expect(generateScormPackage).toHaveBeenLastCalledWith(expect.objectContaining({
+      telemetry: { enabled: true, packageId: "p1", secretKey: "k1", apiBaseUrl: "" },
+    }));
+    await getPublicPackage("t1", "s1", { telemetry: { packageId: "p2", secretKey: "k2" } });
+    await getPublicPackage("t1", "s1");
+    expect(buildScormExportData).toHaveBeenCalledTimes(3);
+  });
+
   it("does not keep a failed build in the cache", async () => {
     buildScormExportData.mockRejectedValueOnce(new Error("boom"));
     await expect(getPublicPackage("t1", "s1")).rejects.toThrow("boom");
