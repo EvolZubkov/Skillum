@@ -34,6 +34,7 @@ import { MenuDescPanel, MenuLevelPanel, MenuPickPanel, MenuPlacePanel } from "./
 import type { MenuPick } from "../canvas/menu-layer";
 import type { FocusItem } from "../document/focus-order";
 import { LookPanel } from "./look-panel";
+import { ConsolePanel } from "../console/console-panel";
 import { DevicePanel } from "./device-panel";
 import { shotText } from "./device-dialogs";
 import { shotMismatch } from "../document/devices";
@@ -59,7 +60,7 @@ export const SCENE_REACTIONS_HINT = "Здесь — реакции на вход
 const KIND_ICON: Record<string, string> = {
   Сцена: "app-window", Поля: "text-cursor-input", Операции: "list-checks", Маршруты: "route", Этапы: "layers", Цель: "target",
   Устройства: "monitor-smartphone", Зона: "mouse-pointer-click", Элемент: "image", "Поле на сцене": "text-cursor-input",
-  "Сочетание клавиш": "keyboard",
+  "Сочетание клавиш": "keyboard", Консоли: "square-terminal",
 };
 
 /** Titles of the tree sections. */
@@ -287,6 +288,8 @@ export interface InspectorProps {
   onMenuPickRow?: (item: string, edit: boolean) => void;
   onMenuPickRemove?: (item: string) => void;
   onMenuPickDone?: () => void;
+  /** «Добавить команду» of the dictionary of a console: a new command, opened (card 17.2). */
+  onAddConsoleCommand?: (console: string) => void;
 }
 
 /** The inspector. */
@@ -306,11 +309,17 @@ export function Inspector(p: InspectorProps) {
     const m = p.scenario.media.find((x) => x.id === sel.media);
     if (m) return <ImagePanel scenario={p.scenario} media={m} actions={p.image} />;
   }
+  // The «Команды» and «Режимы» rows of a console show the console itself, the section unfolded (card 17.2).
+  const consoleSel = (sel.kind === "console" && sel.mode === undefined) || (sel.kind === "section" && sel.console !== undefined)
+    ? (sel as { console: string }).console
+    : undefined;
   const head = pending
     ? { parent: `${sceneOf(p.scenario, pending.device, pending.scene)?.title ?? pending.scene} › Поле на сцене`, title: "Новое место поля" }
     : newKey
       ? { parent: `${sceneOf(p.scenario, newKey.device, newKey.scene)?.title ?? newKey.scene} › Сочетание клавиш`, title: "Новое сочетание клавиш" }
-      : inspectorHead(p.scenario, sel);
+      : consoleSel !== undefined
+        ? inspectorHead(p.scenario, { kind: "console", console: consoleSel })
+        : inspectorHead(p.scenario, sel);
   const kind = KIND_ICON[head.parent.split(" › ").pop() ?? ""];
   const heading = (
     <div className="ou-stack ou-stack--gap-1">
@@ -324,7 +333,7 @@ export function Inspector(p: InspectorProps) {
           aria-label="Действия"
           title="Действия"
           size="s"
-          disabled={!!pending || !!newKey || (sel.kind !== "scene" && sel.kind !== "zone" && sel.kind !== "element" && sel.kind !== "fieldPlace" && sel.kind !== "event" && sel.kind !== "key" && sel.kind !== "operation" && sel.kind !== "goalCheck" && sel.kind !== "field" && sel.kind !== "device" && sel.kind !== "sceneFolder" && sel.kind !== "route")}
+          disabled={!!pending || !!newKey || (sel.kind !== "scene" && sel.kind !== "zone" && sel.kind !== "element" && sel.kind !== "fieldPlace" && sel.kind !== "event" && sel.kind !== "key" && sel.kind !== "operation" && sel.kind !== "goalCheck" && sel.kind !== "field" && sel.kind !== "device" && sel.kind !== "sceneFolder" && sel.kind !== "route" && sel.kind !== "console" && sel.kind !== "consoleCommand" && sel.kind !== "consolePlace")}
           onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); p.onMenu({ x: r.right - 220, y: r.bottom + 4 }); }}
         />
       </div>
@@ -558,6 +567,25 @@ export function Inspector(p: InspectorProps) {
       <div className="ou-formgroup ou-formgroup--one">
         {heading}
         <LookPanel key={p.lookFonts ?? 0} scenario={p.scenario} apply={p.apply} pipette={p.pipette ?? { key: null, toggle: () => {} }} fonts={!!p.lookFonts} />
+      </div>
+    );
+  }
+  if (consoleSel !== undefined) {
+    const c = p.scenario.consoles?.find((x) => x.id === consoleSel);
+    return (
+      <div className="ou-formgroup ou-formgroup--one">
+        {heading}
+        {c && (
+          <ConsolePanel
+            scenario={p.scenario}
+            console={c}
+            apply={p.apply}
+            pipette={p.pipette ?? { key: null, toggle: () => {} }}
+            onSelect={p.onSelect}
+            onAddCommand={() => p.onAddConsoleCommand?.(c.id)}
+            commands={sel.kind === "section" && sel.section === "consoleCommands"}
+          />
+        )}
       </div>
     );
   }
