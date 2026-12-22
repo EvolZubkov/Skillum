@@ -3,13 +3,13 @@
  * @description The model of the map (stage Э8, PLAN_sim_e8_map.md, tasks 1, 2 and 5; cards 10.5, 10.7, 10.14 – 10.17,
  * 10.22, 10.28, 11.6): the actions that lead from one scene to another, the lines of a route derived from its
  * milestones, the commands on milestones and arrows, the layout of the cards, the steps of a recording and the marks of
- * its protocol rows (finding 8 of the Э8 acceptance).
+ * its protocol rows (finding 8 of the Э8 acceptance), a second milestone on entering a scene (discrepancy 2).
  */
 import { describe, expect, it } from "vitest";
 import type { SimEvent } from "@shared/sim/contract";
 import { validateScenario, type ValidationIssue } from "@shared/sim/validate";
 import {
-  actionsTo, addMilestone, addRouteLink, mergeRecorded, milestoneTitle, moveMilestone, removeMilestone, routeIn,
+  actionsTo, addEntryMilestone, addMilestone, addRouteLink, entryCount, mergeRecorded, milestoneTitle, moveMilestone, removeMilestone, routeIn,
   routeLines, routeWalk, setMilestoneVia, toggleMilestone,
 } from "../document/route-edit";
 import { addRoute } from "../document/routes";
@@ -215,6 +215,22 @@ describe("recording", () => {
     expect([...tags.entries()].sort((a, b) => a[0] - b[0]).map(([i, t]) => `${i}:${t.text}`)).toEqual([
       "2:веха 1", "3:шаг", "4:веха 2", "5:шаг", "6:веха 3", "7:веха 4",
     ]);
+  });
+
+  it("puts a second milestone on entering a scene; with two the circle takes none (decision 98)", () => {
+    const { s, route } = withNewRoute();
+    const one = toggleMilestone(s, MON, route, "form", "enter")!;
+    const two = addEntryMilestone(one.scenario, MON, route, "form")!;
+    const r = routeIn(two.scenario, MON, route)!;
+    expect(entryCount(r, "form")).toBe(2);
+    expect(two.id).not.toBe(one.id);
+    // The circle cannot tell which of two to take: nothing changes; each goes by its flag.
+    expect(toggleMilestone(two.scenario, MON, route, "form", "enter")).toBeNull();
+    const back = removeMilestone(two.scenario, MON, route, two.id)!;
+    expect(entryCount(routeIn(back, MON, route)!, "form")).toBe(1);
+    // With one left the circle removes it again.
+    expect(entryCount(routeIn(toggleMilestone(back, MON, route, "form", "enter")!.scenario, MON, route)!, "form")).toBe(0);
+    expect(addEntryMilestone(s, MON, route, "nowhere")).toBeNull();
   });
 
   it("joins the steps to the route: reuses milestones on the same event, chains the order, keeps what was there", () => {

@@ -137,6 +137,7 @@ export function SceneLevel(p: SceneLevelProps) {
   const selMs = sel?.kind === "milestone" && p.route && sel.route === p.route.id ? sel.milestone : null;
   const hasOn = (on: EventRef) => mine.some((m) => sameOn(m.on, on));
   const enterOn = mine.some((m) => m.on === "enter");
+  const entries = mine.filter((m) => m.on === "enter").length;
 
   const toScene = (cx: number, cy: number) => {
     const r = box.current!.querySelector<HTMLElement>(".tb-simed-level__frame")!.getBoundingClientRect();
@@ -232,7 +233,9 @@ export function SceneLevel(p: SceneLevelProps) {
               className={`tb-simed-level__circle${enterOn ? " is-on" : ""}`}
               data-end={`in:${p.scene}`}
               style={{ left: inX - CIRCLE / 2, top: entryY - CIRCLE / 2, width: CIRCLE, height: CIRCLE }}
-              title={enterOn ? "Вход на сцену — веха маршрута, клик убирает; тяните к вехе, которая должна идти первой" : "Вход на сцену: клик — сделать вехой; тяните к вехе, которая должна идти первой"}
+              title={entries > 1
+                ? `Вход на сцену — вех входа ${entries}: каждую убирают через её флажок; тяните к вехе, которая должна идти первой`
+                : enterOn ? "Вход на сцену — веха маршрута, клик убирает; тяните к вехе, которая должна идти первой" : "Вход на сцену: клик — сделать вехой; тяните к вехе, которая должна идти первой"}
               role="button"
               aria-label="Вход на сцену"
               onPointerDown={startDrag(`in:${p.scene}`)}

@@ -12,7 +12,7 @@
  */
 import { Button, DataGrid, EmptyState, FormField, Select, Text, Tooltip, type DataGridColumn } from "@skillum/ui-kit";
 import type { Milestone, Route, Scenario, Variant } from "@shared/sim/contract";
-import { milestoneTitle, removeMilestone, routeLines, routeWalk, setMilestoneVia } from "../document/route-edit";
+import { addEntryMilestone, entryCount, milestoneTitle, removeMilestone, routeLines, routeWalk, setMilestoneVia } from "../document/route-edit";
 import type { Selection } from "../document/selection";
 import { setSettings } from "../document/scenario-props";
 import { isRating, setRouteProps } from "../document/routes";
@@ -437,7 +437,30 @@ export function MilestonePanel(p: MilestonePanelProps) {
           />
         </FormField>
       )}
-      {kind === "enter" && <Text variant="caption" tone="muted">Каждая веха засчитывается один раз. Чтобы маршрут вернулся на сцену, нужна вторая веха входа.</Text>}
+      {kind === "enter" && m.scene && (
+        <div className="ou-stack ou-stack--gap-1">
+          <Text variant="caption" tone="muted">
+            {entryCount(route, m.scene) > 1
+              ? `У маршрута ${entryCount(route, m.scene)} вехи входа в эту сцену. Каждая засчитывается один раз, по порядку входов; порядок задают стрелки.`
+              : "Каждая веха засчитывается один раз. Чтобы маршрут вернулся на сцену, нужна вторая веха входа."}
+          </Text>
+          <div>
+            <Button
+              variant="ghost"
+              size="s"
+              leadingIcon={<Icon name="plus" />}
+              onClick={() => {
+                const next = addEntryMilestone(scenario, device.id, route.id, m.scene!);
+                if (!next) return;
+                p.apply("Ещё веха входа", (d) => addEntryMilestone(d, device.id, route.id, m.scene!)?.scenario ?? null);
+                p.onSelect({ kind: "milestone", device: device.id, route: route.id, milestone: next.id });
+              }}
+            >
+              Ещё веха входа
+            </Button>
+          </div>
+        </div>
+      )}
       <div className="ou-stack ou-stack--gap-1">
         {kind === "field" && "field" in (on as object) && (
           <div><Button variant="ghost" size="s" leadingIcon={<Icon name="text-cursor-input" />} onClick={() => p.onSelect({ kind: "field", field: (on as { field: string }).field })}>Изменить правила поля</Button></div>

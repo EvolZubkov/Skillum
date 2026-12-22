@@ -3,7 +3,7 @@
  * @description Stage Э8 (PLAN_sim_e8_map.md, tasks 2, 4 and 5): the map draws a card per scene and the lines of the
  * routes, a click on a line selects the milestone that makes it, a double click opens the second level; the second
  * level puts and takes milestones by a click on a zone, a field place or the entry; a recorded run becomes a route that
- * the same run then walks. The end of a selected line drags to another card (card 10.7). On the second level (finding 7 of the Э8 acceptance) the legend names the marks, the field
+ * the same run then walks. «Ещё веха входа» puts a second entry milestone (decision 98). The end of a selected line drags to another card (card 10.7). On the second level (finding 7 of the Э8 acceptance) the legend names the marks, the field
  * places look as fields, Esc goes from a milestone back to «Вехи в сцене», and that panel lists the milestones of the scene.
  */
 import { describe, expect, it, vi } from "vitest";
@@ -12,10 +12,10 @@ import type { Scenario } from "@shared/sim/contract";
 import { analyzeRun } from "@shared/sim/analysis";
 import { validateScenario } from "@shared/sim/validate";
 import { addRoute } from "../document/routes";
-import { mergeRecorded, routeIn, routeLines } from "../document/route-edit";
+import { mergeRecorded, routeIn, routeLines, toggleMilestone } from "../document/route-edit";
 import { MapView } from "../map/map-view";
 import { SceneLevel } from "../map/scene-level";
-import { SceneMilestones } from "../inspector/route-panels";
+import { MilestonePanel, SceneMilestones } from "../inspector/route-panels";
 import { recordedSteps, recordingScenario } from "../run/record";
 import { archiveFilesOf, exampleFull } from "../../../../../tests/helpers/sim-example";
 import { fillCard, saveAndConfirm, startRun, toCardByButton } from "../../../../../tests/helpers/sim-drive";
@@ -80,6 +80,25 @@ describe("конец выделенной линии (10.7)", () => {
       document.elementFromPoint = was;
     }
     expect(onRelink).toHaveBeenCalledWith(route.id, line.milestone, line.from, other.id, { x: 50, y: 50 });
+  });
+});
+
+describe("вторая веха входа (решение 98)", () => {
+  it("«Ещё веха входа» в свойствах вехи входа ставит новую и выделяет её", () => {
+    const base = addRoute(exampleFull(), MON)!;
+    const put = toggleMilestone(base.scenario, MON, base.id, "form", "enter")!;
+    const v = put.scenario.variants[0];
+    const route = routeIn(put.scenario, MON, base.id)!;
+    const m = route.milestones.find((x) => x.id === put.id)!;
+    let doc = put.scenario;
+    const apply = vi.fn((_label: string, run: (d: Scenario) => Scenario | null) => { doc = run(doc) ?? doc; });
+    const onSelect = vi.fn();
+    render(<MilestonePanel scenario={put.scenario} device={v} route={route} milestone={m} apply={apply} onSelect={onSelect} />);
+    fireEvent.click(screen.getByRole("button", { name: "Ещё веха входа" }));
+    const after = routeIn(doc, MON, base.id)!;
+    expect(after.milestones.filter((x) => x.scene === "form" && x.on === "enter")).toHaveLength(2);
+    const added = after.milestones.find((x) => x.on === "enter" && x.id !== m.id)!;
+    expect(onSelect).toHaveBeenCalledWith({ kind: "milestone", device: MON, route: base.id, milestone: added.id });
   });
 });
 

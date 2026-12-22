@@ -381,6 +381,35 @@ export function addMilestone(s: Scenario, device: string, route: string, scene: 
 }
 
 /**
+ * How many milestones of a route stand on entering a scene.
+ *
+ * @param r - The route.
+ * @param scene - The scene id.
+ * @returns The count.
+ */
+export function entryCount(r: Route, scene: string): number {
+  return r.milestones.filter((m) => m.scene === scene && m.on === "enter").length;
+}
+
+/**
+ * «Ещё веха входа» (decision 98, card 10.16, discrepancy 2 of the Э8 plan): one more milestone on entering the scene, for
+ * a route that comes back to it; each entry milestone is counted once, in the order of the entries.
+ *
+ * @param s - The scenario.
+ * @param device - The device id.
+ * @param route - The route id.
+ * @param scene - The scene id.
+ * @returns The new scenario and the milestone put, or `null`.
+ */
+export function addEntryMilestone(s: Scenario, device: string, route: string, scene: string): { scenario: Scenario; id: string } | null {
+  const r = routeIn(s, device, route);
+  if (!r || !sceneIn(s, device, scene)) return null;
+  const id = nextMilestoneId(r);
+  const scenario = withRoute(s, device, route, (x) => ({ ...x, milestones: [...x.milestones, { id, scene, on: "enter" }] }));
+  return scenario ? { scenario, id } : null;
+}
+
+/**
  * A click on the second level of the map (card 10.14): puts a milestone on the event, or removes the one standing
  * there with its arrows.
  *
@@ -394,6 +423,8 @@ export function addMilestone(s: Scenario, device: string, route: string, scene: 
 export function toggleMilestone(s: Scenario, device: string, route: string, scene: string, on: EventRef): { scenario: Scenario; id: string | null } | null {
   const r = routeIn(s, device, route);
   if (!r) return null;
+  // Two or more milestones on entering the scene (decision 98): the circle cannot tell which to take, each goes by its flag.
+  if (on === "enter" && entryCount(r, scene) > 1) return null;
   const has = milestoneOn(r, scene, on);
   if (has) {
     const scenario = removeMilestone(s, device, route, has.id);
