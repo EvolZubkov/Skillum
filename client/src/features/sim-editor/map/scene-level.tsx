@@ -14,7 +14,9 @@
  * with a milestone selected Esc first goes back to the milestones of the scene (finding 7 of the Э8 acceptance).
  *
  * Under the crumbs stands the legend of the marks; the field places are drawn as the fields of the canvas, the zones
- * dashed and faded. «Редактировать сцену» and the route shown stand on the toolbar of the window (finding 7).
+ * dashed and faded. «Редактировать сцену» and the route shown stand on the toolbar of the window (finding 7). A zone of an
+ * element hidden on entering the scene stays a target — a reaction shows it to the participant — but is dotted, with a
+ * tip naming the element (discrepancy 7 of the Э8 plan).
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Breadcrumbs, Text } from "@skillum/ui-kit";
@@ -53,6 +55,8 @@ interface Target {
   round: boolean;
   /** A field place: drawn as the fields of the canvas. */
   field?: boolean;
+  /** The element hidden on entering the scene that the zone belongs to: the zone appears by a reaction. */
+  hiddenBy?: string;
 }
 
 /** How far a pointer moves before a press on a flag becomes a drag. */
@@ -102,6 +106,7 @@ export function SceneLevel(p: SceneLevelProps) {
   const targets: Target[] = [
     ...(sc.zones ?? []).filter((z) => !z.hidden && z.copyText === undefined).map((z) => ({
       key: `zone:${z.id}`, on: { zone: z.id } as EventRef, title: z.title ?? z.id, box: boundsOf(z), round: z.shape === "ellipse",
+      hiddenBy: z.element !== undefined && sc.elements?.find((el) => el.id === z.element)?.hidden ? z.element : undefined,
     })),
     ...(sc.fields ?? []).filter((f) => !f.hidden && f.x !== undefined && f.y !== undefined && f.w !== undefined && f.h !== undefined).map((f) => ({
       key: `field:${f.field}`, on: { field: f.field } as EventRef, title: scenario.fields?.find((x) => x.id === f.field)?.title ?? f.field,
@@ -186,6 +191,9 @@ export function SceneLevel(p: SceneLevelProps) {
         <span className="tb-simed-scenelegend__item"><span className="tb-simed-scenelegend__ring" />вход в сцену</span>
         <span className="tb-simed-scenelegend__item"><span className="tb-simed-scenelegend__dot" />выход из сцены</span>
         <span className="tb-simed-scenelegend__item"><Icon name="arrow-right" size={14} />следующая веха</span>
+        {targets.some((t) => t.hiddenBy) && (
+          <span className="tb-simed-scenelegend__item"><span className="tb-simed-scenelegend__later" />зона скрытого элемента</span>
+        )}
       </div>
       <Text variant="body-s" tone="muted">{hint}</Text>
       <div ref={box} className={`tb-simed-level__stage${p.route ? "" : " is-idle"}`} style={{ ["--tb-route" as string]: p.color }}>
@@ -204,9 +212,9 @@ export function SceneLevel(p: SceneLevelProps) {
               <button
                 key={t.key}
                 type="button"
-                className={`tb-simed-level__target${t.field ? " tb-simed-level__target--field" : ""}${hasOn(t.on) ? " is-on" : ""}`}
+                className={`tb-simed-level__target${t.field ? " tb-simed-level__target--field" : ""}${t.hiddenBy ? " tb-simed-level__target--later" : ""}${hasOn(t.on) ? " is-on" : ""}`}
                 style={{ left: t.box.x, top: t.box.y, width: t.box.w, height: t.box.h, borderRadius: t.round ? "50%" : undefined, borderWidth: 2 / k }}
-                title={`${t.title}${hasOn(t.on) ? " — веха маршрута, клик убирает" : ""}`}
+                title={`${t.title}${t.hiddenBy ? `. Появляется по реакции: элемент «${t.hiddenBy}» скрыт при входе на сцену` : ""}${hasOn(t.on) ? " — веха маршрута, клик убирает" : ""}`}
                 aria-label={t.title}
                 aria-pressed={hasOn(t.on)}
                 disabled={!p.route}

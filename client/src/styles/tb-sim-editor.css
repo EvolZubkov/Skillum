@@ -418,6 +418,8 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 /* Zones are dashed and faded; field places look as the fields of the canvas (finding 7 of the Э8 acceptance). */
 .tb-simed-level__target { position: absolute; padding: 0; border: 2px dashed var(--ou-border-default); border-radius: var(--ou-radius-xs); background: transparent; cursor: pointer; opacity: 0.6; }
 .tb-simed-level__target--field { border-style: solid; border-color: var(--ou-success-default); background: color-mix(in srgb, var(--ou-success-default) 10%, transparent); opacity: 1; }
+/* A zone of an element hidden on entering the scene: still a target, dotted and fainter (discrepancy 7 of the Э8 plan). */
+.tb-simed-level__target--later { border-style: dotted; opacity: 0.45; }
 .tb-simed-level__target:hover { opacity: 1; border-style: solid; border-color: var(--tb-route, var(--ou-accent-default)); background: color-mix(in srgb, var(--tb-route, var(--ou-accent-default)) 12%, transparent); }
 .tb-simed-level__target.is-on { opacity: 1; border-style: solid; border-color: var(--tb-route, var(--ou-accent-default)); }
 /* The legend of the second level: a row of marks under the crumbs. */
@@ -427,6 +429,7 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 .tb-simed-scenelegend__disc { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: var(--ou-radius-pill); background: var(--ou-fg-muted); color: var(--ou-bg-elevated); }
 .tb-simed-scenelegend__ring, .tb-simed-scenelegend__dot { display: inline-block; width: 10px; height: 10px; box-sizing: border-box; border-radius: var(--ou-radius-pill); border: 2px solid var(--ou-fg-muted); }
 .tb-simed-scenelegend__dot { background: var(--ou-fg-muted); }
+.tb-simed-scenelegend__later { display: inline-block; width: 16px; height: 10px; box-sizing: border-box; border: 2px dotted var(--ou-fg-muted); border-radius: var(--ou-radius-xs); }
 .tb-simed-level__stage.is-idle .tb-simed-level__target { cursor: default; }
 .tb-simed-level__overlay { position: absolute; inset: 0; pointer-events: none; }
 .tb-simed-level__links { position: absolute; top: 0; overflow: visible; }

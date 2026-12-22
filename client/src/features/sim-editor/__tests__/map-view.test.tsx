@@ -4,7 +4,7 @@
  * routes, a click on a line selects the milestone that makes it, a double click opens the second level; the second
  * level puts and takes milestones by a click on a zone, a field place or the entry; a recorded run becomes a route that
  * the same run then walks. «Ещё веха входа» puts a second entry milestone (decision 98). The end of a selected line drags to another card (card 10.7). On the second level (finding 7 of the Э8 acceptance) the legend names the marks, the field
- * places look as fields, Esc goes from a milestone back to «Вехи в сцене», and that panel lists the milestones of the scene.
+ * places look as fields, a zone of an element hidden on entering is a dotted target, Esc goes from a milestone back to «Вехи в сцене», and that panel lists the milestones of the scene.
  */
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -155,6 +155,30 @@ describe("второй уровень: легенда, поля и «Вехи в
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onSelect).toHaveBeenCalledWith({ kind: "route", device: MON, route: route.id });
     expect(onBack).not.toHaveBeenCalled();
+  });
+
+  it("зона скрытого при входе элемента — цель с точечной рамкой, подсказкой и пунктом легенды", () => {
+    const base = exampleFull();
+    const v0 = base.variants[0];
+    const form = v0.scenes.find((x) => x.id === "form")!;
+    const media = form.elements?.[0]?.media ?? base.media[0].id;
+    const scene = {
+      ...form,
+      elements: [...(form.elements ?? []), { id: "popup", media, x: 100, y: 100, w: 200, h: 100, hidden: true }],
+      zones: [...(form.zones ?? []), { id: "popup-ok", title: "Выбрать", x: 120, y: 120, w: 60, h: 30, element: "popup" }],
+    };
+    const s: Scenario = { ...base, variants: [{ ...v0, scenes: v0.scenes.map((x) => (x.id === "form" ? scene : x)) }, ...base.variants.slice(1)] };
+    const route = routeIn(s, MON, "toolbar")!;
+    const onToggle = vi.fn();
+    const { container } = render(
+      <SceneLevel scenario={s} device={s.variants[0]} scene="form" route={route} color="red" selection={null} onSelect={vi.fn()} onToggle={onToggle} onLink={vi.fn()} onBack={vi.fn()} />,
+    );
+    const later = container.querySelectorAll<HTMLButtonElement>(".tb-simed-level__target--later");
+    expect(later).toHaveLength(1);
+    expect(later[0].title).toContain("элемент «popup» скрыт при входе на сцену");
+    expect(container.querySelector(".tb-simed-scenelegend")?.textContent).toContain("зона скрытого элемента");
+    fireEvent.click(later[0]);
+    expect(onToggle).toHaveBeenCalledWith({ zone: "popup-ok" });
   });
 
   it("«Вехи в сцене» перечисляет вехи сцены с их видом; клик по строке выделяет веху", () => {
