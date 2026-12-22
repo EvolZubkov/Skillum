@@ -1000,6 +1000,11 @@ class ModelCheck {
       if (!(sc.fields ?? []).some((p) => p.field === on.field)) this.err(`${what}: на сцене ${sceneName(sc)} нет поля ${on.field}`);
       return on.field;
     }
+    if ("console" in on) {
+      if (!(this.s.consoles ?? []).some((c) => c.id === on.console)) this.err(`${what}: нет консоли ${on.console}`);
+      else if (!(sc.consoles ?? []).some((p) => p.console === on.console)) this.err(`${what}: на сцене ${sceneName(sc)} нет консоли ${on.console}`);
+      return null;
+    }
     if (this.checkMenuRef(on, what) && !menuOnScene(sc, this.menus, on.menu)) {
       this.err(`${what}: на сцене ${sceneName(sc)} нет меню «${menuName(this.menus.get(on.menu)!)}»`);
     }

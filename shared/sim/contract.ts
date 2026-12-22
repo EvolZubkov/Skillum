@@ -5,13 +5,16 @@
  * (`scenario.json` of the exchange archive) and what the player RETURNS (the result).
  *
  * A scenario is a COMMON part — kind, task, settings, the look of the system, fonts, the media
- * library, fields, operations, menus, the goal and stages — and DEVICES (`variants` in the file),
- * each with its screen, its graph of SCENES, its start and its ROUTES
- * (`docs/specs/sim-scenario/exchange-format.md`, section 2). A scene is a screenshot with image
- * ELEMENTS in layers (the last one on top), field places, menu places, action ZONES and key
- * bindings. Every EVENT — a zone action, a key binding, a field commit, a menu item, entering a
- * scene — answers with REACTIONS laid out in BRANCHES with conditions (section 6). A run ends with
- * the reaction «Завершить прогон» (`finish`) or «Провал» (`fail`).
+ * library, fields, operations, menus, consoles, the goal and stages — and DEVICES (`variants` in the
+ * file), each with its screen, its graph of SCENES, its start and its ROUTES
+ * (`docs/specs/sim-scenario/exchange-format.md`, section 2). A field placed on no scene is an
+ * ATTRIBUTE of the system (section 3.5): reactions of any event write it, conditions read it. A
+ * scene is a screenshot with image ELEMENTS in layers (the last one on top), field places, menu
+ * places, console places, action ZONES and key bindings. Every EVENT — a zone action, a key binding,
+ * a field commit, a menu item, entering a scene — answers with REACTIONS laid out in BRANCHES with
+ * conditions (section 6); a console command answers in the MODE of its console, the graph of the
+ * console session (section 3.9, decision 140). A run ends with the reaction «Завершить прогон»
+ * (`finish`) or «Провал» (`fail`).
  *
  * There is no compatibility with versions 1 and 2: `./upgrade` rejects them with a reason.
  *
@@ -33,8 +36,10 @@ export const SCENARIO_FORMAT = "skillum.sim-scenario";
 export const RESULT_FORMAT = "skillum.sim-result";
 /** Scenario contract version this module implements. */
 export const CONTRACT_VERSION = 3;
-/** Result document version the engine writes. */
+/** Result document version the engine writes for a run without a console. */
 export const RESULT_VERSION = 3;
+/** Result document version of a run that has console events (result-format.md, section 9). */
+export const RESULT_VERSION_CONSOLE = 4;
 
 /** A rectangle in stage pixels; `x`, `y` is the top-left corner. */
 export interface Box {
@@ -66,7 +71,7 @@ export type Device = "desktop" | "tablet" | "phone";
 export type ZoneAction = "click" | "dblclick" | "rightclick" | "hover" | "drag";
 
 /** Kinds of action a cost is set for (exchange-format.md, section 7). */
-export type ActionKind = "click" | "rightclick" | "dblclick" | "hover" | "drag" | "key" | "focus" | "field" | "fieldKey";
+export type ActionKind = "click" | "rightclick" | "dblclick" | "hover" | "drag" | "key" | "focus" | "field" | "fieldKey" | "command";
 
 /** Cost of an action by its kind, in steps; absent kinds take the system default. */
 export type ActionCosts = Partial<Record<ActionKind, number>>;
@@ -140,6 +145,23 @@ export interface Look {
   selection?: { background?: Color; color?: Color };
   focusRing?: { color?: Color; width?: number; offset?: number };
   shadow?: { color?: Color; opacity?: number; dx?: number; dy?: number; blur?: number };
+  /** The look of consoles (decision 132). */
+  console?: ConsoleLook;
+}
+
+/** The look of a console: font, text and background, colours of the output markup, the caret. */
+export interface ConsoleLook {
+  font?: string;
+  /** Stage pixels. */
+  size?: number;
+  background?: Color;
+  color?: Color;
+  /** Colours of `[ok]`, `[warn]`, `[err]` (and the `err` stream), `[accent]`. */
+  ok?: Color;
+  warn?: Color;
+  err?: Color;
+  accent?: Color;
+  caret?: Color;
 }
 
 /** A font face embedded in the scenario. */
@@ -180,7 +202,11 @@ export interface ChoiceOption {
   value: string;
 }
 
-/** A field described once for every scene and device (exchange-format.md, section 3.5). */
+/**
+ * A field described once for every scene and device (exchange-format.md, section 3.5). A field placed on
+ * no scene of any device is an attribute of the system (decision 141): the same description, written by
+ * reactions and read by conditions.
+ */
 export interface FieldDef {
   id: string;
   title?: string;
@@ -227,8 +253,16 @@ export type ConditionAtom =
   | { valid: boolean }
   /** `onCommit` and field milestones only. */
   | { matches: AnswerRuleSet }
-  /** `onCommit` only. */
-  | { blank: boolean };
+  /** `onCommit` and branches of an `ask` only. */
+  | { blank: boolean }
+  /** The console is in this mode now (decision 140). */
+  | { console: string; mode: string }
+  /** Console commands and milestones on them only: the flag was given. */
+  | { flag: string }
+  /** Console commands and milestones on them only: the value of an argument or a flag passes the rules. */
+  | { arg: string; check: AnswerRuleSet }
+  /** Console commands and milestones on them only: the whole line matches the regular expression. */
+  | { line: string };
 
 /** A goal check or milestone condition: one condition, or `all` / `any` of one level. */
 export type When = ConditionAtom | { all: ConditionAtom[] } | { any: ConditionAtom[] };
@@ -259,18 +293,44 @@ interface Delayed {
 
 /**
  * One reaction, applied in order (exchange-format.md, section 6.1). An object is an element
- * `<id>`, a zone `zone:<id>` or a field place `field:<field>` of the current scene.
+ * `<id>`, a zone `zone:<id>`, a field place `field:<field>` or a console place `console:<console>` of
+ * the current scene.
  */
 export type Effect =
   | ({ goto: string } & Delayed)
   | ({ show: string } & Delayed)
   | ({ hide: string } & Delayed)
   | ({ toggle: string } & Delayed)
+  /** A text value is a template with `{{<field>}}` and, in console commands, `{{arg.<argument>}}`. */
   | ({ set: string; value: FieldValue } & Delayed)
+  /** A field or an attribute; `console:<console>` — the console screen, the history stays. */
   | ({ clear: string } & Delayed)
   | ({ operation: string } & Delayed)
   | ({ finish: { message?: string; finale?: string; target?: boolean } } & Delayed)
-  | ({ fail: { error?: string; message?: string } } & Delayed);
+  | ({ fail: { error?: string; message?: string } } & Delayed)
+  /** Output into a console; `console` is needed outside a console command. */
+  | ({ print: string; stream?: "out" | "err"; console?: string } & Delayed)
+  /** A prompt in a console; `console` is needed outside a console command. */
+  | ({ ask: AskDef; console?: string } & Delayed)
+  /** Move a console into a mode of its graph (decision 140); `console` is needed outside a console command. */
+  | ({ mode: string; console?: string } & Delayed);
+
+/**
+ * A prompt in a console (decisions 131, 138): `text` instead of the prompt line; the answer goes through
+ * `branches` (conditions `matches` and `blank`), none holds — `otherwise`; Ctrl+C — `cancel`.
+ */
+export interface AskDef {
+  text: string;
+  /** Typed invisibly; such a prompt has neither `default` nor `field`. */
+  secret?: boolean;
+  /** Taken when the answer is empty. */
+  default?: string;
+  /** A text field or attribute the answer is written into. */
+  field?: string;
+  branches?: Branch[];
+  otherwise?: Effect[];
+  cancel?: Effect[];
+}
 
 /** A branch: an optional condition and its reactions. A branch without a condition is the last one. */
 export interface Branch {
@@ -321,6 +381,115 @@ export interface MenuPlace {
   /** Reactions of an item on this scene instead of the description's. */
   override?: Record<string, Reactions>;
   close?: Reactions;
+}
+
+// ── Consoles ────────────────────────────────────────────────────────────────
+
+/** Whether a flag or an argument is required: always, or with one of the listed subcommands. */
+export type ConsoleRequired = boolean | string[];
+
+/** A flag of a console command: `-l`, `--all`, `-n 5`, `--count=5`. */
+export interface ConsoleFlag {
+  id: string;
+  /** One letter: `l` for `-l`. */
+  short?: string;
+  /** A word: `all` for `--all`. */
+  long?: string;
+  /** The flag takes a value. */
+  value?: boolean;
+  /** The values the flag accepts. */
+  choices?: string[];
+  /** The PRD-57 rule of the value. */
+  rule?: AnswerRuleSet;
+  required?: ConsoleRequired;
+}
+
+/** A positional argument of a console command. */
+export interface ConsoleArg {
+  id: string;
+  /** The name in usage: `<путь>`. */
+  title?: string;
+  required?: ConsoleRequired;
+  rule?: AnswerRuleSet;
+  /** A text field or attribute the value is written into in any mode where the command is available. */
+  capture?: string;
+  /** The last argument only: takes the rest of the line. */
+  rest?: boolean;
+}
+
+/** A command of a console's dictionary: how it is written; what it does is up to the modes (section 3.9). */
+export interface ConsoleCommand {
+  /** Unique in the console with the subcommands; a subcommand's address is `<command>/<subcommand>`. */
+  id: string;
+  name: string;
+  aliases?: string[];
+  /** The first line of usage and the caption in the Tab list. */
+  summary?: string;
+  sub?: ConsoleCommand[];
+  flags?: ConsoleFlag[];
+  args?: ConsoleArg[];
+  /** Pairs of flags that cannot be given together. */
+  conflicts?: [string, string][];
+  /** The fallback: a regular expression over the whole line instead of `flags` and `args` (decision 129). */
+  pattern?: string;
+  /** With `pattern` only: a named group — the field or attribute it is written into. */
+  capture?: Record<string, string>;
+}
+
+/** A command available in a mode: its branches and `otherwise`, as of any event; `mode` changes the mode. */
+export interface ConsoleModeCommand extends Reactions {
+  /** A dictionary command: `id`, a subcommand — `<command>/<subcommand>`. */
+  command: string;
+}
+
+/** A mode of a console — a node of the session graph (decision 140). */
+export interface ConsoleMode {
+  id: string;
+  title: string;
+  /** The mode's prompt, a template with `{{<field>}}`; absent — the console's. */
+  prompt?: string;
+  /** The start mode: the console appears in it. Exactly one per console. */
+  start?: boolean;
+  commands?: ConsoleModeCommand[];
+  /** The mode's own trap for a dictionary command unavailable here (decision 142); absent — the console's. */
+  unavailable?: { effects: Effect[] };
+  /** Where the card stands on the editor's graph; the player does not read it. */
+  at?: { x: number; y: number };
+}
+
+/** A console described once for every scene and device (exchange-format.md, section 3.9). */
+export interface ConsoleDef {
+  id: string;
+  title?: string;
+  /** The default prompt, a template with `{{<field>}}`. */
+  prompt?: string;
+  /** Shown when the console first appears in a run; markup as in `print`. */
+  banner?: string;
+  /** Names of commands, subcommands and flags are case-sensitive; default `true`. */
+  caseSensitive?: boolean;
+  /** «Неразобранная строка — сбой»: default `true` (decision 137). */
+  parseFault?: boolean;
+  /** Tab completion; default `off` (decision 130). */
+  completion?: "off" | "commands" | "all";
+  look?: ConsoleLook;
+  /** The dictionary (decision 134). */
+  commands?: ConsoleCommand[];
+  /** The modes — the session graph; at least one, exactly one start mode. */
+  modes: ConsoleMode[];
+  /** Commands available in every mode. */
+  everywhere?: ConsoleModeCommand[];
+  /** Printed on a dictionary command unavailable in the current mode; absent — the player's message. */
+  unavailable?: string;
+}
+
+/** Where a console sits on a scene: a window without reactions of its own (exchange-format.md, section 5.6). */
+export interface ConsolePlacement extends Box {
+  console: string;
+  /** Default `true`; `false` — output only. */
+  editable?: boolean;
+  hidden?: boolean;
+  /** The element the place belongs to. */
+  element?: string;
 }
 
 // ── Scene ───────────────────────────────────────────────────────────────────
@@ -423,7 +592,7 @@ export interface FieldPlacement {
 
 /** Focus and the Tab order of a scene. */
 export interface SceneFocus {
-  /** `zone:<id>`, `field:<field>` in Tab order. */
+  /** `zone:<id>`, `field:<field>`, `console:<console>` in Tab order. */
   order?: string[];
   initial?: string;
   /** The default zone: Enter in a one-line field commits and activates it. */
@@ -441,14 +610,24 @@ export interface Scene {
   keys?: KeyBinding[];
   fields?: FieldPlacement[];
   menus?: MenuPlace[];
+  consoles?: ConsolePlacement[];
   focus?: SceneFocus;
   onEnter?: Reactions;
 }
 
 // ── Routes ──────────────────────────────────────────────────────────────────
 
-/** An event of a scene: entering it, a zone, a key binding, a field or a menu item. */
-export type EventRef = "enter" | { zone: string } | { key: string } | { field: string } | { menu: string; item: string };
+/**
+ * An event of a scene: entering it, a zone, a key binding, a field, a menu item or a console command —
+ * given in `mode`, or in any mode where it is available.
+ */
+export type EventRef =
+  | "enter"
+  | { zone: string }
+  | { key: string }
+  | { field: string }
+  | { menu: string; item: string }
+  | { console: string; command: string; mode?: string };
 
 /** A milestone of a route. */
 export interface Milestone {
@@ -540,6 +719,7 @@ export interface Scenario {
   /** Control only. */
   operations?: OperationDef[];
   menus?: MenuDef[];
+  consoles?: ConsoleDef[];
   /** Control only, required there. */
   goal?: Goal;
   stages?: StageDef[];
@@ -596,7 +776,23 @@ export type SimEvent =
   | { t: number; type: "goal"; scene: string; outcome: Outcome; finale?: string; end?: GoalEnd; error?: string }
   | { t: number; type: "declare" }
   | { t: number; type: "exit" }
-  | { t: number; type: "timeout" };
+  | { t: number; type: "timeout" }
+  /**
+   * Version 4: a line sent to a console. `command` — the parsed command, absent when not parsed; `branch` —
+   * the branch of the mode's command from 0, `-1` — `otherwise`, absent when the command did not run;
+   * `next` — the mode the console moved to, absent when it stayed.
+   */
+  | { t: number; type: "command"; scene: string; console: string; mode: string; line: string; command?: string; branch?: number; error?: ConsoleError; next?: string; step?: Step }
+  /** Version 4: the answer to an `ask`; a secret prompt has no `line`; `cancelled` — Ctrl+C. */
+  | { t: number; type: "answer"; scene: string; console: string; line?: string; branch?: number; cancelled?: true; next?: string }
+  /** Version 4: a console key that sends no line. */
+  | { t: number; type: "consolekey"; scene: string; console: string; key: ConsoleKey };
+
+/** Why a console line was not run (exchange-format.md, section 3.9). */
+export type ConsoleError = "unknown" | "unavailable" | "unknownFlag" | "missingArg" | "badChoice" | "ruleFailed" | "conflict";
+
+/** Console keys that send no line. */
+export type ConsoleKey = "ArrowUp" | "ArrowDown" | "Tab" | "Ctrl+L" | "Ctrl+C";
 
 /** One goal check of the reached end. */
 export interface CheckResult {

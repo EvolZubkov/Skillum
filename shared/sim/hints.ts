@@ -25,7 +25,7 @@ import type { PlayableScenario } from "./variant";
 
 /** One outlined object of a hint. */
 export interface HintMark {
-  /** `zone:<id>`, `field:<field>`, `key:<id>`, `menu:<menu>/<item>`. */
+  /** `zone:<id>`, `field:<field>`, `key:<id>`, `menu:<menu>/<item>`, `console:<console>`. */
   target: string;
   box: Box;
   /** Outline: a field place is a rectangle, a zone keeps its own shape. */
@@ -140,6 +140,13 @@ function markOf(m: Milestone, c: HintContext, fields: Map<string, FieldDef>): Hi
     const k = (c.scene.keys ?? []).find((x) => x.id === on.key);
     // A key binding has no place on the screen: the hint names it in words over the whole stage.
     return k ? { target: `key:${k.id}`, box: { x: 0, y: 0, w: 0, h: 0 }, shape: { x: 0, y: 0, w: 0, h: 0 }, text: k.hint ?? k.keys } : null;
+  }
+  if ("console" in on) {
+    // A console command: the hint outlines the console window and names the command.
+    const p = (c.scene.consoles ?? []).find((x) => x.console === on.console);
+    if (!p || !c.isVisible(`console:${p.console}`)) return null;
+    const box = { x: p.x, y: p.y, w: p.w, h: p.h };
+    return { target: `console:${p.console}`, box, shape: { ...box }, text: `«${on.command}»` };
   }
   const box = c.menuMark?.(on.menu, on.item) ?? null;
   if (!box) return null;

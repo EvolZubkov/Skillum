@@ -54,7 +54,22 @@ export function describeEffect(s: Scenario, e: Effect): string {
   if ("clear" in e) return `Очистить: ${field(e.clear)?.title ?? e.clear}`;
   if ("operation" in e) return `Отметить операцию «${s.operations?.find((o) => o.id === e.operation)?.title ?? e.operation}»`;
   if ("finish" in e) return "Завершить прогон";
-  return `Провал${e.fail.error ? `: ${e.fail.error}` : ""}`;
+  if ("fail" in e) return `Провал${e.fail.error ? `: ${e.fail.error}` : ""}`;
+  return consoleEffectText(s, e);
+}
+
+/**
+ * A console reaction in words (stage К1): «Вывести в консоль», «Спросить в консоли», «Сменить режим».
+ *
+ * @param s - The scenario.
+ * @param e - A reaction `print`, `ask` or `mode`.
+ * @returns The text.
+ */
+export function consoleEffectText(s: Scenario, e: Extract<Effect, { print: string } | { ask: unknown } | { mode: string }>): string {
+  if ("print" in e) return `Вывести в консоль: ${e.print.split("\n")[0]}`;
+  if ("ask" in e) return `Спросить в консоли: ${e.ask.text}`;
+  const mode = s.consoles?.flatMap((c) => (e.console === undefined || c.id === e.console ? c.modes : [])).find((m) => m.id === e.mode);
+  return `Сменить режим: «${mode?.title ?? e.mode}»`;
 }
 
 /**
@@ -83,6 +98,10 @@ export function atomText(s: Scenario, a: ConditionAtom, ownField?: string): stri
   if ("valid" in a) return a.valid ? "значение верное" : "значение неверное";
   if ("matches" in a) return "совпадает с правилом";
   if ("blank" in a) return "поле пустое";
+  if ("mode" in a) return `режим консоли «${s.consoles?.find((c) => c.id === a.console)?.modes.find((m) => m.id === a.mode)?.title ?? a.mode}»`;
+  if ("flag" in a) return `флаг ${a.flag} дан`;
+  if ("arg" in a) return `аргумент ${a.arg} проходит правила`;
+  if ("line" in a) return `строка совпала с ${a.line}`;
   if ("check" in a) return `${title(a.field)} проходит правила`;
   const f = s.fields?.find((x) => x.id === a.field);
   const value = f?.kind === "choice" ? f.options?.find((o) => o.value === a.is)?.label ?? String(a.is)
@@ -111,8 +130,11 @@ export function conditionText(s: Scenario, when: ReactionWhen | undefined, ownFi
  * @param event - The event.
  * @returns The title.
  */
-export function eventTitle(s: Scenario, device: string, scene: string, event: SceneEvent | { menu: string; item: string }): string {
+export function eventTitle(
+  s: Scenario, device: string, scene: string, event: SceneEvent | { menu: string; item: string } | { console: string; command: string; mode?: string },
+): string {
   if (event === "enter") return "Вход на сцену";
+  if ("console" in event) return `Команда ${event.command} в консоли «${s.consoles?.find((x) => x.id === event.console)?.title ?? event.console}»`;
   const sc = s.variants.find((v) => v.id === device)?.scenes.find((x) => x.id === scene);
   if ("zone" in event) {
     const z = sc?.zones?.find((x) => x.id === event.zone);

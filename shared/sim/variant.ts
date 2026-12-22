@@ -11,7 +11,7 @@
  * Pure and framework-free.
  */
 import type {
-  Device, FieldDef, FontDef, Goal, Look, MediaItem, MenuDef, OperationDef, Route, Scenario, ScenarioKind, ScenarioMeta, Scene,
+  ConsoleDef, Device, FieldDef, FontDef, Goal, Look, MediaItem, MenuDef, OperationDef, Route, Scenario, ScenarioKind, ScenarioMeta, Scene,
   Settings, Size, StageDef, Variant,
 } from "./contract";
 import { asScenario, ScenarioReadError, type ScenarioInput } from "./upgrade";
@@ -35,6 +35,8 @@ export interface PlayableScenario {
   operations: OperationDef[];
   /** Menu descriptions (stage Э6); placed on scenes by `scene.menus`. */
   menus: MenuDef[];
+  /** Console descriptions (stage К1); placed on scenes by `scene.consoles`. */
+  consoles: ConsoleDef[];
   goal: Goal | null;
   stages: StageDef[];
   /** The device screen in CSS pixels. */
@@ -95,6 +97,7 @@ export function playable(input: ScenarioInput | PlayableScenario, deviceId?: str
     fields: scenario.fields ?? [],
     operations: scenario.operations ?? [],
     menus: scenario.menus ?? [],
+    consoles: scenario.consoles ?? [],
     goal: scenario.goal ?? null,
     stages: scenario.stages ?? [],
     screen: { ...variant.screen },

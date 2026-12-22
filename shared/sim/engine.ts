@@ -579,6 +579,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     if ("zone" in on) return on.zone;
     if ("key" in on) return on.key;
     if ("field" in on) return on.field;
+    if ("console" in on) return `console:${on.console}/${on.command}`;
     return `${on.menu}/${on.item}`;
   }
 

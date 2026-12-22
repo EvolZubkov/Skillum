@@ -266,6 +266,11 @@ function possible(play: PlayableScenario, on: EventRef, sceneId: string | undefi
     const where = sceneId === undefined ? play.scenes : play.scenes.filter((x) => x.id === sceneId);
     return where.some((sc) => menuOnScene(sc, defs, on.menu));
   }
+  if (typeof on === "object" && "console" in on) {
+    // A console command happens wherever the console stands; without a scene — on any scene with it.
+    const where = sceneId === undefined ? play.scenes : play.scenes.filter((x) => x.id === sceneId);
+    return where.some((sc) => (sc.consoles ?? []).some((p) => p.console === on.console && p.editable !== false));
+  }
   const sc = play.scenes.find((x) => x.id === sceneId);
   if (!sc) return false;
   if (on === "enter") return true;

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://skillum.local/schemas/sim-scenario/v3/result.schema.json",
-  "title": "Результат прохождения сценария в ИС (версия 3)",
-  "description": "Что возвращает плеер сценария. Описание — result-format.md рядом; типы — SimResult в shared/sim/contract.ts. Версия 3 только добавляет поля и события к версии 2.",
+  "title": "Результат прохождения сценария в ИС (версия 3, с консолью — 4)",
+  "description": "Что возвращает плеер сценария. Описание — result-format.md рядом; типы — SimResult в shared/sim/contract.ts. Версия 3 только добавляет поля и события к версии 2, версия 4 — события консоли к версии 3.",
   "type": "object",
   "required": [
     "format",
@@ -20,8 +20,8 @@
   "properties": {
     "format": {"const": "skillum.sim-result"},
     "version": {
-      "enum": [1, 2, 3],
-      "description": "1 — результат прежнего плеера (без variant, finale, cost, declare); 2 — до контракта сценария версии 3; 3 — нынешний, только добавляет."
+      "enum": [1, 2, 3, 4],
+      "description": "1 — результат прежнего плеера (без variant, finale, cost, declare); 2 — до контракта сценария версии 3; 3 — нынешний, только добавляет; 4 — прогон с консолью, только добавляет события command, answer и consolekey."
     },
     "scenario": {"type": "object", "required": ["title"], "properties": {"title": {"type": "string"}}},
     "variant": {
@@ -208,7 +208,46 @@
         },
         {"properties": {"type": {"const": "declare"}}},
         {"properties": {"type": {"const": "exit"}}},
-        {"properties": {"type": {"const": "timeout"}}}
+        {"properties": {"type": {"const": "timeout"}}},
+        {
+          "description": "Версия 4: строка отправлена в консоль.",
+          "properties": {
+            "type": {"const": "command"},
+            "scene": {"type": "string"},
+            "console": {"type": "string"},
+            "mode": {"type": "string", "description": "Режим, в котором дана строка."},
+            "line": {"type": "string", "description": "Строка как набрана."},
+            "command": {"type": "string", "description": "Разобранная команда, <команда>/<подкоманда>; нет — не разобрана."},
+            "branch": {"type": "integer", "minimum": -1, "description": "Ветка команды режима с 0, -1 — otherwise; нет — команда не выполнялась."},
+            "error": {"enum": ["unknown", "unavailable", "unknownFlag", "missingArg", "badChoice", "ruleFailed", "conflict"]},
+            "next": {"type": "string", "description": "Режим, в который консоль перешла; нет — не сменился."},
+            "step": {"enum": ["progress", "idle", "deviation", "foul"]}
+          },
+          "required": ["scene", "console", "mode", "line"]
+        },
+        {
+          "description": "Версия 4: ответ на запрос ask.",
+          "properties": {
+            "type": {"const": "answer"},
+            "scene": {"type": "string"},
+            "console": {"type": "string"},
+            "line": {"type": "string", "description": "Ответ; у скрытого запроса нет."},
+            "branch": {"type": "integer", "minimum": -1},
+            "cancelled": {"const": true},
+            "next": {"type": "string"}
+          },
+          "required": ["scene", "console"]
+        },
+        {
+          "description": "Версия 4: клавиша консоли, которая не отправляет строку.",
+          "properties": {
+            "type": {"const": "consolekey"},
+            "scene": {"type": "string"},
+            "console": {"type": "string"},
+            "key": {"enum": ["ArrowUp", "ArrowDown", "Tab", "Ctrl+L", "Ctrl+C"]}
+          },
+          "required": ["scene", "console", "key"]
+        }
       ]
     }
   }

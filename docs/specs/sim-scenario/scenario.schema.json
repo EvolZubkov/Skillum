@@ -20,6 +20,7 @@
     "fields": {"type": "array", "items": {"$ref": "#/$defs/field"}},
     "operations": {"type": "array", "items": {"$ref": "#/$defs/operation"}},
     "menus": {"type": "array", "items": {"$ref": "#/$defs/menu"}},
+    "consoles": {"type": "array", "items": {"$ref": "#/$defs/console"}},
     "goal": {"$ref": "#/$defs/goal"},
     "stages": {"type": "array", "items": {"$ref": "#/$defs/stage"}},
     "variants": {"type": "array", "items": {"$ref": "#/$defs/variant"}, "minItems": 1}
@@ -35,12 +36,12 @@
     "id": {
       "type": "string",
       "pattern": "^[A-Za-z0-9_-]{1,64}$",
-      "description": "Идентификатор: латиница, цифры, дефис и подчёркивание. Сцены, элементы, зоны, сочетания, поля, операции, меню, этапы, изображения и маршруты уникальны в сценарии; вехи — в маршруте; пункты — в меню."
+      "description": "Идентификатор: латиница, цифры, дефис и подчёркивание. Сцены, элементы, зоны, сочетания, поля, операции, меню, консоли, этапы, изображения и маршруты уникальны в сценарии; вехи — в маршруте; пункты — в меню; команды и режимы — в консоли."
     },
     "target": {
       "type": "string",
-      "pattern": "^((zone|field):)?[A-Za-z0-9_-]{1,64}$",
-      "description": "Объект текущей сцены: элемент — <id>, зона — zone:<id>, место поля — field:<поле>."
+      "pattern": "^((zone|field|console):)?[A-Za-z0-9_-]{1,64}$",
+      "description": "Объект текущей сцены: элемент — <id>, зона — zone:<id>, место поля — field:<поле>, место консоли — console:<консоль>."
     },
     "rect4": {
       "type": "array",
@@ -80,7 +81,8 @@
         "key": {"type": "number", "minimum": 0},
         "focus": {"type": "number", "minimum": 0},
         "field": {"type": "number", "minimum": 0},
-        "fieldKey": {"type": "number", "minimum": 0}
+        "fieldKey": {"type": "number", "minimum": 0},
+        "command": {"type": "number", "minimum": 0, "description": "Строка, отправленная в консоль, и ответ на запрос (решение 130)."}
       },
       "additionalProperties": false
     },
@@ -186,7 +188,24 @@
             "blur": {"type": "number", "minimum": 0}
           },
           "additionalProperties": false
-        }
+        },
+        "console": {"$ref": "#/$defs/consoleLook"}
+      },
+      "additionalProperties": false
+    },
+    "consoleLook": {
+      "type": "object",
+      "description": "Вид консоли: шрифт, размер, фон и текст, цвета разметки вывода, курсор (решение 132).",
+      "properties": {
+        "font": {"type": "string"},
+        "size": {"type": "number", "exclusiveMinimum": 0},
+        "background": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+        "color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+        "ok": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+        "warn": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+        "err": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+        "accent": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+        "caret": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"}
       },
       "additionalProperties": false
     },
@@ -381,9 +400,37 @@
         },
         {
           "type": "object",
-          "description": "Только onCommit.",
+          "description": "Только onCommit и ветки запроса ask.",
           "required": ["blank"],
           "properties": {"blank": {"type": "boolean"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Консоль сейчас в этом режиме (решение 140).",
+          "required": ["console", "mode"],
+          "properties": {"console": {"$ref": "#/$defs/id"}, "mode": {"$ref": "#/$defs/id"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Только команды консоли и вехи на них: флаг дан.",
+          "required": ["flag"],
+          "properties": {"flag": {"$ref": "#/$defs/id"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Только команды консоли и вехи на них: значение аргумента или флага проходит правила PRD-57.",
+          "required": ["arg", "check"],
+          "properties": {"arg": {"$ref": "#/$defs/id"}, "check": {"$ref": "#/$defs/ruleSet"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Только команды консоли и вехи на них: вся строка совпала с регулярным выражением.",
+          "required": ["line"],
+          "properties": {"line": {"type": "string", "minLength": 1}},
           "additionalProperties": false
         }
       ]
@@ -475,7 +522,7 @@
           "required": ["set", "value"],
           "properties": {
             "set": {"$ref": "#/$defs/id"},
-            "value": {"type": ["string", "boolean"], "description": "Текст; у флажка true / false; у выбора — value варианта."},
+            "value": {"type": ["string", "boolean"], "description": "Текст — шаблон с {{поле}} и, в командах консоли, {{arg.<аргумент>}}; у флажка true / false; у выбора — value варианта."},
             "delayMs": {"$ref": "#/$defs/delayMs"}
           },
           "additionalProperties": false
@@ -483,7 +530,14 @@
         {
           "type": "object",
           "required": ["clear"],
-          "properties": {"clear": {"$ref": "#/$defs/id"}, "delayMs": {"$ref": "#/$defs/delayMs"}},
+          "properties": {
+            "clear": {
+              "type": "string",
+              "pattern": "^(console:)?[A-Za-z0-9_-]{1,64}$",
+              "description": "Поле или атрибут; console:<консоль> — экран консоли, история остаётся."
+            },
+            "delayMs": {"$ref": "#/$defs/delayMs"}
+          },
           "additionalProperties": false
         },
         {
@@ -514,6 +568,53 @@
               "properties": {"error": {"type": "string"}, "message": {"type": "string"}},
               "additionalProperties": false
             },
+            "delayMs": {"$ref": "#/$defs/delayMs"}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Вывести текст в консоль; console — вне команды консоли.",
+          "required": ["print"],
+          "properties": {
+            "print": {"type": "string"},
+            "stream": {"enum": ["out", "err"]},
+            "console": {"$ref": "#/$defs/id"},
+            "delayMs": {"$ref": "#/$defs/delayMs"}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Запрос в консоли; console — вне команды консоли.",
+          "required": ["ask"],
+          "properties": {
+            "ask": {
+              "type": "object",
+              "required": ["text"],
+              "properties": {
+                "text": {"type": "string", "minLength": 1},
+                "secret": {"type": "boolean"},
+                "default": {"type": "string"},
+                "field": {"$ref": "#/$defs/id"},
+                "branches": {"type": "array", "items": {"$ref": "#/$defs/branch"}},
+                "otherwise": {"type": "array", "items": {"$ref": "#/$defs/effect"}},
+                "cancel": {"type": "array", "items": {"$ref": "#/$defs/effect"}}
+              },
+              "additionalProperties": false
+            },
+            "console": {"$ref": "#/$defs/id"},
+            "delayMs": {"$ref": "#/$defs/delayMs"}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Перевести консоль в режим её графа (решение 140); console — вне команды консоли.",
+          "required": ["mode"],
+          "properties": {
+            "mode": {"$ref": "#/$defs/id"},
+            "console": {"$ref": "#/$defs/id"},
             "delayMs": {"$ref": "#/$defs/delayMs"}
           },
           "additionalProperties": false
@@ -793,8 +894,8 @@
     "focus": {
       "type": "object",
       "properties": {
-        "order": {"type": "array", "items": {"type": "string", "pattern": "^(zone|field):[A-Za-z0-9_-]{1,64}$"}},
-        "initial": {"type": "string", "pattern": "^(zone|field):[A-Za-z0-9_-]{1,64}$"},
+        "order": {"type": "array", "items": {"type": "string", "pattern": "^(zone|field|console):[A-Za-z0-9_-]{1,64}$"}},
+        "initial": {"type": "string", "pattern": "^(zone|field|console):[A-Za-z0-9_-]{1,64}$"},
         "default": {"$ref": "#/$defs/id"}
       },
       "additionalProperties": false
@@ -811,13 +912,14 @@
         "keys": {"type": "array", "items": {"$ref": "#/$defs/key"}},
         "fields": {"type": "array", "items": {"$ref": "#/$defs/fieldPlace"}},
         "menus": {"type": "array", "items": {"$ref": "#/$defs/menuPlace"}},
+        "consoles": {"type": "array", "items": {"$ref": "#/$defs/consolePlace"}},
         "focus": {"$ref": "#/$defs/focus"},
         "onEnter": {"$ref": "#/$defs/reactions"}
       },
       "additionalProperties": false
     },
     "eventRef": {
-      "description": "Событие сцены: вход, зона, сочетание, поле или пункт меню.",
+      "description": "Событие сцены: вход, зона, сочетание, поле, пункт меню или команда консоли.",
       "oneOf": [
         {"const": "enter"},
         {
@@ -842,6 +944,17 @@
           "type": "object",
           "required": ["menu", "item"],
           "properties": {"menu": {"$ref": "#/$defs/id"}, "item": {"$ref": "#/$defs/id"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Команда консоли; mode — данная в этом режиме, нет — в любом.",
+          "required": ["console", "command"],
+          "properties": {
+            "console": {"$ref": "#/$defs/id"},
+            "command": {"$ref": "#/$defs/commandRef"},
+            "mode": {"$ref": "#/$defs/id"}
+          },
           "additionalProperties": false
         }
       ]
@@ -924,6 +1037,142 @@
         "start": {"$ref": "#/$defs/id"},
         "scenes": {"type": "array", "items": {"$ref": "#/$defs/scene"}, "minItems": 1},
         "routes": {"type": "array", "items": {"$ref": "#/$defs/route"}}
+      },
+      "additionalProperties": false
+    },
+    "commandRef": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}(/[A-Za-z0-9_-]{1,64})*$",
+      "description": "Команда словаря консоли: id, у подкоманды — <команда>/<подкоманда>."
+    },
+    "consoleRequired": {
+      "description": "Обязательность флага или аргумента: всегда или при подкомандах из списка.",
+      "oneOf": [{"type": "boolean"}, {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 1}]
+    },
+    "consoleFlag": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "short": {"type": "string", "pattern": "^[A-Za-z0-9]$", "description": "Буква: l для -l."},
+        "long": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*$", "description": "Слово: all для --all."},
+        "value": {"type": "boolean", "description": "Флаг со значением: -n 5, -n5, --count=5."},
+        "choices": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1},
+        "rule": {"$ref": "#/$defs/ruleSet"},
+        "required": {"$ref": "#/$defs/consoleRequired"}
+      },
+      "additionalProperties": false
+    },
+    "consoleArg": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string", "description": "Имя в usage: <путь>."},
+        "required": {"$ref": "#/$defs/consoleRequired"},
+        "rule": {"$ref": "#/$defs/ruleSet"},
+        "capture": {"$ref": "#/$defs/id"},
+        "rest": {"type": "boolean", "description": "У последнего аргумента: забирает остаток строки."}
+      },
+      "additionalProperties": false
+    },
+    "consoleCommand": {
+      "type": "object",
+      "description": "Команда словаря консоли: как она пишется; что делает — задают режимы (exchange-format.md 3.9).",
+      "required": ["id", "name"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "name": {"type": "string", "pattern": "^\\S+$"},
+        "aliases": {"type": "array", "items": {"type": "string", "pattern": "^\\S+$"}},
+        "summary": {"type": "string"},
+        "sub": {"type": "array", "items": {"$ref": "#/$defs/consoleCommand"}},
+        "flags": {"type": "array", "items": {"$ref": "#/$defs/consoleFlag"}},
+        "args": {"type": "array", "items": {"$ref": "#/$defs/consoleArg"}},
+        "conflicts": {
+          "type": "array",
+          "items": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 2, "maxItems": 2}
+        },
+        "pattern": {"type": "string", "minLength": 1, "description": "Запасной путь: регулярное выражение по всей строке."},
+        "capture": {
+          "type": "object",
+          "description": "Только с pattern: именованная группа — поле или атрибут.",
+          "propertyNames": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"},
+          "additionalProperties": {"$ref": "#/$defs/id"}
+        }
+      },
+      "additionalProperties": false
+    },
+    "consoleModeCommand": {
+      "type": "object",
+      "description": "Команда, доступная в режиме: ветки и otherwise — как у события; режим меняет реакция mode.",
+      "required": ["command"],
+      "properties": {
+        "command": {"$ref": "#/$defs/commandRef"},
+        "branches": {"type": "array", "items": {"$ref": "#/$defs/branch"}},
+        "otherwise": {"type": "array", "items": {"$ref": "#/$defs/effect"}}
+      },
+      "additionalProperties": false
+    },
+    "consoleMode": {
+      "type": "object",
+      "description": "Режим консоли — узел графа сессии (решение 140).",
+      "required": ["id", "title"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string", "minLength": 1},
+        "prompt": {"type": "string"},
+        "start": {"type": "boolean"},
+        "commands": {"type": "array", "items": {"$ref": "#/$defs/consoleModeCommand"}},
+        "unavailable": {
+          "type": "object",
+          "description": "Ловушка режима: реакции на команду словаря, недоступную здесь (решение 142).",
+          "required": ["effects"],
+          "properties": {"effects": {"type": "array", "items": {"$ref": "#/$defs/effect"}}},
+          "additionalProperties": false
+        },
+        "at": {
+          "type": "object",
+          "description": "Место карточки на графе редактора; плеер не читает.",
+          "required": ["x", "y"],
+          "properties": {"x": {"type": "number"}, "y": {"type": "number"}},
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "console": {
+      "type": "object",
+      "description": "Описание консоли, общее для сцен и устройств (exchange-format.md 3.9).",
+      "required": ["id", "modes"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string"},
+        "prompt": {"type": "string"},
+        "banner": {"type": "string"},
+        "caseSensitive": {"type": "boolean"},
+        "parseFault": {"type": "boolean"},
+        "completion": {"enum": ["off", "commands", "all"]},
+        "look": {"$ref": "#/$defs/consoleLook"},
+        "commands": {"type": "array", "items": {"$ref": "#/$defs/consoleCommand"}},
+        "modes": {"type": "array", "items": {"$ref": "#/$defs/consoleMode"}, "minItems": 1},
+        "everywhere": {"type": "array", "items": {"$ref": "#/$defs/consoleModeCommand"}},
+        "unavailable": {"type": "string", "description": "Текст на команду, недоступную в текущем режиме."}
+      },
+      "additionalProperties": false
+    },
+    "consolePlace": {
+      "type": "object",
+      "description": "Место консоли на сцене — окно без своих реакций (exchange-format.md 5.6).",
+      "required": ["console", "x", "y", "w", "h"],
+      "properties": {
+        "console": {"$ref": "#/$defs/id"},
+        "x": {"type": "integer"},
+        "y": {"type": "integer"},
+        "w": {"type": "integer", "minimum": 1},
+        "h": {"type": "integer", "minimum": 1},
+        "editable": {"type": "boolean"},
+        "hidden": {"type": "boolean"},
+        "element": {"$ref": "#/$defs/id"}
       },
       "additionalProperties": false
     },
