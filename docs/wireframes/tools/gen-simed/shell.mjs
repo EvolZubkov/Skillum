@@ -201,6 +201,8 @@ function sceneKids(id, sel, o) {
   let out = '';
   out += node({ label: 'Элементы', meta: String(sc.elements.length), open: true, kids: els });
   if (fields) out += node({ label: 'Поля', meta: String(placed.length), open: sel.kind === 'field', kids: fields });
+  // Places of consoles (decision 139): next to «Поля», only when the scene holds one.
+  if (o.consolePlaces && sel.scene === id) out += node({ label: 'Консоли', icon: 'square-terminal', meta: '1', open: true, kids: o.consolePlaces });
   let acts = '';
   // A zone being drawn or just closed is already a node of the tree, so the counters take it in.
   const drawn = sel.kind === 'zone' && (sel.id === '__new' || sel.id === '__poly') && sel.scene === id ? 1 : 0;
@@ -226,6 +228,10 @@ function sceneKids(id, sel, o) {
  * @param {boolean} [o.focus] focus order branch (R2+)
  * @param {string[]} [o.only] limit to these scenes (upload)
  * @param {string} [o.menus] children of the scenario's «Меню» node: descriptions of menus (decision 58)
+ * @param {string} [o.consoles] children of the scenario's «Консоли» node: descriptions of consoles (decision 139)
+ * @param {string} [o.attrs] children of the «Атрибуты системы» node: fields without a place, written by consoles
+ * @param {number} [o.attrsCount] how many attributes `attrs` holds
+ * @param {string} [o.consolePlaces] children of the expanded scene's «Консоли» node: places of consoles
  * @param {string} [o.menuPlaces] children of the expanded scene's «Меню» node: places of menus
  * @param {number} [o.menuPlacesCount] how many places the scene holds
  * @param {Record<string, string>} [o.owners] zone id → id of the element that holds it
@@ -306,6 +312,11 @@ export function tree(o = {}) {
   const fieldKids = empty ? '' : SC.fields.map((f) => node({ label: f.title, icon: fieldIcon(f.id), sel: sel.kind === 'field-def' && sel.id === f.id })).join('');
   // «+» of «Поля» opens the kinds of a new field (owner, 2026-12-13): the field is created in the scenario, without a place.
   const fields = node({ label: 'Поля', icon: 'text-cursor-input', meta: String(empty ? 0 : SC.fields.length), open: sel.kind === 'field-def', sel: sel.kind === 'fields', canAdd: true, kids: fieldKids, cls: noPlace });
+  // «Атрибуты системы» (owner, 2026-12-22): fields without a place on any scene — the state of the system that commands
+  // of a console write and the goal checks. One object with a field in the contract, a group of its own in the tree.
+  const attrs = o.attrs ? node({ label: 'Атрибуты системы', icon: 'database', meta: String(o.attrsCount ?? 0), open: true, sel: sel.kind === 'attrs', canAdd: true, kids: o.attrs, cls: noPlace }) : '';
+  // «Консоли» (decision 139): after «Поля», only when the scenario has a console; the commands lie under the console.
+  const consoles = o.consoles ? node({ label: 'Консоли', icon: 'square-terminal', meta: String(o.consolesCount ?? 1), open: true, sel: sel.kind === 'consoles', kids: o.consoles, cls: noPlace }) : '';
   const menus = o.menus ? node({ label: 'Меню', icon: 'square-menu', meta: '3', open: true, sel: sel.kind === 'menus', kids: o.menus, cls: noPlace }) : '';
   // Operations (decision 86): common to every device, under the fields; the meta says whether the goal checks one.
   const goalOps = o.goalOps ?? [];
@@ -330,7 +341,7 @@ export function tree(o = {}) {
   // «Маршруты», not a run of rows among the sections. Without stages the scenes lie straight in it.
   const nScenes = o.sceneCount ?? (empty ? 0 : ids.length);
   const scenes = node({ label: 'Сцены', icon: 'app-window', meta: o.stages ? `сцен ${nScenes} · этапов ${(o.stageList ?? STAGES).length}` : String(nScenes), open: true, sel: sel.kind === 'scenes', kids: stageNodes });
-  const root = node({ label: 'Регистрация входящего письма', icon: 'clipboard-list', open: true, sel: sel.kind === 'scenario', kids: `${fields}${operations}${menus}${goal}${look}${devices}${routes}${scenes}` });
+  const root = node({ label: 'Регистрация входящего письма', icon: 'clipboard-list', open: true, sel: sel.kind === 'scenario', kids: `${fields}${attrs}${consoles}${operations}${menus}${goal}${look}${devices}${routes}${scenes}` });
   // While the tree waits for a place, row actions are hidden: «+» and «…» would start another action (owner, 2026-10-19).
   const rows = o.place ? root.replace(/<button type="button" class="ou-iconbtn[^"]*" aria-label="(Добавить|Действия)"[^>]*>[\s\S]*?<\/button>/g, '') : root;
   // The tree scrolls to its selected row when the state opens, as the editor does on selection (decision 2026-10-17).
@@ -399,7 +410,7 @@ export function dock(o = {}) {
 const KIND_ICON = {
   Зона: 'mouse-pointer-click', Элемент: 'image', Сцена: 'app-window', 'Поле на сцене': 'text-cursor-input', Поля: 'text-cursor-input',
   'Сочетание клавиш': 'keyboard', 'Место меню': 'square-menu', Меню: 'square-menu', Операции: 'list-checks', Маршруты: 'route',
-  Этапы: 'layers', Цель: 'target', Устройства: 'monitor-smartphone', Провал: 'circle-x', Финал: 'circle-stop',
+  Этапы: 'layers', Цель: 'target', Консоли: 'square-terminal', 'Место консоли': 'square-terminal', Команда: 'terminal', Подкоманда: 'terminal', Устройства: 'monitor-smartphone', Провал: 'circle-x', Финал: 'circle-stop',
 };
 
 /**

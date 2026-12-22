@@ -810,6 +810,8 @@ export function reactionsTree(o = {}) {
       groupNode('Зоны', 'mouse-pointer-click', (sc.zones ?? []).map((z) => [z.id, `${ACT[z.action ?? 'click']} «${zt(z.id)}»`])),
       groupNode('Клавиши', 'keyboard', (sc.keys ?? []).map((k) => [k.id, k.keys])),
       groupNode('Поля', 'text-cursor-input', (sc.fields ?? []).filter((x) => x.editable).map((x) => [`field:${x.field}`, fieldEventTitle(x.field)])),
+      // Events a state adds to the scene on top of the example data: the console of plan К0.
+      o.sceneExtra?.[id] ?? '',
     ].join('');
     // No «+» on a scene row: every event is already in the tree.
     return node({
