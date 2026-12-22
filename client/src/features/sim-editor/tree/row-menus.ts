@@ -175,9 +175,6 @@ export function placeMenuItems(s: Scenario, sc: Scene | undefined): (MenuEntry |
   });
 }
 
-/** Why «Показать на карте» and «Записать маршрут…» wait: the map comes with stage Э8 (decision Э7-1). */
-const MAP_LATER = "Появится на следующих этапах редактора";
-
 /**
  * «…» of a route row and of the route summary (card 3.16).
  *
@@ -192,8 +189,8 @@ export function routeRowMenu(s: { canMoveUp: boolean; canMoveDown: boolean }): (
     item("moveUp", "Переместить вверх", "arrow-up", { disabled: !s.canMoveUp }),
     item("moveDown", "Переместить вниз", "arrow-down", { disabled: !s.canMoveDown }),
     DIV,
-    item("showRoute", "Показать на карте", "map", { disabled: MAP_LATER }),
-    item("recordRoute", "Записать маршрут…", "circle-dot", { disabled: MAP_LATER }),
+    item("showRoute", "Показать на карте", "map"),
+    item("recordRoute", "Записать маршрут…", "circle-dot"),
     DIV,
     item("delete", "Удалить", "trash-2", { danger: true }),
   ];

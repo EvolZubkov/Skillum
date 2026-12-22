@@ -7,18 +7,48 @@
  * stand in place and are disabled (plan Э2, decision Э2-9). Stage Э3 brings the canvas tools to life: «Выбор» and
  * the three zone shapes, «Показывать зоны действий», the scale (decisions Э3-6, Э3-7); the gallery view has neither
  * the canvas tools nor the scale (decision Э3-17). Stage Э4 brings «Место поля» and «Показывать поля» (decision Э4-7).
+ * Stage Э8: on the map the same place holds the tools of the map (finding 6 of the Э8 acceptance, owner decision
+ * 2026-10-17; card 10.5): «Миникарта» and «Упорядочить автоматически», the views «Маршруты» and «Переходы», the route
+ * shown, «Подсветить оптимум» and the scale; the routes shown are the check boxes of the layers menu (card 10.13). The tools of the next step of Э8 stand disabled (rule Э2-9). On the second
+ * level of the map (finding 7): «Редактировать сцену», the view toggles of the canvas (disabled), the route shown and the
+ * scale (disabled: the scene is always fitted).
  */
-import type { ReactNode } from "react";
-import { IconButton, Select, Separator, Tag } from "@skillum/ui-kit";
+import { useRef, useState, type ReactNode } from "react";
+import { Button, IconButton, SegmentedControl, Select, Separator, Tag } from "@skillum/ui-kit";
 import { shortcutOf, type KeyCommand } from "../keymap";
 import { Icon } from "./icons";
-import { NO_SCENES, type MenuCommand } from "./menus";
+import { NO_SCENES, type MenuCommand, type MenuEntry, type PopupEntry } from "./menus";
+import { PopupMenu } from "./popup-menu";
+import { shownRoutes, toggleLayer } from "../map/layers";
 import type { SaveStatus } from "./save-status";
 import type { CanvasTool } from "../canvas/gesture";
 import { scaleLabel } from "../canvas/scene-canvas";
 
 /** The scales of the zoom list besides «Вписать в окно». */
 const ZOOM_PRESETS = [0.5, 1, 1.5, 2];
+
+/** Why a tool of the next step of the editor stands disabled (rule Э2-9). */
+const LATER = "Появится на следующих этапах редактора";
+
+/** The tools of the map on the toolbar (finding 6 of the Э8 acceptance). */
+export interface MapTools {
+  /** The routes of the device, with their layer colours. */
+  routes: { id: string; title: string; color: string }[];
+  /** The route selected in the tree, drawn alone; `null` — the routes of the layers. */
+  route: string | null;
+  /** The routes hidden by the layers menu (card 10.13). */
+  off: string[];
+  /** A check box of the layers menu changed: the routes hidden now. */
+  onLayers: (off: string[]) => void;
+  /** «Подсветить оптимум» (card 10.10): pressed, why it stands disabled (`null` — it is available), the toggle. */
+  optimum?: { pressed: boolean; hint: string | null; onToggle: () => void };
+  /** The scale of the map. */
+  scale: number;
+  /** A scale picked in the list. */
+  onZoom: (scale: number) => void;
+  /** The second level of a scene is open: «Редактировать сцену» leads to its canvas. */
+  level?: { onEdit: () => void };
+}
 
 /** The view of the centre. */
 export type EditorView = "scene" | "map" | "gallery";
@@ -65,6 +95,8 @@ export interface ToolbarProps {
   onZoom?: (scale: number) => void;
   /** Why the test run cannot start; `null` or absent — it can (decision Э5-2). */
   runHint?: string | null;
+  /** The map of a device is shown: its tools stand in place of the canvas tools. */
+  map?: MapTools;
 }
 
 /**
@@ -162,6 +194,7 @@ export function Toolbar(p: ToolbarProps) {
           <Sep />
         </>
       )}
+      {p.map && <MapToolbar map={p.map} onCommand={run} />}
       <span className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
         <Tool icon="bug" label="Проверки" active={p.checksOpen} style={{ color: checksColor }} onClick={() => run("toggleChecks")} />
         {p.errors > 0 && <Tag tone="error" size="s">{String(p.errors)}</Tag>}
@@ -189,12 +222,158 @@ export function Toolbar(p: ToolbarProps) {
 }
 
 /**
+ * The tools of the map (card 10.5): the toggles of the next step, the views, the route shown, the optimum, the scale.
+ *
+ * @param p - The map tools and the commands of the window.
+ * @returns The tools, each group followed by a rule.
+ */
+function MapToolbar(p: { map: MapTools; onCommand: (c: MenuCommand) => void }) {
+  const { map } = p;
+  const routeList = <RouteLayers routes={map.routes} single={map.route} off={map.off} onLayers={map.onLayers} />;
+  const later = (label: string) => `${label} — ${LATER.toLowerCase()}`;
+  if (map.level) {
+    return (
+      <>
+        <Group>
+          <Tool icon="pencil" label="Редактировать сцену (Alt+1)" onClick={map.level.onEdit} />
+        </Group>
+        <Sep />
+        <Group>
+          <Tool icon="rectangle-ellipsis" label="Показывать поля" title={later("Показывать поля")} disabled />
+          <Tool icon="square-dashed" label="Показывать зоны действий" title={later("Показывать зоны действий")} disabled />
+        </Group>
+        <Sep />
+        <Group>
+          <Tool icon="list-ordered" label="Показывать порядок обхода" title={later("Показывать порядок обхода")} disabled />
+          <Tool icon="focus" label="Показывать вид в фокусе" title={later("Показывать вид в фокусе")} disabled />
+        </Group>
+        <Sep />
+        {routeList}
+        <Sep />
+        <ZoomControl scale={1} disabled={later("Масштаб второго уровня")} onCommand={p.onCommand} />
+        <Sep />
+      </>
+    );
+  }
+  return (
+    <>
+      <Group>
+        <Tool icon="map" label="Миникарта" title={`Миникарта — ${LATER.toLowerCase()}`} disabled />
+        <Tool icon="layout-grid" label="Упорядочить автоматически" title={`Упорядочить автоматически — ${LATER.toLowerCase()}`} disabled />
+      </Group>
+      <Sep />
+      {/* Icons only, the names in the tips: with labels the toolbar does not fit a 1536 px window (owner, 2026-12-22). */}
+      <SegmentedControl
+        size="s"
+        iconOnly
+        aria-label="Вид карты"
+        value="routes"
+        items={[
+          { value: "routes", label: "Маршруты", ariaLabel: "Маршруты", icon: <span title="Маршруты" style={{ display: "inline-flex" }}><Icon name="route" size={16} /></span> },
+          { value: "transitions", label: "Переходы", ariaLabel: "Переходы", disabled: true, icon: <span title={`Переходы — ${LATER.toLowerCase()}`} style={{ display: "inline-flex" }}><Icon name="arrow-right-left" size={16} /></span> },
+        ]}
+      />
+      <Sep />
+      {routeList}
+      <OptimumTool optimum={map.optimum} />
+      <Sep />
+      <ZoomControl scale={map.scale} onCommand={p.onCommand} onZoom={map.onZoom} />
+      <Sep />
+    </>
+  );
+}
+
+/** A route of the layers menu. */
+type LayerRoute = MapTools["routes"][number];
+
+/**
+ * The layers of the map (card 10.13): a button that names what is shown — «Все маршруты», the colours of the routes
+ * shown and «N из M», «Маршруты скрыты», the route selected in the tree — and opens the check boxes «Все» and one per
+ * route. The menu stays open while the check boxes change.
+ *
+ * @param p - The routes, the route selected in the tree, the hidden routes and what to do on a change.
+ * @returns The button and its menu.
+ */
+function RouteLayers(p: { routes: LayerRoute[]; single: string | null; off: string[]; onLayers: (off: string[]) => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const swatch = (r: LayerRoute) => <span key={r.id} className="tb-simed-layer__swatch" style={{ background: r.color }} />;
+  const one = p.single ? p.routes.find((r) => r.id === p.single) : undefined;
+  const shown = shownRoutes(p.routes, p.single, p.off);
+  const ids = new Set(shown.map((r) => r.id));
+  const label = one ? <>{swatch(one)}<span>{one.title}</span></>
+    : !p.routes.length ? <span>Маршрутов нет</span>
+    : shown.length === p.routes.length ? <span>Все маршруты</span>
+    : shown.length ? <>{shown.map(swatch)}<span>{`${shown.length} из ${p.routes.length}`}</span></>
+    : <span>Маршруты скрыты</span>;
+  const entries: PopupEntry[] = [
+    { kind: "item", command: "layerAll", label: "Все", checked: !one && shown.length === p.routes.length, keepOpen: true },
+    { kind: "divider" },
+    ...p.routes.map((r): MenuEntry => ({ kind: "item", command: "layerRoute", label: r.title, swatch: r.color, arg: r.id, checked: ids.has(r.id), keepOpen: true })),
+  ];
+  return (
+    <>
+      <Button
+        ref={button}
+        variant="ghost"
+        size="m"
+        aria-haspopup="menu"
+        aria-expanded={at ? true : undefined}
+        title="Маршруты на карте"
+        // The menu closes on a press outside it: the press on the button itself toggles it instead.
+        onMouseDown={(e) => e.stopPropagation()}
+        disabled={!p.routes.length}
+        leadingIcon={<Icon name="layers" size={16} />}
+        trailingIcon={<Icon name="chevron-down" size={14} />}
+        onClick={() => {
+          const r = button.current?.getBoundingClientRect();
+          setAt(at || !r ? null : { x: r.left, y: r.bottom + 4 });
+        }}
+      >
+        <span className="tb-simed-routeopt">{label}</span>
+      </Button>
+      {at && (
+        <PopupMenu
+          label="Показывать маршруты"
+          entries={entries}
+          at={at}
+          onCommand={(c, arg) => p.onLayers(toggleLayer(p.routes, p.single, p.off, c === "layerAll" ? null : arg ?? null))}
+          onClose={() => setAt(null)}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * «Подсветить оптимум» (card 10.10): a toggle, disabled with the reason in its tip.
+ *
+ * @param p - The state of the optimum; absent — disabled.
+ * @returns The button.
+ */
+function OptimumTool(p: { optimum?: MapTools["optimum"] }) {
+  const o = p.optimum;
+  return (
+    <IconButton
+      icon={<Icon name="sparkles" />}
+      aria-label="Подсветить оптимум"
+      aria-pressed={o?.pressed ?? false}
+      title={o?.hint ?? "Подсветить оптимум"}
+      size="l"
+      active={o?.pressed}
+      disabled={!o || o.hint !== null}
+      onClick={o?.onToggle}
+    />
+  );
+}
+
+/**
  * The scale of the canvas: out, the present scale with the presets, in, fit to the window (decision Э3-6).
  *
- * @param p - The scale and what to do.
+ * @param p - The scale and what to do; `disabled` — why the scale stands disabled (the second level of the map).
  * @returns The control.
  */
-function ZoomControl(p: { scale: number; onCommand: (c: MenuCommand) => void; onZoom?: (scale: number) => void }) {
+function ZoomControl(p: { scale: number; onCommand: (c: MenuCommand) => void; onZoom?: (scale: number) => void; disabled?: string }) {
   const preset = ZOOM_PRESETS.find((z) => Math.abs(z - p.scale) < 1e-6);
   const options = [
     { value: "fit", label: "Вписать в окно" },
@@ -203,10 +382,11 @@ function ZoomControl(p: { scale: number; onCommand: (c: MenuCommand) => void; on
   ];
   return (
     <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
-      <Tool icon="minus" label="Уменьшить" onClick={() => p.onCommand("zoomOut")} />
-      <span style={{ display: "inline-flex", ["--ou-select-min-width" as string]: "100px" }}>
+      <Tool icon="minus" label="Уменьшить" title={p.disabled} disabled={!!p.disabled} onClick={() => p.onCommand("zoomOut")} />
+      <span style={{ display: "inline-flex", ["--ou-select-min-width" as string]: "100px" }} title={p.disabled}>
         <Select
           aria-label="Масштаб"
+          disabled={!!p.disabled}
           options={options}
           value={preset === undefined ? "cur" : String(preset)}
           onChange={(v) => {
@@ -215,8 +395,8 @@ function ZoomControl(p: { scale: number; onCommand: (c: MenuCommand) => void; on
           }}
         />
       </span>
-      <Tool icon="plus" label="Увеличить" onClick={() => p.onCommand("zoomIn")} />
-      <Tool icon="maximize" label="Вписать в окно" onClick={() => p.onCommand("fitWindow")} />
+      <Tool icon="plus" label="Увеличить" title={p.disabled} disabled={!!p.disabled} onClick={() => p.onCommand("zoomIn")} />
+      <Tool icon="maximize" label="Вписать в окно" title={p.disabled} disabled={!!p.disabled} onClick={() => p.onCommand("fitWindow")} />
     </div>
   );
 }

@@ -6,6 +6,7 @@
  * middle of a stroke rather than its smoothed edge. No dependencies (Р-6).
  */
 import type { Box } from "@shared/sim/contract";
+import { CANVAS_BACKGROUND } from "@shared/sim/field-look";
 
 /** An image of the scene and where it stands, stage pixels. */
 export interface PickLayer {
@@ -60,7 +61,7 @@ export async function composeScene(w: number, h: number, layers: readonly PickLa
   canvas.height = Math.max(1, Math.round(h));
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) return null;
-  ctx.fillStyle = "#FFFFFF";
+  ctx.fillStyle = CANVAS_BACKGROUND;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   const images = await Promise.all(layers.map((l) => loadImage(l.src)));
   images.forEach((img, i) => {
@@ -102,10 +103,11 @@ export function drawLens(lens: HTMLCanvasElement, scene: HTMLCanvasElement, x: n
   const half = Math.floor(LENS_PIXELS / 2);
   const side = LENS_PIXELS * LENS_ZOOM;
   ctx.imageSmoothingEnabled = false;
-  ctx.fillStyle = "#FFFFFF";
+  ctx.fillStyle = CANVAS_BACKGROUND;
   ctx.fillRect(0, 0, side, side);
   ctx.drawImage(scene, Math.floor(x) - half, Math.floor(y) - half, LENS_PIXELS, LENS_PIXELS, 0, 0, side, side);
-  ctx.strokeStyle = "#7C3AED";
+  // The frame of the picked pixel is the editor's own mark: the accent token, read from the lens.
+  ctx.strokeStyle = getComputedStyle(lens).getPropertyValue("--ou-accent-default").trim() || ctx.strokeStyle;
   ctx.lineWidth = 2;
   ctx.strokeRect(half * LENS_ZOOM, half * LENS_ZOOM, LENS_ZOOM, LENS_ZOOM);
 }

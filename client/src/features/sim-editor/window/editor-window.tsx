@@ -16,7 +16,8 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useParams } from "wouter";
 import { Button, EmptyState, ModalDialog, Spinner, Text, useToast } from "@skillum/ui-kit";
-import type { Box, Scenario } from "@shared/sim/contract";
+import type { Box, EventRef, Scenario } from "@shared/sim/contract";
+import { sameOn } from "@shared/sim/routes";
 import type { Point } from "@shared/sim/geometry";
 import { emptyScenario } from "@shared/sim/presets";
 import { ScenarioReadError, asScenario } from "@shared/sim/upgrade";
@@ -88,7 +89,13 @@ import {
   menuFrameRowMenu, menuLevelRowMenu, menuPlaceRowMenu, operationRowMenu, placeMenuItems, routeAddMenu, routeRowMenu, sceneAddMenu, sceneRowMenu,
 } from "../tree/row-menus";
 import { addRoute, deleteRoute, duplicateRoute, moveRoute, setRouteProps } from "../document/routes";
+import { actionsTo, addMilestone, addRouteLink, mergeRecorded, moveMilestone, removeMilestone, toggleMilestone, type SceneAction } from "../document/route-edit";
+import { MapView, type MapViewHandle, type PendingLink } from "../map/map-view";
+import { SceneLevel } from "../map/scene-level";
+import { recordBlocker, recordedSteps, recordingScenario } from "../run/record";
 import { useOptimum } from "../routes/use-optimum";
+import type { DeviceOptimum } from "../routes/optimum-calc";
+import { shownRoutes } from "../map/layers";
 import { addDevice, copyFromDevice, copyScenesTo, deleteDevice, layoutCount, moveDevice, sameStage, type LayoutMode } from "../document/devices";
 import { addStage, placeScene, renameStage, scenePlaces, type ScenePlace } from "../document/stages";
 import { DeviceCopyDialog, DeviceStartDialog, MirrorDialog, PasteClearDialog, PasteRecalcDialog, shotText } from "../inspector/device-dialogs";
@@ -107,16 +114,16 @@ import { addBranch, makeFinale, reactionsOfEvent, withEvent } from "../document/
 import { EMPTY_WHEN } from "../document/conditions";
 import { eventOf, eventSelection, eventTitle, newEffect, reactionsTree, sourceSelection } from "../reactions/reactions-model";
 import { ScenarioTree } from "../tree/scenario-tree";
-import { buildTree, defaultExpanded, openByDefault, thumbOf, type TreeItem } from "../tree/tree-model";
+import { buildTree, defaultExpanded, openByDefault, routeColor, thumbOf, type TreeItem } from "../tree/tree-model";
 import { Icon } from "./icons";
 import { LeftPanel, type LeftTab } from "./left-panel";
 import { Menubar, type MenubarHandle } from "./menubar";
-import { editorMenus, type MenuCommand, type MenuDividerEntry, type MenuEntry } from "./menus";
+import { editorMenus, type MenuCommand, type MenuDividerEntry, type MenuEntry, type PopupEntry } from "./menus";
 import { readPanels, togglePart, writePanels, type PanelPrefs } from "./panels";
 import { PopupMenu } from "./popup-menu";
 import { saveStatus } from "./save-status";
 import { Dock, scenarioSummary } from "./statusbar";
-import { Toolbar, type EditorView } from "./toolbar";
+import { Toolbar, type EditorView, type MapTools } from "./toolbar";
 import { useChecks } from "./use-checks";
 import { RunLayer, type RunStart } from "../run/run-layer";
 import { downloadRunProtocol } from "../run/export-protocol";
@@ -129,6 +136,38 @@ const VIEW_KEY = "tb.simEditor.view";
 
 /** The session key of the preview size of the gallery. */
 const SIZE_KEY = "tb.simEditor.gallerySize";
+
+/** The routes the layers of the map hide, per question and device, kept between sessions (card 10.13). */
+const LAYERS_KEY = "tb.simEditor.mapLayers";
+
+/**
+ * Reads the routes the layers of the map hide in a question.
+ *
+ * @param questionId - The question of the scenario.
+ * @returns The hidden routes by device; none when nothing is kept.
+ */
+function readLayers(questionId: string): Record<string, string[]> {
+  try {
+    const all = JSON.parse(localStorage.getItem(LAYERS_KEY) ?? "{}") as Record<string, Record<string, string[]>>;
+    const own = all[questionId];
+    return own && typeof own === "object" ? own : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Keeps the routes the layers of the map hide in a question.
+ *
+ * @param questionId - The question of the scenario.
+ * @param layers - The hidden routes by device.
+ */
+function writeLayers(questionId: string, layers: Record<string, string[]>): void {
+  try {
+    const all = JSON.parse(localStorage.getItem(LAYERS_KEY) ?? "{}") as Record<string, Record<string, string[]>>;
+    localStorage.setItem(LAYERS_KEY, JSON.stringify({ ...all, [questionId]: layers }));
+  } catch { /* the layers stay for this session */ }
+}
 
 /** Widths of the side panels, px: default, least, most. */
 const LEFT_W = { def: 360, min: 240, max: 640 };
@@ -236,14 +275,19 @@ function readSize(): TileSize {
 }
 
 /** A popup menu open in the window. */
+/** What waits for the next steps of the editor: «Новая зона…» and «Новое сочетание клавиш…» of a transition (Э8-6). */
+const MAP_LATER = "Появится на следующих этапах редактора";
+
 interface OpenMenu {
   label: string;
-  entries: (MenuEntry | MenuDividerEntry)[];
+  entries: PopupEntry[];
   at: { x: number; y: number };
   /** A menu of the canvas: what the line over the canvas says while it is open. */
   status?: StatusFact;
   /** A caption over the items (the field pick, card 5.8). */
   heading?: string;
+  /** A head with a title and a line under it (cards 10.9, 10.22). */
+  head?: { title: string; meta?: string };
   /** Esc in the menu: the field pick drops its frame (card 5.8). */
   onCancel?: () => void;
 }
@@ -372,6 +416,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     .filter((x) => x.level === "error" && x.where.kind === "route" && x.where.device === dev && x.where.route === route)
     .map((x) => x.message), [checks.issues]);
   const issues = useMemo(() => orderProblems(checks.issues), [checks.issues]);
+  // Why a route of the device cannot be recorded (finding 2 of the Э8 acceptance): route errors do not block it.
+  const recordHintOf = useCallback((dev: string) => recordBlocker(present, checks.issues, dev), [present, checks.issues]);
   const errors = checks.errors.length;
   const warnings = checks.warnings.length;
   const status = saveStatus({
@@ -396,20 +442,88 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   // The device of the test run, picked in the list right of «Тестовый прогон»: remembered by the window, never written
   // into the scenario (decision Э7-11).
   const [runDev, setRunDev] = useState<string | undefined>(undefined);
+  // «Запись маршрута» (stage Э8, card 11.6): the route recorded; `null` — no recording.
+  const [recording, setRecording] = useState<{ device: string; route: string } | null>(null);
   const runOpenRef = useRef(false);
-  runOpenRef.current = runOpen !== null;
+  runOpenRef.current = runOpen !== null || recording !== null;
+  // The map (stage Э8): the scene whose second level is open, the route drawn alone — kept while a scene of the map is
+  // selected, so a double click on it still puts the milestones of that route — and the arrow of a new transition
+  // waiting for its route and action (cards 10.9, 10.22).
+  const [mapScene, setMapScene] = useState<string | null>(null);
+  const [mapRoute, setMapRoute] = useState<{ device: string; route: string } | null>(null);
+  const [layers, setLayers] = useState<Record<string, string[]>>(() => readLayers(questionId));
+  // «Подсветить оптимум» pressed on the map (card 10.10): a view of this session, never written into the scenario.
+  const [optOn, setOptOn] = useState(false);
+  /**
+   * A check box of the layers menu changed (card 10.13): the routes hide or show, the routes of the device are selected
+   * so the map leaves the route drawn alone, and the choice is kept for the next session.
+   *
+   * @param dev - The device of the map.
+   * @param off - The routes hidden now.
+   */
+  const changeLayers = (dev: string, off: string[]) => {
+    setLayers((was) => {
+      const next = { ...was, [dev]: off };
+      writeLayers(questionId, next);
+      return next;
+    });
+    setMapRoute(null);
+    dispatch({ type: "select", where: { kind: "section", section: "routes", device: stRef.current.history.present.variants.length > 1 ? dev : undefined } });
+  };
+  /**
+   * «Показать оптимум на карте» from the menu «Сценарий» or the result of a run (cards 10.10, 11.4): the run closes, the
+   * routes of the device are selected, the map shows every route of it with the optimum highlighted, as card `map-opt`.
+   *
+   * @param dev - The device whose optimum is shown.
+   */
+  const showOptimum = (dev: string) => {
+    setRunOpen(null);
+    setMapScene(null);
+    setMapRoute(null);
+    setLayers((was) => {
+      const next = { ...was, [dev]: [] };
+      writeLayers(questionId, next);
+      return next;
+    });
+    dispatch({ type: "select", where: { kind: "section", section: "routes", device: stRef.current.history.present.variants.length > 1 ? dev : undefined } });
+    setView("map");
+    setOptOn(true);
+  };
+  const showOptimumRef = useRef(showOptimum);
+  showOptimumRef.current = showOptimum;
+  /**
+   * Why «Показать оптимум на карте» stands disabled for a device.
+   *
+   * @param dev - The device.
+   * @returns The reason; `false` — it is available.
+   */
+  const optimumHintOf = (dev: string | undefined): string | false => {
+    const v = present.variants.find((x) => x.id === dev);
+    if (!v || !v.scenes.length) return "У устройства нет сцен";
+    return (v.routes ?? []).length > 1 ? false : "Нужно больше одного маршрута устройства";
+  };
+  const [linkAsk, setLinkAsk] = useState<{ device: string; from: string; to: string; at: { x: number; y: number }; route?: string; actions?: SceneAction[]; milestone?: string } | null>(null);
+  const linkRef = useRef(linkAsk);
+  linkRef.current = linkAsk;
+  // The arrow of a new transition being drawn on the map: from which scene of which device (card 10.28).
+  const [linkDrag, setLinkDrag] = useState<{ device: string; from: string } | null>(null);
 
   const root = useMemo(() => buildTree(present), [present]);
   const autoOpen = useMemo(() => openByDefault(root), [root]);
   const [expanded, setExpanded] = useState<string[]>(() => defaultExpanded(buildTree(opened.scenario)));
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<OpenMenu | null>(null);
+  // A target clicked on the second level without a route chosen: the menu «Для какого маршрута» is open for it (card 10.23).
+  const levelAsk = useRef<{ device: string; scene: string; on: EventRef } | null>(null);
   const [askDelete, setAskDelete] = useState<{ device: string; scene: string } | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
   const [problem, setProblem] = useState<number | null>(null);
   const menubar = useRef<MenubarHandle>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const canvas = useRef<SceneCanvasHandle>(null);
+  /** The map of a device, while it is shown: the scale buttons of the toolbar drive it (finding 6 of the Э8 acceptance). */
+  const mapView = useRef<MapViewHandle>(null);
+  const [mapScale, setMapScale] = useState(1);
   const [tool, setTool] = useState<CanvasTool>("select");
   const [showZones, setShowZones] = useState(true);
   const [showFields, setShowFields] = useState(true);
@@ -428,6 +542,21 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   }, [selKeyNow]);
   useEffect(() => {
     setFreshOperation((f) => (f && selKeyNow !== selectionKey({ kind: "operation", operation: f }) ? null : f));
+  }, [selKeyNow]);
+  // A route or a milestone selected is the route the map draws alone, and stays so while a scene of the map is
+  // selected; «Маршруты» shows every route (decision 85). A route or «Маршруты» selected shows the map (cards 10.2, 10.29).
+  useEffect(() => {
+    const w = stRef.current.selection;
+    if (w?.kind === "route" || w?.kind === "milestone") setMapRoute({ device: w.device, route: w.route });
+    else if (w?.kind === "section" && w.section === "routes") setMapRoute(null);
+    if (w?.kind === "route" || (w?.kind === "section" && w.section === "routes")) {
+      setViewState((v) => {
+        if (v !== "scene") return v;
+        try { sessionStorage.setItem(VIEW_KEY, "map"); } catch { /* the view stays for this render */ }
+        return "map";
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selKeyNow]);
   /**
    * The pipette (card 8.8, decision Э4-25): the colour field it is on, what takes the colour, and the object whose
@@ -540,8 +669,13 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const optDevice = sel?.kind === "route" ? sel.device
     : sel?.kind === "section" && sel.section === "routes" ? sel.device ?? (present.variants.length === 1 ? present.variants[0].id : undefined)
       : sel?.kind === "scenario" ? device
-        : undefined;
+        // The map counts too: «Подсветить оптимум» needs the optimum route before it is pressed (card 10.10).
+        : view === "map" && !mapScene ? device
+          : undefined;
   const routesOpt = useOptimum(present, optDevice, optDevice !== undefined);
+  // The last optimum counted per device: while an edit is counted again the highlight stays instead of blinking.
+  const lastOpt = useRef<Record<string, DeviceOptimum>>({});
+  if (routesOpt.status === "done") lastOpt.current[routesOpt.result.device] = routesOpt.result;
   // The scene the «Сцена» view shows: the selected one, else the one of the selected object, else the one shown last,
   // else the start.
   // A route or the routes of a device keep the canvas of the scene open last: the map comes with stage Э8 (Э7-1).
@@ -1013,6 +1147,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const closeMenu = () => {
     setMenu(null);
     menuHit.current = null;
+    setLinkAsk(null);
   };
 
   /** «…» of a zone or element row (cards 3.13, 3.14). */
@@ -1350,7 +1485,150 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     if (placed.variants.length > 1) setMirror({ device: dev, scene: r.created });
   }, [apply]);
 
-  /** A new empty route of a device, selected (cards 10.2, 10.27); until stage Э8 its milestones are not laid. */
+  /**
+   * «Действие для перехода» of a new arrow on the map (cards 10.22, 10.28; decision Э8-6): the actions of the source
+   * scene that already lead to the target; creating a zone or a key binding there waits for its wireframes.
+   *
+   * @param dev - The device.
+   * @param route - The route the transition goes to.
+   * @param from - The source scene.
+   * @param to - The target scene.
+   * @param at - Where the menu opens.
+   */
+  /**
+   * The route the map draws alone and the second level puts milestones to: the selected route or milestone, else the
+   * route picked last while a scene of the map is selected; «Маршруты» selected — none.
+   *
+   * @param dev - The device of the map.
+   * @returns The route id or `null`.
+   */
+  const activeRouteOf = (dev: string): string | null => {
+    const w = stRef.current.selection;
+    if ((w?.kind === "route" || w?.kind === "milestone") && w.device === dev) return w.route;
+    if (w?.kind === "section") return null;
+    const v = stRef.current.history.present.variants.find((x) => x.id === dev);
+    return mapRoute && mapRoute.device === dev && v?.routes?.some((r) => r.id === mapRoute.route) ? mapRoute.route : null;
+  };
+  /**
+   * «Действие для перехода» (cards 10.22, 10.28): the actions of `from` that lead to `to`. With `milestone` the end of a
+   * line was dragged to `to` (card 10.7): the action picked moves that milestone instead of adding one.
+   *
+   * @param dev - The device.
+   * @param route - The route.
+   * @param from - The source scene.
+   * @param to - The target scene.
+   * @param at - Where the menu opens.
+   * @param milestone - The milestone of the transition being led elsewhere.
+   */
+  const askAction = (dev: string, route: string, from: string, to: string, at: { x: number; y: number }, milestone?: string) => {
+    const doc = stRef.current.history.present;
+    const v = doc.variants.find((x) => x.id === dev);
+    const r = v?.routes?.find((x) => x.id === route);
+    if (!v || !r) return;
+    const actions = actionsTo(doc, dev, from, to);
+    const sceneTitle = (id: string) => v.scenes.find((x) => x.id === id)?.title ?? id;
+    const toTitle = sceneTitle(to);
+    // How each action is done, as card 10.28 says it: «зона · клик».
+    const KIND = { zone: "зона · клик", key: "сочетание клавиш", menu: "пункт меню" } as const;
+    const ICON = { zone: "mouse-pointer-click", key: "keyboard", menu: "square-menu" } as const;
+    setLinkAsk({ device: dev, from, to, at, route, actions, milestone });
+    setMenu({
+      label: "Действие для перехода",
+      head: { title: "Действие для перехода", meta: `${sceneTitle(from)} → ${toTitle} · маршрут «${r.title}»` },
+      at,
+      entries: [
+        { kind: "label", label: `Ведут в «${toTitle}»` },
+        ...(actions.length
+          ? actions.map((a, i): MenuEntry => ({ kind: "item", command: "linkAction", label: a.title, icon: ICON[a.kind], meta: KIND[a.kind], arg: String(i) }))
+          : [{ kind: "item", command: "linkAction", label: "Таких действий на сцене нет", disabled: true } as MenuEntry]),
+        { kind: "divider" },
+        { kind: "label", label: "Создать" },
+        { kind: "item", command: "linkAction", label: "Новая зона…", icon: "square-dashed", disabled: MAP_LATER },
+        { kind: "item", command: "linkAction", label: "Новое сочетание клавиш…", icon: "keyboard", disabled: MAP_LATER },
+        { kind: "divider" },
+        { kind: "note", text: "Действия, которые ведут в другие сцены, здесь не предлагаются: их переход меняют в реакциях сцены" },
+      ],
+    });
+  };
+
+  /**
+   * An arrow released on another card of the map (cards 10.8, 10.9): the route drawn alone gets the transition;
+   * otherwise the window asks which route.
+   *
+   * @param dev - The device.
+   * @param from - The source scene.
+   * @param to - The target scene.
+   * @param at - Where the pointer was released.
+   */
+  /**
+   * Puts or takes a milestone of a route on a target of the second level (cards 10.14, 10.23): the milestone put is
+   * selected, a milestone taken leaves its route selected.
+   *
+   * @param dev - The device.
+   * @param route - The route.
+   * @param scene - The scene of the level.
+   * @param on - The target.
+   */
+  const toggleLevelMilestone = (dev: string, route: string, scene: string, on: EventRef) => {
+    const r = toggleMilestone(stRef.current.history.present, dev, route, scene, on);
+    if (!r) return;
+    apply(r.id ? "Поставить веху" : "Убрать веху", () => r.scenario, r.id
+      ? { kind: "milestone", device: dev, route, milestone: r.id }
+      : { kind: "route", device: dev, route });
+  };
+  /**
+   * A target clicked on the second level without a route chosen (card 10.23): the menu «Для какого маршрута» of the
+   * routes the layers show; a route that already has a milestone there says so — picking it takes the milestone.
+   *
+   * @param dev - The device.
+   * @param scene - The scene of the level.
+   * @param on - The target.
+   * @param title - The name of the target.
+   * @param shown - The routes the layers show.
+   * @param at - Where the click was.
+   */
+  const askLevelRoute = (dev: string, scene: string, on: EventRef, title: string, shown: string[], at: { x: number; y: number }) => {
+    const routes = stRef.current.history.present.variants.find((x) => x.id === dev)?.routes ?? [];
+    const list = routes.filter((r) => shown.includes(r.id));
+    if (list.length === 1) { toggleLevelMilestone(dev, list[0].id, scene, on); return; }
+    levelAsk.current = { device: dev, scene, on };
+    setMenu({
+      label: "Для какого маршрута",
+      head: { title: "Для какого маршрута", meta: title },
+      at,
+      entries: list.map((r): MenuEntry => ({
+        kind: "item",
+        command: "levelRoute",
+        label: r.title,
+        swatch: routeColor(routes.indexOf(r)),
+        arg: r.id,
+        meta: r.milestones.some((m) => m.scene === scene && sameOn(m.on, on)) ? "убрать веху" : undefined,
+      })),
+      onCancel: () => { levelAsk.current = null; },
+    });
+  };
+  const onMapLink = (dev: string, from: string, to: string, at: { x: number; y: number }) => {
+    const doc = stRef.current.history.present;
+    const routes = doc.variants.find((x) => x.id === dev)?.routes ?? [];
+    const active = activeRouteOf(dev);
+    if (active) { askAction(dev, active, from, to, at); return; }
+    if (!routes.length) {
+      toast({ tone: "info", title: "Сначала добавьте маршрут", description: "«+» у «Маршрутов» в дереве, затем тяните стрелки на карте" });
+      return;
+    }
+    if (routes.length === 1) { dispatch({ type: "select", where: { kind: "route", device: dev, route: routes[0].id } }); askAction(dev, routes[0].id, from, to, at); return; }
+    setLinkAsk({ device: dev, from, to, at });
+    const v = doc.variants.find((x) => x.id === dev);
+    const sceneTitle = (id: string) => v?.scenes.find((x) => x.id === id)?.title ?? id;
+    setMenu({
+      label: "Для какого маршрута",
+      head: { title: "Для какого маршрута", meta: `${sceneTitle(from)} → ${sceneTitle(to)}` },
+      at,
+      entries: routes.map((r, i): MenuEntry => ({ kind: "item", command: "linkRoute", label: r.title, swatch: routeColor(i), arg: r.id })),
+    });
+  };
+
+  /** A new empty route of a device, selected (cards 10.2, 10.27); the map shows it alone. */
   const newRoute = useCallback((dev: string) => {
     const r = addRoute(stRef.current.history.present, dev);
     if (r) apply("Новый маршрут", () => r.scenario, { kind: "route", device: dev, route: r.id });
@@ -1622,9 +1900,9 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "toolEllipse": setTool("ellipse"); return;
       case "toolPolygon": setTool("polygon"); return;
       case "showZones": setShowZones((v) => !v); return;
-      case "fitWindow": canvas.current?.fit(); return;
-      case "zoomIn": canvas.current?.zoom(1); return;
-      case "zoomOut": canvas.current?.zoom(-1); return;
+      case "fitWindow": if (mapView.current) mapView.current.fit(); else canvas.current?.fit(); return;
+      case "zoomIn": if (mapView.current) mapView.current.zoom(1); else canvas.current?.zoom(1); return;
+      case "zoomOut": if (mapView.current) mapView.current.zoom(-1); else canvas.current?.zoom(-1); return;
       default:
     }
     switch (cmd) {
@@ -1668,6 +1946,11 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       }
       case "delete":
         if (cur?.kind === "operation") { onDeleteOperation(cur.operation); break; }
+        // A milestone, a transition of the map included: out of the route with its arrows; the zone stays (decision 116).
+        if (cur?.kind === "milestone") {
+          apply("Убрать веху из маршрута", (d) => removeMilestone(d, cur.device, cur.route, cur.milestone), { kind: "route", device: cur.device, route: cur.route });
+          break;
+        }
         if (cur?.kind === "route") {
           const title = doc.variants.find((v) => v.id === cur.device)?.routes?.find((r) => r.id === cur.route)?.title;
           if (!deleteRoute(doc, cur.device, cur.route)) break;
@@ -1759,8 +2042,70 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         break;
       }
       case "makeStart": if (scene) apply("Сделать сцену стартовой", (d) => setStartScene(d, scene.device, scene.scene)); break;
-      case "viewScene": setView("scene"); break;
-      case "viewMap": setView("map"); break;
+      case "viewScene":
+        // Alt+1 on the second level of the map: the canvas of the same scene (subsection 5.3).
+        if (view === "map" && mapScene) {
+          const dev = devOf(doc, cur);
+          if (dev) dispatch({ type: "select", where: { kind: "scene", device: dev, scene: mapScene } });
+        }
+        setView("scene");
+        break;
+      case "viewMap":
+        // From «Сцена» — the second level of the scene on the canvas; on the map — the whole map (decision 126).
+        if (view === "scene" && shownScene) setMapScene(shownScene);
+        else if (view === "map") setMapScene(null);
+        setView("map");
+        break;
+      case "showRoute":
+        if (cur?.kind === "route") { setMapScene(null); setView("map"); }
+        break;
+      case "showOptimum": {
+        const dev = devOf(doc, cur);
+        if (dev) showOptimumRef.current(dev);
+        break;
+      }
+      case "recordRoute": {
+        const w = cur?.kind === "route" || cur?.kind === "milestone" ? cur : null;
+        if (!w) break;
+        const why = recordHintOf(w.device);
+        if (why) { toast({ tone: "warning", title: why }); break; }
+        setRecording({ device: w.device, route: w.route });
+        break;
+      }
+      case "levelRoute": {
+        const la = levelAsk.current;
+        levelAsk.current = null;
+        if (!la || !arg) break;
+        toggleLevelMilestone(la.device, arg, la.scene, la.on);
+        break;
+      }
+      case "linkRoute": {
+        const la = linkRef.current;
+        if (!la || !arg) break;
+        dispatch({ type: "select", where: { kind: "route", device: la.device, route: arg } });
+        // The menu of the route closes after this command: the menu of the action opens after it.
+        setTimeout(() => askAction(la.device, arg, la.from, la.to, la.at), 0);
+        break;
+      }
+      case "linkAction": {
+        const la = linkRef.current;
+        const a = la?.actions?.[Number(arg)];
+        if (!la?.route || !a) break;
+        if (la.milestone) {
+          // The end of a line dragged to another card (card 10.7): the transition now leads there, its arrows stay.
+          const moved = moveMilestone(doc, la.device, la.route, la.milestone, a.on);
+          const at: Selection = { kind: "milestone", device: la.device, route: la.route, milestone: la.milestone };
+          if (moved) apply("Перенаправить переход", () => moved, at);
+          else toast({ tone: "info", title: "Это действие уже веха маршрута", description: "Переход оставлен как был" });
+          break;
+        }
+        const r = addMilestone(doc, la.device, la.route, la.from, a.on);
+        if (!r) break;
+        const where: Selection = { kind: "milestone", device: la.device, route: la.route, milestone: r.id };
+        if (r.scenario === doc) dispatch({ type: "select", where });
+        else apply("Переход маршрута", () => r.scenario, where);
+        break;
+      }
       case "viewGallery": setView("gallery"); break;
       case "toggleLeft": setPrefs({ ...prefs, left: !prefs.left }); break;
       case "toggleRight": setPrefs({ ...prefs, right: !prefs.right }); break;
@@ -1801,7 +2146,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       default:
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status.canSave, status.canPublish, save, dirty, apply, prefs, issues, problem, goProblem, sceneMenuAt, view, shownScene, tool, menu, renamingMedia, openG, sceneOpen, showFields, pendingPlace, runHint, runScene]);
+  }, [status.canSave, status.canPublish, save, dirty, apply, prefs, issues, problem, goProblem, sceneMenuAt, view, shownScene, tool, menu, renamingMedia, openG, sceneOpen, showFields, pendingPlace, runHint, runScene, mapScene, recordHintOf]);
 
   /**
    * Keys of the canvas the key map leaves to it: arrows move the selected objects or vertex by 1 px, with Shift by
@@ -1901,7 +2246,19 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run, view, noScenes, openG, gBack]);
 
+  // An arrow of a route laid on the map (card 10.28): the inspector keeps the route and says what the arrow waits for.
+  const linkScene = (dev: string, id: string) => present.variants.find((v) => v.id === dev)?.scenes.find((x) => x.id === id)?.title ?? id;
+  const linkRoute = linkAsk?.route ? { device: linkAsk.device, route: linkAsk.route } : linkDrag ? { device: linkDrag.device, route: activeRouteOf(linkDrag.device) } : null;
+  const linkSel: Selection | null = linkRoute?.route ? { kind: "route", device: linkRoute.device, route: linkRoute.route } : null;
+  const linkHint = linkAsk?.route && linkAsk.milestone
+    ? `Переход «${linkScene(linkAsk.device, linkAsk.from)}» поведёт в «${linkScene(linkAsk.device, linkAsk.to)}»: выберите действие в меню на карте, Esc — оставить как был.`
+    : linkAsk?.route
+    ? `Стрелка «${linkScene(linkAsk.device, linkAsk.from)} → ${linkScene(linkAsk.device, linkAsk.to)}» ждёт действия: выберите его в меню на карте, Esc — отмена.`
+    : linkDrag ? `Тяните стрелку от «${linkScene(linkDrag.device, linkDrag.from)}» к другой сцене, Esc — отмена.` : null;
+
   const menus = editorMenus({
+    recordHint: sel?.kind === "route" || sel?.kind === "milestone" ? (recordHintOf(sel.device) ?? false) : "Выделите маршрут в дереве",
+    optimumHint: optimumHintOf(device),
     canSave: status.canSave,
     saveHint: status.saveHint,
     canPublish: status.canPublish,
@@ -2230,8 +2587,101 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const deleting = askDelete ? present.variants.find((v) => v.id === askDelete.device)?.scenes.find((x) => x.id === askDelete.scene) : undefined;
 
   let center: React.ReactNode;
+  let mapTools: MapTools | undefined;
+  let optimum: { route: string; scenes: string[] } | null = null;
+  // Only the routes the device still has: a deleted route leaves the kept choice, a new one starts shown.
+  const layersOf = (d: { id: string; routes?: { id: string }[] }) => (layers[d.id] ?? []).filter((id) => d.routes?.some((r) => r.id === id));
   if (view === "map") {
-    center = <EmptyState title="Карта" description="Карта сцен и маршрутов появится на следующих этапах редактора" />;
+    const mapDev = variant && !noScenes ? variant : undefined;
+    const routeId = mapDev ? activeRouteOf(mapDev.id) : null;
+    const route = routeId ? mapDev?.routes?.find((r) => r.id === routeId) ?? null : null;
+    const color = route && mapDev ? routeColor((mapDev.routes ?? []).indexOf(route)) : "var(--ou-accent-default)";
+    if (!mapDev) {
+      center = <EmptyState title="Карта" description="На карте пока нет сцен: загрузите скриншоты — каждый станет сценой" />;
+    } else if (mapScene && mapDev.scenes.some((x) => x.id === mapScene)) {
+      const level = mapScene;
+      const levelShown = shownRoutes(mapDev.routes ?? [], null, layersOf(mapDev));
+      mapTools = {
+        routes: (mapDev.routes ?? []).map((r, i) => ({ id: r.id, title: r.title, color: routeColor(i) })),
+        route: routeId,
+        off: layersOf(mapDev),
+        onLayers: (off) => changeLayers(mapDev.id, off),
+        scale: 1,
+        onZoom: () => undefined,
+        level: { onEdit: () => { dispatch({ type: "select", where: { kind: "scene", device: mapDev.id, scene: level } }); setView("scene"); } },
+      };
+      center = (
+        <SceneLevel
+          scenario={present}
+          device={mapDev}
+          scene={level}
+          route={route}
+          color={color}
+          others={levelShown.map((r) => ({ route: r, color: routeColor((mapDev.routes ?? []).indexOf(r)) }))}
+          onAsk={(on, title, at) => askLevelRoute(mapDev.id, level, on, title, levelShown.map((r) => r.id), at)}
+          selection={sel}
+          onSelect={(where) => dispatch({ type: "select", where })}
+          onToggle={(on) => { if (route) toggleLevelMilestone(mapDev.id, route.id, level, on); }}
+          onLink={(from, to) => {
+            if (!route) return;
+            const d = addRouteLink(stRef.current.history.present, mapDev.id, route.id, from, to);
+            if (d) apply("Стрелка порядка вех", () => d);
+          }}
+          onBack={() => setMapScene(null)}
+        />
+      );
+    } else {
+      const pending: PendingLink | null = linkAsk && linkAsk.device === mapDev.id ? { from: linkAsk.from, to: linkAsk.to } : null;
+      const devRoutes = mapDev.routes ?? [];
+      const shownIds = shownRoutes(devRoutes, routeId, layersOf(mapDev)).map((r) => r.id);
+      const best = (routesOpt.status === "done" && routesOpt.result.device === mapDev.id ? routesOpt.result : lastOpt.current[mapDev.id])?.best ?? null;
+      const optHint = shownIds.length < 2 ? "Подсветить оптимум — нужно больше одного маршрута на карте"
+        : !lastOpt.current[mapDev.id] && routesOpt.status !== "done" ? "Подсветить оптимум — стоимость маршрутов считается"
+          : !best ? "Подсветить оптимум — ни один маршрут не доходит до цели"
+            : !shownIds.includes(best.route) ? "Подсветить оптимум — маршрут-оптимум скрыт"
+              : null;
+      optimum = optOn && !optHint && best ? { route: best.route, scenes: best.scenes } : null;
+      mapTools = {
+        routes: devRoutes.map((r, i) => ({ id: r.id, title: r.title, color: routeColor(i) })),
+        route: routeId,
+        off: layersOf(mapDev),
+        onLayers: (off) => changeLayers(mapDev.id, off),
+        optimum: {
+          pressed: optimum !== null,
+          hint: optHint,
+          onToggle: () => {
+            if (optimum) { setOptOn(false); return; }
+            setOptOn(true);
+            setMapRoute(null);
+            dispatch({ type: "select", where: { kind: "section", section: "routes", device: present.variants.length > 1 ? mapDev.id : undefined } });
+          },
+        },
+        scale: mapScale,
+        onZoom: (z) => mapView.current?.zoomTo(z),
+      };
+      center = (
+        <MapView
+          ref={mapView}
+          onScale={setMapScale}
+          scenario={present}
+          device={mapDev}
+          selection={sel}
+          route={routeId}
+          off={layersOf(mapDev)}
+          optimum={optimum}
+          pending={pending}
+          onSelect={(where) => dispatch({ type: "select", where })}
+          onOpenScene={(scene) => {
+            // The route stays selected: on the second level the properties show «Вехи в сцене» (card 10.14).
+            if (routeId) dispatch({ type: "select", where: { kind: "route", device: mapDev.id, route: routeId } });
+            setMapScene(scene);
+          }}
+          onLink={(from, to, at) => onMapLink(mapDev.id, from, to, at)}
+          onLinkDrag={(from) => setLinkDrag(from ? { device: mapDev.id, from } : null)}
+          onRelink={(route, milestone, from, to, at) => askAction(mapDev.id, route, from, to, at, milestone)}
+        />
+      );
+    }
   } else if (view === "gallery") {
     center = (
       <GalleryView
@@ -2329,7 +2779,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         canRedo={st.history.future.length > 0}
         undoLabel={undoLabel(st.history)}
         redoLabel={redoLabel(st.history)}
-        canDelete={selScene !== null || !!objects || sel?.kind === "key" || sel?.kind === "operation" || sel?.kind === "goalCheck" || sel?.kind === "menu" || sel?.kind === "menuPlace" || sel?.kind === "menuLevel" || sel?.kind === "route" || (sel?.kind === "device" && present.variants.length > 1)}
+        canDelete={selScene !== null || !!objects || sel?.kind === "key" || sel?.kind === "operation" || sel?.kind === "goalCheck" || sel?.kind === "menu" || sel?.kind === "menuPlace" || sel?.kind === "menuLevel" || sel?.kind === "route" || sel?.kind === "milestone" || (sel?.kind === "device" && present.variants.length > 1)}
         canCut={!!objects}
         canPaste={canPaste}
         tool={tool}
@@ -2350,6 +2800,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         leftPanel={prefs.left}
         rightPanel={prefs.right}
         runHint={runHint}
+        map={mapTools}
         onCommand={run}
       />
       {opened.readError && (
@@ -2470,11 +2921,16 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           <aside className="tb-simed-right">
             <Inspector
               scenario={present}
-              selection={pipette ? pipette.sel : sel}
+              selection={pipette ? pipette.sel : linkSel ?? sel}
+              routeHint={linkSel ? linkHint : null}
+              level={view === "map" && mapScene && variant ? { device: variant.id, scene: mapScene, shown: shownRoutes(variant.routes ?? [], null, layersOf(variant)).map((r) => r.id) } : null}
               pipette={pipetteHost}
               onRenameScene={(d, x, title) => apply("Переименовать сцену", (doc) => renameScene(doc, d, x, title))}
               onMakeStart={(d, x) => apply("Сделать сцену стартовой", (doc) => setStartScene(doc, d, x))}
               onMakeFinale={(d, x) => apply("Сделать сцену финальной", (doc) => makeFinale(doc, d, x))}
+              onOpenRouteScene={(_d, x) => { setMapScene(x); setView("map"); }}
+              onRecordRoute={(d, r) => { if (!recordHintOf(d)) setRecording({ device: d, route: r }); }}
+              recordHint={recordHintOf}
               onMenu={inspectorMenuAt}
               onSceneId={onSceneId}
               vertex={st.vertex}
@@ -2635,7 +3091,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         tabIndex={-1}
         onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; if (files.length) void upload.load(files); }}
       />
-      {menu && <PopupMenu label={menu.label} heading={menu.heading} entries={menu.entries} at={menu.at} onCommand={run} onClose={closeMenu} onCancel={menu.onCancel} />}
+      {menu && <PopupMenu label={menu.label} heading={menu.heading} head={menu.head} entries={menu.entries} at={menu.at} onCommand={run} onClose={closeMenu} onCancel={menu.onCancel} />}
 
       <ModalDialog
         open={askDelete !== null}
@@ -2965,6 +3421,37 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           if (file) void save.readFile(file);
         }}
       />
+      {recording && (() => {
+        const rv = present.variants.find((v) => v.id === recording.device);
+        const rr = rv?.routes?.find((r) => r.id === recording.route);
+        if (!rv || !rr) return null;
+        return (
+          <RunLayer
+            scenario={recordingScenario(present, rv.id)}
+            device={rv.id}
+            start="start"
+            mediaUrl={(f) => f}
+            onBack={() => setRecording(null)}
+            onExport={(events, result) => {
+              downloadRunProtocol(questionId, { scenario: present, device: rv.id, events, result }).catch((e: Error) =>
+                toast({ tone: "error", title: "Протокол не выгружен", description: e.message === "Failed to fetch" ? "Нет связи с сервером" : e.message }));
+            }}
+            record={{
+              title: rr.title,
+              onStop: (events) => {
+                const steps = recordedSteps(events, rv);
+                const r = mergeRecorded(stRef.current.history.present, rv.id, rr.id, steps);
+                setRecording(null);
+                setMapScene(null);
+                setView("map");
+                if (!r) { toast({ tone: "info", title: "Ничего не записано", description: "Промахи, раскрытие меню и отказы системы вехами не становятся" }); return; }
+                apply("Записать маршрут", () => r.scenario, { kind: "route", device: rv.id, route: rr.id });
+                toast({ tone: "success", title: `Маршрут «${rr.title}» записан`, description: r.added ? `Новых вех: ${r.added}` : "Новых вех нет: все действия уже были вехами" });
+              },
+            }}
+          />
+        );
+      })()}
       {runOpen && runDevice && (
         <RunLayer
           scenario={present}
@@ -2973,6 +3460,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           start={runOpen.start}
           mediaUrl={(f) => f}
           onBack={() => setRunOpen(null)}
+          optimum={(() => { const why = optimumHintOf(runDevice); return why ? { hint: why } : { onShow: () => showOptimum(runDevice) }; })()}
           onExport={(events, result) => {
             downloadRunProtocol(questionId, { scenario: present, device: runDevice, events, result }).catch((e: Error) =>
               toast({ tone: "error", title: "Протокол не выгружен", description: e.message === "Failed to fetch" ? "Нет связи с сервером" : e.message }));

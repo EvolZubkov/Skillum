@@ -165,10 +165,11 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 .tb-simed-hit.is-selected { border-color: var(--ou-accent-default); background: color-mix(in srgb, var(--ou-accent-default) 6%, transparent); }
 .tb-simed-hit.is-current { border-style: solid; border-color: var(--ou-accent-default); }
 .tb-simed-field--list { display: flex; align-items: center; }
-.tb-simed-field__value { display: flex; align-items: center; width: 100%; height: 100%; padding-left: 12px; font-size: 9px; color: #1f2329; background: #fff; }
-.tb-simed-listimg { display: block; border: 1px solid #9aa1ab; box-shadow: 0 2px 6px rgb(0 0 0 / 0.2); z-index: 1; user-select: none; }
+/* The value of a list field looks as in the player: its text and background come inline from `shared/sim/field-look`. */
+.tb-simed-field__value { display: flex; align-items: center; width: 100%; height: 100%; padding-left: 12px; font-size: 9px; }
+.tb-simed-listimg { display: block; border: 1px solid var(--ou-border-strong); box-shadow: var(--ou-shadow-md); z-index: 1; user-select: none; }
 .tb-simed-hit--row { z-index: 2; }
-.tb-simed-hit--row.is-on { background: color-mix(in srgb, #2f6fed 45%, transparent); }
+.tb-simed-hit--row.is-on { background: color-mix(in srgb, var(--ou-accent-default) 45%, transparent); }
 /* A row of an option in the inspector: the current one is framed (cards 5.5, 5.7). */
 .tb-simed-optrow { padding: var(--ou-space-2); border: 1px solid transparent; border-radius: var(--ou-radius-s); cursor: default; }
 .tb-simed-optrow.is-selected { border-color: var(--ou-accent-default); }
@@ -381,3 +382,71 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 .tb-simed-kv { display: grid; grid-template-columns: max-content 1fr; gap: var(--ou-space-1) var(--ou-space-3); margin: 0; font: var(--ou-text-body-s); }
 .tb-simed-kv dt { color: var(--ou-fg-muted); }
 .tb-simed-kv dd { margin: 0; }
+
+/* ── The map and its second level (stage Э8, PLAN_sim_e8_map.md; cards 10.5 – 10.17, 10.28, 10.29) ── */
+.tb-simed-center:has(> .tb-simed-mapwrap), .tb-simed-center:has(> .tb-simed-level) { overflow: hidden; }
+.tb-simed-mapwrap, .tb-simed-level { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: var(--ou-space-2); }
+/* An option of the route shown on the map: its mark, then its title. */
+.tb-simed-routeopt { display: inline-flex; align-items: center; gap: var(--ou-space-2); }
+.tb-simed-maplayers { display: inline-flex; align-items: center; gap: var(--ou-space-2); padding: var(--ou-space-1) var(--ou-space-2); border: 1px solid var(--ou-border-soft); border-radius: var(--ou-radius-s); background: var(--ou-bg-elevated); }
+/* The legend: a card over the map, bottom left, its items in a column (finding 6 of the Э8 acceptance); it never takes the pointer from the map. */
+.tb-simed-mapwrap .tb-simed-maplegend { position: absolute; left: var(--ou-space-3); bottom: var(--ou-space-3); z-index: 3; display: flex; flex-direction: column; gap: var(--ou-space-1); padding: var(--ou-space-2) var(--ou-space-3); font: var(--ou-text-caption); color: var(--ou-fg-muted); box-shadow: var(--ou-shadow-md); pointer-events: none; }
+.tb-simed-mapwrap .tb-simed-maplegend__item { display: flex; align-items: center; gap: var(--ou-space-2); white-space: nowrap; }
+.tb-simed-mapwrap .tb-simed-legend { display: inline-block; width: var(--ou-space-6); height: 0; border-top: 3px solid var(--ou-accent-default); }
+.tb-simed-map { position: relative; flex: 1 1 0; min-height: 240px; overflow: hidden; border: 1px solid var(--ou-border-soft); border-radius: var(--ou-radius-m); background: var(--ou-bg-surface-2); touch-action: none; cursor: grab; }
+.tb-simed-map.is-linking { cursor: crosshair; }
+.tb-simed-map__layer { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.tb-simed-map__lines, .tb-simed-map__hits { position: absolute; left: 0; top: 0; overflow: visible; }
+.tb-simed-map__lines { pointer-events: none; }
+.tb-simed-map__hits { pointer-events: none; z-index: 2; }
+.tb-simed-mapline { fill: none; stroke-width: 4; stroke-linecap: round; }
+.tb-simed-mapline.is-selected { stroke-width: 8; }
+.tb-simed-mapline.is-pending { stroke-width: 3; stroke-dasharray: 8 6; }
+.tb-simed-mapline__hit { fill: none; stroke: transparent; stroke-width: 16; pointer-events: stroke; cursor: pointer; }
+.tb-simed-mapcard { position: absolute; z-index: 1; display: flex; flex-direction: column; border: 1px solid var(--ou-border-default); border-radius: var(--ou-radius-s); background: var(--ou-bg-elevated); box-shadow: var(--ou-shadow-xs); cursor: pointer; outline: none; }
+.tb-simed-mapcard:hover { border-color: var(--ou-accent-default); }
+.tb-simed-mapcard:focus-visible, .tb-simed-mapcard.is-selected { border-color: var(--ou-accent-default); box-shadow: 0 0 0 2px var(--ou-accent-default); }
+.tb-simed-mapcard.is-target:hover { box-shadow: 0 0 0 3px var(--ou-accent-default); }
+.tb-simed-mapcard__thumb { position: relative; height: 125px; overflow: hidden; border-radius: var(--ou-radius-s) var(--ou-radius-s) 0 0; background: var(--ou-bg-page); }
+.tb-simed-mapcard__title { display: flex; align-items: center; gap: var(--ou-space-1); padding: 0 var(--ou-space-2); height: 30px; min-width: 0; }
+.tb-simed-mapcard__title > .ou-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The end of a selected line (card 10.7): dragged to another card, the transition leads there. */
+.tb-simed-mapline__end { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: var(--ou-radius-pill); background: var(--tb-route, var(--ou-accent-default)); border: 3px solid var(--ou-bg-elevated); box-shadow: 0 0 0 1px var(--tb-route, var(--ou-accent-default)); cursor: grab; z-index: 4; }
+.tb-simed-mapline.is-moving { opacity: 0.3; }
+/* «Подсветить оптимум» (card 10.10): the optimum route stands out, other routes and scenes off its path fade. */
+.tb-simed-mapline.is-hl { stroke-width: 7; filter: drop-shadow(0 0 3px color-mix(in srgb, var(--ou-accent-default) 55%, transparent)); }
+.tb-simed-mapline.is-faded { opacity: 0.2; }
+.tb-simed-mapcard.is-faded { opacity: 0.45; }
+.tb-simed-mapwrap .tb-simed-legend--opt { border-top-width: 5px; filter: drop-shadow(0 0 3px color-mix(in srgb, var(--ou-accent-default) 55%, transparent)); }
+.tb-simed-mapwrap .tb-simed-legend--faded { border-top-color: color-mix(in srgb, var(--ou-accent-default) 30%, transparent); }
+.tb-simed-mapcard__dot { position: absolute; right: -9px; top: calc(50% - 9px); width: 18px; height: 18px; border-radius: var(--ou-radius-pill); background: var(--ou-accent-default); border: 3px solid var(--ou-bg-elevated); cursor: crosshair; z-index: 3; }
+.tb-simed-level__stage { position: relative; flex: 1 1 0; min-height: 240px; overflow: hidden; display: flex; align-items: center; }
+.tb-simed-level__frame { position: relative; flex: none; box-shadow: var(--ou-shadow-sm); background: var(--ou-bg-page); }
+/* Zones are dashed and faded; field places look as the fields of the canvas (finding 7 of the Э8 acceptance). */
+.tb-simed-level__target { position: absolute; padding: 0; border: 2px dashed var(--ou-border-default); border-radius: var(--ou-radius-xs); background: transparent; cursor: pointer; opacity: 0.6; }
+.tb-simed-level__target--field { border-style: solid; border-color: var(--ou-success-default); background: color-mix(in srgb, var(--ou-success-default) 10%, transparent); opacity: 1; }
+/* A zone of an element hidden on entering the scene: still a target, dotted and fainter (discrepancy 7 of the Э8 plan). */
+.tb-simed-level__target--later { border-style: dotted; opacity: 0.45; }
+.tb-simed-level__target:hover { opacity: 1; border-style: solid; border-color: var(--tb-route, var(--ou-accent-default)); background: color-mix(in srgb, var(--tb-route, var(--ou-accent-default)) 12%, transparent); }
+.tb-simed-level__target.is-on { opacity: 1; border-style: solid; border-color: var(--tb-route, var(--ou-accent-default)); }
+/* The legend of the second level: a row of marks under the crumbs. */
+.tb-simed-scenelegend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ou-space-1) var(--ou-space-4); font: var(--ou-text-caption); color: var(--ou-fg-muted); }
+.tb-simed-scenelegend__item { display: inline-flex; align-items: center; gap: var(--ou-space-2); white-space: nowrap; }
+.tb-simed-scenelegend__line { display: inline-block; width: var(--ou-space-6); height: 0; border-top: 3px solid var(--ou-accent-default); }
+.tb-simed-scenelegend__disc { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: var(--ou-radius-pill); background: var(--ou-fg-muted); color: var(--ou-bg-elevated); }
+.tb-simed-scenelegend__ring, .tb-simed-scenelegend__dot { display: inline-block; width: 10px; height: 10px; box-sizing: border-box; border-radius: var(--ou-radius-pill); border: 2px solid var(--ou-fg-muted); }
+.tb-simed-scenelegend__dot { background: var(--ou-fg-muted); }
+.tb-simed-scenelegend__later { display: inline-block; width: 16px; height: 10px; box-sizing: border-box; border: 2px dotted var(--ou-fg-muted); border-radius: var(--ou-radius-xs); }
+.tb-simed-level__stage.is-idle .tb-simed-level__target { cursor: default; }
+.tb-simed-level__overlay { position: absolute; inset: 0; pointer-events: none; }
+.tb-simed-level__links { position: absolute; top: 0; overflow: visible; }
+.tb-simed-level__circle, .tb-simed-level__flag { position: absolute; pointer-events: auto; box-sizing: border-box; }
+.tb-simed-level__circle { border: 2px solid var(--tb-route, var(--ou-accent-default)); border-radius: var(--ou-radius-pill); background: var(--ou-bg-elevated); cursor: pointer; }
+.tb-simed-level__circle.is-on { background: var(--tb-route, var(--ou-accent-default)); }
+.tb-simed-level__circle.is-exit { cursor: default; background: var(--tb-route, var(--ou-accent-default)); opacity: 0.55; }
+.tb-simed-level__flag { display: inline-flex; align-items: center; justify-content: center; border-radius: var(--ou-radius-pill); background: var(--tb-route, var(--ou-accent-default)); color: var(--ou-fg-on-accent); border: 2px solid var(--ou-bg-elevated); cursor: pointer; z-index: 2; }
+.tb-simed-level__flag.is-selected { box-shadow: 0 0 0 3px var(--ou-fg-default); }
+/* A note inside a popup menu (card 10.22): wraps to the width of the menu instead of widening it. */
+.tb-simed-menunote { max-width: 280px; padding: var(--ou-space-1) var(--ou-space-3); white-space: normal; }
+/* A long route-link subtitle wraps inside the menu instead of running past its edge. */
+.tb-simed-menuhead .ou-menu__head-meta { max-width: 280px; white-space: normal; }

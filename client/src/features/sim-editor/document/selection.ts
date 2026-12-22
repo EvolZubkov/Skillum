@@ -23,7 +23,12 @@ export type Selection =
   /** «Порядок обхода» of a scene in «Навигация клавиатурой» (plan Э7, task 4; card 7.2). */
   | { kind: "focusOrder"; device: string; scene: string }
   /** An expanded level of a menu place: the picture of the submenu `level` opens, with its frames (card 7.4). */
-  | { kind: "menuLevel"; device: string; scene: string; menu: string; level: string };
+  | { kind: "menuLevel"; device: string; scene: string; menu: string; level: string }
+  /**
+   * A milestone of a route: a transition selected on the map, or a flag on the second level of a scene (stage Э8;
+   * cards 10.7, 10.16, 10.17).
+   */
+  | { kind: "milestone"; device: string; route: string; milestone: string };
 
 /**
  * A stable string of a selection, for tree keys and comparison.

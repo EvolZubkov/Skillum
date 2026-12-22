@@ -13,6 +13,7 @@ import { insertObjectItems } from "../canvas/menus";
 export type MenuCommand =
   | KeyCommand
   | "revert" | "exportFile" | "loadFile" | "close"
+  | "layerAll" | "layerRoute" | "levelRoute"
   | "showFields" | "showZones" | "showOrder" | "showFocus" | "toggleChecks" | "addToFocus"
   | "newMenuBar" | "newMenuDrop" | "newMenuContext" | "placeMenu"
   | "insertElement" | "insertZone" | "insertFieldPlace" | "insertKey" | "insertMenu"
@@ -42,7 +43,9 @@ export type MenuCommand =
    * The rows of menus (card 3.24): «Открыть описание» of a place or a level, «Расставить рамки» (`arg` — the item whose
    * frame opens for edits), «Заменить картинку…» of a level, «Убрать рамку» (`arg` — the item).
    */
-  | "openMenuDef" | "pickFrames" | "replaceLevelPicture" | "removeFrame";
+  | "openMenuDef" | "pickFrames" | "replaceLevelPicture" | "removeFrame"
+  /** The arrow of a new transition on the map (stage Э8; cards 10.9, 10.22): its route (`arg`), its action (`arg` — index). */
+  | "linkRoute" | "linkAction";
 
 /** An item of a menu. */
 export interface MenuEntry {
@@ -54,6 +57,8 @@ export interface MenuEntry {
   accessIndex?: number;
   /** A lucide icon name. */
   icon?: string;
+  /** A colour swatch in place of the icon: the layer colour of a route (card 10.9). */
+  swatch?: string;
   shortcut?: string;
   /** Disabled; a string is the tip that says why. */
   disabled?: boolean | string;
@@ -71,6 +76,8 @@ export interface MenuEntry {
   meta?: string;
   /** The items of the submenu the item opens. */
   children?: (MenuEntry | MenuDividerEntry)[];
+  /** The menu stays open after the item runs: the check boxes of the route layers (card 10.13). */
+  keepOpen?: boolean;
 }
 
 /**
@@ -94,6 +101,21 @@ export interface MenuDividerEntry {
   kind: "divider";
 }
 
+/** A caption of a group of items inside a menu: «Ведут в «Входящие»», «Создать» (card 10.22). */
+export interface MenuLabelEntry {
+  kind: "label";
+  label: string;
+}
+
+/** A line of explanation inside a menu, wrapped to the width of the menu (card 10.22). */
+export interface MenuNoteEntry {
+  kind: "note";
+  text: string;
+}
+
+/** What a menu opened at a point may hold: items, dividers, group captions and notes. */
+export type PopupEntry = MenuEntry | MenuDividerEntry | MenuLabelEntry | MenuNoteEntry;
+
 /** A menu of the menu bar. */
 export interface EditorMenu {
   title: string;
@@ -102,6 +124,10 @@ export interface EditorMenu {
 
 /** What the menus depend on. */
 export interface MenuState {
+  /** Why «Записать маршрут…» is unavailable; `false` — it is available (stage Э8, card 11.6). */
+  recordHint?: string | false;
+  /** Why «Показать оптимум на карте» is unavailable; `false` — it is available (stage Э8, card 10.10). */
+  optimumHint?: string | false;
   canSave: boolean;
   saveHint: string;
   canPublish: boolean;
@@ -257,8 +283,8 @@ export function editorMenus(s: MenuState): EditorMenu[] {
           })),
         }] : []),
         DIV,
-        item("recordRoute", "&Записать маршрут…", "circle-dot", { disabled: later }),
-        item("showOptimum", "Показать &оптимум на карте", "sparkles", { disabled: later }),
+        item("recordRoute", "&Записать маршрут…", "circle-dot", { disabled: s.recordHint ?? later }),
+        item("showOptimum", "Показать &оптимум на карте", "sparkles", { disabled: s.optimumHint ?? later }),
         DIV,
         item("nextProblem", "Сле&дующая проблема", "arrow-down", { disabled: !s.hasProblems }),
         item("prevProblem", "Пр&едыдущая проблема", "arrow-up", { disabled: !s.hasProblems }),

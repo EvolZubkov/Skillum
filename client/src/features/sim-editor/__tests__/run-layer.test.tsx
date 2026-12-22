@@ -4,7 +4,8 @@
  * entries are disabled with a tip while the checks have errors; the layer plays the window's document with the
  * participant's player, starts from the beginning or from the selected scene, lists the protocol as it goes, counts
  * actions, misses and hints, outlines the zones on demand, starts over, and goes back by «К редактированию» only;
- * the result card names the outcome, the checks with their values and the share by weights.
+ * the result card names the outcome, the checks with their values and the share by weights. A recording (card 11.6,
+ * finding 8 of the Э8 acceptance) stands its card over the protocol and marks the row of a milestone «веха N».
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
@@ -116,6 +117,23 @@ describe("слой прогона (11.2)", () => {
     expect(protocol().getByText("действий 1")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Начать заново" }));
     expect(protocol().queryByText("«Открыть»")).toBeNull();
+  });
+
+  it("запись маршрута: карточка над протоколом считает вехи, строка действия помечена «веха 1»", () => {
+    const { container } = mount({ record: { title: "Маршрут 4", onStop: vi.fn() } });
+    expect(screen.getByRole("heading", { name: "Маршрут «Маршрут 4»" })).toBeTruthy();
+    expect(protocol().getByText("вех 0")).toBeTruthy();
+    expect(protocol().getByText("каждое принятое действие — веха, по порядку")).toBeTruthy();
+    clickFirstZone(container);
+    expect(protocol().getByText("вех 1")).toBeTruthy();
+    expect(protocol().getByText("веха 1")).toBeTruthy();
+  });
+
+  it("обычный прогон карточки записи не показывает", () => {
+    const { container } = mount();
+    clickFirstZone(container);
+    expect(protocol().queryByText(/^вех /)).toBeNull();
+    expect(protocol().queryByText("веха 1")).toBeNull();
   });
 
   it("«Показать зоны» обводит зоны, не начиная прогон заново", () => {

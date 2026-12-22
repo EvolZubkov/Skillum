@@ -19,6 +19,7 @@ import {
 import { useState } from "react";
 import type { Color, MenuDef, MenuPlace, Scenario, Scene } from "@shared/sim/contract";
 import { DEFAULT_TOLERANCE } from "@shared/sim/recolor";
+import { RECOLOR_PAIRS } from "@shared/sim/field-look";
 import {
   addMenuItem, levelItems, MENU_KIND_TITLE, menuWhere, removeMenuItem, setContextOn, setLevel, setMenuDef, setMenuItem, setOverride,
 } from "../document/menus";
@@ -132,7 +133,7 @@ export function MenuDescPanel(p: MenuDescPanelProps) {
           ]}
           onChange={(v) => {
             if (v === "frame") setRecolor([], "Вид выделения: рамка плеера");
-            else if (v === "recolor" && !recolor.length) setRecolor([{ from: "#FFFFFF", to: "#2F6FED" }], "Вид выделения: перекраска");
+            else if (v === "recolor" && !recolor.length) setRecolor([{ ...RECOLOR_PAIRS.first }], "Вид выделения: перекраска");
           }}
         />
       </FormField>
@@ -149,7 +150,7 @@ export function MenuDescPanel(p: MenuDescPanelProps) {
           ))}
           <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
             <span className="ou-grow" />
-            <Button variant="ghost" size="s" leadingIcon={<Icon name="plus" />} disabled={recolor.length >= 2} onClick={() => setRecolor([...recolor, { from: "#16181D", to: "#FFFFFF" }], "Добавить пару перекраски")}>Пара</Button>
+            <Button variant="ghost" size="s" leadingIcon={<Icon name="plus" />} disabled={recolor.length >= 2} onClick={() => setRecolor([...recolor, { ...RECOLOR_PAIRS.next }], "Добавить пару перекраски")}>Пара</Button>
           </div>
           <Slider
             label="Допуск"

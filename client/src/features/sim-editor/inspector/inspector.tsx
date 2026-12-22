@@ -42,7 +42,7 @@ import { renameStage } from "../document/stages";
 const STAGE_DELETE_LATER = "Появится на следующих этапах редактора";
 import type { Pipette } from "./look-fields";
 import { GoalCheckPanel, GoalPanel, OperationPanel, ScenarioPanel } from "./scenario-panels";
-import { RouteSummary, RoutesPanel } from "./route-panels";
+import { MilestonePanel, RouteSummary, RoutesPanel, SceneMilestones, SceneRoutes } from "./route-panels";
 import type { OptimumState } from "../routes/use-optimum";
 import { finishPlaces, type EventPlace } from "./goal-facts";
 import { goalCheckName } from "../document/goal";
@@ -202,6 +202,19 @@ export interface InspectorProps {
   freshOperation?: string | null;
   /** An event where an operation is marked or a device finishes: in the «Реакции» tab, the scene for its entering. */
   onGoPlace?: (place: EventPlace) => void;
+  /** A scene of «Сцены маршрута»: its second level on the map, the route kept (card 10.29). */
+  onOpenRouteScene?: (device: string, scene: string) => void;
+  /** «Записать прогоном» / «Записать маршрут» of a route (card 11.6). */
+  onRecordRoute?: (device: string, route: string) => void;
+  /** Why a route of the device cannot be recorded now, or `null` (finding 2 of the Э8 acceptance). */
+  recordHint?: (device: string) => string | null;
+  /** An arrow of the selected route is being laid on the map: what it waits for (card 10.28). */
+  routeHint?: string | null;
+  /**
+   * The scene open on the second level of the map: the selected route shows «Вехи в сцене» of it (card 10.14); without a
+   * route, «Вехи маршрутов в сцене» of the routes `shown` by the layers (card 10.23).
+   */
+  level?: { device: string; scene: string; shown?: string[] } | null;
   /** Not 0: a font problem was gone to — the look opens with «Шрифты»; each new value opens it again (decision Э4-12). */
   lookFonts?: number;
   /** A preset was picked for a device: the window applies it, or asks first (decision Э4-19, card 9.10). */
@@ -245,6 +258,13 @@ export interface InspectorProps {
 
 /** The inspector. */
 export function Inspector(p: InspectorProps) {
+  const lv = p.level;
+  const lvSel = p.selection;
+  // The second level without a route chosen: the routes of the scene (card 10.23).
+  if (lv && !p.pendingPlace && (!lvSel || (lvSel.kind === "scene" && lvSel.scene === lv.scene) || (lvSel.kind === "section" && lvSel.section === "routes"))) {
+    const v = p.scenario.variants.find((x) => x.id === lv.device);
+    if (v) return <SceneRoutes scenario={p.scenario} device={v} scene={lv.scene} shown={lv.shown ?? []} onSelect={p.onSelect} />;
+  }
   if (!p.selection) return null;
   const pending = p.pendingPlace;
   const newKey = pending ? null : p.newKey;
@@ -575,12 +595,23 @@ export function Inspector(p: InspectorProps) {
       </div>
     );
   }
+  if (sel.kind === "milestone") {
+    const v = p.scenario.variants.find((x) => x.id === sel.device);
+    const route = v?.routes?.find((r) => r.id === sel.route);
+    const m = route?.milestones.find((x) => x.id === sel.milestone);
+    if (v && route && m) {
+      return <MilestonePanel key={`${route.id}-${m.id}`} scenario={p.scenario} device={v} route={route} milestone={m} apply={p.apply} onSelect={p.onSelect} />;
+    }
+  }
   if ((sel.kind === "section" && sel.section === "routes") || sel.kind === "route") {
     // The routes of one device: the section of a device folder, or the root section of a one-device scenario.
     const id = sel.kind === "route" ? sel.device : sel.device ?? (p.scenario.variants.length === 1 ? p.scenario.variants[0].id : undefined);
     const v = p.scenario.variants.find((x) => x.id === id);
     const st: OptimumState = p.routesOptimum ?? { status: "idle" };
     const route = sel.kind === "route" ? v?.routes?.find((r) => r.id === sel.route) : undefined;
+    if (v && route && p.level && p.level.device === v.id) {
+      return <SceneMilestones key={`${route.id}-${p.level.scene}`} scenario={p.scenario} device={v} route={route} scene={p.level.scene} onSelect={p.onSelect} />;
+    }
     return (
       <div className="ou-formgroup ou-formgroup--one">
         {heading}
@@ -603,7 +634,10 @@ export function Inspector(p: InspectorProps) {
             optimum={st}
             errors={p.routeErrors?.(v.id, route.id) ?? []}
             apply={p.apply}
-            onOpenScene={(sc) => p.onSelect({ kind: "scene", device: v.id, scene: sc })}
+            onOpenScene={(sc) => (p.onOpenRouteScene ? p.onOpenRouteScene(v.id, sc) : p.onSelect({ kind: "scene", device: v.id, scene: sc }))}
+            onRecord={p.onRecordRoute ? () => p.onRecordRoute!(v.id, route.id) : undefined}
+            recordHint={p.recordHint?.(v.id) ?? null}
+            hint={p.routeHint ?? null}
           />
         )}
         {!v && sel.kind === "section" && (

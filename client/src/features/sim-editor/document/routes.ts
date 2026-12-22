@@ -38,7 +38,7 @@ function routeIds(s: Scenario): Set<string> {
  * @param fn - Builds the new list; `null` — the command does not apply.
  * @returns The new scenario or `null`.
  */
-function withRoutes(s: Scenario, device: string, fn: (routes: Route[], v: Variant) => Route[] | null): Scenario | null {
+export function withRoutes(s: Scenario, device: string, fn: (routes: Route[], v: Variant) => Route[] | null): Scenario | null {
   const i = s.variants.findIndex((v) => v.id === device);
   if (i < 0) return null;
   const next = fn(s.variants[i].routes ?? [], s.variants[i]);

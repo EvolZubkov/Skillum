@@ -22,6 +22,21 @@ export const DEFAULT_FRAME: { normal: FrameState; focus: FrameState } = {
 /** Defaults of the selection of a list row and a menu item: the player's `--tbsim-sel-*`. */
 export const DEFAULT_SELECTION = { background: "#2563EB", color: "#FFFFFF" } as const;
 
+/** The focus ring of the player when the look sets none (`look.focusRing`). */
+export const DEFAULT_RING = { color: "#2563EB", width: 2, offset: 2 } as const;
+
+/** The player's canvas under the images of a scene (`.tbsim__canvas`): what shows where no image covers it. */
+export const CANVAS_BACKGROUND = "#FFFFFF";
+
+/**
+ * The pairs «Перекраска» of a menu starts with: the first turns the light background of an item into the
+ * selection colour, the next one the dark text into light.
+ */
+export const RECOLOR_PAIRS = {
+  first: { from: "#FFFFFF", to: "#2F6FED" },
+  next: { from: "#16181D", to: "#FFFFFF" },
+} as const;
+
 /** Defaults of the shadow of elements with `shadow` (decision 109). */
 export const DEFAULT_SHADOW = { color: "#000000", opacity: 0.25, dx: 0, dy: 8, blur: 24 } as const;
 

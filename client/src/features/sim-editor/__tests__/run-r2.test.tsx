@@ -4,10 +4,11 @@
  * facts of a run — route, costs, optimum, scenes — are those of `shared/sim/analysis`; the result card shows the axes
  * with an axis that is off as a muted «выключена», the route and the costs, and the research result its finale,
  * efficiency, lostness and scenes; the opening of a context menu reads «Правый клик» with the menu opened; the device
- * of the run is chosen in «Сценарий › Устройство прогона ▸», a device without scenes disabled.
+ * of the run is chosen in «Сценарий › Устройство прогона ▸», a device without scenes disabled. «Показать оптимум на
+ * карте» runs what the window gives it or stands disabled with the reason (stage Э8, card 11.4).
  */
-import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { Scenario, SimEvent, SimResult } from "@shared/sim/contract";
 import { analyzeRun } from "@shared/sim/analysis";
 import type { ProtocolRow } from "@shared/sim/protocol-rows";
@@ -50,7 +51,7 @@ describe("итог прогона Р2", { timeout: 60_000 }, () => {
     expect(f.bestScenes).toBe(6);
   });
 
-  it("оси, маршрут и стоимости; время без нормы — «выключена», оптимум на карте ждёт Э8", () => {
+  it("оси, маршрут и стоимости; время без нормы — «выключена», «Показать оптимум на карте» ведёт на карту (11.4)", () => {
     const e1 = exampleE1();
     const s: Scenario = { ...e1, settings: { ...e1.settings, normSeconds: undefined } };
     const r = play(s, toolbar);
@@ -63,6 +64,16 @@ describe("итог прогона Р2", { timeout: 60_000 }, () => {
     expect(screen.getByText("Стоимость прогона").nextSibling?.textContent).toBe("10");
     expect(screen.getByText("Оптимум").nextSibling?.textContent).toBe("9,5");
     expect(screen.getByRole("button", { name: "Показать оптимум на карте" })).toHaveProperty("disabled", true);
+    cleanup();
+    const onShow = vi.fn();
+    render(<RunResult result={r} scenario={view} facts={{ status: "done", facts: runFacts(s, r) }} optimum={{ onShow }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Показать оптимум на карте" }));
+    expect(onShow).toHaveBeenCalled();
+    cleanup();
+    render(<RunResult result={r} scenario={view} facts={{ status: "done", facts: runFacts(s, r) }} optimum={{ hint: "Нужно больше одного маршрута устройства" }} />);
+    const b = screen.getByRole("button", { name: "Показать оптимум на карте" });
+    expect(b).toHaveProperty("disabled", true);
+    expect(b.getAttribute("title")).toBe("Нужно больше одного маршрута устройства");
   });
 
   it("досрочный выход и истёкшее время — эффективность «не оценивается», а не 1,00 модели", () => {
