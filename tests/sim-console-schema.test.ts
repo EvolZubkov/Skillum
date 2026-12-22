@@ -26,7 +26,9 @@ describe("консоль в схеме сценария", () => {
       v.routes = [...(v.routes ?? []), { id: "cli", title: "Через консоль", rating: 1, milestones: [{ id: "c1", on: { console: "router", command: "interface", mode: "config" }, when: { arg: "name", check: rule("^eth0$") } }] }];
     }));
     expect(errors.filter((e) => /не описано форматом|недопусти|ожидается|не по шаблону|нет обязательного/.test(e))).toEqual([]);
-  });
+    // The checks walk every route: the goal on the console mode makes the optimum search cross the console with the
+    // whole Э1 flow of the scene (PLAN_sim_console_k1.md, section 5.7, note 1).
+  }, 30_000);
 
   it("неизвестное поле консоли, неверный вид дополнения и консоль без режимов — ошибки схемы", () => {
     const unknown = schemaErrors(withConsole((s) => { (s.consoles![0] as unknown as Record<string, unknown>).shell = "bash"; }));

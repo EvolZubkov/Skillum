@@ -32,19 +32,31 @@
  * - so are the open menu levels: a bar item, a level item or a context menu opens by a click (a right
  *   click) or from the keyboard by its access key or Shift+F10; an item is done by a click or its
  *   access key; a scene-double closes by Esc and runs its `close`. Walking a menu with arrows is left
- *   out: with an access key it is never cheaper, and items without one are reached by the mouse.
+ *   out: with an access key it is never cheaper, and items without one are reached by the mouse;
+ * - a console (stage К1, decision 130) counts only lines: a command available in the console's mode, or the answer
+ *   to its open prompt, is one move at the `command` cost; ↑↓, Tab, Ctrl+C and the click into the window cost
+ *   nothing and are no moves (cancelling a prompt is left out). The search does not know the text, so the atoms the
+ *   participant settles by typing — a flag, an argument, the line, `matches`, `valid` and `blank` of an answer —
+ *   take both truths, each set of them a move of its own (each atom by itself: two checks of one argument are not
+ *   tied); a field written from the line — a capture, an answer, a `set` with `{{…}}` — is «typed». The mode and
+ *   the open prompt of every console are part of the state; a line that does not parse or a command unavailable in
+ *   the mode is never a move.
  *
  * The search stops after {@link MAX_STATES} expanded states and says so: `C(r)` is then unknown,
  * not guessed, and the route takes no part in choosing the optimum.
  *
  * Pure and framework-free.
  */
-import type { Condition, Effect, EventRef, FieldDef, FieldValue, KeyBinding, MenuPlace, Reactions, Route, Scene, Zone } from "./contract";
-import { atomsOf, fieldsOf, holds, isCorrect, type Commit, type ConditionState } from "./conditions";
+import type {
+  AskDef, Condition, ConditionAtom, ConsoleCommand, ConsoleDef, Effect, EventRef, FieldDef, FieldValue, KeyBinding, MenuPlace,
+  Reactions, Route, Scene, Zone,
+} from "./contract";
+import { atomsOf, fieldsOf, holds, isCorrect, isTypedAtom, type Commit, type ConditionState } from "./conditions";
+import { modeCommand, modeOf } from "./console/session";
 import { actionCost, fieldCost, kindCost } from "./costs";
 import { focusOrder, keyboardZone, nextFocus, nextOption } from "./focus";
 import { isDouble, itemOf, itemReactions, levelOf, menuDefs, menuOnScene } from "./menus";
-import { routeStart, stepRoute, type RouteState } from "./routes";
+import { routeStart, sameOn, stepRoute, type RouteState } from "./routes";
 import type { PlayableScenario } from "./variant";
 
 /** Most states a search expands before giving up (subsection 2.2). */
@@ -53,13 +65,23 @@ export const MAX_STATES = 100_000;
 /** Prefix of a step that commits a field: `field:<id>`. */
 export const FIELD_STEP = "field:";
 
+/** Prefix of a step that runs a console line: `console:<console>/<command address>`. */
+export const CONSOLE_STEP = "console:";
+
+/** Prefix of a step that answers the open prompt of a console: `answer:<console>`. */
+export const ANSWER_STEP = "answer:";
+
+/** Most typed atoms one console move tries both truths of; the rest are taken as true. */
+const MAX_FREE_ATOMS = 10;
+
 /** The committed value of a «typed» text field: not blank, and `typed` makes it pass every check. */
 const TYPED = "\u0000typed";
 
 /**
  * One move of a walk: an action of a scene (a zone or key binding id), `field:<id>` — committing that
  * field, `menu:<menu>/<item>` — opening or doing a menu item, `focus:<key>` — a focus step,
- * `context:<menu>` — opening a context menu, `close:<menu>` — closing a scene-double.
+ * `context:<menu>` — opening a context menu, `close:<menu>` — closing a scene-double, `console:<console>/<command>` —
+ * a console line, `answer:<console>` — the answer to its open prompt.
  */
 export interface PathStep {
   scene: string;
@@ -110,7 +132,20 @@ interface State {
   focus: string | null;
   /** The open menu: the place's index on the scene and the items whose levels are open; `null` — none. */
   menu: { place: number; levels: string[] } | null;
+  /** The mode of every console. */
+  modes: Map<string, string>;
+  /** The open prompt of a console, by console. */
+  asks: Map<string, AskDef>;
 }
+
+/** A stable number of a prompt description for state keys. */
+const askIds = new WeakMap<AskDef, number>();
+let askSeq = 0;
+const askId = (a: AskDef): number => {
+  let id = askIds.get(a);
+  if (id === undefined) { id = (askSeq += 1); askIds.set(a, id); }
+  return id;
+};
 
 /** How applying a move ended. */
 type Verdict = "target" | "dead" | null;
@@ -187,7 +222,11 @@ function keyOf(s: State, ordering: Set<string>): string {
     r.visit.closed ? 1 : 0,
   ].join(";");
   const menu = s.menu ? `${s.menu.place}:${s.menu.levels.join("/")}` : "";
-  return `${s.scene}|${vis}|${val}|${[...s.typed].sort().join(",")}|${[...s.done].sort().join(",")}|${route}|${s.focus ?? ""}|${menu}`;
+  const consoles = byKey(s.modes).map(([c, m]) => {
+    const ask = s.asks.get(c);
+    return `${c}=${m}${ask ? `?${askId(ask)}` : ""}`;
+  }).join(",");
+  return `${s.scene}|${vis}|${val}|${[...s.typed].sort().join(",")}|${[...s.done].sort().join(",")}|${route}|${s.focus ?? ""}|${menu}|${consoles}`;
 }
 
 const clone = (s: State): State => ({
@@ -199,6 +238,8 @@ const clone = (s: State): State => ({
   route: s.route,
   focus: s.focus,
   menu: s.menu ? { place: s.menu.place, levels: s.menu.levels.slice() } : null,
+  modes: new Map(s.modes),
+  asks: new Map(s.asks),
 });
 
 /** What the device ever reads: only these parts of a run enter the search state. */
@@ -208,6 +249,8 @@ interface Reads {
   fields: Set<string>;
   /** Visibility targets read by a condition or gating a zone or a field place. */
   visibility: Set<string>;
+  /** Consoles whose mode a condition reads. */
+  modes: Set<string>;
 }
 
 /**
@@ -215,19 +258,28 @@ interface Reads {
  * it in the state would only multiply equal states (a shown-and-hidden error message, a check box
  * no check looks at).
  */
-function readsOf(play: PlayableScenario): Reads {
-  const out: Reads = { operations: new Set(), fields: new Set(), visibility: new Set() };
+function readsOf(play: PlayableScenario, skipConsole?: string): Reads {
+  const out: Reads = { operations: new Set(), fields: new Set(), visibility: new Set(), modes: new Set() };
   const visit = (when: Condition | undefined) => {
     if (when === undefined) return;
     for (const a of atomsOf(when)) {
       if ("operation" in a) out.operations.add(a.operation);
       else if ("visible" in a) out.visibility.add(a.visible);
       else if ("hidden" in a) out.visibility.add(a.hidden);
+      else if ("mode" in a) out.modes.add(a.console);
     }
     for (const f of fieldsOf(when)) out.fields.add(f);
   };
   const onField = (on: EventRef) => { if (typeof on === "object" && "field" in on) out.fields.add(on.field); };
-  const reactions = (r: Reactions | undefined) => { for (const b of r?.branches ?? []) visit(b.when as Condition | undefined); };
+  // Prompts read their answer in their own branches: a prompt opened by any reaction is visited too.
+  const asks = (effects: Effect[] | undefined) => { for (const e of effects ?? []) if ("ask" in e) reactions(e.ask); };
+  function reactions(r: Reactions | undefined): void {
+    for (const b of r?.branches ?? []) {
+      visit(b.when as Condition | undefined);
+      asks(b.effects);
+    }
+    asks(r?.otherwise);
+  }
   for (const c of play.goal?.checks ?? []) visit(c.when);
   for (const sc of play.scenes) {
     reactions(sc.onEnter);
@@ -243,6 +295,15 @@ function readsOf(play: PlayableScenario): Reads {
       out.visibility.add(`field:${p.field}`);
       if (p.element !== undefined) out.visibility.add(p.element);
     }
+    for (const p of sc.consoles ?? []) {
+      out.visibility.add(`console:${p.console}`);
+      if (p.element !== undefined) out.visibility.add(p.element);
+    }
+  }
+  for (const c of play.consoles) {
+    if (c.id === skipConsole) continue;
+    for (const m of c.modes) for (const e of m.commands ?? []) reactions(e);
+    for (const e of c.everywhere ?? []) reactions(e);
   }
   for (const sc of play.scenes) {
     for (const place of sc.menus ?? []) {
@@ -256,6 +317,39 @@ function readsOf(play: PlayableScenario): Reads {
     for (const t of r.traps ?? []) { visit(t.when as Condition | undefined); onField(t.on); }
   }
   return out;
+}
+
+/**
+ * Can a console change anything the route, the goal or the rest of the device reads? A console that cannot — no
+ * milestone or trap of the route on it, no condition outside its own commands reading its mode, and no effect of its
+ * commands writing what is read outside them, moving the scene or ending the run — is left out of the search with its
+ * mode and prompt: its lines would only multiply equal states.
+ */
+function consoleMatters(play: PlayableScenario, route: Route, def: ConsoleDef): boolean {
+  const onIt = (on: EventRef) => typeof on === "object" && "console" in on && on.console === def.id;
+  if (route.milestones.some((m) => onIt(m.on)) || (route.traps ?? []).some((tr) => onIt(tr.on))) return true;
+  const outside = readsOf(play, def.id);
+  if (outside.modes.has(def.id)) return true;
+  const writes = (effects: Effect[] | undefined): boolean => (effects ?? []).some((e) => {
+    if ("goto" in e || "finish" in e || "fail" in e) return true;
+    if ("operation" in e) return outside.operations.has(e.operation);
+    if ("show" in e) return outside.visibility.has(e.show);
+    if ("hide" in e) return outside.visibility.has(e.hide);
+    if ("toggle" in e) return outside.visibility.has(e.toggle);
+    if ("set" in e) return outside.fields.has(e.set);
+    if ("clear" in e) return outside.fields.has(e.clear);
+    if ("mode" in e) return e.console !== undefined && e.console !== def.id;
+    if ("ask" in e) {
+      if (e.console !== undefined && e.console !== def.id) return true;
+      if (e.ask.field !== undefined && outside.fields.has(e.ask.field)) return true;
+      return reacts(e.ask) || writes(e.ask.cancel);
+    }
+    return false;
+  });
+  const reacts = (r: Reactions): boolean => (r.branches ?? []).some((b) => writes(b.effects)) || writes(r.otherwise);
+  const entries = [...def.modes.flatMap((m) => m.commands ?? []), ...(def.everywhere ?? [])];
+  if (entries.some(reacts)) return true;
+  return addressesOf(def).some(({ node }) => capturesOf(node).some((f) => outside.fields.has(f)));
 }
 
 /** Can the event of a milestone happen at all: its scene has it; a menu item without a scene — some scene? */
@@ -290,6 +384,7 @@ function cheapestMove(play: PlayableScenario): number {
     for (const z of sc.zones ?? []) min = Math.min(min, actionCost(z, costs, "pointer"));
     for (const k of sc.keys ?? []) min = Math.min(min, actionCost(k, costs, "keyboard"));
   }
+  if (play.consoles.length) min = Math.min(min, kindCost("command", costs));
   return min;
 }
 
@@ -324,6 +419,22 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
   const defs = new Map<string, FieldDef>(play.fields.map((f) => [f.id, f]));
   const menus = menuDefs(play.menus);
   const costs = play.settings.costs;
+  // Only the consoles that matter to this route take part (see {@link consoleMatters}).
+  const consoles = new Map<string, ConsoleDef>(play.consoles.filter((c) => consoleMatters(play, route, c)).map((c) => [c.id, c]));
+  /** The commands of a console available in a mode, with their entries: the same for every state in that mode. */
+  const available = new Map<string, { address: string; node: ConsoleCommand; entry: Reactions }[]>();
+  const commandsIn = (def: ConsoleDef, mode: string) => {
+    const key = `${def.id}\u0000${mode}`;
+    let list = available.get(key);
+    if (!list) {
+      list = addressesOf(def).flatMap(({ address, node }) => {
+        const entry = modeCommand(def, mode, address);
+        return entry ? [{ address, node, entry }] : [];
+      });
+      available.set(key, list);
+    }
+    return list;
+  };
   const limit = options.maxStates ?? MAX_STATES;
   const reads = readsOf(play);
   if (!route.milestones.every((m) => possible(play, m.on, m.scene))) return { status: "none" };
@@ -338,9 +449,10 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
     if (!scene) return false;
     if (target.startsWith("zone:")) return (scene.zones ?? []).find((z) => z.id === target.slice(5))?.hidden === true;
     if (target.startsWith("field:")) return (scene.fields ?? []).find((p) => p.field === target.slice(6))?.hidden === true;
+    if (target.startsWith("console:")) return (scene.consoles ?? []).find((p) => p.console === target.slice(8))?.hidden === true;
     return (scene.elements ?? []).find((e) => e.id === target)?.hidden === true;
   };
-  const perScene = (target: string) => target.startsWith("zone:") || target.startsWith("field:");
+  const perScene = (target: string) => target.startsWith("zone:") || target.startsWith("field:") || target.startsWith("console:");
   const isVisible = (s: State, target: string): boolean => {
     const own = s.visible.get(perScene(target) ? `${s.scene}/${target}` : target);
     return own ?? !hiddenAtFirst(scenes.get(s.scene), target);
@@ -351,12 +463,14 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
   };
   const isActive = (s: State, z: Zone) => isVisible(s, `zone:${z.id}`) && (z.element === undefined || isVisible(s, z.element));
 
-  const cond = (s: State, commit?: Commit): ConditionState => ({
+  const cond = (s: State, commit?: Commit, free?: ConditionState["free"]): ConditionState => ({
     value: (f) => s.values.get(f),
     visible: (t) => isVisible(s, t),
     done: (op) => s.done.has(op),
     commit,
     typed: (f) => s.typed.has(f),
+    mode: (c) => s.modes.get(c),
+    ...(free ? { free } : {}),
   });
 
   /** The effects of the first branch that holds; `null` — refused (only `otherwise` would run). */
@@ -370,8 +484,8 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
   };
 
   /** One event for the route; `false` — the route dropped out (a trap or an arrow). */
-  const observe = (s: State, on: EventRef, via?: string, commit?: Commit): boolean => {
-    const r = stepRoute(route, s.route, { scene: s.scene, on, via, state: cond(s, commit) }, defs);
+  const observe = (s: State, on: EventRef, via?: string, commit?: Commit, free?: ConditionState["free"]): boolean => {
+    const r = stepRoute(route, s.route, { scene: s.scene, on, via, state: cond(s, commit, free) }, defs);
     s.route = r.state;
     return r.kind !== "out";
   };
@@ -384,8 +498,18 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
     return (play.goal?.checks ?? []).every((c) => holds(c.when, st)) ? "target" : "dead";
   };
 
-  /** Run effects like the engine, delays at once; answers how the walk ended, if it did. */
-  const apply = (effects: Effect[], s: State): Verdict => {
+  /** A field the search cannot know the value of: written from what the participant typed. */
+  const markTyped = (s: State, field: string) => {
+    s.values.delete(field);
+    if (reads.fields.has(field)) s.typed.add(field);
+  };
+
+  /**
+   * Run effects like the engine, delays at once; answers how the walk ended, if it did.
+   *
+   * @param con The console whose command or prompt runs them: `ask` and `mode` without `console` mean it.
+   */
+  const apply = (effects: Effect[], s: State, con?: string): Verdict => {
     for (const e of effects) {
       if ("goto" in e) {
         const v = enter(s, e.goto);
@@ -394,8 +518,19 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
       else if ("hide" in e) setVisible(s, e.hide, false);
       else if ("toggle" in e) setVisible(s, e.toggle, !isVisible(s, e.toggle));
       else if ("set" in e) {
-        s.values.set(e.set, e.value);
-        s.typed.delete(e.set);
+        if (typeof e.value === "string" && e.value.includes("{{")) markTyped(s, e.set);
+        else {
+          s.values.set(e.set, e.value);
+          s.typed.delete(e.set);
+        }
+      } else if ("ask" in e) {
+        const id = e.console ?? con;
+        if (id !== undefined && consoles.has(id)) s.asks.set(id, e.ask);
+      } else if ("mode" in e) {
+        const def = consoles.get(e.console ?? con ?? "");
+        if (def && modeOf(def, e.mode)) s.modes.set(def.id, e.mode);
+      } else if ("clear" in e && e.clear.startsWith("console:")) {
+        // The screen of a console is not part of the state.
       } else if ("clear" in e) {
         if (defs.get(e.clear)?.kind === "check") s.values.set(e.clear, false);
         else s.values.delete(e.clear);
@@ -436,6 +571,8 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
     route: routeStart(play.start),
     focus: null,
     menu: null,
+    modes: new Map([...consoles.values()].map((c) => [c.id, (c.modes.find((m) => m.start) ?? c.modes[0])?.id ?? ""])),
+    asks: new Map(),
   };
   for (const f of play.fields) {
     if (f.initial !== undefined) initial.values.set(f.id, f.initial);
@@ -648,8 +785,80 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
         relax(from, cost + fieldCost(costs, c.via === "key") + keyed.length * fc, tabs(keyed, step), next, verdict);
       }
     }
+
+    // Console lines and answers (stage К1).
+    for (const p of scene.consoles ?? []) {
+      const def = consoles.get(p.console);
+      if (!def || p.editable === false) continue;
+      if (!isVisible(state, `console:${p.console}`) || (p.element !== undefined && !isVisible(state, p.element))) continue;
+      const ask = state.asks.get(def.id);
+      if (ask) {
+        answerMoves(state, def, ask, from, cost);
+        continue;
+      }
+      const mode = state.modes.get(def.id) ?? "";
+      for (const { address, node, entry } of commandsIn(def, mode)) commandMoves(state, def, mode, address, node, entry, from, cost);
+    }
   }
   return { status: "none" };
+
+  /** Conditions of the route's milestones and traps on an event: their typed atoms are settled with the branch's. */
+  function routeWhens(on: EventRef): (Condition | undefined)[] {
+    return [
+      ...route.milestones.filter((m) => sameOn(m.on, on)).map((m) => m.when as Condition | undefined),
+      ...(route.traps ?? []).filter((tr) => sameOn(tr.on, on)).map((tr) => tr.when as Condition | undefined),
+    ];
+  }
+
+  /** Every line of a console command: a branch, or `otherwise`, under each truth of its typed atoms. */
+  function commandMoves(
+    state: State, def: ConsoleDef, mode: string, address: string, node: ConsoleCommand,
+    entry: Reactions, from: string, cost: number,
+  ): void {
+    const on: EventRef = { console: def.id, command: address, mode };
+    const branches = entry.branches ?? [];
+    const step: PathStep = { scene: state.scene, action: `${CONSOLE_STEP}${def.id}/${address}` };
+    const captured = capturesOf(node);
+    // Truths that take one branch and do one thing to the route lead to one state: it is built once.
+    const seen = new Set<string>();
+    for (const free of truths([...branches.map((b) => b.when as Condition | undefined), ...routeWhens(on)])) {
+      const base = cond(state, undefined, free);
+      // The captures are written before the branches are chosen, as in the engine.
+      const st: ConditionState = captured.length
+        ? { ...base, value: (f) => (captured.includes(f) ? undefined : base.value(f)), typed: (f) => captured.includes(f) || base.typed!(f) }
+        : base;
+      const hit = branches.findIndex((b) => b.when === undefined || holds(b.when as Condition, st));
+      const r = stepRoute(route, state.route, { scene: state.scene, on, state: st }, defs);
+      if (r.kind === "out") continue;
+      const sig = `${hit}|${r.kind === "progress" ? r.milestone : ""}`;
+      if (seen.has(sig)) continue;
+      seen.add(sig);
+      const next = clone(state);
+      next.focus = `console:${def.id}`;
+      for (const f of captured) markTyped(next, f);
+      next.route = r.state;
+      const effects = hit >= 0 ? branches[hit].effects : entry.otherwise ?? [];
+      relax(from, cost + kindCost("command", costs), step, next, apply(effects, next, def.id));
+    }
+  }
+
+  /** Every answer to the open prompt: a branch, or `otherwise`, under each truth of its typed atoms. */
+  function answerMoves(state: State, def: ConsoleDef, ask: AskDef, from: string, cost: number): void {
+    const branches = ask.branches ?? [];
+    const step: PathStep = { scene: state.scene, action: `${ANSWER_STEP}${def.id}` };
+    const seen = new Set<number>();
+    for (const free of truths(branches.map((b) => b.when as Condition | undefined))) {
+      const next = clone(state);
+      next.focus = `console:${def.id}`;
+      next.asks.delete(def.id);
+      if (ask.field !== undefined && !ask.secret) markTyped(next, ask.field);
+      const st = cond(next, { field: ask.field ?? "", value: TYPED, correct: null }, free);
+      const hit = branches.findIndex((b) => b.when === undefined || holds(b.when as Condition, st));
+      if (seen.has(hit)) continue;
+      seen.add(hit);
+      relax(from, cost + kindCost("command", costs), step, next, apply(hit >= 0 ? branches[hit].effects : ask.otherwise ?? [], next, def.id));
+    }
+  }
 
   /** The moves of an open menu: items of the top row by a click or an access key; Esc on a scene-double. */
   function menuMoves(state: State, scene: Scene, react: ReactFn, quiet: QuietFn): void {
@@ -706,6 +915,47 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
     }
     react(itemReactions(place, item), { menu: menuId, item: itemId }, via, moveCost, step, (n) => { n.menu = sceneMenu(scene); });
   }
+}
+
+/** Every command and subcommand of a console's dictionary with its address `<command>/<subcommand>`. */
+function addressesOf(def: ConsoleDef): { address: string; node: ConsoleCommand }[] {
+  const out: { address: string; node: ConsoleCommand }[] = [];
+  const walk = (list: ConsoleCommand[] | undefined, prefix: string) => {
+    for (const c of list ?? []) {
+      const address = prefix ? `${prefix}/${c.id}` : c.id;
+      out.push({ address, node: c });
+      walk(c.sub, address);
+    }
+  };
+  walk(def.commands, "");
+  return out;
+}
+
+/** The fields a command writes from its line: the groups of `pattern` and the arguments' `capture`. */
+function capturesOf(node: ConsoleCommand): string[] {
+  return [...Object.values(node.capture ?? {}), ...(node.args ?? []).flatMap((a) => (a.capture !== undefined ? [a.capture] : []))];
+}
+
+/**
+ * Every truth of the typed atoms of some conditions (see {@link ConditionState.free}): one assignment per
+ * combination, at most {@link MAX_FREE_ATOMS} atoms tried both ways, the rest true.
+ */
+function truths(conds: (Condition | undefined)[]): NonNullable<ConditionState["free"]>[] {
+  const keys: string[] = [];
+  for (const c of conds) {
+    if (c === undefined) continue;
+    for (const a of atomsOf(c)) {
+      const k = JSON.stringify(a);
+      if (isTypedAtom(a) && !keys.includes(k)) keys.push(k);
+    }
+  }
+  const tried = keys.slice(0, MAX_FREE_ATOMS);
+  const out: NonNullable<ConditionState["free"]>[] = [];
+  for (let mask = 0; mask < 1 << tried.length; mask += 1) {
+    const truth = new Map(tried.map((k, i) => [k, (mask & (1 << i)) !== 0]));
+    out.push((a: ConditionAtom) => (isTypedAtom(a) ? truth.get(JSON.stringify(a)) ?? true : undefined));
+  }
+  return out;
 }
 
 /** A move that runs reactions (see `react` inside {@link routeCost}). */

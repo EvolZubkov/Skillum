@@ -57,6 +57,17 @@ export interface ConditionState {
    * action (v2-design.md, subsection 2.2) without knowing the text.
    */
   typed?(field: string): boolean;
+  /**
+   * The optimum search only (stage К1): the truth of an atom the participant settles by what they type — a flag, an
+   * argument or the line of a console command, `matches`, `valid` or `blank` of an answer; `undefined` — not such an
+   * atom, evaluate it as usual. The search does not know the text, so it tries both truths.
+   */
+  free?(atom: ConditionAtom): boolean | undefined;
+}
+
+/** Atoms the participant settles by typing a console line or an answer: the optimum search tries both truths. */
+export function isTypedAtom(a: ConditionAtom): boolean {
+  return "flag" in a || "arg" in a || "line" in a || "matches" in a || "valid" in a || "blank" in a;
 }
 
 /** Is a value empty: blank text, no option chosen. A check box always has a value. */
@@ -94,6 +105,8 @@ function lineMatches(expression: string, line: string): boolean {
 }
 
 function atom(a: ConditionAtom, s: ConditionState): boolean {
+  const free = s.free?.(a);
+  if (free !== undefined) return free;
   if ("mode" in a) return s.mode?.(a.console) === a.mode;
   if ("flag" in a) return s.command?.flags.has(a.flag) ?? false;
   if ("arg" in a) {
