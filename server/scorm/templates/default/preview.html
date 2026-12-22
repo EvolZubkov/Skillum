@@ -6799,6 +6799,8 @@ span.ou-quiz__dot:hover { transform: none; }
 /* Scrolling lives on the list, not on the menu: a searchable Select keeps its
    search row fixed above the options while they scroll. */
 .ou-select__list { margin: 0; padding: var(--ou-space-1); list-style: none; max-height: 280px; overflow-y: auto; }
+/* Options with an icon or a meta: the in-place menu grows to its content, never narrower than the field. */
+.ou-select > .ou-select__menu--rich { right: auto; min-width: 100%; width: max-content; max-width: 480px; }
 .ou-select__opt {
   padding: var(--ou-space-2) var(--ou-space-3);
   border-radius: var(--ou-radius-s);
@@ -6809,6 +6811,13 @@ span.ou-quiz__dot:hover { transform: none; }
 .ou-select__opt:hover { background: var(--ou-bg-hover); }
 .ou-select__opt.is-selected { background: var(--ou-accent-soft); color: var(--ou-accent-on-soft); font-weight: 500; }
 .ou-select__opt.is-disabled { color: var(--ou-fg-disabled); cursor: not-allowed; }
+/* An option with an icon or a meta (SelectOption.icon / .meta): laid out as a menu item. */
+.ou-select__opt--rich { display: flex; align-items: center; gap: var(--ou-space-2); }
+.ou-select__opt-ico { display: inline-flex; flex-shrink: 0; color: var(--ou-fg-muted); }
+.ou-select__opt-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ou-select__opt-meta { flex-shrink: 0; margin-left: var(--ou-space-3); font: var(--ou-text-body-s); color: var(--ou-fg-muted); white-space: nowrap; }
+.ou-select__opt.is-disabled .ou-select__opt-ico,
+.ou-select__opt.is-disabled .ou-select__opt-meta { color: var(--ou-fg-disabled); }
 
 .ou-select.ou-field--error .ou-select__trigger { border-color: var(--ou-error-default); }
 .ou-select.is-disabled .ou-select__trigger { background: var(--ou-bg-disabled); color: var(--ou-fg-disabled); cursor: not-allowed; }
@@ -23820,6 +23829,43 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     return kindCost("click", costs);
   }
 
+  // shared/sim/focus.ts
+  function keyboardZone(z) {
+    var _a;
+    const action = (_a = z.action) != null ? _a : "click";
+    return z.copyText === void 0 && (action === "click" || action === "dblclick");
+  }
+  function focusOrder(scene) {
+    var _a, _b, _c;
+    if ((_a = scene.focus) == null ? void 0 : _a.order) return scene.focus.order.slice();
+    return [
+      ...((_b = scene.fields) != null ? _b : []).filter((p) => p.editable !== false).map((p) => `field:${p.field}`),
+      ...((_c = scene.zones) != null ? _c : []).filter(keyboardZone).map((z) => `zone:${z.id}`)
+    ];
+  }
+  function nextFocus(order, current, back, usable2) {
+    const live = order.filter(usable2);
+    if (!live.length) return null;
+    const at = current === null ? -1 : live.indexOf(current);
+    if (at < 0) return back ? live[live.length - 1] : live[0];
+    const step = back ? -1 : 1;
+    return live[(at + step + live.length) % live.length];
+  }
+  function nextOption(def, value, back) {
+    var _a;
+    const options = (_a = def.options) != null ? _a : [];
+    if (!options.length) return null;
+    const at = Math.max(0, options.findIndex((o) => o.value === value));
+    const step = back ? -1 : 1;
+    return options[(at + step + options.length) % options.length].value;
+  }
+  function isArrow(key) {
+    return key === "ArrowUp" || key === "ArrowDown" || key === "ArrowLeft" || key === "ArrowRight";
+  }
+  function arrowBack(key) {
+    return key === "ArrowUp" || key === "ArrowLeft";
+  }
+
   // shared/sim/geometry.ts
   function boundsOf(z) {
     if (z.shape === "polygon") {
@@ -23875,7 +23921,12 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
   }
 
   // shared/sim/routes.ts
-  var sameOn = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  function sameOn(a, b) {
+    if (a === "enter" || b === "enter") return a === b;
+    const ka = Object.keys(a).sort();
+    const kb = Object.keys(b).sort();
+    return ka.length === kb.length && ka.every((k, i) => k === kb[i] && a[k] === b[k]);
+  }
   var links = (r) => {
     var _a;
     return (_a = r.links) != null ? _a : [];
@@ -24041,7 +24092,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     return [...((_a = z.branches) != null ? _a : []).flatMap((b) => b.effects), ...(_b = z.otherwise) != null ? _b : []].some((e) => "goto" in e && scenes.has(e.goto));
   }
   function markOf(m, c, fields2) {
-    var _a, _b, _c, _d;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i;
     const on = m.on;
     if (on === "enter") return null;
     if ("zone" in on) {
@@ -24056,7 +24107,60 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       const k = ((_c = c.scene.keys) != null ? _c : []).find((x) => x.id === on.key);
       return k ? { target: `key:${k.id}`, box: { x: 0, y: 0, w: 0, h: 0 }, shape: { x: 0, y: 0, w: 0, h: 0 }, text: (_d = k.hint) != null ? _d : k.keys } : null;
     }
-    return null;
+    const box = (_f = (_e = c.menuMark) == null ? void 0 : _e.call(c, on.menu, on.item)) != null ? _f : null;
+    if (!box) return null;
+    const title = (_i = (_h = (_g = c.scenario.menus.find((x) => x.id === on.menu)) == null ? void 0 : _g.items.find((i) => i.id === on.item)) == null ? void 0 : _h.title) != null ? _i : on.item;
+    return { target: `menu:${on.menu}/${on.item}`, box, shape: { ...box }, text: `\xAB${title}\xBB` };
+  }
+
+  // shared/sim/menus.ts
+  function menuDefs(menus) {
+    return new Map((menus != null ? menus : []).map((m) => [m.id, m]));
+  }
+  function itemOf(defs, menu, item) {
+    var _a;
+    return (_a = defs.get(menu)) == null ? void 0 : _a.items.find((i) => i.id === item);
+  }
+  function levelOf(place2, item) {
+    var _a;
+    return ((_a = place2.levels) != null ? _a : []).find((l) => l.item === item);
+  }
+  function isDouble(def, place2) {
+    var _a, _b;
+    return (def == null ? void 0 : def.kind) === "drop" && ((_b = (_a = place2.items) == null ? void 0 : _a.length) != null ? _b : 0) > 0;
+  }
+  function itemReactions(place2, item) {
+    var _a, _b;
+    return (_b = (_a = place2.override) == null ? void 0 : _a[item.id]) != null ? _b : item;
+  }
+  function barPlace(scene, defs) {
+    var _a;
+    return ((_a = scene.menus) != null ? _a : []).find((p) => {
+      var _a2;
+      return ((_a2 = defs.get(p.menu)) == null ? void 0 : _a2.kind) === "bar";
+    });
+  }
+  function doublePlace(scene, defs) {
+    var _a;
+    return ((_a = scene.menus) != null ? _a : []).find((p) => isDouble(defs.get(p.menu), p));
+  }
+  function contextPlace(scene, defs, target) {
+    var _a;
+    return ((_a = scene.menus) != null ? _a : []).find((p) => {
+      var _a2, _b;
+      return ((_a2 = defs.get(p.menu)) == null ? void 0 : _a2.kind) === "context" && ((_b = p.on) != null ? _b : []).includes(target);
+    });
+  }
+  function shifted(f, dx, dy) {
+    return dx === 0 && dy === 0 ? f : { ...f, x: f.x + dx, y: f.y + dy };
+  }
+  function placeAt(point, size, stage) {
+    const axis = (p, len, room) => {
+      if (p + len <= room) return p;
+      if (p - len >= 0) return p - len;
+      return Math.max(0, room - len);
+    };
+    return { x: axis(Math.round(point.x), size.w, stage.w), y: axis(Math.round(point.y), size.h, stage.h) };
   }
 
   // shared/sim/mask.ts
@@ -24158,7 +24262,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     return { w: Math.round(variant.screen.w * dpr), h: Math.round(variant.screen.h * dpr) };
   }
   function playable(input, deviceId) {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l;
     if (isPlayable(input)) return input;
     const scenario = asScenario(input);
     const variant = deviceId === void 0 ? scenario.variants[0] : scenario.variants.find((v) => v.id === deviceId);
@@ -24177,16 +24281,19 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       media: scenario.media,
       fields: (_d = scenario.fields) != null ? _d : [],
       operations: (_e = scenario.operations) != null ? _e : [],
-      goal: (_f = scenario.goal) != null ? _f : null,
-      stages: (_g = scenario.stages) != null ? _g : [],
+      menus: (_f = scenario.menus) != null ? _f : [],
+      goal: (_g = scenario.goal) != null ? _g : null,
+      stages: (_h = scenario.stages) != null ? _h : [],
+      screen: { ...variant.screen },
+      dpr: (_i = variant.dpr) != null ? _i : 1,
       stage: stageOf(variant),
       scale: {
-        min: ((_h = variant.scale) == null ? void 0 : _h.min) === void 0 ? DEFAULT_SCALE.min : variant.scale.min,
-        max: ((_i = variant.scale) == null ? void 0 : _i.max) === void 0 ? DEFAULT_SCALE.max : variant.scale.max
+        min: ((_j = variant.scale) == null ? void 0 : _j.min) === void 0 ? DEFAULT_SCALE.min : variant.scale.min,
+        max: ((_k = variant.scale) == null ? void 0 : _k.max) === void 0 ? DEFAULT_SCALE.max : variant.scale.max
       },
       start: variant.start,
       scenes: variant.scenes,
-      routes: (_j = variant.routes) != null ? _j : []
+      routes: (_l = variant.routes) != null ? _l : []
     };
     if (!byDevice) {
       byDevice = /* @__PURE__ */ new Map();
@@ -24206,8 +24313,42 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
   function valueText(value) {
     return value === void 0 ? "" : String(value);
   }
+  var inBox = (b, x, y) => x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h;
+  var RU_KEYS = {
+    \u0439: "Q",
+    \u0446: "W",
+    \u0443: "E",
+    \u043A: "R",
+    \u0435: "T",
+    \u043D: "Y",
+    \u0433: "U",
+    \u0448: "I",
+    \u0449: "O",
+    \u0437: "P",
+    \u0444: "A",
+    \u044B: "S",
+    \u0432: "D",
+    \u0430: "F",
+    \u043F: "G",
+    \u0440: "H",
+    \u043E: "J",
+    \u043B: "K",
+    \u0434: "L",
+    \u044F: "Z",
+    \u0447: "X",
+    \u0441: "C",
+    \u043C: "V",
+    \u0438: "B",
+    \u0442: "N",
+    \u044C: "M"
+  };
+  function accessKeyMatches(access, key, char) {
+    const a = access.toLocaleLowerCase("ru");
+    if (char !== void 0 && char.toLocaleLowerCase("ru") === a) return true;
+    return key === a.toUpperCase() || key === RU_KEYS[a];
+  }
   function createRun(input, options = {}) {
-    var _a, _b, _c, _d, _e;
+    var _a, _b, _c, _d, _e, _f, _g;
     const scenario = playable(input, options.device);
     const now = (_a = options.now) != null ? _a : (() => Date.now());
     const t0 = now();
@@ -24237,13 +24378,17 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     let finished = null;
     let pending = [];
     let seq = 0;
+    const defs = menuDefs(scenario.menus);
+    const mediaById = new Map(scenario.media.map((m) => [m.id, m]));
+    let focus = null;
+    let menu = null;
     const t = () => Math.max(0, Math.round(now() - t0));
     const key = (scene, target) => `${scene}/${target}`;
     function initiallyHidden(scene, target) {
-      var _a2, _b2, _c2, _d2, _e2, _f;
+      var _a2, _b2, _c2, _d2, _e2, _f2;
       if (target.startsWith("zone:")) return ((_b2 = ((_a2 = scene.zones) != null ? _a2 : []).find((z) => z.id === target.slice(5))) == null ? void 0 : _b2.hidden) === true;
       if (target.startsWith("field:")) return ((_d2 = ((_c2 = scene.fields) != null ? _c2 : []).find((p) => p.field === target.slice(6))) == null ? void 0 : _d2.hidden) === true;
-      return ((_f = ((_e2 = scene.elements) != null ? _e2 : []).find((e) => e.id === target)) == null ? void 0 : _f.hidden) === true;
+      return ((_f2 = ((_e2 = scene.elements) != null ? _e2 : []).find((e) => e.id === target)) == null ? void 0 : _f2.hidden) === true;
     }
     function visibleOn(scene, target) {
       const own = target.startsWith("zone:") || target.startsWith("field:") ? visibility.get(key(scene.id, target)) : visibility.get(target);
@@ -24369,12 +24514,15 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       return false;
     }
     function enter(id) {
+      var _a2, _b2;
       const next = scenes.get(id);
       if (!next || finished) return;
       const left = current.id;
       pending = pending.filter((p) => p.scene !== left);
       current = next;
       selected = null;
+      focus = (_b2 = (_a2 = next.focus) == null ? void 0 : _a2.initial) != null ? _b2 : null;
+      menu = sceneMenu(next);
       events.push({ t: t(), type: "enter", scene: id });
       if (observe({ scene: id, on: "enter" }) === "progress") {
         stalls = 0;
@@ -24418,42 +24566,364 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       if (step === "foul") return;
       stalls += 1;
       if (hintsOn && !hintOn && !finished && stalls >= hintAfter) {
-        hintOn = findHint({ scenario, scene: current, tracker, values, wrong, isVisible, isActive, placeActive });
+        hintOn = findHint({ scenario, scene: current, tracker, values, wrong, isVisible, isActive, placeActive, menuMark });
         if (hintOn) {
           counts.hints += 1;
           events.push({ t: t(), type: "hint", scene: current.id, target: hintOn.target });
         }
       }
     }
-    function act(a, via) {
+    function doer(a, via) {
+      return { id: a.id, on: "keys" in a ? { key: a.id } : { zone: a.id }, reactions: a, cost: actionCost(a, costs, via) };
+    }
+    function act(d, via) {
       var _a2;
-      const isKey = "keys" in a;
-      const on = isKey ? { key: a.id } : { zone: a.id };
       const scene = current.id;
-      const { effects, refused } = choose(a);
+      const extra = { ...d.menu !== void 0 ? { menu: d.menu } : {}, ...via === "keyboard" ? { via } : {} };
+      const { effects, refused } = choose(d.reactions);
       if (refused) {
         counts.blocked += 1;
-        events.push({ t: t(), type: "blocked", scene, id: a.id, ...via === "keyboard" ? { via } : {} });
-        apply(effects, a.id);
+        events.push({ t: t(), type: "blocked", scene, id: d.id, ...extra });
+        apply(effects, d.id);
         stepped("fault");
-        return finished ? { kind: "done", outcome: finished.outcome } : { kind: "blocked", id: a.id };
+        return finished ? ended() : { kind: "blocked", id: d.id };
       }
       counts.actions += 1;
-      cost += actionCost(a, costs, via);
+      cost += d.cost;
       const index = events.length;
-      events.push({ t: t(), type: "action", scene, id: a.id, ...via === "keyboard" ? { via } : {} });
-      const step = observe({ scene, on, via });
+      events.push({ t: t(), type: "action", scene, id: d.id, ...extra });
+      const step = observe({ scene, on: d.on, via });
       const ends = effects.find((e) => !e.delayMs && "fail" in e);
       const finalStep = finished || ends ? "foul" : step;
       const error = finished ? (_a2 = traps[traps.length - 1]) == null ? void 0 : _a2.error : ends && "fail" in ends ? ends.fail.error : void 0;
       events[index] = withStep(events[index], finalStep, error);
       if (!finished) {
-        const moved = apply(effects, a.id);
+        const moved = apply(effects, d.id);
         stepped(finalStep);
-        if (finished) return { kind: "done", outcome: finished.outcome };
-        return { kind: "action", id: a.id, step: finalStep, sceneChanged: moved };
+        if (finished) return ended();
+        return { kind: "action", id: d.id, step: finalStep, sceneChanged: moved };
       }
+      return ended();
+    }
+    function ended() {
       return { kind: "done", outcome: finished.outcome };
+    }
+    function usable2(target) {
+      var _a2, _b2;
+      if (target.startsWith("zone:")) {
+        const z = ((_a2 = current.zones) != null ? _a2 : []).find((x) => x.id === target.slice(5));
+        return !!z && keyboardZone(z) && isActive(z);
+      }
+      const p = ((_b2 = current.fields) != null ? _b2 : []).find((x) => x.field === target.slice(6));
+      return !!p && p.editable !== false && placeActive(p);
+    }
+    function focusEvent(key2, target) {
+      cost += kindCost("focus", costs);
+      events.push({ t: t(), type: "focus", scene: current.id, key: key2, ...target !== null ? { target } : {} });
+      return { kind: "focus", target };
+    }
+    function sceneKey(combo, char) {
+      var _a2, _b2, _c2, _d2, _e2;
+      if (combo === "Tab" || combo === "Shift+Tab") {
+        const to = nextFocus(focusOrder(current), focus, combo === "Shift+Tab", usable2);
+        if (to === null) return { kind: "none" };
+        focus = to;
+        return focusEvent(combo, to);
+      }
+      const bar = barPlace(current, defs);
+      if ((combo === "Alt" || combo === "F10") && bar) return highlightBar(bar);
+      const alt = /^Alt\+(.+)$/.exec(combo);
+      if (alt && bar) {
+        const item = (_a2 = defs.get(bar.menu)) == null ? void 0 : _a2.items.find((i) => i.key !== void 0 && accessKeyMatches(i.key, alt[1], char));
+        if (!item) return { kind: "none" };
+        menu = { place: bar, root: null, levels: [] };
+        const r = activate(bar.menu, item.id, "keyboard");
+        if (r.kind === "none") menu = sceneMenu(current);
+        return r;
+      }
+      if (combo === "Shift+F10" || combo === "ContextMenu") {
+        for (const on of [focus, "scene"]) {
+          if (on === null) continue;
+          const place2 = contextPlace(current, defs, on);
+          if (place2) return openContext(place2, on, cornerOf(on, place2), "keyboard");
+        }
+        return { kind: "none" };
+      }
+      if (focus === null) return { kind: "none" };
+      if (focus.startsWith("zone:")) {
+        const id = focus.slice(5);
+        const z = ((_b2 = current.zones) != null ? _b2 : []).find((x) => x.id === id);
+        if ((combo === "Enter" || combo === "Space") && z && keyboardZone(z) && isActive(z)) return act(doer(z, "keyboard"), "keyboard");
+        return { kind: "none" };
+      }
+      const fieldId = focus.slice(6);
+      const def = fieldDefs.get(fieldId);
+      if (!def) return { kind: "none" };
+      if (combo === "Enter") {
+        const id = (_c2 = current.focus) == null ? void 0 : _c2.default;
+        const z = id === void 0 ? void 0 : ((_d2 = current.zones) != null ? _d2 : []).find((x) => x.id === id);
+        return z && isActive(z) ? act(doer(z, "keyboard"), "keyboard") : { kind: "none" };
+      }
+      if (def.kind === "check" && combo === "Space") return run.commitField(fieldId, values.get(fieldId) !== true, "key");
+      if (def.kind === "choice") {
+        if (combo === "Space" && values.get(fieldId) === void 0 && ((_e2 = def.options) == null ? void 0 : _e2.length)) return run.commitField(fieldId, def.options[0].value, "key");
+        if (isArrow(combo)) {
+          const v = nextOption(def, values.get(fieldId), arrowBack(combo));
+          if (v !== null && v !== values.get(fieldId)) return run.commitField(fieldId, v, "key");
+        }
+      }
+      return { kind: "none" };
+    }
+    function cornerOf(on, place2) {
+      var _a2, _b2, _c2, _d2;
+      if (on.startsWith("zone:")) {
+        const z = ((_a2 = current.zones) != null ? _a2 : []).find((x) => x.id === on.slice(5));
+        if (z) {
+          const b = boundsOf(z);
+          return { x: b.x, y: b.y + b.h };
+        }
+      }
+      if (on.startsWith("field:")) {
+        const p = ((_b2 = current.fields) != null ? _b2 : []).find((x) => x.field === on.slice(6));
+        const b = p ? placeBox(p) : null;
+        if (b) return { x: b.x, y: b.y + b.h };
+      }
+      const level = levelOf(place2, place2.menu);
+      return { x: (_c2 = level == null ? void 0 : level.x) != null ? _c2 : 0, y: (_d2 = level == null ? void 0 : level.y) != null ? _d2 : 0 };
+    }
+    function sceneMenu(sc) {
+      const place2 = doublePlace(sc, defs);
+      return place2 ? { place: place2, root: null, levels: [] } : null;
+    }
+    function levelBox(m, l) {
+      var _a2, _b2;
+      const level = levelOf(m.place, l.item);
+      if (!level) return null;
+      const img = mediaById.get(level.media);
+      return { x: level.x + l.dx, y: level.y + l.dy, w: (_a2 = img == null ? void 0 : img.w) != null ? _a2 : 0, h: (_b2 = img == null ? void 0 : img.h) != null ? _b2 : 0 };
+    }
+    function levelItems(m, l) {
+      var _a2, _b2;
+      return ((_b2 = (_a2 = levelOf(m.place, l.item)) == null ? void 0 : _a2.items) != null ? _b2 : []).map((f) => shifted(f, l.dx, l.dy));
+    }
+    function row() {
+      var _a2, _b2;
+      if (!menu) return null;
+      const top = menu.levels[menu.levels.length - 1];
+      if (top) return { menu: top.menu, items: ((_b2 = (_a2 = defs.get(top.menu)) == null ? void 0 : _a2.items) != null ? _b2 : []).map((i) => i.id), vertical: true, highlight: top.highlight, level: top };
+      const def = defs.get(menu.place.menu);
+      if (!def || def.kind === "context") return null;
+      return { menu: def.id, items: def.items.map((i) => i.id), vertical: def.kind !== "bar", highlight: menu.root, level: null };
+    }
+    function highlightBar(bar) {
+      var _a2, _b2, _c2;
+      menu = { place: bar, root: (_c2 = (_b2 = (_a2 = defs.get(bar.menu)) == null ? void 0 : _a2.items[0]) == null ? void 0 : _b2.id) != null ? _c2 : null, levels: [] };
+      cost += kindCost("focus", costs);
+      events.push({ t: t(), type: "menu", scene: current.id, menu: bar.menu, open: true, via: "keyboard" });
+      return { kind: "menu", open: true };
+    }
+    function openContext(place2, on, point, via) {
+      var _a2, _b2, _c2, _d2;
+      const def = defs.get(place2.menu);
+      const level = levelOf(place2, place2.menu);
+      if (!def || !level) return { kind: "none" };
+      const img = mediaById.get(level.media);
+      const at = placeAt(point, { w: (_a2 = img == null ? void 0 : img.w) != null ? _a2 : 0, h: (_b2 = img == null ? void 0 : img.h) != null ? _b2 : 0 }, scenario.stage);
+      menu = {
+        place: place2,
+        root: null,
+        on,
+        levels: [{ menu: def.id, item: def.id, dx: at.x - level.x, dy: at.y - level.y, highlight: via === "keyboard" ? (_d2 = (_c2 = def.items[0]) == null ? void 0 : _c2.id) != null ? _d2 : null : null }]
+      };
+      cost += kindCost(via === "keyboard" ? "key" : "rightclick", costs);
+      events.push({ t: t(), type: "menu", scene: current.id, menu: def.id, open: true, via, on });
+      return { kind: "menu", open: true };
+    }
+    function openLevel(menuId, itemId, via) {
+      var _a2, _b2, _c2, _d2;
+      const m = menu;
+      if (!m) return { kind: "none" };
+      const item = itemOf(defs, menuId, itemId);
+      if ((item == null ? void 0 : item.submenu) === void 0 || !levelOf(m.place, itemId)) return { kind: "none" };
+      const depth = m.levels.findIndex((l) => l.menu === menuId);
+      const parent = depth >= 0 ? m.levels[depth] : null;
+      m.levels = m.levels.slice(0, depth + 1);
+      if (parent) parent.highlight = itemId;
+      else m.root = itemId;
+      const sub = defs.get(item.submenu);
+      m.levels.push({
+        menu: item.submenu,
+        item: itemId,
+        dx: (_a2 = parent == null ? void 0 : parent.dx) != null ? _a2 : 0,
+        dy: (_b2 = parent == null ? void 0 : parent.dy) != null ? _b2 : 0,
+        highlight: via === "keyboard" ? (_d2 = (_c2 = sub == null ? void 0 : sub.items[0]) == null ? void 0 : _c2.id) != null ? _d2 : null : null
+      });
+      cost += kindCost(via === "keyboard" ? "key" : "click", costs);
+      events.push({ t: t(), type: "menu", scene: current.id, menu: menuId, item: itemId, open: true, via });
+      const step = observe({ scene: current.id, on: { menu: menuId, item: itemId }, via });
+      if (finished) return ended();
+      if (step !== "idle") stepped(step);
+      return { kind: "menu", open: true };
+    }
+    function activate(menuId, itemId, via) {
+      const m = menu;
+      const item = itemOf(defs, menuId, itemId);
+      if (!m || !item) return { kind: "none" };
+      if (item.submenu !== void 0) return openLevel(menuId, itemId, via);
+      menu = sceneMenu(current);
+      return act({
+        id: itemId,
+        on: { menu: menuId, item: itemId },
+        reactions: itemReactions(m.place, item),
+        cost: kindCost(via === "keyboard" ? "key" : "click", costs),
+        menu: menuId
+      }, via);
+    }
+    function closeMenus(all, via) {
+      const m = menu;
+      if (!m) return { kind: "none" };
+      const def = defs.get(m.place.menu);
+      let closed = m.place.menu;
+      let closesDouble = false;
+      if (!all && m.levels.length && !((def == null ? void 0 : def.kind) === "context" && m.levels.length === 1)) {
+        const top = m.levels.pop();
+        closed = top.menu;
+        if (m.levels.length) m.levels[m.levels.length - 1].highlight = top.item;
+        else if ((def == null ? void 0 : def.kind) === "bar") m.root = top.item;
+      } else {
+        closesDouble = isDouble(def, m.place);
+        menu = closesDouble ? null : sceneMenu(current);
+      }
+      cost += kindCost(via === "keyboard" ? "focus" : "click", costs);
+      events.push({ t: t(), type: "menu", scene: current.id, menu: closed, open: false, via });
+      if (closesDouble && m.place.close) apply(choose(m.place.close).effects, `close:${closed}`);
+      stepped("idle");
+      if (finished) return ended();
+      return { kind: "menu", open: false };
+    }
+    function switchBar(back) {
+      const m = menu;
+      const def = m ? defs.get(m.place.menu) : void 0;
+      if (!m || (def == null ? void 0 : def.kind) !== "bar" || !m.levels.length) return { kind: "none" };
+      const items = def.items;
+      const at = items.findIndex((i) => i.id === m.levels[0].item);
+      const next = items[(at + (back ? -1 : 1) + items.length) % items.length];
+      if (next.submenu !== void 0 && levelOf(m.place, next.id)) return openLevel(def.id, next.id, "keyboard");
+      m.levels = [];
+      m.root = next.id;
+      return focusEvent(back ? "ArrowLeft" : "ArrowRight", `menu:${def.id}/${next.id}`);
+    }
+    function menuKey(combo, char) {
+      if (combo === "Alt" || combo === "F10") return closeMenus(true, "keyboard");
+      if (combo === "Escape") return closeMenus(false, "keyboard");
+      const r = row();
+      if (!r) return { kind: "none" };
+      const def = defs.get(r.menu);
+      const forward = r.vertical ? "ArrowDown" : "ArrowRight";
+      const backward = r.vertical ? "ArrowUp" : "ArrowLeft";
+      if (combo === forward || combo === backward || r.vertical && (combo === "Home" || combo === "End")) {
+        const n = r.items.length;
+        if (!n) return { kind: "none" };
+        const at = r.highlight === null ? -1 : r.items.indexOf(r.highlight);
+        const wrap = (def == null ? void 0 : def.wrap) === true || (def == null ? void 0 : def.kind) === "bar";
+        let to;
+        if (combo === "Home") to = 0;
+        else if (combo === "End") to = n - 1;
+        else if (at < 0) to = combo === forward ? 0 : n - 1;
+        else {
+          to = at + (combo === forward ? 1 : -1);
+          if (to < 0 || to >= n) to = wrap ? (to + n) % n : at;
+        }
+        const id = r.items[to];
+        if (id === r.highlight) return { kind: "none" };
+        if (r.level) r.level.highlight = id;
+        else menu.root = id;
+        return focusEvent(combo, `menu:${r.menu}/${id}`);
+      }
+      if (combo === "Enter" || !r.vertical && combo === "ArrowDown") {
+        return r.highlight === null ? { kind: "none" } : activate(r.menu, r.highlight, "keyboard");
+      }
+      if (r.vertical && combo === "ArrowRight") {
+        const item = r.highlight === null ? void 0 : itemOf(defs, r.menu, r.highlight);
+        if ((item == null ? void 0 : item.submenu) !== void 0) return activate(r.menu, item.id, "keyboard");
+        return switchBar(false);
+      }
+      if (r.vertical && combo === "ArrowLeft") {
+        if (menu.levels.length > 1) return closeMenus(false, "keyboard");
+        return switchBar(true);
+      }
+      const key2 = /^(?:Alt\+)?(.+)$/.exec(combo)[1];
+      const access = def == null ? void 0 : def.items.find((i) => i.key !== void 0 && accessKeyMatches(i.key, key2, char));
+      return access ? activate(r.menu, access.id, "keyboard") : { kind: "none" };
+    }
+    function menuClick(x, y, kind) {
+      var _a2, _b2, _c2, _d2;
+      if (!menu) {
+        const bar = barPlace(current, defs);
+        const f = kind === "click" ? (_a2 = bar == null ? void 0 : bar.items) == null ? void 0 : _a2.find((fr) => inBox(fr, x, y)) : void 0;
+        if (!bar || !f) return null;
+        menu = { place: bar, root: null, levels: [] };
+        const r = activate(bar.menu, f.item, "pointer");
+        if (r.kind === "none") menu = sceneMenu(current);
+        return r;
+      }
+      const m = menu;
+      for (let i = m.levels.length - 1; i >= 0; i -= 1) {
+        const l = m.levels[i];
+        const box = levelBox(m, l);
+        if (!box || !inBox(box, x, y)) continue;
+        const f = kind === "click" ? levelItems(m, l).find((fr) => inBox(fr, x, y)) : void 0;
+        if (!f || ((_b2 = m.levels[i + 1]) == null ? void 0 : _b2.item) === f.item) return { kind: "none" };
+        return activate(l.menu, f.item, "pointer");
+      }
+      const def = defs.get(m.place.menu);
+      if (def && def.kind !== "context" && kind === "click") {
+        const f = (_c2 = m.place.items) == null ? void 0 : _c2.find((fr) => inBox(fr, x, y));
+        if (f) {
+          if (def.kind === "bar" && ((_d2 = m.levels[0]) == null ? void 0 : _d2.item) === f.item) return closeMenus(true, "pointer");
+          return activate(def.id, f.item, "pointer");
+        }
+      }
+      return closeMenus(true, "pointer");
+    }
+    function contextAt(x, y) {
+      var _a2, _b2, _c2, _d2, _e2, _f2, _g2;
+      const objects = [];
+      for (const z of (_a2 = current.zones) != null ? _a2 : []) if (isActive(z) && contains(z, x, y)) objects.push(`zone:${z.id}`);
+      for (const p of (_b2 = current.fields) != null ? _b2 : []) {
+        const b = placeBox(p);
+        if (b && placeActive(p) && inBox(b, x, y)) objects.push(`field:${p.field}`);
+      }
+      for (const e of ((_c2 = current.elements) != null ? _c2 : []).slice().reverse()) {
+        const img = mediaById.get(e.media);
+        if (isVisible(e.id) && inBox({ x: e.x, y: e.y, w: (_e2 = (_d2 = e.w) != null ? _d2 : img == null ? void 0 : img.w) != null ? _e2 : 0, h: (_g2 = (_f2 = e.h) != null ? _f2 : img == null ? void 0 : img.h) != null ? _g2 : 0 }, x, y)) objects.push(`element:${e.id}`);
+      }
+      objects.push("scene");
+      for (const on of objects) {
+        const place2 = contextPlace(current, defs, on);
+        if (place2) return { place: place2, on };
+      }
+      return null;
+    }
+    function menuMark(menuId, itemId) {
+      var _a2, _b2, _c2, _d2, _e2;
+      const m = menu;
+      if (m) {
+        for (const l of m.levels) if (l.menu === menuId) return (_a2 = levelItems(m, l).find((f) => f.item === itemId)) != null ? _a2 : null;
+        if (m.place.menu === menuId) return (_c2 = (_b2 = m.place.items) == null ? void 0 : _b2.find((f) => f.item === itemId)) != null ? _c2 : null;
+      }
+      const bar = barPlace(current, defs);
+      const def = bar ? defs.get(bar.menu) : void 0;
+      if (!bar || !def) return null;
+      const opener = bar.menu === menuId ? def.items.find((i) => i.id === itemId) : def.items.find((i) => i.submenu !== void 0 && opens(i.submenu, menuId, /* @__PURE__ */ new Set()));
+      return opener ? (_e2 = (_d2 = bar.items) == null ? void 0 : _d2.find((f) => f.item === opener.id)) != null ? _e2 : null : null;
+    }
+    function opens(from, target, seen) {
+      var _a2, _b2;
+      if (from === target) return true;
+      if (seen.has(from)) return false;
+      seen.add(from);
+      return ((_b2 = (_a2 = defs.get(from)) == null ? void 0 : _a2.items) != null ? _b2 : []).some((i) => i.submenu !== void 0 && opens(i.submenu, target, seen));
     }
     function miss(x, y) {
       counts.misses += 1;
@@ -24475,6 +24945,32 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       isDone: (id) => operations.some((o) => o.id === id),
       selection: () => selected,
       hint: () => hintOn,
+      focused: () => focus,
+      menuView() {
+        var _a2;
+        const m = menu;
+        const def = m ? defs.get(m.place.menu) : void 0;
+        if (!m || !def) return null;
+        return {
+          menu: def.id,
+          kind: def.kind,
+          root: m.root,
+          rootItems: def.kind === "context" ? [] : ((_a2 = m.place.items) != null ? _a2 : []).slice(),
+          levels: m.levels.map((l) => {
+            var _a3, _b2, _c2, _d2;
+            const box = levelBox(m, l);
+            return {
+              menu: l.menu,
+              item: l.item,
+              media: (_b2 = (_a3 = levelOf(m.place, l.item)) == null ? void 0 : _a3.media) != null ? _b2 : "",
+              x: (_c2 = box == null ? void 0 : box.x) != null ? _c2 : 0,
+              y: (_d2 = box == null ? void 0 : box.y) != null ? _d2 : 0,
+              items: levelItems(m, l),
+              highlight: l.highlight
+            };
+          })
+        };
+      },
       counters: () => ({ actions: counts.actions, errors: counts.blocked + counts.wrongValues, idle: idleSteps }),
       routes: () => tracker.progress(),
       done: () => !!finished,
@@ -24484,6 +24980,8 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         var _a2;
         settle();
         if (finished) return { kind: "none" };
+        const byMenu = menuClick(x, y, kind);
+        if (byMenu) return byMenu;
         const under = ((_a2 = current.zones) != null ? _a2 : []).filter((z) => isActive(z) && contains(z, x, y));
         const zone = under.find((z) => accepts(z, kind));
         if (zone) {
@@ -24491,17 +24989,22 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
             selected = zone.id;
             return { kind: "select", id: zone.id, text: zone.copyText };
           }
-          return act(zone, "pointer");
+          if (keyboardZone(zone) && focusOrder(current).includes(`zone:${zone.id}`)) focus = `zone:${zone.id}`;
+          return act(doer(zone, "pointer"), "pointer");
+        }
+        if (kind === "rightclick") {
+          const ctx = contextAt(x, y);
+          if (ctx) return openContext(ctx.place, ctx.on, { x, y }, "pointer");
         }
         if (kind === "dblclick" || under.length) return { kind: "none" };
         return miss(x, y);
       },
-      key(combo) {
+      key(combo, char) {
         var _a2, _b2;
         settle();
         if (finished) return { kind: "none" };
         const binding = ((_a2 = current.keys) != null ? _a2 : []).find((k) => k.keys === combo);
-        if (binding) return act(binding, "keyboard");
+        if (binding) return act(doer(binding, "keyboard"), "keyboard");
         if ((combo === "Ctrl+C" || combo === "Meta+C") && selected) {
           const zone = ((_b2 = current.zones) != null ? _b2 : []).find((z) => z.id === selected);
           if ((zone == null ? void 0 : zone.copyText) !== void 0) {
@@ -24509,7 +25012,80 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
             return { kind: "copy", text: zone.copyText };
           }
         }
-        return { kind: "none" };
+        if (menu) return menuKey(combo, char);
+        return sceneKey(combo, char);
+      },
+      focusField(fieldId) {
+        var _a2;
+        const p = ((_a2 = current.fields) != null ? _a2 : []).find((x) => x.field === fieldId);
+        if (!finished && p && p.editable !== false && placeActive(p)) focus = `field:${fieldId}`;
+      },
+      closeHint() {
+        settle();
+        if (finished || !hintOn) return { kind: "none" };
+        hintOn = null;
+        stalls = 0;
+        events.push({ t: t(), type: "hintclose", scene: current.id });
+        return { kind: "hintclose" };
+      },
+      focusStep(key2, target) {
+        settle();
+        if (finished) return null;
+        if (target !== null && target.startsWith("menu:")) {
+          const m = menu;
+          if (!m) return null;
+          const [menuId, item] = target.slice(5).split("/");
+          const at = m.levels.findIndex((l) => l.menu === menuId);
+          if (at >= 0) {
+            m.levels = m.levels.slice(0, at + 1);
+            m.levels[at].highlight = item;
+          } else if (m.place.menu === menuId) {
+            m.levels = [];
+            m.root = item;
+          } else return null;
+        } else focus = target;
+        return focusEvent(key2, target);
+      },
+      openMenu(menuId, item, via, on) {
+        var _a2, _b2, _c2;
+        settle();
+        if (finished) return null;
+        const def = defs.get(menuId);
+        if (item === void 0) {
+          if ((def == null ? void 0 : def.kind) === "bar") {
+            const bar = barPlace(current, defs);
+            return (bar == null ? void 0 : bar.menu) === menuId ? highlightBar(bar) : null;
+          }
+          if ((def == null ? void 0 : def.kind) !== "context") return null;
+          const place2 = on !== void 0 ? contextPlace(current, defs, on) : ((_a2 = current.menus) != null ? _a2 : []).find((p) => p.menu === menuId);
+          if (!place2 || place2.menu !== menuId) return null;
+          return openContext(place2, (_c2 = on != null ? on : (_b2 = place2.on) == null ? void 0 : _b2[0]) != null ? _c2 : "scene", cornerOf("scene", place2), via);
+        }
+        if (!menu) {
+          const bar = barPlace(current, defs);
+          if ((bar == null ? void 0 : bar.menu) !== menuId) return null;
+          menu = { place: bar, root: null, levels: [] };
+        }
+        if (menu.place.menu !== menuId && !menu.levels.some((l) => l.menu === menuId)) return null;
+        const r = openLevel(menuId, item, via);
+        return r.kind === "none" ? null : r;
+      },
+      chooseItem(menuId, item, via) {
+        settle();
+        if (finished) return null;
+        if (!menu) {
+          const bar = barPlace(current, defs);
+          if ((bar == null ? void 0 : bar.menu) !== menuId) return null;
+          menu = { place: bar, root: null, levels: [] };
+        }
+        if (menu.place.menu !== menuId && !menu.levels.some((l) => l.menu === menuId)) return null;
+        if (!itemOf(defs, menuId, item)) return null;
+        return activate(menuId, item, via);
+      },
+      closeMenu(menuId, via) {
+        settle();
+        if (finished || !menu) return null;
+        return closeMenus(menuId === menu.place.menu, via);
       },
       commitField(fieldId, value, via) {
         var _a2, _b2;
@@ -24524,8 +25100,9 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         if (via === "paste" && !def.allowPaste) return { kind: "none" };
         if (def.kind === "text" && def.mask && typeof value === "string") value = applyMask(def.mask, value);
         counts.actions += 1;
-        cost += fieldCost(costs);
+        cost += fieldCost(costs, via === "key");
         values.set(fieldId, value);
+        focus = `field:${fieldId}`;
         const blankText = def.kind === "text" && isBlank2(value);
         const correct = blankText ? null : isCorrect(def, value);
         if (correct === false) wrong.add(fieldId);
@@ -24537,7 +25114,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
           field: fieldId,
           value: valueText(value),
           correct,
-          ...via === "paste" ? { via } : {}
+          ...via === "paste" || via === "key" ? { via } : {}
         });
         const commit = { field: fieldId, value, correct };
         const fault = def.inputFault === true && correct === false;
@@ -24555,9 +25132,9 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         settle();
         if (finished) return null;
         const zone = ((_a2 = current.zones) != null ? _a2 : []).find((z) => z.id === id);
-        if (zone) return zone.copyText === void 0 && isActive(zone) ? act(zone, via) : null;
+        if (zone) return zone.copyText === void 0 && isActive(zone) ? act(doer(zone, via), via) : null;
         const binding = ((_b2 = current.keys) != null ? _b2 : []).find((k) => k.id === id);
-        return binding ? act(binding, "keyboard") : null;
+        return binding ? act(doer(binding, "keyboard"), "keyboard") : null;
       },
       missAt(x, y) {
         settle();
@@ -24608,6 +25185,8 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         };
       }
     };
+    focus = (_g = (_f = current.focus) == null ? void 0 : _f.initial) != null ? _g : null;
+    menu = sceneMenu(current);
     events.push({ t: 0, type: "enter", scene: current.id });
     if (observe({ scene: current.id, on: "enter" }) === "progress") stalls = 0;
     if (!finished && current.onEnter) apply(choose(current.onEnter).effects, `enter:${current.id}`);
@@ -24617,6 +25196,76 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     if (event.type !== "action") return event;
     const role = step === "progress" ? "path" : step === "deviation" ? "detour" : step === "foul" ? "trap" : void 0;
     return { ...event, step, ...role ? { role } : {}, ...step === "foul" && error ? { error } : {} };
+  }
+
+  // shared/sim/devices.ts
+  var DEFAULT_LIMITS = { min: 0.6, max: 1.5 };
+  function limitsOf(variant) {
+    const s = variant.scale;
+    return {
+      min: (s == null ? void 0 : s.min) === void 0 ? DEFAULT_LIMITS.min : s.min,
+      max: (s == null ? void 0 : s.max) === void 0 ? DEFAULT_LIMITS.max : s.max
+    };
+  }
+  function fitScale(screen, area) {
+    if (screen.w <= 0 || screen.h <= 0 || area.w <= 0 || area.h <= 0) return 0;
+    return Math.min(area.w / screen.w, area.h / screen.h);
+  }
+  function deviceFit(variant, area) {
+    const { min, max } = limitsOf(variant);
+    const fit = fitScale(variant.screen, area);
+    const low = min !== null && fit < min;
+    const high = max !== null && fit > max;
+    const scale = low ? min : high ? max : fit;
+    return { deviceId: variant.id, fit, scale, fits: !low && !high, scroll: low };
+  }
+  function chooseDevice(scenario, area) {
+    const devices = scenario.variants.filter((v) => v.type === "desktop");
+    if (!devices.length) return null;
+    const fits2 = devices.map((v) => ({ v, f: deviceFit(v, area), size: v.screen.w * v.screen.h }));
+    const largest = (list) => list.reduce((best, x) => x.size > best.size ? x : best);
+    const ok = fits2.filter((x) => x.f.fits);
+    if (ok.length) return largest(ok).f;
+    const capped = fits2.filter((x) => !x.f.scroll);
+    if (capped.length) return largest(capped).f;
+    return fits2.reduce((best, x) => x.f.fit / x.f.scale > best.f.fit / best.f.scale ? x : best).f;
+  }
+
+  // shared/sim/recolor.ts
+  var DEFAULT_TOLERANCE = 48;
+  function parseColor(color) {
+    const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
+    if (!m) return null;
+    const hex = m[1].length === 3 ? [...m[1]].map((c) => c + c).join("") : m[1];
+    return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  }
+  function recolorPixels(data, pairs, tolerance = DEFAULT_TOLERANCE) {
+    var _a, _b;
+    const used = pairs.slice(0, 2);
+    if (!used.length) return 0;
+    const from = used.map((p) => parseColor(p.from));
+    const to = used.map((p) => parseColor(p.to));
+    if (from.some((c) => c === null) || to.some((c) => c === null)) return 0;
+    const a = from[0];
+    const b = (_a = from[1]) != null ? _a : a;
+    const ta = to[0];
+    const tb = (_b = to[1]) != null ? _b : ta;
+    const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const len2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+    const limit2 = tolerance * tolerance;
+    let changed = 0;
+    for (let i = 0; i + 3 < data.length; i += 4) {
+      if (data[i + 3] === 0) continue;
+      const p = [data[i] - a[0], data[i + 1] - a[1], data[i + 2] - a[2]];
+      const t = len2 === 0 ? 0 : Math.min(1, Math.max(0, (p[0] * d[0] + p[1] * d[1] + p[2] * d[2]) / len2));
+      const e0 = p[0] - t * d[0];
+      const e1 = p[1] - t * d[1];
+      const e2 = p[2] - t * d[2];
+      if (e0 * e0 + e1 * e1 + e2 * e2 > limit2) continue;
+      for (let c = 0; c < 3; c++) data[i + c] = Math.round(ta[c] + t * (tb[c] - ta[c]));
+      changed += 1;
+    }
+    return changed;
   }
 
   // shared/sim/diff.ts
@@ -24677,6 +25326,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     normal: { borderColor: "#9CA3AF", borderWidth: 2, background: "#FFFFFF" },
     focus: { borderColor: "#2563EB", borderWidth: 2, background: "#FFFFFF" }
   };
+  var DEFAULT_RING = { color: "#2563EB", width: 2, offset: 2 };
   var DEFAULT_SHADOW = { color: "#000000", opacity: 0.25, dx: 0, dy: 8, blur: 24 };
   var PLAYER_FONTS = ['"Segoe UI"', "Arial", "sans-serif"];
   function placeTextStyle(look, place2) {
@@ -24728,6 +25378,8 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
 
   // shared/sim/player.ts
   var DEFAULT_HOVER_MS = 500;
+  var WRAP_PADDING = 48;
+  var BAR_ESTIMATE = 72;
   var CSS = `
 .tbsim{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--tbsim-bg,#eef0f3);color:var(--tbsim-fg,#16181d);font:14px/1.4 var(--tbsim-font,-apple-system,"Segoe UI",Roboto,Arial,sans-serif);user-select:none}
 .tbsim__bar{flex:none;display:flex;align-items:center;gap:16px;padding:12px 24px;background:var(--tbsim-bar,#fff);border-bottom:1px solid #dfe3e8}
@@ -24741,8 +25393,9 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
 .tbsim__btn{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid #c9ced6;background:#fff;color:#16181d;cursor:pointer;white-space:nowrap}
 .tbsim__btn--primary{background:var(--tbsim-accent,#6b2bd9);border-color:var(--tbsim-accent,#6b2bd9);color:#fff}
 .tbsim__btn--danger{background:#b3261e;border-color:#b3261e;color:#fff}
-.tbsim__wrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:24px;overflow:hidden}
-.tbsim__frame{position:relative;flex:none;box-shadow:0 2px 12px rgba(0,0,0,.12)}
+.tbsim__wrap{flex:1;min-height:0;display:flex;padding:24px;overflow:hidden}
+.tbsim__wrap.is-scroll{overflow:auto}
+.tbsim__frame{position:relative;flex:none;margin:auto;box-shadow:0 2px 12px rgba(0,0,0,.12)}
 .tbsim__canvas{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;background:#fff}
 .tbsim__el{position:absolute;display:block;pointer-events:none;-webkit-user-drag:none}
 .tbsim__val{position:absolute;box-sizing:border-box;display:flex;align-items:center;padding:0;pointer-events:none;white-space:nowrap;overflow:hidden}
@@ -24763,7 +25416,16 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
 @keyframes tbsim-miss{from{opacity:1;transform:scale(.6)}to{opacity:0;transform:scale(1.4)}}
 .tbsim__hintbox{position:absolute;box-sizing:border-box;border:4px solid #d99a00;border-radius:8px;background:rgba(217,154,0,.18);box-shadow:0 0 0 8px rgba(217,154,0,.25);pointer-events:none}
 .tbsim__hint{position:absolute;max-width:520px;padding:16px 20px;border-radius:12px;background:#fff;box-shadow:0 8px 28px rgba(0,0,0,.2);pointer-events:none}
-.tbsim__hint b{display:block;margin-bottom:6px}
+.tbsim__hint b{display:block;margin-bottom:6px;padding-right:40px}
+.tbsim__hintx{position:absolute;top:8px;right:8px;width:40px;height:40px;padding:8px;border:0;border-radius:8px;background:none;color:#5b6270;cursor:pointer;pointer-events:auto}
+.tbsim__hintx:hover{background:#eef0f3}
+.tbsim__hintx svg{display:block;width:100%;height:100%}
+.tbsim__focus{position:absolute;box-sizing:border-box;pointer-events:none;outline-style:solid}
+.tbsim__focus.is-poly{outline:0}
+.tbsim__focus polygon{fill:none}
+.tbsim__focusimg{position:absolute;display:block;pointer-events:none}
+.tbsim__menu{position:absolute;display:block;pointer-events:none}
+.tbsim__menusel{position:absolute;box-sizing:border-box;display:flex;align-items:center;padding:0 12px;pointer-events:none;white-space:nowrap;overflow:hidden;background:var(--tbsim-sel-bg,#2563eb);color:var(--tbsim-sel-fg,#fff)}
 .tbsim__sel{position:absolute;background:rgba(40,110,255,.28);pointer-events:none}
 .tbsim__shape{position:absolute;inset:0;overflow:visible}
 .tbsim__hintbox.is-poly,.tbsim__sel.is-poly{border:0;border-radius:0;background:none;box-shadow:none}
@@ -24876,6 +25538,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     if (/^Key[A-Z]$/.test(e.code)) key = e.code.slice(3);
     else if (/^Digit[0-9]$/.test(e.code)) key = e.code.slice(5);
     else if (/^(F([1-9]|1[0-2])|Enter|Escape|Tab|Delete|Backspace|Space|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End|PageUp|PageDown)$/.test(e.code)) key = e.code;
+    else if (e.code === "ContextMenu" || e.key === "ContextMenu") key = "ContextMenu";
     else if (e.key === "Escape" || e.key === "Enter" || e.key === "Tab") key = e.key;
     if (!key) return null;
     const mods = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Meta"].filter(Boolean);
@@ -24891,13 +25554,18 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     declared: "\u0417\u0430\u0434\u0430\u043D\u0438\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043E"
   };
   function mountPlayer(root, options) {
-    var _a, _b, _c, _d, _e;
+    var _a, _b, _c, _d, _e, _f;
     const doc = root.ownerDocument;
     const scope = scopeOf(root);
     ensureStyle2(scope, doc);
     let scenario;
     try {
-      const device = options.device === "desktop" || options.device === "tablet" || options.device === "phone" ? void 0 : options.device;
+      let device = options.device === "desktop" || options.device === "tablet" || options.device === "phone" ? void 0 : options.device;
+      if (device === void 0 && !isPlayable(options.scenario)) {
+        const r = root.getBoundingClientRect();
+        const area = { w: r.width - WRAP_PADDING, h: r.height - BAR_ESTIMATE - WRAP_PADDING };
+        device = (_a = chooseDevice(asScenario(options.scenario), area)) == null ? void 0 : _a.deviceId;
+      }
       scenario = playable(options.scenario, device);
     } catch (e) {
       return mountUnreadable(root, doc, options);
@@ -24909,15 +25577,15 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     const startedAt = clock();
     const run = createRun(scenario, { now: clock, startScene: options.startScene });
     let zonesShown = options.showZones === true;
-    const counters = (_a = scenario.settings.counters) != null ? _a : {};
+    const counters = (_b = scenario.settings.counters) != null ? _b : {};
     const limitMs = scenario.settings.limitSeconds ? scenario.settings.limitSeconds * 1e3 : null;
     const fonts = scenario.fonts.length ? addStyle(scope, doc, `tbsim-fonts-${startedAt}`, fontFaces(scenario, options.mediaUrl)) : null;
     const shell = h(doc, "div", "tbsim");
-    if ((_b = look.selection) == null ? void 0 : _b.background) shell.style.setProperty("--tbsim-sel-bg", look.selection.background);
-    if ((_c = look.selection) == null ? void 0 : _c.color) shell.style.setProperty("--tbsim-sel-fg", look.selection.color);
+    if ((_c = look.selection) == null ? void 0 : _c.background) shell.style.setProperty("--tbsim-sel-bg", look.selection.background);
+    if ((_d = look.selection) == null ? void 0 : _d.color) shell.style.setProperty("--tbsim-sel-fg", look.selection.color);
     const bar = h(doc, "div", "tbsim__bar");
     const task = h(doc, "div", "tbsim__task");
-    task.append(h(doc, "span", "tbsim__cap", (_d = options.caption) != null ? _d : "\u0417\u0430\u0434\u0430\u043D\u0438\u0435"), h(doc, "span", "", scenario.meta.task));
+    task.append(h(doc, "span", "tbsim__cap", (_e = options.caption) != null ? _e : "\u0417\u0430\u0434\u0430\u043D\u0438\u0435"), h(doc, "span", "", scenario.meta.task));
     const counterBox = h(doc, "div", "tbsim__counters");
     const timerBox = h(doc, "div", "tbsim__timer");
     const timerNum = h(doc, "b");
@@ -24939,9 +25607,10 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     function fit() {
       const stage = run.stage();
       const r = wrap.getBoundingClientRect();
-      const availW = Math.max(1, r.width - 48);
-      const availH = Math.max(1, r.height - 48);
-      scale = Math.min(availW / stage.w, availH / stage.h);
+      const area = { w: Math.max(1, r.width - WRAP_PADDING), h: Math.max(1, r.height - WRAP_PADDING) };
+      const shown = deviceFit({ id: scenario.deviceId, screen: scenario.screen, scale: scenario.scale }, area);
+      scale = shown.scale / scenario.dpr;
+      wrap.classList.toggle("is-scroll", shown.scroll);
       frame.style.width = `${stage.w * scale}px`;
       frame.style.height = `${stage.h * scale}px`;
       canvas.style.width = `${stage.w}px`;
@@ -24949,7 +25618,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       canvas.style.transform = `scale(${scale})`;
     }
     const onResize = () => fit();
-    (_e = doc.defaultView) == null ? void 0 : _e.addEventListener("resize", onResize);
+    (_f = doc.defaultView) == null ? void 0 : _f.addEventListener("resize", onResize);
     const timers = /* @__PURE__ */ new Set();
     function later(fn, ms) {
       const id = setTimeout(() => {
@@ -25015,7 +25684,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     const fieldNodes = /* @__PURE__ */ new Map();
     const inputs = /* @__PURE__ */ new Map();
     const committed = /* @__PURE__ */ new Map();
-    const pasted = /* @__PURE__ */ new Set();
+    const pasted = /* @__PURE__ */ new Map();
     let clipboard = "";
     let openList = null;
     const textStyle = (p) => placeTextStyle(look, p);
@@ -25023,16 +25692,10 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     function commitText(id, input) {
       if (committed.get(id) === input.value) return;
       committed.set(id, input.value);
-      const via = pasted.has(id) ? "paste" : "type";
+      const text = pasted.get(id);
+      const via = text && input.value.includes(text) ? "paste" : "type";
       pasted.delete(id);
       react(run.commitField(id, input.value, via));
-    }
-    function focusNext(from) {
-      var _a2, _b2;
-      const editable = ((_a2 = run.scene().fields) != null ? _a2 : []).filter((p) => p.editable !== false && inputs.has(p.field));
-      const i = editable.findIndex((p) => p.field === from);
-      const next = editable[i + 1];
-      if (next) (_b2 = inputs.get(next.field)) == null ? void 0 : _b2.focus();
     }
     function makeInput(p) {
       var _a2;
@@ -25060,12 +25723,16 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
           e.preventDefault();
           e.stopPropagation();
           commitText(p.field, input);
-          if (e.key === "Tab") focusNext(p.field);
+          if (run.done()) return;
+          const r = run.key(e.key === "Tab" && e.shiftKey ? "Shift+Tab" : e.key);
+          if (r.kind !== "none") react(r);
         }
       });
       input.addEventListener("focus", () => {
         var _a3;
-        return applyFrame(input, frameOf((_a3 = currentPlace(p.field)) != null ? _a3 : p, "focus"));
+        run.focusField(p.field);
+        applyFrame(input, frameOf((_a3 = currentPlace(p.field)) != null ? _a3 : p, "focus"));
+        drawFocus();
       });
       input.addEventListener("blur", () => {
         var _a3;
@@ -25078,8 +25745,9 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
           e.preventDefault();
           return;
         }
-        pasted.add(p.field);
         const text = (_b2 = (_a3 = e.clipboardData) == null ? void 0 : _a3.getData("text")) != null ? _b2 : "";
+        const raw = text || clipboard;
+        pasted.set(p.field, mask ? applyMask(mask, raw) : raw);
         if (!text && clipboard) {
           e.preventDefault();
           input.setRangeText(clipboard, (_c2 = input.selectionStart) != null ? _c2 : input.value.length, (_d2 = input.selectionEnd) != null ? _d2 : input.value.length, "end");
@@ -25214,7 +25882,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       return [pick];
     }
     function showList(p, def) {
-      var _a2, _b2, _c2, _d2, _e2, _f, _g;
+      var _a2, _b2, _c2, _d2, _e2, _f2, _g;
       closeList();
       const list = p.list;
       if (!list) return;
@@ -25237,7 +25905,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         applyText(r, style, row.h);
         r.style.color = "";
         r.classList.toggle("is-chosen", row.value === chosen);
-        r.append(h(doc, "span", "", (_g = (_f = (_e2 = def.options) == null ? void 0 : _e2.find((o) => o.value === row.value)) == null ? void 0 : _f.label) != null ? _g : row.value));
+        r.append(h(doc, "span", "", (_g = (_f2 = (_e2 = def.options) == null ? void 0 : _e2.find((o) => o.value === row.value)) == null ? void 0 : _f2.label) != null ? _g : row.value));
         r.addEventListener("click", (e) => {
           e.stopPropagation();
           closeList();
@@ -25280,7 +25948,9 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     }
     function drawOverlay() {
       var _a2, _b2, _c2, _d2;
-      overlay.querySelectorAll(".tbsim__hintbox,.tbsim__hint,.tbsim__sel,.tbsim__zonebox").forEach((n) => n.remove());
+      overlay.querySelectorAll(".tbsim__hintbox,.tbsim__hint,.tbsim__sel,.tbsim__zonebox,.tbsim__menu,.tbsim__menusel").forEach((n) => n.remove());
+      const view = run.menuView();
+      if (view) drawMenu(view);
       if (zonesShown) {
         for (const z of (_a2 = run.scene().zones) != null ? _a2 : []) if (run.isActive(z)) overlay.append(outline(doc, "tbsim__zonebox", z));
         for (const p of (_b2 = run.scene().fields) != null ? _b2 : []) {
@@ -25292,7 +25962,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       if (hint) {
         for (const m of hint.marks) overlay.append(outline(doc, "tbsim__hintbox", m.shape));
         const bubble = h(doc, "div", "tbsim__hint");
-        bubble.append(h(doc, "b", "", "\u041F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0430"), h(doc, "span", "", hint.text));
+        bubble.append(h(doc, "b", "", "\u041F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0430"), h(doc, "span", "", hint.text), closeButton());
         const stage = run.stage();
         bubble.style.fontSize = `${Math.round(stage.h / 45)}px`;
         const first = (_c2 = hint.marks[0]) == null ? void 0 : _c2.box;
@@ -25312,6 +25982,170 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         const z = ((_d2 = run.scene().zones) != null ? _d2 : []).find((x) => x.id === sel);
         if (z) overlay.append(outline(doc, "tbsim__sel", z));
       }
+      drawFocus();
+    }
+    function closeButton() {
+      const b = h(doc, "button", "tbsim__hintx");
+      b.type = "button";
+      b.setAttribute("aria-label", "\u0417\u0430\u043A\u0440\u044B\u0442\u044C \u043F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0443");
+      const svg = doc.createElementNS(SVG_NS, "svg");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("aria-hidden", "true");
+      for (const d of ["M18 6 6 18", "m6 6 12 12"]) {
+        const path = doc.createElementNS(SVG_NS, "path");
+        path.setAttribute("d", d);
+        path.setAttribute("fill", "none");
+        path.setAttribute("stroke", "currentColor");
+        path.setAttribute("stroke-width", "2");
+        path.setAttribute("stroke-linecap", "round");
+        svg.appendChild(path);
+      }
+      b.append(svg);
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        react(run.closeHint());
+      });
+      return b;
+    }
+    function drawFocus() {
+      var _a2, _b2;
+      overlay.querySelectorAll(".tbsim__focus,.tbsim__focusimg").forEach((n) => n.remove());
+      const f = run.focused();
+      if (!f || run.done() || run.menuView()) return;
+      const scene = run.scene();
+      if (f.startsWith("zone:")) {
+        const z = ((_a2 = scene.zones) != null ? _a2 : []).find((x) => x.id === f.slice(5));
+        if (!z || !run.isActive(z)) return;
+        const m = z.focusMedia !== void 0 ? media.get(z.focusMedia) : void 0;
+        if (m) {
+          const img = h(doc, "img", "tbsim__focusimg");
+          img.alt = "";
+          img.draggable = false;
+          img.src = options.mediaUrl(m.file);
+          place(img, boundsOf(z));
+          overlay.append(img);
+          return;
+        }
+        overlay.append(focusRing(z));
+        return;
+      }
+      const p = ((_b2 = scene.fields) != null ? _b2 : []).find((x) => x.field === f.slice(6));
+      const def = p ? fieldDefs.get(p.field) : void 0;
+      const box = p ? placeBox(p) : null;
+      if (!p || !def || !box || def.kind === "text") return;
+      overlay.append(focusRing(box));
+    }
+    function focusRing(shape) {
+      const r = { ...DEFAULT_RING, ...look.focusRing };
+      const el = outline(doc, "tbsim__focus", shape);
+      el.style.outlineColor = r.color;
+      el.style.outlineWidth = `${r.width}px`;
+      el.style.outlineOffset = `${r.offset}px`;
+      const poly = el.querySelector("polygon");
+      if (poly) {
+        poly.setAttribute("stroke", r.color);
+        poly.setAttribute("stroke-width", String(r.width));
+      }
+      return el;
+    }
+    function syncFocus() {
+      var _a2;
+      if (run.done()) return;
+      const f = run.focused();
+      const want = (f == null ? void 0 : f.startsWith("field:")) && !run.menuView() ? inputs.get(f.slice(6)) : void 0;
+      const active = scope.activeElement;
+      if (want) {
+        if (active !== want && want.style.visibility !== "hidden" && want.tabIndex >= 0 && want.isConnected) want.focus();
+      } else if ((_a2 = active == null ? void 0 : active.classList) == null ? void 0 : _a2.contains("tbsim__input")) {
+        active.blur();
+      }
+    }
+    const menuById = new Map(scenario.menus.map((m) => [m.id, m]));
+    const recolored = /* @__PURE__ */ new Map();
+    function drawMenu(view) {
+      if (view.root !== null) {
+        const frame2 = view.rootItems.find((f) => f.item === view.root);
+        const under = frame2 ? elementUnder(frame2) : null;
+        if (frame2) highlight(view.menu, frame2, under ? { media: under.media, ...elementBox(under, media) } : null);
+      }
+      for (const level of view.levels) {
+        const m = media.get(level.media);
+        if (!m) continue;
+        const img = h(doc, "img", "tbsim__menu");
+        img.alt = "";
+        img.draggable = false;
+        img.src = options.mediaUrl(m.file);
+        place(img, { x: level.x, y: level.y, w: m.w, h: m.h });
+        overlay.append(img);
+        const frame2 = level.highlight !== null ? level.items.find((f) => f.item === level.highlight) : void 0;
+        if (frame2) highlight(level.menu, frame2, { media: level.media, x: level.x, y: level.y, w: m.w, h: m.h });
+      }
+    }
+    function elementUnder(frame2) {
+      var _a2, _b2;
+      const els = [...(_a2 = run.scene().elements) != null ? _a2 : []].reverse();
+      return (_b2 = els.find((el) => {
+        if (!run.isVisible(el.id)) return false;
+        const b = elementBox(el, media);
+        return frame2.x >= b.x && frame2.y >= b.y && frame2.x + frame2.w <= b.x + b.w && frame2.y + frame2.h <= b.y + b.h;
+      })) != null ? _b2 : null;
+    }
+    function highlight(menuId, frame2, source) {
+      var _a2, _b2;
+      const def = menuById.get(menuId);
+      const pairs = (_b2 = (_a2 = def == null ? void 0 : def.look) == null ? void 0 : _a2.recolor) != null ? _b2 : [];
+      const src = source ? media.get(source.media) : void 0;
+      if (pairs.length && source && src) {
+        const key = `${source.media}|${source.x},${source.y}|${frame2.x},${frame2.y},${frame2.w},${frame2.h}`;
+        let c = recolored.get(key);
+        if (!c) {
+          c = h(doc, "canvas", "tbsim__menu");
+          c.width = frame2.w;
+          c.height = frame2.h;
+          const target = c;
+          const img = h(doc, "img");
+          img.crossOrigin = "anonymous";
+          img.addEventListener("load", () => {
+            var _a3;
+            const ctx = target.getContext("2d");
+            if (!ctx) return;
+            const kx = img.naturalWidth / source.w || 1;
+            const ky = img.naturalHeight / source.h || 1;
+            ctx.drawImage(img, (frame2.x - source.x) * kx, (frame2.y - source.y) * ky, frame2.w * kx, frame2.h * ky, 0, 0, frame2.w, frame2.h);
+            try {
+              const data = ctx.getImageData(0, 0, frame2.w, frame2.h);
+              recolorPixels(data.data, pairs, (_a3 = def == null ? void 0 : def.look) == null ? void 0 : _a3.tolerance);
+              ctx.putImageData(data, 0, 0);
+            } catch (e) {
+              recolored.delete(key);
+              target.replaceWith(selectionBox(def, frame2));
+            }
+          });
+          img.src = options.mediaUrl(src.file);
+          place(c, frame2);
+          recolored.set(key, c);
+        }
+        overlay.append(c);
+        return;
+      }
+      overlay.append(selectionBox(def, frame2));
+    }
+    function selectionBox(def, frame2) {
+      var _a2, _b2;
+      const title = (_b2 = (_a2 = def == null ? void 0 : def.items.find((i) => i.id === frame2.item)) == null ? void 0 : _a2.title) != null ? _b2 : "";
+      const el = h(doc, "div", "tbsim__menusel", title);
+      place(el, frame2);
+      el.style.fontSize = `${Math.round(frame2.h * 0.45)}px`;
+      return el;
+    }
+    function menuItemAt(view, x, y) {
+      const inside = (f2) => x >= f2.x && y >= f2.y && x < f2.x + f2.w && y < f2.y + f2.h;
+      for (let i = view.levels.length - 1; i >= 0; i--) {
+        const f2 = view.levels[i].items.find(inside);
+        if (f2) return { menu: view.levels[i].menu, item: f2.item, root: false };
+      }
+      const f = view.rootItems.find(inside);
+      return f ? { menu: view.menu, item: f.item, root: true } : null;
     }
     function drawBar() {
       const c = run.counters();
@@ -25334,6 +26168,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       drawFields();
       drawOverlay();
       drawBar();
+      syncFocus();
       armDue();
       (_a2 = options.onProtocol) == null ? void 0 : _a2.call(options, run.result().events);
     }
@@ -25460,9 +26295,19 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     });
     let hovered = null;
     canvas.addEventListener("mousemove", (e) => {
-      var _a2;
+      var _a2, _b2;
       if (run.done()) return;
       const p = stagePoint(e);
+      const view = run.menuView();
+      if (view) {
+        const at = menuItemAt(view, p.x, p.y);
+        const item = at ? (_a2 = menuById.get(at.menu)) == null ? void 0 : _a2.items.find((i) => i.id === at.item) : void 0;
+        if (at && (item == null ? void 0 : item.submenu) !== void 0 && !view.levels.some((l) => l.item === at.item) && (!at.root || view.levels.length > 0)) {
+          const r = run.openMenu(at.menu, at.item, "pointer");
+          if (r) react(r);
+        }
+        return;
+      }
       const z = zoneAt(p.x, p.y, "hover");
       if (hovered && hovered.id === (z == null ? void 0 : z.id)) return;
       if (hovered) cancel(hovered.timer);
@@ -25470,7 +26315,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         hovered = null;
         const r = run.trigger(z.id);
         if (r) react(r);
-      }, (_a2 = z.hoverMs) != null ? _a2 : DEFAULT_HOVER_MS) } : null;
+      }, (_b2 = z.hoverMs) != null ? _b2 : DEFAULT_HOVER_MS) } : null;
     });
     canvas.addEventListener("mouseleave", () => {
       if (hovered) cancel(hovered.timer);
@@ -25494,9 +26339,16 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         if (r) react(r);
       }
     });
+    let altAlone = false;
     const onKey = (e) => {
       var _a2, _b2, _c2;
       if (run.done() || shell.querySelector(".tbsim__veil")) return;
+      if (e.key === "Alt") {
+        altAlone = true;
+        e.preventDefault();
+        return;
+      }
+      altAlone = false;
       const combo = comboOf(e);
       if (!combo) return;
       if (combo === "Escape" && openList) {
@@ -25505,17 +26357,27 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         return;
       }
       const target = (_b2 = (_a2 = e.composedPath) == null ? void 0 : _a2.call(e)[0]) != null ? _b2 : e.target;
-      const inInput = (_c2 = target == null ? void 0 : target.classList) == null ? void 0 : _c2.contains("tbsim__input");
+      const inInput = ((_c2 = target == null ? void 0 : target.classList) == null ? void 0 : _c2.contains("tbsim__input")) && !run.menuView();
       if (inInput && !/^(Ctrl|Alt|Meta)\+/.test(combo) && combo !== "Escape") return;
       if (inInput && /^(Ctrl|Meta)\+[CVXAZ]$/.test(combo)) return;
       if (/^(Ctrl|Meta)\+S$/.test(combo)) e.preventDefault();
-      const reaction = run.key(combo);
+      if (combo === "Tab" || combo === "Shift+Tab" || combo === "F10" || combo === "Shift+F10" || combo === "ContextMenu") e.preventDefault();
+      const reaction = run.key(combo, e.key.length === 1 ? e.key : void 0);
       if (reaction.kind !== "none") {
         e.preventDefault();
         react(reaction);
       }
     };
+    const onKeyUp = (e) => {
+      if (e.key !== "Alt" || !altAlone) return;
+      altAlone = false;
+      if (run.done() || shell.querySelector(".tbsim__veil")) return;
+      e.preventDefault();
+      const reaction = run.key("Alt");
+      if (reaction.kind !== "none") react(reaction);
+    };
     doc.addEventListener("keydown", onKey);
+    doc.addEventListener("keyup", onKeyUp);
     const tick = setInterval(() => {
       if (!limitMs || run.done()) return;
       const left = limitMs - (clock() - startedAt);
@@ -25538,6 +26400,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         timers.forEach((id) => clearTimeout(id));
         timers.clear();
         doc.removeEventListener("keydown", onKey);
+        doc.removeEventListener("keyup", onKeyUp);
         (_a2 = doc.defaultView) == null ? void 0 : _a2.removeEventListener("resize", onResize);
         fonts == null ? void 0 : fonts.remove();
         shell.remove();
@@ -25580,6 +26443,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     });
   }
   function encodeProtocol(events, durationMs) {
+    var _a, _b;
     if (!Array.isArray(events)) return "";
     const parts = [];
     let last = 0;
@@ -25594,20 +26458,38 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         case "action":
         case "blocked": {
           const keyboard = event.via === "keyboard";
-          if (keyboard) needs(3);
-          const letter = event.type === "action" ? "a" : "b";
-          body = `${keyboard ? letter.toUpperCase() : letter}${escape(event.id)}`;
+          if (keyboard || event.menu !== void 0) needs(3);
+          const letter = event.menu !== void 0 ? event.type === "action" ? "i" : "j" : event.type === "action" ? "a" : "b";
+          const what = event.menu !== void 0 ? `${escape(event.menu)}/${escape(event.id)}` : escape(event.id);
+          body = `${keyboard ? letter.toUpperCase() : letter}${what}`;
           break;
         }
         case "miss":
           body = `m${escape(String(event.x))},${escape(String(event.y))}`;
           break;
         case "value": {
-          const pasted = event.via === "paste";
-          if (pasted) needs(3);
-          body = `${pasted ? "p" : "v"}${escape(event.field)}=${escape(event.value)}`;
+          const letter = event.via === "paste" ? "p" : event.via === "key" ? "q" : "v";
+          if (letter !== "v") needs(3);
+          body = `${letter}${escape(event.field)}=${escape(event.value)}`;
           break;
         }
+        case "focus":
+          body = `k${escape(event.key)}=${escape((_a = event.target) != null ? _a : "")}`;
+          needs(3);
+          break;
+        case "menu": {
+          const keyboard = event.via === "keyboard";
+          needs(3);
+          if (event.open) {
+            const on = event.on !== void 0 ? `=${escape(event.on)}` : "";
+            body = `${keyboard ? "L" : "l"}${escape(event.menu)}/${escape((_b = event.item) != null ? _b : "")}${on}`;
+          } else body = `${keyboard ? "C" : "c"}${escape(event.menu)}`;
+          break;
+        }
+        case "hintclose":
+          body = "h";
+          needs(3);
+          break;
         case "declare":
           body = "d";
           needs(DECLARE_VERSION);
