@@ -3,7 +3,8 @@
  * @description Stage Э8 (PLAN_sim_e8_map.md, tasks 2, 4 and 5): the map draws a card per scene and the lines of the
  * routes, a click on a line selects the milestone that makes it, a double click opens the second level; the second
  * level puts and takes milestones by a click on a zone, a field place or the entry; a recorded run becomes a route that
- * the same run then walks.
+ * the same run then walks. On the second level (finding 7 of the Э8 acceptance) the legend names the marks, the field
+ * places look as fields, Esc goes from a milestone back to «Вехи в сцене», and that panel lists the milestones of the scene.
  */
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -14,6 +15,7 @@ import { addRoute } from "../document/routes";
 import { mergeRecorded, routeIn } from "../document/route-edit";
 import { MapView } from "../map/map-view";
 import { SceneLevel } from "../map/scene-level";
+import { SceneMilestones } from "../inspector/route-panels";
 import { recordedSteps, recordingScenario } from "../run/record";
 import { archiveFilesOf, exampleFull } from "../../../../../tests/helpers/sim-example";
 import { fillCard, saveAndConfirm, startRun, toCardByButton } from "../../../../../tests/helpers/sim-drive";
@@ -60,7 +62,7 @@ describe("второй уровень", () => {
     const route = routeIn(s, MON, "toolbar")!;
     const onToggle = vi.fn();
     const { rerender } = render(
-      <SceneLevel scenario={s} device={v} scene="form" route={route} color="red" selection={null} onSelect={vi.fn()} onToggle={onToggle} onLink={vi.fn()} onBack={vi.fn()} onEdit={vi.fn()} />,
+      <SceneLevel scenario={s} device={v} scene="form" route={route} color="red" selection={null} onSelect={vi.fn()} onToggle={onToggle} onLink={vi.fn()} onBack={vi.fn()} />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Сохранить и закрыть" }));
     expect(onToggle).toHaveBeenLastCalledWith({ zone: "form-save-close" });
@@ -70,7 +72,7 @@ describe("второй уровень", () => {
     fireEvent.pointerUp(screen.getByRole("button", { name: "Вход на сцену" }), { button: 0, pointerId: 1 });
     expect(onToggle).toHaveBeenLastCalledWith("enter");
     rerender(
-      <SceneLevel scenario={s} device={v} scene="form" route={null} color="red" selection={null} onSelect={vi.fn()} onToggle={onToggle} onLink={vi.fn()} onBack={vi.fn()} onEdit={vi.fn()} />,
+      <SceneLevel scenario={s} device={v} scene="form" route={null} color="red" selection={null} onSelect={vi.fn()} onToggle={onToggle} onLink={vi.fn()} onBack={vi.fn()} />,
     );
     expect((screen.getByRole("button", { name: "Сохранить и закрыть" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/Выберите маршрут в дереве/)).toBeTruthy();
@@ -80,12 +82,47 @@ describe("второй уровень", () => {
     const s = exampleFull();
     const onBack = vi.fn();
     render(
-      <SceneLevel scenario={s} device={s.variants[0]} scene="form" route={null} color="red" selection={null} onSelect={vi.fn()} onToggle={vi.fn()} onLink={vi.fn()} onBack={onBack} onEdit={vi.fn()} />,
+      <SceneLevel scenario={s} device={s.variants[0]} scene="form" route={null} color="red" selection={null} onSelect={vi.fn()} onToggle={vi.fn()} onLink={vi.fn()} onBack={onBack} />,
     );
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onBack).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByText("Карта"));
     expect(onBack).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("второй уровень: легенда, поля и «Вехи в сцене»", () => {
+  it("легенда меток, места полей как поля холста; Esc с выделенной вехой возвращает к маршруту", () => {
+    const s = exampleFull();
+    const v = s.variants[0];
+    const route = routeIn(s, MON, "toolbar")!;
+    const m = route.milestones.find((x) => x.scene === "form")!;
+    const onSelect = vi.fn();
+    const onBack = vi.fn();
+    const { container } = render(
+      <SceneLevel scenario={s} device={v} scene="form" route={route} color="red" selection={{ kind: "milestone", device: MON, route: route.id, milestone: m.id }} onSelect={onSelect} onToggle={vi.fn()} onLink={vi.fn()} onBack={onBack} />,
+    );
+    const legend = container.querySelector(".tb-simed-scenelegend")!;
+    for (const word of [route.title, "веха", "вход в сцену", "выход из сцены", "следующая веха"]) expect(legend.textContent).toContain(word);
+    expect(container.querySelectorAll(".tb-simed-level__target--field").length).toBeGreaterThan(0);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onSelect).toHaveBeenCalledWith({ kind: "route", device: MON, route: route.id });
+    expect(onBack).not.toHaveBeenCalled();
+  });
+
+  it("«Вехи в сцене» перечисляет вехи сцены с их видом; клик по строке выделяет веху", () => {
+    const s = exampleFull();
+    const v = s.variants[0];
+    const route = routeIn(s, MON, "toolbar")!;
+    const mine = route.milestones.filter((x) => x.scene === "form");
+    const onSelect = vi.fn();
+    render(<SceneMilestones scenario={s} device={v} route={route} scene="form" onSelect={onSelect} />);
+    expect(screen.getByText("Вехи в сцене")).toBeTruthy();
+    const rows = screen.getAllByRole("button");
+    expect(rows).toHaveLength(mine.length);
+    expect(screen.getAllByText("ввод в поле").length).toBeGreaterThan(0);
+    fireEvent.click(rows[0]);
+    expect(onSelect).toHaveBeenCalledWith({ kind: "milestone", device: MON, route: route.id, milestone: mine[0].id });
   });
 });
 

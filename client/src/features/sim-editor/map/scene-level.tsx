@@ -10,10 +10,14 @@
  * A click on a zone, a field place or the entry circle puts a milestone of the route there, a click on it again takes
  * it away (card 10.14); a click on a flag selects the milestone (card 10.17); dragging from a flag, or from the entry
  * circle, to another flag or to the exit circle draws an order arrow (cards 10.15, 10.16). Without a route chosen
- * nothing is put: the line of the mode says to pick one in the tree. Esc and «Карта» in the crumbs lead back to the map.
+ * nothing is put: the line of the mode says to pick one in the tree. Esc and «Карта» in the crumbs lead back to the map;
+ * with a milestone selected Esc first goes back to the milestones of the scene (finding 7 of the Э8 acceptance).
+ *
+ * Under the crumbs stands the legend of the marks; the field places are drawn as the fields of the canvas, the zones
+ * dashed and faded. «Редактировать сцену» and the route shown stand on the toolbar of the window (finding 7).
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Breadcrumbs, Button, Text } from "@skillum/ui-kit";
+import { Breadcrumbs, Text } from "@skillum/ui-kit";
 import type { EventRef, Milestone, Route, Scenario, Variant } from "@shared/sim/contract";
 import { boundsOf } from "@shared/sim/geometry";
 import { sameOn } from "@shared/sim/routes";
@@ -38,8 +42,6 @@ export interface SceneLevelProps {
   onLink: (from: string, to: string) => void;
   /** «Карта» in the crumbs and Esc. */
   onBack: () => void;
-  /** «Редактировать сцену». */
-  onEdit: () => void;
 }
 
 /** A target of the scene a milestone can stand on, with its box in scene pixels. */
@@ -49,6 +51,8 @@ interface Target {
   title: string;
   box: { x: number; y: number; w: number; h: number };
   round: boolean;
+  /** A field place: drawn as the fields of the canvas. */
+  field?: boolean;
 }
 
 /** How far a pointer moves before a press on a flag becomes a drag. */
@@ -84,7 +88,10 @@ export function SceneLevel(p: SceneLevelProps) {
       if (e.key !== "Escape" || document.querySelector(".ou-modal-root")) return;
       e.preventDefault();
       e.stopPropagation();
+      const s = p.selection;
       if (drag) setDrag(null);
+      // A selected milestone of the route: back to the milestones of the scene, the map is one more Esc.
+      else if (s?.kind === "milestone" && p.route && s.route === p.route.id) p.onSelect({ kind: "route", device: p.device.id, route: p.route.id });
       else p.onBack();
     };
     window.addEventListener("keydown", onKey, true);
@@ -98,7 +105,7 @@ export function SceneLevel(p: SceneLevelProps) {
     })),
     ...(sc.fields ?? []).filter((f) => !f.hidden && f.x !== undefined && f.y !== undefined && f.w !== undefined && f.h !== undefined).map((f) => ({
       key: `field:${f.field}`, on: { field: f.field } as EventRef, title: scenario.fields?.find((x) => x.id === f.field)?.title ?? f.field,
-      box: { x: f.x!, y: f.y!, w: f.w!, h: f.h! }, round: false,
+      box: { x: f.x!, y: f.y!, w: f.w!, h: f.h! }, round: false, field: true,
     })),
   ];
   const mine = (p.route?.milestones ?? []).filter((m) => m.scene === p.scene);
@@ -166,16 +173,18 @@ export function SceneLevel(p: SceneLevelProps) {
 
   return (
     <div className="tb-simed-level">
-      <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
-        <Breadcrumbs items={[{ label: "Карта", onClick: (e) => { e.preventDefault(); p.onBack(); } }, { label: title }]} />
-        <span className="ou-grow" />
+      <Breadcrumbs items={[{ label: "Карта", onClick: (e) => { e.preventDefault(); p.onBack(); } }, { label: title }]} />
+      <div className="tb-simed-scenelegend" aria-label="Легенда">
         {p.route && (
-          <span className="tb-simed-maplayers">
-            <span className="tb-simed-layer__swatch" style={{ background: p.color }} />
-            <Text variant="body-s">{p.route.title}</Text>
+          <span className="tb-simed-scenelegend__item">
+            <span className="tb-simed-scenelegend__line" style={{ borderTopColor: p.color }} />
+            {p.route.title}
           </span>
         )}
-        <Button variant="ghost" size="s" leadingIcon={<Icon name="pencil" size={14} />} onClick={p.onEdit} title="Редактировать сцену (Alt+1)">Редактировать сцену</Button>
+        <span className="tb-simed-scenelegend__item"><span className="tb-simed-scenelegend__disc"><Icon name="flag" size={10} /></span>веха</span>
+        <span className="tb-simed-scenelegend__item"><span className="tb-simed-scenelegend__ring" />вход в сцену</span>
+        <span className="tb-simed-scenelegend__item"><span className="tb-simed-scenelegend__dot" />выход из сцены</span>
+        <span className="tb-simed-scenelegend__item"><Icon name="arrow-right" size={14} />следующая веха</span>
       </div>
       <Text variant="body-s" tone="muted">{hint}</Text>
       <div ref={box} className={`tb-simed-level__stage${p.route ? "" : " is-idle"}`} style={{ ["--tb-route" as string]: p.color }}>
@@ -194,7 +203,7 @@ export function SceneLevel(p: SceneLevelProps) {
               <button
                 key={t.key}
                 type="button"
-                className={`tb-simed-level__target${hasOn(t.on) ? " is-on" : ""}`}
+                className={`tb-simed-level__target${t.field ? " tb-simed-level__target--field" : ""}${hasOn(t.on) ? " is-on" : ""}`}
                 style={{ left: t.box.x, top: t.box.y, width: t.box.w, height: t.box.h, borderRadius: t.round ? "50%" : undefined, borderWidth: 2 / k }}
                 title={`${t.title}${hasOn(t.on) ? " — веха маршрута, клик убирает" : ""}`}
                 aria-label={t.title}

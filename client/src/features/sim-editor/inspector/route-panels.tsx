@@ -7,7 +7,8 @@
  * come from the Web Worker of the window: while it computes, the numbers read «Считается…».
  *
  * Stage Э8 (PLAN_sim_e8_map.md; cards 10.7, 10.16, 10.17, 11.6) adds the properties of one milestone — a transition of
- * the map, a milestone inside a scene or the entry — and «Записать прогоном» / «Записать маршрут».
+ * the map, a milestone inside a scene or the entry — and «Записать прогоном» / «Записать маршрут». On the second level of
+ * the map the route shows «Вехи в сцене» (card 10.14, finding 7 of the Э8 acceptance): the milestones of the open scene.
  */
 import { Button, DataGrid, EmptyState, FormField, Select, Text, Tooltip, type DataGridColumn } from "@skillum/ui-kit";
 import type { Milestone, Route, Scenario, Variant } from "@shared/sim/contract";
@@ -278,6 +279,82 @@ export function RouteSummary(p: RouteSummaryProps) {
         <Button variant="secondary" size="s" leadingIcon={<Icon name="circle-dot" />} disabled={!p.onRecord || !!p.recordHint} title={p.recordHint ?? undefined} onClick={p.onRecord}>Записать маршрут</Button>
       </div>
     </>
+  );
+}
+
+/** Props of {@link SceneMilestones}. */
+export interface SceneMilestonesProps {
+  scenario: Scenario;
+  device: Variant;
+  route: Route;
+  /** The scene open on the second level of the map. */
+  scene: string;
+  onSelect: (sel: Selection) => void;
+}
+
+/**
+ * What a milestone inside a scene is, in the words of card 10.14.
+ *
+ * @param m - The milestone.
+ * @returns «ввод в поле», «клик», «сочетание клавиш», «пункт меню» or «вход в сцену».
+ */
+function milestoneKind(m: Milestone): string {
+  const on = m.on;
+  if (on === "enter") return "вход в сцену";
+  if ("field" in on) return "ввод в поле";
+  if ("zone" in on) return "клик";
+  if ("key" in on) return "сочетание клавиш";
+  return "пункт меню";
+}
+
+/**
+ * «Вехи в сцене» of a route on the second level of the map (card 10.14): the milestones of the scene with their kind;
+ * a row selects its milestone, Esc on the map comes back here.
+ *
+ * @param p - The route, the scene and the selection.
+ * @returns The panel.
+ */
+export function SceneMilestones(p: SceneMilestonesProps) {
+  const { scenario, device, route } = p;
+  const color = routeColor(Math.max(0, (device.routes ?? []).findIndex((x) => x.id === route.id)));
+  const sc = device.scenes.find((x) => x.id === p.scene);
+  const mine = route.milestones.filter((m) => m.scene === p.scene);
+  const ids = new Set([...mine.map((m) => m.id), `in:${p.scene}`, `out:${p.scene}`]);
+  const ordered = (route.links ?? []).some((l) => ids.has(l.from) && ids.has(l.to));
+  return (
+    <div className="ou-formgroup ou-formgroup--one">
+      <div>
+        <Text variant="caption" tone="muted">{`Маршрут «${route.title}»`}</Text>
+        <h2 className="ou-text ou-text--heading-m">{sc?.title ?? p.scene}</h2>
+      </div>
+      <h3 className="ou-text ou-text--heading-s">Вехи в сцене</h3>
+      {mine.length ? (
+        <div className="ou-stack ou-stack--gap-0">
+          {mine.map((m) => (
+            <div
+              key={m.id}
+              className="tb-simed-routescene"
+              role="button"
+              tabIndex={0}
+              onClick={() => p.onSelect({ kind: "milestone", device: device.id, route: route.id, milestone: m.id })}
+              onKeyDown={(e) => { if (e.key === "Enter") p.onSelect({ kind: "milestone", device: device.id, route: route.id, milestone: m.id }); }}
+            >
+              <span style={{ display: "inline-flex", color }}><Icon name="flag" size={14} /></span>
+              <Text variant="body-s">{m.on === "enter" ? "Вход в сцену" : milestoneTitle(scenario, device, m)}</Text>
+              <span className="ou-grow" />
+              <Text variant="caption" tone="muted">{milestoneKind(m)}</Text>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <Text variant="body-s" tone="muted">Вех в этой сцене нет: клик по зоне, полю или кружку входа ставит веху.</Text>
+      )}
+      <Text variant="caption" tone="muted">
+        {ordered
+          ? "Вехи ставятся маршруту, выделенному в дереве. Стрелки задают порядок; веха без стрелок засчитывается в любой момент."
+          : "Вехи ставятся маршруту, выделенному в дереве. Стрелок нет — вехи засчитываются в любом порядке."}
+      </Text>
+    </div>
   );
 }
 

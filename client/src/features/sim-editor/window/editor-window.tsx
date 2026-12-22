@@ -2423,6 +2423,19 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       center = <EmptyState title="Карта" description="На карте пока нет сцен: загрузите скриншоты — каждый станет сценой" />;
     } else if (mapScene && mapDev.scenes.some((x) => x.id === mapScene)) {
       const level = mapScene;
+      mapTools = {
+        routes: (mapDev.routes ?? []).map((r, i) => ({ id: r.id, title: r.title, color: routeColor(i) })),
+        route: routeId,
+        onRoute: (id) => dispatch({
+          type: "select",
+          where: id
+            ? { kind: "route", device: mapDev.id, route: id }
+            : { kind: "section", section: "routes", device: present.variants.length > 1 ? mapDev.id : undefined },
+        }),
+        scale: 1,
+        onZoom: () => undefined,
+        level: { onEdit: () => { dispatch({ type: "select", where: { kind: "scene", device: mapDev.id, scene: level } }); setView("scene"); } },
+      };
       center = (
         <SceneLevel
           scenario={present}
@@ -2446,7 +2459,6 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
             if (d) apply("Стрелка порядка вех", () => d);
           }}
           onBack={() => setMapScene(null)}
-          onEdit={() => { dispatch({ type: "select", where: { kind: "scene", device: mapDev.id, scene: level } }); setView("scene"); }}
         />
       );
     } else {
@@ -2475,7 +2487,11 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           route={routeId}
           pending={pending}
           onSelect={(where) => dispatch({ type: "select", where })}
-          onOpenScene={setMapScene}
+          onOpenScene={(scene) => {
+            // The route stays selected: on the second level the properties show «Вехи в сцене» (card 10.14).
+            if (routeId) dispatch({ type: "select", where: { kind: "route", device: mapDev.id, route: routeId } });
+            setMapScene(scene);
+          }}
           onLink={(from, to, at) => onMapLink(mapDev.id, from, to, at)}
           onLinkDrag={(from) => setLinkDrag(from ? { device: mapDev.id, from } : null)}
         />
@@ -2722,6 +2738,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
               scenario={present}
               selection={pipette ? pipette.sel : linkSel ?? sel}
               routeHint={linkSel ? linkHint : null}
+              level={view === "map" && mapScene && variant ? { device: variant.id, scene: mapScene } : null}
               pipette={pipetteHost}
               onRenameScene={(d, x, title) => apply("Переименовать сцену", (doc) => renameScene(doc, d, x, title))}
               onMakeStart={(d, x) => apply("Сделать сцену стартовой", (doc) => setStartScene(doc, d, x))}
