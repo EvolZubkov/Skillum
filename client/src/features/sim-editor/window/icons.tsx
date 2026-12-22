@@ -15,7 +15,7 @@ import {
   Loader, Check, GripVertical, UserPen, AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal,
   AlignCenterHorizontal, AlignEndHorizontal, AlignVerticalSpaceAround, Split, CornerDownRight, CircleDashed, ListX, Regex, Bold, Italic, TextAlignStart, TextAlignCenter, TextAlignEnd, Pipette, Type, RefreshCw,
   ListOrdered, Focus, Flag, FlaskConical, PanelTop, Info, Map as MapIcon, ArrowRightLeft, LogIn, LogOut, Funnel, Search,
-  SquareTerminal, Database, Terminal, Workflow,
+  SquareTerminal, Database, Terminal, Workflow, Layers2, KeyRound, PenLine, Eraser, Text as TextIcon, CornerDownLeft, SquarePlus,
   type LucideProps,
 } from "lucide-react";
 
@@ -43,6 +43,8 @@ const ICONS: Record<string, ComponentType<LucideProps>> = {
   "circle-dashed": CircleDashed, "list-x": ListX, regex: Regex, bold: Bold, italic: Italic, "text-align-start": TextAlignStart,
   "text-align-center": TextAlignCenter, "text-align-end": TextAlignEnd, pipette: Pipette, type: Type, "refresh-cw": RefreshCw, info: Info,
   "square-terminal": SquareTerminal, database: Database, terminal: Terminal, workflow: Workflow,
+  "layers-2": Layers2, "key-round": KeyRound, "pen-line": PenLine, eraser: Eraser, text: TextIcon, "corner-down-left": CornerDownLeft,
+  "square-plus": SquarePlus,
 };
 
 /**

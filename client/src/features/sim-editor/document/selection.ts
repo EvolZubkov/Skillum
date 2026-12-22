@@ -49,7 +49,13 @@ export type Selection =
    * A command of a console dictionary: `command` — its address, `<command>` or `<command>/<subcommand>` (stage К2,
    * cards 17.3–17.5). The console itself and its modes are the `console` place of the checks.
    */
-  | { kind: "consoleCommand"; console: string; command: string };
+  | { kind: "consoleCommand"; console: string; command: string }
+  /**
+   * A command of the session graph (stage К2, cards 17.6, 17.9, 17.10): `command` — its dictionary address in `mode`
+   * (absent — the card «Во всех режимах»); `to` — the arrow by which it moves the session into that mode, absent — the
+   * command on the spot.
+   */
+  | { kind: "consoleScope"; console: string; mode?: string; command: string; to?: string };
 
 /**
  * A stable string of a selection, for tree keys and comparison.

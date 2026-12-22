@@ -36,6 +36,9 @@ import type { FocusItem } from "../document/focus-order";
 import { LookPanel } from "./look-panel";
 import { ConsolePanel } from "../console/console-panel";
 import { CommandPanel } from "../console/command-panel";
+import { ModePanel } from "../console/mode-panel";
+import { ScopePanel } from "../console/scope-panel";
+import { commandText } from "../document/consoles";
 import { DevicePanel } from "./device-panel";
 import { shotText } from "./device-dialogs";
 import { shotMismatch } from "../document/devices";
@@ -111,6 +114,14 @@ export function inspectorHead(s: Scenario, sel: Selection): InspectorHead {
       const icon = cmd?.pattern !== undefined ? "regex" : "terminal";
       if (sub === undefined) return { parent: `${title} › Команда`, title: cmd?.name ?? top, mono: true, icon };
       return { parent: `${title} › ${(c && commandAt(c, top)?.name) ?? top} › Подкоманда`, title: cmd?.name ?? sub, mono: true, icon };
+    }
+    case "consoleScope": {
+      const c = consoleOf(s, sel.console);
+      const title = c?.title ?? sel.console;
+      const text = c ? commandText(c, sel.command) : sel.command;
+      if (sel.to !== undefined) return { parent: `${title} › Переход`, title: text, mono: true, icon: "arrow-right" };
+      const where = sel.mode === undefined ? "Во всех режимах" : c?.modes.find((m) => m.id === sel.mode)?.title ?? sel.mode;
+      return { parent: `${title} › ${where} › Команда на месте`, title: text, mono: true, icon: "corner-down-left" };
     }
     case "consolePlace": {
       const sc = device?.scenes.find((x) => x.id === sel.scene);
@@ -302,6 +313,11 @@ export interface InspectorProps {
   onAddConsoleCommand?: (console: string) => void;
   /** «Добавить подкоманду» of a dictionary command: a new subcommand, opened (card 17.3). */
   onAddConsoleSub?: (console: string, command: string) => void;
+  /** «Открыть граф» of a console (cards 17.1, 17.6). */
+  onOpenConsoleGraph?: (console: string) => void;
+  /** «Добавить команду на месте» and «Добавить переход» of a mode: the window offers the choices at a point (card 17.6). */
+  onModeAddHere?: (console: string, mode: string, at: { x: number; y: number }) => void;
+  onModeAddOut?: (console: string, mode: string, at: { x: number; y: number }) => void;
 }
 
 /** The inspector. */
@@ -595,9 +611,39 @@ export function Inspector(p: InspectorProps) {
             pipette={p.pipette ?? { key: null, toggle: () => {} }}
             onSelect={p.onSelect}
             onAddCommand={() => p.onAddConsoleCommand?.(c.id)}
+            onOpenGraph={() => p.onOpenConsoleGraph?.(c.id)}
             commands={sel.kind === "section" && sel.section === "consoleCommands"}
           />
         )}
+      </div>
+    );
+  }
+  if (sel.kind === "console" && sel.mode !== undefined) {
+    const c = p.scenario.consoles?.find((x) => x.id === sel.console);
+    const m = c?.modes.find((x) => x.id === sel.mode);
+    return (
+      <div className="ou-formgroup ou-formgroup--one">
+        {heading}
+        {c && m && (
+          <ModePanel
+            scenario={p.scenario}
+            console={c}
+            mode={m}
+            apply={p.applyMerged}
+            onSelect={p.onSelect}
+            onAddHere={(at) => p.onModeAddHere?.(c.id, m.id, at)}
+            onAddOut={(at) => p.onModeAddOut?.(c.id, m.id, at)}
+          />
+        )}
+      </div>
+    );
+  }
+  if (sel.kind === "consoleScope") {
+    const c = p.scenario.consoles?.find((x) => x.id === sel.console);
+    return (
+      <div className="ou-formgroup ou-formgroup--one">
+        {heading}
+        {c && <ScopePanel console={c} sel={sel} onSelect={p.onSelect} />}
       </div>
     );
   }

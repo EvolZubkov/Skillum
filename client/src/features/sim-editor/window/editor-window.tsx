@@ -116,8 +116,12 @@ import {
   addMenuDef, framePick, framesBlocked, levelMenu, placeLevel, placeMenu, removeLevel, removeMenuDef, removeMenuPlace, setItemFrame, setLevel, setMenuDef,
 } from "../document/menus";
 import {
-  consoleAction, consoleRowMenu, hiddenAction, insertConsoleItems, isConsoleRow, renameAction, type ConsoleAction,
+  consoleAction, consoleRowMenu, hiddenAction, insertConsoleItems, isConsoleRow, modeCommandItems, renameAction, targetModeItems,
+  type ConsoleAction,
 } from "../console/console-actions";
+import { ConsoleGraph } from "../console/graph-view";
+import { autoLayout } from "../console/graph-model";
+import { addMode, addTransition, consoleOf, setMode } from "../document/consoles";
 import type { MenuPick, MenuView } from "../canvas/menu-layer";
 import { focusOrder } from "@shared/sim/focus";
 import { addBranch, makeFinale, reactionsOfEvent, withEvent } from "../document/reactions";
@@ -133,7 +137,7 @@ import { readPanels, togglePart, writePanels, type PanelPrefs } from "./panels";
 import { PopupMenu } from "./popup-menu";
 import { saveStatus } from "./save-status";
 import { Dock, scenarioSummary } from "./statusbar";
-import { Toolbar, type EditorView, type MapTools } from "./toolbar";
+import { Toolbar, type ConsoleTools, type EditorView, type MapTools } from "./toolbar";
 import { useChecks } from "./use-checks";
 import { RunLayer, type RunStart } from "../run/run-layer";
 import { downloadRunProtocol } from "../run/export-protocol";
@@ -626,6 +630,18 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   /** The map of a device, while it is shown: the scale buttons of the toolbar drive it (finding 6 of the Э8 acceptance). */
   const mapView = useRef<MapViewHandle>(null);
   const [mapScale, setMapScale] = useState(1);
+  /**
+   * The console whose session graph the «Сцена» view shows in place of the canvas (card 17.6): a mode or a command of
+   * the graph selected, or «Открыть граф»; anything that stands on a scene brings the canvas back.
+   */
+  const [graph, setGraph] = useState<string | null>(null);
+  const graphView = useRef<MapViewHandle>(null);
+  const [graphScale, setGraphScale] = useState(1);
+  /** A new arrow of the graph waiting for its command in the menu, or the mode and command of «Добавить переход». */
+  const [graphLink, setGraphLink] = useState<{ console: string; from: string; to: string } | null>(null);
+  const graphLinkRef = useRef(graphLink);
+  graphLinkRef.current = graphLink;
+  const graphOut = useRef<{ console: string; from: string; at: { x: number; y: number }; command?: string } | null>(null);
   const [tool, setTool] = useState<CanvasTool>("select");
   const [showZones, setShowZones] = useState(true);
   const [showFields, setShowFields] = useState(true);
@@ -812,7 +828,19 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const runScene = device === runDevice ? shownScene : undefined;
   const objs = selectedObjects(st);
   const objects = objectsOf(objs);
-  const sceneOpen = view === "scene" && !noScenes && !!device && !!shownScene;
+  // The graph of a console follows the selection: a mode or a command of the graph opens it, a scene object closes it.
+  useEffect(() => {
+    if (!sel) return;
+    if ((sel.kind === "console" && sel.mode !== undefined) || sel.kind === "consoleScope") {
+      setGraph(sel.console);
+      if (view !== "scene") setView("scene");
+    } else if ("scene" in sel || sel.kind === "sceneFolder" || sel.kind === "device" || sel.kind === "stage") setGraph(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new selection moves the centre
+  }, [sel]);
+  // The menu of a new arrow closed without a choice: the arrow goes.
+  useEffect(() => { if (!menu && graphLink) setGraphLink(null); }, [menu, graphLink]);
+  const graphCon = view === "scene" && graph !== null ? consoleOf(present, graph) : undefined;
+  const sceneOpen = view === "scene" && !graphCon && !noScenes && !!device && !!shownScene;
   /**
    * «Расставить рамки» of the selected menu place (`level` absent), level or context menu — from the inspector or by a
    * double click on the picture on the canvas (cards 7.4, 7.5): the pick starts at the first item without a frame.
@@ -1799,6 +1827,39 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       return;
     }
     if (cmd === "pickField") { if (arg) placePending(arg); return; }
+    // The session graph (card 17.6): «Открыть граф», the command of a new arrow, «Добавить переход».
+    if (cmd === "openConsoleGraph") {
+      const id = cur && "console" in cur ? cur.console : undefined;
+      if (!id) return;
+      if (cur?.kind === "consolePlace") dispatch({ type: "select", where: { kind: "console", console: id } });
+      setGraph(id);
+      setView("scene");
+      return;
+    }
+    if (cmd === "consoleLink") {
+      const l = graphLinkRef.current;
+      setGraphLink(null);
+      if (!l || !arg) return;
+      const r = addTransition(doc, l.console, l.from, arg, l.to);
+      if (r) apply("Добавить переход", () => r.scenario, { kind: "consoleScope", console: l.console, mode: l.from, command: arg, to: l.to });
+      return;
+    }
+    if (cmd === "consoleOutCmd") {
+      const o = graphOut.current;
+      if (!o || !arg) return;
+      graphOut.current = { ...o, command: arg };
+      const at = o.at;
+      setTimeout(() => setMenu({ label: "В режим", head: { title: "В режим" }, at, entries: targetModeItems(stRef.current.history.present, o.console, o.from) }), 0);
+      return;
+    }
+    if (cmd === "consoleOutTo") {
+      const o = graphOut.current;
+      graphOut.current = null;
+      if (!o?.command || !arg) return;
+      const r = addTransition(doc, o.console, o.from, o.command, arg);
+      if (r) apply("Добавить переход", () => r.scenario, { kind: "consoleScope", console: o.console, mode: o.from, command: o.command, to: arg });
+      return;
+    }
     // «Новое поле ▸» of the field pick: the window of card 5.10, the field stands in the waiting frame.
     if (cmd === "pickNewField") { if (arg) setNewField(arg as FieldKind); return; }
     // Consoles (stage К2): their rows, «Вставка › Консоль ▸» and Delete on a console row.
@@ -2059,9 +2120,9 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "toolEllipse": setTool("ellipse"); return;
       case "toolPolygon": setTool("polygon"); return;
       case "showZones": setShowZones((v) => !v); return;
-      case "fitWindow": if (mapView.current) mapView.current.fit(); else canvas.current?.fit(); return;
-      case "zoomIn": if (mapView.current) mapView.current.zoom(1); else canvas.current?.zoom(1); return;
-      case "zoomOut": if (mapView.current) mapView.current.zoom(-1); else canvas.current?.zoom(-1); return;
+      case "fitWindow": if (graphView.current) graphView.current.fit(); else if (mapView.current) mapView.current.fit(); else canvas.current?.fit(); return;
+      case "zoomIn": if (graphView.current) graphView.current.zoom(1); else if (mapView.current) mapView.current.zoom(1); else canvas.current?.zoom(1); return;
+      case "zoomOut": if (graphView.current) graphView.current.zoom(-1); else if (mapView.current) mapView.current.zoom(-1); else canvas.current?.zoom(-1); return;
       default:
     }
     switch (cmd) {
@@ -2216,6 +2277,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           const dev = devOf(doc, cur);
           if (dev) dispatch({ type: "select", where: { kind: "scene", device: dev, scene: mapScene } });
         }
+        // On the graph of a console: back to the canvas.
+        if (view === "scene") setGraph(null);
         setView("scene");
         break;
       case "viewMap":
@@ -2769,6 +2832,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
 
   let center: React.ReactNode;
   let mapTools: MapTools | undefined;
+  let graphTools: ConsoleTools | undefined;
   let optimum: { route: string; scenes: string[] } | null = null;
   // Only the routes the device still has: a deleted route leaves the kept choice, a new one starts shown.
   const layersOf = (d: { id: string; routes?: { id: string }[] }) => (layers[d.id] ?? []).filter((id) => d.routes?.some((r) => r.id === id));
@@ -2934,6 +2998,45 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         onFiles={loadLibrary}
       />
     );
+  } else if (graphCon) {
+    const con = graphCon.id;
+    graphTools = {
+      onAddMode: () => {
+        const r = addMode(stRef.current.history.present, con);
+        if (r) apply("Добавить режим", () => r.scenario, { kind: "console", console: con, mode: r.id });
+      },
+      onArrange: () => apply("Упорядочить граф", (d) => {
+        const c = consoleOf(d, con);
+        if (!c) return null;
+        const places = autoLayout(c);
+        return c.modes.reduce<Scenario | null>((acc, m) => (acc && (setMode(acc, con, m.id, { at: places.get(m.id) }) ?? acc)), d);
+      }),
+      scale: graphScale,
+      onZoom: (z) => graphView.current?.zoomTo(z),
+    };
+    center = (
+      <ConsoleGraph
+        key={con}
+        ref={graphView}
+        scenario={present}
+        console={graphCon}
+        selection={sel}
+        onSelect={(where) => dispatch({ type: "select", where })}
+        onMove={(mode, at) => apply("Переместить режим", (d) => setMode(d, con, mode, { at }), { kind: "console", console: con, mode })}
+        onAddMode={(at) => {
+          const r = addMode(stRef.current.history.present, con, at);
+          if (r) apply("Добавить режим", () => r.scenario, { kind: "console", console: con, mode: r.id });
+        }}
+        onLink={(from, to, at) => {
+          setGraphLink({ console: con, from, to });
+          const fromT = graphCon.modes.find((m) => m.id === from)?.title ?? from;
+          const toT = graphCon.modes.find((m) => m.id === to)?.title ?? to;
+          setMenu({ label: "Команда перехода", head: { title: "Команда перехода", meta: `${fromT} → ${toT}` }, at, entries: modeCommandItems(present, con, from, "consoleLink", false) });
+        }}
+        pending={graphLink && graphLink.console === con ? { from: graphLink.from, to: graphLink.to } : null}
+        onScale={setGraphScale}
+      />
+    );
   } else if (sel?.kind === "sceneFolder" && variant && !variant.scenes.some((x) => x.stage === sel.stage) && (present.stages ?? []).length > 0) {
     // An empty device folder of a stage (card 9.4): its own screenshots become its scenes (decision Э7-6).
     center = <FolderUploader upload={upload} stage={present.stages?.find((x) => x.id === sel.stage)?.title} device={variant.title} size={shotText(variant)} />;
@@ -3032,7 +3135,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         canRedo={st.history.future.length > 0}
         undoLabel={undoLabel(st.history)}
         redoLabel={redoLabel(st.history)}
-        canDelete={selScene !== null || !!objects || sel?.kind === "key" || sel?.kind === "operation" || sel?.kind === "goalCheck" || sel?.kind === "menu" || sel?.kind === "menuPlace" || sel?.kind === "menuLevel" || sel?.kind === "route" || sel?.kind === "milestone" || sel?.kind === "exit" || (sel?.kind === "device" && present.variants.length > 1)}
+        canDelete={selScene !== null || !!objects || sel?.kind === "key" || sel?.kind === "operation" || sel?.kind === "goalCheck" || sel?.kind === "menu" || sel?.kind === "menuPlace" || sel?.kind === "menuLevel" || sel?.kind === "route" || sel?.kind === "milestone" || sel?.kind === "exit" || (sel?.kind === "device" && present.variants.length > 1) || sel?.kind === "consoleScope" || (sel?.kind === "console" && sel.mode !== undefined && (consoleOf(present, sel.console)?.modes.length ?? 0) > 1)}
         canCut={!!objects}
         canPaste={canPaste}
         tool={tool}
@@ -3055,6 +3158,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         rightPanel={prefs.right}
         runHint={runHint}
         map={mapTools}
+        console={graphTools}
         onCommand={run}
       />
       {opened.readError && (
@@ -3232,6 +3336,15 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
               onMenuPickDone={() => setMenuPick(null)}
               onAddConsoleSub={(id, command) => { const a = consoleAction(stRef.current.history.present, "addSubcommand", undefined, { kind: "consoleCommand", console: id, command }); if (a) doConsole(a); }}
               onAddConsoleCommand={(id) => { const a = consoleAction(stRef.current.history.present, "addConsoleCommand", undefined, { kind: "console", console: id }); if (a) doConsole(a); }}
+              onOpenConsoleGraph={(id) => { setGraph(id); setView("scene"); }}
+              onModeAddHere={(id, mode, at) => setMenu({
+                label: "Добавить команду на месте", head: { title: "Команда на месте" }, at,
+                entries: modeCommandItems(stRef.current.history.present, id, mode, "consoleAddHere"),
+              })}
+              onModeAddOut={(id, mode, at) => {
+                graphOut.current = { console: id, from: mode, at };
+                setMenu({ label: "Команда перехода", head: { title: "Команда перехода" }, at, entries: modeCommandItems(stRef.current.history.present, id, mode, "consoleOutCmd", false) });
+              }}
               onMenuPick={startMenuPick}
               onMenuImage={(level) => { if (sel?.kind === "menuPlace" || sel?.kind === "menuLevel") setLevelPick({ device: sel.device, scene: sel.scene, menu: sel.menu, level }); }}
               onFocusAddMenu={(at, items) => setMenu({

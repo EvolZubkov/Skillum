@@ -18,7 +18,6 @@ import { CommitInput } from "../inspector/fields";
 import { ColorField, OptNumberField, type Pipette } from "../inspector/look-fields";
 import type { ApplyEdit } from "../inspector/object-panels";
 import { Icon } from "../window/icons";
-import { CONSOLE_LATER } from "./console-actions";
 import {
   baseConsoleLook, commandHelp, CONSOLE_FONTS, dictRows, dropTarget, effectiveConsoleLook, LOOK_COLOR_LABEL, LOOK_COLORS,
   modeRows, modesCaption, placeRows, sectionSubtitles, subsTag, withLookValue, type LookColor,
@@ -67,6 +66,8 @@ export interface ConsolePanelProps {
   onSelect: (sel: Selection) => void;
   /** «Добавить команду»: a new command, opened (card 17.2). */
   onAddCommand: () => void;
+  /** «Открыть граф» (card 17.6). */
+  onOpenGraph?: () => void;
   /** Open with «Команды» unfolded: the «Команды» row of the tree was selected (card 17.2). */
   commands?: boolean;
 }
@@ -153,7 +154,7 @@ export function ConsolePanel(p: ConsolePanelProps) {
             </div>
             <Text variant="caption" tone="muted">{modesCaption(c.modes.length)}</Text>
             <div>
-              <Button variant="ghost" size="s" leadingIcon={<Icon name="workflow" />} disabled title={CONSOLE_LATER}>Открыть граф</Button>
+              <Button variant="ghost" size="s" leadingIcon={<Icon name="workflow" />} onClick={p.onOpenGraph}>Открыть граф</Button>
             </div>
           </div>
         </AccordionItem>

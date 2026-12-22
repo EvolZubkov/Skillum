@@ -62,6 +62,17 @@ export interface MapTools {
   filter?: { stages: { id: string; title: string }[]; hidden: string[]; onHidden: (hidden: string[]) => void };
 }
 
+/**
+ * The tools of the graph of a console session (card 17.6), in place of the canvas tools: «Добавить режим»,
+ * «Упорядочить автоматически», the view «Граф / Словарь», «Маршрут» and the scale.
+ */
+export interface ConsoleTools {
+  onAddMode: () => void;
+  onArrange: () => void;
+  scale: number;
+  onZoom: (scale: number) => void;
+}
+
 /** The view of the centre. */
 export type EditorView = "scene" | "map" | "gallery";
 
@@ -111,6 +122,8 @@ export interface ToolbarProps {
   runHint?: string | null;
   /** The map of a device is shown: its tools stand in place of the canvas tools. */
   map?: MapTools;
+  /** The graph of a console is shown in the «Сцена» view: its tools stand in place of the canvas tools. */
+  console?: ConsoleTools;
   /** A fixed fold instead of the one measured from the window width (tests): see {@link FOLD}. */
   fold?: number;
 }
@@ -297,6 +310,7 @@ export function Toolbar(p: ToolbarProps) {
         </>
       )}
       {p.map && <MapToolbar map={p.map} onCommand={run} fold={fold} />}
+      {p.console && <ConsoleToolbar tools={p.console} onCommand={run} compact={compact} />}
       <span className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
         <Tool icon="bug" label="Проверки" active={p.checksOpen} style={{ color: checksColor }} onClick={() => run("toggleChecks")} />
         {p.errors > 0 && <Tag tone="error" size="s">{String(p.errors)}</Tag>}
@@ -445,6 +459,39 @@ function DeviceButton(p: { devices: ToolbarProps["devices"]; device?: string; on
         onClick={toggle}
       />
       {at && <PopupMenu label="Устройство прогона" entries={entries} at={at} onCommand={(_c, arg) => { if (arg) p.onPick(arg); }} onClose={close} />}
+    </>
+  );
+}
+
+/**
+ * The tools of the graph of a console (card 17.6): «Добавить режим», «Упорядочить автоматически», «Граф / Словарь» —
+ * the dictionary view comes with task 7 — «Маршрут» — with task 10 — and the scale.
+ *
+ * @param p - The tools, the commands of the scale and the narrow form.
+ * @returns The tools.
+ */
+function ConsoleToolbar(p: { tools: ConsoleTools; onCommand: (c: MenuCommand) => void; compact: boolean }) {
+  return (
+    <>
+      <Group>
+        <Tool icon="square-plus" label="Добавить режим" onClick={p.tools.onAddMode} />
+        <Tool icon="layout-grid" label="Упорядочить автоматически" onClick={p.tools.onArrange} />
+      </Group>
+      <Sep />
+      <SegmentedControl
+        size="s"
+        aria-label="Вид консоли"
+        value="graph"
+        items={[
+          { value: "graph", label: "Граф", icon: <Icon name="workflow" size={16} /> },
+          { value: "dict", label: <span title={`Словарь — ${LATER.toLowerCase()}`}>Словарь</span>, ariaLabel: "Словарь", icon: <Icon name="book-open" size={16} />, disabled: true },
+        ]}
+      />
+      <Sep />
+      <Button variant="ghost" size="m" leadingIcon={<Icon name="route" />} disabled title={`Маршрут — ${LATER.toLowerCase()}`}>Маршрут</Button>
+      <Sep />
+      <ZoomControl scale={p.tools.scale} onCommand={p.onCommand} onZoom={p.tools.onZoom} compact={p.compact} />
+      <Sep />
     </>
   );
 }

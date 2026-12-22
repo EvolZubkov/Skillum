@@ -20,7 +20,7 @@ import type { Scenario } from "@shared/sim/contract";
 import { findTransition } from "@shared/sim/transitions";
 import { createHistory, pushHistory, redoHistory, undoHistory, type History } from "./history";
 import { allSceneIds, maxSerial } from "./ids";
-import { commandAt } from "./consoles";
+import { commandAt, modeTargets, scopeCommands } from "./consoles";
 import { changeFieldKind, type FieldKind, type KindStash } from "./fields";
 import type { ObjectClipboard } from "./objects";
 import { sameSelection, type Selection } from "./selection";
@@ -180,6 +180,13 @@ export function selectionExists(s: Scenario, w: Selection): boolean {
     }
     case "consolePlace":
       return (scene?.consoles ?? []).some((p) => p.console === w.console);
+    case "consoleScope": {
+      const c = (s.consoles ?? []).find((x) => x.id === w.console);
+      const mc = c && scopeCommands(c, w.mode ?? { everywhere: true })?.find((x) => x.command === w.command);
+      if (!c || !mc) return false;
+      const targets = modeTargets(c, mc);
+      return w.to === undefined ? !targets.length : targets.includes(w.to);
+    }
     case "event": {
       if (!scene) return false;
       if (w.event === "enter") return true;

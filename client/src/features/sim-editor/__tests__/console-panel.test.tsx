@@ -23,7 +23,7 @@ const router = (s: Scenario) => consoleOf(s, "router")!;
 
 /** Renders the panel; `apply` runs the change on the scenario and keeps the result. */
 function mount(s: Scenario, extra: { commands?: boolean } = {}) {
-  const out = { scenario: s, labels: [] as string[], selected: [] as Selection[], added: 0 };
+  const out = { scenario: s, labels: [] as string[], selected: [] as Selection[], added: 0, graph: 0 };
   const apply = (label: string, run: (d: Scenario) => Scenario | null) => {
     const r = run(out.scenario);
     out.labels.push(label);
@@ -37,6 +37,7 @@ function mount(s: Scenario, extra: { commands?: boolean } = {}) {
       pipette={{ key: null, toggle: vi.fn() }}
       onSelect={(x) => out.selected.push(x)}
       onAddCommand={() => { out.added += 1; }}
+      onOpenGraph={() => { out.graph += 1; }}
       commands={extra.commands}
     />,
   );
@@ -165,7 +166,7 @@ describe("К2, task 3: the panel", () => {
     expect(router(out.scenario).commands!.map((c) => c.id)[0]).toBe("clear");
   });
 
-  it("«Режимы» and «Где стоит» open the mode and the place; «Открыть граф» waits for the graph", () => {
+  it("«Режимы» and «Где стоит» open the mode and the place; «Открыть граф» opens the graph", () => {
     const s = withConsole();
     const out = mount(s);
     fireEvent.click(screen.getByText("Привилегированный"));
@@ -173,6 +174,7 @@ describe("К2, task 3: the panel", () => {
     const start = s.variants[0].scenes.find((x) => x.id === s.variants[0].start)!;
     fireEvent.click(screen.getByText(start.title ?? start.id));
     expect(out.selected.at(-1)).toEqual({ kind: "consolePlace", device: s.variants[0].id, scene: start.id, console: "router" });
-    expect((screen.getByRole("button", { name: "Открыть граф" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Открыть граф" }));
+    expect(out.graph).toBe(1);
   });
 });

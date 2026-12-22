@@ -13,8 +13,8 @@ import type { Box, Scenario } from "@shared/sim/contract";
 import type { Selection } from "../document/selection";
 import {
   addCommand, addConsole, addMode, commandAt, commandText, commandUses, consoleOf, consolePlaces, modeOf, moveCommand,
-  placeConsole, removeCommand, removeConsole, removeConsolePlace, removeMode, setConsole, setCommand, setConsolePlace,
-  setMode, setStartMode,
+  placeConsole, removeCommand, removeConsole, removeConsolePlace, removeMode, removeScope, removeTransition, setConsole,
+  setCommand, setConsolePlace, setMode, setStartMode, addScope, commandPaths, scopeCommands,
 } from "../document/consoles";
 import { DIV, item, type MenuCommand, type MenuDividerEntry, type MenuEntry } from "../window/menus";
 
@@ -56,7 +56,44 @@ export const isConsoleRow = (w: Selection | null): w is ConsoleRow =>
 
 /** The console a selection is about: a console row, or «Режимы» and «Команды» of a console. */
 const consoleIdOf = (w: Selection | null): string | undefined =>
-  (isConsoleRow(w) ? w.console : w?.kind === "section" ? w.console : undefined);
+  (isConsoleRow(w) || w?.kind === "consoleScope" ? w.console : w?.kind === "section" ? w.console : undefined);
+
+/** Why a command cannot be added to a mode a second time: it already acts there (card 17.6). */
+export const IN_MODE = "Уже действует в этом режиме";
+
+/**
+ * The dictionary commands to pick for a mode (card 17.6, «Добавить команду на месте», «Добавить переход», a new
+ * arrow): every address in dictionary order, the commands the mode already holds disabled.
+ *
+ * @param s - The scenario.
+ * @param console - The console id.
+ * @param mode - The mode.
+ * @param command - The menu command of an item: its argument is the address.
+ * @param heldOff - The commands the mode holds stand disabled: a command on the spot is added once, an arrow adds a
+ * branch to a held command.
+ * @returns The entries.
+ */
+export function modeCommandItems(s: Scenario, console: string, mode: string, command: MenuCommand, heldOff = true): MenuEntry[] {
+  const c = consoleOf(s, console);
+  if (!c) return [];
+  const held = new Set((scopeCommands(c, mode) ?? []).map((mc) => mc.command));
+  return commandPaths(c).map((path) => item(command, commandText(c, path), commandAt(c, path)?.pattern !== undefined ? "regex" : "terminal", {
+    arg: path, disabled: heldOff && held.has(path) ? IN_MODE : false,
+  }));
+}
+
+/**
+ * The modes an arrow can lead into from a mode (card 17.6, «Добавить переход»): every other mode.
+ *
+ * @param s - The scenario.
+ * @param console - The console id.
+ * @param from - The mode the arrow starts in.
+ * @returns The entries.
+ */
+export function targetModeItems(s: Scenario, console: string, from: string): MenuEntry[] {
+  const c = consoleOf(s, console);
+  return (c?.modes ?? []).filter((m) => m.id !== from).map((m) => item("consoleOutTo", m.title, m.start ? "circle-play" : "circle-dot", { arg: m.id }));
+}
 
 /**
  * The «…» menu of a console row.
@@ -74,7 +111,7 @@ export function consoleRowMenu(s: Scenario, w: ConsoleRow): { label: string; ent
       label: `Действия с местом консоли «${title}»`,
       entries: [
         item("openConsoleDef", "Открыть описание", "arrow-right"),
-        item("openConsoleGraph", "Открыть граф", "waypoints", { disabled: CONSOLE_LATER }),
+        item("openConsoleGraph", "Открыть граф", "workflow"),
         DIV,
         item("delete", "Убрать со сцены", "trash-2", { danger: true }),
       ],
@@ -116,7 +153,7 @@ export function consoleRowMenu(s: Scenario, w: ConsoleRow): { label: string; ent
       item("addConsoleMode", "Добавить режим", "plus"),
       item("addConsoleCommand", "Добавить команду", "plus"),
       DIV,
-      item("openConsoleGraph", "Открыть граф", "waypoints", { disabled: CONSOLE_LATER }),
+      item("openConsoleGraph", "Открыть граф", "workflow"),
       item("rename", "Переименовать", "pencil"),
       DIV,
       item("delete", "Удалить", "trash-2", { danger: true }),
@@ -224,7 +261,22 @@ export function consoleAction(s: Scenario, cmd: MenuCommand, arg: string | undef
       const { console, command } = cur;
       return { kind: "apply", label: cmd === "moveUp" ? "Переместить команду вверх" : "Переместить команду вниз", run: (d) => moveCommand(d, console, command, to) };
     }
+    case "consoleAddHere": {
+      if (cur?.kind !== "console" || cur.mode === undefined || !arg) return null;
+      const { console, mode } = cur;
+      return {
+        kind: "apply", label: "Добавить команду на месте", run: (d) => addScope(d, console, mode, arg),
+        select: { kind: "consoleScope", console, mode, command: arg },
+      };
+    }
     case "delete":
+      if (cur?.kind === "consoleScope") {
+        const { console, mode, command, to } = cur;
+        const at = mode ?? { everywhere: true as const };
+        return to !== undefined
+          ? { kind: "apply", label: "Удалить переход", run: (d) => removeTransition(d, console, at, command, to), select: mode !== undefined ? { kind: "console", console, mode } : { kind: "console", console } }
+          : { kind: "apply", label: "Убрать команду из режима", run: (d) => removeScope(d, console, at, command), select: mode !== undefined ? { kind: "console", console, mode } : { kind: "console", console } };
+      }
       return isConsoleRow(cur) ? deleteAction(s, cur) : null;
     default:
       return null;

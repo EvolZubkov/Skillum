@@ -148,6 +148,45 @@ export function scopeCommands(c: ConsoleDef, at: ScopeAt): ConsoleModeCommand[] 
 type EffectFn = (e: Effect) => boolean | Effect;
 
 /**
+ * Every reaction of a command: its branches, «иначе», and inside prompts their branches, «иначе» and Ctrl+C.
+ *
+ * @param r - The reactions.
+ * @returns The flat list.
+ */
+export function allEffects(r: Reactions): Effect[] {
+  const out: Effect[] = [];
+  const walk = (list: Effect[] | undefined) => {
+    for (const e of list ?? []) {
+      out.push(e);
+      if ("ask" in e) {
+        for (const b of e.ask.branches ?? []) walk(b.effects);
+        walk(e.ask.otherwise);
+        walk(e.ask.cancel);
+      }
+    }
+  };
+  for (const b of r.branches ?? []) walk(b.effects);
+  walk(r.otherwise);
+  return out;
+}
+
+/**
+ * The modes a command moves the session into.
+ *
+ * @param c - The console.
+ * @param mc - The mode command.
+ * @returns The ids of existing modes, in order, once each.
+ */
+export function modeTargets(c: ConsoleDef, mc: Reactions): string[] {
+  const out: string[] = [];
+  for (const e of allEffects(mc)) {
+    if (!("mode" in e) || (e.console !== undefined && e.console !== c.id)) continue;
+    if (c.modes.some((m) => m.id === e.mode) && !out.includes(e.mode)) out.push(e.mode);
+  }
+  return out;
+}
+
+/**
  * Applies a function to every reaction of a list, prompts `ask` included with their branches, «иначе» and Ctrl+C,
  * and drops the conditions `drop` takes away from the branches of the prompts.
  *
@@ -1199,6 +1238,38 @@ export function removeBranch(s: Scenario, console: string, at: ScopeAt, command:
     const rest = mc.branches.filter((_, i) => i !== branch);
     if (!rest.length && !mc.otherwise?.length) return list.filter((x) => x.command !== command);
     return list.map((x) => (x === mc ? withReactions(x, { branches: rest.length ? rest : undefined, otherwise: x.otherwise }) : x));
+  });
+}
+
+/**
+ * Takes an arrow off the graph (Delete on an arrow, card 17.6): the command in `from` no longer leads into `to`. Its
+ * branches that move the session there go whole; a reaction `{ mode: to }` left in «иначе» or inside a prompt goes
+ * alone. A command left with neither branches nor «иначе» leaves the mode.
+ *
+ * @param s - The scenario.
+ * @param console - The console id.
+ * @param from - The mode the arrow starts in, or `everywhere`.
+ * @param command - The dictionary address.
+ * @param to - The mode the arrow leads into.
+ * @returns The new scenario or `null` when there is no such arrow.
+ */
+export function removeTransition(s: Scenario, console: string, from: ScopeAt, command: string, to: string): Scenario | null {
+  const into = (e: Effect) => "mode" in e && e.mode === to && (e.console === undefined || e.console === console);
+  return withScope(s, console, from, (list) => {
+    const mc = list.find((x) => x.command === command);
+    if (!mc) return null;
+    const kept = (mc.branches ?? []).filter((b) => !b.effects.some(into));
+    const base: Reactions = { ...(kept.length ? { branches: kept } : {}), ...(mc.otherwise ? { otherwise: mc.otherwise } : {}) };
+    const walked = walkReactions(base, (e) => !into(e));
+    if (kept.length === (mc.branches?.length ?? 0) && !walked) return null;
+    const r = walked ?? base;
+    const next: ConsoleModeCommand = {
+      command,
+      ...(r.branches?.length ? { branches: r.branches } : {}),
+      ...(r.otherwise?.length ? { otherwise: r.otherwise } : {}),
+    };
+    if (!next.branches && !next.otherwise) return list.filter((x) => x !== mc);
+    return list.map((x) => (x === mc ? next : x));
   });
 }
 
