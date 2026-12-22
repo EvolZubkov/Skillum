@@ -25,7 +25,7 @@
 import { checkRuleSet } from "@shared/answer-check";
 import type { ConsoleArg, ConsoleCommand, ConsoleDef, ConsoleError, ConsoleFlag, ConsoleRequired } from "../contract";
 import { consoleText, type ConsoleLanguage } from "./messages";
-import { normalizeLine } from "./normalize";
+import { normalizeLine, quoteWord } from "./normalize";
 
 /** A word of the line: its text, and whether any part of it was quoted. */
 export interface Word {
@@ -151,6 +151,8 @@ export interface FailedLine {
   command?: string;
   /** What the player prints, line by line, on the `err` stream: the message and, where due, the usage. */
   output: string[];
+  /** The line normalized as far as it parsed ({@link normalizeUnparsed}): what analytics groups wrong lines by. */
+  normalized: string;
 }
 
 /** The outcome of parsing a line. */
@@ -178,6 +180,15 @@ export interface ParseOptions {
  * @returns The parsed line, or the error with what the player prints.
  */
 export function parseLine(def: ConsoleDef, line: string, options: ParseOptions = {}): LineParse {
+  const r = parseWords(def, line, options);
+  return r.ok ? r : { ...r, normalized: normalizeUnparsed(def, line) };
+}
+
+/** A failure before its normalized form is added by {@link parseLine}. */
+type Failure = Omit<FailedLine, "normalized">;
+
+/** The body of {@link parseLine}. */
+function parseWords(def: ConsoleDef, line: string, options: ParseOptions): ParsedLine | Failure {
   const lang = options.language ?? "ru";
   const words = splitWords(line);
   const chain = commandChain(def, words);
@@ -191,7 +202,7 @@ export function parseLine(def: ConsoleDef, line: string, options: ParseOptions =
   }
 
   const usage = () => usageLines(chain.path, lang);
-  const fail = (error: ConsoleError, message: string, withUsage: boolean): FailedLine => ({
+  const fail = (error: ConsoleError, message: string, withUsage: boolean): Failure => ({
     ok: false, error, command: chain.address, output: withUsage ? [message, ...usage()] : [message],
   });
 
@@ -331,8 +342,8 @@ function argTitle(a: ConsoleArg): string {
 /** A command with `pattern`: the whole line against the expression, named groups captured. */
 function parsePattern(
   def: ConsoleDef, cmd: ConsoleCommand, chain: CommandChain, entry: string, line: string,
-  fail: (error: ConsoleError, message: string, withUsage: boolean) => FailedLine, lang: ConsoleLanguage, named: string,
-): LineParse {
+  fail: (error: ConsoleError, message: string, withUsage: boolean) => Failure, lang: ConsoleLanguage, named: string,
+): ParsedLine | Failure {
   let match: RegExpExecArray | null = null;
   try {
     match = new RegExp(`^(?:${cmd.pattern})$`, def.caseSensitive === false ? "iu" : "u").exec(line.trim());
@@ -351,6 +362,63 @@ function parsePattern(
   const parsed: ParsedLine = { ok: true, command: chain.address, entry, flags: new Set(), values, captures, normalized: "" };
   parsed.normalized = normalizeLine(def, chain, parsed, line);
   return parsed;
+}
+
+/**
+ * The normalized form of a line that did not parse, as far as it parsed (exchange-format.md, section 3.9): single
+ * spaces between the words as typed; when the command is recognised, its names as in the dictionary, the known flags
+ * in declaration order each on its own with its value, then the words that name no flag as typed, then the other
+ * words in order. So `journalctl -n все -u x` and `journalctl  --unit=x -n все` read as one wrong line.
+ *
+ * @param def - The console.
+ * @param line - The line as typed.
+ * @returns The normalized line.
+ */
+export function normalizeUnparsed(def: ConsoleDef, line: string): string {
+  const words = splitWords(line);
+  const chain = commandChain(def, words);
+  if (!chain) return words.map((w) => quoteWord(w.text)).join(" ");
+  const cmd = chain.path[chain.path.length - 1];
+  if (cmd.pattern !== undefined) return line.trim().split(/\s+/u).join(" ");
+  const cs = def.caseSensitive !== false;
+  const name = (s: string) => (cs ? s : s.toLowerCase());
+  const flagDefs = chain.path.flatMap((c) => c.flags ?? []);
+  const given = new Map<string, string | undefined>();
+  const strange: string[] = [];
+  const positionals: string[] = [];
+  const rest = words.slice(chain.nameWords);
+  let flagsEnded = false;
+  for (let i = 0; i < rest.length; i += 1) {
+    const w = rest[i].text;
+    if (flagsEnded || !FLAG_WORD.test(w)) { positionals.push(w); continue; }
+    if (w === "--") { flagsEnded = true; continue; }
+    if (w.startsWith("--")) {
+      const eq = w.indexOf("=");
+      const long = eq < 0 ? w.slice(2) : w.slice(2, eq);
+      const f = flagDefs.find((x) => x.long !== undefined && same(x.long, long, cs));
+      if (!f) { strange.push(w); continue; }
+      if (f.value && eq < 0 && i + 1 < rest.length) given.set(f.id, rest[(i += 1)].text);
+      else given.set(f.id, f.value && eq >= 0 ? w.slice(eq + 1) : undefined);
+      continue;
+    }
+    for (let j = 1; j < w.length; j += 1) {
+      const f = flagDefs.find((x) => x.short !== undefined && same(x.short, w[j], cs));
+      if (!f) { strange.push(`-${w.slice(j)}`); break; }
+      if (!f.value) { given.set(f.id, undefined); continue; }
+      const tail = w.slice(j + 1);
+      if (tail) given.set(f.id, tail);
+      else given.set(f.id, i + 1 < rest.length ? rest[(i += 1)].text : undefined);
+      break;
+    }
+  }
+  const out = chain.path.map((c) => name(c.name));
+  for (const f of flagDefs) {
+    if (!given.has(f.id)) continue;
+    out.push(f.short !== undefined ? `-${name(f.short)}` : `--${name(f.long ?? f.id)}`);
+    const v = given.get(f.id);
+    if (v !== undefined) out.push(quoteWord(v));
+  }
+  return [...out, ...strange, ...positionals.map(quoteWord)].join(" ");
 }
 
 /**
