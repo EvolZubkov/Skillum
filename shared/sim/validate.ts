@@ -16,6 +16,11 @@
  * 3. the MODEL — references, geometry, reaction rules, the end of a run, reachability, routes;
  *    on a sound model, every route is walked to the finale (`./optimum`).
  *
+ * Consoles (stage К1, PLAN_sim_console_k1.md, task 4): the dictionary, the modes and the reactions of a console are
+ * checked once, as a part of the scenario; what depends on a scene — `goto`, objects of `show` / `hide`, the end
+ * of a run — is checked on every scene where the console stands, and a console's `goto` adds arrows from those
+ * scenes to the scene graph of the device.
+ *
  * Two modes, one rule set:
  * - `archive` — read from an exchange archive: media and font paths are `media/…` and `fonts/…`
  *   and must be among `files` / `fonts`, which carry what the server read from the bytes;
@@ -30,7 +35,11 @@ import { SceneGraph, sceneFlow } from "./scene-graph";
 import {
   CONTRACT_VERSION,
   SCENARIO_FORMAT,
+  type AskDef,
   type ConditionAtom,
+  type ConsoleCommand,
+  type ConsoleDef,
+  type ConsolePlacement,
   type Effect,
   type EventRef,
   type FieldDef,
@@ -58,6 +67,8 @@ import {
   type ImageFormat,
 } from "./limits";
 import { isDouble, itemReactions, levelOf, menuOnScene, placeMenus } from "./menus";
+import { atomsOf, fieldsOf } from "./conditions";
+import { modeCommand } from "./console/session";
 import { MAX_STATES, routeCost } from "./optimum";
 import { sameOn } from "./routes";
 import { SCREENSHOT_ELEMENT_ID } from "./presets";
@@ -125,7 +136,11 @@ export type IssueWhere =
   /** A menu description (stage Э6). */
   | { kind: "menu"; menu: string }
   /** A menu placed on a scene (stage Э6). */
-  | { kind: "menuPlace"; device: string; scene: string; menu: string };
+  | { kind: "menuPlace"; device: string; scene: string; menu: string }
+  /** A console description, its mode if the problem is about one (stage К1). */
+  | { kind: "console"; console: string; mode?: string }
+  /** A console placed on a scene (stage К1). */
+  | { kind: "consolePlace"; device: string; scene: string; console: string };
 
 /** One problem with its level and place. */
 export interface ValidationIssue {
@@ -190,8 +205,10 @@ const MIN_ZONE_SIDE = 12;
 
 /** Conditions over the committed value: `onCommit` and field milestones only. */
 const INPUT_ATOMS = new Set(["valid", "matches", "blank"]);
-/** Conditions a goal check may use: field values and operations. */
-const GOAL_ATOMS = new Set(["filled", "empty", "check", "is", "operation"]);
+/** Conditions a goal check may use: field values, operations and, since stage К1, the mode of a console. */
+const GOAL_ATOMS = new Set(["filled", "empty", "check", "is", "operation", "mode"]);
+/** Conditions over the parsed console line: console commands and milestones on them only. */
+const LINE_ATOMS = new Set(["flag", "arg", "line"]);
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -269,8 +286,18 @@ function checkShape(input: Obj, mode: ValidateOptions["mode"]): string[] {
 
 // ── Layer 3 ──────────────────────────────────────────────────────────────────
 
-/** Where a condition stands: it decides which conditions are allowed. */
-type CondPlace = "reaction" | "commit" | "goal" | "milestone" | "milestone-field" | "trap";
+/**
+ * Where a condition stands: it decides which conditions are allowed. `ask` — a branch of a console prompt: its
+ * `matches` and `blank` read the answer.
+ */
+type CondPlace = "reaction" | "commit" | "goal" | "milestone" | "milestone-field" | "trap" | "ask";
+
+/** A console reaction: the console and the ids of the arguments and flags of its command (`null` — no line). */
+interface ConsoleScope {
+  def: ConsoleDef;
+  ids: Set<string> | null;
+  flags: Set<string> | null;
+}
 
 /** What a scene's reactions may refer to. */
 interface SceneScope {
@@ -279,6 +306,7 @@ interface SceneScope {
   elements: Set<string>;
   zones: Set<string>;
   fields: Set<string>;
+  consoles: Set<string>;
 }
 
 class ModelCheck {
@@ -291,6 +319,9 @@ class ModelCheck {
   private readonly operations = new Set<string>();
   private readonly media = new Set<string>();
   private readonly menus = new Map<string, MenuDef>();
+  private readonly consoles = new Map<string, ConsoleDef>();
+  /** The console reaction being checked: `flag`, `arg`, `line` and `{{arg.…}}` read its command. */
+  private cmd: ConsoleScope | null = null;
   private readonly control: boolean;
 
   constructor(private readonly s: Scenario, private readonly options: ValidateOptions) {
@@ -303,9 +334,12 @@ class ModelCheck {
     this.checkFonts();
     this.checkFields();
     this.checkMenus();
+    this.checkConsoles();
     this.checkPresets();
     this.checkGoal();
     for (const v of this.s.variants) this.checkVariant(v);
+    this.checkConsoleDevices();
+    this.checkAttributes();
     // Walking the routes needs a sound model: on a broken one it would only repeat the errors.
     if (!this.errors.length) for (const v of this.s.variants) this.checkRouteWalks(v);
   }
@@ -370,6 +404,7 @@ class ModelCheck {
       ["Зона", inScenes((v, sc) => (sc.zones ?? []).map((z) => [z.id, { kind: "zone", device: v.id, scene: sc.id, zone: z.id }]))],
       ["Сочетание клавиш", inScenes((v, sc) => (sc.keys ?? []).map((k) => [k.id, { kind: "key", device: v.id, scene: sc.id, key: k.id }]))],
       ["Меню", (s.menus ?? []).map((m) => [m.id, { kind: "menu", menu: m.id }])],
+      ["Консоль", (s.consoles ?? []).map((c) => [c.id, { kind: "console", console: c.id }])],
       ["Маршрут", s.variants.flatMap((v) => (v.routes ?? []).map((r): Placed => [r.id, { kind: "route", device: v.id, route: r.id }]))],
     ];
     for (const [what, placed] of groups) {
@@ -528,7 +563,7 @@ class ModelCheck {
   }
 
   /** A reaction or trap condition: rows with «не», «и» groups inside «или». */
-  private checkReactionWhen(when: unknown, place: CondPlace, what: string, scope: SceneScope, ownField?: string): void {
+  private checkReactionWhen(when: unknown, place: CondPlace, what: string, scope: SceneScope | null, ownField?: string): void {
     if (isEmptyAll(when)) {
       this.err(`${what}: ${place === "trap" ? "у ловушки не осталось условий — задайте условие или уберите условие ловушки" : "у ветки не осталось условий — задайте условие или уберите ветку"}`);
       return;
@@ -546,14 +581,33 @@ class ModelCheck {
   private checkAtom(atom: ConditionAtom, place: CondPlace, what: string, scope: SceneScope | null, ownField?: string): void {
     const a = atom as Obj;
     // `done` qualifies `operation`, `field` qualifies `check` / `is`: neither names the kind. Key order is not
-    // reliable — the draft comes back from a jsonb column with its keys sorted, `done` ahead of `operation`.
-    const kind = Object.keys(a).find((k) => k !== "field" && k !== "done") ?? "field";
+    // reliable — the draft comes back from a jsonb column with its keys sorted, `done` ahead of `operation`;
+    // `check` qualifies `arg` too, `console` qualifies `mode`.
+    const kind = "arg" in a ? "arg" : "flag" in a ? "flag" : "line" in a ? "line" : "mode" in a && "console" in a ? "mode"
+      : Object.keys(a).find((k) => k !== "field" && k !== "done") ?? "field";
+    if (LINE_ATOMS.has(kind)) {
+      const cmd = this.cmd;
+      if (!cmd?.ids) {
+        this.err(`${what}: условие флага, аргумента или строки бывает только в командах консоли и у вехи на команде консоли`);
+        return;
+      }
+      if (kind === "flag" && !cmd.flags?.has(String(a.flag))) this.err(`${what}: у команды нет флага ${String(a.flag)}`);
+      if (kind === "arg" && !cmd.ids.has(String(a.arg))) this.err(`${what}: у команды нет аргумента или флага ${String(a.arg)}`);
+      if (kind === "line" && regexProblem(String(a.line))) this.err(`${what}: выражение строки — ${regexProblem(String(a.line))}`);
+      return;
+    }
+    if (kind === "mode") {
+      const def = this.consoles.get(String(a.console));
+      if (!def) this.err(`${what}: консоли ${String(a.console)} нет`);
+      else if (!def.modes.some((m) => m.id === a.mode)) this.err(`${what}: у консоли «${consoleName(def)}» нет режима ${String(a.mode)}`);
+      return;
+    }
     if (place === "goal" && !GOAL_ATOMS.has(kind)) {
       this.err(`${what}: в проверке цели — только условия по значению поля и операции`);
       return;
     }
     if (INPUT_ATOMS.has(kind)) {
-      const allowed = place === "commit" || (place === "milestone-field" && kind !== "blank");
+      const allowed = place === "commit" || (place === "ask" && kind !== "valid") || (place === "milestone-field" && kind !== "blank");
       if (!allowed) {
         this.err(`${what}: условие ${kind === "valid" ? "«Значение верное»" : kind === "matches" ? "«Совпадает с правилом»" : "«Поле пустое»"} бывает только ${kind === "blank" ? "в реакциях на ввод" : "в реакциях на ввод и у вехи поля"}`);
         return;
@@ -582,6 +636,8 @@ class ModelCheck {
     if (typeof a.operation === "string" && !this.operations.has(a.operation)) this.err(`${what}: операции ${a.operation} нет`);
     for (const k of ["visible", "hidden"] as const) {
       if (typeof a[k] !== "string") continue;
+      // A console reaction runs on any scene where the console stands: its objects are checked there.
+      if (!scope && this.cmd) continue;
       if (!scope) this.err(`${what}: условие видимости здесь не бывает`);
       else if (!targetExists(a[k] as string, scope)) this.err(`${what}: на сцене нет объекта ${String(a[k])}`);
     }
@@ -649,6 +705,7 @@ class ModelCheck {
       elements: new Set(elements.keys()),
       zones: new Set((sc.zones ?? []).map((z) => z.id)),
       fields: new Set((sc.fields ?? []).map((p) => p.field)),
+      consoles: new Set((sc.consoles ?? []).map((p) => p.console)),
     };
 
     for (const z of sc.zones ?? []) this.within({ kind: "zone", ...at, zone: z.id }, () => {
@@ -682,6 +739,7 @@ class ModelCheck {
     }
     this.checkFocus(sc, where);
     this.checkMenuPlaces(v, sc, size, scope, scenes, graph);
+    this.checkConsolePlaces(v, sc, size, scope, scenes, graph);
   }
 
   private checkZoneShape(z: Zone, size: Size, what: string): void {
@@ -800,14 +858,19 @@ class ModelCheck {
         const target = "show" in e ? e.show : "hide" in e ? e.hide : e.toggle;
         if (!targetExists(target, scope)) this.err(`${what}: на сцене нет объекта ${target}`);
       } else if ("set" in e) {
-        const f = this.fields.get(e.set);
-        if (!f) this.err(`${what}: поля ${e.set} нет`);
-        else {
-          const problem = valueProblem(f, e.value);
-          if (problem) this.err(`${what}: значение поля «${f.title || f.id}» — ${problem}`);
-        }
+        this.checkSet(e, what);
       } else if ("clear" in e) {
-        if (!this.fields.has(e.clear)) this.err(`${what}: поля ${e.clear} нет`);
+        this.checkClear(e.clear, what);
+      } else if ("print" in e || "ask" in e || "mode" in e) {
+        const def = this.effectConsole(e, what);
+        if (def) this.checkConsoleEffect(e, def, what);
+        // A prompt answered on this scene may lead elsewhere.
+        if ("ask" in e) {
+          for (const id of gotoTargets(e.ask)) {
+            if (scenes.has(id)) graph.edge(sceneId, id, true);
+            else this.err(`${what}: перехода на сцену ${id} нет — такой сцены нет на устройстве`);
+          }
+        }
       } else if ("operation" in e) {
         if (!this.operations.has(e.operation)) this.err(`${what}: операции ${e.operation} нет`);
       } else if ("finish" in e) {
@@ -928,6 +991,16 @@ class ModelCheck {
           this.checkVia(m, null, at);
           continue;
         }
+        // A console milestone without a scene counts on any scene with the console (section 9).
+        if (isObj(m.on) && "console" in m.on) {
+          const on = m.on;
+          if (this.checkConsoleRef(on, at) && ![...scenes.values()].some((x) => (x.consoles ?? []).some((p) => p.console === on.console))) {
+            this.err(`${at}: консоль ${on.console} не стоит ни на одной сцене устройства`);
+          }
+          this.checkVia(m, null, at);
+          if (m.when !== undefined) this.withLine(on, () => this.checkWhen(m.when, "milestone", at, null));
+          continue;
+        }
         this.err(`${at}: не задана сцена`);
         continue;
       }
@@ -937,14 +1010,14 @@ class ModelCheck {
       if (m.via === "paste" && field && !this.fields.get(field)?.allowPaste) this.err(`${at}: в поле ${field} вставка запрещена`);
       // Without `when` a field milestone means «the value is correct», or «any value» when the
       // field has no correct value (decision 99): nothing to check.
-      if (m.when !== undefined) this.checkWhen(m.when, field ? "milestone-field" : "milestone", at, sceneScope(sc), field ?? undefined);
+      if (m.when !== undefined) this.withLine(m.on, () => this.checkWhen(m.when, field ? "milestone-field" : "milestone", at, sceneScope(sc), field ?? undefined));
     }
     for (const [i, t] of (r.traps ?? []).entries()) {
       const at = `${what}: ловушка ${i + 1}`;
       const sc = scenes.get(t.scene);
       if (!sc) { this.err(`${at}: сцены ${t.scene} нет`); continue; }
       this.checkEventRef(t.on, sc, at);
-      if (t.when !== undefined) this.checkReactionWhen(t.when, "trap", at, sceneScope(sc));
+      if (t.when !== undefined) this.withLine(t.on, () => this.checkReactionWhen(t.when, "trap", at, sceneScope(sc)));
     }
 
     // Arrows: ends exist, no cycles, not against the scene graph.
@@ -983,6 +1056,18 @@ class ModelCheck {
     }
   }
 
+  /** Run a check of a milestone or trap condition; on a console command it reads the command's line. */
+  private withLine(on: EventRef, check: () => void): void {
+    const def = typeof on === "object" && "console" in on ? this.consoles.get(on.console) : undefined;
+    const before = this.cmd;
+    this.cmd = def && typeof on === "object" && "console" in on ? lineScope(def, on.command) : null;
+    try {
+      check();
+    } finally {
+      this.cmd = before;
+    }
+  }
+
   /** An event of a scene exists; answers the field of a field event. */
   private checkEventRef(on: EventRef, sc: Scene, what: string): string | null {
     if (on === "enter") return null;
@@ -1000,10 +1085,35 @@ class ModelCheck {
       if (!(sc.fields ?? []).some((p) => p.field === on.field)) this.err(`${what}: на сцене ${sceneName(sc)} нет поля ${on.field}`);
       return on.field;
     }
+    if ("console" in on) {
+      if (this.checkConsoleRef(on, what) && !(sc.consoles ?? []).some((p) => p.console === on.console)) {
+        this.err(`${what}: на сцене ${sceneName(sc)} нет консоли ${on.console}`);
+      }
+      return null;
+    }
     if (this.checkMenuRef(on, what) && !menuOnScene(sc, this.menus, on.menu)) {
       this.err(`${what}: на сцене ${sceneName(sc)} нет меню «${menuName(this.menus.get(on.menu)!)}»`);
     }
     return null;
+  }
+
+  /**
+   * A console command event names an existing console and command; with `mode`, a mode where the command is
+   * available (decision 140). Answers whether the console and the command exist.
+   */
+  private checkConsoleRef(on: { console: string; command: string; mode?: string }, what: string): boolean {
+    const def = this.consoles.get(on.console);
+    if (!def) { this.err(`${what}: консоли ${on.console} нет`); return false; }
+    if (!commandList(def.commands ?? []).some((x) => x.address === on.command)) {
+      this.err(`${what}: у консоли «${consoleName(def)}» нет команды ${on.command}`);
+      return false;
+    }
+    if (on.mode !== undefined) {
+      const mode = def.modes.find((m) => m.id === on.mode);
+      if (!mode) this.err(`${what}: у консоли «${consoleName(def)}» нет режима ${on.mode}`);
+      else if (!modeCommand(def, on.mode, on.command)) this.err(`${what}: команда ${on.command} недоступна в режиме «${mode.title || mode.id}»`);
+    }
+    return true;
   }
 
   /** A menu item event names an existing menu and item; answers whether it does. */
@@ -1102,7 +1212,11 @@ class ModelCheck {
     for (const t of repeated(f.order ?? [])) this.err(`${where}: ${t} в порядке обхода дважды`);
     for (const t of f.order ?? []) {
       const id = t.slice(t.indexOf(":") + 1);
-      if (t.startsWith("zone:")) {
+      if (t.startsWith("console:")) {
+        const p = (sc.consoles ?? []).find((x) => x.console === id);
+        if (!p) this.err(`${where}: в порядке обхода консоль ${id}, а её на этой сцене нет`);
+        else if (p.editable === false) this.err(`${where}: в порядке обхода консоль ${id}, а она только показывает вывод`);
+      } else if (t.startsWith("zone:")) {
         const z = (sc.zones ?? []).find((x) => x.id === id);
         if (!z) this.err(`${where}: в порядке обхода зона ${id}, а её на этой сцене нет`);
         else if (!keyboardZone(z)) this.err(`${where}: в порядке обхода зона ${id}, а её не задействовать с клавиатуры — действие не клик`);
@@ -1202,6 +1316,328 @@ class ModelCheck {
     }
     if (p.close) this.checkEventReactions(p.close, "enter", `${what}: закрытие`, scope, scenes, graph);
   }
+
+  // ── Consoles (stage К1) ──
+
+  /** `set`: the field exists, the value fits its kind, the templates of a text value name what exists. */
+  private checkSet(e: { set: string; value: string | boolean }, what: string): void {
+    const f = this.fields.get(e.set);
+    if (!f) { this.err(`${what}: поля ${e.set} нет`); return; }
+    const problem = valueProblem(f, e.value);
+    if (problem) this.err(`${what}: значение поля «${f.title || f.id}» — ${problem}`);
+    if (typeof e.value === "string") this.checkTemplate(e.value, `${what}: значение поля «${f.title || f.id}»`);
+  }
+
+  /** `clear`: a field or attribute, or `console:<console>` — its screen. */
+  private checkClear(target: string, what: string): void {
+    if (target.startsWith("console:")) {
+      if (!this.consoles.has(target.slice(8))) this.err(`${what}: консоли ${target.slice(8)} нет`);
+      return;
+    }
+    if (!this.fields.has(target)) this.err(`${what}: поля ${target} нет`);
+  }
+
+  /** `{{<field>}}` names a field or attribute; `{{arg.<id>}}` an argument or flag of the console command. */
+  private checkTemplate(text: string, what: string): void {
+    for (const m of text.matchAll(TEMPLATE)) {
+      const name = m[1];
+      if (name.startsWith("arg.")) {
+        const id = name.slice(4);
+        if (!this.cmd?.ids) this.err(`${what}: подстановка {{${name}}} бывает только в реакциях команды консоли`);
+        else if (!this.cmd.ids.has(id)) this.err(`${what}: у команды нет аргумента или флага ${id} — подстановка {{${name}}}`);
+      } else if (!this.fields.has(name)) this.err(`${what}: подстановка {{${name}}} — поля ${name} нет`);
+    }
+  }
+
+  /** The console a `print`, `ask` or `mode` outside a console command names. */
+  private effectConsole(e: { console?: string }, what: string): ConsoleDef | null {
+    if (e.console === undefined) {
+      this.err(`${what}: вне команды консоли у вывода, запроса и смены режима указывается консоль`);
+      return null;
+    }
+    const def = this.consoles.get(e.console);
+    if (!def) this.err(`${what}: консоли ${e.console} нет`);
+    return def ?? null;
+  }
+
+  /** `print`, `ask`, `mode` in a console. */
+  private checkConsoleEffect(e: Effect, def: ConsoleDef, what: string): void {
+    if ("print" in e) this.checkTemplate(e.print, `${what}: вывод`);
+    else if ("mode" in e) {
+      if (!def.modes.some((m) => m.id === e.mode)) this.err(`${what}: у консоли «${consoleName(def)}» нет режима ${e.mode}`);
+    } else if ("ask" in e) this.checkAsk(e.ask, def, what);
+  }
+
+  /** A prompt: a secret one keeps nothing; the answer goes into a text field; its branches read the answer. */
+  private checkAsk(ask: AskDef, def: ConsoleDef, what: string): void {
+    const at = `${what}: запрос «${ask.text}»`;
+    this.checkTemplate(ask.text, at);
+    if (ask.secret && (ask.default !== undefined || ask.field !== undefined)) {
+      this.err(`${at}: у скрытого запроса не бывает значения по умолчанию и поля для ответа`);
+    }
+    if (ask.field !== undefined) {
+      const f = this.fields.get(ask.field);
+      if (!f) this.err(`${at}: поля ${ask.field} нет`);
+      else if (f.kind !== "text") this.err(`${at}: ответ пишется только в текстовое поле, а «${f.title || f.id}» — не текстовое`);
+    }
+    this.checkConsoleReactions(ask, def, at, "ask");
+    if (ask.cancel) this.checkConsoleEffects(ask.cancel, def, `${at}, отмена`);
+  }
+
+  /** The branches of a console command or prompt: order, conditions, effects. Scene-free: see {@link checkConsolePlaces}. */
+  private checkConsoleReactions(r: Reactions, def: ConsoleDef, what: string, place: "reaction" | "ask"): void {
+    const branches = r.branches ?? [];
+    const open = branches.findIndex((b) => b.when === undefined);
+    if (open >= 0 && open !== branches.length - 1) this.err(`${what}: ветка без условия должна быть последней`);
+    if (open >= 0 && r.otherwise !== undefined) this.err(`${what}: при ветке без условия «иначе» не бывает`);
+    branches.forEach((b, i) => {
+      const at = branches.length > 1 ? `${what}, ветка ${i + 1}` : what;
+      if (b.when !== undefined) this.checkReactionWhen(b.when, place, at, null);
+      this.checkConsoleEffects(b.effects, def, at);
+    });
+    if (r.otherwise) this.checkConsoleEffects(r.otherwise, def, `${what}, иначе`);
+  }
+
+  /** The effects of a console reaction that do not depend on the scene. */
+  private checkConsoleEffects(effects: Effect[], def: ConsoleDef, what: string): void {
+    let ended = false;
+    for (const e of effects) {
+      if (ended) { this.warn(`${what}: реакции после «Завершить прогон» или «Провал» не выполнятся`); break; }
+      if ("set" in e) this.checkSet(e, what);
+      else if ("clear" in e) this.checkClear(e.clear, what);
+      else if ("operation" in e) {
+        if (!this.operations.has(e.operation)) this.err(`${what}: операции ${e.operation} нет`);
+      } else if ("print" in e || "ask" in e || "mode" in e) {
+        const target = e.console === undefined ? def : this.consoles.get(e.console);
+        if (!target) this.err(`${what}: консоли ${String(e.console)} нет`);
+        else this.checkConsoleEffect(e, target, what);
+      } else if ("finish" in e) {
+        ended = true;
+        if (this.control && (e.finish.finale !== undefined || e.finish.target !== undefined)) {
+          this.err(`${what}: финал с названием бывает только у исследовательского сценария`);
+        }
+        if (!this.control && !e.finish.finale?.trim()) this.err(`${what}: у финала исследовательского сценария нет названия`);
+      } else if ("fail" in e) {
+        ended = true;
+        if (!e.fail.error?.trim()) this.warn(`${what}: «Провал» без названия ошибки неразличим в аналитике`);
+      }
+    }
+  }
+
+  /** Console descriptions: the dictionary, the modes, their commands and reactions (section 11). */
+  private checkConsoles(): void {
+    for (const c of this.s.consoles ?? []) this.consoles.set(c.id, c);
+    for (const c of this.s.consoles ?? []) this.within({ kind: "console", console: c.id }, () => this.checkConsole(c));
+  }
+
+  private checkConsole(c: ConsoleDef): void {
+    const what = `Консоль «${consoleName(c)}»`;
+    const cs = c.caseSensitive !== false;
+    const norm = (n: string) => (cs ? n : n.toLowerCase());
+    const all = commandList(c.commands ?? []);
+    for (const id of repeated(all.map((x) => x.cmd.id))) this.err(`${what}: идентификатор команды ${id} повторяется`);
+    const names = (list: ConsoleCommand[], where: string) => {
+      for (const n of repeated(list.flatMap((x) => [x.name, ...(x.aliases ?? [])]).map(norm))) this.err(`${where}: имя ${n} у двух команд`);
+    };
+    names(c.commands ?? [], what);
+    for (const x of all) {
+      const label = `${what}: команда «${x.path.map((p) => p.name).join(" ")}»`;
+      if (x.cmd.sub?.length) names(x.cmd.sub, label);
+      this.checkCommand(x.cmd, x.path, label);
+    }
+    this.cmd = null;
+    if (c.prompt !== undefined) this.checkTemplate(c.prompt, `${what}: приглашение`);
+    if (c.banner !== undefined) this.checkTemplate(c.banner, `${what}: баннер`);
+
+    const starts = c.modes.filter((m) => m.start).length;
+    if (starts !== 1) this.err(`${what}: начальный режим должен быть ровно один, а их ${starts}`);
+    for (const id of repeated(c.modes.map((m) => m.id))) this.err(`${what}: режим ${id} повторяется`);
+    const addresses = new Set(all.map((x) => x.address));
+    const entries = (list: { command: string }[] | undefined, label: string, check: (cmd: { command: string } & Reactions) => void) => {
+      for (const a of repeated((list ?? []).map((x) => x.command))) this.err(`${label}: команда ${a} дважды`);
+      for (const mc of (list ?? []) as ({ command: string } & Reactions)[]) {
+        if (!addresses.has(mc.command)) this.err(`${label}: команды ${mc.command} нет в словаре консоли`);
+        else check(mc);
+      }
+    };
+    for (const m of c.modes) this.within({ kind: "console", console: c.id, mode: m.id }, () => {
+      const label = `${what}: режим «${m.title || m.id}»`;
+      if (m.prompt !== undefined) this.checkTemplate(m.prompt, `${label}: приглашение`);
+      entries(m.commands, label, (mc) => this.checkModeCommand(c, mc, `${label}, команда ${mc.command}`));
+      if (m.unavailable) {
+        this.cmd = { def: c, ids: null, flags: null };
+        this.checkConsoleEffects(m.unavailable.effects, c, `${label}: ловушка недоступной команды`);
+        this.cmd = null;
+      }
+    });
+    entries(c.everywhere, `${what}: во всех режимах`, (mc) => this.checkModeCommand(c, mc, `${what}: во всех режимах, команда ${mc.command}`));
+
+    // Warnings (section 11): a mode nothing leads to, a command no mode offers, a command twice over.
+    const targets = this.modeTargets(c);
+    for (const m of c.modes) {
+      if (!m.start && !targets.has(m.id)) {
+        this.warn(`${what}: в режим «${m.title || m.id}» не ведёт ни одна реакция «Режим» — в прогоне его не будет`, { kind: "console", console: c.id, mode: m.id });
+      }
+    }
+    const offered = [...c.modes.flatMap((m) => (m.commands ?? []).map((x) => x.command)), ...(c.everywhere ?? []).map((x) => x.command)];
+    for (const x of all) {
+      const covered = offered.some((e) => e === x.address || x.address.startsWith(`${e}/`) || e.startsWith(`${x.address}/`));
+      if (!covered) this.warn(`${what}: команды «${x.path.map((p) => p.name).join(" ")}» нет ни в одном режиме — участник всегда попадёт в ловушку`);
+    }
+    const every = new Set((c.everywhere ?? []).map((x) => x.command));
+    for (const m of c.modes) {
+      for (const mc of m.commands ?? []) {
+        if (every.has(mc.command)) {
+          this.warn(`${what}: команда ${mc.command} есть и в режиме «${m.title || m.id}», и во всех режимах — в этом режиме действует команда режима`, { kind: "console", console: c.id, mode: m.id });
+        }
+      }
+    }
+  }
+
+  /** A command of the dictionary: flags, arguments, conflicts, the `pattern` fallback, captures. */
+  private checkCommand(cmd: ConsoleCommand, path: ConsoleCommand[], what: string): void {
+    const own = cmd.flags ?? [];
+    const chain = path.flatMap((p) => p.flags ?? []);
+    for (const f of own) {
+      if (f.short === undefined && f.long === undefined) this.err(`${what}: у флага ${f.id} нет ни буквы, ни слова`);
+      if (f.choices !== undefined && f.rule !== undefined) this.err(`${what}: у флага ${f.id} допустимые значения и правило вместе — оставьте одно`);
+    }
+    const mine = (pick: (f: (typeof own)[number]) => string | undefined) =>
+      repeated(chain.map(pick).filter((x): x is string => x !== undefined)).filter((x) => own.some((f) => pick(f) === x));
+    for (const id of mine((f) => f.id)) this.err(`${what}: флаг ${id} повторяется`);
+    for (const s of mine((f) => f.short)) this.err(`${what}: буква флага -${s} у двух флагов`);
+    for (const l of mine((f) => f.long)) this.err(`${what}: слово флага --${l} у двух флагов`);
+    for (const [a, b] of cmd.conflicts ?? []) {
+      for (const id of [a, b]) if (!chain.some((f) => f.id === id)) this.err(`${what}: в несовместимых флагах флага ${id} нет`);
+    }
+    const args = cmd.args ?? [];
+    args.forEach((a, i) => {
+      if (a.rest && i !== args.length - 1) this.err(`${what}: аргумент ${a.id} забирает остаток строки, а он не последний`);
+      if (a.required === true && args.slice(0, i).some((b) => b.required !== true)) {
+        this.err(`${what}: обязательный аргумент ${a.id} стоит после необязательного`);
+      }
+      if (a.capture !== undefined) this.checkCapture(a.capture, `${what}: аргумент ${a.id}`);
+    });
+    if (cmd.pattern !== undefined) {
+      if (own.length || args.length) this.err(`${what}: выражение по всей строке не бывает вместе с флагами и аргументами`);
+      const problem = regexProblem(cmd.pattern);
+      if (problem) this.err(`${what}: выражение — ${problem}`);
+      const groups = new Set([...cmd.pattern.matchAll(/\(\?<([A-Za-z_][A-Za-z0-9_]*)>/g)].map((m) => m[1]));
+      for (const [group, field] of Object.entries(cmd.capture ?? {})) {
+        if (!groups.has(group)) this.err(`${what}: группы ${group} в выражении нет`);
+        this.checkCapture(field, `${what}: группа ${group}`);
+      }
+    } else if (cmd.capture !== undefined) this.err(`${what}: захват групп бывает только у выражения по всей строке`);
+  }
+
+  /** A capture goes into a text field or attribute. */
+  private checkCapture(field: string, what: string): void {
+    const f = this.fields.get(field);
+    if (!f) this.err(`${what}: поля ${field} для захвата нет`);
+    else if (f.kind !== "text") this.err(`${what}: захват пишется только в текстовое поле, а «${f.title || f.id}» — не текстовое`);
+  }
+
+  /** A command of a mode or of every mode: its reactions read the arguments and flags of the command and under it. */
+  private checkModeCommand(c: ConsoleDef, mc: { command: string } & Reactions, what: string): void {
+    this.cmd = lineScope(c, mc.command);
+    this.checkConsoleReactions(mc, c, what, "reaction");
+    this.cmd = null;
+  }
+
+  /** The modes the `mode` reactions of the scenario lead a console into. */
+  private modeTargets(c: ConsoleDef): Set<string> {
+    const out = new Set<string>();
+    // Conditions (`when`) and console events (`on`, with `command`) name modes too, but lead nowhere.
+    const walk = (node: unknown, inside: boolean) => {
+      if (Array.isArray(node)) { for (const x of node) walk(x, inside); return; }
+      if (!isObj(node)) return;
+      if (typeof node.mode === "string" && !("command" in node) && (node.console === c.id || (inside && node.console === undefined))) out.add(node.mode);
+      for (const [k, x] of Object.entries(node)) if (k !== "when" && k !== "on") walk(x, inside);
+    };
+    walk([c.modes, c.everywhere], true);
+    walk([this.s.variants, this.s.menus, (this.s.consoles ?? []).filter((x) => x.id !== c.id)], false);
+    return out;
+  }
+
+  /** Console places of a scene; the scene-bound effects of the console's reactions (section 5.6). */
+  private checkConsolePlaces(v: Variant, sc: Scene, size: Size, scope: SceneScope, scenes: Map<string, Scene>, graph: SceneGraph): void {
+    const where = sceneLabel(sc);
+    for (const id of repeated((sc.consoles ?? []).map((p) => p.console))) this.err(`${where}: консоль ${id} стоит на сцене дважды`);
+    for (const p of sc.consoles ?? []) {
+      this.within({ kind: "consolePlace", device: v.id, scene: sc.id, console: p.console }, () => this.checkConsolePlace(sc, p, size, scope, scenes, graph));
+    }
+  }
+
+  private checkConsolePlace(sc: Scene, p: ConsolePlacement, size: Size, scope: SceneScope, scenes: Map<string, Scene>, graph: SceneGraph): void {
+    const where = sceneLabel(sc);
+    const def = this.consoles.get(p.console);
+    if (!def) { this.err(`${where}: консоли ${p.console} нет в описаниях консолей`); return; }
+    const what = `${where}: консоль «${consoleName(def)}»`;
+    if (p.element !== undefined && !scope.elements.has(p.element)) this.err(`${what}: элемента ${p.element} на этой сцене нет`);
+    if (outside(p, size)) this.err(`${what} выходит за пределы сцены`);
+    for (const e of consoleEffects(def)) {
+      if ("goto" in e) {
+        if (scenes.has(e.goto)) graph.edge(sc.id, e.goto, true);
+        else this.err(`${what}: в реакциях команд переход на сцену ${e.goto}, а её нет на устройстве`);
+      } else if ("show" in e || "hide" in e || "toggle" in e) {
+        const target = "show" in e ? e.show : "hide" in e ? e.hide : e.toggle;
+        if (!targetExists(target, scope)) this.err(`${what}: в реакциях команд объект ${target}, а на этой сцене его нет`);
+      } else if ("finish" in e) graph.finish(sc.id);
+      else if ("fail" in e) graph.fail(sc.id);
+    }
+  }
+
+  /**
+   * A console with `goto` in the reactions of its commands stands on scenes of one device (section 5.6): its
+   * reactions are one for every scene, and a scene id belongs to one device.
+   */
+  private checkConsoleDevices(): void {
+    for (const c of this.s.consoles ?? []) {
+      if (!consoleEffects(c).some((e) => "goto" in e)) continue;
+      const devices = this.s.variants.filter((v) => v.scenes.some((sc) => (sc.consoles ?? []).some((p) => p.console === c.id)));
+      if (devices.length > 1) {
+        this.err(`Консоль «${consoleName(c)}» стоит на сценах устройств ${devices.map((v) => `«${v.title}»`).join(" и ")}, а в реакциях её команд есть переход на сцену — сцена есть только у одного устройства`, { kind: "console", console: c.id });
+      }
+    }
+  }
+
+  /**
+   * Attributes of the system (section 3.5, decision 141) — fields without a place on any scene: one nobody writes, or
+   * nobody reads, is a warning.
+   */
+  private checkAttributes(): void {
+    const placed = new Set(this.s.variants.flatMap((v) => v.scenes.flatMap((sc) => (sc.fields ?? []).map((p) => p.field))));
+    const attributes = (this.s.fields ?? []).filter((f) => !placed.has(f.id));
+    if (!attributes.length) return;
+    const written = new Set<string>();
+    const read = new Set<string>();
+    const walk = (node: unknown): void => {
+      if (typeof node === "string") {
+        for (const m of node.matchAll(TEMPLATE)) if (!m[1].startsWith("arg.")) read.add(m[1]);
+        return;
+      }
+      if (Array.isArray(node)) { for (const x of node) walk(x); return; }
+      if (!isObj(node)) return;
+      if (typeof node.set === "string") written.add(node.set);
+      if (typeof node.clear === "string") written.add(node.clear);
+      if (typeof node.capture === "string") written.add(node.capture);
+      if (isObj(node.capture)) for (const x of Object.values(node.capture)) if (typeof x === "string") written.add(x);
+      if (isObj(node.ask) && typeof node.ask.field === "string") written.add(node.ask.field);
+      if (isObj(node.on) && typeof node.on.field === "string") read.add(node.on.field);
+      if (node.when !== undefined && isObj(node.when)) {
+        for (const id of fieldsOf(node.when as unknown as ConditionAtom)) read.add(id);
+        for (const a of atomsOf(node.when as unknown as ConditionAtom)) if ("field" in a && typeof a.field === "string") read.add(a.field);
+      }
+      for (const [k, x] of Object.entries(node)) if (k !== "when") walk(x);
+    };
+    walk([this.s.variants, this.s.menus, this.s.consoles, this.s.goal]);
+    for (const f of attributes) {
+      const where: IssueWhere = { kind: "field", field: f.id };
+      const name = `Атрибут системы «${f.title || f.id}»`;
+      if (!written.has(f.id)) this.warn(`${name}: его не пишет ни одна реакция, захват или запрос — значение не меняется`, where);
+      if (!read.has(f.id)) this.warn(`${name}: его не читает ни одно условие, веха, проверка цели или подстановка`, where);
+    }
+  }
 }
 
 // ── The scene graph of a device ───────────────────────────────────────────────
@@ -1265,11 +1701,78 @@ function sceneScope(sc: Scene): SceneScope {
     elements: new Set((sc.elements ?? []).map((e) => e.id)),
     zones: new Set((sc.zones ?? []).map((z) => z.id)),
     fields: new Set((sc.fields ?? []).map((p) => p.field)),
+    consoles: new Set((sc.consoles ?? []).map((p) => p.console)),
   };
 }
 
-/** Does an object address `<element>`, `zone:<id>`, `field:<field>` exist on the scene? */
+/** `{{<name>}}` in a template. */
+const TEMPLATE = /\{\{\s*([^{}]+?)\s*\}\}/g;
+
+function consoleName(c: ConsoleDef): string {
+  return c.title?.trim() || c.id;
+}
+
+/** Why a regular expression does not compile, or `null`. */
+function regexProblem(source: string): string | null {
+  try {
+    new RegExp(source, "u");
+    return null;
+  } catch {
+    return "неверное регулярное выражение";
+  }
+}
+
+/** Every command of a dictionary with its address and the chain from the top command. */
+function commandList(list: ConsoleCommand[], parent: ConsoleCommand[] = []): { cmd: ConsoleCommand; address: string; path: ConsoleCommand[] }[] {
+  return list.flatMap((cmd) => {
+    const path = [...parent, cmd];
+    return [{ cmd, address: path.map((p) => p.id).join("/"), path }, ...commandList(cmd.sub ?? [], path)];
+  });
+}
+
+/**
+ * The arguments and flags a command of a mode reads: of the dictionary command, the commands above it (their flags
+ * apply) and every subcommand under it (it runs them too, section 3.9, step 3).
+ */
+function lineScope(c: ConsoleDef, address: string): ConsoleScope {
+  const found = commandList(c.commands ?? []).find((x) => x.address === address);
+  const ids = new Set<string>();
+  const flags = new Set<string>();
+  if (found) {
+    const below = commandList([found.cmd]).map((x) => x.cmd);
+    for (const cmd of [...found.path.slice(0, -1), ...below]) {
+      for (const f of cmd.flags ?? []) { ids.add(f.id); flags.add(f.id); }
+      if (below.includes(cmd)) for (const a of cmd.args ?? []) ids.add(a.id);
+      for (const g of cmd.pattern !== undefined ? [...cmd.pattern.matchAll(/\(\?<([A-Za-z_][A-Za-z0-9_]*)>/g)].map((m) => m[1]) : []) ids.add(g);
+    }
+  }
+  return { def: c, ids, flags };
+}
+
+/** Every effect of a console's reactions, prompts inside included. */
+function consoleEffects(c: ConsoleDef): Effect[] {
+  const out: Effect[] = [];
+  const take = (list: Effect[] | undefined) => {
+    for (const e of list ?? []) {
+      out.push(e);
+      if ("ask" in e) {
+        for (const b of e.ask.branches ?? []) take(b.effects);
+        take(e.ask.otherwise);
+        take(e.ask.cancel);
+      }
+    }
+  };
+  for (const r of [...c.modes.flatMap((m) => m.commands ?? []), ...(c.everywhere ?? [])]) {
+    for (const b of r.branches ?? []) take(b.effects);
+    take(r.otherwise);
+  }
+  for (const m of c.modes) take(m.unavailable?.effects);
+  return out;
+}
+
+/** Does an object address `<element>`, `zone:<id>`, `field:<field>`, `console:<console>` exist on the scene? */
 function targetExists(target: string, scope: SceneScope): boolean {
+  if (target.startsWith("console:")) return scope.consoles.has(target.slice(8));
   if (target.startsWith("zone:")) return scope.zones.has(target.slice(5));
   if (target.startsWith("field:")) return scope.fields.has(target.slice(6));
   return scope.elements.has(target);

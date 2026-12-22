@@ -51,11 +51,28 @@
  *   everything and runs its reactions (`override` of the place, else the description's) as an action
  *   of that item;
  * - the participant may close a hint (`closeHint`): not an action, it resets the stall counter.
+ *
+ * Consoles (stage К1, PLAN_sim_console_k1.md, task 3; exchange-format.md, sections 3.9, 5.6, 6.1):
+ * - a console keeps one session for the whole run (`./console/session`): mode, screen, history, open prompt;
+ *   its banner prints when it first appears on a scene;
+ * - a line sent at the prompt is parsed (`./console/parse`) against the console's dictionary and the current mode;
+ *   a parsed line writes its captures, then runs the branches of the mode's command with the line's flags and
+ *   values (`flag`, `arg`, `line` conditions, `{{arg.<id>}}`); its `otherwise` is plain reactions, not a refusal;
+ * - an unavailable command runs the mode's own trap, else prints the console's `unavailable` text; an unparsed line
+ *   prints the player's error; both are the fault «отказ системы» by `parseFault`, else an idle step;
+ * - a line and an answer to a prompt are accepted actions costing `command`; ↑, ↓ and Tab cost `fieldKey` and are
+ *   no actions; Ctrl+L and Ctrl+C are free; an empty line at the prompt is no event;
+ * - delayed reactions of a console command survive leaving the scene; while its delayed `print` waits, the
+ *   console's input is locked and Ctrl+C drops the rest of that output.
  */
 import {
   RESULT_FORMAT,
   RESULT_VERSION,
+  RESULT_VERSION_CONSOLE,
   type Box,
+  type ConsoleDef,
+  type ConsoleKey,
+  type ConsolePlacement,
   type CheckResult,
   type Effect,
   type EventRef,
@@ -76,7 +93,7 @@ import {
   type ValueVia,
   type Zone,
 } from "./contract";
-import { checkField, checkTitle, holds, isBlank, isCorrect, type Commit, type ConditionState } from "./conditions";
+import { checkField, checkTitle, holds, isBlank, isCorrect, type Commit, type CommandLine, type ConditionState } from "./conditions";
 import { actionCost, fieldCost, kindCost, missCost } from "./costs";
 import { arrowBack, focusOrder, isArrow, keyboardZone, nextFocus, nextOption } from "./focus";
 import { boundsOf, contains, type ZoneShape } from "./geometry";
@@ -87,6 +104,14 @@ import {
 } from "./menus";
 import { applyMask } from "./mask";
 import type { ScenarioInput } from "./upgrade";
+import { complete } from "./console/complete";
+import { fillTemplate } from "./console/markup";
+import { consoleLanguage } from "./console/messages";
+import { parseLine } from "./console/parse";
+import {
+  createSession, echoInput, modeCommand, modeOf, printLines, recall, remember,
+  type ConsoleContext, type ConsoleSession, type OpenAsk, type ScreenLine,
+} from "./console/session";
 import { playable, type PlayableScenario } from "./variant";
 
 export type { Hint } from "./hints";
@@ -109,6 +134,12 @@ export type Reaction =
   | { kind: "menu"; open: boolean }
   /** The participant closed the hint. */
   | { kind: "hintclose" }
+  /** Something happened in a console: a line ran, an answer, a key; the host redraws it. */
+  | { kind: "console"; console: string }
+  /** ↑ or ↓ in a console: the line of the history to put in the input. */
+  | { kind: "recall"; console: string; text: string }
+  /** Tab in a console: the completed input and every match. */
+  | { kind: "complete"; console: string; text: string; matches: string[] }
   | { kind: "done"; outcome: Outcome };
 
 /** A level of an open menu as the host draws it. */
@@ -137,6 +168,23 @@ export interface MenuView {
   /** Frames of the bar or scene-double items; none for a context menu. */
   rootItems: MenuItemPlace[];
   levels: MenuLevelView[];
+}
+
+/** A console as the host draws it. */
+export interface ConsoleView {
+  console: string;
+  /** The current mode. */
+  mode: string;
+  /** The prompt of the input line: the mode's or the console's, filled in; an open prompt's text. */
+  prompt: string;
+  /** A prompt is open. */
+  asking: boolean;
+  /** The open prompt hides what is typed. */
+  secret: boolean;
+  /** Delayed output of a command is still coming: the input is locked. */
+  locked: boolean;
+  /** The screen, oldest line first. */
+  screen: readonly ScreenLine[];
 }
 
 /** The mouse actions the host reports by clicks. */
@@ -188,7 +236,7 @@ export interface SimRun {
   selection(): string | null;
   /** The active hint, if any. */
   hint(): Hint | null;
-  /** The focused object: `zone:<id>`, `field:<field>`, or `null`. */
+  /** The focused object: `zone:<id>`, `field:<field>`, `console:<console>`, or `null`. */
   focused(): string | null;
   /** The open menu, or `null` when no menu is open on the scene. */
   menuView(): MenuView | null;
@@ -212,6 +260,22 @@ export interface SimRun {
   focusField(fieldId: string): void;
   /** The participant closed the hint with its ×. */
   closeHint(): Reaction;
+  /** A console's state as the host draws it; `null` — no such console. */
+  consoleView(consoleId: string): ConsoleView | null;
+  /** A console of the current scene took focus by a click: free, not a step. */
+  focusConsole(consoleId: string): void;
+  /**
+   * Enter in a console of the current scene: a line at the prompt, or the answer to the open prompt.
+   * `null` — the console is not on the scene, not editable, hidden or locked by its output.
+   */
+  sendLine(consoleId: string, line: string): Reaction | null;
+  /** Replay: the answer to an open secret prompt, known by its branch only (`-1` — `otherwise`). */
+  answerBranch(consoleId: string, branch: number): Reaction | null;
+  /**
+   * A console key that sends no line: ↑ and ↓ walk the history, Tab completes `input`, Ctrl+L clears the screen,
+   * Ctrl+C drops the input, the output or the prompt. `null` — the console cannot take the key now.
+   */
+  consoleKey(consoleId: string, key: ConsoleKey, input?: string): Reaction | null;
   /**
    * Replay: a focus step by `key` that put focus on `target` (`zone:<id>`, `field:<field>`,
    * `menu:<menu>/<item>`, `null` — nowhere). `null` — the step does not fit the run.
@@ -277,6 +341,8 @@ interface Pending {
   scene: string;
   /** The event it belongs to, for the protocol of a delayed `fail`. */
   source: string;
+  /** A reaction of a console command or prompt: leaving the scene keeps it. */
+  ctx?: ConsoleContext;
 }
 
 /** An open level of a menu: the menu, the item that opened it, its shift and highlight. */
@@ -393,25 +459,33 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
   let focus: string | null = null;
   /** The open menu; a scene-double drop menu is open while its scene is shown. */
   let menu: OpenMenu | null = null;
+  /** Console sessions by console id, one per run (decision 143). */
+  const sessions = new Map<string, ConsoleSession>(scenario.consoles.map((c) => [c.id, createSession(c)]));
+  const language = consoleLanguage(scenario.meta.language);
+  /** Lines sent to consoles so far: the number of the last one marks its output for Ctrl+C. */
+  let lineSeq = 0;
 
   const t = () => Math.max(0, Math.round(now() - t0));
   const key = (scene: string, target: string) => `${scene}/${target}`;
+  /** Zones, field places and console places are kept per scene; elements for the whole run. */
+  const perScene = (target: string) => target.startsWith("zone:") || target.startsWith("field:") || target.startsWith("console:");
 
   function initiallyHidden(scene: Scene, target: string): boolean {
     if (target.startsWith("zone:")) return (scene.zones ?? []).find((z) => z.id === target.slice(5))?.hidden === true;
     if (target.startsWith("field:")) return (scene.fields ?? []).find((p) => p.field === target.slice(6))?.hidden === true;
+    if (target.startsWith("console:")) return (scene.consoles ?? []).find((p) => p.console === target.slice(8))?.hidden === true;
     return (scene.elements ?? []).find((e) => e.id === target)?.hidden === true;
   }
 
   function visibleOn(scene: Scene, target: string): boolean {
-    const own = target.startsWith("zone:") || target.startsWith("field:")
+    const own = perScene(target)
       ? visibility.get(key(scene.id, target))
       : visibility.get(target);
     return own ?? !initiallyHidden(scene, target);
   }
 
   function setVisible(target: string, on: boolean): void {
-    if (target.startsWith("zone:") || target.startsWith("field:")) visibility.set(key(current.id, target), on);
+    if (perScene(target)) visibility.set(key(current.id, target), on);
     else visibility.set(target, on);
   }
 
@@ -419,14 +493,47 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
   const isActive = (z: Zone) => isVisible(`zone:${z.id}`) && (z.element === undefined || isVisible(z.element));
   const placeActive = (p: FieldPlacement) =>
     isVisible(`field:${p.field}`) && (p.element === undefined || isVisible(p.element));
+  const consoleActive = (p: ConsolePlacement) =>
+    isVisible(`console:${p.console}`) && (p.element === undefined || isVisible(p.element));
+  /** The console place of the current scene that takes input now, or `null`. */
+  const inputPlace = (id: string) => {
+    const p = (current.consoles ?? []).find((x) => x.console === id);
+    return p && p.editable !== false && consoleActive(p) ? p : null;
+  };
 
-  function state(commit?: Commit): ConditionState {
+  function state(commit?: Commit, command?: CommandLine): ConditionState {
     return {
       value: (f) => values.get(f),
       visible: isVisible,
       done: (op) => operations.some((o) => o.id === op),
       commit,
+      mode: (c) => sessions.get(c)?.mode,
+      command,
     };
+  }
+
+  /** Fill a template with fields and attributes and, in a console reaction, the line's arguments and flags. */
+  const fill = (template: string, ctx?: ConsoleContext) =>
+    fillTemplate(template, (f) => valueText(values.get(f)), (id) => ctx?.values?.get(id));
+
+  /** The prompt of a console now: an open prompt's text, else the mode's, else the console's. */
+  function promptOf(s: ConsoleSession): string {
+    if (s.ask) return fill(s.ask.def.text, s.ask.ctx);
+    return fill(modeOf(s.def, s.mode)?.prompt ?? s.def.prompt ?? "$");
+  }
+
+  /** Is delayed output of a console command still coming? */
+  const outputPending = (id: string) =>
+    pending.some((p) => p.ctx !== undefined && "print" in p.effect && (p.effect.console ?? p.ctx.console) === id);
+
+  /** Consoles of a scene that appear for the first time print their banners. */
+  function appear(sc: Scene): void {
+    for (const p of sc.consoles ?? []) {
+      const s = sessions.get(p.console);
+      if (!s || s.shown) continue;
+      s.shown = true;
+      if (s.def.banner) printLines(s, "out", fill(s.def.banner));
+    }
   }
 
   const tracker: RouteTracker = createRouteTracker(scenario);
@@ -479,39 +586,63 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
 
   // ── Reactions ──
 
-  /** The effects of the first branch that holds, or `otherwise`; `refused` — no branch held. */
-  function choose(r: Reactions, commit?: Commit): { effects: Effect[]; refused: boolean } {
+  /**
+   * The effects of the first branch that holds, or `otherwise`; `refused` — no branch held; `index` — the branch
+   * from 0, `-1` — `otherwise`.
+   */
+  function choose(r: Reactions, commit?: Commit, command?: CommandLine): { effects: Effect[]; refused: boolean; index: number } {
     const branches = r.branches ?? [];
-    const s = state(commit);
-    for (const b of branches) if (b.when === undefined || holds(b.when, s)) return { effects: b.effects, refused: false };
-    if (branches.length === 0 && r.otherwise === undefined) return { effects: [], refused: false };
-    return { effects: r.otherwise ?? [], refused: true };
+    const s = state(commit, command);
+    for (let i = 0; i < branches.length; i += 1) {
+      const b = branches[i];
+      if (b.when === undefined || holds(b.when, s)) return { effects: b.effects, refused: false, index: i };
+    }
+    if (branches.length === 0 && r.otherwise === undefined) return { effects: [], refused: false, index: -1 };
+    return { effects: r.otherwise ?? [], refused: true, index: -1 };
   }
 
   /** Run effects in order: immediate ones now, delayed ones queued; stop after an end. */
-  function apply(effects: Effect[], source: string): boolean {
+  function apply(effects: Effect[], source: string, ctx?: ConsoleContext): boolean {
     let moved = false;
     for (const e of effects) {
       if (finished) break;
       if (e.delayMs && e.delayMs > 0) {
-        pending.push({ due: t() + e.delayMs, seq: seq++, effect: e, scene: current.id, source });
+        pending.push({ due: t() + e.delayMs, seq: seq++, effect: e, scene: current.id, source, ...(ctx ? { ctx } : {}) });
         continue;
       }
-      if (perform(e, source)) moved = true;
+      if (perform(e, source, ctx)) moved = true;
     }
     return moved;
   }
 
+  /** Write a value into a field or attribute, as `set` does. */
+  function write(field: string, value: FieldValue): void {
+    values.set(field, value);
+    if (isCorrect(fieldDefs.get(field), value) === false) wrong.add(field);
+    else wrong.delete(field);
+  }
+
   /** One effect; answers whether the scene changed. */
-  function perform(e: Effect, source: string): boolean {
+  function perform(e: Effect, source: string, ctx?: ConsoleContext): boolean {
     if ("goto" in e) { enter(e.goto); return true; }
     if ("show" in e) setVisible(e.show, true);
     else if ("hide" in e) setVisible(e.hide, false);
     else if ("toggle" in e) setVisible(e.toggle, !isVisible(e.toggle));
     else if ("set" in e) {
-      values.set(e.set, e.value);
-      if (isCorrect(fieldDefs.get(e.set), e.value) === false) wrong.add(e.set);
-      else wrong.delete(e.set);
+      write(e.set, typeof e.value === "string" && e.value.includes("{{") ? fill(e.value, ctx) : e.value);
+    } else if ("print" in e) {
+      const s = sessions.get(e.console ?? ctx?.console ?? "");
+      if (s) printLines(s, e.stream === "err" ? "err" : "out", fill(e.print, ctx));
+    } else if ("ask" in e) {
+      const id = e.console ?? ctx?.console ?? "";
+      const s = sessions.get(id);
+      if (s) s.ask = { def: e.ask, ctx: ctx ?? { console: id, seq: lineSeq }, source };
+    } else if ("mode" in e) {
+      const s = sessions.get(e.console ?? ctx?.console ?? "");
+      if (s && modeOf(s.def, e.mode)) s.mode = e.mode;
+    } else if ("clear" in e && e.clear.startsWith("console:")) {
+      const s = sessions.get(e.clear.slice(8));
+      if (s) s.screen = [];
     } else if ("clear" in e) {
       const def = fieldDefs.get(e.clear);
       if (def?.kind === "check") values.set(e.clear, false);
@@ -540,11 +671,13 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     const next = scenes.get(id);
     if (!next || finished) return;
     const left = current.id;
-    pending = pending.filter((p) => p.scene !== left);
+    // Delayed reactions of a console command survive: the console is one for the run (section 6.1).
+    pending = pending.filter((p) => p.scene !== left || p.ctx !== undefined);
     current = next;
     selected = null;
     focus = next.focus?.initial ?? null;
     menu = sceneMenu(next);
+    appear(next);
     events.push({ t: t(), type: "enter", scene: id });
     if (observe({ scene: id, on: "enter" }) === "progress") { stalls = 0; hintOn = null; }
     if (finished) return;
@@ -560,7 +693,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
       const due = pending.filter((p) => p.due <= at).sort((a, b) => a.due - b.due || a.seq - b.seq)[0];
       if (!due) return changed;
       pending = pending.filter((p) => p !== due);
-      perform(due.effect, due.source);
+      perform(due.effect, due.source, due.ctx);
       changed = true;
     }
   }
@@ -568,8 +701,8 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
   // ── Steps and hints ──
 
   /** Ask the route tracker what an event means; a foul fails the run. */
-  function observe(e: { scene: string; on: EventRef; via?: string; commit?: Commit }): Step {
-    const verdict = tracker.observe({ scene: e.scene, on: e.on, via: e.via, state: state(e.commit) });
+  function observe(e: { scene: string; on: EventRef; via?: string; commit?: Commit; command?: CommandLine }): Step {
+    const verdict = tracker.observe({ scene: e.scene, on: e.on, via: e.via, state: state(e.commit, e.command) });
     if (verdict.step === "deviation") counts.detours += 1;
     return verdict.step === "foul" ? (abort(verdict.source ?? sourceOf(e.on, e.scene), verdict.error, verdict.message), "foul") : verdict.step;
   }
@@ -579,6 +712,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     if ("zone" in on) return on.zone;
     if ("key" in on) return on.key;
     if ("field" in on) return on.field;
+    if ("console" in on) return `console:${on.console}/${on.command}`;
     return `${on.menu}/${on.item}`;
   }
 
@@ -645,6 +779,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
 
   /** Can a target of the order take focus now: shown, active, editable, used from the keyboard? */
   function usable(target: string): boolean {
+    if (target.startsWith("console:")) return inputPlace(target.slice(8)) !== null;
     if (target.startsWith("zone:")) {
       const z = (current.zones ?? []).find((x) => x.id === target.slice(5));
       return !!z && keyboardZone(z) && isActive(z);
@@ -687,7 +822,8 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
       }
       return { kind: "none" };
     }
-    if (focus === null) return { kind: "none" };
+    // Keys typed in a console come through `sendLine` and `consoleKey`.
+    if (focus === null || focus.startsWith("console:")) return { kind: "none" };
     if (focus.startsWith("zone:")) {
       const id = focus.slice(5);
       const z = (current.zones ?? []).find((x) => x.id === id);
@@ -993,6 +1129,96 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     return { kind: "miss", x, y };
   }
 
+  // ── Consoles ──
+
+  /** The mode's command that runs a dictionary address, as the parse resolves it: its address, or `null`. */
+  const resolveIn = (def: ConsoleDef, mode: string) => (address: string) => modeCommand(def, mode, address)?.command ?? null;
+
+  /** An unparsed line or an unavailable command: a fault by `parseFault`, else an idle step costing `command`. */
+  function lineFault(def: ConsoleDef, index: number): void {
+    const ev = events[index];
+    if (def.parseFault !== false) {
+      counts.blocked += 1;
+      stepped("fault");
+      return;
+    }
+    counts.actions += 1;
+    cost += kindCost("command", costs);
+    events[index] = { ...ev, step: "idle" } as SimEvent;
+    stepped("idle");
+  }
+
+  /** A line at the prompt of a console (section 8, rule 8). */
+  function runLine(s: ConsoleSession, line: string): Reaction {
+    const id = s.def.id;
+    const scene = current.id;
+    const mode = s.mode;
+    const seqNo = (lineSeq += 1);
+    const r = parseLine(s.def, line, { resolve: resolveIn(s.def, mode), language });
+    const base = { t: t(), type: "command" as const, scene, console: id, mode, line };
+    if (!r.ok) {
+      const index = events.length;
+      events.push({ ...base, ...(r.command !== undefined ? { command: r.command } : {}), error: r.error });
+      const trap = r.error === "unavailable" ? modeOf(s.def, mode)?.unavailable : undefined;
+      if (trap) apply(trap.effects, `console:${id}/${r.command ?? ""}`, { console: id, line, seq: seqNo });
+      else printLines(s, "err", r.output.join("\n"));
+      if (finished) return ended();
+      const next = s.mode !== mode ? s.mode : undefined;
+      if (next !== undefined) events[index] = { ...events[index], next } as SimEvent;
+      lineFault(s.def, index);
+      return finished ? ended() : { kind: "console", console: id };
+    }
+    for (const [field, value] of r.captures) write(field, value);
+    const entry = modeCommand(s.def, mode, r.entry);
+    const command: CommandLine = { line, flags: r.flags, values: r.values };
+    const ctx: ConsoleContext = { console: id, values: r.values, flags: r.flags, line, seq: seqNo };
+    const { effects, index: branch } = entry ? choose(entry, undefined, command) : { effects: [], index: -1 };
+    counts.actions += 1;
+    cost += kindCost("command", costs);
+    const index = events.length;
+    events.push({ ...base, command: r.command, branch });
+    const step = observe({ scene, on: { console: id, command: r.command, mode }, command });
+    const ends = effects.find((e) => !e.delayMs && "fail" in e);
+    const finalStep: Step = finished || ends ? "foul" : step;
+    if (!finished) apply(effects, `console:${id}/${r.command}`, ctx);
+    const next = s.mode !== mode ? s.mode : undefined;
+    events[index] = { ...events[index], step: finalStep, ...(next !== undefined ? { next } : {}) } as SimEvent;
+    if (finished) return ended();
+    stepped(finalStep);
+    return finished ? ended() : { kind: "console", console: id };
+  }
+
+  /**
+   * The answer to the open prompt: `line` as typed, or for a secret prompt in the replay only the `branch`.
+   */
+  function answer(s: ConsoleSession, ask: OpenAsk, line: string | null, branch?: number): Reaction {
+    const id = s.def.id;
+    const mode = s.mode;
+    const def = ask.def;
+    s.ask = null;
+    echoInput(s, fill(def.text, ask.ctx), def.secret || line === null ? "" : line);
+    const typed = line ?? "";
+    const value = typed === "" && def.default !== undefined ? def.default : typed;
+    if (def.field !== undefined && !def.secret) write(def.field, value);
+    const commit: Commit = { field: def.field ?? "", value, correct: null };
+    const command: CommandLine | undefined = ask.ctx.line !== undefined
+      ? { line: ask.ctx.line, flags: ask.ctx.flags ?? new Set(), values: ask.ctx.values ?? new Map() }
+      : undefined;
+    const chosen = branch === undefined
+      ? choose(def, commit, command)
+      : { effects: branch >= 0 ? def.branches?.[branch]?.effects ?? [] : def.otherwise ?? [], index: branch };
+    counts.actions += 1;
+    cost += kindCost("command", costs);
+    const index = events.length;
+    events.push({ t: t(), type: "answer", scene: current.id, console: id, ...(def.secret ? {} : { line: typed }), branch: chosen.index });
+    apply(chosen.effects, ask.source, ask.ctx);
+    const next = s.mode !== mode ? s.mode : undefined;
+    if (next !== undefined) events[index] = { ...events[index], next } as SimEvent;
+    if (finished) return ended();
+    stepped("idle");
+    return finished ? ended() : { kind: "console", console: id };
+  }
+
   const run: SimRun = {
     scenario,
     scene: () => current,
@@ -1078,6 +1304,102 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     focusField(fieldId) {
       const p = (current.fields ?? []).find((x) => x.field === fieldId);
       if (!finished && p && p.editable !== false && placeActive(p)) focus = `field:${fieldId}`;
+    },
+
+    consoleView(consoleId) {
+      const s = sessions.get(consoleId);
+      if (!s) return null;
+      return {
+        console: consoleId,
+        mode: s.mode,
+        prompt: promptOf(s),
+        asking: s.ask !== null,
+        secret: s.ask?.def.secret === true,
+        locked: outputPending(consoleId),
+        screen: s.screen.slice(),
+      };
+    },
+
+    focusConsole(consoleId) {
+      if (!finished && inputPlace(consoleId)) focus = `console:${consoleId}`;
+    },
+
+    sendLine(consoleId, line) {
+      settle();
+      const s = sessions.get(consoleId);
+      if (finished || !s || !inputPlace(consoleId) || outputPending(consoleId)) return null;
+      focus = `console:${consoleId}`;
+      if (s.ask) return answer(s, s.ask, line);
+      echoInput(s, promptOf(s), line);
+      s.lastTab = null;
+      // An empty line only moves the prompt down, as in a shell: no event, no cost.
+      if (line.trim() === "") return { kind: "console", console: consoleId };
+      remember(s, line);
+      return runLine(s, line);
+    },
+
+    answerBranch(consoleId, branch) {
+      settle();
+      const s = sessions.get(consoleId);
+      if (finished || !s?.ask || s.ask.def.secret !== true || !inputPlace(consoleId)) return null;
+      return answer(s, s.ask, null, branch);
+    },
+
+    consoleKey(consoleId, k, input) {
+      settle();
+      const s = sessions.get(consoleId);
+      if (finished || !s || !inputPlace(consoleId)) return null;
+      const scene = current.id;
+      const keyEvent = () => events.push({ t: t(), type: "consolekey", scene, console: consoleId, key: k });
+      if (k === "Ctrl+L") {
+        s.screen = [];
+        keyEvent();
+        return { kind: "console", console: consoleId };
+      }
+      if (k === "Ctrl+C") {
+        const ask = s.ask;
+        if (ask) {
+          // Cancelling a prompt: its `cancel` reactions, `^C` on the screen.
+          const mode = s.mode;
+          s.ask = null;
+          echoInput(s, fill(ask.def.text, ask.ctx), "^C");
+          const index = events.length;
+          events.push({ t: t(), type: "answer", scene, console: consoleId, cancelled: true });
+          apply(ask.def.cancel ?? [], ask.source, ask.ctx);
+          if (s.mode !== mode) events[index] = { ...events[index], next: s.mode } as SimEvent;
+          return finished ? ended() : { kind: "console", console: consoleId };
+        }
+        if (outputPending(consoleId)) {
+          // Drops the rest of the command's output; its other delayed reactions still happen.
+          pending = pending.filter((p) => !(p.ctx !== undefined && "print" in p.effect && (p.effect.console ?? p.ctx.console) === consoleId));
+          printLines(s, "out", "^C");
+        } else {
+          echoInput(s, promptOf(s), `${input ?? ""}^C`);
+        }
+        s.lastTab = null;
+        keyEvent();
+        return { kind: "console", console: consoleId };
+      }
+      if (s.ask || outputPending(consoleId)) return null;
+      if (k === "ArrowUp" || k === "ArrowDown") {
+        cost += kindCost("fieldKey", costs);
+        keyEvent();
+        return { kind: "recall", console: consoleId, text: recall(s, k === "ArrowUp") };
+      }
+      if ((s.def.completion ?? "off") === "off") return null;
+      cost += kindCost("fieldKey", costs);
+      keyEvent();
+      const text = input ?? "";
+      const c = complete(s.def, text, (a) => modeCommand(s.def, s.mode, a) !== null);
+      if (c.matches.length > 1 && c.text === text) {
+        // The second Tab on the same input prints the list.
+        if (s.lastTab === text) {
+          echoInput(s, promptOf(s), text);
+          printLines(s, "out", c.matches.join("   "));
+          s.lastTab = null;
+        } else s.lastTab = text;
+      } else s.lastTab = null;
+      return { kind: "complete", console: consoleId, text: c.text, matches: c.matches };
     },
 
     closeHint() {
@@ -1230,7 +1552,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
       for (const [id, v] of values) if (!(typeof v === "string" && v === "")) fields[id] = valueText(v);
       return {
         format: RESULT_FORMAT,
-        version: RESULT_VERSION,
+        version: scenario.consoles.length ? RESULT_VERSION_CONSOLE : RESULT_VERSION,
         scenario: { title: scenario.meta.title },
         variant: scenario.device,
         device: scenario.deviceId,
@@ -1251,6 +1573,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
 
   focus = current.focus?.initial ?? null;
   menu = sceneMenu(current);
+  appear(current);
   events.push({ t: 0, type: "enter", scene: current.id });
   if (observe({ scene: current.id, on: "enter" }) === "progress") stalls = 0;
   if (!finished && current.onEnter) apply(choose(current.onEnter).effects, `enter:${current.id}`);

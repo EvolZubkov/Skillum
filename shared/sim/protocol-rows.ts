@@ -17,6 +17,9 @@
  * focus went, a menu item reads «Меню «Файл» › «Создать документ»», opening and closing a menu say so,
  * and a value chosen with a key says «клавиша».
  *
+ * Stage К1 adds the console: a line sent, an answer to a prompt (a secret one without its text) and a console
+ * key, with the costs `command` and `fieldKey`; a line that did not run is tagged «ошибка».
+ *
  * Pure and framework-free.
  */
 import type { ActionCosts, FieldDef, KeyBinding, MenuDef, Scene, SimEvent, Zone } from "./contract";
@@ -108,6 +111,8 @@ export function protocolRows(events: readonly SimEvent[], scenario: PlayableScen
   const fields = new Map<string, FieldDef>(scenario.fields.map((f) => [f.id, f]));
   const costs: ActionCosts | undefined = scenario.settings.costs;
   const menus = new Map<string, MenuDef>(scenario.menus.map((m) => [m.id, m]));
+  const consoleTitle = (id: string) => `«${scenario.consoles.find((c) => c.id === id)?.title ?? id}»`;
+  const modeTitle = (console: string, mode: string) => `«${scenario.consoles.find((c) => c.id === console)?.modes.find((m) => m.id === mode)?.title ?? mode}»`;
   const menuTitle = (id: string) => `«${menus.get(id)?.title ?? id}»`;
   const itemTitle = (menu: string, item: string) => `«${menus.get(menu)?.items.find((i) => i.id === item)?.title ?? item}»`;
   const targetWords = (scene: string, target: string): string => {
@@ -226,6 +231,30 @@ export function protocolRows(events: readonly SimEvent[], scenario: PlayableScen
           via: keyboard ? "клавиатура" : "мышь",
           cost: costText(cost),
         };
+      }
+      case "command": {
+        // An unparsed line is a fault unless the console says otherwise: a fault costs nothing (result-format.md, section 9).
+        const fault = e.error !== undefined && scenario.consoles.find((c) => c.id === e.console)?.parseFault !== false;
+        return {
+          ...base,
+          action: `${consoleTitle(e.console)}: ${e.line}${e.next !== undefined ? ` → ${modeTitle(e.console, e.next)}` : ""}`,
+          ...(e.error !== undefined ? { tag: { text: fault ? "отказ" : "ошибка", tone: "error" as const } } : {}),
+          via: "набор",
+          cost: fault ? "—" : costText(kindCost("command", costs)),
+        };
+      }
+      case "answer":
+        return {
+          ...base,
+          action: e.cancelled
+            ? `${consoleTitle(e.console)}: запрос отменён`
+            : `${consoleTitle(e.console)}: ответ ${e.line !== undefined ? `«${e.line}»` : "скрыт"}${e.next !== undefined ? ` → ${modeTitle(e.console, e.next)}` : ""}`,
+          via: e.cancelled ? "клавиатура" : "набор",
+          cost: e.cancelled ? "—" : costText(kindCost("command", costs)),
+        };
+      case "consolekey": {
+        const free = e.key === "Ctrl+L" || e.key === "Ctrl+C";
+        return { ...base, action: `${consoleTitle(e.console)}: ${e.key}`, via: "клавиатура", cost: free ? "—" : costText(kindCost("fieldKey", costs)) };
       }
     }
   });

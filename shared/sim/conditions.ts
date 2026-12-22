@@ -10,6 +10,10 @@
  * milestone condition is one condition or `all` / `any` of one level. Both are trees of the same
  * nodes, so evaluating them is one recursive walk; the checks (`./validate`) keep each in its form.
  *
+ * Console conditions (stage К1, decision 140): the mode of a console reads the run; a flag, an argument
+ * and the line read the console line being run — only inside console commands and milestones on them,
+ * elsewhere they do not hold.
+ *
  * Pure and framework-free.
  */
 import { checkRuleSet } from "@shared/answer-check";
@@ -23,6 +27,16 @@ export interface Commit {
   correct: boolean | null;
 }
 
+/** The console line a console command is judged by: `flag`, `arg` and `line` read it. */
+export interface CommandLine {
+  /** The line as typed. */
+  line: string;
+  /** Ids of the flags given. */
+  flags: ReadonlySet<string>;
+  /** The value of an argument or a flag with a value, by id; `undefined` — not given. */
+  values: ReadonlyMap<string, string>;
+}
+
 /** What a condition reads. */
 export interface ConditionState {
   /** The current value of a field; `undefined` — never set. */
@@ -33,12 +47,27 @@ export interface ConditionState {
   done(operation: string): boolean;
   /** The value being committed, inside `onCommit` and field milestones. */
   commit?: Commit;
+  /** The current mode of a console; `undefined` — no such console. */
+  mode?(console: string): string | undefined;
+  /** The console line being run, inside console commands and milestones on them. */
+  command?: CommandLine;
   /**
    * The optimum search only: the field holds «a correct value typed by the participant», which
    * passes every rule check on it — the search assumes a keyboard field is filled correctly by one
    * action (v2-design.md, subsection 2.2) without knowing the text.
    */
   typed?(field: string): boolean;
+  /**
+   * The optimum search only (stage К1): the truth of an atom the participant settles by what they type — a flag, an
+   * argument or the line of a console command, `matches`, `valid` or `blank` of an answer; `undefined` — not such an
+   * atom, evaluate it as usual. The search does not know the text, so it tries both truths.
+   */
+  free?(atom: ConditionAtom): boolean | undefined;
+}
+
+/** Atoms the participant settles by typing a console line or an answer: the optimum search tries both truths. */
+export function isTypedAtom(a: ConditionAtom): boolean {
+  return "flag" in a || "arg" in a || "line" in a || "matches" in a || "valid" in a || "blank" in a;
 }
 
 /** Is a value empty: blank text, no option chosen. A check box always has a value. */
@@ -70,7 +99,21 @@ export function holds(c: Condition, s: ConditionState): boolean {
   return atom(c, s);
 }
 
+/** A regular expression over a whole line, through the same rule engine (and budget) as PRD-57 answers. */
+function lineMatches(expression: string, line: string): boolean {
+  return checkRuleSet({ answerKind: "text", join: "any", rules: [{ kind: "text", match: "regex", value: expression }] }, line).passed;
+}
+
 function atom(a: ConditionAtom, s: ConditionState): boolean {
+  const free = s.free?.(a);
+  if (free !== undefined) return free;
+  if ("mode" in a) return s.mode?.(a.console) === a.mode;
+  if ("flag" in a) return s.command?.flags.has(a.flag) ?? false;
+  if ("arg" in a) {
+    const v = s.command?.values.get(a.arg);
+    return v !== undefined && checkRuleSet(a.check, v).passed;
+  }
+  if ("line" in a) return s.command !== undefined && lineMatches(a.line, s.command.line);
   if ("filled" in a) return a.filled.every((f) => s.typed?.(f) === true || !isBlank(s.value(f)));
   if ("empty" in a) return a.empty.every((f) => s.typed?.(f) !== true && isBlank(s.value(f)));
   if ("check" in a) {

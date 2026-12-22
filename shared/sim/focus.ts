@@ -28,12 +28,13 @@ export function keyboardZone(z: Zone): boolean {
  * The Tab order of a scene as written or derived.
  *
  * @param scene The scene.
- * @returns `zone:<id>` and `field:<field>` targets in Tab order.
+ * @returns `zone:<id>`, `field:<field>` and `console:<console>` targets in Tab order: fields, consoles, zones.
  */
 export function focusOrder(scene: Scene): string[] {
   if (scene.focus?.order) return scene.focus.order.slice();
   return [
     ...(scene.fields ?? []).filter((p) => p.editable !== false).map((p) => `field:${p.field}`),
+    ...(scene.consoles ?? []).filter((p) => p.editable !== false).map((p) => `console:${p.console}`),
     ...(scene.zones ?? []).filter(keyboardZone).map((z) => `zone:${z.id}`),
   ];
 }

@@ -7,12 +7,16 @@
  * сервер (`GET .../questions/:id/simulation`, `server/services/analytics/simulation-stats.ts`) по
  * тем же условиям страницы, что и ответы задания. Сцены, ошибки и карта — только по прогонам с
  * протоколом: у прогонов из выгрузки LMS его нет, и подпись блока называет, сколько их.
+ *
+ * Этап К1 (решения 133 и 136): ряд «Неверная команда» — нормализованная строка консоли; шеврон в ячейке раскрывает
+ * под рядом строки, как их набрали, с числом участников.
  */
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { ChevronDown, ChevronRight } from "lucide-react";
 
 import {
-  Card, CardBody, CardHeader, DataGrid, Grid, PageNav, Stack, Tag, Text,
+  Card, CardBody, CardHeader, DataGrid, Grid, IconButton, PageNav, Stack, Tag, Text,
 } from "@skillum/ui-kit";
 
 import { LoadingState } from "@/components/loading-state";
@@ -47,7 +51,15 @@ export interface SimulationStatsView {
     hintShare: number | null;
     flag: { kind: "bottleneck" | "abandon" | "hints" | "detour"; note?: string } | null;
   }>;
-  errors: Array<{ kind: "trap" | "wrong" | "blocked" | "detour"; text: string; where: string; runs: number }>;
+  errors: Array<{
+    kind: "trap" | "wrong" | "blocked" | "detour" | "command";
+    /** У неверной команды — нормализованная строка. */
+    text: string;
+    where: string;
+    runs: number;
+    /** Неверная команда: строки, как их набрали, с числом участников. */
+    lines?: Array<{ line: string; participants: number }>;
+  }>;
   missMap: Array<{
     sceneId: string;
     /** Сцена и открытые в момент промаха слои. */
@@ -77,7 +89,77 @@ const KIND: Record<SimulationStatsView["errors"][number]["kind"], { label: strin
   wrong: { label: "Неверное значение", tone: "warning" },
   blocked: { label: "Недоступное действие", tone: "warning" },
   detour: { label: "Шаг в сторону", tone: "neutral" },
+  command: { label: "Неверная команда", tone: "warning" },
 };
+
+type ErrorView = SimulationStatsView["errors"][number];
+/** Строка таблицы ошибок: сама ошибка или исходная строка раскрытой неверной команды. */
+type ErrorGridRow = { key: string; error: ErrorView; line?: { line: string; participants: number } };
+
+const errorKey = (row: ErrorView) => `${row.kind}:${row.text}:${row.where}`;
+
+/** «Типичные ошибки»: ряды ошибок; ряд неверной команды раскрывается исходными строками (К1, решение 136). */
+export function ErrorsGrid({ errors, withProtocol }: { errors: ErrorView[]; withProtocol: number }) {
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (key: string) => setOpen((prev) => {
+    const next = new Set(prev);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  });
+  const rows: ErrorGridRow[] = errors.flatMap((error) => {
+    const key = errorKey(error);
+    const own: ErrorGridRow = { key, error };
+    if (!open.has(key) || !error.lines) return [own];
+    return [own, ...error.lines.map((line, i) => ({ key: `${key}#${i}`, error, line }))];
+  });
+  return (
+    <DataGrid
+      className="tb-psy-grid"
+      columns={[
+        {
+          key: "text", width: "32%", frozen: true, header: "Ошибка",
+          render: (row: ErrorGridRow) => {
+            if (row.line) return <span className="tb-sim-cmdline tb-sim-cmdline--sub"><Text variant="mono-s">{row.line.line}</Text></span>;
+            if (row.error.kind !== "command") return <Labelled label={row.error.text} />;
+            const expanded = open.has(row.key);
+            return (
+              <Stack direction="row" gap={1} align="center">
+                {row.error.lines?.length ? (
+                  <IconButton
+                    variant="ghost"
+                    size="s"
+                    aria-label={expanded ? "Свернуть исходные строки" : "Показать исходные строки"}
+                    aria-expanded={expanded}
+                    icon={expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                    onClick={() => toggle(row.key)}
+                  />
+                ) : null}
+                <span className="tb-sim-cmdline"><Text variant="mono-s">{row.error.text}</Text></span>
+              </Stack>
+            );
+          },
+        },
+        {
+          key: "kind", width: "20%", align: "center" as const, header: "Вид",
+          render: (row: ErrorGridRow) => (row.line ? null : <Tag tone={KIND[row.error.kind].tone} size="s">{KIND[row.error.kind].label}</Tag>),
+        },
+        {
+          key: "where", width: "28%", header: "Где",
+          render: (row: ErrorGridRow) => (row.line
+            ? <Text variant="body-s" tone="muted">{`участников ${row.line.participants}`}</Text>
+            : <Text variant="body-s">{row.error.where}</Text>),
+        },
+        {
+          key: "runs", width: "20%", align: "center" as const, header: <TermHint entry="simErrorRuns" />,
+          render: (row: ErrorGridRow) => (row.line ? null : <Scale share={row.error.runs / withProtocol} />),
+        },
+      ]}
+      rows={rows}
+      rowKey={(row) => row.key}
+    />
+  );
+}
 
 const FLAG: Record<NonNullable<SimulationStatsView["scenes"][number]["flag"]>["kind"], { label: string; tone: "warning" | "neutral" }> = {
   bottleneck: { label: "Узкое место", tone: "warning" },
@@ -220,22 +302,12 @@ export function SimulationAnalytics({ testId, questionId, search, itemRest, topi
       </Card>
 
       <Card variant="outlined">
-        <CardHeader title="Типичные ошибки" subtitle="Ловушки, неверные значения, недоступные действия и шаги в сторону · по доле прогонов с протоколом" />
+        <CardHeader title="Типичные ошибки" subtitle="Ловушки, неверные значения и команды, недоступные действия и шаги в сторону · по доле прогонов с протоколом" />
         <CardBody>
           {data.errors.length === 0 ? (
             <Text variant="body-s" tone="muted">{noProtocol ? "Протоколов нет: прогоны загружены из выгрузки LMS." : "Ошибок не было."}</Text>
           ) : (
-            <DataGrid
-              className="tb-psy-grid"
-              columns={[
-                { key: "text", width: "32%", frozen: true, header: "Ошибка", render: (row: typeof data.errors[number]) => <Labelled label={row.text} /> },
-                { key: "kind", width: "20%", align: "center" as const, header: "Вид", render: (row: typeof data.errors[number]) => <Tag tone={KIND[row.kind].tone} size="s">{KIND[row.kind].label}</Tag> },
-                { key: "where", width: "28%", header: "Где", render: (row: typeof data.errors[number]) => <Text variant="body-s">{row.where}</Text> },
-                { key: "runs", width: "20%", align: "center" as const, header: <TermHint entry="simErrorRuns" />, render: (row: typeof data.errors[number]) => <Scale share={row.runs / data.withProtocol} /> },
-              ]}
-              rows={data.errors}
-              rowKey={row => `${row.kind}:${row.text}:${row.where}`}
-            />
+            <ErrorsGrid errors={data.errors} withProtocol={data.withProtocol} />
           )}
         </CardBody>
       </Card>

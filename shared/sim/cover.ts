@@ -129,6 +129,12 @@ const PENALTY_WORDS: Array<[keyof SimPenalties, string]> = [
   ["trap", "ошибочные действия с последствиями"],
 ];
 
+/**
+ * A wrong console command is priced as `blocked`, so with a console in the scenario the rules name
+ * commands in that line too: a learner typing into a terminal does not read «действия» as lines.
+ */
+const BLOCKED_WITH_CONSOLE = "действия и команды, которые система не даёт выполнить";
+
 function plural(n: number, one: string, few: string, many: string): string {
   const m10 = n % 10;
   const m100 = n % 100;
@@ -173,7 +179,9 @@ export function simRules(scenario: ScenarioInput | PlayableScenario, penalties: 
     items.push(`На задание отводится ${duration(limit)}. Таймер — на панели над окном системы; когда время выйдет, задание завершится.`);
   }
   if (penalties && play.kind === "control") {
-    const named = PENALTY_WORDS.filter(([key]) => penalties[key] > 0).map(([, words]) => words);
+    const hasConsole = (play.consoles?.length ?? 0) > 0;
+    const named = PENALTY_WORDS.filter(([key]) => penalties[key] > 0)
+      .map(([key, words]) => (key === "blocked" && hasConsole ? BLOCKED_WITH_CONSOLE : words));
     if (named.length > 0) {
       // Через точку с запятой: у части названий своя запятая внутри («действия, которые …»).
       items.push(`Балл снижают: ${named.join("; ")}.`);

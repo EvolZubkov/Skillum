@@ -32,6 +32,9 @@ export function problemTarget(w: IssueWhere): ProblemTarget {
   // Menus have no node of their own in the tree until stage Э7: a description leads to the scenario, a place to its scene.
   if (w.kind === "menu") return { tab: "structure", select: { kind: "scenario" } };
   if (w.kind === "menuPlace") return { tab: "structure", select: { kind: "scene", device: w.device, scene: w.scene } };
+  // Consoles have no node of their own in the tree until stage К2: the same as menus.
+  if (w.kind === "console") return { tab: "structure", select: { kind: "scenario" } };
+  if (w.kind === "consolePlace") return { tab: "structure", select: { kind: "scene", device: w.device, scene: w.scene } };
   return { tab: "structure", select: w };
 }
 
@@ -75,6 +78,12 @@ export function whereLabel(s: Scenario, w: IssueWhere): string {
     case "route": return path("Маршруты", device?.routes?.find((r) => r.id === w.route)?.title ?? w.route);
     case "menu": return path("Меню", s.menus?.find((m) => m.id === w.menu)?.title ?? w.menu);
     case "menuPlace": return path(sceneTitle, `Меню «${s.menus?.find((m) => m.id === w.menu)?.title ?? w.menu}»`);
+    case "console": {
+      const c = s.consoles?.find((x) => x.id === w.console);
+      const mode = w.mode !== undefined ? c?.modes.find((m) => m.id === w.mode) : undefined;
+      return path("Консоли", c?.title ?? w.console, w.mode !== undefined ? `Режим «${mode?.title ?? w.mode}»` : undefined);
+    }
+    case "consolePlace": return path(sceneTitle, `Консоль «${s.consoles?.find((c) => c.id === w.console)?.title ?? w.console}»`);
   }
 }
 

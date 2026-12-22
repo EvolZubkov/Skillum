@@ -161,6 +161,10 @@ export function milestoneTitle(s: Scenario, v: Variant, m: Milestone): string {
     const k = scene?.keys?.find((x) => x.id === on.key);
     return k?.title ?? k?.keys ?? on.key;
   }
+  if ("console" in on) {
+    const c = s.consoles?.find((x) => x.id === on.console);
+    return `${c?.title ?? on.console}: ${on.command}`;
+  }
   const def = s.menus?.find((x) => x.id === on.menu);
   return `${def?.title ?? on.menu} › ${def?.items.find((i) => i.id === on.item)?.title ?? on.item}`;
 }

@@ -150,7 +150,10 @@ router.get(
       if (!isSimulation(found.question.type) || !scenario) {
         return res.status(422).json({ error: "Задание не сценарий" });
       }
-      res.json(buildSimulationStats(scenario, found.selected));
+      // К1, решение 136: «участников N» у исходных строк неверной команды — по участнику прохождения.
+      const participantOf = new Map(found.observations.rows.map((row) => [row.id, row.participantId ?? row.id]));
+      const facts = found.selected.map((fact) => ({ ...fact, participant: participantOf.get(fact.attemptId) ?? fact.attemptId }));
+      res.json(buildSimulationStats(scenario, facts));
     } catch (error) {
       logger.error("GET question simulation error: " + (error as Error).message);
       res.status(500).json({ error: "Не удалось собрать аналитику сценария" });

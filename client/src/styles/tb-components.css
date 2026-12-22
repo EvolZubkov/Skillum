@@ -3536,5 +3536,8 @@
 .tb-miss-dot { position: absolute; width: var(--ou-space-3); height: var(--ou-space-3); margin: calc(var(--ou-space-3) / -2) 0 0 calc(var(--ou-space-3) / -2); border-radius: 50%; background: var(--ou-error-default); opacity: 0.55; box-shadow: 0 0 0 1px var(--ou-bg-page); pointer-events: none; }
 .tb-miss-body { display: flex; align-items: flex-start; gap: var(--ou-space-4); }
 .tb-miss-body > .tb-miss-map { flex: 1; min-width: 0; }
+/* К1, решение 136: строка консоли в «Типичных ошибках» — пробелы как набраны; исходная строка — с отступом под рядом. */
+.tb-sim-cmdline { white-space: pre-wrap; word-break: break-all; }
+.tb-sim-cmdline--sub { display: block; padding-left: var(--ou-space-8); }
 
 /* PRD-52 «Согласовано»: правила бейджа на точке карты вопросов лежат в features/tests/review/approval-marks.css (подключены @import в начале файла). */

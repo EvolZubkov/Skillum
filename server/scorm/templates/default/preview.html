@@ -21217,10 +21217,10 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
     if (spec.options.length === 0) return `<div class="ou-alloc"></div>`;
     const normalized = normalizeAllocation(spec, answer);
     const remaining = allocationRemaining(spec, normalized);
-    const complete = remaining === 0 && spec.budget > 0;
-    const counter = review ? `\u0420\u0430\u0441\u043F\u0440\u0435\u0434\u0435\u043B\u0435\u043D\u043E ${spec.budget - remaining} \u0438\u0437 ${spec.budget}` : complete ? "\u0412\u044B \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u043B\u0438 \u0432\u0441\u0435 \u0431\u0430\u043B\u043B\u044B" : `\u041E\u0441\u0442\u0430\u043B\u043E\u0441\u044C: <strong>${remaining}</strong> \u0438\u0437 ${spec.budget}`;
+    const complete2 = remaining === 0 && spec.budget > 0;
+    const counter = review ? `\u0420\u0430\u0441\u043F\u0440\u0435\u0434\u0435\u043B\u0435\u043D\u043E ${spec.budget - remaining} \u0438\u0437 ${spec.budget}` : complete2 ? "\u0412\u044B \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u043B\u0438 \u0432\u0441\u0435 \u0431\u0430\u043B\u043B\u044B" : `\u041E\u0441\u0442\u0430\u043B\u043E\u0441\u044C: <strong>${remaining}</strong> \u0438\u0437 ${spec.budget}`;
     const rows = displayOrder(spec.options.length, shuffleMapping).map((i) => allocationRow(spec, normalized, i, review === true)).join("");
-    return `<div class="ou-alloc${review ? " ou-alloc--readonly" : ""}"><div class="ou-alloc__counter${complete ? " is-complete" : ""}" role="status" aria-live="polite">${counter}</div><div class="ou-alloc__rows">${rows}</div></div>`;
+    return `<div class="ou-alloc${review ? " ou-alloc--readonly" : ""}"><div class="ou-alloc__counter${complete2 ? " is-complete" : ""}" role="status" aria-live="polite">${counter}</div><div class="ou-alloc__rows">${rows}</div></div>`;
   }
   function renderShortAnswer(question, answer, options = {}) {
     var _a;
@@ -21362,11 +21362,11 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
     if (!root) return;
     const values = normalizeAllocation(spec, answer);
     const remaining = allocationRemaining(spec, values);
-    const complete = isAllocationComplete(spec, values);
+    const complete2 = isAllocationComplete(spec, values);
     const counter = root.querySelector(".ou-alloc__counter");
     if (counter) {
-      counter.classList.toggle("is-complete", complete);
-      counter.innerHTML = complete ? "\u0412\u044B \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u043B\u0438 \u0432\u0441\u0435 \u0431\u0430\u043B\u043B\u044B" : `\u041E\u0441\u0442\u0430\u043B\u043E\u0441\u044C: <strong>${remaining}</strong> \u0438\u0437 ${spec.budget}`;
+      counter.classList.toggle("is-complete", complete2);
+      counter.innerHTML = complete2 ? "\u0412\u044B \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u043B\u0438 \u0432\u0441\u0435 \u0431\u0430\u043B\u043B\u044B" : `\u041E\u0441\u0442\u0430\u043B\u043E\u0441\u044C: <strong>${remaining}</strong> \u0438\u0437 ${spec.budget}`;
     }
     const rows = root.querySelectorAll(".ou-alloc__row");
     for (let i = 0; i < rows.length; i++) {
@@ -23711,6 +23711,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
   var RESULT_FORMAT = "skillum.sim-result";
   var CONTRACT_VERSION = 3;
   var RESULT_VERSION = 3;
+  var RESULT_VERSION_CONSOLE = 4;
 
   // shared/sim/conditions.ts
   function isBlank2(value) {
@@ -23731,8 +23732,20 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     if ("not" in c) return !holds(c.not, s);
     return atom(c, s);
   }
+  function lineMatches(expression, line) {
+    return checkRuleSet({ answerKind: "text", join: "any", rules: [{ kind: "text", match: "regex", value: expression }] }, line).passed;
+  }
   function atom(a, s) {
-    var _a, _b, _c, _d;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i;
+    const free = (_a = s.free) == null ? void 0 : _a.call(s, a);
+    if (free !== void 0) return free;
+    if ("mode" in a) return ((_b = s.mode) == null ? void 0 : _b.call(s, a.console)) === a.mode;
+    if ("flag" in a) return (_d = (_c = s.command) == null ? void 0 : _c.flags.has(a.flag)) != null ? _d : false;
+    if ("arg" in a) {
+      const v = (_e = s.command) == null ? void 0 : _e.values.get(a.arg);
+      return v !== void 0 && checkRuleSet(a.check, v).passed;
+    }
+    if ("line" in a) return s.command !== void 0 && lineMatches(a.line, s.command.line);
     if ("filled" in a) return a.filled.every((f) => {
       var _a2;
       return ((_a2 = s.typed) == null ? void 0 : _a2.call(s, f)) === true || !isBlank2(s.value(f));
@@ -23742,7 +23755,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       return ((_a2 = s.typed) == null ? void 0 : _a2.call(s, f)) !== true && isBlank2(s.value(f));
     });
     if ("check" in a) {
-      if ((_a = s.typed) == null ? void 0 : _a.call(s, a.field)) return true;
+      if ((_f = s.typed) == null ? void 0 : _f.call(s, a.field)) return true;
       const v = s.value(a.field);
       return checkRuleSet(a.check, typeof v === "string" ? v : "").passed;
     }
@@ -23755,11 +23768,11 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     if ("operation" in a) return s.done(a.operation) === a.done;
     if ("valid" in a) return s.commit !== void 0 && s.commit.correct === a.valid;
     if ("matches" in a) {
-      if (s.commit && ((_b = s.typed) == null ? void 0 : _b.call(s, s.commit.field))) return true;
-      const v = (_c = s.commit) == null ? void 0 : _c.value;
+      if (s.commit && ((_g = s.typed) == null ? void 0 : _g.call(s, s.commit.field))) return true;
+      const v = (_h = s.commit) == null ? void 0 : _h.value;
       return checkRuleSet(a.matches, typeof v === "string" ? v : "").passed;
     }
-    if ("blank" in a) return isBlank2((_d = s.commit) == null ? void 0 : _d.value) === a.blank;
+    if ("blank" in a) return isBlank2((_i = s.commit) == null ? void 0 : _i.value) === a.blank;
     return false;
   }
   function atomsOf(c) {
@@ -23809,7 +23822,8 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     key: 0.5,
     focus: 0.5,
     field: 1,
-    fieldKey: 0.5
+    fieldKey: 0.5,
+    command: 1
   });
   var usable = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
   function kindCost(kind, costs) {
@@ -23836,11 +23850,12 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     return z.copyText === void 0 && (action === "click" || action === "dblclick");
   }
   function focusOrder(scene) {
-    var _a, _b, _c;
+    var _a, _b, _c, _d;
     if ((_a = scene.focus) == null ? void 0 : _a.order) return scene.focus.order.slice();
     return [
       ...((_b = scene.fields) != null ? _b : []).filter((p) => p.editable !== false).map((p) => `field:${p.field}`),
-      ...((_c = scene.zones) != null ? _c : []).filter(keyboardZone).map((z) => `zone:${z.id}`)
+      ...((_c = scene.consoles) != null ? _c : []).filter((p) => p.editable !== false).map((p) => `console:${p.console}`),
+      ...((_d = scene.zones) != null ? _d : []).filter(keyboardZone).map((z) => `zone:${z.id}`)
     ];
   }
   function nextFocus(order, current, back, usable2) {
@@ -23923,6 +23938,10 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
   // shared/sim/routes.ts
   function sameOn(a, b) {
     if (a === "enter" || b === "enter") return a === b;
+    if ("console" in a || "console" in b) {
+      if (!("console" in a) || !("console" in b)) return false;
+      return a.console === b.console && a.command === b.command && (a.mode === void 0 || b.mode === void 0 || a.mode === b.mode);
+    }
     const ka = Object.keys(a).sort();
     const kb = Object.keys(b).sort();
     return ka.length === kb.length && ka.every((k, i) => k === kb[i] && a[k] === b[k]);
@@ -24092,7 +24111,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     return [...((_a = z.branches) != null ? _a : []).flatMap((b) => b.effects), ...(_b = z.otherwise) != null ? _b : []].some((e) => "goto" in e && scenes.has(e.goto));
   }
   function markOf(m, c, fields2) {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _i;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j;
     const on = m.on;
     if (on === "enter") return null;
     if ("zone" in on) {
@@ -24107,9 +24126,15 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       const k = ((_c = c.scene.keys) != null ? _c : []).find((x) => x.id === on.key);
       return k ? { target: `key:${k.id}`, box: { x: 0, y: 0, w: 0, h: 0 }, shape: { x: 0, y: 0, w: 0, h: 0 }, text: (_d = k.hint) != null ? _d : k.keys } : null;
     }
-    const box = (_f = (_e = c.menuMark) == null ? void 0 : _e.call(c, on.menu, on.item)) != null ? _f : null;
+    if ("console" in on) {
+      const p = ((_e = c.scene.consoles) != null ? _e : []).find((x) => x.console === on.console);
+      if (!p || !c.isVisible(`console:${p.console}`)) return null;
+      const box2 = { x: p.x, y: p.y, w: p.w, h: p.h };
+      return { target: `console:${p.console}`, box: box2, shape: { ...box2 }, text: `\xAB${on.command}\xBB` };
+    }
+    const box = (_g = (_f = c.menuMark) == null ? void 0 : _f.call(c, on.menu, on.item)) != null ? _g : null;
     if (!box) return null;
-    const title = (_i = (_h = (_g = c.scenario.menus.find((x) => x.id === on.menu)) == null ? void 0 : _g.items.find((i) => i.id === on.item)) == null ? void 0 : _h.title) != null ? _i : on.item;
+    const title = (_j = (_i = (_h = c.scenario.menus.find((x) => x.id === on.menu)) == null ? void 0 : _h.items.find((i) => i.id === on.item)) == null ? void 0 : _i.title) != null ? _j : on.item;
     return { target: `menu:${on.menu}/${on.item}`, box, shape: { ...box }, text: `\xAB${title}\xBB` };
   }
 
@@ -24228,6 +24253,559 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     return parse2(mask).map((s) => s.kind === "constant" ? s.char : "_").join("");
   }
 
+  // shared/sim/console/messages.ts
+  var TEXTS = {
+    ru: {
+      unknown: "{word}: \u043A\u043E\u043C\u0430\u043D\u0434\u0430 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u0430",
+      unavailable: "{command}: \u043A\u043E\u043C\u0430\u043D\u0434\u0430 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0430 \u0432 \u044D\u0442\u043E\u043C \u0440\u0435\u0436\u0438\u043C\u0435",
+      unknownFlag: "{command}: \u043D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u044B\u0439 \u0444\u043B\u0430\u0433 {flag}",
+      flagNoValue: "{command}: \u0444\u043B\u0430\u0433 {flag} \u043D\u0435 \u043F\u0440\u0438\u043D\u0438\u043C\u0430\u0435\u0442 \u0437\u043D\u0430\u0447\u0435\u043D\u0438\u0435",
+      flagNeedsValue: "{command}: \u0444\u043B\u0430\u0433\u0443 {flag} \u043D\u0443\u0436\u043D\u043E \u0437\u043D\u0430\u0447\u0435\u043D\u0438\u0435",
+      flagRequired: "{command}: \u043D\u0435 \u0443\u043A\u0430\u0437\u0430\u043D \u043E\u0431\u044F\u0437\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u0439 \u0444\u043B\u0430\u0433 {flag}",
+      argRequired: "{command}: \u043D\u0435 \u0443\u043A\u0430\u0437\u0430\u043D \u043E\u0431\u044F\u0437\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u0439 \u0430\u0440\u0433\u0443\u043C\u0435\u043D\u0442 {arg}",
+      badChoice: "{command}: \u043D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u043E\u0435 \u0437\u043D\u0430\u0447\u0435\u043D\u0438\u0435 \xAB{value}\xBB \u0444\u043B\u0430\u0433\u0430 {flag}; \u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u043E: {choices}",
+      ruleFailed: "{command}: \u0437\u043D\u0430\u0447\u0435\u043D\u0438\u0435 \xAB{value}\xBB ({what}) \u043D\u0435 \u043F\u043E\u0434\u0445\u043E\u0434\u0438\u0442 \u043F\u043E \u043F\u0440\u0430\u0432\u0438\u043B\u0443",
+      patternFailed: "{command}: \u0441\u0442\u0440\u043E\u043A\u0430 \u043D\u0435 \u043F\u043E\u0434\u0445\u043E\u0434\u0438\u0442 \u043F\u043E \u043F\u0440\u0430\u0432\u0438\u043B\u0443",
+      conflict: "{command}: \u0444\u043B\u0430\u0433\u0438 {a} \u0438 {b} \u043D\u0435\u043B\u044C\u0437\u044F \u0443\u043A\u0430\u0437\u044B\u0432\u0430\u0442\u044C \u0432\u043C\u0435\u0441\u0442\u0435",
+      usage: "\u0418\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u043D\u0438\u0435",
+      valueWord: "\u0437\u043D\u0430\u0447\u0435\u043D\u0438\u0435"
+    },
+    en: {
+      unknown: "{word}: command not found",
+      unavailable: "{command}: command not available in this mode",
+      unknownFlag: "{command}: unknown flag {flag}",
+      flagNoValue: "{command}: flag {flag} takes no value",
+      flagNeedsValue: "{command}: flag {flag} needs a value",
+      flagRequired: "{command}: missing required flag {flag}",
+      argRequired: "{command}: missing required argument {arg}",
+      badChoice: "{command}: invalid value '{value}' of flag {flag}; allowed: {choices}",
+      ruleFailed: "{command}: value '{value}' ({what}) does not match the rule",
+      patternFailed: "{command}: the line does not match the rule",
+      conflict: "{command}: flags {a} and {b} cannot be used together",
+      usage: "Usage",
+      valueWord: "value"
+    }
+  };
+  function consoleLanguage(language) {
+    return /^en\b/i.test(language != null ? language : "") ? "en" : "ru";
+  }
+  function consoleText(lang, key, vars) {
+    var _a;
+    return ((_a = TEXTS[lang]) != null ? _a : TEXTS.ru)[key].replace(/\{(\w+)\}/g, (all, name) => {
+      var _a2;
+      return (_a2 = vars[name]) != null ? _a2 : all;
+    });
+  }
+
+  // shared/sim/console/normalize.ts
+  function quoteWord(word) {
+    return word === "" || /[\s"'\\]/u.test(word) ? `"${word.replace(/["\\]/g, (c) => `\\${c}`)}"` : word;
+  }
+  function normalizeLine(def, chain, parsed, line) {
+    var _a, _b;
+    const cs = def.caseSensitive !== false;
+    const name = (s) => cs ? s : s.toLowerCase();
+    const cmd = chain.path[chain.path.length - 1];
+    if (cmd.pattern !== void 0) return line.trim().split(/\s+/u).join(" ");
+    const words = chain.path.map((c) => name(c.name));
+    for (const f of chain.path.flatMap((c) => {
+      var _a2;
+      return (_a2 = c.flags) != null ? _a2 : [];
+    })) {
+      if (!parsed.flags.has(f.id)) continue;
+      words.push(f.short !== void 0 ? `-${name(f.short)}` : `--${name((_a = f.long) != null ? _a : f.id)}`);
+      const v = parsed.values.get(f.id);
+      if (f.value && v !== void 0) words.push(quoteWord(v));
+    }
+    for (const a of (_b = cmd.args) != null ? _b : []) {
+      const v = parsed.values.get(a.id);
+      if (v === void 0) continue;
+      words.push(a.rest ? v.split(/\s+/u).filter(Boolean).map(quoteWord).join(" ") : quoteWord(v));
+    }
+    return words.join(" ");
+  }
+
+  // shared/sim/console/parse.ts
+  function splitWords(line) {
+    const words = [];
+    let text = "";
+    let quoted = false;
+    let started = false;
+    let quote = null;
+    for (let i = 0; i < line.length; i += 1) {
+      const ch = line[i];
+      if (quote === "'") {
+        if (ch === "'") quote = null;
+        else text += ch;
+        continue;
+      }
+      if (quote === '"') {
+        if (ch === '"') quote = null;
+        else if (ch === "\\" && (line[i + 1] === '"' || line[i + 1] === "\\")) text += line[++i];
+        else text += ch;
+        continue;
+      }
+      if (ch === "\\" && i + 1 < line.length) {
+        text += line[++i];
+        started = true;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        quote = ch;
+        quoted = true;
+        started = true;
+        continue;
+      }
+      if (/\s/u.test(ch)) {
+        if (started) words.push({ text, quoted });
+        text = "";
+        quoted = false;
+        started = false;
+        continue;
+      }
+      text += ch;
+      started = true;
+    }
+    if (started) words.push({ text, quoted });
+    return words;
+  }
+  var FLAG_WORD = /^(?:--?[\p{L}\p{N}]|--$)/u;
+  var same = (a, b, caseSensitive) => caseSensitive ? a === b : a.toLowerCase() === b.toLowerCase();
+  function names(cmd, word, caseSensitive) {
+    var _a;
+    return same(cmd.name, word, caseSensitive) || ((_a = cmd.aliases) != null ? _a : []).some((a) => same(a, word, caseSensitive));
+  }
+  function commandChain(def, words) {
+    var _a, _b;
+    const cs = def.caseSensitive !== false;
+    const first = words[0];
+    const top = first ? ((_a = def.commands) != null ? _a : []).find((c) => names(c, first.text, cs)) : void 0;
+    if (!top) return null;
+    const path = [top];
+    let i = 1;
+    for (; i < words.length; i += 1) {
+      const sub = ((_b = path[path.length - 1].sub) != null ? _b : []).find((c) => names(c, words[i].text, cs));
+      if (!sub) break;
+      path.push(sub);
+    }
+    return { path, address: path.map((c) => c.id).join("/"), nameWords: i };
+  }
+  function parseLine(def, line, options = {}) {
+    const r = parseWords(def, line, options);
+    return r.ok ? r : { ...r, normalized: normalizeUnparsed(def, line) };
+  }
+  function parseWords(def, line, options) {
+    var _a, _b, _c, _d, _e, _f, _g, _h;
+    const lang = (_a = options.language) != null ? _a : "ru";
+    const words = splitWords(line);
+    const chain = commandChain(def, words);
+    if (!chain) return { ok: false, error: "unknown", output: [consoleText(lang, "unknown", { word: (_c = (_b = words[0]) == null ? void 0 : _b.text) != null ? _c : line.trim() })] };
+    const entry = options.resolve ? options.resolve(chain.address) : chain.address;
+    const cmd = chain.path[chain.path.length - 1];
+    const named = chain.path.map((c) => c.name).join(" ");
+    if (entry === null) {
+      return { ok: false, error: "unavailable", command: chain.address, output: [(_d = def.unavailable) != null ? _d : consoleText(lang, "unavailable", { command: named })] };
+    }
+    const usage = () => usageLines(chain.path, lang);
+    const fail = (error, message, withUsage) => ({
+      ok: false,
+      error,
+      command: chain.address,
+      output: withUsage ? [message, ...usage()] : [message]
+    });
+    if (cmd.pattern !== void 0) return parsePattern(def, cmd, chain, entry, line, fail, lang, named);
+    const cs = def.caseSensitive !== false;
+    const flagDefs = [...chain.path].reverse().flatMap((c) => {
+      var _a2;
+      return (_a2 = c.flags) != null ? _a2 : [];
+    });
+    const byShort = (ch) => flagDefs.find((f) => f.short !== void 0 && same(f.short, ch, cs));
+    const byLong = (w) => flagDefs.find((f) => f.long !== void 0 && same(f.long, w, cs));
+    const flagName = (f) => f.short !== void 0 ? `-${f.short}` : `--${f.long}`;
+    const flags = /* @__PURE__ */ new Set();
+    const values = /* @__PURE__ */ new Map();
+    const positionals = [];
+    const rest = words.slice(chain.nameWords);
+    let flagsEnded = false;
+    for (let i = 0; i < rest.length; i += 1) {
+      const w = rest[i].text;
+      if (flagsEnded || !FLAG_WORD.test(w)) {
+        positionals.push(w);
+        continue;
+      }
+      if (w === "--") {
+        flagsEnded = true;
+        continue;
+      }
+      if (w.startsWith("--")) {
+        const eq = w.indexOf("=");
+        const name = eq < 0 ? w.slice(2) : w.slice(2, eq);
+        const f = byLong(name);
+        if (!f) return fail("unknownFlag", consoleText(lang, "unknownFlag", { command: named, flag: `--${name}` }), true);
+        if (!f.value) {
+          if (eq >= 0) return fail("unknownFlag", consoleText(lang, "flagNoValue", { command: named, flag: `--${name}` }), true);
+          flags.add(f.id);
+          continue;
+        }
+        let value = eq >= 0 ? w.slice(eq + 1) : (_e = rest[i + 1]) == null ? void 0 : _e.text;
+        if (eq < 0) {
+          if (value === void 0) return fail("missingArg", consoleText(lang, "flagNeedsValue", { command: named, flag: `--${name}` }), true);
+          i += 1;
+        }
+        value = value != null ? value : "";
+        flags.add(f.id);
+        values.set(f.id, value);
+        continue;
+      }
+      for (let j = 1; j < w.length; j += 1) {
+        const f = byShort(w[j]);
+        if (!f) return fail("unknownFlag", consoleText(lang, "unknownFlag", { command: named, flag: `-${w[j]}` }), true);
+        flags.add(f.id);
+        if (!f.value) continue;
+        const tail = w.slice(j + 1);
+        if (tail) values.set(f.id, tail);
+        else {
+          const next = (_f = rest[i + 1]) == null ? void 0 : _f.text;
+          if (next === void 0) return fail("missingArg", consoleText(lang, "flagNeedsValue", { command: named, flag: `-${w[j]}` }), true);
+          values.set(f.id, next);
+          i += 1;
+        }
+        break;
+      }
+    }
+    const argDefs = (_g = cmd.args) != null ? _g : [];
+    let k = 0;
+    for (const a of argDefs) {
+      if (a.rest) {
+        if (k < positionals.length) values.set(a.id, positionals.slice(k).join(" "));
+        k = positionals.length;
+        break;
+      }
+      if (k < positionals.length) values.set(a.id, positionals[k]);
+      k += 1;
+    }
+    const ids = new Set(chain.path.map((c) => c.id));
+    for (const f of flagDefs) {
+      if (needed(f.required, ids) && !flags.has(f.id)) return fail("missingArg", consoleText(lang, "flagRequired", { command: named, flag: flagName(f) }), true);
+    }
+    for (const a of argDefs) {
+      if (needed(a.required, ids) && !values.has(a.id)) return fail("missingArg", consoleText(lang, "argRequired", { command: named, arg: argTitle(a) }), true);
+    }
+    for (const f of flagDefs) {
+      const v = values.get(f.id);
+      if (v !== void 0 && f.choices && !f.choices.includes(v)) {
+        return fail("badChoice", consoleText(lang, "badChoice", { command: named, flag: flagName(f), value: v, choices: f.choices.join(", ") }), true);
+      }
+    }
+    for (const f of flagDefs) {
+      const v = values.get(f.id);
+      if (v !== void 0 && f.rule && !checkRuleSet(f.rule, v).passed) {
+        return fail("ruleFailed", consoleText(lang, "ruleFailed", { command: named, value: v, what: flagName(f) }), true);
+      }
+    }
+    for (const a of argDefs) {
+      const v = values.get(a.id);
+      if (v !== void 0 && a.rule && !checkRuleSet(a.rule, v).passed) {
+        return fail("ruleFailed", consoleText(lang, "ruleFailed", { command: named, value: v, what: argTitle(a) }), true);
+      }
+    }
+    for (const [x, y] of (_h = cmd.conflicts) != null ? _h : []) {
+      if (flags.has(x) && flags.has(y)) {
+        const fx = flagDefs.find((f) => f.id === x);
+        const fy = flagDefs.find((f) => f.id === y);
+        return fail("conflict", consoleText(lang, "conflict", { command: named, a: fx ? flagName(fx) : x, b: fy ? flagName(fy) : y }), true);
+      }
+    }
+    const captures = [];
+    for (const a of argDefs) {
+      const v = values.get(a.id);
+      if (a.capture !== void 0 && v !== void 0) captures.push([a.capture, v]);
+    }
+    const parsed = { ok: true, command: chain.address, entry, flags, values, captures, normalized: "" };
+    parsed.normalized = normalizeLine(def, chain, parsed, line);
+    return parsed;
+  }
+  function needed(required, chain) {
+    if (required === void 0 || required === false) return false;
+    if (required === true) return true;
+    return required.some((id) => chain.has(id));
+  }
+  function argTitle(a) {
+    var _a;
+    return ((_a = a.title) == null ? void 0 : _a.trim()) || `<${a.id}>`;
+  }
+  function parsePattern(def, cmd, chain, entry, line, fail, lang, named) {
+    var _a, _b;
+    let match = null;
+    try {
+      match = new RegExp(`^(?:${cmd.pattern})$`, def.caseSensitive === false ? "iu" : "u").exec(line.trim());
+    } catch (e) {
+      match = null;
+    }
+    if (!match) return fail("ruleFailed", consoleText(lang, "patternFailed", { command: named }), true);
+    const values = /* @__PURE__ */ new Map();
+    const captures = [];
+    for (const [group, value] of Object.entries((_a = match.groups) != null ? _a : {})) {
+      if (value === void 0) continue;
+      values.set(group, value);
+      const field = (_b = cmd.capture) == null ? void 0 : _b[group];
+      if (field !== void 0) captures.push([field, value]);
+    }
+    const parsed = { ok: true, command: chain.address, entry, flags: /* @__PURE__ */ new Set(), values, captures, normalized: "" };
+    parsed.normalized = normalizeLine(def, chain, parsed, line);
+    return parsed;
+  }
+  function normalizeUnparsed(def, line) {
+    var _a;
+    const words = splitWords(line);
+    const chain = commandChain(def, words);
+    const cs = def.caseSensitive !== false;
+    const name = (s) => cs ? s : s.toLowerCase();
+    if (!chain) return words.map((w, i) => quoteWord(i === 0 ? name(w.text) : w.text)).join(" ");
+    const cmd = chain.path[chain.path.length - 1];
+    if (cmd.pattern !== void 0) return line.trim().split(/\s+/u).join(" ");
+    const flagDefs = chain.path.flatMap((c) => {
+      var _a2;
+      return (_a2 = c.flags) != null ? _a2 : [];
+    });
+    const given = /* @__PURE__ */ new Map();
+    const strange = [];
+    const positionals = [];
+    const rest = words.slice(chain.nameWords);
+    let flagsEnded = false;
+    for (let i = 0; i < rest.length; i += 1) {
+      const w = rest[i].text;
+      if (flagsEnded || !FLAG_WORD.test(w)) {
+        positionals.push(w);
+        continue;
+      }
+      if (w === "--") {
+        flagsEnded = true;
+        continue;
+      }
+      if (w.startsWith("--")) {
+        const eq = w.indexOf("=");
+        const long = eq < 0 ? w.slice(2) : w.slice(2, eq);
+        const f = flagDefs.find((x) => x.long !== void 0 && same(x.long, long, cs));
+        if (!f) {
+          strange.push(w);
+          continue;
+        }
+        if (f.value && eq < 0 && i + 1 < rest.length) given.set(f.id, rest[i += 1].text);
+        else given.set(f.id, f.value && eq >= 0 ? w.slice(eq + 1) : void 0);
+        continue;
+      }
+      for (let j = 1; j < w.length; j += 1) {
+        const f = flagDefs.find((x) => x.short !== void 0 && same(x.short, w[j], cs));
+        if (!f) {
+          strange.push(`-${w.slice(j)}`);
+          break;
+        }
+        if (!f.value) {
+          given.set(f.id, void 0);
+          continue;
+        }
+        const tail = w.slice(j + 1);
+        if (tail) given.set(f.id, tail);
+        else given.set(f.id, i + 1 < rest.length ? rest[i += 1].text : void 0);
+        break;
+      }
+    }
+    const out = chain.path.map((c) => name(c.name));
+    for (const f of flagDefs) {
+      if (!given.has(f.id)) continue;
+      out.push(f.short !== void 0 ? `-${name(f.short)}` : `--${name((_a = f.long) != null ? _a : f.id)}`);
+      const v = given.get(f.id);
+      if (v !== void 0) out.push(quoteWord(v));
+    }
+    return [...out, ...strange, ...positionals.map(quoteWord)].join(" ");
+  }
+  function usageLines(path, lang = "ru") {
+    var _a, _b;
+    const cmd = path[path.length - 1];
+    const ids = new Set(path.map((c) => c.id));
+    const flagDefs = [...path].reverse().flatMap((c) => {
+      var _a2;
+      return (_a2 = c.flags) != null ? _a2 : [];
+    });
+    const valueWord = consoleText(lang, "valueWord", {});
+    const flagUse = (f) => {
+      const name = f.short !== void 0 ? `-${f.short}` : `--${f.long}`;
+      const text = f.value ? `${name} <${valueWord}>` : name;
+      return needed(f.required, ids) ? text : `[${text}]`;
+    };
+    const argUse = (a) => {
+      const t = argTitle(a);
+      const text = a.rest ? `${t}...` : t;
+      return needed(a.required, ids) ? text : `[${text}]`;
+    };
+    const parts = [path.map((c) => c.name).join(" "), ...cmd.pattern !== void 0 ? [] : [...flagDefs.map(flagUse), ...((_a = cmd.args) != null ? _a : []).map(argUse)]];
+    const lines = [];
+    if ((_b = cmd.summary) == null ? void 0 : _b.trim()) lines.push(cmd.summary.trim());
+    lines.push(`${consoleText(lang, "usage", {})}: ${parts.join(" ")}`);
+    if (cmd.pattern !== void 0) return lines;
+    const rows = flagDefs.map((f) => {
+      const names2 = [f.short !== void 0 ? `-${f.short}` : "", f.long !== void 0 ? `--${f.long}` : ""].filter(Boolean).join(", ");
+      const left = f.value ? `${names2} <${valueWord}>` : names2;
+      const right = f.choices ? f.choices.join(" | ") : "";
+      return [left, right];
+    });
+    const width = Math.max(0, ...rows.map(([l]) => l.length));
+    for (const [left, right] of rows) lines.push(right ? `  ${left.padEnd(width)}   ${right}` : `  ${left}`);
+    return lines;
+  }
+
+  // shared/sim/console/complete.ts
+  function complete(def, input, available) {
+    var _a, _b, _c, _d, _e, _f, _g;
+    const mode = (_a = def.completion) != null ? _a : "off";
+    if (mode === "off") return { text: input, matches: [] };
+    const cs = def.caseSensitive !== false;
+    const starts = (s, p) => cs ? s.startsWith(p) : s.toLowerCase().startsWith(p.toLowerCase());
+    const fresh = input === "" || /\s$/u.test(input);
+    const words = splitWords(input);
+    const partial = fresh ? "" : (_c = (_b = words[words.length - 1]) == null ? void 0 : _b.text) != null ? _c : "";
+    const before = fresh ? words : words.slice(0, -1);
+    const offered = (c, address) => {
+      var _a2;
+      return available(address) || ((_a2 = c.sub) != null ? _a2 : []).some((s) => offered(s, `${address}/${s.id}`));
+    };
+    let candidates = [];
+    if (before.length === 0) {
+      candidates = ((_d = def.commands) != null ? _d : []).filter((c) => offered(c, c.id)).map((c) => c.name);
+    } else {
+      const chain = commandChain(def, before);
+      if (chain) {
+        const last = chain.path[chain.path.length - 1];
+        const opensAt = chain.path.some((_, i) => available(chain.path.slice(0, i + 1).map((c) => c.id).join("/")));
+        const flags = chain.path.flatMap((c) => {
+          var _a2;
+          return (_a2 = c.flags) != null ? _a2 : [];
+        });
+        if (chain.nameWords === before.length && !partial.startsWith("-")) {
+          candidates = ((_e = last.sub) != null ? _e : []).filter((s) => offered(s, `${chain.address}/${s.id}`)).map((s) => s.name);
+        }
+        if (mode === "all" && opensAt) {
+          if (partial.startsWith("-")) {
+            candidates = flags.flatMap((f) => [f.long !== void 0 ? `--${f.long}` : null, f.short !== void 0 ? `-${f.short}` : null]).filter((x) => x !== null);
+          } else {
+            const prev = (_g = (_f = before[before.length - 1]) == null ? void 0 : _f.text) != null ? _g : "";
+            const flag = flags.find((f) => f.value && (prev === `--${f.long}` || prev === `-${f.short}`));
+            if (flag == null ? void 0 : flag.choices) candidates = flag.choices.slice();
+          }
+        }
+      }
+    }
+    const matches = candidates.filter((c) => starts(c, partial));
+    const head = input.slice(0, input.length - partial.length);
+    if (matches.length === 1) return { text: `${head}${matches[0]} `, matches };
+    if (matches.length > 1) {
+      let common = matches[0];
+      for (const m of matches.slice(1)) {
+        let i = 0;
+        while (i < common.length && i < m.length && (cs ? common[i] === m[i] : common[i].toLowerCase() === m[i].toLowerCase())) i += 1;
+        common = common.slice(0, i);
+      }
+      return { text: common.length > partial.length ? `${head}${common}` : input, matches };
+    }
+    return { text: input, matches };
+  }
+
+  // shared/sim/console/markup.ts
+  var STYLES = /* @__PURE__ */ new Set(["ok", "warn", "err", "accent", "b"]);
+  function fillTemplate(template, field, arg) {
+    return template.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_, name) => {
+      var _a;
+      if (name.startsWith("arg.")) return (_a = arg == null ? void 0 : arg(name.slice(4))) != null ? _a : "";
+      return field(name);
+    });
+  }
+  function parseMarkup(line) {
+    const out = [];
+    const open = [];
+    let text = "";
+    const flush = () => {
+      if (!text) return;
+      const last = out[out.length - 1];
+      if (last && last.styles.join() === open.join()) last.text += text;
+      else out.push({ text, styles: open.slice() });
+      text = "";
+    };
+    const src = line.replace(/\u001b(?:\[[0-9;?]*[ -\/]*[@-~])?/g, "");
+    for (let i = 0; i < src.length; i += 1) {
+      const ch = src[i];
+      if (ch === "\\" && src[i + 1] === "[") {
+        text += "[";
+        i += 1;
+        continue;
+      }
+      if (ch === "[") {
+        const end = src.indexOf("]", i);
+        const tag = end < 0 ? "" : src.slice(i + 1, end);
+        if (tag === "/" || STYLES.has(tag)) {
+          flush();
+          if (tag === "/") open.pop();
+          else open.push(tag);
+          i = end;
+          continue;
+        }
+      }
+      text += ch;
+    }
+    flush();
+    return out;
+  }
+
+  // shared/sim/limits.ts
+  var MB = 1024 * 1024;
+  var MAX_IMAGE_BYTES = 2 * MB;
+  var MAX_FONTS_BYTES = 4 * MB;
+  var MAX_ARCHIVE_BYTES = 40 * MB;
+  var MAX_CONSOLE_LINES = 2e3;
+
+  // shared/sim/console/session.ts
+  function createSession(def) {
+    var _a, _b;
+    const start = (_a = def.modes.find((m) => m.start)) != null ? _a : def.modes[0];
+    return { def, mode: (_b = start == null ? void 0 : start.id) != null ? _b : "", screen: [], history: [], cursor: 0, ask: null, shown: false, lastTab: null };
+  }
+  function trim(s) {
+    if (s.screen.length > MAX_CONSOLE_LINES) s.screen.splice(0, s.screen.length - MAX_CONSOLE_LINES);
+  }
+  function printLines(s, kind, text) {
+    for (const line of text.replace(/\r\n?/g, "\n").split("\n")) s.screen.push({ kind, text: line });
+    trim(s);
+  }
+  function echoInput(s, prompt, typed) {
+    s.screen.push({ kind: "input", prompt, text: typed });
+    trim(s);
+  }
+  function remember(s, line) {
+    s.history.push(line);
+    s.cursor = s.history.length;
+  }
+  function recall(s, back) {
+    var _a;
+    if (!s.history.length) return "";
+    s.cursor = Math.max(0, Math.min(s.history.length, s.cursor + (back ? -1 : 1)));
+    return (_a = s.history[s.cursor]) != null ? _a : "";
+  }
+  function modeOf(def, id) {
+    return def.modes.find((m) => m.id === id);
+  }
+  function modeCommand(def, mode, address) {
+    var _a, _b, _c, _d;
+    const own = (_b = (_a = modeOf(def, mode)) == null ? void 0 : _a.commands) != null ? _b : [];
+    const every = (_c = def.everywhere) != null ? _c : [];
+    const parts = address.split("/");
+    for (let n = parts.length; n > 0; n -= 1) {
+      const a = parts.slice(0, n).join("/");
+      const found = (_d = own.find((c) => c.command === a)) != null ? _d : every.find((c) => c.command === a);
+      if (found) return found;
+    }
+    return null;
+  }
+
   // shared/sim/upgrade.ts
   var OLD_FORMAT_REASON = "\u0421\u0446\u0435\u043D\u0430\u0440\u0438\u0439 \u0441\u0442\u0430\u0440\u043E\u0433\u043E \u0444\u043E\u0440\u043C\u0430\u0442\u0430, \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0435\u0433\u043E \u0437\u0430\u043D\u043E\u0432\u043E";
   var NO_SCENARIO_REASON = "\u0412 \u0432\u043E\u043F\u0440\u043E\u0441\u0435 \u043D\u0435\u0442 \u0441\u0446\u0435\u043D\u0430\u0440\u0438\u044F";
@@ -24262,7 +24840,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     return { w: Math.round(variant.screen.w * dpr), h: Math.round(variant.screen.h * dpr) };
   }
   function playable(input, deviceId) {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m;
     if (isPlayable(input)) return input;
     const scenario = asScenario(input);
     const variant = deviceId === void 0 ? scenario.variants[0] : scenario.variants.find((v) => v.id === deviceId);
@@ -24282,18 +24860,19 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       fields: (_d = scenario.fields) != null ? _d : [],
       operations: (_e = scenario.operations) != null ? _e : [],
       menus: (_f = scenario.menus) != null ? _f : [],
-      goal: (_g = scenario.goal) != null ? _g : null,
-      stages: (_h = scenario.stages) != null ? _h : [],
+      consoles: (_g = scenario.consoles) != null ? _g : [],
+      goal: (_h = scenario.goal) != null ? _h : null,
+      stages: (_i = scenario.stages) != null ? _i : [],
       screen: { ...variant.screen },
-      dpr: (_i = variant.dpr) != null ? _i : 1,
+      dpr: (_j = variant.dpr) != null ? _j : 1,
       stage: stageOf(variant),
       scale: {
-        min: ((_j = variant.scale) == null ? void 0 : _j.min) === void 0 ? DEFAULT_SCALE.min : variant.scale.min,
-        max: ((_k = variant.scale) == null ? void 0 : _k.max) === void 0 ? DEFAULT_SCALE.max : variant.scale.max
+        min: ((_k = variant.scale) == null ? void 0 : _k.min) === void 0 ? DEFAULT_SCALE.min : variant.scale.min,
+        max: ((_l = variant.scale) == null ? void 0 : _l.max) === void 0 ? DEFAULT_SCALE.max : variant.scale.max
       },
       start: variant.start,
       scenes: variant.scenes,
-      routes: (_l = variant.routes) != null ? _l : []
+      routes: (_m = variant.routes) != null ? _m : []
     };
     if (!byDevice) {
       byDevice = /* @__PURE__ */ new Map();
@@ -24382,32 +24961,70 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     const mediaById = new Map(scenario.media.map((m) => [m.id, m]));
     let focus = null;
     let menu = null;
+    const sessions = new Map(scenario.consoles.map((c) => [c.id, createSession(c)]));
+    const language = consoleLanguage(scenario.meta.language);
+    let lineSeq = 0;
     const t = () => Math.max(0, Math.round(now() - t0));
     const key = (scene, target) => `${scene}/${target}`;
+    const perScene = (target) => target.startsWith("zone:") || target.startsWith("field:") || target.startsWith("console:");
     function initiallyHidden(scene, target) {
-      var _a2, _b2, _c2, _d2, _e2, _f2;
+      var _a2, _b2, _c2, _d2, _e2, _f2, _g2, _h;
       if (target.startsWith("zone:")) return ((_b2 = ((_a2 = scene.zones) != null ? _a2 : []).find((z) => z.id === target.slice(5))) == null ? void 0 : _b2.hidden) === true;
       if (target.startsWith("field:")) return ((_d2 = ((_c2 = scene.fields) != null ? _c2 : []).find((p) => p.field === target.slice(6))) == null ? void 0 : _d2.hidden) === true;
-      return ((_f2 = ((_e2 = scene.elements) != null ? _e2 : []).find((e) => e.id === target)) == null ? void 0 : _f2.hidden) === true;
+      if (target.startsWith("console:")) return ((_f2 = ((_e2 = scene.consoles) != null ? _e2 : []).find((p) => p.console === target.slice(8))) == null ? void 0 : _f2.hidden) === true;
+      return ((_h = ((_g2 = scene.elements) != null ? _g2 : []).find((e) => e.id === target)) == null ? void 0 : _h.hidden) === true;
     }
     function visibleOn(scene, target) {
-      const own = target.startsWith("zone:") || target.startsWith("field:") ? visibility.get(key(scene.id, target)) : visibility.get(target);
+      const own = perScene(target) ? visibility.get(key(scene.id, target)) : visibility.get(target);
       return own != null ? own : !initiallyHidden(scene, target);
     }
     function setVisible(target, on) {
-      if (target.startsWith("zone:") || target.startsWith("field:")) visibility.set(key(current.id, target), on);
+      if (perScene(target)) visibility.set(key(current.id, target), on);
       else visibility.set(target, on);
     }
     const isVisible = (target) => visibleOn(current, target);
     const isActive = (z) => isVisible(`zone:${z.id}`) && (z.element === void 0 || isVisible(z.element));
     const placeActive = (p) => isVisible(`field:${p.field}`) && (p.element === void 0 || isVisible(p.element));
-    function state(commit) {
+    const consoleActive = (p) => isVisible(`console:${p.console}`) && (p.element === void 0 || isVisible(p.element));
+    const inputPlace = (id) => {
+      var _a2;
+      const p = ((_a2 = current.consoles) != null ? _a2 : []).find((x) => x.console === id);
+      return p && p.editable !== false && consoleActive(p) ? p : null;
+    };
+    function state(commit, command) {
       return {
         value: (f) => values.get(f),
         visible: isVisible,
         done: (op) => operations.some((o) => o.id === op),
-        commit
+        commit,
+        mode: (c) => {
+          var _a2;
+          return (_a2 = sessions.get(c)) == null ? void 0 : _a2.mode;
+        },
+        command
       };
+    }
+    const fill = (template, ctx) => fillTemplate(template, (f) => valueText(values.get(f)), (id) => {
+      var _a2;
+      return (_a2 = ctx == null ? void 0 : ctx.values) == null ? void 0 : _a2.get(id);
+    });
+    function promptOf(s) {
+      var _a2, _b2, _c2;
+      if (s.ask) return fill(s.ask.def.text, s.ask.ctx);
+      return fill((_c2 = (_b2 = (_a2 = modeOf(s.def, s.mode)) == null ? void 0 : _a2.prompt) != null ? _b2 : s.def.prompt) != null ? _c2 : "$");
+    }
+    const outputPending = (id) => pending.some((p) => {
+      var _a2;
+      return p.ctx !== void 0 && "print" in p.effect && ((_a2 = p.effect.console) != null ? _a2 : p.ctx.console) === id;
+    });
+    function appear(sc) {
+      var _a2;
+      for (const p of (_a2 = sc.consoles) != null ? _a2 : []) {
+        const s = sessions.get(p.console);
+        if (!s || s.shown) continue;
+        s.shown = true;
+        if (s.def.banner) printLines(s, "out", fill(s.def.banner));
+      }
     }
     const tracker = createRouteTracker(scenario);
     function finish(f) {
@@ -24457,28 +25074,36 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         finale: null
       });
     }
-    function choose(r, commit) {
+    function choose(r, commit, command) {
       var _a2, _b2;
       const branches = (_a2 = r.branches) != null ? _a2 : [];
-      const s = state(commit);
-      for (const b of branches) if (b.when === void 0 || holds(b.when, s)) return { effects: b.effects, refused: false };
-      if (branches.length === 0 && r.otherwise === void 0) return { effects: [], refused: false };
-      return { effects: (_b2 = r.otherwise) != null ? _b2 : [], refused: true };
+      const s = state(commit, command);
+      for (let i = 0; i < branches.length; i += 1) {
+        const b = branches[i];
+        if (b.when === void 0 || holds(b.when, s)) return { effects: b.effects, refused: false, index: i };
+      }
+      if (branches.length === 0 && r.otherwise === void 0) return { effects: [], refused: false, index: -1 };
+      return { effects: (_b2 = r.otherwise) != null ? _b2 : [], refused: true, index: -1 };
     }
-    function apply(effects, source) {
+    function apply(effects, source, ctx) {
       let moved = false;
       for (const e of effects) {
         if (finished) break;
         if (e.delayMs && e.delayMs > 0) {
-          pending.push({ due: t() + e.delayMs, seq: seq++, effect: e, scene: current.id, source });
+          pending.push({ due: t() + e.delayMs, seq: seq++, effect: e, scene: current.id, source, ...ctx ? { ctx } : {} });
           continue;
         }
-        if (perform(e, source)) moved = true;
+        if (perform(e, source, ctx)) moved = true;
       }
       return moved;
     }
-    function perform(e, source) {
-      var _a2;
+    function write(field, value) {
+      values.set(field, value);
+      if (isCorrect(fieldDefs.get(field), value) === false) wrong.add(field);
+      else wrong.delete(field);
+    }
+    function perform(e, source, ctx) {
+      var _a2, _b2, _c2, _d2, _e2, _f2, _g2;
       if ("goto" in e) {
         enter(e.goto);
         return true;
@@ -24487,9 +25112,20 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       else if ("hide" in e) setVisible(e.hide, false);
       else if ("toggle" in e) setVisible(e.toggle, !isVisible(e.toggle));
       else if ("set" in e) {
-        values.set(e.set, e.value);
-        if (isCorrect(fieldDefs.get(e.set), e.value) === false) wrong.add(e.set);
-        else wrong.delete(e.set);
+        write(e.set, typeof e.value === "string" && e.value.includes("{{") ? fill(e.value, ctx) : e.value);
+      } else if ("print" in e) {
+        const s = sessions.get((_b2 = (_a2 = e.console) != null ? _a2 : ctx == null ? void 0 : ctx.console) != null ? _b2 : "");
+        if (s) printLines(s, e.stream === "err" ? "err" : "out", fill(e.print, ctx));
+      } else if ("ask" in e) {
+        const id = (_d2 = (_c2 = e.console) != null ? _c2 : ctx == null ? void 0 : ctx.console) != null ? _d2 : "";
+        const s = sessions.get(id);
+        if (s) s.ask = { def: e.ask, ctx: ctx != null ? ctx : { console: id, seq: lineSeq }, source };
+      } else if ("mode" in e) {
+        const s = sessions.get((_f2 = (_e2 = e.console) != null ? _e2 : ctx == null ? void 0 : ctx.console) != null ? _f2 : "");
+        if (s && modeOf(s.def, e.mode)) s.mode = e.mode;
+      } else if ("clear" in e && e.clear.startsWith("console:")) {
+        const s = sessions.get(e.clear.slice(8));
+        if (s) s.screen = [];
       } else if ("clear" in e) {
         const def = fieldDefs.get(e.clear);
         if ((def == null ? void 0 : def.kind) === "check") values.set(e.clear, false);
@@ -24502,7 +25138,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         }
       } else if ("finish" in e) {
         if (scenario.kind === "research") {
-          const title = (_a2 = e.finish.finale) != null ? _a2 : "";
+          const title = (_g2 = e.finish.finale) != null ? _g2 : "";
           events.push({ t: t(), type: "goal", scene: current.id, outcome: "finale", finale: title, end: "final" });
           finish({ outcome: "finale", goal: null, finale: { scene: current.id, title, target: e.finish.target === true } });
         } else {
@@ -24518,11 +25154,12 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       const next = scenes.get(id);
       if (!next || finished) return;
       const left = current.id;
-      pending = pending.filter((p) => p.scene !== left);
+      pending = pending.filter((p) => p.scene !== left || p.ctx !== void 0);
       current = next;
       selected = null;
       focus = (_b2 = (_a2 = next.focus) == null ? void 0 : _a2.initial) != null ? _b2 : null;
       menu = sceneMenu(next);
+      appear(next);
       events.push({ t: t(), type: "enter", scene: id });
       if (observe({ scene: id, on: "enter" }) === "progress") {
         stalls = 0;
@@ -24539,13 +25176,13 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         const due = pending.filter((p) => p.due <= at).sort((a, b) => a.due - b.due || a.seq - b.seq)[0];
         if (!due) return changed;
         pending = pending.filter((p) => p !== due);
-        perform(due.effect, due.source);
+        perform(due.effect, due.source, due.ctx);
         changed = true;
       }
     }
     function observe(e) {
       var _a2;
-      const verdict = tracker.observe({ scene: e.scene, on: e.on, via: e.via, state: state(e.commit) });
+      const verdict = tracker.observe({ scene: e.scene, on: e.on, via: e.via, state: state(e.commit, e.command) });
       if (verdict.step === "deviation") counts.detours += 1;
       return verdict.step === "foul" ? (abort((_a2 = verdict.source) != null ? _a2 : sourceOf(e.on, e.scene), verdict.error, verdict.message), "foul") : verdict.step;
     }
@@ -24554,6 +25191,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       if ("zone" in on) return on.zone;
       if ("key" in on) return on.key;
       if ("field" in on) return on.field;
+      if ("console" in on) return `console:${on.console}/${on.command}`;
       return `${on.menu}/${on.item}`;
     }
     function stepped(step) {
@@ -24610,6 +25248,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     }
     function usable2(target) {
       var _a2, _b2;
+      if (target.startsWith("console:")) return inputPlace(target.slice(8)) !== null;
       if (target.startsWith("zone:")) {
         const z = ((_a2 = current.zones) != null ? _a2 : []).find((x) => x.id === target.slice(5));
         return !!z && keyboardZone(z) && isActive(z);
@@ -24649,7 +25288,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         }
         return { kind: "none" };
       }
-      if (focus === null) return { kind: "none" };
+      if (focus === null || focus.startsWith("console:")) return { kind: "none" };
       if (focus.startsWith("zone:")) {
         const id = focus.slice(5);
         const z = ((_b2 = current.zones) != null ? _b2 : []).find((x) => x.id === id);
@@ -24933,6 +25572,85 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       stepped("miss");
       return { kind: "miss", x, y };
     }
+    const resolveIn = (def, mode) => (address) => {
+      var _a2, _b2;
+      return (_b2 = (_a2 = modeCommand(def, mode, address)) == null ? void 0 : _a2.command) != null ? _b2 : null;
+    };
+    function lineFault(def, index) {
+      const ev = events[index];
+      if (def.parseFault !== false) {
+        counts.blocked += 1;
+        stepped("fault");
+        return;
+      }
+      counts.actions += 1;
+      cost += kindCost("command", costs);
+      events[index] = { ...ev, step: "idle" };
+      stepped("idle");
+    }
+    function runLine(s, line) {
+      var _a2, _b2;
+      const id = s.def.id;
+      const scene = current.id;
+      const mode = s.mode;
+      const seqNo = lineSeq += 1;
+      const r = parseLine(s.def, line, { resolve: resolveIn(s.def, mode), language });
+      const base = { t: t(), type: "command", scene, console: id, mode, line };
+      if (!r.ok) {
+        const index2 = events.length;
+        events.push({ ...base, ...r.command !== void 0 ? { command: r.command } : {}, error: r.error });
+        const trap = r.error === "unavailable" ? (_a2 = modeOf(s.def, mode)) == null ? void 0 : _a2.unavailable : void 0;
+        if (trap) apply(trap.effects, `console:${id}/${(_b2 = r.command) != null ? _b2 : ""}`, { console: id, line, seq: seqNo });
+        else printLines(s, "err", r.output.join("\n"));
+        if (finished) return ended();
+        const next2 = s.mode !== mode ? s.mode : void 0;
+        if (next2 !== void 0) events[index2] = { ...events[index2], next: next2 };
+        lineFault(s.def, index2);
+        return finished ? ended() : { kind: "console", console: id };
+      }
+      for (const [field, value] of r.captures) write(field, value);
+      const entry = modeCommand(s.def, mode, r.entry);
+      const command = { line, flags: r.flags, values: r.values };
+      const ctx = { console: id, values: r.values, flags: r.flags, line, seq: seqNo };
+      const { effects, index: branch } = entry ? choose(entry, void 0, command) : { effects: [], index: -1 };
+      counts.actions += 1;
+      cost += kindCost("command", costs);
+      const index = events.length;
+      events.push({ ...base, command: r.command, branch });
+      const step = observe({ scene, on: { console: id, command: r.command, mode }, command });
+      const ends = effects.find((e) => !e.delayMs && "fail" in e);
+      const finalStep = finished || ends ? "foul" : step;
+      if (!finished) apply(effects, `console:${id}/${r.command}`, ctx);
+      const next = s.mode !== mode ? s.mode : void 0;
+      events[index] = { ...events[index], step: finalStep, ...next !== void 0 ? { next } : {} };
+      if (finished) return ended();
+      stepped(finalStep);
+      return finished ? ended() : { kind: "console", console: id };
+    }
+    function answer(s, ask, line, branch) {
+      var _a2, _b2, _c2, _d2, _e2, _f2, _g2;
+      const id = s.def.id;
+      const mode = s.mode;
+      const def = ask.def;
+      s.ask = null;
+      echoInput(s, fill(def.text, ask.ctx), def.secret || line === null ? "" : line);
+      const typed = line != null ? line : "";
+      const value = typed === "" && def.default !== void 0 ? def.default : typed;
+      if (def.field !== void 0 && !def.secret) write(def.field, value);
+      const commit = { field: (_a2 = def.field) != null ? _a2 : "", value, correct: null };
+      const command = ask.ctx.line !== void 0 ? { line: ask.ctx.line, flags: (_b2 = ask.ctx.flags) != null ? _b2 : /* @__PURE__ */ new Set(), values: (_c2 = ask.ctx.values) != null ? _c2 : /* @__PURE__ */ new Map() } : void 0;
+      const chosen = branch === void 0 ? choose(def, commit, command) : { effects: branch >= 0 ? (_f2 = (_e2 = (_d2 = def.branches) == null ? void 0 : _d2[branch]) == null ? void 0 : _e2.effects) != null ? _f2 : [] : (_g2 = def.otherwise) != null ? _g2 : [], index: branch };
+      counts.actions += 1;
+      cost += kindCost("command", costs);
+      const index = events.length;
+      events.push({ t: t(), type: "answer", scene: current.id, console: id, ...def.secret ? {} : { line: typed }, branch: chosen.index });
+      apply(chosen.effects, ask.source, ask.ctx);
+      const next = s.mode !== mode ? s.mode : void 0;
+      if (next !== void 0) events[index] = { ...events[index], next };
+      if (finished) return ended();
+      stepped("idle");
+      return finished ? ended() : { kind: "console", console: id };
+    }
     const run = {
       scenario,
       scene: () => current,
@@ -25019,6 +25737,98 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         var _a2;
         const p = ((_a2 = current.fields) != null ? _a2 : []).find((x) => x.field === fieldId);
         if (!finished && p && p.editable !== false && placeActive(p)) focus = `field:${fieldId}`;
+      },
+      consoleView(consoleId) {
+        var _a2;
+        const s = sessions.get(consoleId);
+        if (!s) return null;
+        return {
+          console: consoleId,
+          mode: s.mode,
+          prompt: promptOf(s),
+          asking: s.ask !== null,
+          secret: ((_a2 = s.ask) == null ? void 0 : _a2.def.secret) === true,
+          locked: outputPending(consoleId),
+          screen: s.screen.slice()
+        };
+      },
+      focusConsole(consoleId) {
+        if (!finished && inputPlace(consoleId)) focus = `console:${consoleId}`;
+      },
+      sendLine(consoleId, line) {
+        settle();
+        const s = sessions.get(consoleId);
+        if (finished || !s || !inputPlace(consoleId) || outputPending(consoleId)) return null;
+        focus = `console:${consoleId}`;
+        if (s.ask) return answer(s, s.ask, line);
+        echoInput(s, promptOf(s), line);
+        s.lastTab = null;
+        if (line.trim() === "") return { kind: "console", console: consoleId };
+        remember(s, line);
+        return runLine(s, line);
+      },
+      answerBranch(consoleId, branch) {
+        settle();
+        const s = sessions.get(consoleId);
+        if (finished || !(s == null ? void 0 : s.ask) || s.ask.def.secret !== true || !inputPlace(consoleId)) return null;
+        return answer(s, s.ask, null, branch);
+      },
+      consoleKey(consoleId, k, input2) {
+        var _a2, _b2;
+        settle();
+        const s = sessions.get(consoleId);
+        if (finished || !s || !inputPlace(consoleId)) return null;
+        const scene = current.id;
+        const keyEvent = () => events.push({ t: t(), type: "consolekey", scene, console: consoleId, key: k });
+        if (k === "Ctrl+L") {
+          s.screen = [];
+          keyEvent();
+          return { kind: "console", console: consoleId };
+        }
+        if (k === "Ctrl+C") {
+          const ask = s.ask;
+          if (ask) {
+            const mode = s.mode;
+            s.ask = null;
+            echoInput(s, fill(ask.def.text, ask.ctx), "^C");
+            const index = events.length;
+            events.push({ t: t(), type: "answer", scene, console: consoleId, cancelled: true });
+            apply((_a2 = ask.def.cancel) != null ? _a2 : [], ask.source, ask.ctx);
+            if (s.mode !== mode) events[index] = { ...events[index], next: s.mode };
+            return finished ? ended() : { kind: "console", console: consoleId };
+          }
+          if (outputPending(consoleId)) {
+            pending = pending.filter((p) => {
+              var _a3;
+              return !(p.ctx !== void 0 && "print" in p.effect && ((_a3 = p.effect.console) != null ? _a3 : p.ctx.console) === consoleId);
+            });
+            printLines(s, "out", "^C");
+          } else {
+            echoInput(s, promptOf(s), `${input2 != null ? input2 : ""}^C`);
+          }
+          s.lastTab = null;
+          keyEvent();
+          return { kind: "console", console: consoleId };
+        }
+        if (s.ask || outputPending(consoleId)) return null;
+        if (k === "ArrowUp" || k === "ArrowDown") {
+          cost += kindCost("fieldKey", costs);
+          keyEvent();
+          return { kind: "recall", console: consoleId, text: recall(s, k === "ArrowUp") };
+        }
+        if (((_b2 = s.def.completion) != null ? _b2 : "off") === "off") return null;
+        cost += kindCost("fieldKey", costs);
+        keyEvent();
+        const text = input2 != null ? input2 : "";
+        const c = complete(s.def, text, (a) => modeCommand(s.def, s.mode, a) !== null);
+        if (c.matches.length > 1 && c.text === text) {
+          if (s.lastTab === text) {
+            echoInput(s, promptOf(s), text);
+            printLines(s, "out", c.matches.join("   "));
+            s.lastTab = null;
+          } else s.lastTab = text;
+        } else s.lastTab = null;
+        return { kind: "complete", console: consoleId, text: c.text, matches: c.matches };
       },
       closeHint() {
         settle();
@@ -25167,7 +25977,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         for (const [id, v] of values) if (!(typeof v === "string" && v === "")) fields2[id] = valueText(v);
         return {
           format: RESULT_FORMAT,
-          version: RESULT_VERSION,
+          version: scenario.consoles.length ? RESULT_VERSION_CONSOLE : RESULT_VERSION,
           scenario: { title: scenario.meta.title },
           variant: scenario.device,
           device: scenario.deviceId,
@@ -25187,6 +25997,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     };
     focus = (_g = (_f = current.focus) == null ? void 0 : _f.initial) != null ? _g : null;
     menu = sceneMenu(current);
+    appear(current);
     events.push({ t: 0, type: "enter", scene: current.id });
     if (observe({ scene: current.id, on: "enter" }) === "progress") stalls = 0;
     if (!finished && current.onEnter) apply(choose(current.onEnter).effects, `enter:${current.id}`);
@@ -25299,7 +26110,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     }
     return { host, shown: isShown(els[host].id), covered };
   }
-  function same(a, b, media) {
+  function same2(a, b, media) {
     if (a.media !== b.media) return false;
     const x = elementBox(a, media);
     const y = elementBox(b, media);
@@ -25312,7 +26123,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     const add = [];
     for (const el of (_b = to.elements) != null ? _b : []) {
       const old = before.get(el.id);
-      if (old && same(old, el, media)) keep.push(el.id);
+      if (old && same2(old, el, media)) keep.push(el.id);
       else add.push(el);
     }
     const kept = new Set(keep);
@@ -25374,6 +26185,257 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     if (!casts) return "";
     const s = { ...DEFAULT_SHADOW, ...look == null ? void 0 : look.shadow };
     return `drop-shadow(${s.dx * scale}px ${s.dy * scale}px ${s.blur * scale}px ${rgba(s.color, s.opacity)})`;
+  }
+
+  // shared/sim/console-view.ts
+  var DEFAULT_CONSOLE_LOOK = {
+    font: "Consolas",
+    size: 20,
+    background: "#0F172A",
+    color: "#E2E8F0",
+    ok: "#4ADE80",
+    warn: "#FACC15",
+    err: "#F87171",
+    accent: "#38BDF8",
+    caret: "#E2E8F0"
+  };
+  var FALLBACK_FONTS = '"Consolas", "Courier New", monospace';
+  var CONSOLE_CSS = `
+.tbsim__con{position:absolute;box-sizing:border-box;outline:none;display:flex;flex-direction:column;overflow:hidden;border-radius:6px;background:var(--con-bg);color:var(--con-color);font-family:var(--con-font);font-size:var(--con-size);line-height:1.3;text-align:left;cursor:text;user-select:text}
+.tbsim__con-screen{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:12px 16px;white-space:pre-wrap;word-break:break-all;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--con-color) 35%,transparent) transparent}
+.tbsim__con-line{min-height:1.3em}
+.tbsim__con-err,.tbsim__con-s-err{color:var(--con-err)}
+.tbsim__con-s-ok{color:var(--con-ok)}
+.tbsim__con-s-warn{color:var(--con-warn)}
+.tbsim__con-prompt,.tbsim__con-s-accent{color:var(--con-accent)}
+.tbsim__con-s-b{font-weight:700}
+.tbsim__con-input{display:flex;align-items:baseline;min-height:1.3em}
+.tbsim__con-field{flex:1;min-width:0;margin:0;padding:0;border:0;outline:0;background:transparent;color:inherit;font:inherit;line-height:inherit;caret-color:var(--con-caret)}
+.tbsim__con-field.is-secret{color:transparent}
+`;
+  function consoleLook(def, look) {
+    return { ...DEFAULT_CONSOLE_LOOK, ...strip(look.console), ...strip(def.look) };
+  }
+  function strip(l) {
+    return Object.fromEntries(Object.entries(l != null ? l : {}).filter(([, v]) => v !== void 0));
+  }
+  var gapAfter = (prompt) => !prompt || /\s$/.test(prompt) ? "" : " ";
+  var lineKey = (l) => {
+    var _a;
+    return `${l.kind}\0${(_a = l.prompt) != null ? _a : ""}\0${l.text}`;
+  };
+  var MAX_SHIFT = 64;
+  function shiftOf(drawn, next) {
+    for (let k = 0; k <= Math.min(MAX_SHIFT, drawn.length); k += 1) {
+      const rest = drawn.length - k;
+      if (rest > next.length) continue;
+      let same3 = true;
+      for (let i = 0; i < rest && same3; i += 1) same3 = drawn[k + i] === next[i];
+      if (same3 && (rest > 0 || k === 0 || next.length === 0)) return k;
+    }
+    return -1;
+  }
+  function mountConsole(doc, o) {
+    var _a, _b;
+    const { run, def } = o;
+    const id = def.id;
+    const look = consoleLook(def, o.look);
+    const el = doc.createElement("div");
+    el.className = "tbsim__con";
+    el.setAttribute("role", "region");
+    el.setAttribute("aria-label", (_a = def.title) != null ? _a : id);
+    el.tabIndex = -1;
+    el.style.setProperty("--con-bg", look.background);
+    el.style.setProperty("--con-color", look.color);
+    el.style.setProperty("--con-ok", look.ok);
+    el.style.setProperty("--con-warn", look.warn);
+    el.style.setProperty("--con-err", look.err);
+    el.style.setProperty("--con-accent", look.accent);
+    el.style.setProperty("--con-caret", look.caret);
+    el.style.setProperty("--con-font", `"${look.font.replace(/"/g, "")}", ${FALLBACK_FONTS}`);
+    el.style.setProperty("--con-size", `${look.size}px`);
+    const screen = doc.createElement("div");
+    screen.className = "tbsim__con-screen";
+    screen.setAttribute("aria-live", "polite");
+    const lines = doc.createElement("div");
+    const inputRow = doc.createElement("div");
+    inputRow.className = "tbsim__con-input";
+    const prompt = doc.createElement("span");
+    prompt.className = "tbsim__con-prompt";
+    const field = doc.createElement("input");
+    field.className = "tbsim__con-field";
+    field.type = "text";
+    field.autocomplete = "off";
+    field.spellcheck = false;
+    field.setAttribute("aria-label", `\u041A\u043E\u043C\u0430\u043D\u0434\u043D\u0430\u044F \u0441\u0442\u0440\u043E\u043A\u0430: ${(_b = def.title) != null ? _b : id}`);
+    inputRow.append(prompt, field);
+    screen.append(lines, inputRow);
+    el.append(screen);
+    let place2 = o.place;
+    let drawnKeys = [];
+    function lineNode(l) {
+      var _a2;
+      const div = doc.createElement("div");
+      div.className = "tbsim__con-line";
+      if (l.kind === "input") {
+        const p = doc.createElement("span");
+        p.className = "tbsim__con-prompt";
+        p.textContent = (_a2 = l.prompt) != null ? _a2 : "";
+        div.append(p, doc.createTextNode(gapAfter(l.prompt) + l.text));
+        return div;
+      }
+      if (l.kind === "err") div.classList.add("tbsim__con-err");
+      for (const seg of parseMarkup(l.text)) {
+        if (!seg.styles.length) {
+          div.append(doc.createTextNode(seg.text));
+          continue;
+        }
+        const span = doc.createElement("span");
+        span.className = seg.styles.map((s) => `tbsim__con-s-${s}`).join(" ");
+        span.textContent = seg.text;
+        div.append(span);
+      }
+      return div;
+    }
+    const root = () => el.getRootNode();
+    const inWindow = () => {
+      const a = root().activeElement;
+      return a === field || a === el;
+    };
+    const atBottom = () => screen.scrollHeight - screen.scrollTop - screen.clientHeight < 4;
+    const toBottom = () => {
+      screen.scrollTop = screen.scrollHeight;
+    };
+    function update(next) {
+      var _a2;
+      place2 = next;
+      el.style.left = `${place2.x}px`;
+      el.style.top = `${place2.y}px`;
+      el.style.width = `${place2.w}px`;
+      el.style.height = `${place2.h}px`;
+      const shown = run.isVisible(`console:${id}`) && (place2.element === void 0 || run.isVisible(place2.element));
+      el.style.visibility = shown ? "" : "hidden";
+      const view = run.consoleView(id);
+      if (!view) return;
+      const stick = atBottom();
+      const hadFocus = inWindow();
+      const keys = view.screen.map(lineKey);
+      const shift = shiftOf(drawnKeys, keys);
+      if (shift < 0) {
+        lines.replaceChildren();
+        drawnKeys = [];
+      } else {
+        for (let i = 0; i < shift; i += 1) (_a2 = lines.firstChild) == null ? void 0 : _a2.remove();
+        drawnKeys = drawnKeys.slice(shift);
+      }
+      for (let i = drawnKeys.length; i < view.screen.length; i += 1) lines.append(lineNode(view.screen[i]));
+      const changed = shift !== 0 || keys.length !== drawnKeys.length;
+      drawnKeys = keys;
+      const editable = place2.editable !== false && shown && !run.done();
+      const takes = editable && !view.locked;
+      inputRow.style.display = takes ? "" : "none";
+      prompt.textContent = view.prompt + gapAfter(view.prompt);
+      field.classList.toggle("is-secret", view.secret);
+      field.disabled = !takes;
+      if (hadFocus && takes && root().activeElement !== field) field.focus({ preventScroll: true });
+      else if (hadFocus && !takes && editable && root().activeElement !== el) el.focus({ preventScroll: true });
+      if (changed && (stick || shift < 0)) toBottom();
+    }
+    const send = (key, input) => run.consoleKey(id, key, input);
+    field.addEventListener("keydown", (e) => {
+      var _a2, _b2;
+      e.stopPropagation();
+      if (e.isComposing) return;
+      const ctrl = e.ctrlKey || e.metaKey;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const line = field.value;
+        field.value = "";
+        const r = run.sendLine(id, line);
+        if (r) o.react(r);
+        toBottom();
+        return;
+      }
+      if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+        e.preventDefault();
+        const r = send(e.key);
+        if ((r == null ? void 0 : r.kind) === "recall") field.value = r.text;
+        if (r) o.react(r);
+        return;
+      }
+      if (e.key === "Tab") {
+        e.preventDefault();
+        if (!e.shiftKey && ((_a2 = def.completion) != null ? _a2 : "off") !== "off") {
+          const r2 = send("Tab", field.value);
+          if ((r2 == null ? void 0 : r2.kind) === "complete") field.value = r2.text;
+          if (r2) o.react(r2);
+          toBottom();
+          return;
+        }
+        const r = run.key(e.shiftKey ? "Shift+Tab" : "Tab");
+        if (r.kind !== "none") o.react(r);
+        return;
+      }
+      if (ctrl && (e.code === "KeyC" || e.key === "c")) {
+        const sel = (_b2 = doc.getSelection) == null ? void 0 : _b2.call(doc);
+        if (sel && !sel.isCollapsed || field.selectionStart !== field.selectionEnd) return;
+        e.preventDefault();
+        const r = send("Ctrl+C", field.value);
+        field.value = "";
+        if (r) o.react(r);
+        toBottom();
+        return;
+      }
+      if (ctrl && (e.code === "KeyL" || e.key === "l")) {
+        e.preventDefault();
+        const r = send("Ctrl+L");
+        if (r) o.react(r);
+      }
+    });
+    el.addEventListener("keydown", (e) => {
+      var _a2;
+      if (e.target !== el) return;
+      e.stopPropagation();
+      if ((e.ctrlKey || e.metaKey) && (e.code === "KeyC" || e.key === "c")) {
+        const sel = (_a2 = doc.getSelection) == null ? void 0 : _a2.call(doc);
+        if (sel && !sel.isCollapsed) return;
+        e.preventDefault();
+        const r = send("Ctrl+C");
+        if (r) o.react(r);
+      } else if (e.key === "Tab") {
+        e.preventDefault();
+      }
+    });
+    field.addEventListener("input", toBottom);
+    field.addEventListener("focus", () => run.focusConsole(id));
+    for (const type of ["click", "dblclick", "contextmenu", "mousedown", "mouseup"]) {
+      el.addEventListener(type, (e) => {
+        e.stopPropagation();
+        if (type === "contextmenu") e.preventDefault();
+      });
+    }
+    el.addEventListener("click", () => {
+      var _a2;
+      const sel = (_a2 = doc.getSelection) == null ? void 0 : _a2.call(doc);
+      if (sel && !sel.isCollapsed) return;
+      if (!field.disabled) field.focus();
+      else if (place2.editable !== false) el.focus();
+      run.focusConsole(id);
+    });
+    update(place2);
+    toBottom();
+    return {
+      el,
+      update,
+      focus() {
+        if (!el.isConnected || el.style.visibility === "hidden" || place2.editable === false) return;
+        (field.disabled ? el : field).focus({ preventScroll: true });
+      },
+      hasFocus: inWindow,
+      destroy() {
+        el.remove();
+      }
+    };
   }
 
   // shared/sim/player.ts
@@ -25456,7 +26518,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     return s;
   }
   function ensureStyle2(scope, doc) {
-    if (!scope.getElementById("tbsim-css")) addStyle(scope, doc, "tbsim-css", CSS);
+    if (!scope.getElementById("tbsim-css")) addStyle(scope, doc, "tbsim-css", CSS + CONSOLE_CSS);
   }
   function h(doc, tag, cls, text) {
     const el = doc.createElement(tag);
@@ -25683,6 +26745,37 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     }
     const fieldNodes = /* @__PURE__ */ new Map();
     const inputs = /* @__PURE__ */ new Map();
+    const consoleDefs = new Map(scenario.consoles.map((c) => [c.id, c]));
+    const consoleWins = /* @__PURE__ */ new Map();
+    function drawConsoles() {
+      var _a2, _b2, _c2;
+      const scene = run.scene();
+      const placed = /* @__PURE__ */ new Set();
+      for (const p of (_a2 = scene.consoles) != null ? _a2 : []) {
+        const def = consoleDefs.get(p.console);
+        if (!def || placed.has(p.console)) continue;
+        placed.add(p.console);
+        let entry = consoleWins.get(p.console);
+        if (!entry) {
+          entry = { win: mountConsole(doc, { run, def, place: p, look, react: (r) => react(r) }), stackedOn: null };
+          consoleWins.set(p.console, entry);
+        }
+        const { win } = entry;
+        if (entry.stackedOn !== scene) {
+          const st = fieldStacking(scene, { field: p.console, x: p.x, y: p.y, w: p.w, h: p.h }, media, (id) => run.isVisible(id));
+          const els = (_b2 = scene.elements) != null ? _b2 : [];
+          const above = st.host < 0 ? null : (_c2 = els.slice(st.host + 1).map((el) => nodes.get(el.id)).find((n) => n)) != null ? _c2 : null;
+          canvas.insertBefore(win.el, above != null ? above : overlay);
+          entry.stackedOn = scene;
+        }
+        win.update(p);
+      }
+      for (const [id, entry] of consoleWins) {
+        if (placed.has(id)) continue;
+        entry.win.destroy();
+        consoleWins.delete(id);
+      }
+    }
     const committed = /* @__PURE__ */ new Map();
     const pasted = /* @__PURE__ */ new Map();
     let clipboard = "";
@@ -25947,7 +27040,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       if (openList && !placed.has(openList.field)) closeList();
     }
     function drawOverlay() {
-      var _a2, _b2, _c2, _d2;
+      var _a2, _b2, _c2, _d2, _e2;
       overlay.querySelectorAll(".tbsim__hintbox,.tbsim__hint,.tbsim__sel,.tbsim__zonebox,.tbsim__menu,.tbsim__menusel").forEach((n) => n.remove());
       const view = run.menuView();
       if (view) drawMenu(view);
@@ -25957,6 +27050,9 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
           const box = placeBox(p);
           if (box && run.isVisible(`field:${p.field}`)) overlay.append(outline(doc, "tbsim__zonebox", box));
         }
+        for (const p of (_c2 = run.scene().consoles) != null ? _c2 : []) {
+          if (run.isVisible(`console:${p.console}`)) overlay.append(outline(doc, "tbsim__zonebox", p));
+        }
       }
       const hint = run.hint();
       if (hint) {
@@ -25965,7 +27061,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         bubble.append(h(doc, "b", "", "\u041F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0430"), h(doc, "span", "", hint.text), closeButton());
         const stage = run.stage();
         bubble.style.fontSize = `${Math.round(stage.h / 45)}px`;
-        const first = (_c2 = hint.marks[0]) == null ? void 0 : _c2.box;
+        const first = (_d2 = hint.marks[0]) == null ? void 0 : _d2.box;
         if (first) {
           const below = first.y + first.h + 16;
           bubble.style.left = `${Math.max(0, Math.min(first.x, stage.w - 540))}px`;
@@ -25979,7 +27075,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       }
       const sel = run.selection();
       if (sel) {
-        const z = ((_d2 = run.scene().zones) != null ? _d2 : []).find((x) => x.id === sel);
+        const z = ((_e2 = run.scene().zones) != null ? _e2 : []).find((x) => x.id === sel);
         if (z) overlay.append(outline(doc, "tbsim__sel", z));
       }
       drawFocus();
@@ -26049,14 +27145,19 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       return el;
     }
     function syncFocus() {
-      var _a2;
+      var _a2, _b2, _c2, _d2;
       if (run.done()) return;
       const f = run.focused();
+      const con = (f == null ? void 0 : f.startsWith("console:")) && !run.menuView() ? (_a2 = consoleWins.get(f.slice(8))) == null ? void 0 : _a2.win : void 0;
+      if (con) {
+        if (!con.hasFocus()) con.focus();
+        return;
+      }
       const want = (f == null ? void 0 : f.startsWith("field:")) && !run.menuView() ? inputs.get(f.slice(6)) : void 0;
       const active = scope.activeElement;
       if (want) {
         if (active !== want && want.style.visibility !== "hidden" && want.tabIndex >= 0 && want.isConnected) want.focus();
-      } else if ((_a2 = active == null ? void 0 : active.classList) == null ? void 0 : _a2.contains("tbsim__input")) {
+      } else if (((_b2 = active == null ? void 0 : active.classList) == null ? void 0 : _b2.contains("tbsim__input")) || ((_c2 = active == null ? void 0 : active.classList) == null ? void 0 : _c2.contains("tbsim__con-field")) || ((_d2 = active == null ? void 0 : active.classList) == null ? void 0 : _d2.contains("tbsim__con"))) {
         active.blur();
       }
     }
@@ -26166,6 +27267,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       if (drawn !== run.scene()) drawScene();
       drawVisibility();
       drawFields();
+      drawConsoles();
       drawOverlay();
       drawBar();
       syncFocus();
@@ -26341,7 +27443,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     });
     let altAlone = false;
     const onKey = (e) => {
-      var _a2, _b2, _c2;
+      var _a2, _b2, _c2, _d2, _e2;
       if (run.done() || shell.querySelector(".tbsim__veil")) return;
       if (e.key === "Alt") {
         altAlone = true;
@@ -26357,7 +27459,8 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         return;
       }
       const target = (_b2 = (_a2 = e.composedPath) == null ? void 0 : _a2.call(e)[0]) != null ? _b2 : e.target;
-      const inInput = ((_c2 = target == null ? void 0 : target.classList) == null ? void 0 : _c2.contains("tbsim__input")) && !run.menuView();
+      if (((_c2 = target == null ? void 0 : target.classList) == null ? void 0 : _c2.contains("tbsim__con-field")) || ((_d2 = target == null ? void 0 : target.classList) == null ? void 0 : _d2.contains("tbsim__con"))) return;
+      const inInput = ((_e2 = target == null ? void 0 : target.classList) == null ? void 0 : _e2.contains("tbsim__input")) && !run.menuView();
       if (inInput && !/^(Ctrl|Alt|Meta)\+/.test(combo) && combo !== "Escape") return;
       if (inInput && /^(Ctrl|Meta)\+[CVXAZ]$/.test(combo)) return;
       if (/^(Ctrl|Meta)\+S$/.test(combo)) e.preventDefault();
@@ -26403,6 +27506,8 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         doc.removeEventListener("keyup", onKeyUp);
         (_a2 = doc.defaultView) == null ? void 0 : _a2.removeEventListener("resize", onResize);
         fonts == null ? void 0 : fonts.remove();
+        consoleWins.forEach((e) => e.win.destroy());
+        consoleWins.clear();
         shell.remove();
       }
     };
@@ -26431,6 +27536,9 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
   }
 
   // shared/sim/protocol-codec.ts
+  var CONSOLE_VERSION = 4;
+  var CONSOLE_KEYS = { U: "ArrowUp", D: "ArrowDown", T: "Tab", L: "Ctrl+L", C: "Ctrl+C" };
+  var KEY_LETTERS = new Map(Object.entries(CONSOLE_KEYS).map(([letter, key]) => [key, letter]));
   var PLAIN_VERSION = 1;
   var DECLARE_VERSION = 2;
   var CHUNK_SIZE = 3999;
@@ -26443,7 +27551,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     });
   }
   function encodeProtocol(events, durationMs) {
-    var _a, _b;
+    var _a, _b, _c;
     if (!Array.isArray(events)) return "";
     const parts = [];
     let last = 0;
@@ -26490,6 +27598,23 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
           body = "h";
           needs(3);
           break;
+        case "command":
+          body = `r${escape(event.console)}=${escape(event.line)}`;
+          needs(CONSOLE_VERSION);
+          break;
+        case "answer":
+          needs(CONSOLE_VERSION);
+          if (event.cancelled) body = `N${escape(event.console)}`;
+          else if (event.line === void 0) body = `n${escape(event.console)}#${(_c = event.branch) != null ? _c : -1}`;
+          else body = `n${escape(event.console)}=${escape(event.line)}`;
+          break;
+        case "consolekey": {
+          const letter = KEY_LETTERS.get(event.key);
+          if (letter === void 0) continue;
+          body = `u${escape(event.console)}=${letter}`;
+          needs(CONSOLE_VERSION);
+          break;
+        }
         case "declare":
           body = "d";
           needs(DECLARE_VERSION);
@@ -26582,6 +27707,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     ["detour", "\u043B\u0438\u0448\u043D\u0438\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u044F \u0432 \u0441\u0442\u043E\u0440\u043E\u043D\u0435 \u043E\u0442 \u0437\u0430\u0434\u0430\u043D\u0438\u044F"],
     ["trap", "\u043E\u0448\u0438\u0431\u043E\u0447\u043D\u044B\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u044F \u0441 \u043F\u043E\u0441\u043B\u0435\u0434\u0441\u0442\u0432\u0438\u044F\u043C\u0438"]
   ];
+  var BLOCKED_WITH_CONSOLE = "\u0434\u0435\u0439\u0441\u0442\u0432\u0438\u044F \u0438 \u043A\u043E\u043C\u0430\u043D\u0434\u044B, \u043A\u043E\u0442\u043E\u0440\u044B\u0435 \u0441\u0438\u0441\u0442\u0435\u043C\u0430 \u043D\u0435 \u0434\u0430\u0451\u0442 \u0432\u044B\u043F\u043E\u043B\u043D\u0438\u0442\u044C";
   function plural(n, one, few, many) {
     const m10 = n % 10;
     const m100 = n % 100;
@@ -26600,7 +27726,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     return `${minutes} \u043C\u0438\u043D ${rest} \u0441`;
   }
   function simRules(scenario, penalties) {
-    var _a, _b, _c, _d, _e;
+    var _a, _b, _c, _d, _e, _f, _g;
     let play;
     try {
       play = playable(scenario);
@@ -26614,18 +27740,19 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       items.push(`\u041D\u0430 \u0437\u0430\u0434\u0430\u043D\u0438\u0435 \u043E\u0442\u0432\u043E\u0434\u0438\u0442\u0441\u044F ${duration(limit)}. \u0422\u0430\u0439\u043C\u0435\u0440 \u2014 \u043D\u0430 \u043F\u0430\u043D\u0435\u043B\u0438 \u043D\u0430\u0434 \u043E\u043A\u043D\u043E\u043C \u0441\u0438\u0441\u0442\u0435\u043C\u044B; \u043A\u043E\u0433\u0434\u0430 \u0432\u0440\u0435\u043C\u044F \u0432\u044B\u0439\u0434\u0435\u0442, \u0437\u0430\u0434\u0430\u043D\u0438\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u0442\u0441\u044F.`);
     }
     if (penalties && play.kind === "control") {
-      const named = PENALTY_WORDS.filter(([key]) => penalties[key] > 0).map(([, words]) => words);
+      const hasConsole = ((_b = (_a = play.consoles) == null ? void 0 : _a.length) != null ? _b : 0) > 0;
+      const named = PENALTY_WORDS.filter(([key]) => penalties[key] > 0).map(([key, words]) => key === "blocked" && hasConsole ? BLOCKED_WITH_CONSOLE : words);
       if (named.length > 0) {
         items.push(`\u0411\u0430\u043B\u043B \u0441\u043D\u0438\u0436\u0430\u044E\u0442: ${named.join("; ")}.`);
       }
     }
-    if (((_a = settings.hints) == null ? void 0 : _a.enabled) !== false) {
-      const after = (_c = (_b = settings.hints) == null ? void 0 : _b.afterStalls) != null ? _c : 3;
+    if (((_c = settings.hints) == null ? void 0 : _c.enabled) !== false) {
+      const after = (_e = (_d = settings.hints) == null ? void 0 : _d.afterStalls) != null ? _e : 3;
       const hintCosts = penalties ? penalties.hint > 0 : false;
       items.push(`\u041F\u043E\u0441\u043B\u0435 ${after} ${plural(after, "\u043B\u0438\u0448\u043D\u0435\u0433\u043E \u0448\u0430\u0433\u0430", "\u043B\u0438\u0448\u043D\u0438\u0445 \u0448\u0430\u0433\u043E\u0432", "\u043B\u0438\u0448\u043D\u0438\u0445 \u0448\u0430\u0433\u043E\u0432")} \u043F\u043E\u0434\u0440\u044F\u0434 \u043F\u043E\u044F\u0432\u0438\u0442\u0441\u044F \u043F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0430.${hintCosts ? " \u041F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0430 \u0442\u043E\u0436\u0435 \u0441\u043D\u0438\u0436\u0430\u0435\u0442 \u0431\u0430\u043B\u043B." : ""}`);
     }
     items.push("\u0412\u044B\u0439\u0442\u0438 \u0434\u043E\u0441\u0440\u043E\u0447\u043D\u043E \u043C\u043E\u0436\u043D\u043E \u043A\u043D\u043E\u043F\u043A\u043E\u0439 \u043D\u0430 \u043F\u0430\u043D\u0435\u043B\u0438. \u0417\u0430\u0434\u0430\u043D\u0438\u0435 \u0442\u043E\u0433\u0434\u0430 \u0431\u0443\u0434\u0435\u0442 \u0437\u0430\u0441\u0447\u0438\u0442\u0430\u043D\u043E \u043A\u0430\u043A \u043D\u0435\u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u043D\u043E\u0435.");
-    return { title: "\u041F\u0440\u0430\u043A\u0442\u0438\u0447\u0435\u0441\u043A\u043E\u0435 \u0437\u0430\u0434\u0430\u043D\u0438\u0435", description: (_e = (_d = play.meta) == null ? void 0 : _d.title) != null ? _e : "", items };
+    return { title: "\u041F\u0440\u0430\u043A\u0442\u0438\u0447\u0435\u0441\u043A\u043E\u0435 \u0437\u0430\u0434\u0430\u043D\u0438\u0435", description: (_g = (_f = play.meta) == null ? void 0 : _f.title) != null ? _g : "", items };
   }
   function renderSimRulesDialog(rules) {
     const items = rules.items.map((item) => `<li>${esc3(item)}</li>`).join("");

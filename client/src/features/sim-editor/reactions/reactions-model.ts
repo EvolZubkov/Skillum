@@ -18,6 +18,7 @@ import { selectionKey, type Selection } from "../document/selection";
 import { reactionsOfEvent, type SceneEvent } from "../document/reactions";
 import { groupsOf } from "../document/conditions";
 import { ACTION_TITLE, fieldEventTitle, type ReactionSource } from "../inspector/facts";
+import { consoleEffectText } from "../inspector/reaction-text";
 import type { TreeItem } from "../tree/tree-model";
 
 /** The selection of an event of the tab. */
@@ -284,7 +285,8 @@ export function effectText(s: Scenario, v: Variant | undefined, scene: Scene, e:
   if ("clear" in e) return `Очистить: ${fieldTitle(s, e.clear)}`;
   if ("operation" in e) return `Отметить операцию «${s.operations?.find((o) => o.id === e.operation)?.title ?? e.operation}»`;
   if ("finish" in e) return "Завершить прогон";
-  return `Провал${e.fail.error ? `: ${e.fail.error}` : ""}`;
+  if ("fail" in e) return `Провал${e.fail.error ? `: ${e.fail.error}` : ""}`;
+  return consoleEffectText(s, e);
 }
 
 /**
@@ -334,7 +336,11 @@ export function atomText(s: Scenario, scene: Scene, a: ConditionAtom): string {
   }
   if ("valid" in a) return a.valid ? "значение верное" : "значение неверное";
   if ("matches" in a) return `~ ${rulesText(a.matches)}`;
-  return a.blank ? "поле пустое" : "поле не пустое";
+  if ("blank" in a) return a.blank ? "поле пустое" : "поле не пустое";
+  if ("mode" in a) return `режим консоли «${s.consoles?.find((c) => c.id === a.console)?.modes.find((m) => m.id === a.mode)?.title ?? a.mode}»`;
+  if ("flag" in a) return `флаг ${a.flag} дан`;
+  if ("arg" in a) return `аргумент ${a.arg} ~ ${rulesText(a.check)}`;
+  return `строка ~ ${a.line}`;
 }
 
 /**

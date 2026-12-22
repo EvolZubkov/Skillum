@@ -13,6 +13,11 @@
  * — только по прогонам с протоколом: у выгрузки LMS его нет, и подпись блока называет, сколько
  * прогонов легло в основу.
  *
+ * Неверные строки консоли (этап К1, решения 133 и 136) сводятся в «Типичных ошибках» по консоли и нормализованной
+ * строке: её заново даёт разбор строки протокола против словаря консоли, в протоколе её нет. Раскрытие ряда —
+ * строки, как их набрали, с числом участников. Ответы на скрытые запросы не показываются: в протоколе их нет, а
+ * ответы на запросы вообще не ошибки строки.
+ *
  * Модуль чистый: на входе сценарий и факты, на выходе вид для страницы.
  */
 import type { Outcome, Scene, SimEvent } from "@shared/sim/contract";
@@ -20,6 +25,7 @@ import type { ScenarioInput } from "@shared/sim/upgrade";
 import { playable, type PlayableScenario } from "@shared/sim/variant";
 import { replayRun } from "@shared/sim/replay";
 import { actionLabel, mainPathScenes } from "@shared/sim/analysis";
+import { normalizeUnparsed } from "@shared/sim/console/parse";
 
 /** Прогон в том виде, в каком его читает аналитика. */
 export interface SimRunView {
@@ -103,6 +109,11 @@ export interface SimFact {
   earnedPoints: number | null;
   possiblePoints: number | null;
   latencyMs: number | null;
+  /**
+   * Кто прошёл: по нему «участников N» у исходных строк неверной команды. Нет — каждый прогон считается
+   * отдельным участником.
+   */
+  participant?: string | null;
 }
 
 export interface SceneRow {
@@ -121,11 +132,14 @@ export interface SceneRow {
 }
 
 export interface ErrorRow {
-  kind: "trap" | "wrong" | "blocked" | "detour";
+  kind: "trap" | "wrong" | "blocked" | "detour" | "command";
+  /** У неверной команды — нормализованная строка. */
   text: string;
   where: string;
   /** Сколько прогонов с протоколом встретили ошибку хотя бы раз. */
   runs: number;
+  /** Неверная команда: строки, как их набрали, с числом участников, частые сначала. */
+  lines?: Array<{ line: string; participants: number }>;
 }
 
 /**
@@ -183,6 +197,8 @@ function normalizeValue(value: string): string {
 
 const MISS_POINTS_MAX = 2000;
 const ERRORS_MAX = 12;
+/** Сколько исходных строк показывает раскрытие ряда неверной команды. */
+const LINES_MAX = 10;
 
 /**
  * Аналитика вопроса-сценария по фактам его ответов.
@@ -195,6 +211,9 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
   const scenes = new Map(scenario.scenes.map((s) => [s.id, s]));
   const titleOf = (id: string) => scenes.get(id)?.title ?? id;
   const fieldTitle = new Map((scenario.fields ?? []).map((f) => [f.id, f.title ?? f.id]));
+  const consoleDefs = new Map(scenario.consoles.map((c) => [c.id, c]));
+  /** Неверная команда → исходная строка → участники. */
+  const commandLines = new Map<string, Map<string, Set<string>>>();
 
   const runs = facts.map((fact) => ({ fact, run: readSimRun(fact.answer) })).filter((x): x is { fact: SimFact; run: SimRunView } => x.run !== null);
 
@@ -215,7 +234,7 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
   let withProtocol = 0;
   let runsWithMisses = 0;
 
-  for (const { fact, run } of runs) {
+  for (const [runIndex, { fact, run }] of runs.entries()) {
     outcomeCount.set(run.outcome, (outcomeCount.get(run.outcome) ?? 0) + 1);
     if (fact.possiblePoints && fact.possiblePoints > 0 && fact.earnedPoints !== null) shares.push(fact.earnedPoints / fact.possiblePoints);
     const duration = run.durationMs ?? fact.latencyMs;
@@ -266,6 +285,18 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
       if (event.type === "blocked") {
         const action = actionLabel(scenario, event.scene, event.id);
         noteError(`blocked:${event.id}`, { kind: "blocked", text: action?.title ?? event.id, where: titleOf(event.scene) });
+        continue;
+      }
+      if (event.type === "command" && event.error !== undefined) {
+        const def = consoleDefs.get(event.console);
+        const normalized = def ? normalizeUnparsed(def, event.line) : event.line.trim().split(/\s+/u).join(" ");
+        const key = `command:${event.console}:${normalized}`;
+        noteError(key, { kind: "command", text: normalized, where: `консоль «${def?.title ?? event.console}» · ${titleOf(event.scene)}` });
+        const lines = commandLines.get(key) ?? new Map<string, Set<string>>();
+        const who = lines.get(event.line) ?? new Set<string>();
+        who.add(fact.participant ?? `run:${runIndex}`);
+        lines.set(event.line, who);
+        commandLines.set(key, lines);
         continue;
       }
       if (event.type === "value" && event.correct === false) {
@@ -404,7 +435,17 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
     },
     hints: { runs: hintRuns, topScene: sceneOf(sceneHintRuns) },
     scenes: [...path.map((id) => sceneRow(id, true)), ...off.map((id) => sceneRow(id, false))],
-    errors: [...errorRuns.values()].sort((a, b) => b.runs - a.runs).slice(0, ERRORS_MAX),
+    errors: [...errorRuns.entries()].sort((a, b) => b[1].runs - a[1].runs).slice(0, ERRORS_MAX).map(([key, row]) => {
+      const lines = commandLines.get(key);
+      if (!lines) return row;
+      return {
+        ...row,
+        lines: [...lines.entries()]
+          .map(([line, who]) => ({ line, participants: who.size }))
+          .sort((a, b) => b.participants - a.participants)
+          .slice(0, LINES_MAX),
+      };
+    }),
     missMap,
     missRuns: runsWithMisses,
   };

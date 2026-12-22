@@ -9,6 +9,7 @@ import { DEFAULT_SIM_PENALTIES } from "@shared/sim/scoring";
 import { renderSimCover, renderSimRulesDialog, simCoverShot, simCoverState, simRules, simRunReplaces } from "@shared/sim/cover";
 import { NO_SCENARIO_REASON, OLD_FORMAT_REASON } from "@shared/sim/upgrade";
 import { exampleE1 } from "./helpers/sim-example";
+import { exampleConsole } from "./helpers/sim-console";
 
 const scenario: Scenario = exampleE1();
 
@@ -69,6 +70,14 @@ describe("окно правил", () => {
     expect(rules.items).toContain("Балл снижают: щелчки мимо действий экрана; неверные значения в полях.");
     expect(rules.items).toContain("После 3 лишних шагов подряд появится подсказка. Подсказка тоже снижает балл.");
     expect(rules.items.at(-1)).toContain("Выйти досрочно");
+  });
+
+  it("при консоли в сценарии строка о недоступных действиях называет и команды", () => {
+    const penalties = { ...DEFAULT_SIM_PENALTIES, miss: 0, wrongValue: 0, blocked: 0.02, detour: 0, trap: 0, hint: 0 };
+    expect(simRules(exampleConsole(), penalties).items)
+      .toContain("Балл снижают: действия и команды, которые система не даёт выполнить.");
+    expect(simRules(scenario, penalties).items)
+      .toContain("Балл снижают: действия, которые система не даёт выполнить.");
   });
 
   it("без лимита, без штрафов и без подсказок — этих строк нет", () => {
