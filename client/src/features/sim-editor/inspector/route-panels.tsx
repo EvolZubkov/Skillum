@@ -11,10 +11,10 @@
  */
 import { Button, DataGrid, EmptyState, FormField, Select, Text, Tooltip, type DataGridColumn } from "@skillum/ui-kit";
 import type { Milestone, Route, Scenario, Variant } from "@shared/sim/contract";
-import { milestoneTitle, removeMilestone, routeLines, setMilestoneVia } from "../document/route-edit";
+import { milestoneTitle, removeMilestone, routeLines, routeWalk, setMilestoneVia } from "../document/route-edit";
 import type { Selection } from "../document/selection";
 import { setSettings } from "../document/scenario-props";
-import { isRating, routeScenes, setRouteProps } from "../document/routes";
+import { isRating, setRouteProps } from "../document/routes";
 import { routeColor } from "../tree/tree-model";
 import type { OptimumState } from "../routes/use-optimum";
 import type { RouteNumbers } from "../routes/optimum-calc";
@@ -200,16 +200,8 @@ export function RouteSummary(p: RouteSummaryProps) {
     // Efficiency on a route is its rating times C(r) over the cost of the run (decision Э7-7).
     limit = r.rating < threshold ? "оценка маршрута ниже порога: порог не пройти" : `не дороже ${decimalText(Math.floor(((r.rating * n.cost!) / threshold) * 10) / 10)} действий`;
   }
-  const walk = n?.status === "found" ? n.scenes ?? [] : routeScenes(r).map((x) => x.scene);
-  // Milestones per visit: the groups of the route follow the walk in order, so a scene entered twice keeps its own
-  // count each time.
-  const groups = routeScenes(r);
-  let next = 0;
-  const marksAt = walk.map((id) => {
-    if (groups[next]?.scene !== id) return 0;
-    next += 1;
-    return groups[next - 1].milestones;
-  });
+  // One row per visit, in the order of the walk (finding 3 of the Э8 acceptance).
+  const walk = routeWalk(p.scenario, p.device.id, r, n?.status === "found" && n.scenes ? { scenes: n.scenes, steps: n.steps ?? [] } : undefined);
   const title = (id: string) => p.device.scenes.find((x) => x.id === id)?.title ?? id;
   const color = routeColor(Math.max(0, (p.device.routes ?? []).findIndex((x) => x.id === r.id)));
   const head = (
@@ -250,15 +242,16 @@ export function RouteSummary(p: RouteSummaryProps) {
       <h3 className="ou-text ou-text--heading-s">Сцены маршрута</h3>
       {walk.length ? (
         <div className="ou-list">
-          {walk.map((id, i) => {
-            const m = marksAt[i];
-            const last = i === walk.length - 1 && n?.status === "found";
+          {walk.map((row, i) => {
+            const id = row.scene;
+            const m = row.milestones;
+            const count = m ? `${m} ${m === 1 ? "веха" : m < 5 ? "вехи" : "вех"}` : i === walk.length - 1 ? "конец" : "—";
             return (
               <div key={`${id}-${i}`} className="tb-simed-routescene" role="button" tabIndex={0} onClick={() => p.onOpenScene(id)} onKeyDown={(e) => { if (e.key === "Enter") p.onOpenScene(id); }}>
                 <span className="tb-simed-layer__swatch" style={{ background: color }} />
                 <Text variant="body-s">{title(id)}</Text>
                 <span className="ou-grow" />
-                <Text variant="caption" tone="muted">{last ? "конец" : m ? `${m} ${m === 1 ? "веха" : m < 5 ? "вехи" : "вех"}` : "—"}</Text>
+                <Text variant="caption" tone="muted">{row.exit ? row.exit.label : count}</Text>
                 <Icon name="chevron-right" size={14} />
               </div>
             );

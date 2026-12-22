@@ -12,6 +12,7 @@
  */
 import type { EventRef, Milestone, Reactions, Route, RouteLink, Scenario, Scene, Variant } from "@shared/sim/contract";
 import { itemReactions, menuDefs, placeMenus } from "@shared/sim/menus";
+import type { PathStep } from "@shared/sim/optimum";
 import { sameOn } from "@shared/sim/routes";
 import { maxSerial } from "./ids";
 import { withRoutes } from "./routes";
@@ -186,6 +187,132 @@ function sceneIn(s: Scenario, device: string, scene: string): Scene | undefined 
  */
 export function routeIn(s: Scenario, device: string, route: string): Route | undefined {
   return s.variants.find((v) => v.id === device)?.routes?.find((r) => r.id === route);
+}
+
+/** A visit of a scene in «Сцены маршрута» (card 10.29). */
+export interface WalkRow {
+  scene: string;
+  /**
+   * What the walk leaves the scene by: the milestone of the transition when the route has one, else the action of the
+   * path the checks found; absent — the walk ends here.
+   */
+  exit?: { milestone?: string; label: string };
+  /** Milestones counted in this visit: the exit and the milestones of the scene that no arrow sets into a visit. */
+  milestones: number;
+}
+
+/**
+ * What the participant does at a transition, the way «Сцены маршрута» shows it: «клик «Сохранить»», «клавиши Ctrl+N»,
+ * «меню «Файл › Создать входящий»».
+ *
+ * @param s - The scenario.
+ * @param v - The device.
+ * @param m - The milestone of the transition.
+ * @returns The label.
+ */
+function exitLabel(s: Scenario, v: Variant, m: Milestone): string {
+  const t = milestoneTitle(s, v, m);
+  if (m.on === "enter" || "field" in m.on) return t;
+  if ("zone" in m.on) return `клик «${t}»`;
+  if ("key" in m.on) return `клавиши ${t}`;
+  return `меню «${t}»`;
+}
+
+/**
+ * The action a step of a found path does, as an event of its scene; `null` for a field, a focus step, opening a
+ * context menu or closing a scene-double — none of them leaves a scene.
+ *
+ * @param v - The device.
+ * @param step - The step.
+ * @returns The event or `null`.
+ */
+function stepOn(v: Variant, step: PathStep): EventRef | null {
+  const a = step.action;
+  if (a.startsWith("menu:")) {
+    const [menu, item] = a.slice(5).split("/");
+    return menu && item ? { menu, item } : null;
+  }
+  if (a.includes(":")) return null;
+  const scene = v.scenes.find((x) => x.id === step.scene);
+  if (scene?.zones?.some((z) => z.id === a)) return { zone: a };
+  if (scene?.keys?.some((k) => k.id === a)) return { key: a };
+  return null;
+}
+
+/**
+ * The scenes of a route in the order of its walk, one row per visit (card 10.29; owner, 2026-12-22, finding 3 of the
+ * Э8 acceptance).
+ *
+ * The walk is the path the checks found through the route when there is one; otherwise it is laid from the
+ * transitions of the route, from the start scene of the device or from where the first transition begins. A scene
+ * entered again gets a row again. A milestone of a scene that is not a transition — a field, a zone without a
+ * transition, the entering — belongs to the first visit of its scene; a scene the walk never enters gets one row of
+ * its own at the end.
+ *
+ * @param s - The scenario.
+ * @param device - The device id.
+ * @param route - The route.
+ * @param path - The scenes of the path the checks found, in order; absent — none found.
+ * @returns The rows.
+ */
+export function routeWalk(s: Scenario, device: string, route: Route, path?: { scenes: readonly string[]; steps: readonly PathStep[] }): WalkRow[] {
+  const v = s.variants.find((x) => x.id === device);
+  if (!v) return [];
+  const lines = routeLines(s, device, route);
+  const used = new Set<RouteLine>();
+  const take = (from: string, to?: string): RouteLine | undefined =>
+    lines.find((l) => !used.has(l) && l.from === from && (to === undefined || l.to === to));
+  const rows: WalkRow[] = [];
+  const visit = (scene: string, line: RouteLine | undefined, step?: PathStep) => {
+    if (line) used.add(line);
+    const m = line && route.milestones.find((x) => x.id === line.milestone);
+    let exit: WalkRow["exit"];
+    if (m) exit = { milestone: m.id, label: exitLabel(s, v, m) };
+    else if (step) {
+      const on = stepOn(v, step);
+      if (on) exit = { label: exitLabel(s, v, { id: "", scene, on }) };
+    }
+    rows.push({ scene, exit, milestones: m ? 1 : 0 });
+  };
+  if (path && path.scenes.length) {
+    // The steps grouped by the scene they are done in follow the visits; the last action of a group leaves it.
+    const leaving: (PathStep | undefined)[] = [];
+    let at = 0;
+    for (const step of path.steps) {
+      while (at < path.scenes.length - 1 && step.scene !== path.scenes[at] && step.scene === path.scenes[at + 1]) at += 1;
+      if (step.scene === path.scenes[at] && stepOn(v, step)) leaving[at] = step;
+    }
+    path.scenes.forEach((scene, i) => {
+      const last = i + 1 >= path.scenes.length;
+      visit(scene, last ? undefined : take(scene, path.scenes[i + 1]), last ? undefined : leaving[i]);
+    });
+  } else {
+    // Laid from the transitions: every chain of them, the one from the start scene first.
+    const begin = (): string | undefined => {
+      const left = lines.filter((l) => !used.has(l));
+      if (!left.length) return undefined;
+      if (!rows.length && left.some((l) => l.from === v.start)) return v.start;
+      return (left.find((l) => !left.some((o) => o.to === l.from)) ?? left[0]).from;
+    };
+    for (let from = begin(); from !== undefined; from = begin()) {
+      let at: string | undefined = from;
+      // Each line is taken once, so the walk ends even on a loop.
+      while (at !== undefined) {
+        const line = take(at);
+        visit(at, line);
+        at = line?.to;
+        if (line && !take(line.to)) { visit(line.to, undefined); at = undefined; }
+      }
+    }
+  }
+  const transitions = new Set(lines.map((l) => l.milestone));
+  for (const m of route.milestones) {
+    if (m.scene === undefined || transitions.has(m.id)) continue;
+    const row = rows.find((r) => r.scene === m.scene);
+    if (row) row.milestones += 1;
+    else rows.push({ scene: m.scene, milestones: 1 });
+  }
+  return rows;
 }
 
 /**

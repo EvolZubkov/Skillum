@@ -6,7 +6,7 @@
  * boundary of the Web Worker as plain data.
  */
 import type { Scenario } from "@shared/sim/contract";
-import { MAX_STATES, optimumOf } from "@shared/sim/optimum";
+import { MAX_STATES, optimumOf, type PathStep } from "@shared/sim/optimum";
 import { playable } from "@shared/sim/variant";
 
 /** One route in the answer. */
@@ -19,6 +19,8 @@ export interface RouteNumbers {
   actions?: number;
   /** Scenes the walk enters, in order. */
   scenes?: string[];
+  /** The moves of the walk: «Сцены маршрута» names by them how the walk leaves a scene. */
+  steps?: PathStep[];
 }
 
 /** The numbers of a device's routes. */
@@ -43,7 +45,7 @@ export function deviceOptimum(s: Scenario, device: string, maxStates: number = M
   return {
     device,
     routes: opt.routes.map(({ route, search }) => (search.status === "found"
-      ? { route, status: "found", cost: search.cost, actions: search.steps.length, scenes: search.scenes }
+      ? { route, status: "found", cost: search.cost, actions: search.steps.length, scenes: search.scenes, steps: search.steps }
       : { route, status: search.status })),
     best: opt.best ? { route: opt.best.route, cost: opt.best.cost, actions: opt.best.steps.length, scenes: opt.best.scenes } : null,
   };

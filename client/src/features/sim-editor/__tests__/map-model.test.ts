@@ -9,7 +9,7 @@ import type { SimEvent } from "@shared/sim/contract";
 import { validateScenario, type ValidationIssue } from "@shared/sim/validate";
 import {
   actionsTo, addMilestone, addRouteLink, mergeRecorded, milestoneTitle, moveMilestone, removeMilestone, routeIn,
-  routeLines, setMilestoneVia, toggleMilestone,
+  routeLines, routeWalk, setMilestoneVia, toggleMilestone,
 } from "../document/route-edit";
 import { addRoute } from "../document/routes";
 import { layoutMap } from "../map/map-layout";
@@ -108,6 +108,63 @@ describe("milestone commands", () => {
     }
     const out = validateScenario(d, { mode: "archive", files: archiveFilesOf(d) });
     expect(out.issues.filter((x) => x.where.kind === "route" && x.where.route === route && x.level === "error")).toEqual([]);
+  });
+});
+
+describe("scenes of a route", () => {
+  /**
+   * A new route laid by milestones, each `[scene, zone]` or `[scene, { field }]`.
+   *
+   * @param marks - The milestones in the order they are put.
+   * @returns The scenario and the route.
+   */
+  function laid(marks: [string, { zone: string } | { field: string }][]) {
+    const { s, route } = withNewRoute();
+    let d = s;
+    for (const [scene, on] of marks) d = addMilestone(d, MON, route, scene, on)!.scenario;
+    return { d, r: routeIn(d, MON, route)! };
+  }
+
+  it("follows the transitions from the start; a field without an arrow joins its scene's visit, not a row of its own", () => {
+    const { d, r } = laid([
+      ["home", { zone: "home-inbox" }], ["list", { zone: "list-create" }], ["form", { zone: "form-save" }],
+      ["form-confirm", { zone: "confirm-ok" }], ["form", { field: "num" }],
+    ]);
+    const rows = routeWalk(d, MON, r);
+    expect(rows.map((x) => x.scene)).toEqual(["home", "list", "form", "form-confirm", "done"]);
+    expect(rows.map((x) => x.exit?.label)).toEqual(["клик «Входящие»", "клик «+ Создать»", "клик «Сохранить»", "клик «Зарегистрировать»", undefined]);
+    expect(rows[2].milestones).toBe(2);
+    expect(rows[4].milestones).toBe(0);
+  });
+
+  it("gives a scene entered again a row again when the path of the checks returns to it", () => {
+    const { d, r } = laid([
+      ["home", { zone: "home-inbox" }], ["list", { zone: "list-create" }], ["form", { zone: "form-corr" }],
+      ["form-dir", { zone: "dir-choose" }], ["form", { zone: "form-save" }], ["form-confirm", { zone: "confirm-ok" }],
+    ]);
+    const path = ["home", "list", "form", "form-dir", "form", "form-confirm", "done"];
+    const rows = routeWalk(d, MON, r, { scenes: path, steps: [] });
+    expect(rows.map((x) => x.scene)).toEqual(path);
+    expect(rows[2].exit?.label).toBe("клик «Справочник корреспондентов»");
+    expect(rows[4].exit?.label).toBe("клик «Сохранить»");
+  });
+
+  it("names the action of the found path where the route has no transition milestone", () => {
+    const { d, r } = laid([["form", { field: "num" }], ["form", { zone: "form-save" }]]);
+    const steps = [
+      { scene: "home", action: "home-inbox" }, { scene: "list", action: "list-create" },
+      { scene: "form", action: "field:num", via: "type" as const }, { scene: "form", action: "form-save" },
+      { scene: "form-confirm", action: "confirm-ok" },
+    ];
+    const rows = routeWalk(d, MON, r, { scenes: ["home", "list", "form", "form-confirm", "done"], steps });
+    expect(rows.map((x) => x.exit?.label)).toEqual(["клик «Входящие»", "клик «+ Создать»", "клик «Сохранить»", "клик «Зарегистрировать»", undefined]);
+    expect(rows.map((x) => x.exit?.milestone === undefined)).toEqual([true, true, false, true, true]);
+    expect(rows[2].milestones).toBe(2);
+  });
+
+  it("puts a scene the walk never enters at the end, with its milestones", () => {
+    const { d, r } = laid([["home", { zone: "home-inbox" }], ["form", { field: "num" }]]);
+    expect(routeWalk(d, MON, r).map((x) => [x.scene, x.milestones])).toEqual([["home", 1], ["list", 0], ["form", 1]]);
   });
 });
 
