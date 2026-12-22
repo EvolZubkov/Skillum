@@ -20,6 +20,7 @@ import type { Scenario } from "@shared/sim/contract";
 import { findTransition } from "@shared/sim/transitions";
 import { createHistory, pushHistory, redoHistory, undoHistory, type History } from "./history";
 import { allSceneIds, maxSerial } from "./ids";
+import { commandAt } from "./consoles";
 import { changeFieldKind, type FieldKind, type KindStash } from "./fields";
 import type { ObjectClipboard } from "./objects";
 import { sameSelection, type Selection } from "./selection";
@@ -123,7 +124,7 @@ export function selectionExists(s: Scenario, w: Selection): boolean {
     case "look":
       return true;
     case "section":
-      return w.device === undefined || device !== undefined;
+      return (w.device === undefined || device !== undefined) && (w.console === undefined || (s.consoles ?? []).some((c) => c.id === w.console));
     case "sceneFolder":
       return device !== undefined;
     case "goal":
@@ -169,8 +170,14 @@ export function selectionExists(s: Scenario, w: Selection): boolean {
       return (scene?.menus ?? []).some((m) => m.menu === w.menu);
     case "menuLevel":
       return (scene?.menus ?? []).some((m) => m.menu === w.menu && (m.levels ?? []).some((l) => l.item === w.level));
-    case "console":
-      return (s.consoles ?? []).some((c) => c.id === w.console);
+    case "console": {
+      const c = (s.consoles ?? []).find((x) => x.id === w.console);
+      return !!c && (w.mode === undefined || c.modes.some((m) => m.id === w.mode));
+    }
+    case "consoleCommand": {
+      const c = (s.consoles ?? []).find((x) => x.id === w.console);
+      return !!c && commandAt(c, w.command) !== undefined;
+    }
     case "consolePlace":
       return (scene?.consoles ?? []).some((p) => p.console === w.console);
     case "event": {

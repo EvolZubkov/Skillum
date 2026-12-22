@@ -8,7 +8,10 @@
 import type { IssueWhere } from "@shared/sim/validate";
 
 /** A section of the tree under the scenario root. */
-export type TreeSection = "fields" | "operations" | "menus" | "devices" | "routes" | "scenes";
+export type TreeSection =
+  | "fields" | "attributes" | "consoles" | "operations" | "menus" | "devices" | "routes" | "scenes"
+  /** «Режимы» and «Команды» of a console (stage К2): the section names its console. */
+  | "consoleModes" | "consoleCommands";
 
 /**
  * What can be selected. An event of a scene in the «Реакции» tab (plan Э4, decisions Э4-3, Э4-12) — `enter`,
@@ -16,8 +19,11 @@ export type TreeSection = "fields" | "operations" | "menus" | "devices" | "route
  */
 export type Selection =
   | IssueWhere
-  /** `device`: the folder of a device in «Маршруты» (card 10.2, decision 113). */
-  | { kind: "section"; section: TreeSection; device?: string }
+  /**
+   * `device`: the folder of a device in «Маршруты» (card 10.2, decision 113); `console`: «Режимы» or «Команды» of a
+   * console (stage К2).
+   */
+  | { kind: "section"; section: TreeSection; device?: string; console?: string }
   /** The folder of a device inside «Сцены», within a stage when the scenario has stages (decision 113). */
   | { kind: "sceneFolder"; device: string; stage?: string }
   /** «Порядок обхода» of a scene in «Навигация клавиатурой» (plan Э7, task 4; card 7.2). */
@@ -38,7 +44,12 @@ export type Selection =
    * A link of the layer «Показывать выходы со сцены»: one reaction «Перейти на сцену», «Завершить прогон» or «Провал»
    * of the scene — its event (`sourceKey` of `shared/sim/transitions`), its branch and its place in the list (card 6.17).
    */
-  | { kind: "exit"; device: string; scene: string; source: string; branch: number | "otherwise"; effect: number };
+  | { kind: "exit"; device: string; scene: string; source: string; branch: number | "otherwise"; effect: number }
+  /**
+   * A command of a console dictionary: `command` — its address, `<command>` or `<command>/<subcommand>` (stage К2,
+   * cards 17.3–17.5). The console itself and its modes are the `console` place of the checks.
+   */
+  | { kind: "consoleCommand"; console: string; command: string };
 
 /**
  * A stable string of a selection, for tree keys and comparison.

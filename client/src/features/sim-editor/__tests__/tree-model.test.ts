@@ -22,12 +22,13 @@ describe("дерево «Структура»", () => {
     const root = buildTree(base());
     expect(root.label).toBe("Регистрация письма");
     expect(labels(root)).toEqual([
-      ["Поля", "0"], ["Операции", "0"], ["Меню", "0"], ["Цель", "проверок 0"], ["Вид информационной системы", ""], ["Устройства", "1"], ["Сцены", "0"],
+      ["Поля", "0"], ["Атрибуты системы", "0"], ["Консоли", "0"], ["Операции", "0"], ["Меню", "0"], ["Цель", "проверок 0"],
+      ["Вид информационной системы", ""], ["Устройства", "1"], ["Сцены", "0"],
     ]);
     const scenes = root.children!.at(-1)!;
     expect(labels(scenes)).toEqual([["Монитор WUXGA", "сцен 0"]]);
     expect(scenes.children![0].children![0]).toMatchObject({ label: "Сцен пока нет", placeholder: true });
-    expect(root.children![5].children![0]).toMatchObject({ label: "Монитор WUXGA", meta: "1920 × 1200" });
+    expect(root.children![7].children![0]).toMatchObject({ label: "Монитор WUXGA", meta: "1920 × 1200" });
   });
 
   it("сцены по порядку, у стартовой — значок, миниатюра — первое изображение сцены", () => {
@@ -56,7 +57,7 @@ describe("дерево «Структура»", () => {
   it("у исследовательского сценария нет «Операций» и «Цели»", () => {
     const s = { ...base(), kind: "research" as const };
     delete (s as Partial<Scenario>).goal;
-    expect(buildTree(s).children!.map((c) => c.label)).toEqual(["Поля", "Меню", "Вид информационной системы", "Устройства", "Сцены"]);
+    expect(buildTree(s).children!.map((c) => c.label)).toEqual(["Поля", "Атрибуты системы", "Консоли", "Меню", "Вид информационной системы", "Устройства", "Сцены"]);
   });
 
   it("этапы: «Сцены» считает сцены и этапы, у каждого этапа папка устройства", () => {
@@ -74,7 +75,8 @@ describe("дерево «Структура»", () => {
     const root = buildTree(withScenes("a", "b"));
     const open = new Set(defaultExpanded(root));
     expect(visibleRows(root, open).map((r) => r.label)).toEqual([
-      "Регистрация письма", "Поля", "Операции", "Меню", "Цель", "Вид информационной системы", "Устройства", "Маршруты", "Сцены", "Монитор WUXGA", "a", "b",
+      "Регистрация письма", "Поля", "Атрибуты системы", "Консоли", "Операции", "Меню", "Цель", "Вид информационной системы", "Устройства", "Маршруты",
+      "Сцены", "Монитор WUXGA", "a", "b",
     ]);
     const b = selectionKey({ kind: "scene", device: DEVICE, scene: "scene-2" });
     expect(ancestorsOf(root, b).length).toBe(3);

@@ -5,7 +5,7 @@
  * texts are tested without rendering.
  */
 import type { Effect, FieldDef, Scenario } from "@shared/sim/contract";
-import { commandAt, consoleOf } from "../document/consoles";
+import { commandText, consoleOf } from "../document/consoles";
 import { goalCheckName } from "../document/goal";
 import { referencesTo, type Reference } from "../document/references";
 import { conditionText, describeEffect, eventTitle, nested } from "./reaction-text";
@@ -129,13 +129,10 @@ export function referencePlace(s: Scenario, r: Reference): string {
   }
 }
 
-/** A dictionary command as it is typed: the name, and for a subcommand the name of its command first. */
+/** A dictionary command as it is typed, or its address when the console is gone. */
 function commandWords(s: Scenario, console: string, path: string): string {
   const c = consoleOf(s, console);
-  if (!c) return path;
-  const [top, sub] = path.split("/");
-  const head = commandAt(c, top)?.name ?? top;
-  return sub === undefined ? head : `${head} ${commandAt(c, path)?.name ?? sub}`;
+  return c ? commandText(c, path) : path;
 }
 
 /**

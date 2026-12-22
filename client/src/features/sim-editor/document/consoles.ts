@@ -107,6 +107,19 @@ export function commandAt(c: ConsoleDef, path: string): ConsoleCommand | undefin
 }
 
 /**
+ * A dictionary command as it is typed: its name, for a subcommand the name of its command first.
+ *
+ * @param c - The console.
+ * @param path - The address.
+ * @returns The words; the address itself when there is no such command.
+ */
+export function commandText(c: ConsoleDef, path: string): string {
+  const [top, sub] = path.split("/");
+  const head = commandAt(c, top)?.name ?? top;
+  return sub === undefined ? head : `${head} ${commandAt(c, path)?.name ?? sub}`;
+}
+
+/**
  * Every address of a dictionary: the commands and, after each, its subcommands.
  *
  * @param c - The console.

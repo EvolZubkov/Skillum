@@ -47,7 +47,13 @@ export type MenuCommand =
   /** The arrow of a new transition on the map (stage Э8; cards 10.9, 10.22): its route (`arg`), its action (`arg` — index). */
   | "linkRoute" | "linkAction"
   /** A new link or a moved end on the canvas (cards 6.18, 6.19): the scene of «Выход на сцену…», the branch of «В какую ветку». */
-  | "exitScene" | "exitBranch";
+  | "exitScene" | "exitBranch"
+  /**
+   * Consoles (stage К2, task 2; cards 17.1, 17.6, 17.15): «Вставка › Консоль ▸», a new console, putting one on the scene
+   * (`arg` — its id), the «…» of a console, a mode, a command and a place.
+   */
+  | "insertConsole" | "newConsole" | "placeConsole" | "addConsoleMode" | "addConsoleCommand" | "addSubcommand"
+  | "makeStartMode" | "openConsoleDef" | "openConsoleGraph";
 
 /** An item of a menu. */
 export interface MenuEntry {
@@ -169,6 +175,8 @@ export interface MenuState {
   menuItems?: (MenuEntry | MenuDividerEntry)[];
   /** «Вставка › Устройство ▸»: the presets (plan Э7, task 6, card 9.2). */
   deviceItems?: (MenuEntry | MenuDividerEntry)[];
+  /** «Вставка › Консоль ▸»: the consoles to put on the shown scene and «Новая консоль» (stage К2, cards 17.1, 17.15). */
+  consoleItems?: (MenuEntry | MenuDividerEntry)[];
   /** «Вставка › Маршрут ▸»: the devices to put a new route into when there are several (plan Э7, task 7). */
   routeItems?: (MenuEntry | MenuDividerEntry)[];
   /** «Показывать порядок обхода» and «Показывать вид в фокусе» (plan Э7, task 4). */
@@ -270,6 +278,7 @@ export function editorMenus(s: MenuState): EditorMenu[] {
         DIV,
         item("insertKey", "Сочетание клавиш", "keyboard", { disabled: !s.sceneOpen }),
         { ...item("insertMenu", "Меню", "square-menu", { submenu: true, disabled: !s.sceneOpen || !s.menuItems?.length }), children: s.menuItems ?? [] },
+        { ...item("insertConsole", "Консоль", "square-terminal", { submenu: true }), children: s.consoleItems ?? [item("newConsole", "Новая консоль", "plus")] },
         DIV,
         item("insertScene", "Сцена", "square-mouse-pointer"),
         item("insertStage", "Этап", "layers"),

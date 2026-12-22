@@ -115,6 +115,9 @@ import { addToFocus } from "../document/focus-order";
 import {
   addMenuDef, framePick, framesBlocked, levelMenu, placeLevel, placeMenu, removeLevel, removeMenuDef, removeMenuPlace, setItemFrame, setLevel, setMenuDef,
 } from "../document/menus";
+import {
+  consoleAction, consoleRowMenu, hiddenAction, insertConsoleItems, isConsoleRow, renameAction, type ConsoleAction,
+} from "../console/console-actions";
 import type { MenuPick, MenuView } from "../canvas/menu-layer";
 import { focusOrder } from "@shared/sim/focus";
 import { addBranch, makeFinale, reactionsOfEvent, withEvent } from "../document/reactions";
@@ -613,6 +616,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   // A target clicked on the second level without a route chosen: the menu «Для какого маршрута» is open for it (card 10.23).
   const levelAsk = useRef<{ device: string; scene: string; on: EventRef } | null>(null);
   const [askDelete, setAskDelete] = useState<{ device: string; scene: string } | null>(null);
+  // Deleting a console, a mode or a dictionary command that takes more than its row asks first (card 17.7).
+  const [askConsole, setAskConsole] = useState<Extract<ConsoleAction, { kind: "ask" }> | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
   const [problem, setProblem] = useState<number | null>(null);
   const menubar = useRef<MenubarHandle>(null);
@@ -848,6 +853,13 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const apply = useCallback((label: string, run: (s: Scenario) => Scenario | null, select?: Selection | null) => {
     dispatch({ type: "apply", label, run, select });
   }, []);
+
+  /** Carries out an action over consoles (stage К2): applies it, asks first, or selects. */
+  const doConsole = useCallback((a: ConsoleAction) => {
+    if (a.kind === "apply") apply(a.label, a.run, a.select);
+    else if (a.kind === "ask") setAskConsole(a);
+    else dispatch({ type: "select", where: a.where });
+  }, [apply]);
 
   const addShots = useCallback((shots: Screenshot[], place?: ShotPlace) => {
     const s = stRef.current;
@@ -1327,6 +1339,11 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       setMenu({ label: `Устройство «${v?.title ?? w.device}»`, at, entries: deviceRowMenu(doc, w.device) });
       return;
     }
+    if (isConsoleRow(w)) {
+      const m = consoleRowMenu(stRef.current.history.present, w);
+      if (m) setMenu({ label: m.label, at, entries: m.entries });
+      return;
+    }
     // The rows of menus (card 3.24): a description, a place on a scene, an expanded level.
     if (w.kind === "menu" || w.kind === "menuPlace" || w.kind === "menuLevel") {
       const doc = stRef.current.history.present;
@@ -1367,7 +1384,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const inspectorMenuAt = (at: { x: number; y: number }) => {
     const cur = stRef.current.selection;
     if (cur?.kind === "media") mediaMenuAt(cur.media, at);
-    else if (cur?.kind === "zone" || cur?.kind === "element" || cur?.kind === "fieldPlace" || cur?.kind === "event" || cur?.kind === "key" || cur?.kind === "operation" || cur?.kind === "goalCheck" || cur?.kind === "field" || cur?.kind === "device" || cur?.kind === "sceneFolder" || cur?.kind === "route") rowMenuAt(cur, at);
+    else if (cur?.kind === "zone" || cur?.kind === "element" || cur?.kind === "fieldPlace" || cur?.kind === "event" || cur?.kind === "key" || cur?.kind === "operation" || cur?.kind === "goalCheck" || cur?.kind === "field" || cur?.kind === "device" || cur?.kind === "sceneFolder" || cur?.kind === "route" || isConsoleRow(cur)) rowMenuAt(cur, at);
     else sceneMenuAt(at);
   };
 
@@ -1784,6 +1801,13 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     if (cmd === "pickField") { if (arg) placePending(arg); return; }
     // «Новое поле ▸» of the field pick: the window of card 5.10, the field stands in the waiting frame.
     if (cmd === "pickNewField") { if (arg) setNewField(arg as FieldKind); return; }
+    // Consoles (stage К2): their rows, «Вставка › Консоль ▸» and Delete on a console row.
+    {
+      const dev = devOf(doc, cur);
+      const at = cur && "scene" in cur && "device" in cur && cur.device === dev ? cur.scene : shownScene;
+      const act = consoleAction(doc, cmd, arg, cur, { device: dev, scene: at ?? undefined });
+      if (act) { doConsole(act); return; }
+    }
     if (cmd === "escape" && !menu && view === "gallery") {
       if (renamingMedia) setRenamingMedia(null);
       else setView("scene");
@@ -2072,7 +2096,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         }
         break;
       case "rename": {
-        const target = scene ?? (one && cur && (cur.kind === "zone" || cur.kind === "element") ? cur : cur?.kind === "stage" || cur?.kind === "route" || cur?.kind === "menu" ? cur : null);
+        const target = scene ?? (one && cur && (cur.kind === "zone" || cur.kind === "element") ? cur
+          : cur?.kind === "stage" || cur?.kind === "route" || cur?.kind === "menu" || cur?.kind === "console" || cur?.kind === "consoleCommand" ? cur : null);
         if (target) {
           if (!prefs.left || prefs.scenarioFolded) setPrefs({ ...prefs, left: true, scenarioFolded: false });
           setRenaming(selectionKey(target));
@@ -2291,7 +2316,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       default:
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status.canSave, status.canPublish, save, dirty, apply, prefs, issues, problem, goProblem, sceneMenuAt, view, shownScene, tool, menu, renamingMedia, openG, sceneOpen, showFields, pendingPlace, runHint, runScene, mapScene, recordHintOf]);
+  }, [status.canSave, status.canPublish, save, dirty, apply, doConsole, prefs, issues, problem, goProblem, sceneMenuAt, view, shownScene, tool, menu, renamingMedia, openG, sceneOpen, showFields, pendingPlace, runHint, runScene, mapScene, recordHintOf]);
 
   /**
    * Keys of the canvas the key map leaves to it: arrows move the selected objects or vertex by 1 px, with Shift by
@@ -2430,6 +2455,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     menuItems: placeMenuItems(present, device && shownScene ? sceneOf(present, device, shownScene) : undefined),
     deviceItems: deviceAddMenu(present),
     routeItems: routeAddMenu(present),
+    consoleItems: insertConsoleItems(present, device, shownScene ?? undefined),
     runHint,
     sceneShown: !!shownScene,
   });
@@ -2490,6 +2516,11 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         setView("scene");
       }
       setMenu({ label: "Добавить", at, entries: sceneAddMenu(placeMenuItems(present, item.sel.kind === "scene" ? sceneOf(present, item.sel.device, item.sel.scene) : undefined)) });
+    } else if (item.add === "console" || item.add === "consoleMode" || item.add === "consoleCommand") {
+      const cmd = item.add === "console" ? "newConsole" : item.add === "consoleMode" ? "addConsoleMode"
+        : item.sel.kind === "consoleCommand" ? "addSubcommand" : "addConsoleCommand";
+      const act = consoleAction(present, cmd, undefined, item.sel);
+      if (act) doConsole(act);
     } else if (item.add === "menuDef") {
       setMenu({ label: "Новое меню", at, entries: menuDefAddMenu() });
     } else if (item.add === "fieldMenu") {
@@ -2682,6 +2713,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
 
   const onTreeHidden = (item: TreeItem) => {
     const w = item.sel;
+    const con = hiddenAction(w, item.hidden === true);
+    if (con) doConsole(con);
     if (w.kind === "fieldPlace") apply(item.hidden ? "Показать" : "Скрыть", (d) => setHidden(d, w.device, w.scene, [{ kind: "field", id: w.field }], !item.hidden));
     if (w.kind === "zone") apply(item.hidden ? "Показать" : "Скрыть", (d) => setHidden(d, w.device, w.scene, [{ kind: "zone", id: w.zone }], !item.hidden));
     if (w.kind === "element") apply(item.hidden ? "Показать" : "Скрыть", (d) => setHidden(d, w.device, w.scene, [{ kind: "element", id: w.element }], !item.hidden));
@@ -2693,6 +2726,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     if (w.kind === "scene") apply("Переименовать сцену", (doc) => renameScene(doc, w.device, w.scene, title));
     if (w.kind === "zone") apply("Переименовать зону", (doc) => setZoneProps(doc, w.device, w.scene, w.zone, { title }));
     if (w.kind === "menu" && title.trim()) apply("Переименовать меню", (doc) => setMenuDef(doc, w.menu, { title: title.trim() }));
+    const con = renameAction(present, w, title);
+    if (con) doConsole(con);
     if (w.kind === "element") {
       const id = title.trim();
       if (id === w.element) return;
@@ -3315,6 +3350,31 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       />
       {menu && <PopupMenu label={menu.label} heading={menu.heading} head={menu.head} entries={menu.entries} at={menu.at} onCommand={run} onClose={closeMenu} onCancel={menu.onCancel} />}
 
+      <ModalDialog
+        open={askConsole !== null}
+        onClose={() => setAskConsole(null)}
+        size="m"
+        icon={<Icon16 name="trash-2" size={20} />}
+        iconTone="danger"
+        title={askConsole?.title ?? ""}
+        description={askConsole?.text}
+        footer={(
+          <>
+            <Button variant="secondary" onClick={() => setAskConsole(null)}>Отмена</Button>
+            <Button
+              variant="destructive"
+              leadingIcon={<Icon16 name="trash-2" />}
+              onClick={() => {
+                const a = askConsole;
+                setAskConsole(null);
+                if (a) apply(a.label, a.run, a.select);
+              }}
+            >
+              {askConsole?.confirm ?? "Удалить"}
+            </Button>
+          </>
+        )}
+      />
       <ModalDialog
         open={askDelete !== null}
         onClose={() => setAskDelete(null)}

@@ -7,12 +7,18 @@
  * over its visible rows. A scene holds «Элементы» — the layers, the top one first, the screenshot locked at the
  * bottom, each element with the zones bound to it (decision 58) — and «Действия» with its free «Зоны» (cards 3.13,
  * 3.14, 4.6, 4.15); fields, keys and the rest of a scene come with stage Э4.
+ *
+ * Stage К2 (cards 17.1, 17.11, 17.15): «Поля» hold the fields placed on some scene, «Атрибуты системы» after them the
+ * fields placed nowhere (the owner, 2026-12-22: strictly by place — a new field stands there until it is put on a
+ * scene), then «Консоли» — each console with its «Режимы» and «Команды», the subcommands under their command. A scene
+ * holds its console places in «Консоли» beside «Поля».
  */
-import type { FieldDef, FieldPlacement, Scenario, Scene, Variant } from "@shared/sim/contract";
+import type { ConsoleDef, FieldDef, FieldPlacement, Scenario, Scene, Variant } from "@shared/sim/contract";
 import { focusOrder } from "@shared/sim/focus";
 import { selectionKey, type Selection } from "../document/selection";
 import { goalCheckName } from "../document/goal";
 import { shotMismatch } from "../document/devices";
+import { isAttribute } from "../document/consoles";
 
 /** What «+» on a selected row does (decision 40). */
 export type TreeAdd =
@@ -36,6 +42,12 @@ export type TreeAdd =
   | "deviceMenu"
   /** Opens the menu of the kinds of a new menu description (plan Э7, task 5). */
   | "menuDef"
+  /** Adds a console with one start mode and selects it (stage К2, card 17.1). */
+  | "console"
+  /** Adds a mode to the console of the row (card 17.6). */
+  | "consoleMode"
+  /** Adds a command to the dictionary of the console of the row, a subcommand on a command row (cards 17.2, 17.4). */
+  | "consoleCommand"
   /** Adds an object of a later stage: stands in place, disabled. */
   | "later";
 
@@ -175,6 +187,14 @@ function sceneChildren(s: Scenario, v: Variant, sc: Scene): TreeItem[] {
     };
   }).reverse();
   const out: TreeItem[] = [{ key: `${at}|elements`, sel: own, label: "Элементы", meta: String(elements.length), open: true, children: elRows }];
+  // The places of consoles on the scene (card 17.15): beside «Поля», the eye of «Скрыто», the mark of «Принимает ввод».
+  const consoleRows = (sc.consoles ?? []).map((pl): TreeItem => {
+    const sel: Selection = { kind: "consolePlace", device: v.id, scene: sc.id, console: pl.console };
+    return {
+      key: selectionKey(sel), sel, label: s.consoles?.find((c) => c.id === pl.console)?.title ?? pl.console, icon: CONSOLE_ICON,
+      hidden: pl.hidden === true, menu: true, ...(pl.editable !== false ? { editable: true } : {}),
+    };
+  });
   // The places of fields on the scene (decision Э4-7, card 3.15): the field's title and icon, the eye of «Скрыто».
   const places = sc.fields ?? [];
   if (places.length) {
@@ -188,6 +208,7 @@ function sceneChildren(s: Scenario, v: Variant, sc: Scene): TreeItem[] {
     });
     out.push({ key: `${at}|fields`, sel: own, label: "Поля", meta: String(places.length), open: true, children: rows });
   }
+  if (consoleRows.length) out.push({ key: `${at}|consoles`, sel: own, label: "Консоли", meta: String(consoleRows.length), open: true, children: consoleRows });
   const free = zones.filter((z) => !z.element || !ids.has(z.element)).map(zoneRow);
   // Key bindings of the scene (card 7.1): the combination is the row.
   const keys = (sc.keys ?? []).map((k): TreeItem => {
@@ -210,6 +231,89 @@ function sceneChildren(s: Scenario, v: Variant, sc: Scene): TreeItem[] {
     children: [{ key: selectionKey(order), sel: order, label: "Порядок обхода", icon: "list-ordered", meta: n ? String(n) : "—" }],
   });
   return out;
+}
+
+/** The icon of a console, its description and its places (stage К2). */
+export const CONSOLE_ICON = "square-terminal";
+
+/**
+ * A template text as the run starts: `{{<field>}}` takes the field's initial value, an unknown one stays as it is.
+ *
+ * @param s - The scenario.
+ * @param text - The template.
+ * @returns The text.
+ */
+export function promptPreview(s: Scenario, text: string): string {
+  return text.replace(/\{\{([^{}]+)\}\}/g, (all, id: string) => {
+    const v = s.fields?.find((f) => f.id === id)?.initial;
+    return typeof v === "string" ? v : all;
+  });
+}
+
+/**
+ * The initial value of an attribute as the tree shows it (card 17.11): «= router», «= нет»; nothing when it has none.
+ *
+ * @param f - The field.
+ * @returns The meta.
+ */
+function initialMeta(f: FieldDef): string | undefined {
+  if (f.kind === "check") return `= ${f.initial === true ? "да" : "нет"}`;
+  if (f.initial === undefined || f.initial === "") return undefined;
+  if (f.kind === "choice") return `= ${f.options?.find((o) => o.value === f.initial)?.label ?? String(f.initial)}`;
+  return `= ${String(f.initial)}`;
+}
+
+/**
+ * A count after a noun, as the wireframe of the tree writes them: «режим 1», «режимов 4».
+ *
+ * @param one - The noun for one.
+ * @param many - The noun for the rest.
+ * @param n - The count.
+ * @returns The meta.
+ */
+const counted = (one: string, many: string, n: number) => `${n === 1 ? one : many} ${n}`;
+
+/**
+ * The row of a console (cards 17.1–17.6): «Режимы» with the start mode marked and the prompt of each, «Команды» with
+ * the subcommands under their command.
+ *
+ * @param s - The scenario.
+ * @param c - The console.
+ * @returns The row.
+ */
+function consoleRow(s: Scenario, c: ConsoleDef): TreeItem {
+  // «Режимы» and «Команды» are rows of their own: selected, they carry «+» (decision 40).
+  const group = (gs: Selection, label: string, icon: string, n: number, add: TreeAdd, children: TreeItem[]): TreeItem =>
+    ({ key: selectionKey(gs), sel: gs, label, icon, meta: String(n), add, children });
+  const sel: Selection = { kind: "console", console: c.id };
+  const at = selectionKey(sel);
+  const modes = c.modes.map((m): TreeItem => {
+    const ms: Selection = { kind: "console", console: c.id, mode: m.id };
+    const prompt = m.prompt ?? c.prompt;
+    // The start mode is told by its icon, as in the wireframe (card 17.1).
+    return { key: selectionKey(ms), sel: ms, label: m.title, icon: m.start ? "circle-play" : "circle-dot", menu: true, ...(prompt ? { meta: promptPreview(s, prompt) } : {}) };
+  });
+  const command = (path: string, name: string, pattern: boolean, sub?: TreeItem[]): TreeItem => {
+    const cs: Selection = { kind: "consoleCommand", console: c.id, command: path };
+    const top = !path.includes("/");
+    return {
+      key: selectionKey(cs), sel: cs, label: name, mono: true, icon: pattern ? "regex" : "terminal", menu: true,
+      // A subcommand goes under a command of words: a command parsed by a regular expression has none (card 17.5).
+      ...(top && !pattern ? { add: "consoleCommand" as TreeAdd } : {}),
+      ...(sub?.length ? { meta: counted("подкоманда", "подкоманд", sub.length), children: sub } : {}),
+    };
+  };
+  const commands = (c.commands ?? []).map((x) => command(
+    x.id, x.name, x.pattern !== undefined,
+    (x.sub ?? []).map((y) => command(`${x.id}/${y.id}`, y.name, y.pattern !== undefined)),
+  ));
+  return {
+    key: at, sel, label: c.title ?? c.id, icon: CONSOLE_ICON, meta: counted("режим", "режимов", c.modes.length), menu: true,
+    children: [
+      group({ kind: "section", section: "consoleModes", console: c.id }, "Режимы", "workflow", c.modes.length, "consoleMode", modes),
+      group({ kind: "section", section: "consoleCommands", console: c.id }, "Команды", "book-open", commands.length, "consoleCommand", commands),
+    ],
+  };
 }
 
 /** The icon of a menu description by its kind (card 7.7). */
@@ -337,9 +441,18 @@ export function buildTree(s: Scenario): TreeItem {
     ({ key: selectionKey(section), sel: section, label, icon, meta, children, add });
 
   const fields = s.fields ?? [];
-  kids.push(section({ kind: "section", section: "fields" }, "Поля", "text-cursor-input", String(fields.length),
-    fields.map((f) => { const sel: Selection = { kind: "field", field: f.id }; return { key: selectionKey(sel), sel, label: f.title ?? f.id, icon: fieldIcon(s, f), menu: true }; }),
-    "fieldMenu"));
+  const fieldRow = (f: FieldDef, meta?: string): TreeItem => {
+    const sel: Selection = { kind: "field", field: f.id };
+    return { key: selectionKey(sel), sel, label: f.title ?? f.id, icon: fieldIcon(s, f), menu: true, ...(meta ? { meta } : {}) };
+  };
+  // A field placed nowhere is an attribute of the system (card 17.11; the owner, 2026-12-22: strictly by place).
+  const attrs = fields.filter((f) => isAttribute(s, f.id));
+  const placed = fields.filter((f) => !attrs.includes(f));
+  kids.push(section({ kind: "section", section: "fields" }, "Поля", "text-cursor-input", String(placed.length), placed.map((f) => fieldRow(f)), "fieldMenu"));
+  kids.push(section({ kind: "section", section: "attributes" }, "Атрибуты системы", "database", String(attrs.length),
+    attrs.map((f) => fieldRow(f, initialMeta(f))), "fieldMenu"));
+  const consoles = s.consoles ?? [];
+  kids.push(section({ kind: "section", section: "consoles" }, "Консоли", CONSOLE_ICON, String(consoles.length), consoles.map((c) => consoleRow(s, c)), "console"));
   if (control) {
     const inGoal = goalOperations(s);
     const ops = s.operations ?? [];

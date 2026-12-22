@@ -17,6 +17,7 @@
 import { Button, FormField, IconButton, Text } from "@skillum/ui-kit";
 import type { Box, Scenario } from "@shared/sim/contract";
 import { sceneOf } from "../document/objects";
+import { commandText, consoleOf, isAttribute } from "../document/consoles";
 import type { Selection, TreeSection } from "../document/selection";
 import { Icon } from "../window/icons";
 import { ImagePanel, imageParent, type ImageActions } from "../gallery/image-panel";
@@ -63,7 +64,8 @@ const KIND_ICON: Record<string, string> = {
 
 /** Titles of the tree sections. */
 const SECTION_TITLE: Record<TreeSection, string> = {
-  fields: "Поля", operations: "Операции", menus: "Меню", devices: "Устройства", routes: "Маршруты", scenes: "Сцены",
+  fields: "Поля", attributes: "Атрибуты системы", consoles: "Консоли", operations: "Операции", menus: "Меню", devices: "Устройства",
+  routes: "Маршруты", scenes: "Сцены", consoleModes: "Режимы", consoleCommands: "Команды",
 };
 
 /** The heading of the inspector: parent path and title. */
@@ -83,10 +85,26 @@ export function inspectorHead(s: Scenario, sel: Selection): InspectorHead {
   const device = "device" in sel ? s.variants.find((v) => v.id === sel.device) : undefined;
   switch (sel.kind) {
     case "scenario": return { parent: "Сценарий", title: s.meta.title };
-    case "section": return device
+    case "section": return sel.console !== undefined
+      ? { parent: consoleOf(s, sel.console)?.title ?? sel.console, title: SECTION_TITLE[sel.section] }
+      : device
       ? { parent: `Сценарий › ${SECTION_TITLE[sel.section]}`, title: device.title }
       : { parent: "Сценарий", title: SECTION_TITLE[sel.section] };
-    case "field": return { parent: "Сценарий › Поля", title: s.fields?.find((f) => f.id === sel.field)?.title ?? sel.field };
+    case "field": return { parent: isAttribute(s, sel.field) ? "Сценарий › Атрибуты системы" : "Сценарий › Поля", title: s.fields?.find((f) => f.id === sel.field)?.title ?? sel.field };
+    case "console": {
+      const c = consoleOf(s, sel.console);
+      const title = c?.title ?? sel.console;
+      if (sel.mode === undefined) return { parent: "Сценарий › Консоли", title };
+      return { parent: `${title} › Режим`, title: c?.modes.find((m) => m.id === sel.mode)?.title ?? sel.mode };
+    }
+    case "consoleCommand": {
+      const c = consoleOf(s, sel.console);
+      return { parent: `${c?.title ?? sel.console} › Команда`, title: c ? commandText(c, sel.command) : sel.command };
+    }
+    case "consolePlace": {
+      const sc = device?.scenes.find((x) => x.id === sel.scene);
+      return { parent: `${sc?.title ?? sel.scene} › Место консоли`, title: consoleOf(s, sel.console)?.title ?? sel.console };
+    }
     case "operation": return { parent: "Сценарий › Операции", title: s.operations?.find((o) => o.id === sel.operation)?.title ?? sel.operation };
     case "goal": return { parent: "Сценарий", title: "Цель" };
     case "goalCheck": {
