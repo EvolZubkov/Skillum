@@ -28,6 +28,9 @@ export const MAX_FONTS_BYTES = 4 * MB;
 /** Largest exchange archive, bytes: 40 MB. */
 export const MAX_ARCHIVE_BYTES = 40 * MB;
 
+/** Lines a console screen keeps; older ones are dropped (PLAN_sim_console_k1.md, decision 4 of section 1). */
+export const MAX_CONSOLE_LINES = 2000;
+
 /** Image formats a scenario accepts, detected from the bytes. */
 export type ImageFormat = "png" | "jpeg" | "webp";
 

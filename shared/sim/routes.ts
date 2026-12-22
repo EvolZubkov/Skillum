@@ -89,6 +89,11 @@ export interface RouteTracker {
  */
 export function sameOn(a: EventRef, b: EventRef): boolean {
   if (a === "enter" || b === "enter") return a === b;
+  // A console event without a mode is the command in any mode where it is available (section 9).
+  if ("console" in a || "console" in b) {
+    if (!("console" in a) || !("console" in b)) return false;
+    return a.console === b.console && a.command === b.command && (a.mode === undefined || b.mode === undefined || a.mode === b.mode);
+  }
   const ka = Object.keys(a).sort();
   const kb = Object.keys(b).sort();
   return ka.length === kb.length && ka.every((k, i) => k === kb[i] && (a as Record<string, string>)[k] === (b as Record<string, string>)[k]);
