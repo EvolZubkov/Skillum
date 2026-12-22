@@ -13,7 +13,7 @@ import { insertObjectItems } from "../canvas/menus";
 export type MenuCommand =
   | KeyCommand
   | "revert" | "exportFile" | "loadFile" | "close"
-  | "layerAll" | "layerRoute" | "levelRoute"
+  | "layerAll" | "layerRoute" | "levelRoute" | "transFilter" | "showExits"
   | "showFields" | "showZones" | "showOrder" | "showFocus" | "toggleChecks" | "addToFocus"
   | "newMenuBar" | "newMenuDrop" | "newMenuContext" | "placeMenu"
   | "insertElement" | "insertZone" | "insertFieldPlace" | "insertKey" | "insertMenu"
@@ -59,6 +59,8 @@ export interface MenuEntry {
   icon?: string;
   /** A colour swatch in place of the icon: the layer colour of a route (card 10.9). */
   swatch?: string;
+  /** A sample of a line in place of the icon: the kinds of transitions in the filter of the map (card 10.35). */
+  sample?: "solid" | "dashed";
   shortcut?: string;
   /** Disabled; a string is the tip that says why. */
   disabled?: boolean | string;
@@ -170,6 +172,8 @@ export interface MenuState {
   /** «Показывать порядок обхода» and «Показывать вид в фокусе» (plan Э7, task 4). */
   showOrder?: boolean;
   showFocus?: boolean;
+  /** «Показывать выходы со сцены» (card 6.16). */
+  showExits?: boolean;
   /** Why the test run cannot start (check errors, no scenes); `null` or absent — it can (decision Э5-2). */
   runHint?: string | null;
   /** A scene is shown, so «Тестовый прогон с текущей сцены» has a scene to start on. */
@@ -245,6 +249,7 @@ export function editorMenus(s: MenuState): EditorMenu[] {
         DIV,
         item("showFields", "Показывать поля", undefined, { checked: s.showFields !== false, disabled: !s.sceneOpen }),
         item("showZones", "Показывать зоны действий", undefined, { checked: s.showZones !== false, disabled: !s.sceneOpen }),
+        item("showExits", "Показывать выходы со сцены", undefined, { checked: s.showExits === true, disabled: !s.sceneOpen }),
         item("showOrder", "Показывать порядок обхода", undefined, { checked: s.showOrder === true, disabled: !s.sceneOpen }),
         item("showFocus", "Показывать вид в фокусе", undefined, { checked: s.showFocus === true, disabled: !s.sceneOpen }),
         DIV,

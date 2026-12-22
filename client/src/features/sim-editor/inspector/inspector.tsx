@@ -42,6 +42,7 @@ import { renameStage } from "../document/stages";
 const STAGE_DELETE_LATER = "Появится на следующих этапах редактора";
 import type { Pipette } from "./look-fields";
 import { GoalCheckPanel, GoalPanel, OperationPanel, ScenarioPanel } from "./scenario-panels";
+import { PairPanel, pairTitle, SceneTransitions } from "./transition-panels";
 import { MilestonePanel, RouteSummary, RoutesPanel, SceneMilestones, SceneRoutes } from "./route-panels";
 import type { OptimumState } from "../routes/use-optimum";
 import { finishPlaces, type EventPlace } from "./goal-facts";
@@ -123,6 +124,7 @@ export function inspectorHead(s: Scenario, sel: Selection): InspectorHead {
       const sub = s.menus?.flatMap((m) => m.items).find((it) => it.id === sel.level)?.submenu;
       return { parent: `${sc?.title ?? sel.scene} › Место меню`, title: `${s.menus?.find((m) => m.id === sub)?.title ?? sel.level} · уровень 1` };
     }
+    case "scenePair": return { parent: "Карта › Переход", title: device ? pairTitle(device, sel.a, sel.b) : `${sel.a} ⇄ ${sel.b}` };
     case "route": return { parent: `Маршруты › ${device?.title ?? sel.device}`, title: device?.routes?.find((r) => r.id === sel.route)?.title ?? sel.route };
     case "event": {
       const sc = device?.scenes.find((x) => x.id === sel.scene);
@@ -148,6 +150,8 @@ export interface InspectorProps {
   onMakeStart: (device: string, scene: string) => void;
   /** «Сделать финальной»: «Завершить прогон» on entering the scene of a device without a finale (decision 101). */
   onMakeFinale?: (device: string, scene: string) => void;
+  /** «Открыть …» of a pair of scenes on the map (card 10.33): the canvas of the scene with its entries and exits. */
+  onOpenSceneExits?: (device: string, scene: string) => void;
   /** «…» of the heading: the menu of the object. */
   onMenu: (at: { x: number; y: number }) => void;
   /** Changes the id of a scene; returns the message under the field when the id is not accepted. */
@@ -603,6 +607,15 @@ export function Inspector(p: InspectorProps) {
       return <MilestonePanel key={`${route.id}-${m.id}`} scenario={p.scenario} device={v} route={route} milestone={m} apply={p.apply} onSelect={p.onSelect} />;
     }
   }
+  if (sel.kind === "scenePair") {
+    const v = p.scenario.variants.find((x) => x.id === sel.device);
+    return (
+      <div className="ou-formgroup ou-formgroup--one">
+        {heading}
+        {v && <PairPanel scenario={p.scenario} device={v} a={sel.a} b={sel.b} onOpenScene={(sc) => p.onOpenSceneExits?.(v.id, sc)} />}
+      </div>
+    );
+  }
   if ((sel.kind === "section" && sel.section === "routes") || sel.kind === "route") {
     // The routes of one device: the section of a device folder, or the root section of a one-device scenario.
     const id = sel.kind === "route" ? sel.device : sel.device ?? (p.scenario.variants.length === 1 ? p.scenario.variants[0].id : undefined);
@@ -754,6 +767,7 @@ export function Inspector(p: InspectorProps) {
           )}
         </div>
       </FormField>
+      <SceneTransitions scenario={p.scenario} device={device} scene={scene.id} />
     </div>
   );
 }

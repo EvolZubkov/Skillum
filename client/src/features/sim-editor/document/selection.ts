@@ -28,7 +28,12 @@ export type Selection =
    * A milestone of a route: a transition selected on the map, or a flag on the second level of a scene (stage Э8;
    * cards 10.7, 10.16, 10.17).
    */
-  | { kind: "milestone"; device: string; route: string; milestone: string };
+  | { kind: "milestone"; device: string; route: string; milestone: string }
+  /**
+   * A line of the «Переходы» view of the map: the pair of scenes joined by reactions, `a` before `b` in the order of the
+   * device (card 10.33).
+   */
+  | { kind: "scenePair"; device: string; a: string; b: string };
 
 /**
  * A stable string of a selection, for tree keys and comparison.

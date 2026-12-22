@@ -75,10 +75,10 @@ describe("панель в узком окне", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ещё" }));
     const items = screen.getAllByRole("menuitemcheckbox");
     expect(items.map((i) => i.textContent?.replace(/Ctrl.*/, ""))).toEqual([
-      "Показывать поля", "Показывать зоны действий", "Показывать порядок обхода", "Показывать вид в фокусе",
-      "Панель «Структура»", "Панель свойств",
+      "Показывать поля", "Показывать зоны действий", "Показывать выходы со сцены", "Показывать порядок обхода",
+      "Показывать вид в фокусе", "Панель «Структура»", "Панель свойств",
     ]);
-    expect(items.map((i) => i.getAttribute("aria-checked"))).toEqual(["true", "true", "false", "false", "true", "false"]);
+    expect(items.map((i) => i.getAttribute("aria-checked"))).toEqual(["true", "true", "false", "false", "false", "true", "false"]);
     expect(items.every((i) => i.querySelector(".ou-menu__item-ico svg"))).toBe(true);
     expect(screen.getByRole("menuitemcheckbox", { name: /Панель свойств/ }).textContent).toContain("Ctrl+Alt+B");
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /Показывать порядок обхода/ }));

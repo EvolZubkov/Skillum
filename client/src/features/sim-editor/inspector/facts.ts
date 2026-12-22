@@ -131,7 +131,7 @@ export const NO_AFFECTS = "Никакие реакции его не меняю�
  * @param ms - The delay.
  * @returns «3 с», «1,5 с».
  */
-const delayText = (ms: number): string => `${String(ms / 1000).replace(".", ",")} с`;
+export const delayText = (ms: number): string => `${String(ms / 1000).replace(".", ",")} с`;
 
 /**
  * What shows, hides, toggles or checks an element of a scene (card 4.5): shows first, then hides, toggles and

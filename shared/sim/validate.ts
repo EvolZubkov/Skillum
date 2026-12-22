@@ -26,6 +26,7 @@
  */
 import schema from "../../docs/specs/sim-scenario/scenario.schema.json";
 import { unreachableBranches } from "./branch-reach";
+import { SceneGraph, sceneFlow } from "./scene-graph";
 import {
   CONTRACT_VERSION,
   SCENARIO_FORMAT,
@@ -841,14 +842,14 @@ class ModelCheck {
       }
     }
     if (!scenes.has(v.start)) return;
-    const reached = graph.reach(v.start);
+    // The map reads the same flow (card 10.37), so it marks exactly these scenes.
+    const flow = sceneFlow(graph, v.scenes.map((sc) => sc.id), v.start);
     const placeOf = (sc: Scene): IssueWhere => ({ kind: "scene", device: v.id, scene: sc.id });
-    for (const sc of v.scenes) if (!reached.has(sc.id)) this.warn(`${sceneLabel(sc)} недостижима от старта — в прогоне её не будет`, placeOf(sc));
-    if (finishes.length === 0) return;
-    const terminal = new Set([...graph.finishScenes, ...graph.failScenes]);
-    const live = graph.canReach(terminal);
-    for (const id of reached) {
-      if (live.has(id)) continue;
+    for (const id of flow.unreachable) {
+      const sc = scenes.get(id)!;
+      this.warn(`${sceneLabel(sc)} недостижима от старта — в прогоне её не будет`, placeOf(sc));
+    }
+    for (const id of flow.deadEnds) {
       const sc = scenes.get(id)!;
       const text = `${sceneLabel(sc)}: тупик — отсюда не попасть ни на финал, ни в «Провал»`;
       if (graph.onlyConditional(id)) this.warn(`${text}, если не выполнятся условия`, placeOf(sc));
@@ -1215,63 +1216,6 @@ function gotoTargets(node: unknown, out: string[] = []): string[] {
     }
   }
   return out;
-}
-
-class SceneGraph {
-  private readonly edges = new Map<string, { to: string; conditional: boolean }[]>();
-  readonly finishScenes = new Set<string>();
-  readonly failScenes = new Set<string>();
-  finishCount = 0;
-
-  edge(from: string, to: string, conditional: boolean): void {
-    this.edges.set(from, [...(this.edges.get(from) ?? []), { to, conditional }]);
-  }
-
-  finish(scene: string): void {
-    this.finishScenes.add(scene);
-    this.finishCount += 1;
-  }
-
-  fail(scene: string): void {
-    this.failScenes.add(scene);
-  }
-
-  /** Does the scene finish the run in its `onEnter`? */
-  finishOnEnter(scene: Scene): boolean {
-    const r = scene.onEnter;
-    if (!r) return false;
-    return [...(r.branches ?? []).map((b) => b.effects), r.otherwise ?? []].some((l) => l.some((e) => "finish" in e));
-  }
-
-  reach(start: string): Set<string> {
-    const seen = new Set([start]);
-    const queue = [start];
-    while (queue.length) {
-      for (const { to } of this.edges.get(queue.shift()!) ?? []) {
-        if (!seen.has(to)) { seen.add(to); queue.push(to); }
-      }
-    }
-    return seen;
-  }
-
-  /** Scenes from which some scene of `targets` is reachable (the targets included). */
-  canReach(targets: Set<string>): Set<string> {
-    const live = new Set(targets);
-    let grew = true;
-    while (grew) {
-      grew = false;
-      for (const [from, list] of this.edges) {
-        if (!live.has(from) && list.some((e) => live.has(e.to))) { live.add(from); grew = true; }
-      }
-    }
-    return live;
-  }
-
-  /** Are the scene's transitions all under conditions (and there is at least one)? */
-  onlyConditional(scene: string): boolean {
-    const list = this.edges.get(scene) ?? [];
-    return list.length > 0 && list.some((e) => e.conditional);
-  }
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────

@@ -17,11 +17,15 @@
  * Task 7 of the stage: under the markup a field is drawn as the participant sees it — its initial value in the font and
  * colours of «Вид информационной системы» or of the place (decision Э4-22, `shared/sim/field-look`); the pipette
  * (card 8.8, decision Э4-9) takes the colour of a pixel of the scene, with a lens around the pointer.
+ *
+ * «Показывать выходы со сцены» (decision 126, card 6.16) puts the layer of entries and exits over the view: the
+ * view keeps gutters for its plaques left, right and below the frame, and «Вписать в окно» fits the frame between them.
  */
 import {
   forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode,
 } from "react";
 import { FocusLayer } from "./focus-layer";
+import { exitsGutter, ExitsLayer, ExitsLegend } from "./exits-layer";
 import { MenuLayer, pictureAt, type MenuPick, type MenuView } from "./menu-layer";
 import { Tag, Text, Tooltip } from "@skillum/ui-kit";
 import { draggedMedia, draggingFiles } from "../gallery/gallery-view";
@@ -166,6 +170,10 @@ export interface SceneCanvasProps {
   pipette?: boolean;
   /** The colour a click of the pipette took. */
   onPick?: (color: string) => void;
+  /** «Показывать выходы со сцены» (card 6.16). */
+  showExits?: boolean;
+  /** A double click on a plaque of the layer: the scene it names. */
+  onOpenScene?: (scene: string) => void;
 }
 
 /** The line under the canvas while the pipette is on. */
@@ -301,12 +309,23 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
     props.current.onScale(v.scale);
   }, []);
 
+  const exitsOn = p.showExits === true;
   const fit = useCallback(() => {
     const vp = viewport();
     if (vp.w === 0 || vp.h === 0) return;
     fitted.current = true;
-    applyView(fitView({ w: sceneW, h: sceneH }, vp, 0));
-  }, [viewport, applyView, sceneW, sceneH]);
+    if (!exitsOn) {
+      applyView(fitView({ w: sceneW, h: sceneH }, vp, 0));
+      return;
+    }
+    // The plaques of the layer stand beyond the frame: it is fitted between the gutters (decision П-6), below the least
+    // scale of the zoom steps if it must, so that no plaque is cut by the edge of the view.
+    const g = exitsGutter(vp.w);
+    const w = Math.max(1, vp.w - g.left - g.right);
+    const h = Math.max(1, vp.h - g.bottom);
+    const scale = Math.max(0.05, Math.min(w / sceneW, h / sceneH, 4));
+    applyView({ scale, panX: g.left + (w - sceneW * scale) / 2, panY: (h - sceneH * scale) / 2 });
+  }, [viewport, applyView, sceneW, sceneH, exitsOn]);
 
   // A new scene, or another size, opens fitted to the window (the legend of the wireframe: «По умолчанию сцена вписана
   // в окно целиком»).
@@ -764,6 +783,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
     else fact = { kind: "polygon", vertices: editingPolygon.points.length };
   }
   const caption = sceneCaption(scene, size, drawing ? 1 : 0);
+  const variantOf = shown.variants.find((x) => x.id === device);
   const ghostMedia = ghost ? present.media.find((m) => m.id === ghost.media) : undefined;
   const ghostView = ghost && ghostMedia ? (
     <div className="tb-simed-dropghost" style={boxStyle({ x: ghost.at[0], y: ghost.at[1], w: ghostMedia.w, h: ghostMedia.h })}>
@@ -866,6 +886,19 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
           {marquee && <div className="tb-simed-marquee" style={boxStyle(marquee)} />}
           {ghostView}
         </div>
+        {exitsOn && variantOf && (
+          <ExitsLayer
+            scenario={shown}
+            device={variantOf}
+            scene={scene}
+            size={size}
+            scale={scale}
+            style={{ left: view.panX, top: view.panY, width: sceneW * scale, height: sceneH * scale }}
+            gutter={exitsGutter(viewport().w)}
+            openOn="dblclick"
+            onOpenScene={(sc) => p.onOpenScene?.(sc)}
+          />
+        )}
         {p.pipette && lens && (
           <div className="tb-simed-lens" style={{ left: lens.x, top: lens.y }} aria-hidden="true">
             <span className="tb-simed-lens__glass">
@@ -881,6 +914,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
         </Text>
         {p.pipette && <><span className="ou-grow" /><Text variant="body-s" tone="muted">{PIPETTE_STATUS}</Text></>}
       </div>
+      {exitsOn && <ExitsLegend />}
     </>
   );
 });
