@@ -13,7 +13,10 @@
  * done (pointer or keyboard), menu items by menu and id, misses by coordinates, committed values
  * and how they were entered (typed, pasted, by key), focus steps with where focus went, menu levels
  * opened and closed, a hint closed by the participant, «Я закончил», exit and timeout (stage Э6:
- * without focus steps and menu levels neither the cost nor the route could be restored). Entering
+ * without focus steps and menu levels neither the cost nor the route could be restored); since stage
+ * К1 the lines sent to consoles, answers to prompts (a secret one by its branch only) and console keys.
+ * The mode, branch and error of a line are not inputs: the engine parses the line again in the mode the
+ * replayed run is in. Entering
  * scenes, operations, hints and goals are not inputs — the engine derives them itself.
  *
  * Time. The protocol's timestamps are the run's clock: each input happens at its own `t`, and
@@ -138,6 +141,23 @@ export function replayRun(scenario: ScenarioInput | PlayableScenario, posted: un
       }
       case "hintclose":
         if (run.closeHint().kind !== "hintclose") consistent = false;
+        break;
+      case "command":
+        // A line sent while a prompt was open would be its answer, not a command.
+        if (run.consoleView(event.console)?.asking !== false || !run.sendLine(event.console, event.line)) consistent = false;
+        break;
+      case "answer": {
+        const view = run.consoleView(event.console);
+        if (!view?.asking) { consistent = false; break; }
+        const reaction = event.cancelled ? run.consoleKey(event.console, "Ctrl+C")
+          : event.line === undefined ? run.answerBranch(event.console, typeof event.branch === "number" ? event.branch : -1)
+            : view.secret ? null : run.sendLine(event.console, event.line);
+        if (!reaction) consistent = false;
+        break;
+      }
+      case "consolekey":
+        // Ctrl+C at an open prompt is written as a cancelled answer.
+        if ((event.key === "Ctrl+C" && run.consoleView(event.console)?.asking !== false) || !run.consoleKey(event.console, event.key)) consistent = false;
         break;
       case "declare":
         run.declare();

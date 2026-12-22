@@ -35,15 +35,22 @@
  * - `c<menu>`, `C<menu>` — menu levels closed by the pointer and from the keyboard: the menu of the
  *   place — everything, the menu of the top level — that level (version 3);
  * - `h` — the participant closed the hint (version 3);
+ * - `r<console>=<line>` — a line sent to a console; its mode, branch, error, new mode and step the replay
+ *   restores (version 4);
+ * - `n<console>=<line>` — the answer to a console prompt; `n<console>#<branch>` — the answer to a secret prompt,
+ *   its branch only (decision 138); `N<console>` — the prompt cancelled by Ctrl+C (version 4);
+ * - `u<console>=<key>` — a console key that sends no line: `U` ↑, `D` ↓, `T` Tab, `L` Ctrl+L, `C` Ctrl+C
+ *   (version 4);
  * - `d` — «Я закончил» (research scenarios, version 2);
  * - `x` — exit, `o` — timeout;
  * - `z` — the end of the run, last: its time makes the duration, which a replay cannot know (the
  *   run ends after its last input — on the goal screen, or later on exit).
  *
  * Versions. A protocol without letters of versions 2 and 3 is written as version 1, with `d` and
- * without letters of version 3 — as version 2, otherwise — as version 3: a protocol is written in
- * the oldest version that can carry it. The decoder reads all three; a letter of a newer version
- * in an older string marks damage, and the string is rejected.
+ * without letters of version 3 — as version 2, with letters of version 3 — as version 3, with console
+ * letters — as version 4: a protocol is written in the oldest version that can carry it. The decoder
+ * reads all four; a letter of a newer version in an older string marks damage, and the string is
+ * rejected.
  *
  * Ids, fields and values are escaped: `%`, `;`, `@`, `=`, `,`, `~`, `/` and whitespace become
  * `%XX`. Whitespace matters because the report parser trims cells, and a chunk boundary may fall
@@ -56,10 +63,15 @@
  *
  * Pure and framework-free: the package gets it through the `TBTemplate` bundle.
  */
-import type { SimEvent } from "./contract";
+import type { ConsoleKey, SimEvent } from "./contract";
 
 /** Newest format version, the first field of the encoded string. */
-export const PROTOCOL_CODEC_VERSION = 3;
+export const PROTOCOL_CODEC_VERSION = 4;
+/** The version of the console letters (stage К1). */
+const CONSOLE_VERSION = 4;
+/** Console keys by their letter in `u<console>=<key>`. */
+const CONSOLE_KEYS: Record<string, ConsoleKey> = { U: "ArrowUp", D: "ArrowDown", T: "Tab", L: "Ctrl+L", C: "Ctrl+C" };
+const KEY_LETTERS = new Map(Object.entries(CONSOLE_KEYS).map(([letter, key]) => [key, letter]));
 /** The version written when nothing newer is in the protocol. */
 const PLAIN_VERSION = 1;
 /** The version of «Я закончил». */
@@ -87,7 +99,8 @@ const CHUNK_MARK = "~";
 
 /** An input event of the protocol — what a replay needs. */
 export type ProtocolInput = Extract<SimEvent, {
-  type: "action" | "blocked" | "miss" | "value" | "declare" | "exit" | "timeout" | "focus" | "menu" | "hintclose";
+  type: "action" | "blocked" | "miss" | "value" | "declare" | "exit" | "timeout" | "focus" | "menu" | "hintclose"
+    | "command" | "answer" | "consolekey";
 }>;
 
 /** A decoded protocol. */
@@ -154,6 +167,20 @@ export function encodeProtocol(events: readonly SimEvent[] | null | undefined, d
         break;
       }
       case "hintclose": body = "h"; needs(3); break;
+      case "command": body = `r${escape(event.console)}=${escape(event.line)}`; needs(CONSOLE_VERSION); break;
+      case "answer":
+        needs(CONSOLE_VERSION);
+        if (event.cancelled) body = `N${escape(event.console)}`;
+        else if (event.line === undefined) body = `n${escape(event.console)}#${event.branch ?? -1}`;
+        else body = `n${escape(event.console)}=${escape(event.line)}`;
+        break;
+      case "consolekey": {
+        const letter = KEY_LETTERS.get(event.key);
+        if (letter === undefined) continue;
+        body = `u${escape(event.console)}=${letter}`;
+        needs(CONSOLE_VERSION);
+        break;
+      }
       case "declare": body = "d"; needs(DECLARE_VERSION); break;
       case "exit": body = "x"; break;
       case "timeout": body = "o"; break;
@@ -279,6 +306,35 @@ export function decodeProtocol(encoded: string | null | undefined): DecodedProto
         if (version < 3 || body) return null;
         out.push({ t, type: "hintclose", scene: "" });
         break;
+      case "r": {
+        // The mode is not carried: the replay knows it, as it knows the scene.
+        const eq = body.indexOf("=");
+        if (version < CONSOLE_VERSION || eq < 1) return null;
+        out.push({ t, type: "command", scene: "", console: unescape(body.slice(0, eq)), mode: "", line: unescape(body.slice(eq + 1)) });
+        break;
+      }
+      case "n": {
+        if (version < CONSOLE_VERSION) return null;
+        const eq = body.indexOf("=");
+        const hash = body.indexOf("#");
+        if (eq >= 1) {
+          out.push({ t, type: "answer", scene: "", console: unescape(body.slice(0, eq)), line: unescape(body.slice(eq + 1)) });
+        } else if (hash >= 1 && /^-?\d+$/.test(body.slice(hash + 1))) {
+          out.push({ t, type: "answer", scene: "", console: unescape(body.slice(0, hash)), branch: Number(body.slice(hash + 1)) });
+        } else return null;
+        break;
+      }
+      case "N":
+        if (version < CONSOLE_VERSION || !body) return null;
+        out.push({ t, type: "answer", scene: "", console: unescape(body), cancelled: true });
+        break;
+      case "u": {
+        const eq = body.indexOf("=");
+        const key = eq < 1 ? undefined : CONSOLE_KEYS[body.slice(eq + 1)];
+        if (version < CONSOLE_VERSION || key === undefined) return null;
+        out.push({ t, type: "consolekey", scene: "", console: unescape(body.slice(0, eq)), key });
+        break;
+      }
       case "d":
         if (body || version < DECLARE_VERSION) return null;
         out.push({ t, type: "declare" });

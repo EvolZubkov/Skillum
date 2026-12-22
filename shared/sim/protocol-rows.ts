@@ -232,14 +232,17 @@ export function protocolRows(events: readonly SimEvent[], scenario: PlayableScen
           cost: costText(cost),
         };
       }
-      case "command":
+      case "command": {
+        // An unparsed line is a fault unless the console says otherwise: a fault costs nothing (result-format.md, section 9).
+        const fault = e.error !== undefined && scenario.consoles.find((c) => c.id === e.console)?.parseFault !== false;
         return {
           ...base,
           action: `${consoleTitle(e.console)}: ${e.line}${e.next !== undefined ? ` → ${modeTitle(e.console, e.next)}` : ""}`,
-          ...(e.error !== undefined ? { tag: { text: "ошибка", tone: "error" as const } } : {}),
+          ...(e.error !== undefined ? { tag: { text: fault ? "отказ" : "ошибка", tone: "error" as const } } : {}),
           via: "набор",
-          cost: costText(kindCost("command", costs)),
+          cost: fault ? "—" : costText(kindCost("command", costs)),
         };
+      }
       case "answer":
         return {
           ...base,
