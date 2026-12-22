@@ -109,3 +109,25 @@ describe("слои маршрутов (10.13)", () => {
     expect(b.textContent).toBe("Маршрутов нет");
   });
 });
+
+describe("«Подсветить оптимум» (10.10)", () => {
+  const tool = (optimum: MapTools["optimum"]) => {
+    render(<Toolbar {...base} map={{ routes: ROUTES, route: null, off: [], onLayers: vi.fn(), scale: 1, onZoom: vi.fn(), optimum }} />);
+    return screen.getByRole("button", { name: "Подсветить оптимум" }) as HTMLButtonElement;
+  };
+
+  it("переключатель: нажат, отжимается кликом", () => {
+    const onToggle = vi.fn();
+    const b = tool({ pressed: true, hint: null, onToggle });
+    expect(b.disabled).toBe(false);
+    expect(b.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(b);
+    expect(onToggle).toHaveBeenCalled();
+  });
+
+  it("погашен с причиной в подсказке", () => {
+    const b = tool({ pressed: false, hint: "Подсветить оптимум — маршрут-оптимум скрыт", onToggle: vi.fn() });
+    expect(b.disabled).toBe(true);
+    expect(b.title).toBe("Подсветить оптимум — маршрут-оптимум скрыт");
+  });
+});

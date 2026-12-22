@@ -73,6 +73,27 @@ describe("слои маршрутов на карте (10.13)", () => {
   });
 });
 
+describe("оптимум на карте (10.10)", () => {
+  it("маршрут-оптимум выделен, другие маршруты и сцены вне его пути бледнеют, легенда называет оптимум", () => {
+    const s = exampleFull();
+    const v = s.variants[0];
+    const opt = v.routes!.find((r) => r.id === "toolbar")!;
+    const scenes = v.scenes.slice(0, 3).map((x) => x.id);
+    const { container } = render(
+      <MapView scenario={s} device={v} selection={null} route={null} optimum={{ route: opt.id, scenes }} pending={null} onSelect={vi.fn()} onOpenScene={vi.fn()} onLink={vi.fn()} />,
+    );
+    const hl = container.querySelectorAll(".tb-simed-mapline.is-hl").length;
+    expect(hl).toBe(routeLines(s, MON, opt).length);
+    expect(container.querySelectorAll(".tb-simed-mapline.is-faded").length).toBeGreaterThan(0);
+    const faded = [...container.querySelectorAll(".tb-simed-mapcard.is-faded")].map((c) => c.getAttribute("data-scene"));
+    expect(faded).toHaveLength(v.scenes.length - scenes.length);
+    expect(faded.some((id) => scenes.includes(id!))).toBe(false);
+    const legend = container.querySelector(".tb-simed-maplegend")!.textContent;
+    expect(legend).toContain(`оптимум — маршрут «${opt.title}»`);
+    expect(legend).toContain("другие маршруты");
+  });
+});
+
 describe("конец выделенной линии (10.7)", () => {
   it("у выделенной линии есть конец; отпущенный на другой сцене, он просит действие для новой пары", () => {
     const s = exampleFull();

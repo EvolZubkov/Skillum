@@ -126,6 +126,8 @@ export interface EditorMenu {
 export interface MenuState {
   /** Why «Записать маршрут…» is unavailable; `false` — it is available (stage Э8, card 11.6). */
   recordHint?: string | false;
+  /** Why «Показать оптимум на карте» is unavailable; `false` — it is available (stage Э8, card 10.10). */
+  optimumHint?: string | false;
   canSave: boolean;
   saveHint: string;
   canPublish: boolean;
@@ -282,7 +284,7 @@ export function editorMenus(s: MenuState): EditorMenu[] {
         }] : []),
         DIV,
         item("recordRoute", "&Записать маршрут…", "circle-dot", { disabled: s.recordHint ?? later }),
-        item("showOptimum", "Показать &оптимум на карте", "sparkles", { disabled: later }),
+        item("showOptimum", "Показать &оптимум на карте", "sparkles", { disabled: s.optimumHint ?? later }),
         DIV,
         item("nextProblem", "Сле&дующая проблема", "arrow-down", { disabled: !s.hasProblems }),
         item("prevProblem", "Пр&едыдущая проблема", "arrow-up", { disabled: !s.hasProblems }),

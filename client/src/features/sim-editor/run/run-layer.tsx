@@ -27,7 +27,7 @@ import { mountPlayer, type MountedPlayer } from "@shared/sim/player";
 import { protocolRows, protocolTime } from "@shared/sim/protocol-rows";
 import { playable } from "@shared/sim/variant";
 import { Icon } from "../window/icons";
-import { RunResult } from "./run-result";
+import { RunResult, type ShowOptimum } from "./run-result";
 import { useRunFacts } from "./use-run-facts";
 import { withContextRows, type RunRow } from "./context-rows";
 import { recordTags } from "./record";
@@ -53,6 +53,8 @@ export interface RunLayerProps {
   onExport: (events: readonly SimEvent[], result: SimResult) => void;
   /** «Запись маршрута» (card 11.6): the route recorded and what stop and cancel do. */
   record?: { title: string; onStop: (events: readonly SimEvent[]) => void };
+  /** «Показать оптимум на карте» in the result (card 11.4). */
+  optimum?: ShowOptimum;
 }
 
 /** Events that count as actions in the heading «действий N»: accepted, refused and value commits. */
@@ -197,7 +199,7 @@ export function RunLayer(p: RunLayerProps) {
           <div className="tb-simed-run__player" ref={host} />
         </section>
         <aside className="tb-simed-run__right" aria-label="Протокол прогона">
-          {result && <RunResult result={result} scenario={view} facts={facts} />}
+          {result && <RunResult result={result} scenario={view} facts={facts} optimum={p.optimum} />}
           {p.record && !result && (
             <Card variant="outlined" size="sm" className="tb-simed-run__result">
               <div className="ou-card__header">

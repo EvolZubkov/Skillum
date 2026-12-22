@@ -93,6 +93,8 @@ import { MapView, type MapViewHandle, type PendingLink } from "../map/map-view";
 import { SceneLevel } from "../map/scene-level";
 import { recordBlocker, recordedSteps, recordingScenario } from "../run/record";
 import { useOptimum } from "../routes/use-optimum";
+import type { DeviceOptimum } from "../routes/optimum-calc";
+import { shownRoutes } from "../map/layers";
 import { addDevice, copyFromDevice, copyScenesTo, deleteDevice, layoutCount, moveDevice, sameStage, type LayoutMode } from "../document/devices";
 import { addStage, placeScene, renameStage, scenePlaces, type ScenePlace } from "../document/stages";
 import { DeviceCopyDialog, DeviceStartDialog, MirrorDialog, PasteClearDialog, PasteRecalcDialog, shotText } from "../inspector/device-dialogs";
@@ -449,6 +451,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const [mapScene, setMapScene] = useState<string | null>(null);
   const [mapRoute, setMapRoute] = useState<{ device: string; route: string } | null>(null);
   const [layers, setLayers] = useState<Record<string, string[]>>(() => readLayers(questionId));
+  // «Подсветить оптимум» pressed on the map (card 10.10): a view of this session, never written into the scenario.
+  const [optOn, setOptOn] = useState(false);
   /**
    * A check box of the layers menu changed (card 10.13): the routes hide or show, the routes of the device are selected
    * so the map leaves the route drawn alone, and the choice is kept for the next session.
@@ -464,6 +468,38 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     });
     setMapRoute(null);
     dispatch({ type: "select", where: { kind: "section", section: "routes", device: stRef.current.history.present.variants.length > 1 ? dev : undefined } });
+  };
+  /**
+   * «Показать оптимум на карте» from the menu «Сценарий» or the result of a run (cards 10.10, 11.4): the run closes, the
+   * routes of the device are selected, the map shows every route of it with the optimum highlighted, as card `map-opt`.
+   *
+   * @param dev - The device whose optimum is shown.
+   */
+  const showOptimum = (dev: string) => {
+    setRunOpen(null);
+    setMapScene(null);
+    setMapRoute(null);
+    setLayers((was) => {
+      const next = { ...was, [dev]: [] };
+      writeLayers(questionId, next);
+      return next;
+    });
+    dispatch({ type: "select", where: { kind: "section", section: "routes", device: stRef.current.history.present.variants.length > 1 ? dev : undefined } });
+    setView("map");
+    setOptOn(true);
+  };
+  const showOptimumRef = useRef(showOptimum);
+  showOptimumRef.current = showOptimum;
+  /**
+   * Why «Показать оптимум на карте» stands disabled for a device.
+   *
+   * @param dev - The device.
+   * @returns The reason; `false` — it is available.
+   */
+  const optimumHintOf = (dev: string | undefined): string | false => {
+    const v = present.variants.find((x) => x.id === dev);
+    if (!v || !v.scenes.length) return "У устройства нет сцен";
+    return (v.routes ?? []).length > 1 ? false : "Нужно больше одного маршрута устройства";
   };
   const [linkAsk, setLinkAsk] = useState<{ device: string; from: string; to: string; at: { x: number; y: number }; route?: string; actions?: SceneAction[]; milestone?: string } | null>(null);
   const linkRef = useRef(linkAsk);
@@ -630,8 +666,13 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const optDevice = sel?.kind === "route" ? sel.device
     : sel?.kind === "section" && sel.section === "routes" ? sel.device ?? (present.variants.length === 1 ? present.variants[0].id : undefined)
       : sel?.kind === "scenario" ? device
-        : undefined;
+        // The map counts too: «Подсветить оптимум» needs the optimum route before it is pressed (card 10.10).
+        : view === "map" && !mapScene ? device
+          : undefined;
   const routesOpt = useOptimum(present, optDevice, optDevice !== undefined);
+  // The last optimum counted per device: while an edit is counted again the highlight stays instead of blinking.
+  const lastOpt = useRef<Record<string, DeviceOptimum>>({});
+  if (routesOpt.status === "done") lastOpt.current[routesOpt.result.device] = routesOpt.result;
   // The scene the «Сцена» view shows: the selected one, else the one of the selected object, else the one shown last,
   // else the start.
   // A route or the routes of a device keep the canvas of the scene open last: the map comes with stage Э8 (Э7-1).
@@ -1968,6 +2009,11 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "showRoute":
         if (cur?.kind === "route") { setMapScene(null); setView("map"); }
         break;
+      case "showOptimum": {
+        const dev = devOf(doc, cur);
+        if (dev) showOptimumRef.current(dev);
+        break;
+      }
       case "recordRoute": {
         const w = cur?.kind === "route" || cur?.kind === "milestone" ? cur : null;
         if (!w) break;
@@ -2155,6 +2201,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
 
   const menus = editorMenus({
     recordHint: sel?.kind === "route" || sel?.kind === "milestone" ? (recordHintOf(sel.device) ?? false) : "Выделите маршрут в дереве",
+    optimumHint: optimumHintOf(device),
     canSave: status.canSave,
     saveHint: status.saveHint,
     canPublish: status.canPublish,
@@ -2484,6 +2531,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
 
   let center: React.ReactNode;
   let mapTools: MapTools | undefined;
+  let optimum: { route: string; scenes: string[] } | null = null;
   // Only the routes the device still has: a deleted route leaves the kept choice, a new one starts shown.
   const layersOf = (d: { id: string; routes?: { id: string }[] }) => (layers[d.id] ?? []).filter((id) => d.routes?.some((r) => r.id === id));
   if (view === "map") {
@@ -2532,11 +2580,29 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     } else {
       const pending: PendingLink | null = linkAsk && linkAsk.device === mapDev.id ? { from: linkAsk.from, to: linkAsk.to } : null;
       const devRoutes = mapDev.routes ?? [];
+      const shownIds = shownRoutes(devRoutes, routeId, layersOf(mapDev)).map((r) => r.id);
+      const best = (routesOpt.status === "done" && routesOpt.result.device === mapDev.id ? routesOpt.result : lastOpt.current[mapDev.id])?.best ?? null;
+      const optHint = shownIds.length < 2 ? "Подсветить оптимум — нужно больше одного маршрута на карте"
+        : !lastOpt.current[mapDev.id] && routesOpt.status !== "done" ? "Подсветить оптимум — стоимость маршрутов считается"
+          : !best ? "Подсветить оптимум — ни один маршрут не доходит до цели"
+            : !shownIds.includes(best.route) ? "Подсветить оптимум — маршрут-оптимум скрыт"
+              : null;
+      optimum = optOn && !optHint && best ? { route: best.route, scenes: best.scenes } : null;
       mapTools = {
         routes: devRoutes.map((r, i) => ({ id: r.id, title: r.title, color: routeColor(i) })),
         route: routeId,
         off: layersOf(mapDev),
         onLayers: (off) => changeLayers(mapDev.id, off),
+        optimum: {
+          pressed: optimum !== null,
+          hint: optHint,
+          onToggle: () => {
+            if (optimum) { setOptOn(false); return; }
+            setOptOn(true);
+            setMapRoute(null);
+            dispatch({ type: "select", where: { kind: "section", section: "routes", device: present.variants.length > 1 ? mapDev.id : undefined } });
+          },
+        },
         scale: mapScale,
         onZoom: (z) => mapView.current?.zoomTo(z),
       };
@@ -2549,6 +2615,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           selection={sel}
           route={routeId}
           off={layersOf(mapDev)}
+          optimum={optimum}
           pending={pending}
           onSelect={(where) => dispatch({ type: "select", where })}
           onOpenScene={(scene) => {
@@ -3340,6 +3407,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           start={runOpen.start}
           mediaUrl={(f) => f}
           onBack={() => setRunOpen(null)}
+          optimum={(() => { const why = optimumHintOf(runDevice); return why ? { hint: why } : { onShow: () => showOptimum(runDevice) }; })()}
           onExport={(events, result) => {
             downloadRunProtocol(questionId, { scenario: present, device: runDevice, events, result }).catch((e: Error) =>
               toast({ tone: "error", title: "Протокол не выгружен", description: e.message === "Failed to fetch" ? "Нет связи с сервером" : e.message }));

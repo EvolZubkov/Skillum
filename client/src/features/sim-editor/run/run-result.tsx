@@ -4,7 +4,8 @@
  * PLAN_sim_e5_run.md, task 4): the outcome as a tag, the goal checks with the value each one read and whether it
  * passed, and the share by weights. Step Р2 (cards 11.4, 11.5; decision Э7-12) adds the axes of the result, efficiency,
  * accuracy and time, the route recognised, the cost of the run, of the route and the optimum; a research run reads its
- * finale, efficiency, lostness and the scenes walked. An axis that is off reads «выключена», not a number. The facts
+ * finale, efficiency, lostness and the scenes walked. «Показать оптимум на карте» leads to the map with the optimum
+ * highlighted (stage Э8, card 10.10). An axis that is off reads «выключена», not a number. The facts
  * come from the Web Worker of the run: while it computes, «Считается…».
  */
 import { Button, Card, DataGrid, Tag, Text, type DataGridColumn } from "@skillum/ui-kit";
@@ -19,8 +20,8 @@ import type { RunFactsState } from "./use-run-facts";
 /** What is said while the facts are computed. */
 const BUSY = "Считается…";
 
-/** Why «Показать оптимум на карте» waits: the map comes with stage Э8 (decision Э7-1). */
-const MAP_LATER = "Появится на следующих этапах редактора";
+/** «Показать оптимум на карте» (card 11.4): what it does, or why it stands disabled. */
+export type ShowOptimum = { onShow: () => void } | { hint: string };
 
 /**
  * A share in [0; 1] with two decimals and a comma: «0,71».
@@ -71,7 +72,7 @@ function Pairs(p: { rows: [string, string][] }) {
  * @param p - The result, the played scenario and the facts.
  * @returns The block.
  */
-export function RunAxes(p: { result: SimResult; scenario: PlayableScenario; facts: RunFactsState | null }) {
+export function RunAxes(p: { result: SimResult; scenario: PlayableScenario; facts: RunFactsState | null; optimum?: ShowOptimum }) {
   if (!p.facts) return null;
   if (p.facts.status === "busy") return <Text variant="body-s" tone="muted">{BUSY}</Text>;
   if (p.facts.status === "error") return <Text variant="body-s" tone="muted">{`Оси не посчитаны: ${p.facts.reason}`}</Text>;
@@ -124,7 +125,16 @@ export function RunAxes(p: { result: SimResult; scenario: PlayableScenario; fact
       ]}
       />
       <div>
-        <Button variant="ghost" size="s" leadingIcon={<Icon name="waypoints" />} disabled title={MAP_LATER}>Показать оптимум на карте</Button>
+        <Button
+          variant="ghost"
+          size="s"
+          leadingIcon={<Icon name="waypoints" />}
+          disabled={!p.optimum || "hint" in p.optimum}
+          title={p.optimum && "hint" in p.optimum ? p.optimum.hint : undefined}
+          onClick={p.optimum && "onShow" in p.optimum ? p.optimum.onShow : undefined}
+        >
+          Показать оптимум на карте
+        </Button>
       </div>
     </>
   );
@@ -172,7 +182,7 @@ export function checkValue(c: CheckResult, r: SimResult, s: PlayableScenario): s
  * @param p - The result, the played scenario and the facts of the run.
  * @returns The card.
  */
-export function RunResult(p: { result: SimResult; scenario: PlayableScenario; facts?: RunFactsState | null }) {
+export function RunResult(p: { result: SimResult; scenario: PlayableScenario; facts?: RunFactsState | null; optimum?: ShowOptimum }) {
   const tag = outcomeTag(p.result);
   const checks = p.result.goal?.checks ?? [];
   const columns: DataGridColumn<CheckResult & { i: number }>[] = [
@@ -214,7 +224,7 @@ export function RunResult(p: { result: SimResult; scenario: PlayableScenario; fa
           )}
           {p.result.goal && <Text variant="body-s">{`Доля по весам ${costText(p.result.goal.share)}`}</Text>}
           {p.result.goal?.end === "abort" && p.result.goal.error && <Text variant="body-s">{`Ошибка: ${p.result.goal.error}`}</Text>}
-          <RunAxes result={p.result} scenario={p.scenario} facts={p.facts ?? null} />
+          <RunAxes result={p.result} scenario={p.scenario} facts={p.facts ?? null} optimum={p.optimum} />
         </div>
       </div>
     </Card>

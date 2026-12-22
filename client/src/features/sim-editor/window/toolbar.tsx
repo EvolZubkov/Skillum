@@ -40,6 +40,8 @@ export interface MapTools {
   off: string[];
   /** A check box of the layers menu changed: the routes hidden now. */
   onLayers: (off: string[]) => void;
+  /** «Подсветить оптимум» (card 10.10): pressed, why it stands disabled (`null` — it is available), the toggle. */
+  optimum?: { pressed: boolean; hint: string | null; onToggle: () => void };
   /** The scale of the map. */
   scale: number;
   /** A scale picked in the list. */
@@ -273,7 +275,7 @@ function MapToolbar(p: { map: MapTools; onCommand: (c: MenuCommand) => void }) {
       />
       <Sep />
       {routeList}
-      <Tool icon="sparkles" label="Подсветить оптимум" title={`Подсветить оптимум — ${LATER.toLowerCase()}`} disabled />
+      <OptimumTool optimum={map.optimum} />
       <Sep />
       <ZoomControl scale={map.scale} onCommand={p.onCommand} onZoom={map.onZoom} />
       <Sep />
@@ -340,6 +342,28 @@ function RouteLayers(p: { routes: LayerRoute[]; single: string | null; off: stri
         />
       )}
     </>
+  );
+}
+
+/**
+ * «Подсветить оптимум» (card 10.10): a toggle, disabled with the reason in its tip.
+ *
+ * @param p - The state of the optimum; absent — disabled.
+ * @returns The button.
+ */
+function OptimumTool(p: { optimum?: MapTools["optimum"] }) {
+  const o = p.optimum;
+  return (
+    <IconButton
+      icon={<Icon name="sparkles" />}
+      aria-label="Подсветить оптимум"
+      aria-pressed={o?.pressed ?? false}
+      title={o?.hint ?? "Подсветить оптимум"}
+      size="l"
+      active={o?.pressed}
+      disabled={!o || o.hint !== null}
+      onClick={o?.onToggle}
+    />
   );
 }
 

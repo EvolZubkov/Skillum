@@ -4,7 +4,9 @@
  * 10.8, 10.28, 10.29; decisions 81, 115, 116, Э8-3 – Э8-5): the cards of the scenes laid out as a process diagram,
  * the lines of the routes in their colours, the start and the end on the cards.
  *
- * A route selected in the tree (or the one picked last) is drawn alone, otherwise every route of the device. A click on
+ * A route selected in the tree (or the one picked last) is drawn alone, otherwise every route the layers of the map do
+ * not hide (card 10.13). «Подсветить оптимум» makes the optimum route stand out and fades the other routes and the
+ * scenes off its path (card 10.10). A click on
  * a card selects the scene, on a line — the milestone that makes it; a double click on a card opens its second level.
  * The point on the right edge of the selected card starts the arrow of a new transition: released on another card it
  * asks the window which route and which action (cards 10.9, 10.22). The end of a selected line drags too: released on
@@ -52,6 +54,8 @@ export interface MapViewProps {
   route: string | null;
   /** The routes the layers of the map hide (card 10.13). */
   off?: string[];
+  /** «Подсветить оптимум» (card 10.10): the optimum route stands out, other routes and scenes off its path fade. */
+  optimum?: { route: string; scenes: string[] } | null;
   /** The arrow waiting for the route and the action. */
   pending: PendingLink | null;
   onSelect: (sel: Selection) => void;
@@ -312,6 +316,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
   const one = p.route ? routeOf(p.route) : undefined;
   const oneColor = one ? routeColor(routes.indexOf(one)) : undefined;
   const pendingColor = oneColor ?? "var(--ou-accent-default)";
+  const optRoute = p.optimum ? routeOf(p.optimum.route) : undefined;
   const ends = (from: string, to: string) => {
     const a = at(from);
     const b = at(to);
@@ -350,7 +355,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
                     const selected = selMilestone === l.milestone && (sel?.kind === "milestone" && sel.route === l.route);
                     return (
                       <g key={`${l.route}-${l.milestone}-${l.to}`}>
-                        <path d={d} className={`tb-simed-mapline${selected ? " is-selected" : ""}${moving === `${l.route}/${l.milestone}/${l.to}` ? " is-moving" : ""}`} style={{ stroke: l.color }} markerEnd={mark(l.color)} />
+                        <path d={d} className={`tb-simed-mapline${selected ? " is-selected" : ""}${p.optimum ? (l.route === p.optimum.route ? " is-hl" : " is-faded") : ""}${moving === `${l.route}/${l.milestone}/${l.to}` ? " is-moving" : ""}`} style={{ stroke: l.color }} markerEnd={mark(l.color)} />
                       </g>
                     );
                   })}
@@ -399,7 +404,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
               <div
                 key={sc.id}
                 data-scene={sc.id}
-                className={`tb-simed-mapcard${selected ? " is-selected" : ""}${arrow && arrow.from !== sc.id ? " is-target" : ""}`}
+                className={`tb-simed-mapcard${selected ? " is-selected" : ""}${p.optimum && !p.optimum.scenes.includes(sc.id) ? " is-faded" : ""}${arrow && arrow.from !== sc.id ? " is-target" : ""}`}
                 style={{ left: pos.x, top: pos.y, width: CARD_W, height: CARD_H }}
                 role="button"
                 tabIndex={0}
@@ -427,6 +432,15 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
           })}
         </div>
         <div className="ou-card ou-card--outlined tb-simed-maplegend" aria-label="Легенда">
+          {optRoute && (
+            <>
+              <span className="tb-simed-maplegend__item">
+                <span className="tb-simed-legend tb-simed-legend--opt" style={{ borderTopColor: routeColor(routes.indexOf(optRoute)) }} />
+                {`оптимум — маршрут «${optRoute.title}»`}
+              </span>
+              <span className="tb-simed-maplegend__item"><span className="tb-simed-legend tb-simed-legend--faded" />другие маршруты</span>
+            </>
+          )}
           {shown.map((r) => (
             <span key={r.id} className="tb-simed-maplegend__item">
               <span className="tb-simed-legend" style={{ borderTopColor: routeColor(routes.indexOf(r)) }} />
