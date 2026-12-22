@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ConsoleDef, Scenario } from "@shared/sim/contract";
 import { Icon } from "../window/icons";
 import { dictCounter, dictTable, NOWHERE, type DictTableRow } from "./dict-model";
+import { inTestRun } from "../keymap";
 
 /** Props of {@link DictView}. */
 export interface DictViewProps {
@@ -37,6 +38,8 @@ export function DictView(p: DictViewProps) {
   // Ctrl+F goes into the search, not into the search of the browser (card 17.7).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Under a test run the keys are the player's (stage К2, task 12).
+      if (inTestRun()) return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === "KeyF") {
         e.preventDefault();
         e.stopPropagation();

@@ -124,7 +124,7 @@ import { ConsoleRoutePanel } from "../console/route-panel";
 import { routeNumbers, toggleConsoleMilestone } from "../console/route-model";
 import { DictView } from "../console/dict-view";
 import { autoLayout, writerConsole } from "../console/graph-model";
-import { addMode, addTransition, consoleOf, isAttribute, removeConsolePlace, setConsolePlace, setMode } from "../document/consoles";
+import { addMode, addTransition, consoleOf, consoleRunScene, isAttribute, removeConsolePlace, setConsolePlace, setMode } from "../document/consoles";
 import type { MenuPick, MenuView } from "../canvas/menu-layer";
 import { focusOrder } from "@shared/sim/focus";
 import { addBranch, makeFinale, reactionsOfEvent, withEvent } from "../document/reactions";
@@ -835,7 +835,10 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   // Why the test run cannot start (decision Э5-2): a broken scenario is not played.
   const runHint = !runVariant || runVariant.scenes.length === 0 ? "В устройстве нет сцен" : errors > 0 ? "Исправьте ошибки, чтобы запустить прогон" : null;
   // «С выбранной сцены» — only a scene of the device played.
-  const runScene = device === runDevice ? shownScene : undefined;
+  // A console shown in its own view starts the run on a scene it stands on (stage К2, task 12).
+  const shownConsole = sel && "console" in sel && typeof sel.console === "string" ? sel.console : undefined;
+  const runScene = device !== runDevice ? undefined
+    : shownConsole && runDevice ? consoleRunScene(present, runDevice, shownConsole, shownScene) : shownScene;
   const objs = selectedObjects(st);
   const objects = objectsOf(objs);
   // The graph of a console follows the selection: a mode or a command of the graph opens it, a scene object closes it.

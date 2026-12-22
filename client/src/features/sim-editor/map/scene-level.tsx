@@ -35,6 +35,7 @@ import { sceneSize } from "../canvas/scene-canvas";
 import { Icon } from "../window/icons";
 import type { MapViewHandle } from "./map-view";
 import { useLevelZoom } from "./level-zoom";
+import { inTestRun } from "../keymap";
 
 /** Props of {@link SceneLevel}. */
 export interface SceneLevelProps {
@@ -97,7 +98,8 @@ export function SceneLevel(p: SceneLevelProps) {
   const [drag, setDrag] = useState<{ from: string; x: number; y: number; sx: number; sy: number; moved: boolean } | null>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || document.querySelector(".ou-modal-root")) return;
+      // Under a test run Esc is the player's (card 11.2; stage К2, task 12).
+      if (e.key !== "Escape" || document.querySelector(".ou-modal-root") || inTestRun()) return;
       e.preventDefault();
       e.stopPropagation();
       const s = p.selection;

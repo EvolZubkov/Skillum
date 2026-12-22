@@ -57,8 +57,22 @@ export interface RunLayerProps {
   optimum?: ShowOptimum;
 }
 
-/** Events that count as actions in the heading «действий N»: accepted, refused and value commits. */
-const ACTION_TYPES = new Set<SimEvent["type"]>(["action", "blocked", "value"]);
+/**
+ * Events that count as actions in the heading «действий N»: accepted, refused and value commits, and the lines a
+ * console takes — a command and an answer to its question, not a cancelled one (stage К2, task 12). The keys of a
+ * console (Tab, Ctrl+C, the arrows) are not actions, as the opening of a menu is not.
+ */
+const ACTION_TYPES = new Set<SimEvent["type"]>(["action", "blocked", "value", "command", "answer"]);
+
+/**
+ * Whether an event counts in «действий N».
+ *
+ * @param e - The event.
+ * @returns `true` for an action of the participant.
+ */
+export function isRunAction(e: SimEvent): boolean {
+  return ACTION_TYPES.has(e.type) && !(e.type === "answer" && e.cancelled);
+}
 
 /**
  * The run layer.
@@ -125,7 +139,7 @@ export function RunLayer(p: RunLayerProps) {
     return marks ? base.map((r, i): RunRow => (marks.has(i) ? { ...r, tag: marks.get(i) } : r)) : base;
   }, [events, view, marks]);
   const recorded = marks ? [...marks.values()].filter((m) => m.tone === "accent").length : 0;
-  const actions = events.filter((e) => ACTION_TYPES.has(e.type)).length;
+  const actions = events.filter(isRunAction).length;
   const misses = events.filter((e) => e.type === "miss").length;
   const hints = events.filter((e) => e.type === "hint").length;
   const elapsed = result ? result.durationMs : now - startedAt;

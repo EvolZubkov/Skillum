@@ -638,6 +638,24 @@ export function consolePlaces(s: Scenario, console: string): { device: string; s
   return s.variants.flatMap((v) => v.scenes.filter((sc) => sc.consoles?.some((p) => p.console === console)).map((sc) => ({ device: v.id, scene: sc.id })));
 }
 
+/**
+ * The scene «Тестовый прогон с текущей сцены» starts on while a console is shown — its description, graph or
+ * dictionary (stage К2, task 12): these views show no scene, so the scene shown last counts only when the console
+ * stands on it; otherwise the start scene when it stands there, otherwise its first place on the device.
+ *
+ * @param s - The scenario.
+ * @param device - The device of the run.
+ * @param console - The console shown.
+ * @param shown - The scene shown last.
+ * @returns The scene to start on; `shown` when the console has no place on the device.
+ */
+export function consoleRunScene(s: Scenario, device: string, console: string, shown: string | undefined): string | undefined {
+  const v = s.variants.find((x) => x.id === device);
+  const hosts = new Set(consolePlaces(s, console).filter((p) => p.device === device).map((p) => p.scene));
+  if (!v || hosts.size === 0 || (shown !== undefined && hosts.has(shown))) return shown;
+  return hosts.has(v.start) ? v.start : v.scenes.find((sc) => hosts.has(sc.id))?.id;
+}
+
 // ── Modes ───────────────────────────────────────────────────────────────────
 
 /**

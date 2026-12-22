@@ -15,6 +15,7 @@ import { sceneSize } from "../canvas/scene-canvas";
 import { exitsGutter, ExitsLayer, ExitsLegend } from "../canvas/exits-layer";
 import type { MapViewHandle } from "./map-view";
 import { useLevelZoom } from "./level-zoom";
+import { inTestRun } from "../keymap";
 
 /** Props of {@link TransitionsLevel}. */
 export interface TransitionsLevelProps {
@@ -52,7 +53,8 @@ export function TransitionsLevel(p: TransitionsLevelProps) {
   const back = p.onBack;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || document.querySelector(".ou-modal-root")) return;
+      // Under a test run Esc is the player's (card 11.2; stage К2, task 12).
+      if (e.key !== "Escape" || document.querySelector(".ou-modal-root") || inTestRun()) return;
       e.preventDefault();
       e.stopPropagation();
       back();
