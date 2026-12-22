@@ -28,7 +28,17 @@ export type Selection =
    * A milestone of a route: a transition selected on the map, or a flag on the second level of a scene (stage Э8;
    * cards 10.7, 10.16, 10.17).
    */
-  | { kind: "milestone"; device: string; route: string; milestone: string };
+  | { kind: "milestone"; device: string; route: string; milestone: string }
+  /**
+   * A line of the «Переходы» view of the map: the pair of scenes joined by reactions, `a` before `b` in the order of the
+   * device (card 10.33).
+   */
+  | { kind: "scenePair"; device: string; a: string; b: string }
+  /**
+   * A link of the layer «Показывать выходы со сцены»: one reaction «Перейти на сцену», «Завершить прогон» or «Провал»
+   * of the scene — its event (`sourceKey` of `shared/sim/transitions`), its branch and its place in the list (card 6.17).
+   */
+  | { kind: "exit"; device: string; scene: string; source: string; branch: number | "otherwise"; effect: number };
 
 /**
  * A stable string of a selection, for tree keys and comparison.

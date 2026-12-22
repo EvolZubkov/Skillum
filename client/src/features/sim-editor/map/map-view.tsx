@@ -16,9 +16,16 @@
  * The tools of the map stand on the toolbar of the window (finding 6 of the Э8 acceptance, owner decision 2026-10-17):
  * the map gives its scale through {@link MapViewHandle} and `onScale`; the legend is a card over the map, bottom left.
  *
+ * The «Переходы» view (decision 126, addendum 2026-12-14; cards 10.31–10.37) puts the cards on the same places and
+ * draws the transitions of the reactions instead of the routes: one neutral line per pair of scenes, an arrow per
+ * direction, dashed when every transition of the pair is under a condition, in «Иначе» or delayed; the cards count
+ * «входов N · выходов M» and mark the dead ends and unreachable scenes of the checks. A selected scene fades what it is
+ * not linked with (card 10.32), a click on a line selects the pair (card 10.33). The filter hides transitions, never
+ * the counters (card 10.35). Lines are the curves of the route lines, not the right angles of the wireframe.
+ *
  * The map draws, it does not edit: every change goes through the callbacks.
  */
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Text } from "@skillum/ui-kit";
 import type { Scenario, Variant } from "@shared/sim/contract";
 import { routeLines } from "../document/route-edit";
@@ -28,6 +35,10 @@ import { routeColor } from "../tree/tree-model";
 import { sceneSize } from "../canvas/scene-canvas";
 import { Icon } from "../window/icons";
 import { layoutMap, sceneFinishes } from "./map-layout";
+import { deviceTransitions } from "@shared/sim/transitions";
+import {
+  cardFacts, cardTexts, DEAD_END_TIP, filterTransitions, lineKey, transitionLines, UNREACHABLE_TIP,
+} from "./transition-view";
 
 /** The size of a card and of the grid of the map, in map pixels. */
 export const CARD_W = 200;
@@ -38,6 +49,8 @@ const ROW_H = 210;
 const MARGIN = 48;
 /** Room right of a card for the finale mark. */
 const FINAL_W = 40;
+/** The line of the counters under the title of a card in the «Переходы» view. */
+const META_H = 22;
 
 /** A transition being laid: the arrow from a card to another while the window asks about it. */
 export interface PendingLink {
@@ -69,6 +82,12 @@ export interface MapViewProps {
   onRelink?: (route: string, milestone: string, from: string, to: string, at: { x: number; y: number }) => void;
   /** The scale of the map changed: the toolbar shows it. */
   onScale?: (scale: number) => void;
+  /** The «Переходы» view (cards 10.31–10.37) and the conditions its filter hides; absent — «Маршруты». */
+  transitions?: { hidden: string[] } | null;
+  /** The selected line is hidden by the filter: the selection is to drop (card 10.35). */
+  onClearSelection?: () => void;
+  /** A row over the map: the strip «Скрыто:» of the filter (card 10.36). */
+  above?: ReactNode;
 }
 
 /** The scale of the map, driven from the toolbar of the window. */
@@ -126,13 +145,14 @@ function Thumb({ scenario, device, scene }: { scenario: Scenario; device: Varian
  * @param a - The top left corner of the source card.
  * @param b - The top left corner of the target card.
  * @param off - The offset of the line among the parallel ones.
+ * @param h - The height of the cards.
  * @returns The SVG path.
  */
-function linePath(a: { x: number; y: number }, b: { x: number; y: number }, off: number): string {
+function linePath(a: { x: number; y: number }, b: { x: number; y: number }, off: number, h = CARD_H): string {
   const x1 = a.x + CARD_W;
-  const y1 = a.y + CARD_H / 2 + off;
+  const y1 = a.y + h / 2 + off;
   const x2 = b.x;
-  const y2 = b.y + CARD_H / 2 + off;
+  const y2 = b.y + h / 2 + off;
   if (x2 > x1) {
     const dx = (x2 - x1) / 2;
     return `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
@@ -159,10 +179,22 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
     return { x: MARGIN + g.col * COL_W, y: MARGIN + g.row * ROW_H };
   }, [layout]);
   const width = MARGIN * 2 + Math.max(1, layout.cols) * COL_W - (COL_W - CARD_W) + FINAL_W;
-  const height = MARGIN * 2 + Math.max(1, layout.rows) * ROW_H - (ROW_H - CARD_H);
+  const height = MARGIN * 2 + Math.max(1, layout.rows) * ROW_H - (ROW_H - CARD_H) + (p.transitions ? META_H : 0);
+
+  const trans = p.transitions ?? null;
+  const transOn = trans !== null;
+  const hiddenKey = trans?.hidden.join("|") ?? "";
+  const cardH = transOn ? CARD_H + META_H : CARD_H;
+  const dt = useMemo(() => (transOn ? deviceTransitions(scenario, device) : null), [transOn, scenario, device]);
+  // Every pair, the filter aside: a selected scene keeps the scenes it is linked with in full (card 10.32).
+  const allLines = useMemo(() => (dt ? transitionLines(dt.all, device) : []), [dt, device]);
+  const tlines = useMemo(
+    () => (dt ? transitionLines(filterTransitions(dt.all, hiddenKey ? hiddenKey.split("|") : [], device), device) : []),
+    [dt, hiddenKey, device],
+  );
 
   const routes = device.routes ?? [];
-  const shown = shownRoutes(routes, p.route, p.off ?? []);
+  const shown = transOn ? [] : shownRoutes(routes, p.route, p.off ?? []);
   const lines = useMemo(() => {
     const out: DrawnLine[] = [];
     for (const r of shown) {
@@ -182,6 +214,20 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
   const sel = p.selection;
   const selScene = sel?.kind === "scene" && sel.device === device.id ? sel.scene : null;
   const selMilestone = sel?.kind === "milestone" && sel.device === device.id ? sel.milestone : null;
+  const selPair = transOn && sel?.kind === "scenePair" && sel.device === device.id ? lineKey(sel.a, sel.b, device) : null;
+  const linked = useMemo(() => {
+    const out = new Set<string>();
+    if (!selScene) return out;
+    for (const l of allLines) {
+      if (l.a === selScene) out.add(l.b);
+      if (l.b === selScene) out.add(l.a);
+    }
+    return out;
+  }, [allLines, selScene]);
+  // A selected line the filter hides loses the selection (card 10.35).
+  const lost = selPair !== null && !tlines.some((l) => `${l.a}>${l.b}` === selPair);
+  const onClear = p.onClearSelection;
+  useEffect(() => { if (lost) onClear?.(); }, [lost, onClear]);
 
   // The view: scale and pan of the map layer.
   const box = useRef<HTMLDivElement>(null);
@@ -325,6 +371,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
 
   return (
     <div className="tb-simed-mapwrap">
+      {p.above}
       <div
         ref={box}
         className={`tb-simed-map${arrow ? " is-linking" : ""}`}
@@ -344,6 +391,11 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
                   <path d="M0,0 L10,5 L0,10 z" fill={c} />
                 </marker>
               ))}
+              {transOn && (["base", "hl", "sel"] as const).map((k) => (
+                <marker key={k} id={`tb-map-trans-${k}`} viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto-start-reverse">
+                  <path d="M0,0 L10,5 L0,10 z" className={`tb-simed-transarrow tb-simed-transarrow--${k}`} />
+                </marker>
+              ))}
             </defs>
             {(() => {
               const colors = [...new Set([...lines.map((l) => l.color), pendingColor])];
@@ -359,6 +411,21 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
                       </g>
                     );
                   })}
+                  {tlines.map((l) => {
+                    const key = `${l.a}>${l.b}`;
+                    const touches = selScene !== null && (l.a === selScene || l.b === selScene);
+                    const state = selPair ? (key === selPair ? " is-selected" : " is-faded") : selScene ? (touches ? " is-hl" : " is-faded") : "";
+                    const marker = `url(#tb-map-trans-${key === selPair ? "sel" : touches ? "hl" : "base"})`;
+                    return (
+                      <path
+                        key={`t-${key}`}
+                        d={linePath(at(l.a), at(l.b), 0, cardH)}
+                        className={`tb-simed-transline${l.dashed ? " is-cond" : ""}${state}`}
+                        markerEnd={l.forward ? marker : undefined}
+                        markerStart={l.back ? marker : undefined}
+                      />
+                    );
+                  })}
                   {p.pending && <path d={ends(p.pending.from, p.pending.to)} className="tb-simed-mapline is-pending" style={{ stroke: pendingColor }} markerEnd={mark(pendingColor)} />}
                   {arrow && (() => {
                     const a = at(arrow.from);
@@ -369,6 +436,21 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
             })()}
           </svg>
           <svg className="tb-simed-map__hits" width={width} height={height}>
+            {tlines.map((l) => {
+              const n = (dt?.all ?? []).filter((x) => "scene" in x.to && ((x.from === l.a && x.to.scene === l.b) || (x.from === l.b && x.to.scene === l.a))).length;
+              const t = (id: string) => device.scenes.find((x) => x.id === id)?.title ?? id;
+              return (
+                <path
+                  key={`thit-${l.a}>${l.b}`}
+                  data-line=""
+                  d={linePath(at(l.a), at(l.b), 0, cardH)}
+                  className="tb-simed-mapline__hit"
+                  onClick={() => p.onSelect({ kind: "scenePair", device: device.id, a: l.a, b: l.b })}
+                >
+                  <title>{`${t(l.a)} ⇄ ${t(l.b)}: ${n} ${n === 1 ? "событие" : n < 5 ? "события" : "событий"}`}</title>
+                </path>
+              );
+            })}
             {lines.map((l) => (
               <path
                 key={`hit-${l.route}-${l.milestone}-${l.to}`}
@@ -400,12 +482,15 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
             const selected = selScene === sc.id;
             const start = sc.id === device.start;
             const end = sceneFinishes(scenario, sc);
+            const facts = dt ? cardFacts(dt, sc.id) : null;
+            const texts = facts ? cardTexts(facts) : null;
+            const faded = (p.optimum && !p.optimum.scenes.includes(sc.id)) || (transOn && selScene !== null && !selected && !linked.has(sc.id));
             return (
               <div
                 key={sc.id}
                 data-scene={sc.id}
-                className={`tb-simed-mapcard${selected ? " is-selected" : ""}${p.optimum && !p.optimum.scenes.includes(sc.id) ? " is-faded" : ""}${arrow && arrow.from !== sc.id ? " is-target" : ""}`}
-                style={{ left: pos.x, top: pos.y, width: CARD_W, height: CARD_H }}
+                className={`tb-simed-mapcard${selected ? " is-selected" : ""}${faded ? " is-faded" : ""}${arrow && arrow.from !== sc.id ? " is-target" : ""}`}
+                style={{ left: pos.x, top: pos.y, width: CARD_W, height: cardH }}
                 role="button"
                 tabIndex={0}
                 aria-label={`Сцена «${sc.title ?? sc.id}»`}
@@ -417,9 +502,17 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
                 <div className="tb-simed-mapcard__title">
                   {start && <span title="Старт прогона"><Icon name="circle-play" size={14} /></span>}
                   <Text variant="body-s" weight={selected ? "semibold" : undefined}>{sc.title ?? sc.id}</Text>
+                  {facts?.end === "провал при входе" && <span title="Провал при входе" style={{ display: "inline-flex", color: "var(--ou-error-default)" }}><Icon name="circle-x" size={14} /></span>}
                   {end && <span title="На сцене прогон завершается"><Icon name="circle-stop" size={14} /></span>}
                 </div>
-                {selected && (
+                {facts && texts && (
+                  <div className="tb-simed-mapcard__meta" title="Сцены, откуда приходят, и сцены, куда ведут реакции">
+                    {facts.unreachable ? <span className="tb-simed-mapcard__warn" title={UNREACHABLE_TIP}><Icon name="triangle-alert" size={12} />{texts.ins}</span> : <span>{texts.ins}</span>}
+                    <span aria-hidden="true">·</span>
+                    {facts.deadEnd ? <span className="tb-simed-mapcard__warn" title={DEAD_END_TIP}><Icon name="triangle-alert" size={12} />{texts.outs}</span> : <span>{texts.outs}</span>}
+                  </div>
+                )}
+                {selected && !transOn && (
                   <span
                     className="tb-simed-mapcard__dot"
                     data-link-from={sc.id}
@@ -431,7 +524,18 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
             );
           })}
         </div>
-        <div className="ou-card ou-card--outlined tb-simed-maplegend" aria-label="Легенда">
+        {transOn && (
+          <div className="ou-card ou-card--outlined tb-simed-maplegend tb-simed-maplegend--cols" aria-label="Легенда">
+            <span className="tb-simed-maplegend__item"><span className="tb-simed-linesample is-arrow" />переход реакции: стрелка — куда</span>
+            <span className="tb-simed-maplegend__item"><span className="tb-simed-linesample is-dashed" />с условием, «иначе» или задержкой</span>
+            <span className="tb-simed-maplegend__item"><span className="tb-simed-maplegend__sample">1 · 2</span>входов · выходов сцены; у конца прогона — «финал» или «провал при входе»</span>
+            <span className="tb-simed-maplegend__item"><span className="tb-simed-mapcard__warn"><Icon name="triangle-alert" size={12} />0</span>тупик или недостижимая сцена</span>
+            <span className="tb-simed-maplegend__item"><Icon name="circle-play" size={14} />старт</span>
+            <span className="tb-simed-maplegend__item"><Icon name="circle-stop" size={14} />конец</span>
+            <span className="tb-simed-maplegend__item"><span style={{ display: "inline-flex", color: "var(--ou-error-default)" }}><Icon name="circle-x" size={14} /></span>провал при входе</span>
+          </div>
+        )}
+        {!transOn && <div className="ou-card ou-card--outlined tb-simed-maplegend" aria-label="Легенда">
           {optRoute && (
             <>
               <span className="tb-simed-maplegend__item">
@@ -449,10 +553,12 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
           ))}
           <span className="tb-simed-maplegend__item"><Icon name="circle-play" size={14} />старт</span>
           <span className="tb-simed-maplegend__item"><Icon name="circle-stop" size={14} />конец</span>
-        </div>
+        </div>}
       </div>
       <Text variant="caption" tone="muted">
-        {one
+        {transOn
+          ? "Линии — переходы реакций сцен, по одной на пару сцен. Клик по линии — чем связаны две сцены; двойной клик по сцене — её входы и выходы."
+          : one
           ? `Маршрут «${one.title}»: тяните от точки выделенной сцены к другой — переход станет вехой маршрута. Двойной клик по сцене — вехи внутри неё.`
           : "Линии — переходы маршрутов. Выделите сцену и тяните от точки на её краю к другой сцене — новый переход маршрута. Двойной клик по сцене — вехи внутри неё."}
       </Text>

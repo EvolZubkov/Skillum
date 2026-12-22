@@ -17,6 +17,7 @@
  * lives as long as the window (decision 95).
  */
 import type { Scenario } from "@shared/sim/contract";
+import { findTransition } from "@shared/sim/transitions";
 import { createHistory, pushHistory, redoHistory, undoHistory, type History } from "./history";
 import { allSceneIds, maxSerial } from "./ids";
 import { changeFieldKind, type FieldKind, type KindStash } from "./fields";
@@ -158,6 +159,10 @@ export function selectionExists(s: Scenario, w: Selection): boolean {
       return (device?.routes ?? []).some((r) => r.id === w.route);
     case "milestone":
       return (device?.routes ?? []).some((r) => r.id === w.route && r.milestones.some((m) => m.id === w.milestone));
+    case "scenePair":
+      return [w.a, w.b].every((id) => (device?.scenes ?? []).some((x) => x.id === id));
+    case "exit":
+      return !!device && findTransition(s, device, w.scene, w.source, w.branch, w.effect) !== undefined;
     case "menu":
       return (s.menus ?? []).some((m) => m.id === w.menu);
     case "menuPlace":

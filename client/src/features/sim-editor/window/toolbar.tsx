@@ -25,6 +25,7 @@ import { Icon } from "./icons";
 import { NO_SCENES, type MenuCommand, type MenuEntry, type PopupEntry } from "./menus";
 import { PopupMenu } from "./popup-menu";
 import { shownRoutes, toggleLayer } from "../map/layers";
+import { HIDE_COND, HIDE_PLAIN, hideStage, toggleHidden, type MapKind } from "../map/transition-view";
 import type { SaveStatus } from "./save-status";
 import type { CanvasTool } from "../canvas/gesture";
 import { scaleLabel } from "../canvas/scene-canvas";
@@ -53,6 +54,12 @@ export interface MapTools {
   onZoom: (scale: number) => void;
   /** The second level of a scene is open: «Редактировать сцену» leads to its canvas. */
   level?: { onEdit: () => void };
+  /** The view of the map (card 10.31); absent — «Маршруты». */
+  kind?: MapKind;
+  /** «Маршруты / Переходы» switched. */
+  onKind?: (kind: MapKind) => void;
+  /** The filter of the «Переходы» view (cards 10.35, 10.36): the stages of the scenario and the hidden conditions. */
+  filter?: { stages: { id: string; title: string }[]; hidden: string[]; onHidden: (hidden: string[]) => void };
 }
 
 /** The view of the centre. */
@@ -94,6 +101,8 @@ export interface ToolbarProps {
   /** «Показывать порядок обхода» and «Показывать вид в фокусе» (plan Э7, task 4). */
   showOrder?: boolean;
   showFocus?: boolean;
+  /** «Показывать выходы со сцены» (card 6.16). */
+  showExits?: boolean;
   /** The scale of the canvas. */
   scale?: number;
   /** A scale picked in the list. */
@@ -273,6 +282,7 @@ export function Toolbar(p: ToolbarProps) {
               <Group>
                 <Tool icon="rectangle-ellipsis" label="Показывать поля" active={p.showFields !== false} onClick={() => run("showFields")} />
                 <Tool icon="square-dashed" label="Показывать зоны действий" active={p.showZones !== false} onClick={() => run("showZones")} />
+                <Tool icon="log-out" label="Показывать выходы со сцены" active={p.showExits === true} onClick={() => run("showExits")} />
               </Group>
               <Sep />
               <Group>
@@ -346,7 +356,11 @@ export function moreEntries(p: ToolbarProps, fold: number): PopupEntry[] {
     groups.push([off("viewMap", "map", "Миникарта"), off("viewMap", "layout-grid", "Упорядочить автоматически")]);
   }
   if (fold >= FOLD.view && p.sceneOpen) {
-    groups.push([toggle("showFields", "rectangle-ellipsis", "Показывать поля", p.showFields !== false), toggle("showZones", "square-dashed", "Показывать зоны действий", p.showZones !== false)]);
+    groups.push([
+      toggle("showFields", "rectangle-ellipsis", "Показывать поля", p.showFields !== false),
+      toggle("showZones", "square-dashed", "Показывать зоны действий", p.showZones !== false),
+      toggle("showExits", "log-out", "Показывать выходы со сцены", p.showExits === true),
+    ]);
     groups.push([toggle("showOrder", "list-ordered", "Показывать порядок обхода", p.showOrder === true), toggle("showFocus", "focus", "Показывать вид в фокусе", p.showFocus === true)]);
   }
   if (fold >= FOLD.view && p.map?.level) {
@@ -436,6 +450,92 @@ function DeviceButton(p: { devices: ToolbarProps["devices"]; device?: string; on
 }
 
 /**
+ * «Маршруты / Переходы» (card 10.31): icons only, the names in the tips — with labels the toolbar does not fit a 1536 px
+ * window (owner, 2026-12-22).
+ *
+ * @param p - The view and what to do on a switch.
+ * @returns The control.
+ */
+function MapKindSwitch(p: { kind: MapKind; onKind?: (kind: MapKind) => void }) {
+  return (
+    <SegmentedControl<MapKind>
+      size="s"
+      iconOnly
+      aria-label="Вид карты"
+      value={p.kind}
+      onChange={(k) => p.onKind?.(k)}
+      items={[
+        { value: "routes", label: "Маршруты", ariaLabel: "Маршруты", icon: <span title="Маршруты" style={{ display: "inline-flex" }}><Icon name="route" size={16} /></span> },
+        { value: "transitions", label: "Переходы", ariaLabel: "Переходы", icon: <span title="Переходы" style={{ display: "inline-flex" }}><Icon name="arrow-right-left" size={16} /></span> },
+      ]}
+    />
+  );
+}
+
+/**
+ * The entries of the menu «Фильтр» (card 10.35): the kinds of transitions with a sample of their line, then the stages
+ * of the scenario; a check box is shown, cleared — hidden.
+ *
+ * @param stages - The stages of the scenario.
+ * @param hidden - The hidden conditions.
+ * @returns The entries.
+ */
+export function filterEntries(stages: { id: string; title: string }[], hidden: readonly string[]): PopupEntry[] {
+  const on = (key: string) => !hidden.includes(key);
+  return [
+    { kind: "label", label: "Переходы" },
+    { kind: "item", command: "transFilter", arg: HIDE_PLAIN, label: "Без условия", sample: "solid", checked: on(HIDE_PLAIN), keepOpen: true },
+    { kind: "item", command: "transFilter", arg: HIDE_COND, label: "С условием, «иначе» или задержкой", sample: "dashed", checked: on(HIDE_COND), keepOpen: true },
+    ...(stages.length
+      ? [
+        { kind: "divider" } as PopupEntry,
+        { kind: "label", label: "Сцены этапов" } as PopupEntry,
+        ...stages.map((st): PopupEntry => ({ kind: "item", command: "transFilter", arg: hideStage(st.id), label: st.title, checked: on(hideStage(st.id)), keepOpen: true })),
+      ]
+      : []),
+  ];
+}
+
+/**
+ * «Фильтр» of the «Переходы» view (cards 10.35, 10.36): a funnel, the word and the count of hidden conditions; pressed
+ * while something is hidden. The menu keeps the check boxes and stays open while they change.
+ *
+ * @param p - The filter.
+ * @returns The button and its menu.
+ */
+function TransFilterButton(p: { filter: NonNullable<MapTools["filter"]> }) {
+  const [button, at, toggle, close] = useDropdown();
+  const n = p.filter.hidden.length;
+  return (
+    <>
+      <Button
+        ref={button}
+        variant={n ? "secondary" : "ghost"}
+        size="m"
+        aria-haspopup="menu"
+        aria-expanded={at ? true : undefined}
+        title="Какие переходы показывать на карте"
+        onMouseDown={(e) => e.stopPropagation()}
+        leadingIcon={<Icon name="funnel" size={16} />}
+        trailingIcon={<Icon name="chevron-down" size={14} />}
+        onClick={toggle}
+      >
+        <span className="tb-simed-routeopt">Фильтр{n > 0 && <span className="ou-chip__count">{String(n)}</span>}</span>
+      </Button>
+      {at && (
+        <PopupMenu
+          label="Фильтр переходов"
+          entries={filterEntries(p.filter.stages, p.filter.hidden)}
+          at={at}
+          onCommand={(_c, arg) => { if (arg) p.filter.onHidden(toggleHidden(p.filter.hidden, arg)); }}
+          onClose={close}
+        />
+      )}
+    </>
+  );
+}
+
+/**
  * The tools of the map (card 10.5): the toggles of the next step, the views, the route shown, the optimum, the scale.
  *
  * @param p - The map tools and the commands of the window.
@@ -446,6 +546,11 @@ function MapToolbar(p: { map: MapTools; onCommand: (c: MenuCommand) => void; fol
   const compact = p.fold >= FOLD.compact;
   const routeList = <RouteLayers routes={map.routes} single={map.route} off={map.off} onLayers={map.onLayers} compact={compact} />;
   const later = (label: string) => `${label} — ${LATER.toLowerCase()}`;
+  const kind = map.kind ?? "routes";
+  // The views are never mixed (card 10.31): «Переходы» has the filter in place of the route layers and the optimum.
+  const shownPart = kind === "transitions"
+    ? (map.filter ? <><TransFilterButton filter={map.filter} /><Sep /></> : null)
+    : null;
   if (map.level) {
     return (
       <>
@@ -467,8 +572,9 @@ function MapToolbar(p: { map: MapTools; onCommand: (c: MenuCommand) => void; fol
             <Sep />
           </>
         )}
-        {routeList}
+        <MapKindSwitch kind={kind} onKind={map.onKind} />
         <Sep />
+        {kind === "routes" ? <>{routeList}<Sep /></> : null}
         <ZoomControl scale={1} disabled={later("Масштаб второго уровня")} onCommand={p.onCommand} compact={compact} />
         <Sep />
       </>
@@ -485,21 +591,9 @@ function MapToolbar(p: { map: MapTools; onCommand: (c: MenuCommand) => void; fol
           <Sep />
         </>
       )}
-      {/* Icons only, the names in the tips: with labels the toolbar does not fit a 1536 px window (owner, 2026-12-22). */}
-      <SegmentedControl
-        size="s"
-        iconOnly
-        aria-label="Вид карты"
-        value="routes"
-        items={[
-          { value: "routes", label: "Маршруты", ariaLabel: "Маршруты", icon: <span title="Маршруты" style={{ display: "inline-flex" }}><Icon name="route" size={16} /></span> },
-          { value: "transitions", label: "Переходы", ariaLabel: "Переходы", disabled: true, icon: <span title={`Переходы — ${LATER.toLowerCase()}`} style={{ display: "inline-flex" }}><Icon name="arrow-right-left" size={16} /></span> },
-        ]}
-      />
+      <MapKindSwitch kind={kind} onKind={map.onKind} />
       <Sep />
-      {routeList}
-      <OptimumTool optimum={map.optimum} />
-      <Sep />
+      {kind === "transitions" ? shownPart : <>{routeList}<OptimumTool optimum={map.optimum} /><Sep /></>}
       <ZoomControl scale={map.scale} onCommand={p.onCommand} onZoom={map.onZoom} compact={compact} />
       <Sep />
     </>

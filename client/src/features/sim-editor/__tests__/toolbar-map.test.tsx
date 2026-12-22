@@ -25,6 +25,36 @@ const base: ToolbarProps = {
 };
 
 describe("инструменты карты на панели", () => {
+  it("вид «Переходы»: переключатель, «Фильтр» вместо слоёв и оптимума, меню с флажками остаётся открытым", () => {
+    const onKind = vi.fn();
+    const onHidden = vi.fn();
+    const { rerender } = render(
+      <Toolbar {...base} map={{ routes: ROUTES, route: null, off: [], onLayers: vi.fn(), scale: 1, onZoom: vi.fn(), kind: "routes", onKind }} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Переходы" }));
+    expect(onKind).toHaveBeenCalledWith("transitions");
+    const filter = { stages: [{ id: "s1", title: "Начало работы" }, { id: "s2", title: "Регистрация" }], hidden: ["cond", "stage:s1"], onHidden };
+    rerender(<Toolbar {...base} map={{ routes: ROUTES, route: null, off: [], onLayers: vi.fn(), scale: 1, onZoom: vi.fn(), kind: "transitions", onKind, filter }} />);
+    expect(screen.queryByRole("button", { name: "Подсветить оптимум" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Маршруты на карте|Все маршруты/ })).toBeNull();
+    const btn = screen.getByRole("button", { name: /Фильтр/ });
+    expect(btn.textContent).toContain("2");
+    fireEvent.click(btn);
+    const checks = screen.getAllByRole("menuitemcheckbox");
+    expect(checks.map((c) => [c.textContent, c.getAttribute("aria-checked")])).toEqual([
+      ["Без условия", "true"], ["С условием, «иначе» или задержкой", "false"], ["Начало работы", "false"], ["Регистрация", "true"],
+    ]);
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /Регистрация/ }));
+    expect(onHidden).toHaveBeenCalledWith(["cond", "stage:s1", "stage:s2"]);
+    expect(screen.getByRole("menu", { name: "Фильтр переходов" })).toBeTruthy();
+  });
+
+  it("второй уровень в виде «Переходы»: переключатель видов без слоёв маршрутов", () => {
+    render(<Toolbar {...base} map={{ routes: ROUTES, route: null, off: [], onLayers: vi.fn(), scale: 1, onZoom: vi.fn(), kind: "transitions", onKind: vi.fn(), level: { onEdit: vi.fn() } }} />);
+    expect(screen.getByRole("button", { name: "Переходы" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByRole("button", { name: /Все маршруты/ })).toBeNull();
+  });
+
   it("погашенные инструменты следующего шага, слои маршрутов и масштаб", () => {
     const onLayers = vi.fn();
     const onCommand = vi.fn();
@@ -38,7 +68,7 @@ describe("инструменты карты на панели", () => {
     for (const name of ["Миникарта", "Упорядочить автоматически", "Подсветить оптимум"]) {
       expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
     }
-    expect((screen.getByRole("button", { name: /Переходы/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Переходы" }) as HTMLButtonElement).disabled).toBe(false);
     // A route selected in the tree: the button names it, the menu checks it alone.
     fireEvent.click(screen.getByRole("button", { name: /Маршрут 5/ }));
     const checks = screen.getAllByRole("menuitemcheckbox");

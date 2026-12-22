@@ -15,7 +15,7 @@
  */
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useParams } from "wouter";
-import { Button, EmptyState, ModalDialog, Spinner, Text, useToast } from "@skillum/ui-kit";
+import { Button, Chip, EmptyState, ModalDialog, Spinner, Text, useToast } from "@skillum/ui-kit";
 import type { Box, EventRef, Scenario } from "@shared/sim/contract";
 import { sameOn } from "@shared/sim/routes";
 import type { Point } from "@shared/sim/geometry";
@@ -89,13 +89,17 @@ import {
   menuFrameRowMenu, menuLevelRowMenu, menuPlaceRowMenu, operationRowMenu, placeMenuItems, routeAddMenu, routeRowMenu, sceneAddMenu, sceneRowMenu,
 } from "../tree/row-menus";
 import { addRoute, deleteRoute, duplicateRoute, moveRoute, setRouteProps } from "../document/routes";
+import { exitAddr, removeExit } from "../document/exit-edit";
+import { findTransition } from "@shared/sim/transitions";
 import { actionsTo, addMilestone, addRouteLink, mergeRecorded, moveMilestone, removeMilestone, toggleMilestone, type SceneAction } from "../document/route-edit";
 import { MapView, type MapViewHandle, type PendingLink } from "../map/map-view";
 import { SceneLevel } from "../map/scene-level";
+import { TransitionsLevel } from "../map/transitions-level";
 import { recordBlocker, recordedSteps, recordingScenario } from "../run/record";
 import { useOptimum } from "../routes/use-optimum";
 import type { DeviceOptimum } from "../routes/optimum-calc";
 import { shownRoutes } from "../map/layers";
+import { hiddenChips, liveHidden, toggleHidden, type MapKind } from "../map/transition-view";
 import { addDevice, copyFromDevice, copyScenesTo, deleteDevice, layoutCount, moveDevice, sameStage, type LayoutMode } from "../document/devices";
 import { addStage, placeScene, renameStage, scenePlaces, type ScenePlace } from "../document/stages";
 import { DeviceCopyDialog, DeviceStartDialog, MirrorDialog, PasteClearDialog, PasteRecalcDialog, shotText } from "../inspector/device-dialogs";
@@ -167,6 +171,74 @@ function writeLayers(questionId: string, layers: Record<string, string[]>): void
     const all = JSON.parse(localStorage.getItem(LAYERS_KEY) ?? "{}") as Record<string, Record<string, string[]>>;
     localStorage.setItem(LAYERS_KEY, JSON.stringify({ ...all, [questionId]: layers }));
   } catch { /* the layers stay for this session */ }
+}
+
+/** The view of the map and the filter of the «Переходы» view, per question and device (decision П-5, card 10.35). */
+const MAP_VIEW_KEY = "tb.simEditor.mapView";
+
+/** The view of the map of one device: «Маршруты» or «Переходы», and the conditions the filter hides. */
+export interface MapViewPref {
+  kind: MapKind;
+  hidden: string[];
+}
+
+/**
+ * Reads the views of the maps of a question.
+ *
+ * @param questionId - The question of the scenario.
+ * @returns The view by device; none when nothing is kept.
+ */
+export function readMapViews(questionId: string): Record<string, MapViewPref> {
+  try {
+    const all = JSON.parse(localStorage.getItem(MAP_VIEW_KEY) ?? "{}") as Record<string, Record<string, MapViewPref>>;
+    const own = all[questionId];
+    if (!own || typeof own !== "object") return {};
+    const out: Record<string, MapViewPref> = {};
+    for (const [dev, v] of Object.entries(own)) {
+      if (!v || typeof v !== "object") continue;
+      out[dev] = {
+        kind: v.kind === "transitions" ? "transitions" : "routes",
+        hidden: Array.isArray(v.hidden) ? v.hidden.filter((k): k is string => typeof k === "string") : [],
+      };
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Keeps the views of the maps of a question.
+ *
+ * @param questionId - The question of the scenario.
+ * @param views - The view by device.
+ */
+export function writeMapViews(questionId: string, views: Record<string, MapViewPref>): void {
+  try {
+    const all = JSON.parse(localStorage.getItem(MAP_VIEW_KEY) ?? "{}") as Record<string, Record<string, MapViewPref>>;
+    localStorage.setItem(MAP_VIEW_KEY, JSON.stringify({ ...all, [questionId]: views }));
+  } catch { /* the view stays for this session */ }
+}
+
+/** «Показывать выходы со сцены», kept in the browser for every scenario (card 6.16). */
+const EXITS_KEY = "tb.simEditor.showExits";
+
+/**
+ * Reads whether the layer of entries and exits is on.
+ *
+ * @returns Whether it is.
+ */
+function readShowExits(): boolean {
+  try { return localStorage.getItem(EXITS_KEY) === "1"; } catch { return false; }
+}
+
+/**
+ * Keeps whether the layer of entries and exits is on.
+ *
+ * @param on - Whether it is.
+ */
+function writeShowExits(on: boolean): void {
+  try { localStorage.setItem(EXITS_KEY, on ? "1" : "0"); } catch { /* kept for this session */ }
 }
 
 /** Widths of the side panels, px: default, least, most. */
@@ -452,6 +524,16 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const [mapScene, setMapScene] = useState<string | null>(null);
   const [mapRoute, setMapRoute] = useState<{ device: string; route: string } | null>(null);
   const [layers, setLayers] = useState<Record<string, string[]>>(() => readLayers(questionId));
+  // The view of the map and the filter of «Переходы», per device, kept between sessions (decision П-5).
+  const [mapViews, setMapViews] = useState<Record<string, MapViewPref>>(() => readMapViews(questionId));
+  const mapViewOf = (dev: string): MapViewPref => mapViews[dev] ?? { kind: "routes", hidden: [] };
+  const changeMapView = (dev: string, change: Partial<MapViewPref>) => {
+    setMapViews((was) => {
+      const next = { ...was, [dev]: { ...(was[dev] ?? { kind: "routes", hidden: [] }), ...change } };
+      writeMapViews(questionId, next);
+      return next;
+    });
+  };
   // «Подсветить оптимум» pressed on the map (card 10.10): a view of this session, never written into the scenario.
   const [optOn, setOptOn] = useState(false);
   /**
@@ -529,6 +611,15 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const [showFields, setShowFields] = useState(true);
   const [showOrder, setShowOrder] = useState(false);
   const [showFocus, setShowFocus] = useState(false);
+  // «Показывать выходы со сцены» (card 6.16): kept in the browser and shown on every scene.
+  const [showExits, setShowExitsState] = useState(readShowExits);
+  const setShowExits = useCallback((v: boolean | ((was: boolean) => boolean)) => {
+    setShowExitsState((was) => {
+      const next = typeof v === "function" ? v(was) : v;
+      writeShowExits(next);
+      return next;
+    });
+  }, []);
   /** The current option of the selected choice place: its frames have the handles (card 5.5). */
   const [fieldOption, setFieldOption] = useState<string | null>(null);
   /** A frame drawn for a new field place, waiting for its field (card 5.8). */
@@ -1820,6 +1911,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "showFields": setShowFields((v) => !v); return;
       case "showOrder": setShowOrder((v) => !v); return;
       case "showFocus": setShowFocus((v) => !v); return;
+      case "showExits": setShowExits((v) => !v); return;
       case "newMenuBar":
       case "newMenuDrop":
       case "newMenuContext": {
@@ -1946,6 +2038,14 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       }
       case "delete":
         if (cur?.kind === "operation") { onDeleteOperation(cur.operation); break; }
+        // A link of the layer of exits: its reaction goes out of the branch, the rest of the branch stays (card 6.17).
+        if (cur?.kind === "exit") {
+          const v = doc.variants.find((x) => x.id === cur.device);
+          const t = v && findTransition(doc, v, cur.scene, cur.source, cur.branch, cur.effect);
+          const a = t && exitAddr(cur.device, t);
+          if (a) apply("Убрать переход", (d) => removeExit(d, a), { kind: "scene", device: cur.device, scene: cur.scene });
+          break;
+        }
         // A milestone, a transition of the map included: out of the route with its arrows; the zone stays (decision 116).
         if (cur?.kind === "milestone") {
           apply("Убрать веху из маршрута", (d) => removeMilestone(d, cur.device, cur.route, cur.milestone), { kind: "route", device: cur.device, route: cur.route });
@@ -2141,6 +2241,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         if (canvas.current?.cancelDraw()) break;
         if (tool !== "select") { setTool("select"); break; }
         if (s.vertex !== null) { dispatch({ type: "selectVertex", index: null }); break; }
+        // Esc on a selected link drops the selection to its scene (card 6.17).
+        if (cur?.kind === "exit") { dispatch({ type: "select", where: { kind: "scene", device: cur.device, scene: cur.scene } }); break; }
         if (obj) dispatch({ type: "select", where: { kind: "scene", device: obj.device, scene: obj.scene } });
         break;
       default:
@@ -2281,6 +2383,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     showFields,
     showOrder,
     showFocus,
+    showExits,
     menuItems: placeMenuItems(present, device && shownScene ? sceneOf(present, device, shownScene) : undefined),
     deviceItems: deviceAddMenu(present),
     routeItems: routeAddMenu(present),
@@ -2593,6 +2696,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const layersOf = (d: { id: string; routes?: { id: string }[] }) => (layers[d.id] ?? []).filter((id) => d.routes?.some((r) => r.id === id));
   if (view === "map") {
     const mapDev = variant && !noScenes ? variant : undefined;
+    const mapKind: MapKind = mapDev ? mapViewOf(mapDev.id).kind : "routes";
+    const mapHidden = mapDev ? liveHidden(mapViewOf(mapDev.id).hidden, present) : [];
     const routeId = mapDev ? activeRouteOf(mapDev.id) : null;
     const route = routeId ? mapDev?.routes?.find((r) => r.id === routeId) ?? null : null;
     const color = route && mapDev ? routeColor((mapDev.routes ?? []).indexOf(route)) : "var(--ou-accent-default)";
@@ -2609,8 +2714,18 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         scale: 1,
         onZoom: () => undefined,
         level: { onEdit: () => { dispatch({ type: "select", where: { kind: "scene", device: mapDev.id, scene: level } }); setView("scene"); } },
+        kind: mapKind,
+        onKind: (k) => changeMapView(mapDev.id, { kind: k }),
       };
-      center = (
+      center = mapKind === "transitions" ? (
+        <TransitionsLevel
+          scenario={present}
+          device={mapDev}
+          scene={level}
+          onOpenScene={(sc) => { dispatch({ type: "select", where: { kind: "scene", device: mapDev.id, scene: sc } }); setMapScene(sc); }}
+          onBack={() => setMapScene(null)}
+        />
+      ) : (
         <SceneLevel
           scenario={present}
           device={mapDev}
@@ -2640,8 +2755,13 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           : !best ? "Подсветить оптимум — ни один маршрут не доходит до цели"
             : !shownIds.includes(best.route) ? "Подсветить оптимум — маршрут-оптимум скрыт"
               : null;
-      optimum = optOn && !optHint && best ? { route: best.route, scenes: best.scenes } : null;
+      optimum = optOn && !optHint && best && mapKind === "routes" ? { route: best.route, scenes: best.scenes } : null;
+      const chips = hiddenChips(mapHidden, present);
+      const setHidden = (hidden: string[]) => changeMapView(mapDev.id, { hidden });
       mapTools = {
+        kind: mapKind,
+        onKind: (k) => changeMapView(mapDev.id, { kind: k }),
+        filter: { stages: (present.stages ?? []).map((st) => ({ id: st.id, title: st.title })), hidden: mapHidden, onHidden: setHidden },
         routes: devRoutes.map((r, i) => ({ id: r.id, title: r.title, color: routeColor(i) })),
         route: routeId,
         off: layersOf(mapDev),
@@ -2673,12 +2793,32 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           onSelect={(where) => dispatch({ type: "select", where })}
           onOpenScene={(scene) => {
             // The route stays selected: on the second level the properties show «Вехи в сцене» (card 10.14).
-            if (routeId) dispatch({ type: "select", where: { kind: "route", device: mapDev.id, route: routeId } });
+            if (mapKind === "transitions") dispatch({ type: "select", where: { kind: "scene", device: mapDev.id, scene } });
+            else if (routeId) dispatch({ type: "select", where: { kind: "route", device: mapDev.id, route: routeId } });
             setMapScene(scene);
           }}
           onLink={(from, to, at) => onMapLink(mapDev.id, from, to, at)}
           onLinkDrag={(from) => setLinkDrag(from ? { device: mapDev.id, from } : null)}
           onRelink={(route, milestone, from, to, at) => askAction(mapDev.id, route, from, to, at, milestone)}
+          transitions={mapKind === "transitions" ? { hidden: mapHidden } : null}
+          onClearSelection={() => dispatch({ type: "select", where: { kind: "device", device: mapDev.id } })}
+          above={mapKind === "transitions" && chips.length ? (
+            <div className="ou-filterbar__applied tb-simed-filterstrip" aria-label="Скрыто фильтром">
+              <Text variant="body-s" tone="muted">Скрыто:</Text>
+              {chips.map((c) => (
+                <Chip
+                  key={c.key}
+                  size="s"
+                  removeLabel={`Снять условие: ${c.label}`}
+                  onRemove={() => setHidden(toggleHidden(mapHidden, c.key))}
+                  onKeyDown={(e) => { if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); setHidden(toggleHidden(mapHidden, c.key)); } }}
+                >
+                  {c.label}
+                </Chip>
+              ))}
+              <Button variant="ghost" size="s" className="ou-filterbar__reset" onClick={() => setHidden([])}>Сбросить</Button>
+            </div>
+          ) : null}
         />
       );
     }
@@ -2742,6 +2882,17 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         onMenuStartPick={startMenuPick}
         showOrder={showOrder || (sel?.kind === "focusOrder" && sel.scene === shownScene)}
         focused={showFocus ? focusedTarget : null}
+        showExits={showExits}
+        onOpenScene={(sc) => { if (variant) dispatch({ type: "select", where: { kind: "scene", device: variant.id, scene: sc } }); }}
+        exitEdit={{
+          selection: sel,
+          // A zone that copies text has no reactions — the reactions tab does not list it either: no port on it.
+          port: objs.length === 1 && sel?.kind === "zone" && sel.scene === shownScene
+            && sceneOf(present, sel.device, sel.scene)?.zones?.find((z) => z.id === sel.zone)?.copyText === undefined ? { zone: sel.zone }
+            : sel?.kind === "key" && sel.scene === shownScene ? { key: sel.key } : null,
+          onSelect: (w) => dispatch({ type: "select", where: w }),
+          apply: (label, run, select) => apply(label, run, select),
+        }}
         onOption={setFieldOption}
         onFieldFrame={(frame) => openFieldPick({ device, scene: shownScene, frame })}
         pendingFrame={pendingPlace && pendingPlace.device === device && pendingPlace.scene === shownScene ? pendingPlace.frame : null}
@@ -2779,7 +2930,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         canRedo={st.history.future.length > 0}
         undoLabel={undoLabel(st.history)}
         redoLabel={redoLabel(st.history)}
-        canDelete={selScene !== null || !!objects || sel?.kind === "key" || sel?.kind === "operation" || sel?.kind === "goalCheck" || sel?.kind === "menu" || sel?.kind === "menuPlace" || sel?.kind === "menuLevel" || sel?.kind === "route" || sel?.kind === "milestone" || (sel?.kind === "device" && present.variants.length > 1)}
+        canDelete={selScene !== null || !!objects || sel?.kind === "key" || sel?.kind === "operation" || sel?.kind === "goalCheck" || sel?.kind === "menu" || sel?.kind === "menuPlace" || sel?.kind === "menuLevel" || sel?.kind === "route" || sel?.kind === "milestone" || sel?.kind === "exit" || (sel?.kind === "device" && present.variants.length > 1)}
         canCut={!!objects}
         canPaste={canPaste}
         tool={tool}
@@ -2787,6 +2938,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         showFields={showFields}
         showOrder={showOrder}
         showFocus={showFocus}
+        showExits={showExits}
         scale={scale}
         onZoom={(z) => canvas.current?.zoomTo(z)}
         view={view}
@@ -2923,7 +3075,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
               scenario={present}
               selection={pipette ? pipette.sel : linkSel ?? sel}
               routeHint={linkSel ? linkHint : null}
-              level={view === "map" && mapScene && variant ? { device: variant.id, scene: mapScene, shown: shownRoutes(variant.routes ?? [], null, layersOf(variant)).map((r) => r.id) } : null}
+              onOpenSceneExits={(dev, sc) => { dispatch({ type: "select", where: { kind: "scene", device: dev, scene: sc } }); setMapScene(null); setShowExits(true); setView("scene"); }}
+              level={view === "map" && mapScene && variant && mapViewOf(variant.id).kind === "routes" ? { device: variant.id, scene: mapScene, shown: shownRoutes(variant.routes ?? [], null, layersOf(variant)).map((r) => r.id) } : null}
               pipette={pipetteHost}
               onRenameScene={(d, x, title) => apply("Переименовать сцену", (doc) => renameScene(doc, d, x, title))}
               onMakeStart={(d, x) => apply("Сделать сцену стартовой", (doc) => setStartScene(doc, d, x))}

@@ -450,3 +450,64 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 .tb-simed-menunote { max-width: 280px; padding: var(--ou-space-1) var(--ou-space-3); white-space: normal; }
 /* A long route-link subtitle wraps inside the menu instead of running past its edge. */
 .tb-simed-menuhead .ou-menu__head-meta { max-width: 280px; white-space: normal; }
+
+/* The «Переходы» view of the map (decision 126, addendum 2026-12-14; cards 10.31–10.37): neutral lines, one per pair of
+   scenes, dashed under a condition; the counters of a card, the warnings of the checks, the strip «Скрыто:». */
+.tb-simed-transline { fill: none; stroke: var(--ou-fg-muted); stroke-width: 2; }
+.tb-simed-transline.is-cond { stroke-dasharray: 8 6; }
+.tb-simed-transline.is-hl { stroke: var(--ou-fg-default); stroke-width: 3; }
+.tb-simed-transline.is-faded { opacity: 0.15; }
+.tb-simed-transline.is-selected { stroke: var(--ou-accent-default); stroke-width: 4; }
+.tb-simed-transarrow--base { fill: var(--ou-fg-muted); }
+.tb-simed-transarrow--hl { fill: var(--ou-fg-default); }
+.tb-simed-transarrow--sel { fill: var(--ou-accent-default); }
+.tb-simed-mapcard__meta { display: flex; align-items: center; gap: var(--ou-space-1); height: 22px; padding: 0 var(--ou-space-2); margin-top: -4px; font: var(--ou-text-caption); color: var(--ou-fg-muted); white-space: nowrap; overflow: hidden; }
+.tb-simed-mapcard__warn { display: inline-flex; align-items: center; gap: var(--ou-space-1); padding: 0 var(--ou-space-1); border-radius: var(--ou-radius-xs); color: var(--ou-warning-on-soft); background: var(--ou-warning-soft); }
+.tb-simed-linesample { position: relative; display: inline-block; flex: none; width: var(--ou-space-6); height: 0; border-top: 2px solid var(--ou-fg-default); }
+.tb-simed-linesample.is-dashed { border-top-style: dashed; }
+.tb-simed-linesample.is-arrow::after { content: ""; position: absolute; right: -2px; top: -6px; border: 5px solid transparent; border-left: 7px solid var(--ou-fg-default); border-right-width: 0; }
+.tb-simed-maplegend__sample { display: inline-block; min-width: var(--ou-space-6); font: var(--ou-text-caption); color: var(--ou-fg-default); }
+.tb-simed-filterstrip { padding: 0 var(--ou-space-1); }
+
+/* The layer «Показывать выходы со сцены» (decision 126; cards 6.16, 10.34): plaques beyond the edges of the frame, sized
+   in CSS pixels; links over the screenshot. The screenshot of the system stays light in both themes, so the links take
+   palette steps that do not flip. */
+.tb-simed-exits { position: absolute; z-index: 4; pointer-events: none; }
+.tb-simed-exits__svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
+.tb-simed-exits__svg * { vector-effect: non-scaling-stroke; }
+.tb-simed-exitlink { fill: none; stroke-width: 2; }
+.tb-simed-exitlink__halo { stroke: var(--ou-neutral-0); stroke-width: 5; opacity: 0.85; }
+.tb-simed-exitlink.is-cond { stroke-dasharray: 7 5; }
+.tb-simed-exits__enter { position: absolute; width: 10px; height: 10px; transform: translate(-50%, -50%); box-sizing: border-box; border-radius: var(--ou-radius-pill); border: 2px solid var(--ou-neutral-900); background: var(--ou-neutral-0); pointer-events: auto; }
+.tb-simed-entry, .tb-simed-exit { position: absolute; display: inline-flex; align-items: center; gap: var(--ou-space-1); max-width: var(--tb-exit-w, 160px); padding: var(--ou-space-1) var(--ou-space-2); box-sizing: border-box; transform: translateY(-50%); border: 1px solid var(--ou-border-default); border-radius: var(--ou-radius-s); background: var(--ou-bg-elevated); box-shadow: var(--ou-shadow-xs); color: var(--ou-fg-default); font: var(--ou-text-caption); white-space: nowrap; pointer-events: auto; }
+.tb-simed-entry[role="button"], .tb-simed-exit[role="button"] { cursor: pointer; }
+.tb-simed-entry[role="button"]:hover, .tb-simed-exit[role="button"]:hover { border-color: var(--ou-accent-default); }
+.tb-simed-entry--start { color: var(--ou-accent-default); border-color: var(--ou-accent-default); }
+.tb-simed-exit__ico { display: inline-flex; flex: none; }
+.tb-simed-exit__text { overflow: hidden; text-overflow: ellipsis; }
+.tb-simed-exit__count { flex: none; min-width: var(--ou-space-4); padding: 0 var(--ou-space-1); border-radius: var(--ou-radius-pill); background: var(--ou-bg-surface-2); color: var(--ou-fg-muted); text-align: center; }
+.tb-simed-exit--finish { color: var(--ou-fg-muted); }
+.tb-simed-exit--fail { border-color: var(--ou-error-default); color: var(--ou-error-default); }
+.tb-simed-exitmark { position: absolute; transform: translate(-50%, -50%); padding: 0 var(--ou-space-1); border: 1px solid var(--rc, var(--ou-neutral-900)); border-radius: var(--ou-radius-xs); background: var(--ou-bg-elevated); color: var(--ou-fg-default); font: var(--ou-text-caption); white-space: nowrap; pointer-events: auto; }
+.tb-simed-exits__key { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; }
+/* Editing the links on the canvas (cards 6.17-6.19): a wide invisible stroke takes the click, the selected link is
+   thicker in the accent colour with markers on its ends, the target plaque is outlined, a plaque under a pulled link is
+   the drop target, «Выход на сцену…» closes the column while a link is pulled, the port of a selected zone pulls one. */
+.tb-simed-exitlink__hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: pointer; }
+.tb-simed-exitlink.is-selected { stroke: var(--ou-accent-default) !important; stroke-width: 4; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--ou-accent-default) 55%, transparent)); }
+.tb-simed-exitlink.is-drag { stroke: var(--ou-accent-default); stroke-width: 2; stroke-dasharray: 7 5; }
+.tb-simed-exits__end { fill: var(--ou-bg-elevated); stroke: var(--ou-accent-default); stroke-width: 2; pointer-events: all; }
+.tb-simed-exits__end.is-movable { cursor: grab; }
+.tb-simed-exits__zonedrop { fill: color-mix(in srgb, var(--ou-accent-default) 12%, transparent); stroke: var(--ou-accent-default); stroke-width: 2; }
+.tb-simed-exit--new { border-style: dashed; color: var(--ou-fg-muted); box-shadow: none; }
+.tb-simed-exit.is-linked { border-color: var(--ou-accent-default); box-shadow: 0 0 0 1px var(--ou-accent-default); }
+.tb-simed-exit.is-drop { border-color: var(--ou-accent-default); border-style: solid; background: var(--ou-accent-soft); color: var(--ou-fg-default); box-shadow: 0 0 0 2px var(--ou-accent-default); }
+.tb-simed-exitport { position: absolute; width: 12px; height: 12px; transform: translate(-50%, -50%); box-sizing: border-box; border-radius: var(--ou-radius-pill); border: 2px solid var(--ou-accent-default); background: var(--ou-bg-elevated); cursor: crosshair; pointer-events: auto; z-index: 1; }
+.tb-simed-exitport:hover { background: var(--ou-accent-soft); }
+.tb-simed-exitmark.is-selected { color: var(--ou-accent-default); }
+.tb-simed-exitevent { cursor: pointer; border-radius: var(--ou-radius-xs); }
+.tb-simed-exitevent:hover { color: var(--ou-fg-default); text-decoration: underline; }
+.tb-simed-exitevent.is-selected { color: var(--ou-accent-default); }
+/* The legend of the «Переходы» view in two columns, as the wireframe of card 10.31. */
+.tb-simed-mapwrap .tb-simed-maplegend--cols { display: block; columns: 2; column-gap: var(--ou-space-6); max-width: calc(100% - var(--ou-space-3) * 2); box-sizing: border-box; }
+.tb-simed-mapwrap .tb-simed-maplegend--cols > .tb-simed-maplegend__item { break-inside: avoid; margin-bottom: var(--ou-space-1); white-space: normal; }
