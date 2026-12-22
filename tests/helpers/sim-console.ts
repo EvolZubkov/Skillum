@@ -2,8 +2,10 @@
  * @module tests/helpers/sim-console
  * @description A console for the sim tests (stage К1, PLAN_sim_console_k1.md): the router console of the contract's
  * example (exchange-format.md, section 3.9) — four modes, an interface attribute, a password prompt — placed on the
- * start scene of the Э1 example. The documented example gets its own console in task 9.
+ * start scene of the Э1 example; and the documented console example `docs/specs/sim-scenario/example-console` (task 9).
  */
+import fs from "node:fs";
+import path from "node:path";
 import type { ConsoleDef, Scenario } from "@shared/sim/contract";
 import { exampleE1 } from "./sim-example";
 
@@ -86,3 +88,11 @@ export function withConsole(mutate: (s: Scenario) => void = () => {}): Scenario 
   return s;
 }
 
+
+/** Path of the console example (stage К1, task 9), relative to the repository root. */
+export const CONSOLE_EXAMPLE_PATH = "docs/specs/sim-scenario/example-console/scenario.json";
+
+/** The console example «Настройка интерфейса маршрутизатора», as the format describes it. */
+export function exampleConsole(): Scenario {
+  return JSON.parse(fs.readFileSync(path.resolve(process.cwd(), CONSOLE_EXAMPLE_PATH), "utf8")) as Scenario;
+}
