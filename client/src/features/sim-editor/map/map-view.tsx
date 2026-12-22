@@ -51,6 +51,8 @@ export interface MapViewProps {
   onOpenScene: (scene: string) => void;
   /** An arrow released on another card, at a point of the window. */
   onLink: (from: string, to: string, at: { x: number; y: number }) => void;
+  /** The arrow of a new transition is being drawn from a scene; `null` — it is released or cancelled. */
+  onLinkDrag?: (from: string | null) => void;
   /** «Все маршруты»: the selection goes to the routes of the device (decision 85). */
   onAllRoutes: () => void;
 }
@@ -192,6 +194,7 @@ export function MapView(p: MapViewProps) {
       e.stopPropagation();
       drag.current = null;
       setArrow(null);
+      p.onLinkDrag?.(null);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -208,6 +211,7 @@ export function MapView(p: MapViewProps) {
       drag.current = { kind: "link", from: handle.dataset.linkFrom! };
       const m = toMap(e.clientX, e.clientY);
       setArrow({ from: handle.dataset.linkFrom!, x: m.x, y: m.y });
+      p.onLinkDrag?.(handle.dataset.linkFrom!);
       return;
     }
     if (t.closest("[data-scene], [data-line]")) return;
@@ -228,6 +232,7 @@ export function MapView(p: MapViewProps) {
     drag.current = null;
     if (d?.kind !== "link") return;
     setArrow(null);
+    p.onLinkDrag?.(null);
     // The card under the pointer: the capture keeps the target on the map, so the point is asked.
     const under = document.elementFromPoint?.(e.clientX, e.clientY)?.closest<HTMLElement>("[data-scene]");
     const to = under?.dataset.scene;

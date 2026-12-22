@@ -8,15 +8,15 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Menu, MenuDivider, MenuItem, MenuLabel } from "@skillum/ui-kit";
+import { Menu, MenuDivider, MenuHeader, MenuItem, MenuLabel, Text } from "@skillum/ui-kit";
 import { Icon } from "./icons";
-import { tipRef, type MenuCommand, type MenuDividerEntry, type MenuEntry } from "./menus";
+import { tipRef, type MenuCommand, type MenuEntry, type PopupEntry } from "./menus";
 
 /** Props of {@link PopupMenu}. */
 export interface PopupMenuProps {
   /** The accessible name: «Действия со сценой». */
   label: string;
-  entries: (MenuEntry | MenuDividerEntry)[];
+  entries: PopupEntry[];
   /** Where the menu opens: a point in the viewport. */
   at: { x: number; y: number };
   onCommand: (command: MenuCommand, arg?: string) => void;
@@ -25,6 +25,8 @@ export interface PopupMenuProps {
   className?: string;
   /** A caption over the items: «Поля сценария» (card 5.8). */
   heading?: string;
+  /** A head with a title and a line under it: «Действие для перехода», «A → B · маршрут «…»» (cards 10.9, 10.22). */
+  head?: { title: string; meta?: string };
   /** Esc closes the menu without a choice: the field pick drops its frame (card 5.8). */
   onCancel?: () => void;
 }
@@ -32,7 +34,7 @@ export interface PopupMenuProps {
 /** Props of {@link MenuList}. */
 interface MenuListProps {
   label: string;
-  entries: (MenuEntry | MenuDividerEntry)[];
+  entries: PopupEntry[];
   run: (e: MenuEntry) => void;
   close: () => void;
   /** Esc: the menu is left without a choice. */
@@ -43,6 +45,7 @@ interface MenuListProps {
   style?: React.CSSProperties;
   autoFocus?: boolean;
   heading?: string;
+  head?: { title: string; meta?: string };
 }
 
 /**
@@ -79,9 +82,12 @@ function MenuList(p: MenuListProps) {
   let n = -1;
   return (
     <Menu size="sm" aria-label={p.label} className={p.className} style={p.style} onKeyDown={onKey} onContextMenu={(e) => e.preventDefault()}>
+      {p.head && <MenuHeader className="tb-simed-menuhead" title={p.head.title} meta={p.head.meta} />}
       {p.heading && <MenuLabel>{p.heading}</MenuLabel>}
       {p.entries.map((e, i) => {
         if (e.kind === "divider") return <MenuDivider key={`d${i}`} />;
+        if (e.kind === "label") return <MenuLabel key={`l${i}`}>{e.label}</MenuLabel>;
+        if (e.kind === "note") return <div key={`n${i}`} className="tb-simed-menunote"><Text variant="caption" tone="muted">{e.text}</Text></div>;
         n += 1;
         const k = n;
         const checkbox = e.checked !== undefined;
@@ -198,7 +204,7 @@ export function PopupMenu(p: PopupMenuProps) {
 
   return createPortal(
     <div ref={ref} className={p.className} style={{ position: "fixed", left: pos.x, top: pos.y, zIndex: 51 }}>
-      <MenuList label={p.label} entries={p.entries} run={run} close={close} cancel={p.onCancel} autoFocus heading={p.heading} style={{ whiteSpace: "nowrap" }} />
+      <MenuList label={p.label} entries={p.entries} run={run} close={close} cancel={p.onCancel} autoFocus heading={p.heading} head={p.head} style={{ whiteSpace: "nowrap" }} />
     </div>,
     document.body,
   );

@@ -96,6 +96,21 @@ export interface MenuDividerEntry {
   kind: "divider";
 }
 
+/** A caption of a group of items inside a menu: «Ведут в «Входящие»», «Создать» (card 10.22). */
+export interface MenuLabelEntry {
+  kind: "label";
+  label: string;
+}
+
+/** A line of explanation inside a menu, wrapped to the width of the menu (card 10.22). */
+export interface MenuNoteEntry {
+  kind: "note";
+  text: string;
+}
+
+/** What a menu opened at a point may hold: items, dividers, group captions and notes. */
+export type PopupEntry = MenuEntry | MenuDividerEntry | MenuLabelEntry | MenuNoteEntry;
+
 /** A menu of the menu bar. */
 export interface EditorMenu {
   title: string;

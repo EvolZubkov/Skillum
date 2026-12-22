@@ -162,6 +162,8 @@ export interface RouteSummaryProps {
   onRecord?: () => void;
   /** Why the route cannot be recorded now: the button stands disabled with it as its hint. */
   recordHint?: string | null;
+  /** An arrow of the route is being laid on the map: what it waits for (card 10.28). */
+  hint?: string | null;
 }
 
 /**
@@ -214,6 +216,15 @@ export function RouteSummary(p: RouteSummaryProps) {
       </FormField>
     </>
   );
+  // An arrow being laid (card 10.28): the route stays here with what the arrow waits for.
+  if (p.hint) {
+    return (
+      <>
+        {head}
+        <Text variant="body-s" tone="muted">{p.hint}</Text>
+      </>
+    );
+  }
   // A route without milestones (card 10.2): how to lay it; both ways belong to the map of stage Э8.
   if (!r.milestones.length) {
     return (

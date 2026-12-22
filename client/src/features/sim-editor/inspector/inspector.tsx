@@ -208,6 +208,8 @@ export interface InspectorProps {
   onRecordRoute?: (device: string, route: string) => void;
   /** Why a route of the device cannot be recorded now, or `null` (finding 2 of the Э8 acceptance). */
   recordHint?: (device: string) => string | null;
+  /** An arrow of the selected route is being laid on the map: what it waits for (card 10.28). */
+  routeHint?: string | null;
   /** Not 0: a font problem was gone to — the look opens with «Шрифты»; each new value opens it again (decision Э4-12). */
   lookFonts?: number;
   /** A preset was picked for a device: the window applies it, or asks first (decision Э4-19, card 9.10). */
@@ -620,6 +622,7 @@ export function Inspector(p: InspectorProps) {
             onOpenScene={(sc) => (p.onOpenRouteScene ? p.onOpenRouteScene(v.id, sc) : p.onSelect({ kind: "scene", device: v.id, scene: sc }))}
             onRecord={p.onRecordRoute ? () => p.onRecordRoute!(v.id, route.id) : undefined}
             recordHint={p.recordHint?.(v.id) ?? null}
+            hint={p.routeHint ?? null}
           />
         )}
         {!v && sel.kind === "section" && (

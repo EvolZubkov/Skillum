@@ -115,7 +115,7 @@ import { buildTree, defaultExpanded, openByDefault, routeColor, thumbOf, type Tr
 import { Icon } from "./icons";
 import { LeftPanel, type LeftTab } from "./left-panel";
 import { Menubar, type MenubarHandle } from "./menubar";
-import { editorMenus, type MenuCommand, type MenuDividerEntry, type MenuEntry } from "./menus";
+import { editorMenus, type MenuCommand, type MenuDividerEntry, type MenuEntry, type PopupEntry } from "./menus";
 import { readPanels, togglePart, writePanels, type PanelPrefs } from "./panels";
 import { PopupMenu } from "./popup-menu";
 import { saveStatus } from "./save-status";
@@ -245,12 +245,14 @@ const MAP_LATER = "Появится на следующих этапах ред�
 
 interface OpenMenu {
   label: string;
-  entries: (MenuEntry | MenuDividerEntry)[];
+  entries: PopupEntry[];
   at: { x: number; y: number };
   /** A menu of the canvas: what the line over the canvas says while it is open. */
   status?: StatusFact;
   /** A caption over the items (the field pick, card 5.8). */
   heading?: string;
+  /** A head with a title and a line under it (cards 10.9, 10.22). */
+  head?: { title: string; meta?: string };
   /** Esc in the menu: the field pick drops its frame (card 5.8). */
   onCancel?: () => void;
 }
@@ -417,6 +419,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const [linkAsk, setLinkAsk] = useState<{ device: string; from: string; to: string; at: { x: number; y: number }; route?: string; actions?: SceneAction[] } | null>(null);
   const linkRef = useRef(linkAsk);
   linkRef.current = linkAsk;
+  // The arrow of a new transition being drawn on the map: from which scene of which device (card 10.28).
+  const [linkDrag, setLinkDrag] = useState<{ device: string; from: string } | null>(null);
 
   const root = useMemo(() => buildTree(present), [present]);
   const autoOpen = useMemo(() => openByDefault(root), [root]);
@@ -1415,21 +1419,27 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     const r = v?.routes?.find((x) => x.id === route);
     if (!v || !r) return;
     const actions = actionsTo(doc, dev, from, to);
-    const toTitle = v.scenes.find((x) => x.id === to)?.title ?? to;
-    const KIND = { zone: "зона", key: "сочетание клавиш", menu: "пункт меню" } as const;
+    const sceneTitle = (id: string) => v.scenes.find((x) => x.id === id)?.title ?? id;
+    const toTitle = sceneTitle(to);
+    // How each action is done, as card 10.28 says it: «зона · клик».
+    const KIND = { zone: "зона · клик", key: "сочетание клавиш", menu: "пункт меню" } as const;
     const ICON = { zone: "mouse-pointer-click", key: "keyboard", menu: "square-menu" } as const;
     setLinkAsk({ device: dev, from, to, at, route, actions });
     setMenu({
       label: "Действие для перехода",
-      heading: `«${r.title}»: ведут в «${toTitle}»`,
+      head: { title: "Действие для перехода", meta: `${sceneTitle(from)} → ${toTitle} · маршрут «${r.title}»` },
       at,
       entries: [
+        { kind: "label", label: `Ведут в «${toTitle}»` },
         ...(actions.length
           ? actions.map((a, i): MenuEntry => ({ kind: "item", command: "linkAction", label: a.title, icon: ICON[a.kind], meta: KIND[a.kind], arg: String(i) }))
-          : [{ kind: "item", command: "linkAction", label: "Таких действий на сцене нет", disabled: "Действия, которые ведут в другие сцены, не предлагаются: их переход меняют в реакциях сцены" } as MenuEntry]),
+          : [{ kind: "item", command: "linkAction", label: "Таких действий на сцене нет", disabled: true } as MenuEntry]),
         { kind: "divider" },
+        { kind: "label", label: "Создать" },
         { kind: "item", command: "linkAction", label: "Новая зона…", icon: "square-dashed", disabled: MAP_LATER },
         { kind: "item", command: "linkAction", label: "Новое сочетание клавиш…", icon: "keyboard", disabled: MAP_LATER },
+        { kind: "divider" },
+        { kind: "note", text: "Действия, которые ведут в другие сцены, здесь не предлагаются: их переход меняют в реакциях сцены" },
       ],
     });
   };
@@ -1454,9 +1464,11 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     }
     if (routes.length === 1) { dispatch({ type: "select", where: { kind: "route", device: dev, route: routes[0].id } }); askAction(dev, routes[0].id, from, to, at); return; }
     setLinkAsk({ device: dev, from, to, at });
+    const v = doc.variants.find((x) => x.id === dev);
+    const sceneTitle = (id: string) => v?.scenes.find((x) => x.id === id)?.title ?? id;
     setMenu({
       label: "Для какого маршрута",
-      heading: "Для какого маршрута",
+      head: { title: "Для какого маршрута", meta: `${sceneTitle(from)} → ${sceneTitle(to)}` },
       at,
       entries: routes.map((r): MenuEntry => ({ kind: "item", command: "linkRoute", label: r.title, icon: "route", arg: r.id })),
     });
@@ -2060,6 +2072,14 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run, view, noScenes, openG, gBack]);
 
+  // An arrow of a route laid on the map (card 10.28): the inspector keeps the route and says what the arrow waits for.
+  const linkScene = (dev: string, id: string) => present.variants.find((v) => v.id === dev)?.scenes.find((x) => x.id === id)?.title ?? id;
+  const linkRoute = linkAsk?.route ? { device: linkAsk.device, route: linkAsk.route } : linkDrag ? { device: linkDrag.device, route: activeRouteOf(linkDrag.device) } : null;
+  const linkSel: Selection | null = linkRoute?.route ? { kind: "route", device: linkRoute.device, route: linkRoute.route } : null;
+  const linkHint = linkAsk?.route
+    ? `Стрелка «${linkScene(linkAsk.device, linkAsk.from)} → ${linkScene(linkAsk.device, linkAsk.to)}» ждёт действия: выберите его в меню на карте, Esc — отмена.`
+    : linkDrag ? `Тяните стрелку от «${linkScene(linkDrag.device, linkDrag.from)}» к другой сцене, Esc — отмена.` : null;
+
   const menus = editorMenus({
     recordHint: sel?.kind === "route" || sel?.kind === "milestone" ? (recordHintOf(sel.device) ?? false) : "Выделите маршрут в дереве",
     canSave: status.canSave,
@@ -2437,6 +2457,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           onSelect={(where) => dispatch({ type: "select", where })}
           onOpenScene={setMapScene}
           onLink={(from, to, at) => onMapLink(mapDev.id, from, to, at)}
+          onLinkDrag={(from) => setLinkDrag(from ? { device: mapDev.id, from } : null)}
           onAllRoutes={() => dispatch({ type: "select", where: { kind: "section", section: "routes", device: present.variants.length > 1 ? mapDev.id : undefined } })}
         />
       );
@@ -2679,7 +2700,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           <aside className="tb-simed-right">
             <Inspector
               scenario={present}
-              selection={pipette ? pipette.sel : sel}
+              selection={pipette ? pipette.sel : linkSel ?? sel}
+              routeHint={linkSel ? linkHint : null}
               pipette={pipetteHost}
               onRenameScene={(d, x, title) => apply("Переименовать сцену", (doc) => renameScene(doc, d, x, title))}
               onMakeStart={(d, x) => apply("Сделать сцену стартовой", (doc) => setStartScene(doc, d, x))}
@@ -2847,7 +2869,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         tabIndex={-1}
         onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; if (files.length) void upload.load(files); }}
       />
-      {menu && <PopupMenu label={menu.label} heading={menu.heading} entries={menu.entries} at={menu.at} onCommand={run} onClose={closeMenu} onCancel={menu.onCancel} />}
+      {menu && <PopupMenu label={menu.label} heading={menu.heading} head={menu.head} entries={menu.entries} at={menu.at} onCommand={run} onClose={closeMenu} onCancel={menu.onCancel} />}
 
       <ModalDialog
         open={askDelete !== null}
