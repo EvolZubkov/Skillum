@@ -14,7 +14,7 @@ import {
   MousePointerClick, Scan, Zap, Eye, EyeOff, Crop, FolderInput, Folder, FolderOpen, Images, ArrowLeft, List, ChevronLeft,
   Loader, Check, GripVertical, UserPen, AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal,
   AlignCenterHorizontal, AlignEndHorizontal, AlignVerticalSpaceAround, Split, CornerDownRight, CircleDashed, ListX, Regex, Bold, Italic, TextAlignStart, TextAlignCenter, TextAlignEnd, Pipette, Type, RefreshCw,
-  ListOrdered, Focus, Flag, FlaskConical, PanelTop, Info, Map as MapIcon, ArrowRightLeft, LogIn, LogOut, Funnel,
+  ListOrdered, Focus, Flag, FlaskConical, PanelTop, Info, Map as MapIcon, ArrowRightLeft, LogIn, LogOut, Funnel, Search,
   type LucideProps,
 } from "lucide-react";
 
@@ -31,7 +31,7 @@ const ICONS: Record<string, ComponentType<LucideProps>> = {
   "layout-grid": LayoutGrid, "list-checks": ListChecks, maximize: Maximize, minus: Minus, monitor: Monitor,
   "monitor-play": MonitorPlay, "monitor-smartphone": MonitorSmartphone, "mouse-pointer-2": MousePointer2, palette: Palette,
   "panel-left": PanelLeft, "panel-right": PanelRight, pentagon: Pentagon, plus: Plus, "rectangle-ellipsis": RectangleEllipsis,
-  "redo-2": Redo2, map: MapIcon, "arrow-right-left": ArrowRightLeft, "log-in": LogIn, "log-out": LogOut, funnel: Funnel, route: Route, save: Save, scissors: Scissors, "settings-2": Settings2, sparkles: Sparkles, square: Square,
+  "redo-2": Redo2, map: MapIcon, "arrow-right-left": ArrowRightLeft, "log-in": LogIn, "log-out": LogOut, funnel: Funnel, search: Search, route: Route, save: Save, scissors: Scissors, "settings-2": Settings2, sparkles: Sparkles, square: Square,
   "square-dashed": SquareDashed, "square-dashed-mouse-pointer": SquareDashedMousePointer, "square-menu": SquareMenu,
   "square-mouse-pointer": SquareMousePointer, "square-play": SquarePlay, target: Target, "text-cursor-input": TextCursorInput,
   "trash-2": Trash2, "triangle-alert": TriangleAlert, "undo-2": Undo2, upload: Upload, waypoints: Waypoints, x: X,

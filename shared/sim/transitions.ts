@@ -143,7 +143,7 @@ export function sceneTransitions(s: Scenario, scene: Scene, scenes: Set<string>)
   const id = scene.id;
   fromReactions(id, { kind: "enter" }, scene.onEnter, scenes, out);
   for (const z of scene.zones ?? []) fromReactions(id, { kind: "zone", zone: z.id, title: z.title ?? z.id }, z, scenes, out);
-  for (const k of scene.keys ?? []) fromReactions(id, { kind: "key", key: k.id, title: k.title && k.title !== k.keys ? `${k.keys} · ${k.title}` : k.keys }, k, scenes, out);
+  for (const k of scene.keys ?? []) fromReactions(id, { kind: "key", key: k.id, title: k.keys }, k, scenes, out);
   const fields = new Map((s.fields ?? []).map((f) => [f.id, f]));
   for (const p of scene.fields ?? []) {
     fromReactions(id, { kind: "field", field: p.field, title: fields.get(p.field)?.title ?? p.field }, p.onCommit, scenes, out);

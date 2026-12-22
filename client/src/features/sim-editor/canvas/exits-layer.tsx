@@ -13,12 +13,17 @@
  * gutters for them ({@link exitsGutter}). Plaques that do not fit the height of the frame go on below it.
  *
  * On the canvas of a scene the layer edits too (step 2 of PLAN_sim_transitions.md; cards 6.17–6.19): a click on a link
- * selects it — thicker, in the accent colour, with markers on its ends, the plaque of its target outlined; the marker of
- * the end of a «Перейти на сцену» dropped on another plaque changes its scene, the marker of the start dropped on
- * another zone moves the reaction there. A selected zone or key binding has a port: a link pulled from it to a plaque
- * adds a reaction, «В какую ветку» asks for the branch of an event with conditions. While a link is pulled the column
- * ends with «Выход на сцену…», which opens the scenes of the device. Esc drops the pull. The second level of the map
- * shows the layer without `edit`: nothing there changes the scenario.
+ * selects it, over a zone too (decision К2) — thicker, in the accent colour, with markers on its ends, the plaque of its
+ * target outlined; the marker of the end of a «Перейти на сцену» dropped on another plaque changes its scene, the marker
+ * of the start dropped on another zone or field place moves the reaction there (cards 6.20, 6.21; decisions К3, К7): a
+ * field place inside a zone wins, a zone that copies text and a field place the participant does not commit take no
+ * link (К4), an event with conditions asks «В какую ветку». The start of a link from a key binding, a menu or entering
+ * the scene does not move: the reaction changes its source. A selected zone, field place or key binding has a port: a
+ * link pulled from it to a plaque adds a reaction, «В какую ветку» asks for the branch of an event with conditions.
+ * While a link is pulled the column ends with «Выход на сцену…», which opens the scenes of the device beside the column;
+ * the dashed link stays while they are picked (К8). The ends of the links that meet at one plaque spread along its left
+ * edge, so a click near the plaque picks the link it means (К10). Esc drops the pull. The second level of the map shows
+ * the layer without `edit`: nothing there changes the scenario.
  */
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { Box, Effect, Scenario, Scene, Variant } from "@shared/sim/contract";
@@ -30,7 +35,8 @@ import type { Selection } from "../document/selection";
 import type { SceneEvent } from "../document/reactions";
 import type { BranchAt } from "../document/references";
 import {
-  addExit, exitAddr, exitBranch, exitEffect, moveExitSource, retargetExit, type ExitAddr,
+  addExit, exitAddr, exitBranch, exitEffect, moveExitBranch, moveExitSource, retargetExit, takesExit,
+  type ExitAddr, type ExitBranchRow, type ExitSource,
 } from "../document/exit-edit";
 import { eventTitle } from "../reactions/reactions-model";
 import { Icon } from "../window/icons";
@@ -70,6 +76,8 @@ const ROW = 32;
 const EDGE = 14;
 const KEY_W = 120;
 const ENTRY_LEN = 18;
+const END_STEP = 7;
+const END_SPREAD = 10;
 
 /** One placed plaque of an exit. */
 interface Placed {
@@ -121,8 +129,8 @@ function menuBox(scene: Scene, menu: string, item?: string): Box | undefined {
 export interface ExitsEdit {
   /** The selection of the window: a selected link is drawn so. */
   selection: Selection | null;
-  /** The selected zone or key binding of the scene: its port pulls a new link (card 6.18). */
-  port: { zone: string } | { key: string } | null;
+  /** The selected zone, field place or key binding of the scene: its port pulls a new link (card 6.18). */
+  port: { zone: string } | { field: string } | { key: string } | null;
   onSelect: (sel: Selection) => void;
   /** One edit of the history; `select` — what is selected after it. */
   apply: (label: string, run: (s: Scenario) => Scenario | null, select?: Selection) => void;
@@ -134,13 +142,82 @@ type Pull =
   | { mode: "new"; event: SceneEvent; from: [number, number]; at: [number, number]; over: string | null }
   /** The end of a selected «Перейти на сцену». */
   | { mode: "end"; t: Transition; from: [number, number]; at: [number, number]; over: string | null }
-  /** The start of a selected link from a zone. */
+  /** The start of a selected link from a zone or a field place; `over` — a source key ({@link startKey}). */
   | { mode: "start"; t: Transition; to: [number, number]; at: [number, number]; over: string | null };
 
-/** A menu the layer opened after a pull: the scenes of «Выход на сцену…» or «В какую ветку». */
+/** The ends of a link the layer keeps drawn while its menu is open, scene units. */
+type Ghost = [[number, number], [number, number]];
+
+/** A menu the layer opened after a pull: the scenes of «Выход на сцену…», «В какую ветку» of a new or a moved link. */
 type Ask =
-  | { kind: "scene"; pull: Extract<Pull, { mode: "new" | "end" }>; client: { x: number; y: number } }
-  | { kind: "branch"; event: SceneEvent; effect: Effect; client: { x: number; y: number } };
+  | { kind: "scene"; pull: Extract<Pull, { mode: "new" | "end" }> }
+  | { kind: "branch"; event: SceneEvent; effect: Effect; ghost: Ghost }
+  | { kind: "move"; a: ExitAddr; to: ExitSource; t: Transition; ghost: Ghost };
+
+/** The key of a source the start of a link is dropped on: `zone:<id>` or `field:<id>`. */
+export const startKey = (src: ExitSource): string => ("zone" in src ? `zone:${src.zone}` : `field:${src.field}`);
+
+/**
+ * The source a key names.
+ *
+ * @param key - `zone:<id>` or `field:<id>`.
+ * @returns The source.
+ */
+export function startOfKey(key: string): ExitSource {
+  return key.startsWith("field:") ? { field: key.slice(6) } : { zone: key.slice(5) };
+}
+
+/**
+ * The source under a point of the frame for the start of a link (cards 6.17, 6.20; decisions К3, К4): a field place
+ * inside a zone wins over it; the uppermost one wins among zones and among fields. A zone that copies text and a field
+ * place the participant does not commit take no link: they come back with `ok: false`, for the cursor «нельзя».
+ *
+ * @param s - The scenario.
+ * @param scene - The scene.
+ * @param pt - The point, scene units.
+ * @returns The source and whether it takes a link, or `null` over nothing.
+ */
+export function sourceAt(s: Scenario, scene: Scene, pt: [number, number]): { src: ExitSource; ok: boolean } | null {
+  const inside = (b: Box | undefined) => !!b && pt[0] >= b.x && pt[0] <= b.x + b.w && pt[1] >= b.y && pt[1] <= b.y + b.h;
+  const fs = scene.fields ?? [];
+  for (let i = fs.length - 1; i >= 0; i -= 1) {
+    if (inside(frameOf(s, scene, { kind: "field", id: fs[i].field }))) return { src: { field: fs[i].field }, ok: fs[i].editable !== false };
+  }
+  const zs = scene.zones ?? [];
+  for (let i = zs.length - 1; i >= 0; i -= 1) {
+    if (inside(frameOf(s, scene, { kind: "zone", id: zs[i].id }))) return { src: { zone: zs[i].id }, ok: zs[i].copyText === undefined };
+  }
+  return null;
+}
+
+/**
+ * The ends of the links that meet at one plaque, along its left edge (decision К10): a step apart around its middle;
+ * more links than fit share the spread.
+ *
+ * @param n - How many links meet there.
+ * @param step - The step, scene units.
+ * @param spread - The most an end moves from the middle, scene units.
+ * @returns The offset of each end from the middle.
+ */
+export function endOffsets(n: number, step: number, spread: number): number[] {
+  const d = n > 1 ? Math.min(step, (spread * 2) / (n - 1)) : 0;
+  return Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * d);
+}
+
+/**
+ * The note of a row of «В какую ветку» (card 6.21): the link the branch makes now, which a new one replaces.
+ *
+ * @param v - The device.
+ * @param row - The row.
+ * @returns «→ «сцена»», «Завершить прогон», «Провал» or «нет перехода».
+ */
+export function branchRowMeta(v: Variant, row: ExitBranchRow): string {
+  const e = row.exit;
+  if (!e) return "нет перехода";
+  if ("goto" in e) return `→ «${v.scenes.find((x) => x.id === e.goto)?.title ?? e.goto}»`;
+  if ("finish" in e) return "Завершить прогон";
+  return "Провал";
+}
 
 /** The key of the plaque «Выход на сцену…». */
 const NEW_EXIT = "new";
@@ -240,35 +317,37 @@ export function ExitsLayer(p: ExitsLayerProps) {
   const newY = rows.size ? Math.max(lastY + u(ROW), size.h - u(EDGE)) : size.h / 2;
   const pulling = pull && pull.mode !== "start" ? pull : ask?.kind === "scene" ? ask.pull : null;
   const showNew = !!pulling;
+  // The ends of the links at each plaque, spread along its left edge (decision К10).
+  const endY = new Map<Transition, number>();
+  for (const e of exits) {
+    const y = rows.get(targetKey(e.to)) ?? size.h / 2;
+    const off = endOffsets(e.via.length, u(END_STEP), u(END_SPREAD));
+    e.via.forEach((t, i) => endY.set(t, y + off[i]));
+  }
   const markSize = u(10);
   const markers = [...new Set(exits.map((e) => targetColor(e.to)).concat("var(--ou-neutral-900)", "var(--ou-accent-default)"))];
   const markerId = (c: string) => `tb-simed-exit-arrow-${markers.indexOf(c)}`;
   const pct = (x: number, total: number) => `${(x / total) * 100}%`;
   const enterUsed = exits.some((e) => e.via.some((t) => t.source.kind === "enter"));
 
-  // A link crosses the zones of the frame: over a zone the press goes on to the canvas, which selects the zone.
-  const onZone = (ev: React.MouseEvent) => {
-    const r = holder.current?.getBoundingClientRect();
-    if (!r || !r.width || !r.height) return false;
-    const pt: [number, number] = [((ev.clientX - r.left) / r.width) * size.w, ((ev.clientY - r.top) / r.height) * size.h];
-    return (scene.zones ?? []).some((z) => {
-      const bx = frameOf(s, scene, { kind: "zone", id: z.id });
-      return !!bx && pt[0] >= bx.x && pt[0] <= bx.x + bx.w && pt[1] >= bx.y && pt[1] <= bx.y + bx.h;
-    });
-  };
+  // The link being re-based or re-targeted, while it is pulled or its menu is open: it follows the pull instead. The
+  // transitions are derived again on every render, so the link is matched by its reaction, not by identity.
+  const reshaped: Transition | null = pull && pull.mode !== "new" ? pull.t
+    : ask?.kind === "scene" && ask.pull.mode === "end" ? ask.pull.t
+      : ask?.kind === "move" ? ask.t : null;
   const lines: React.ReactNode[] = [];
   const marks: React.ReactNode[] = [];
   let n = 0;
   for (const e of exits) {
-    const y2 = rows.get(targetKey(e.to)) ?? size.h / 2;
     const color = targetColor(e.to);
     for (const t of e.via) {
       const [x1, y1] = from(t);
+      const y2 = endY.get(t) ?? size.h / 2;
       const cond = isConditional(t);
       const tip = `${transitionEvent(s, v, t)} → ${targetTitle(v, t.to)}${transitionCondition(s, t) ? ` — ${transitionCondition(s, t)}` : ""}`;
       const sel = t === selected;
       // The link being re-based follows the pointer instead.
-      const moved = pull && pull.mode !== "new" && pull.t === t;
+      const moved = !!reshaped && isExitSelected(exitSelection(v.id, reshaped), t);
       if (!moved) {
         lines.push(
           <g key={`l${n}`}>
@@ -285,9 +364,10 @@ export function ExitsLayer(p: ExitsLayerProps) {
               <line
                 className="tb-simed-exitlink__hit"
                 x1={x1} y1={y1} x2={endX} y2={y2}
-                onPointerDown={(ev) => { if (!onZone(ev)) ev.stopPropagation(); }}
-                onDoubleClick={(ev) => { if (!onZone(ev)) ev.stopPropagation(); }}
-                onClick={(ev) => { if (onZone(ev)) return; ev.stopPropagation(); ed.onSelect(exitSelection(v.id, t)); }}
+                // A click on a link selects it, over a zone too (decision К2): the zone is picked beside the link.
+                onPointerDown={(ev) => ev.stopPropagation()}
+                onDoubleClick={(ev) => ev.stopPropagation()}
+                onClick={(ev) => { ev.stopPropagation(); ed.onSelect(exitSelection(v.id, t)); }}
               >
                 <title>{tip}</title>
               </line>
@@ -326,19 +406,20 @@ export function ExitsLayer(p: ExitsLayerProps) {
     if (!r || !r.width || !r.height) return [0, 0];
     return [((cx - r.left) / r.width) * size.w, ((cy - r.top) / r.height) * size.h];
   };
-  const zoneAt = (pt: [number, number]): string | null => {
-    const zs = scene.zones ?? [];
-    for (let i = zs.length - 1; i >= 0; i -= 1) {
-      const b = frameOf(s, scene, { kind: "zone", id: zs[i].id });
-      if (b && pt[0] >= b.x && pt[0] <= b.x + b.w && pt[1] >= b.y && pt[1] <= b.y + b.h) return zs[i].id;
-    }
-    return null;
+  /** The source under a point for the start of a link: its key, and `blocked` over one that takes no link. */
+  const startAt = (pt: [number, number]): { key: string | null; blocked: boolean } => {
+    const hit = sourceAt(s, scene, pt);
+    if (!hit) return { key: null, blocked: false };
+    return hit.ok && takesExit(s, v.id, scene.id, hit.src) ? { key: startKey(hit.src), blocked: false } : { key: null, blocked: true };
   };
   const exitByKey = (k: string) => exits.find((e) => targetKey(e.to) === k);
-  /** What a pull may be dropped on: any plaque for a new link, another scene for an end, another zone for a start. */
+  /** The key of the source a link starts at now, when it is a zone or a field place. */
+  const ownSource = (t: Transition): string | null =>
+    t.source.kind === "zone" ? startKey({ zone: t.source.zone }) : t.source.kind === "field" ? startKey({ field: t.source.field }) : null;
+  /** What a pull may be dropped on: any plaque for a new link, another scene for an end, another source for a start. */
   const dropOk = (pl: Pull, k: string | null): string | null => {
     if (!k) return null;
-    if (pl.mode === "start") return pl.t.source.kind === "zone" && pl.t.source.zone === k ? null : k;
+    if (pl.mode === "start") return ownSource(pl.t) === k ? null : k;
     if (k === NEW_EXIT) return k;
     const e = exitByKey(k);
     if (!e) return null;
@@ -346,39 +427,58 @@ export function ExitsLayer(p: ExitsLayerProps) {
     return k;
   };
   const addrOf = (event: SceneEvent) => ({ device: v.id, scene: scene.id, event });
-  /** A new reaction of an event: at once, or after «В какую ветку» (card 6.18). */
-  const commitNew = (event: SceneEvent, effect: Effect, client: { x: number; y: number }) => {
+  /** A new reaction of an event: at once, or after «В какую ветку» (card 6.18); `ghost` — the link kept meanwhile. */
+  const commitNew = (event: SceneEvent, effect: Effect, ghost: Ghost) => {
     if (!ed) return;
     const b = exitBranch(s, v.id, scene.id, event);
     if (!b) return;
-    if (b.ask) { setAsk({ kind: "branch", event, effect, client }); return; }
+    if (b.ask) { setAsk({ kind: "branch", event, effect, ghost }); return; }
     ed.apply("Добавить переход", (d) => addExit(d, addrOf(event), effect));
   };
+  /** The link that a moved start makes in a document, selected after the move. */
+  const movedSelection = (doc: Scenario | null, to: ExitSource, t: Transition): Selection => {
+    const nv = doc?.variants.find((x) => x.id === v.id);
+    const key = startKey(to);
+    const moved = nv && deviceTransitions(doc!, nv).all.find((x) => x.from === scene.id && ownSource(x) === key && targetKey(x.to) === targetKey(t.to));
+    if (moved) return exitSelection(v.id, moved);
+    return "zone" in to ? { kind: "zone", device: v.id, scene: scene.id, zone: to.zone } : { kind: "fieldPlace", device: v.id, scene: scene.id, field: to.field };
+  };
+  const MOVE_LABEL = "Перенести начало перехода";
+  /** The plaque height of a target, for a link kept drawn while a menu is open. */
+  const plaqueY = (to: Transition["to"]) => rows.get(targetKey(to)) ?? size.h / 2;
   const retarget = (t: Transition, to: string) => {
     const a = exitAddr(v.id, t);
     if (ed && a) ed.apply("Изменить сцену перехода", (d) => retargetExit(d, a, to), exitSelection(v.id, t));
   };
-  const drop = (cur: Pull, client: { x: number; y: number }) => {
+  const drop = (cur: Pull) => {
     if (!ed || !cur.over) return;
     if (cur.mode === "start") {
       const a: ExitAddr | null = exitAddr(v.id, cur.t);
-      const zone = cur.over;
-      const next = a && moveExitSource(s, a, zone);
-      if (!a || !next) return;
-      const nv = next.variants.find((x) => x.id === v.id);
-      const moved = nv && deviceTransitions(next, nv).all.find((t) => t.from === scene.id && t.source.kind === "zone" && t.source.zone === zone && targetKey(t.to) === targetKey(cur.t.to));
-      ed.apply("Перенести переход на другую зону", (d) => moveExitSource(d, a, zone), moved ? exitSelection(v.id, moved) : { kind: "zone", device: v.id, scene: scene.id, zone });
+      if (!a) return;
+      const to = startOfKey(cur.over);
+      // The same rules as a new link (decision К7): an event with conditions asks for the branch.
+      const b = moveExitBranch(s, a, to);
+      if (!b) return;
+      if (b.ask) {
+        const at = (() => {
+          const box = frameOf(s, scene, "zone" in to ? { kind: "zone", id: to.zone } : { kind: "field", id: to.field });
+          return box ? [box.x + box.w, box.y + box.h / 2] as [number, number] : cur.at;
+        })();
+        setAsk({ kind: "move", a, to, t: cur.t, ghost: [at, [endX, plaqueY(cur.t.to)]] });
+        return;
+      }
+      ed.apply(MOVE_LABEL, (d) => moveExitSource(d, a, to), movedSelection(moveExitSource(s, a, to), to, cur.t));
       return;
     }
-    if (cur.over === NEW_EXIT) { setAsk({ kind: "scene", pull: cur, client }); return; }
+    if (cur.over === NEW_EXIT) { setAsk({ kind: "scene", pull: cur }); return; }
     const e = exitByKey(cur.over);
     if (!e) return;
     if (cur.mode === "end") { if ("scene" in e.to) retarget(cur.t, e.to.scene); return; }
-    commitNew(cur.event, effectOfExit(s, v.id, e), client);
+    commitNew(cur.event, effectOfExit(s, v.id, e), [cur.from, [endX, plaqueY(e.to)]]);
   };
   // The pointer is followed by the window while a link is pulled: the press may leave the layer.
-  const live = useRef({ toScene, zoneAt, dropOk, drop });
-  live.current = { toScene, zoneAt, dropOk, drop };
+  const live = useRef({ toScene, startAt, dropOk, drop });
+  live.current = { toScene, startAt, dropOk, drop };
   const pullRef = useRef<Pull | null>(null);
   pullRef.current = pull;
   const pulled = pull !== null;
@@ -389,15 +489,21 @@ export function ExitsLayer(p: ExitsLayerProps) {
       if (!cur) return;
       const h = live.current;
       const at = h.toScene(ev.clientX, ev.clientY);
-      const over = cur.mode === "start"
-        ? h.zoneAt(at)
-        : (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest<HTMLElement>("[data-exit]")?.dataset.exit ?? null;
+      let over: string | null;
+      if (cur.mode === "start") {
+        const hit = h.startAt(at);
+        over = hit.key;
+        // A zone that copies text or a field place without input takes no link: the cursor says so (decision К4).
+        document.body.style.cursor = hit.blocked ? "not-allowed" : "grabbing";
+      } else {
+        over = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest<HTMLElement>("[data-exit]")?.dataset.exit ?? null;
+      }
       setPull({ ...cur, at, over: h.dropOk(cur, over) } as Pull);
     };
-    const up = (ev: PointerEvent) => {
+    const up = () => {
       const cur = pullRef.current;
       setPull(null);
-      if (cur) live.current.drop(cur, { x: ev.clientX, y: ev.clientY });
+      if (cur) live.current.drop(cur);
     };
     // Esc drops the pull, and only the pull: the window keeps its selection (cards 6.17, 6.18).
     const key = (ev: KeyboardEvent) => {
@@ -410,6 +516,7 @@ export function ExitsLayer(p: ExitsLayerProps) {
     window.addEventListener("pointerup", up);
     window.addEventListener("keydown", key, true);
     return () => {
+      document.body.style.cursor = "";
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("keydown", key, true);
@@ -423,12 +530,15 @@ export function ExitsLayer(p: ExitsLayerProps) {
     setPull(next);
   };
 
-  // The port of the selected zone or key binding: the right edge of the zone, the top of the plaque of the key.
+  // The port of the selected zone, field place or key binding: the right edge of the zone or the place, the top of the
+  // plaque of the key. A source that takes no link has none (decision К4).
   const port: { event: SceneEvent; at: [number, number] } | null = (() => {
     if (!ed?.port) return null;
-    if ("zone" in ed.port) {
-      const b = frameOf(s, scene, { kind: "zone", id: ed.port.zone });
-      return b ? { event: { zone: ed.port.zone }, at: [b.x + b.w, b.y + b.h / 2] } : null;
+    if ("zone" in ed.port || "field" in ed.port) {
+      const event: ExitSource = "zone" in ed.port ? { zone: ed.port.zone } : { field: ed.port.field };
+      if (!takesExit(s, v.id, scene.id, event)) return null;
+      const b = frameOf(s, scene, "zone" in event ? { kind: "zone", id: event.zone } : { kind: "field", id: event.field });
+      return b ? { event, at: [b.x + b.w, b.y + b.h / 2] } : null;
     }
     const id = ed.port.key;
     if (!keys.some((kb) => kb.id === id)) return null;
@@ -436,9 +546,17 @@ export function ExitsLayer(p: ExitsLayerProps) {
     return { event: { key: id }, at: [x, y - u(14)] };
   })();
 
+  // The menus open beside the column of plaques, from the top of the frame (decision К8).
+  const column = (() => {
+    const r = holder.current?.getBoundingClientRect();
+    if (!r) return undefined;
+    const left = r.right + PLAQUE_GAP;
+    return { left, right: left + plaqueWidth(p.gutter), y: r.top };
+  })();
   const askMenu = (() => {
     if (!ask || !ed) return null;
     const close = () => setAsk(null);
+    const at = column ? { x: column.right, y: column.y } : { x: 0, y: 0 };
     if (ask.kind === "scene") {
       const pl = ask.pull;
       const already = new Set(exits.flatMap((e) => ("scene" in e.to ? [e.to.scene] : [])));
@@ -456,11 +574,6 @@ export function ExitsLayer(p: ExitsLayerProps) {
           entries.push({ kind: "label", label: st.title });
           entries.push(...list.map((x) => item(x.id, x.title ?? x.id)));
         }
-        const rest = v.scenes.filter((x) => !x.stage || !stages.some((st) => st.id === x.stage));
-        if (rest.length) {
-          entries.push({ kind: "label", label: "Без этапа" });
-          entries.push(...rest.map((x) => item(x.id, x.title ?? x.id)));
-        }
       } else entries.push(...v.scenes.map((x) => item(x.id, x.title ?? x.id)));
       const meta = pl.mode === "end" ? transitionEvent(s, v, pl.t) : eventTitle(s, scene, pl.event);
       return (
@@ -468,40 +581,53 @@ export function ExitsLayer(p: ExitsLayerProps) {
           label="Перейти на сцену"
           head={{ title: "Перейти на сцену", meta }}
           entries={entries}
-          at={ask.client}
-          typeahead
+          at={at}
+          anchor={column}
+          search
           onClose={close}
           onCommand={(_cmd, id) => {
             if (!id) return;
             if (pl.mode === "end") retarget(pl.t, id);
-            else commitNew(pl.event, { goto: id }, ask.client);
+            else commitNew(pl.event, { goto: id }, [pl.from, [endX, newY]]);
           }}
         />
       );
     }
-    const b = exitBranch(s, v.id, scene.id, ask.event);
+    const event: SceneEvent = ask.kind === "branch" ? ask.event : ask.to;
+    const b = ask.kind === "branch" ? exitBranch(s, v.id, scene.id, event) : moveExitBranch(s, ask.a, ask.to);
     if (!b || !b.ask) return null;
-    const field = typeof ask.event === "object" && "field" in ask.event ? ask.event.field : undefined;
-    const entries: MenuEntry[] = b.branches.map(({ at, when }) => ({
-      kind: "item", command: "exitBranch", arg: String(at),
-      label: at === "otherwise" ? "Иначе" : `Ветка ${at + 1}: ${when !== undefined ? `если ${conditionText(s, when, field)}` : "без условия"}`,
+    const field = typeof event === "object" && "field" in event ? event.field : undefined;
+    const entries: MenuEntry[] = b.branches.map((row) => ({
+      kind: "item", command: "exitBranch", arg: String(row.at), meta: branchRowMeta(v, row),
+      label: row.at === "otherwise" ? "Иначе" : `Ветка ${row.at + 1}: ${row.when !== undefined ? `если ${conditionText(s, row.when, field)}` : "без условия"}`,
     }));
-    const { event, effect } = ask;
+    const target = ask.kind === "branch"
+      ? ("goto" in ask.effect ? `«${titleOf(ask.effect.goto)}»` : "finish" in ask.effect ? "«Завершить прогон»" : "«Провал»")
+      : `«${targetTitle(v, ask.t.to)}»`;
     return (
       <PopupMenu
         label="В какую ветку"
-        head={{ title: "В какую ветку", meta: eventTitle(s, scene, event) }}
+        head={{ title: "В какую ветку", meta: `${eventTitle(s, scene, event)} → ${target}` }}
         entries={entries}
-        at={ask.client}
+        at={at}
+        anchor={column}
         onClose={close}
         onCommand={(_cmd, arg) => {
           if (arg === undefined) return;
-          const at: BranchAt = arg === "otherwise" ? "otherwise" : Number(arg);
-          ed.apply("Добавить переход", (d) => addExit(d, addrOf(event), effect, at));
+          const where: BranchAt = arg === "otherwise" ? "otherwise" : Number(arg);
+          if (ask.kind === "branch") { const { effect } = ask; ed.apply("Добавить переход", (d) => addExit(d, addrOf(event), effect, where)); return; }
+          const { a, to, t } = ask;
+          ed.apply(MOVE_LABEL, (d) => moveExitSource(d, a, to, where), movedSelection(moveExitSource(s, a, to, where), to, t));
         }}
       />
     );
   })();
+  // The link kept drawn while a menu of the layer is open (decision К8): to «Выход на сцену…», to the plaque it was
+  // dropped on, from the source a start was moved to.
+  const ghost: Ghost | null = pull
+    ? null
+    : ask?.kind === "scene" ? [ask.pull.from, [endX, newY]] : ask ? ask.ghost : null;
+  const movedAway = ask?.kind === "move" ? ask.t : null;
 
   const open = (scene: string | null) => {
     const on = { onPointerDown: (ev: React.PointerEvent) => ev.stopPropagation() };
@@ -548,11 +674,11 @@ export function ExitsLayer(p: ExitsLayerProps) {
           );
         })}
         {lines}
-        {ed && selected && !pull && (() => {
+        {ed && selected && !reshaped && (() => {
           const [x1, y1] = from(selected);
-          const y2 = rows.get(targetKey(selected.to)) ?? size.h / 2;
+          const y2 = endY.get(selected) ?? size.h / 2;
           const r = u(6);
-          const movable = selected.source.kind === "zone" && exitAddr(v.id, selected) !== null;
+          const movable = ownSource(selected) !== null && exitAddr(v.id, selected) !== null;
           const endable = "scene" in selected.to && exitAddr(v.id, selected) !== null;
           return (
             <>
@@ -561,7 +687,7 @@ export function ExitsLayer(p: ExitsLayerProps) {
                 cx={x1} cy={y1} r={r}
                 onPointerDown={movable ? (ev) => startPull(ev, { mode: "start", t: selected, to: [endX, y2], at: [x1, y1], over: null }) : (ev) => ev.stopPropagation()}
               >
-                <title>{movable ? "Потяните на другую зону, чтобы перенести реакцию" : "Начало связи"}</title>
+                <title>{movable ? "Потяните на другую зону или место поля, чтобы перенести реакцию" : "Источник меняется в реакции"}</title>
               </circle>
               {endable && (
                 <circle
@@ -576,9 +702,17 @@ export function ExitsLayer(p: ExitsLayerProps) {
           );
         })()}
         {pull && pull.mode === "start" && pull.over && (() => {
-          const b = frameOf(s, scene, { kind: "zone", id: pull.over });
+          const src = startOfKey(pull.over);
+          const b = frameOf(s, scene, "zone" in src ? { kind: "zone", id: src.zone } : { kind: "field", id: src.field });
           return b ? <rect className="tb-simed-exits__zonedrop" x={b.x} y={b.y} width={b.w} height={b.h} /> : null;
         })()}
+        {ghost && (
+          <line
+            className="tb-simed-exitlink is-drag"
+            x1={ghost[0][0]} y1={ghost[0][1]} x2={ghost[1][0]} y2={ghost[1][1]}
+            markerEnd={`url(#${markerId("var(--ou-accent-default)")})`}
+          />
+        )}
         {pull && (
           <line
             className="tb-simed-exitlink is-drag"
@@ -652,7 +786,21 @@ export function ExitsLayer(p: ExitsLayerProps) {
           onPointerDown={(ev) => startPull(ev, { mode: "new", event: port.event, from: port.at, at: port.at, over: null })}
         />
       )}
-      {askMenu}
+      {askMenu && (
+        // The menu is portalled to the page, yet its React events still bubble through the layer to the canvas, which
+        // would take a press on an item for a click on the scene and drop the selection: they stop here.
+        <span
+          style={{ display: "contents" }}
+          onPointerDown={(ev) => ev.stopPropagation()}
+          onMouseDown={(ev) => ev.stopPropagation()}
+          onClick={(ev) => ev.stopPropagation()}
+          onDoubleClick={(ev) => ev.stopPropagation()}
+          onContextMenu={(ev) => ev.stopPropagation()}
+          onKeyDown={(ev) => ev.stopPropagation()}
+        >
+          {askMenu}
+        </span>
+      )}
     </div>
   );
 }

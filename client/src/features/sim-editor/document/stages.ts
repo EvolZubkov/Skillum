@@ -91,6 +91,54 @@ export function addStage(s: Scenario, opts: { before?: string; title?: string } 
   return { scenario: { ...s, stages: list }, id };
 }
 
+/** What {@link withStagedScenes} did: the document and how many scenes went to which stage. */
+export interface StagedScenes {
+  /** The document with every scene in a stage. */
+  scenario: Scenario;
+  /** How many scenes had no stage, over every device. */
+  moved: number;
+  /** The stage they went to: the first one. */
+  stage: StageDef;
+}
+
+/**
+ * Puts the scenes without a stage into the first stage (plan «Переходы», decision К6, П-11). In the editor a scene
+ * is never left without a stage once the scenario has stages (adding the first stage takes every scene); such a
+ * scene comes only from a stored document or a file, so the editor calls this when it opens one. A scene whose
+ * stage is not among the stages counts as one without a stage. The moved scenes go to the end of the first stage
+ * on their device, in their own order; the other scenes keep theirs.
+ *
+ * @param s - The scenario.
+ * @returns The staged document, or `null` when there are no stages or every scene has one.
+ */
+export function withStagedScenes(s: Scenario): StagedScenes | null {
+  const stages = s.stages ?? [];
+  if (stages.length === 0) return null;
+  const known = new Set(stages.map((x) => x.id));
+  const first = stages[0];
+  let moved = 0;
+  const variants = s.variants.map((v): Variant => {
+    const loose = v.scenes.filter((x) => x.stage === undefined || !known.has(x.stage));
+    if (loose.length === 0) return v;
+    moved += loose.length;
+    const staged = v.scenes.filter((x) => x.stage !== undefined && known.has(x.stage));
+    const head = staged.filter((x) => x.stage === first.id);
+    const tail = staged.filter((x) => x.stage !== first.id);
+    return { ...v, scenes: [...head, ...loose.map((x): Scene => ({ ...x, stage: first.id })), ...tail] };
+  });
+  return moved === 0 ? null : { scenario: { ...s, variants }, moved, stage: first };
+}
+
+/**
+ * The message of the editor after {@link withStagedScenes} moved scenes.
+ *
+ * @param r - What was done.
+ * @returns The text: «Сцен без этапа: N — помещены в этап «…»».
+ */
+export function stagedNotice(r: StagedScenes): string {
+  return `Сцен без этапа: ${r.moved} — помещены в этап «${r.stage.title}»`;
+}
+
 /**
  * Renames a stage (card 8.6). An empty or the same name does not apply.
  *

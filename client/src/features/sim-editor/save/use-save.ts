@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState, type Dispatch } from "react";
 import type { Scenario } from "@shared/sim/contract";
 import { asScenario } from "@shared/sim/upgrade";
 import type { EditorAction } from "../document/editor-state";
+import { stagedNotice, withStagedScenes } from "../document/stages";
 import {
   DraftRequestError,
   OfflineError,
@@ -74,6 +75,8 @@ export interface UseSaveInput {
   dispatch: Dispatch<EditorAction>;
   /** Tells the author about a failure the window does not draw itself. */
   onFailure: (f: SaveFailure) => void;
+  /** Tells the author what the window changed in a document it opened (scenes put into a stage, decision К6). */
+  onNotice?: (text: string) => void;
 }
 
 /** The server state of the window. */
@@ -135,7 +138,7 @@ function closeTab(): void {
  * @returns The server state and the actions on it.
  */
 export function useSave(input: UseSaveInput) {
-  const { questionId, view, present, dirty, dispatch, onFailure } = input;
+  const { questionId, view, present, dirty, dispatch, onFailure, onNotice } = input;
   const storage = browserStorage();
 
   const [facts, setFacts] = useState<ServerFacts>(() => ({
@@ -158,6 +161,15 @@ export function useSave(input: UseSaveInput) {
   const [loaded, setLoaded] = useState<LoadedFile | null>(null);
   const leaving = useRef(false);
   const failure = useRef(onFailure);
+  const notice = useRef(onNotice);
+  notice.current = onNotice;
+  /** A document the window opens, with its scenes without a stage put into the first stage (decision К6). */
+  const opened = useCallback((doc: Scenario): Scenario => {
+    const r = withStagedScenes(doc);
+    if (!r) return doc;
+    notice.current?.(stagedNotice(r));
+    return r.scenario;
+  }, []);
   failure.current = onFailure;
 
   /** Writes the autosave: to the server, else to this browser. */
@@ -268,7 +280,8 @@ export function useSave(input: UseSaveInput) {
       clearLocalAutosave(storage, questionId);
       const after = await readDraft(questionId);
       const published = asScenario(after.scenario as never);
-      dispatch({ type: "apply", label: EDIT_LABELS.revert, run: () => published });
+      const shown = opened(published);
+      dispatch({ type: "apply", label: EDIT_LABELS.revert, run: () => shown });
       dispatch({ type: "saved", scenario: published });
       patch({ hasDraft: false, savedAt: null, revision: after.revision, offline: false });
     } catch (e) {
@@ -276,19 +289,19 @@ export function useSave(input: UseSaveInput) {
     } finally {
       setBusy(false);
     }
-  }, [questionId, storage, dispatch, patch, refused]);
+  }, [questionId, storage, dispatch, patch, refused, opened]);
 
   /** «Восстановить»: the autosave replaces the edits of this session (Ctrl+Z returns them). */
   const restore = useCallback(() => {
     if (!banner) return;
     try {
-      const doc = asScenario(banner.scenario as never);
+      const doc = opened(asScenario(banner.scenario as never));
       dispatch({ type: "apply", label: EDIT_LABELS.restore, run: () => doc });
       setBanner(null);
     } catch (e) {
       failure.current({ title: "Автокопию не восстановить", description: reasonOf(e) });
     }
-  }, [banner, dispatch]);
+  }, [banner, dispatch, opened]);
 
   /** «Удалить»: the old autosave is erased; writing the autosave resumes. */
   const dropAutosave = useCallback(async () => {
@@ -316,14 +329,15 @@ export function useSave(input: UseSaveInput) {
     try {
       const after = await readDraft(questionId);
       const doc = asScenario(after.scenario as never);
-      dispatch({ type: "apply", label: EDIT_LABELS.loadSaved, run: () => doc });
+      const shown = opened(doc);
+      dispatch({ type: "apply", label: EDIT_LABELS.loadSaved, run: () => shown });
       dispatch({ type: "saved", scenario: doc });
       patch({ revision: after.revision, savedAt: after.savedAt, hasDraft: !after.published, offline: false });
       setConflict(null);
     } catch (e) {
       failure.current({ title: "Сохранённая версия не загружена", description: reasonOf(e) });
     }
-  }, [questionId, dispatch, patch]);
+  }, [questionId, dispatch, patch, opened]);
 
   /** Reads a chosen file for the window; nothing on the server changes (decision Э2-10). */
   const readFile = useCallback(async (file: File) => {
@@ -342,10 +356,10 @@ export function useSave(input: UseSaveInput) {
   /** «Заменить»: the file's scenario becomes unsaved edits (Ctrl+Z returns the former one). */
   const replaceWithFile = useCallback(() => {
     if (!loaded?.ok) return;
-    const doc = loaded.scenario;
+    const doc = opened(loaded.scenario);
     dispatch({ type: "apply", label: EDIT_LABELS.loadFile, run: () => doc });
     setLoaded(null);
-  }, [loaded, dispatch]);
+  }, [loaded, dispatch, opened]);
 
   /** «Файл › Закрыть»: asks first when there are unsaved edits (card 13.4). */
   const requestClose = useCallback(() => {

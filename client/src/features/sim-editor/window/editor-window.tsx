@@ -101,7 +101,7 @@ import type { DeviceOptimum } from "../routes/optimum-calc";
 import { shownRoutes } from "../map/layers";
 import { hiddenChips, liveHidden, toggleHidden, type MapKind } from "../map/transition-view";
 import { addDevice, copyFromDevice, copyScenesTo, deleteDevice, layoutCount, moveDevice, sameStage, type LayoutMode } from "../document/devices";
-import { addStage, placeScene, renameStage, scenePlaces, type ScenePlace } from "../document/stages";
+import { addStage, placeScene, renameStage, scenePlaces, stagedNotice, withStagedScenes, type ScenePlace, type StagedScenes } from "../document/stages";
 import { DeviceCopyDialog, DeviceStartDialog, MirrorDialog, PasteClearDialog, PasteRecalcDialog, shotText } from "../inspector/device-dialogs";
 import type { TreeDrop } from "../tree/scenario-tree";
 import { addGoalCheck, addOperation, deleteOperation, newOperationTitle, removeGoalCheck, renameOperationId } from "../document/goal";
@@ -252,6 +252,8 @@ export interface OpenedDocument {
   fresh: boolean;
   /** Why the stored scenario was not read. */
   readError: string | null;
+  /** The scenes without a stage the window put into the first stage (decision К6): the document is not saved then. */
+  staged: StagedScenes | null;
 }
 
 /**
@@ -271,11 +273,13 @@ const plainText = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g
  */
 export function openDocument(view: DraftView): OpenedDocument {
   const fresh = () => emptyScenario({ title: NEW_SCENARIO_TITLE, task: plainText(view.task ?? "") });
-  if (view.scenario === null || view.scenario === undefined) return { scenario: fresh(), fresh: true, readError: null };
+  if (view.scenario === null || view.scenario === undefined) return { scenario: fresh(), fresh: true, readError: null, staged: null };
   try {
-    return { scenario: asScenario(view.scenario as never), fresh: false, readError: null };
+    const read = asScenario(view.scenario as never);
+    const staged = withStagedScenes(read);
+    return { scenario: staged?.scenario ?? read, fresh: false, readError: null, staged };
   } catch (e) {
-    if (e instanceof ScenarioReadError) return { scenario: fresh(), fresh: true, readError: e.message };
+    if (e instanceof ScenarioReadError) return { scenario: fresh(), fresh: true, readError: e.message, staged: null };
     throw e;
   }
 }
@@ -464,7 +468,7 @@ export interface EditorWindowProps {
 export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const opened = useMemo(() => openDocument(draft), [draft]);
   const [st, dispatch] = useReducer(editorReducer, opened, (o): EditorState => ({
-    ...initEditorState(o.scenario, { saved: !o.fresh }),
+    ...initEditorState(o.scenario, { saved: !o.fresh && !o.staged }),
     selection: initialSelection(o.scenario),
   }));
   const present = st.history.present;
@@ -481,7 +485,15 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     dirty,
     dispatch,
     onFailure: (f) => toast({ tone: "error", title: f.title, description: f.description }),
+    onNotice: (text) => toast({ tone: "info", title: text }),
   });
+  // Scenes without a stage were put into the first stage when the window opened (decision К6): said once.
+  const stagedSaid = useRef(false);
+  useEffect(() => {
+    if (stagedSaid.current || !opened.staged) return;
+    stagedSaid.current = true;
+    toast({ tone: "info", title: stagedNotice(opened.staged) });
+  }, [opened.staged, toast]);
 
   const checks = useChecks(present);
   const routeErrors = useCallback((dev: string, route: string) => checks.issues
@@ -2711,8 +2723,9 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         route: routeId,
         off: layersOf(mapDev),
         onLayers: (off) => changeLayers(mapDev.id, off),
-        scale: 1,
-        onZoom: () => undefined,
+        // The level scales like the canvas (decision К9): the commands of the scale go to it through the handle of the map.
+        scale: mapScale,
+        onZoom: (z) => mapView.current?.zoomTo(z),
         level: { onEdit: () => { dispatch({ type: "select", where: { kind: "scene", device: mapDev.id, scene: level } }); setView("scene"); } },
         kind: mapKind,
         onKind: (k) => changeMapView(mapDev.id, { kind: k }),
@@ -2724,6 +2737,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           scene={level}
           onOpenScene={(sc) => { dispatch({ type: "select", where: { kind: "scene", device: mapDev.id, scene: sc } }); setMapScene(sc); }}
           onBack={() => setMapScene(null)}
+          handle={mapView}
+          onScale={setMapScale}
         />
       ) : (
         <SceneLevel
@@ -2743,6 +2758,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
             if (d) apply("Стрелка порядка вех", () => d);
           }}
           onBack={() => setMapScene(null)}
+          handle={mapView}
+          onScale={setMapScale}
         />
       );
     } else {
@@ -2886,9 +2903,10 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         onOpenScene={(sc) => { if (variant) dispatch({ type: "select", where: { kind: "scene", device: variant.id, scene: sc } }); }}
         exitEdit={{
           selection: sel,
-          // A zone that copies text has no reactions — the reactions tab does not list it either: no port on it.
-          port: objs.length === 1 && sel?.kind === "zone" && sel.scene === shownScene
-            && sceneOf(present, sel.device, sel.scene)?.zones?.find((z) => z.id === sel.zone)?.copyText === undefined ? { zone: sel.zone }
+          // The layer itself leaves the port off a source that takes no link: a zone that copies text, a field place
+          // the participant does not commit (decision К4).
+          port: objs.length === 1 && sel?.kind === "zone" && sel.scene === shownScene ? { zone: sel.zone }
+            : objs.length === 1 && sel?.kind === "fieldPlace" && sel.scene === shownScene ? { field: sel.field }
             : sel?.kind === "key" && sel.scene === shownScene ? { key: sel.key } : null,
           onSelect: (w) => dispatch({ type: "select", where: w }),
           apply: (label, run, select) => apply(label, run, select),

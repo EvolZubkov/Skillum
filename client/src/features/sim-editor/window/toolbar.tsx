@@ -11,7 +11,7 @@
  * 2026-10-17; card 10.5): «Миникарта» and «Упорядочить автоматически», the views «Маршруты» and «Переходы», the route
  * shown, «Подсветить оптимум» and the scale; the routes shown are the check boxes of the layers menu (card 10.13). The tools of the next step of Э8 stand disabled (rule Э2-9). On the second
  * level of the map (finding 7): «Редактировать сцену», the view toggles of the canvas (disabled), the route shown and the
- * scale (disabled: the scene is always fitted).
+ * scale of the level — it opens fitted, and «−», «+», the list and Ctrl+0 work as on the canvas (decision К9).
  * A narrow window (owner, 2026-12-22; cards 3.25–3.28): the bar never wraps nor scrolls. It first gets compact — the
  * scale without its list, the device of the run and the route layers as icons — then moves whole groups into «Ещё» at
  * its end, right to left: the panel toggles, the tools of the next step of the map, the view toggles of the canvas.
@@ -575,7 +575,7 @@ function MapToolbar(p: { map: MapTools; onCommand: (c: MenuCommand) => void; fol
         <MapKindSwitch kind={kind} onKind={map.onKind} />
         <Sep />
         {kind === "routes" ? <>{routeList}<Sep /></> : null}
-        <ZoomControl scale={1} disabled={later("Масштаб второго уровня")} onCommand={p.onCommand} compact={compact} />
+        <ZoomControl scale={map.scale} onCommand={p.onCommand} onZoom={map.onZoom} compact={compact} />
         <Sep />
       </>
     );

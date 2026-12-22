@@ -83,19 +83,24 @@ describe("инструменты карты на панели", () => {
     expect(screen.queryByRole("button", { name: /Прямоугольная зона/ })).toBeNull();
   });
 
-  it("второй уровень: «Редактировать сцену», погашенные переключатели и масштаб, список маршрута", () => {
+  it("второй уровень: «Редактировать сцену», погашенные переключатели, рабочий масштаб уровня, список маршрута", () => {
     const onEdit = vi.fn();
     render(
       <Toolbar
         {...base}
-        map={{ routes: [ROUTES[0]], route: "r1", off: [], onLayers: vi.fn(), scale: 1, onZoom: vi.fn(), level: { onEdit } }}
+        map={{ routes: [ROUTES[0]], route: "r1", off: [], onLayers: vi.fn(), scale: 0.37, onZoom: vi.fn(), level: { onEdit } }}
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Редактировать сцену (Alt+1)" }));
     expect(onEdit).toHaveBeenCalled();
-    for (const name of ["Показывать поля", "Показывать зоны действий", "Увеличить"]) {
+    for (const name of ["Показывать поля", "Показывать зоны действий"]) {
       expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
     }
+    // The scale of the level works (decision К9): its real value, «−» and «+» enabled.
+    for (const name of ["Уменьшить", "Увеличить", "Вписать в окно"]) {
+      expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(false);
+    }
+    expect(screen.getAllByText("37 %").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: /Маршрут 4/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Миникарта" })).toBeNull();
   });
