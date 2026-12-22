@@ -23,7 +23,7 @@ import { ACCEPTED } from './acceptance.mjs';
 import { lookOverlay, pipetteOverlay, lookPanel } from './look.mjs';
 import { exitsLayer, exitsSection, entriesSection, exitsOf, exitPanel, exitsLegend, linkLabel } from './exits.mjs';
 import { header, tree, left, dock, state, tools, caption, endTags, STAGES, zoomCtl, phead, node } from './shell.mjs';
-import { consoleGraph, consoleDict, graphCenter, routerNodes, routerAttrNodes, RATTRS, gstatePanel, gedgePanel, ghere, gprintPanel, gaskPanel, groutePanel, gattrPanel, gdictPanel } from './cgraph.mjs';
+import { consoleGraph, consoleDict, graphCenter, routerNodes, routerAttrNodes, RATTRS, gstatePanel, gedgePanel, ghere, gprintPanel, gaskPanel, groutePanel, gmsPanel, gattrPanel, gdictPanel } from './cgraph.mjs';
 import { CON, CON_PLACE, BANNER, USAGE_JOURNAL, consoleView, consoleNodes, consolePlaceNodes, consolePanel, commandPanel, subcommandPanel, patternPanel, placePanel } from './console.mjs';
 import {
   scenePanel, startFinale, zonePanel, elementPanel, fieldPanel, fieldNewPanel, keyPanel, routePanel, routesPanel, orderPanel,
@@ -2825,6 +2825,11 @@ add('console-graph-route', 'К1', 'консоль: цепочка маршрут
   center: graphCenter(consoleGraph({ route: true }), { route: true, status: 'Слой маршрута «Настройка через консоль» · вехи 1–7 по порядку · остальное приглушено' }),
   right: groutePanel(),
 }));
+add('console-graph-route-ms', 'К2', 'консоль: условие вехи', state({
+  id: 'console-graph-route-ms', head: r2head(), left: gLeft({ kind: 'router' }),
+  center: graphCenter(consoleGraph({ route: true, selEdge: 'interface' }), { route: true, status: 'Слой маршрута «Настройка через консоль» · выделена веха 3 — interface, с условием' }),
+  right: gmsPanel(),
+}));
 /* The run of the router console: the screen grows across modes, each line keeps the prompt it was typed under. */
 const ROUTER_TASK = 'Настройте интерфейс eth0 маршрутизатора: адрес 10.0.0.1/24, включите его и сохраните конфигурацию.';
 add('run-console-graph', 'К1', 'прогон: консоль, смена режимов', runState({
@@ -2858,7 +2863,7 @@ const SECTIONS = [
   ['Маршруты и карта', ['routes', 'routes-empty', 'route-new', 'route-first-link', 'route-first-path', 'route-edit', 'map', 'map-select', 'map-link-sel', 'map-link', 'map-link-menu', 'map-opt', 'map-zoom', 'map-routes-off', 'scene-ms', 'scene-ms-place', 'scene-ms-trap', 'scene-ms-draw', 'scene-ms-enter', 'scene-ms-link', 'scene-ms-fail', 'scene-ms-menu', 'scene-ms-menu-folded', 'map-link-action', 'scene-ms-all', 'scene-ms-final', 'scene-ms-key', 'scene-ms-final-event', 'map-transitions', 'map-transitions-scene', 'map-transitions-sel', 'scene-ms-transitions', 'map-transitions-filter', 'map-transitions-filtered', 'map-transitions-check']],
   ['Прогон', ['run-device', 'run', 'run-done', 'run-axes', 'run-research', 'route-record', 'run-context']],
   ['Изображения', ['images-open', 'images-drag', 'library', 'upload-drop', 'upload', 'library-view', 'library-small', 'library-menu', 'library-preview', 'library-folder', 'replace-menu', 'replace-size', 'fragment', 'fragment-menu', 'fragment-mark', 'library-move', 'replace-done', 'replace-gallery', 'library-folder-off', 'library-folder-synced', 'library-rename', 'images-folder-new', 'images-folder-menu', 'library-replaced', 'images-folder-delete', 'library-folder-paused', 'fragment-polygon', 'fragment-mark-size']],
-  ['Консоли', ['consoles', 'console-commands', 'console-command', 'console-subcommand', 'console-pattern', 'console-graph', 'console-dict', 'console-dict-scope', 'console-graph-edge', 'console-graph-here', 'console-attr', 'console-print', 'console-ask', 'console-graph-route', 'console-place', 'console-checks', 'run-console-graph', 'run-console', 'run-console-usage', 'run-console-ask', 'run-console-tab', 'run-console-busy']],
+  ['Консоли', ['consoles', 'console-commands', 'console-command', 'console-subcommand', 'console-pattern', 'console-graph', 'console-dict', 'console-dict-scope', 'console-graph-edge', 'console-graph-here', 'console-attr', 'console-print', 'console-ask', 'console-graph-route', 'console-graph-route-ms', 'console-place', 'console-checks', 'run-console-graph', 'run-console', 'run-console-usage', 'run-console-ask', 'run-console-tab', 'run-console-busy']],
   ['Проверки и сохранение', ['checks', 'checks-clean', 'save-dirty', 'save-unpublished', 'save-close', 'save-revert', 'restore', 'conflict', 'load-confirm', 'load-error']],
 ];
 const LABEL = {
