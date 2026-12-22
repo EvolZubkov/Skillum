@@ -12,6 +12,8 @@ export interface RunProtocolPayload {
   device: string;
   events: readonly SimEvent[];
   result: SimResult;
+  /** The run started «from the selected scene»: the replay that finds the attribute writes starts there too. */
+  startScene?: string;
 }
 
 /**

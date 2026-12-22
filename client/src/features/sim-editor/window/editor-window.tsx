@@ -4004,8 +4004,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           mediaUrl={(f) => f}
           onBack={() => setRunOpen(null)}
           optimum={(() => { const why = optimumHintOf(runDevice); return why ? { hint: why } : { onShow: () => showOptimum(runDevice) }; })()}
-          onExport={(events, result) => {
-            downloadRunProtocol(questionId, { scenario: present, device: runDevice, events, result }).catch((e: Error) =>
+          onExport={(events, result, startScene) => {
+            downloadRunProtocol(questionId, { scenario: present, device: runDevice, events, result, ...(startScene !== undefined ? { startScene } : {}) }).catch((e: Error) =>
               toast({ tone: "error", title: "Протокол не выгружен", description: e.message === "Failed to fetch" ? "Нет связи с сервером" : e.message }));
           }}
         />

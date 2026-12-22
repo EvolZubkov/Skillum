@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { createRun } from "@shared/sim/engine";
 import { decodeProtocol, encodeProtocol } from "@shared/sim/protocol-codec";
 import { replayRun } from "@shared/sim/replay";
-import { protocolRows } from "@shared/sim/protocol-rows";
+import { attributeWrites, protocolRows, withWriteRows } from "@shared/sim/protocol-rows";
 import { playable } from "@shared/sim/variant";
 import type { SimEvent, SimResult } from "@shared/sim/contract";
 import { withConsole } from "./helpers/sim-console";
@@ -87,17 +87,52 @@ describe("консоль в протоколе", () => {
     expect(pick(verdict.result.events)).toEqual(pick(result.events));
   });
 
-  it("строки протокола прогона: неразобранная строка — отказ без стоимости, скрытый ответ не показывается, смена режима видна", () => {
+  it("строки протокола прогона по эскизам 17.17 - 17.22: команда, смена режима, причина отказа, ответ на запрос, клавиши", () => {
     const { scenario, result } = played();
     const rows = protocolRows(result.events, playable(scenario));
-    const foo = rows.find((r) => r.action.endsWith(": foo"))!;
-    expect(foo).toMatchObject({ tag: { text: "отказ" }, cost: "—", via: "набор" });
-    expect(rows.some((r) => r.action.includes("ответ скрыт → «Привилегированный»"))).toBe(true);
+    const at = (action: string) => rows.find((r) => r.action === action)!;
+    expect(at("Команда: foo")).toMatchObject({ tag: { text: "не разобрана: команды нет", tone: "error" }, cost: "—", via: "клавиатура" });
+    expect(at("Команда: enable")).toMatchObject({ tag: { text: "Пользователь", tone: "neutral" }, cost: "1" });
+    expect(at("Ответ на запрос: отменён")).toMatchObject({ tag: { text: "Ctrl+C", tone: "neutral" }, via: "клавиатура", cost: "—" });
+    expect(at("Ответ на запрос: скрыт")).toMatchObject({ tag: { text: "неверный", tone: "error" } });
+    expect(at("Ответ на запрос: скрыт → Привилегированный")).toMatchObject({ tag: { text: "верный", tone: "success" }, via: "клавиатура" });
     expect(rows.some((r) => r.action.includes("cisco"))).toBe(false);
-    expect(rows.find((r) => r.action.includes("interface eth0"))).toMatchObject({ cost: "1" });
+    expect(at("Команда: configure terminal")).toMatchObject({ tag: { text: "Привилегированный → Настройка", tone: "accent" } });
+    expect(at("Команда: ip address 10.0.0.1 255.255.255.0")).toMatchObject({ tag: { text: "Интерфейс", tone: "neutral" }, cost: "1" });
+    expect(at("Клавиша: Tab")).toMatchObject({ tag: { text: "дополнение" } });
+    expect(at("Клавиша: ArrowUp")).toMatchObject({ tag: { text: "история" } });
+    expect(at("Клавиша: Ctrl+L")).toMatchObject({ cost: "—" });
+    expect(at("Клавиша: Ctrl+L").tag).toBeUndefined();
     const soft = withConsole((s) => { s.consoles![0].parseFault = false; });
     const soft2 = protocolRows([{ t: 0, type: "command", scene: "", console: "router", mode: "user", line: "foo", error: "unknown" }], playable(soft));
-    expect(soft2[0]).toMatchObject({ tag: { text: "ошибка" }, cost: "1" });
+    expect(soft2[0]).toMatchObject({ tag: { text: "не разобрана: команды нет" }, cost: "1" });
+    const iface = protocolRows([{ t: 0, type: "command", scene: "", console: "router", mode: "iface", line: "write", error: "unavailable" }], playable(soft));
+    expect(iface[0].tag).toEqual({ text: "нет в режиме «Интерфейс»", tone: "error" });
+  });
+
+  it("атрибуты, которые записала строка, — строки «Атрибут …: … записано» после неё, найденные переигрыванием", () => {
+    const { scenario, result } = played();
+    const view = playable(scenario);
+    const writes = attributeWrites(result.events, view);
+    const rows = withWriteRows(protocolRows(result.events, view), writes, view);
+    const i = rows.findIndex((r) => r.action === "Команда: interface eth0");
+    expect(rows[i + 1]).toMatchObject({ action: "Атрибут «Текущий интерфейс»: eth0", tag: { text: "записано", tone: "success" }, via: "", cost: "" });
+    const j = rows.findIndex((r) => r.action === "Команда: ip address 10.0.0.1 255.255.255.0");
+    expect(rows[j + 1].action).toBe("Атрибут «eth0: IP-адрес»: 10.0.0.1");
+    expect(rows[j + 1].time).toBe(rows[j].time);
+    // One row per event plus one per write; nothing else moves.
+    const added = [...writes.values()].reduce((n, l) => n + l.length, 0);
+    expect(rows.length).toBe(result.events.length + added);
+    // The protocol itself is untouched: the writes are not in it.
+    expect(encodeProtocol(result.events, result.durationMs)).not.toContain("ip0");
+  });
+
+  it("строка без атрибутов в сценарии и прогон без событий — вставок нет", () => {
+    const { scenario, result } = played();
+    expect(attributeWrites([], playable(scenario)).size).toBe(0);
+    const placed = playable(scenario);
+    const noAttrs = { ...placed, fields: [] };
+    expect(attributeWrites(result.events, noAttrs).size).toBe(0);
   });
 
   it("ответ без открытого запроса и подделанные счётчики — протокол не сходится", () => {

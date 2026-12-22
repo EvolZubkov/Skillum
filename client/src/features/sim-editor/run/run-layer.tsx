@@ -24,7 +24,7 @@ import { FileSpreadsheet } from "lucide-react";
 import { Button, Card, DataGrid, IconButton, Select, Switch, Tag, Text, type DataGridColumn } from "@skillum/ui-kit";
 import type { Scenario, SimEvent, SimResult } from "@shared/sim/contract";
 import { mountPlayer, type MountedPlayer } from "@shared/sim/player";
-import { protocolRows, protocolTime } from "@shared/sim/protocol-rows";
+import { attributeWrites, protocolRows, protocolTime, withWriteRows } from "@shared/sim/protocol-rows";
 import { playable } from "@shared/sim/variant";
 import { Icon } from "../window/icons";
 import { RunResult, type ShowOptimum } from "./run-result";
@@ -50,7 +50,8 @@ export interface RunLayerProps {
   /** «К редактированию». */
   onBack: () => void;
   /** «Выгрузить протокол в Excel»: the events and the result so far. */
-  onExport: (events: readonly SimEvent[], result: SimResult) => void;
+  /** «Выгрузить протокол в Excel»; `startScene` — the run started «from the selected scene». */
+  onExport: (events: readonly SimEvent[], result: SimResult, startScene?: string) => void;
   /** «Запись маршрута» (card 11.6): the route recorded and what stop and cancel do. */
   record?: { title: string; onStop: (events: readonly SimEvent[]) => void };
   /** «Показать оптимум на карте» in the result (card 11.4). */
@@ -136,8 +137,10 @@ export function RunLayer(p: RunLayerProps) {
   const rows = useMemo(() => {
     const base = withContextRows(events, protocolRows(events, view), view);
     // A recording marks what becomes a milestone and what is only a step; a refusal and a miss keep their own marks.
-    return marks ? base.map((r, i): RunRow => (marks.has(i) ? { ...r, tag: marks.get(i) } : r)) : base;
-  }, [events, view, marks]);
+    const marked = marks ? base.map((r, i): RunRow => (marks.has(i) ? { ...r, tag: marks.get(i) } : r)) : base;
+    // The attributes a line wrote follow its row (card 17.22): they are not in the protocol, a replay finds them.
+    return withWriteRows<RunRow>(marked, attributeWrites(events, view, start === "scene" ? p.scene : undefined), view);
+  }, [events, view, marks, start, p.scene]);
   const recorded = marks ? [...marks.values()].filter((m) => m.tone === "accent").length : 0;
   const actions = events.filter(isRunAction).length;
   const misses = events.filter((e) => e.type === "miss").length;
@@ -246,7 +249,7 @@ export function RunLayer(p: RunLayerProps) {
               size="m"
               onClick={() => {
                 const r = player.current?.run?.result();
-                if (r) p.onExport(r.events, r);
+                if (r) p.onExport(r.events, r, start === "scene" ? p.scene : undefined);
               }}
             />
           </div>

@@ -11,7 +11,7 @@
  */
 import ExcelJS from "exceljs";
 import type { SimEvent, SimResult } from "@shared/sim/contract";
-import { costText, fieldValueWords, protocolRows } from "@shared/sim/protocol-rows";
+import { attributeWrites, costText, fieldValueWords, protocolRows, withWriteRows } from "@shared/sim/protocol-rows";
 import { asScenario, ScenarioReadError } from "@shared/sim/upgrade";
 import { playable } from "@shared/sim/variant";
 
@@ -29,6 +29,8 @@ export interface RunProtocolInput {
   device: unknown;
   events: unknown;
   result?: unknown;
+  /** The run started «from the selected scene» (stage К2, task 13.2): the replay of the attribute writes starts there. */
+  startScene?: unknown;
 }
 
 /** Words of the outcomes on the sheet «Итог». */
@@ -79,7 +81,9 @@ export async function buildRunProtocolBook(input: RunProtocolInput): Promise<{ b
     throw new RunProtocolError(422, "Сценарий не прочитан");
   }
   if (!Array.isArray(input.events) || !input.events.every(isEvent)) throw new RunProtocolError(422, "Протокол не передан");
-  const rows = protocolRows(input.events, view);
+  // The rows of the window: one per event, then the attributes a line wrote (card 17.22), found by a replay.
+  const startScene = typeof input.startScene === "string" ? input.startScene : undefined;
+  const rows = withWriteRows(protocolRows(input.events, view), attributeWrites(input.events, view, startScene), view);
 
   const book = new ExcelJS.Workbook();
   const sheet = book.addWorksheet("Протокол");
