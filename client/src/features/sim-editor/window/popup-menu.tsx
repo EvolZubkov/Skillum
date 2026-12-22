@@ -6,8 +6,15 @@
  * wireframe do. ↑ and ↓ walk the items, Enter runs one, ← closes a submenu, Esc and a click outside close the menu and
  * give the focus back.
  *
- * A menu with `typeahead` narrows its items as the author types the start of a title — the scenes of «Выход на
- * сцену…» (card 6.19); Backspace takes a letter back. A group caption without items left goes too.
+ * A menu with `search` has a search field at its top, the row of the design system's searchable `Select`
+ * (`ou-select__search`): the scenes of «Выход на сцену…» (card 6.19, decision К5). The field has the focus when the
+ * menu opens; typing, pasting and any keyboard layout go through it, and the items narrow to those whose title, or a
+ * word of it, starts with the text. ↓ goes to the items, Enter runs the first one, Esc closes the menu; a group
+ * caption without items left goes too, and nothing left reads «Ничего не найдено».
+ *
+ * A menu with `anchor` opens beside a column instead of at a point (card 6.19, decision К8): to its right — narrowed to
+ * the room there when its long rows need more and the room still holds a menu —, or to its left when the window has no
+ * room on the right, and never past the top or the bottom of the window.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -32,8 +39,10 @@ export interface PopupMenuProps {
   head?: { title: string; meta?: string };
   /** Esc closes the menu without a choice: the field pick drops its frame (card 5.8). */
   onCancel?: () => void;
-  /** Typing narrows the items to those whose title, or a word of it, starts with the typed text (card 6.19). */
-  typeahead?: boolean;
+  /** A search field at the top narrows the items to those whose title, or a word of it, starts with its text (card 6.19). */
+  search?: boolean;
+  /** A column the menu opens beside, viewport pixels: right of `right`, or left of `left` when there is no room. */
+  anchor?: { left: number; right: number; y: number };
 }
 
 /**
@@ -77,6 +86,20 @@ interface MenuListProps {
   autoFocus?: boolean;
   heading?: string;
   head?: { title: string; meta?: string };
+  /** The search row under the head (card 6.19). */
+  search?: SearchRow;
+  /** What the menu says instead of items: «Ничего не найдено». */
+  empty?: string;
+}
+
+/** The search row of a menu. */
+interface SearchRow {
+  query: string;
+  onQuery: (q: string) => void;
+  /** ↓ from the field goes to the first item; Enter runs it. */
+  onFirst: (run: boolean) => void;
+  onEscape: () => void;
+  inputRef: React.RefObject<HTMLInputElement | null>;
 }
 
 /**
@@ -96,13 +119,19 @@ function MenuList(p: MenuListProps) {
   }, [p.autoFocus]);
 
   const onKey = (ev: React.KeyboardEvent) => {
+    if (ev.target === p.search?.inputRef.current) return;
     const list = own();
     const at = list.indexOf(document.activeElement as HTMLButtonElement);
     if (at < 0) return;
     const entry = itemEntries[at];
     if (ev.key === "Escape" || ev.key === "Tab") { ev.preventDefault(); ev.stopPropagation(); if (ev.key === "Escape") p.cancel?.(); p.close(); return; }
     if (ev.key === "ArrowDown") { ev.preventDefault(); ev.stopPropagation(); setOpen(null); list[(at + 1) % list.length]?.focus(); }
-    if (ev.key === "ArrowUp") { ev.preventDefault(); ev.stopPropagation(); setOpen(null); list[(at - 1 + list.length) % list.length]?.focus(); }
+    if (ev.key === "ArrowUp") {
+      ev.preventDefault(); ev.stopPropagation(); setOpen(null);
+      // Above the first item of a menu with search is its field.
+      if (at === 0 && p.search) p.search.inputRef.current?.focus();
+      else list[(at - 1 + list.length) % list.length]?.focus();
+    }
     if (ev.key === "ArrowRight" && entry?.children && !entry.disabled) {
       ev.preventDefault(); ev.stopPropagation();
       setOpen(p.entries.indexOf(entry));
@@ -114,6 +143,32 @@ function MenuList(p: MenuListProps) {
   return (
     <Menu size="sm" aria-label={p.label} className={p.className} style={p.style} onKeyDown={onKey} onContextMenu={(e) => e.preventDefault()}>
       {p.head && <MenuHeader className="tb-simed-menuhead" title={p.head.title} meta={p.head.meta} />}
+      {p.search && (
+        <div className="ou-select__search">
+          <span className="ou-select__search-ico" style={{ display: "inline-flex" }}><Icon name="search" size={16} /></span>
+          <input
+            ref={p.search.inputRef}
+            type="text"
+            className="ou-select__search-input"
+            value={p.search.query}
+            placeholder="Поиск…"
+            autoComplete="off"
+            role="combobox"
+            aria-expanded="true"
+            aria-autocomplete="list"
+            aria-label={`Поиск: ${p.label}`}
+            onChange={(e) => p.search?.onQuery(e.target.value)}
+            onKeyDown={(e) => {
+              const s = p.search;
+              if (!s) return;
+              if (e.key === "ArrowDown" || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); s.onFirst(e.key === "Enter"); }
+              else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); s.onEscape(); }
+              else if (e.key === "Tab") { e.preventDefault(); e.stopPropagation(); p.close(); }
+            }}
+          />
+        </div>
+      )}
+      {p.empty && <div className="ou-select__empty" aria-live="polite">{p.empty}</div>}
       {p.heading && <MenuLabel>{p.heading}</MenuLabel>}
       {p.entries.map((e, i) => {
         if (e.kind === "divider") return <MenuDivider key={`d${i}`} />;
@@ -199,23 +254,63 @@ function Submenu(p: { children: React.ReactNode }) {
   );
 }
 
+/**
+ * Where a menu stands: at its point, or beside its column — right of it, or left of it when the window has no room on
+ * the right — and inside the window.
+ *
+ * @param r - The size of the menu.
+ * @param at - The point.
+ * @param anchor - The column, if the menu opens beside one.
+ * @param win - The size of the window.
+ * @returns The top-left corner, and the width the menu is narrowed to when it is.
+ */
+export function menuPlace(
+  r: { width: number; height: number },
+  at: { x: number; y: number },
+  anchor: { left: number; right: number; y: number } | undefined,
+  win: { w: number; h: number },
+): { x: number; y: number; maxW?: number } {
+  const margin = 8;
+  let x = at.x;
+  let y = at.y;
+  let width = r.width;
+  let maxW: number | undefined;
+  if (anchor) {
+    const gap = 8;
+    const room = win.w - margin - (anchor.right + gap);
+    if (r.width <= room) x = anchor.right + gap;
+    else if (room >= MENU_MIN_W) { x = anchor.right + gap; maxW = room; width = room; }
+    else x = anchor.left - gap - r.width;
+    y = anchor.y;
+  }
+  return {
+    x: Math.max(margin, Math.min(x, win.w - width - margin)),
+    y: Math.max(margin, Math.min(y, win.h - r.height - margin)),
+    ...(maxW !== undefined ? { maxW } : {}),
+  };
+}
+
+/** The narrowest a menu beside a column gets before it goes to the other side of the column, px. */
+const MENU_MIN_W = 320;
+
 /** A menu at a point. */
 export function PopupMenu(p: PopupMenuProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState(p.at);
+  const [pos, setPos] = useState<{ x: number; y: number; maxW?: number }>(p.at);
   const [query, setQuery] = useState("");
+  const input = useRef<HTMLInputElement>(null);
   const back = useRef<Element | null>(typeof document === "undefined" ? null : document.activeElement);
+  const anchor = p.anchor;
 
   useLayoutEffect(() => {
     const m = ref.current?.firstElementChild as HTMLElement | null;
     if (!m) return;
-    const r = m.getBoundingClientRect();
-    const margin = 8;
-    setPos({
-      x: Math.max(margin, Math.min(p.at.x, window.innerWidth - r.width - margin)),
-      y: Math.max(margin, Math.min(p.at.y, window.innerHeight - r.height - margin)),
-    });
-  }, [p.at]);
+    setPos(menuPlace(m.getBoundingClientRect(), p.at, anchor, { w: window.innerWidth, h: window.innerHeight }));
+  }, [p.at, anchor?.left, anchor?.right, anchor?.y]);
+
+  useLayoutEffect(() => {
+    if (p.search) input.current?.focus();
+  }, [p.search]);
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) p.onClose(); };
@@ -234,26 +329,44 @@ export function PopupMenu(p: PopupMenuProps) {
     if (!e.keepOpen) close();
   };
 
-  const onType = (e: React.KeyboardEvent) => {
-    if (!p.typeahead || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === "Backspace") { e.preventDefault(); e.stopPropagation(); setQuery((q) => q.slice(0, -1)); return; }
-    if (e.key.length === 1 && (e.key !== " " || query)) { e.preventDefault(); e.stopPropagation(); setQuery((q) => q + e.key); }
+  // A letter typed while an item has the focus goes on in the search field.
+  const toField = (e: React.KeyboardEvent) => {
+    if (!p.search || e.target === input.current || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key.length === 1 || e.key === "Backspace") input.current?.focus();
   };
-  const shown = p.typeahead ? narrowEntries(p.entries, query) : p.entries;
+  const shown = p.search ? narrowEntries(p.entries, query) : p.entries;
   const empty = shown.every((e) => e.kind !== "item");
+  const enabled = () => [...(ref.current?.querySelectorAll<HTMLButtonElement>("[role^=menuitem]:not([aria-disabled=true])") ?? [])];
+  const search: SearchRow | undefined = p.search ? {
+    query,
+    onQuery: setQuery,
+    inputRef: input,
+    onEscape: () => { p.onCancel?.(); close(); },
+    onFirst: (go) => {
+      const first = enabled()[0];
+      if (!first) return;
+      if (go) first.click(); else first.focus();
+    },
+  } : undefined;
   return createPortal(
-    <div ref={ref} className={p.className} style={{ position: "fixed", left: pos.x, top: pos.y, zIndex: 51 }} onKeyDownCapture={onType}>
+    <div ref={ref} className={p.className} style={{ position: "fixed", left: pos.x, top: pos.y, zIndex: 51 }} onKeyDownCapture={toField}>
       <MenuList
-        key={query}
         label={p.label}
-        entries={empty ? [{ kind: "item", command: "escape", label: "Ничего не найдено", disabled: true }] : shown}
+        entries={p.search && empty ? [] : shown}
         run={run}
         close={close}
         cancel={p.onCancel}
-        autoFocus
-        heading={query ? `Поиск: ${query}` : p.heading}
+        autoFocus={!p.search}
+        heading={p.heading}
         head={p.head}
-        style={{ whiteSpace: "nowrap", ...(p.typeahead ? { maxHeight: "min(480px, calc(100vh - 16px))", overflow: "auto" } : {}) }}
+        search={search}
+        empty={p.search && empty ? "Ничего не найдено" : undefined}
+        style={{
+          whiteSpace: "nowrap",
+          ...(p.search ? { maxHeight: "min(480px, calc(100vh - 16px))", overflow: "auto" } : {}),
+          // A menu beside a column carries long rows («Ветка 1: если …» with its target, card 6.21): wider than a menu.
+          ...(p.anchor ? { maxWidth: pos.maxW ?? "min(640px, calc(100vw - 16px))" } : {}),
+        }}
       />
     </div>,
     document.body,

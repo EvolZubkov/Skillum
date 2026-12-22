@@ -3,14 +3,18 @@
  * @description The second level of the map in the «Переходы» view (decision 126, addendum 2026-12-14; card 10.34):
  * the scene as it is, its zones faded, and over it the same layer of entries and exits as on the canvas of the scene
  * (decision П-7), read only. Milestones of the routes are not drawn: the views are never mixed. A click on a plaque of
- * an exit or an entry opens the second level of that scene; «Карта» in the crumbs and Esc lead back to the map.
+ * an exit or an entry opens the second level of that scene; «Карта» in the crumbs and Esc lead back to the map. The
+ * legend stands under the scene, with no line of hints (decision К9, card 10.34); the level opens fitted and scales like
+ * the canvas ({@link useLevelZoom}).
  */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, type Ref } from "react";
 import { Breadcrumbs, Text } from "@skillum/ui-kit";
 import type { Scenario, Variant } from "@shared/sim/contract";
 import { boundsOf } from "@shared/sim/geometry";
 import { sceneSize } from "../canvas/scene-canvas";
 import { exitsGutter, ExitsLayer, ExitsLegend } from "../canvas/exits-layer";
+import type { MapViewHandle } from "./map-view";
+import { useLevelZoom } from "./level-zoom";
 
 /** Props of {@link TransitionsLevel}. */
 export interface TransitionsLevelProps {
@@ -21,6 +25,10 @@ export interface TransitionsLevelProps {
   onOpenScene: (scene: string) => void;
   /** «Карта» in the crumbs and Esc. */
   onBack: () => void;
+  /** The handle the window zooms the level with: the commands of the scale (decision К9). */
+  handle?: Ref<MapViewHandle>;
+  /** Told the scale of the level, for the toolbar. */
+  onScale?: (k: number) => void;
 }
 
 /**
@@ -34,22 +42,12 @@ export function TransitionsLevel(p: TransitionsLevelProps) {
   const sc = device.scenes.find((x) => x.id === p.scene);
   const size = sceneSize(scenario, device.id);
   const box = useRef<HTMLDivElement>(null);
-  const [k, setK] = useState(0.5);
-  const [boxW, setBoxW] = useState(0);
-  const g = exitsGutter(boxW);
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return undefined;
-    const measure = () => {
-      const gg = exitsGutter(el.clientWidth);
-      setBoxW(el.clientWidth);
-      setK(Math.max(0.05, Math.min((el.clientWidth - gg.left - gg.right) / size.w, (el.clientHeight - gg.bottom - 8) / size.h)));
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
+  const fitOf = useCallback((w: number, h: number) => {
+    const gg = exitsGutter(w);
+    return Math.max(0.05, Math.min((w - gg.left - gg.right) / size.w, (h - gg.bottom - 8) / size.h));
   }, [size.w, size.h]);
+  const { k, zoomed, boxW } = useLevelZoom(box, fitOf, [size.w, size.h], p.handle, p.onScale);
+  const g = exitsGutter(boxW);
 
   const back = p.onBack;
   useEffect(() => {
@@ -70,9 +68,7 @@ export function TransitionsLevel(p: TransitionsLevelProps) {
   return (
     <div className="tb-simed-level">
       <Breadcrumbs items={[{ label: "Карта", onClick: (e) => { e.preventDefault(); p.onBack(); } }, { label: title }]} />
-      <ExitsLegend />
-      <Text variant="body-s" tone="muted">Входы и выходы сцены: клик по плашке — та сцена · правка выходов — на холсте сцены · Esc — к карте</Text>
-      <div ref={box} className="tb-simed-level__stage is-idle" style={{ justifyContent: "center" }}>
+      <div ref={box} className={`tb-simed-level__stage is-idle is-centered${zoomed ? " is-zoomed" : ""}`}>
         <div className="tb-simed-level__frame" style={{ width: fw, height: fh, margin: `0 ${g.right}px ${g.bottom}px ${g.left}px` }}>
           <div style={{ position: "absolute", inset: 0, width: size.w, height: size.h, transform: `scale(${k})`, transformOrigin: "0 0" }}>
             {(sc.elements ?? []).filter((el) => !el.hidden).map((el) => {
@@ -106,6 +102,7 @@ export function TransitionsLevel(p: TransitionsLevelProps) {
         </div>
       </div>
       <Text variant="caption" tone="muted">{`${title} · переходы выводятся из реакций сцены`}</Text>
+      <ExitsLegend />
     </div>
   );
 }

@@ -3569,6 +3569,8 @@
 .tb-simed-card__warn { display: inline-flex; align-items: center; gap: var(--ou-space-1); color: var(--ou-warning-on-soft); background: var(--ou-warning-soft); border-radius: var(--ou-radius-xs); padding: 0 var(--ou-space-1); }
 .tb-simed-filterstrip { padding: var(--ou-space-2) var(--ou-space-4); }
 .tb-simed-exitport { position: absolute; width: var(--ou-space-3); height: var(--ou-space-3); transform: translate(-50%, -50%); border-radius: 50%; border: calc(var(--wf-border-w) * 2) solid var(--ou-accent-default); background: var(--ou-bg-elevated); cursor: crosshair; z-index: 6; }
+/* The zone or field place a pulled start of a link would move to (card 6.20). */
+.tb-simed-exits__zonedrop { position: absolute; box-sizing: border-box; border: calc(var(--wf-border-w) * 2) solid var(--ou-accent-default); border-radius: var(--ou-radius-s); background: color-mix(in srgb, var(--ou-accent-default) 14%, transparent); pointer-events: none; z-index: 4; }
 /* The route's last arrow to the source of the end when that source is no declared milestone: an implicit milestone. */
 .tb-simed-mslink.is-implicit { stroke-dasharray: 16 12; }
 .tb-simed-card__marks { display: flex; align-items: center; gap: var(--ou-space-2); }

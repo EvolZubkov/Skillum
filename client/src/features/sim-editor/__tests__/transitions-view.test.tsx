@@ -6,10 +6,12 @@
  * сцены»; the layer of entries and exits on the canvas and on the second level of the map; the memory of the view.
  */
 import { describe, expect, it, vi } from "vitest";
+import { act, createRef } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { Scenario } from "@shared/sim/contract";
 import { deviceTransitions } from "@shared/sim/transitions";
-import { MapView } from "../map/map-view";
+import { MapView, type MapViewHandle } from "../map/map-view";
+import { SceneLevel } from "../map/scene-level";
 import { TransitionsLevel } from "../map/transitions-level";
 import {
   cardFacts, cardTexts, filterTransitions, hiddenChips, HIDE_COND, HIDE_PLAIN, hideStage, liveHidden, toggleHidden, transitionLines,
@@ -254,6 +256,37 @@ describe("слой входов и выходов", () => {
     expect(container.querySelector(".tb-simed-level__flag")).toBeNull();
     fireEvent.click(within(container.querySelector("nav")!).getByText("Карта"));
     expect(onBack).toHaveBeenCalled();
+  });
+
+  it("легенда — внизу, под строкой сцены, строки подсказки нет (10.34, К9)", () => {
+    const s = fresh();
+    const { container } = render(<TransitionsLevel scenario={s} device={dev(s)} scene="list" onOpenScene={vi.fn()} onBack={vi.fn()} />);
+    const level = container.querySelector(".tb-simed-level")!;
+    expect(level.lastElementChild?.classList.contains("tb-simed-scenelegend")).toBe(true);
+    expect(level.textContent).not.toContain("Esc — к карте");
+  });
+
+  it("масштаб обоих вторых уровней: вписано, «+» и «−» шагают, «Вписать» возвращает, панель узнаёт масштаб (К9)", () => {
+    const s = fresh();
+    for (const view of ["transitions", "routes"] as const) {
+      const handle = createRef<MapViewHandle>();
+      const onScale = vi.fn();
+      const { container, unmount } = view === "transitions"
+        ? render(<TransitionsLevel scenario={s} device={dev(s)} scene="list" onOpenScene={vi.fn()} onBack={vi.fn()} handle={handle} onScale={onScale} />)
+        : render(<SceneLevel scenario={s} device={dev(s)} scene="list" route={null} color="red" selection={null} onSelect={vi.fn()} onToggle={vi.fn()} onLink={vi.fn()} onBack={vi.fn()} handle={handle} onScale={onScale} />);
+      const fitted = onScale.mock.calls.at(-1)![0] as number;
+      act(() => handle.current!.zoom(1));
+      const bigger = onScale.mock.calls.at(-1)![0] as number;
+      expect(bigger).toBeGreaterThan(fitted);
+      expect(container.querySelector(".tb-simed-level__stage.is-zoomed")).toBeTruthy();
+      act(() => handle.current!.zoomTo(1.5));
+      expect(onScale.mock.calls.at(-1)![0]).toBe(1.5);
+      expect((container.querySelector(".tb-simed-level__frame") as HTMLElement).style.width).toBe(`${1920 * 1.5}px`);
+      act(() => handle.current!.fit());
+      expect(onScale.mock.calls.at(-1)![0]).toBe(fitted);
+      expect(container.querySelector(".tb-simed-level__stage.is-zoomed")).toBeNull();
+      unmount();
+    }
   });
 });
 

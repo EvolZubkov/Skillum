@@ -21,8 +21,10 @@
  * Without a route selected the level shows the milestones and order arrows of every route the layers of the map show,
  * each in its colour; flags of several routes on one target stand side by side (card 10.23). A click on a zone, a field
  * place or the entry then asks the window which route the milestone is for; arrows are drawn with a route selected.
+ *
+ * The level opens fitted and scales like the canvas (decision К9, {@link useLevelZoom}).
  */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type Ref } from "react";
 import { Breadcrumbs, Text } from "@skillum/ui-kit";
 import type { EventRef, Milestone, Route, Scenario, Variant } from "@shared/sim/contract";
 import { boundsOf } from "@shared/sim/geometry";
@@ -31,6 +33,8 @@ import { milestoneTitle } from "../document/route-edit";
 import type { Selection } from "../document/selection";
 import { sceneSize } from "../canvas/scene-canvas";
 import { Icon } from "../window/icons";
+import type { MapViewHandle } from "./map-view";
+import { useLevelZoom } from "./level-zoom";
 
 /** Props of {@link SceneLevel}. */
 export interface SceneLevelProps {
@@ -52,6 +56,10 @@ export interface SceneLevelProps {
   onLink: (from: string, to: string) => void;
   /** «Карта» in the crumbs and Esc. */
   onBack: () => void;
+  /** The handle the window zooms the level with: the commands of the scale (decision К9). */
+  handle?: Ref<MapViewHandle>;
+  /** Told the scale of the level, for the toolbar. */
+  onScale?: (k: number) => void;
 }
 
 /** A target of the scene a milestone can stand on, with its box in scene pixels. */
@@ -81,18 +89,10 @@ export function SceneLevel(p: SceneLevelProps) {
   const sc = device.scenes.find((x) => x.id === p.scene);
   const size = sceneSize(scenario, device.id);
   const box = useRef<HTMLDivElement>(null);
-  const [k, setK] = useState(0.5);
   // Room for the entry and exit circles beside the frame.
   const SIDE = 56;
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return undefined;
-    const measure = () => setK(Math.max(0.1, Math.min((el.clientWidth - SIDE * 2 - 16) / size.w, (el.clientHeight - 16) / size.h)));
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [size.w, size.h]);
+  const fitOf = useCallback((w: number, h: number) => Math.max(0.1, Math.min((w - SIDE * 2 - 16) / size.w, (h - 16) / size.h)), [size.w, size.h]);
+  const { k, zoomed } = useLevelZoom(box, fitOf, [size.w, size.h], p.handle, p.onScale);
 
   const [drag, setDrag] = useState<{ from: string; x: number; y: number; sx: number; sy: number; moved: boolean } | null>(null);
   useEffect(() => {
@@ -221,10 +221,10 @@ export function SceneLevel(p: SceneLevelProps) {
         )}
       </div>
       <Text variant="body-s" tone="muted">{hint}</Text>
-      <div ref={box} className={`tb-simed-level__stage${p.route || multi ? "" : " is-idle"}`} style={{ ["--tb-route" as string]: p.route ? p.color : "var(--ou-accent-default)" }}>
+      <div ref={box} className={`tb-simed-level__stage${p.route || multi ? "" : " is-idle"}${zoomed ? " is-zoomed" : ""}`} style={{ ["--tb-route" as string]: p.route ? p.color : "var(--ou-accent-default)" }}>
         <div
           className="tb-simed-level__frame"
-          style={{ width: fw, height: fh, marginLeft: SIDE }}
+          style={{ width: fw, height: fh, marginLeft: SIDE, marginRight: SIDE }}
           onPointerMove={moveDrag}
         >
           <div style={{ position: "absolute", inset: 0, width: size.w, height: size.h, transform: `scale(${k})`, transformOrigin: "0 0" }}>

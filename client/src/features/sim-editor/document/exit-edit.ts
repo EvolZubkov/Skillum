@@ -6,11 +6,15 @@
  *
  * - Delete takes the reaction out of its branch; the other reactions of the branch stay;
  * - the end of a link dropped on another plaque changes the scene of the same «Перейти на сцену»;
- * - the start of a link dropped on another zone moves the reaction into the branch without a condition of that zone;
- * - a new link from a zone or a key binding adds a reaction: to an event without reactions in a new branch without a
- *   condition, to an event with one branch without a condition at its end, to an event with conditions in the branch
- *   the author picks from «В какую ветку». Two transitions in one branch do not happen: a new «Перейти на сцену»
- *   replaces the scene of the one the branch has.
+ * - the start of a link dropped on another zone or on the place of a field the participant commits moves the reaction
+ *   there by the rules of a new link (step 3, owner 2026-12-22; cards 6.20, 6.21);
+ * - a new link from a zone, a field place or a key binding adds a reaction: to an event without reactions in a new
+ *   branch without a condition, to an event with one branch without a condition at its end, to an event with
+ *   conditions in the branch the author picks from «В какую ветку», whose rows say where each branch leads now. Two
+ *   transitions in one branch do not happen: a new «Перейти на сцену» replaces the scene of the one the branch has.
+ *
+ * A zone that copies text and the place of a field the participant does not commit take no link: their reactions
+ * never run (owner, 2026-12-22).
  *
  * Each is one edit of the history: the window applies the function once. Pure: the scenario in, a new one or `null`
  * out.
@@ -74,6 +78,14 @@ function listAt(r: Reactions, at: BranchAt): Effect[] | undefined {
 }
 
 /**
+ * Is the reaction one that makes a link?
+ *
+ * @param e - The reaction.
+ * @returns `true` for «Перейти на сцену», «Завершить прогон», «Провал».
+ */
+const isExit = (e: Effect): boolean => "goto" in e || "finish" in e || "fail" in e;
+
+/**
  * The reaction of a link as the document stores it.
  *
  * @param s - The scenario.
@@ -95,7 +107,7 @@ export function exitEffect(s: Scenario, a: ExitAddr): Effect | undefined {
  */
 export function isExitEffect(s: Scenario, a: ExitAddr): boolean {
   const e = exitEffect(s, a);
-  return !!e && ("goto" in e || "finish" in e || "fail" in e);
+  return !!e && isExit(e);
 }
 
 /**
@@ -128,12 +140,39 @@ export function retargetExit(s: Scenario, a: ExitAddr, scene: string): Scenario 
   return setEffect(s, a, a.branch, a.effect, { ...e, goto: scene });
 }
 
+/** A row of «В какую ветку»: the branch, its condition and the reaction that makes its link now, if any (card 6.21). */
+export interface ExitBranchRow {
+  at: BranchAt;
+  when: ReactionWhen | undefined;
+  /** The first «Перейти на сцену», «Завершить прогон» or «Провал» of the branch: what a new link may replace. */
+  exit?: Effect;
+}
+
 /** Where a new reaction of an event goes: at once, or the author picks the branch (card 6.18). */
 export type ExitBranch =
   /** No reactions — a new branch without a condition; one branch without a condition — its end. */
   | { ask: false; at: BranchAt | "new" }
   /** Conditions: «В какую ветку» lists the branches and «Иначе». */
-  | { ask: true; branches: { at: BranchAt; when: ReactionWhen | undefined }[] };
+  | { ask: true; branches: ExitBranchRow[] };
+
+/**
+ * Can an event take a link: a zone that does not copy text, the place of a field the participant commits, a key
+ * binding; the scene must have it. Entering the scene and menu items take links only through the reactions tab.
+ *
+ * @param s - The scenario.
+ * @param device - The device.
+ * @param scene - The scene.
+ * @param event - The event.
+ * @returns `true` when a link may start there.
+ */
+export function takesExit(s: Scenario, device: string, scene: string, event: SceneEvent): boolean {
+  const sc = sceneOf(s, device, scene);
+  if (!sc || event === "enter") return false;
+  if ("zone" in event) return (sc.zones ?? []).some((z) => z.id === event.zone && z.copyText === undefined);
+  if ("field" in event) return (sc.fields ?? []).some((p) => p.field === event.field && p.editable !== false);
+  if ("key" in event) return (sc.keys ?? []).some((k) => k.id === event.key);
+  return false;
+}
 
 /**
  * Where a new reaction of an event goes (card 6.18).
@@ -155,9 +194,9 @@ export function exitBranch(s: Scenario, device: string, scene: string, event: Sc
   return {
     ask: true,
     branches: [
-      ...branches.map((b, i) => ({ at: i as BranchAt, when: b.when })),
+      ...branches.map((b, i): ExitBranchRow => ({ at: i, when: b.when, exit: b.effects.find(isExit) })),
       // «Иначе» is offered when the event may have it: no branch without a condition.
-      ...(open ? [] : [{ at: "otherwise" as BranchAt, when: undefined }]),
+      ...(open ? [] : [{ at: "otherwise" as BranchAt, when: undefined, exit: (r.otherwise ?? []).find(isExit) }]),
     ],
   };
 }
@@ -194,6 +233,7 @@ function putInto(list: Effect[], effect: Effect): Effect[] | null {
  * @returns The new scenario, or `null`.
  */
 export function addExit(s: Scenario, addr: EventAddr, effect: Effect, at?: BranchAt): Scenario | null {
+  if (!takesExit(s, addr.device, addr.scene, addr.event)) return null;
   const place = exitBranch(s, addr.device, addr.scene, addr.event);
   if (!place) return null;
   const where: BranchAt | "new" | undefined = at ?? (place.ask ? undefined : place.at);
@@ -215,29 +255,57 @@ export function addExit(s: Scenario, addr: EventAddr, effect: Effect, at?: Branc
   });
 }
 
+/** Where the start of a link may go: a zone or the place of a field (card 6.20). */
+export type ExitSource = { zone: string } | { field: string };
+
 /**
- * The start of a link dropped on another zone: the reaction leaves its branch and joins the branch without a
- * condition of that zone — its end, else «Иначе» when the zone has conditions and «Иначе», else a new branch without
- * a condition (card 6.17).
+ * The reaction of a link without it, and the event it goes to: the common part of the questions and the edit of a
+ * moved start.
  *
  * @param s - The scenario.
  * @param a - The address.
- * @param zone - The zone.
- * @returns The new scenario, or `null`.
+ * @param to - The zone or field place.
+ * @returns The scenario without the reaction, the reaction and the event, or `null` when the start may not go there.
  */
-export function moveExitSource(s: Scenario, a: ExitAddr, zone: string): Scenario | null {
-  if (a.event !== "enter" && "zone" in a.event && a.event.zone === zone) return null;
+function lift(s: Scenario, a: ExitAddr, to: ExitSource): { without: Scenario; effect: Effect; addr: EventAddr } | null {
+  if (a.event !== "enter" && "zone" in to && "zone" in a.event && a.event.zone === to.zone) return null;
+  if (a.event !== "enter" && "field" in to && "field" in a.event && a.event.field === to.field) return null;
+  const from = a.event;
+  // Only links from a zone or a field place move their start (card 6.17).
+  if (from === "enter" || !("zone" in from || "field" in from)) return null;
+  if (!takesExit(s, a.device, a.scene, to)) return null;
   const effect = exitEffect(s, a);
-  if (!effect || !isExitEffect(s, a)) return null;
-  const sc = sceneOf(s, a.device, a.scene);
-  if (!sc?.zones?.some((z) => z.id === zone)) return null;
+  if (!effect || !isExit(effect)) return null;
   const without = removeEffect(s, a, a.branch, a.effect);
   if (!without) return null;
-  const to: EventAddr = { device: a.device, scene: a.scene, event: { zone } };
-  const r = reactionsOfEvent(sceneOf(without, a.device, a.scene)!, to.event, without) ?? {};
-  const branches = r.branches ?? [];
-  const open = branches.findIndex((b) => b.when === undefined);
-  const at: BranchAt | "new" = open >= 0 ? open : r.otherwise !== undefined ? "otherwise" : "new";
-  if (at === "new") return addBranch(without, to, { effects: [effect] })?.scenario ?? null;
-  return addExit(without, to, effect, at);
+  return { without, effect, addr: { device: a.device, scene: a.scene, event: to } };
+}
+
+/**
+ * Where the start of a link dropped on a zone or a field place puts its reaction: the rules of a new link (6.18), on
+ * the scenario without the reaction (card 6.21).
+ *
+ * @param s - The scenario.
+ * @param a - The address.
+ * @param to - The zone or field place.
+ * @returns The place, or `null` when the start may not go there.
+ */
+export function moveExitBranch(s: Scenario, a: ExitAddr, to: ExitSource): ExitBranch | null {
+  const l = lift(s, a, to);
+  return l && exitBranch(l.without, l.addr.device, l.addr.scene, l.addr.event);
+}
+
+/**
+ * The start of a link dropped on another zone or field place: the reaction leaves its branch, whose condition stays,
+ * and joins the event by the rules of a new link (cards 6.20, 6.21).
+ *
+ * @param s - The scenario.
+ * @param a - The address.
+ * @param to - The zone or field place.
+ * @param at - The branch the author picked from «В какую ветку»; absent — the branch {@link moveExitBranch} gives.
+ * @returns The new scenario, or `null` (also when the event asks for a branch and none is given).
+ */
+export function moveExitSource(s: Scenario, a: ExitAddr, to: ExitSource, at?: BranchAt): Scenario | null {
+  const l = lift(s, a, to);
+  return l && addExit(l.without, l.addr, l.effect, at);
 }

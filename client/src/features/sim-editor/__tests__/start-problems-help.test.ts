@@ -99,6 +99,15 @@ describe("открытие документа", () => {
     const o = openDocument({ ...view, scenario: s });
     expect(o.fresh).toBe(false);
     expect(initialSelection(o.scenario)).toEqual({ kind: "scene", device: "monitor-wuxga", scene: "scene-1" });
+    expect(o.staged).toBeNull();
+  });
+
+  it("со сценой без этапа при заведённых этапах — сцена в первом этапе, документ не сохранён (К6)", () => {
+    const base = loadScreenshots(emptyScenario({ title: "Т", task: "" }), "monitor-wuxga", [{ title: "a", file: "/m", w: 1, h: 1 }], {}).scenario;
+    const s = { ...base, stages: [{ id: "st-1", title: "Первый" }] };
+    const o = openDocument({ ...view, scenario: s });
+    expect(o.staged?.moved).toBe(1);
+    expect(o.scenario.variants[0].scenes[0].stage).toBe("st-1");
   });
 });
 
