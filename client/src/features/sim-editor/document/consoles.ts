@@ -571,6 +571,41 @@ export function setConsolePlace(
 }
 
 /**
+ * Puts another console into a console place (card 17.15, «Консоль»): the window, its properties, its place in the Tab
+ * order and the scene's reactions showing or hiding it go over to the new console. A scene holds a console at most
+ * once, so a console already on the scene is refused.
+ *
+ * @param s - The scenario.
+ * @param device - The device id.
+ * @param scene - The scene id.
+ * @param from - The console of the place now.
+ * @param to - The console it gets.
+ * @returns The new scenario or `null`.
+ */
+export function setPlaceConsole(s: Scenario, device: string, scene: string, from: string, to: string): Scenario | null {
+  if (from === to || !consoleOf(s, to)) return null;
+  const was = `console:${from}`;
+  const now = `console:${to}`;
+  return withSceneOf(s, device, scene, (sc) => {
+    const i = sc.consoles?.findIndex((p) => p.console === from) ?? -1;
+    if (i < 0 || sc.consoles!.some((p) => p.console === to)) return null;
+    const consoles = sc.consoles!.slice();
+    consoles[i] = { ...consoles[i], console: to };
+    let out: Scene = { ...sc, consoles };
+    const f = out.focus;
+    if (f && (f.initial === was || f.order?.includes(was))) {
+      out = { ...out, focus: { ...f, ...(f.initial === was ? { initial: now } : {}), ...(f.order ? { order: f.order.map((o) => (o === was ? now : o)) } : {}) } };
+    }
+    return walkScene(out, (e) => {
+      if ("show" in e && e.show === was) return { ...e, show: now };
+      if ("hide" in e && e.hide === was) return { ...e, hide: now };
+      if ("toggle" in e && e.toggle === was) return { ...e, toggle: now };
+      return true;
+    });
+  });
+}
+
+/**
  * Takes a console off a scene, with its place in the Tab order and the scene's reactions showing or hiding it.
  *
  * @param s - The scenario.

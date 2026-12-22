@@ -131,6 +131,8 @@ export interface ToolbarProps {
   map?: MapTools;
   /** The graph of a console is shown in the «Сцена» view: its tools stand in place of the canvas tools. */
   console?: ConsoleTools;
+  /** A console place is selected on the canvas: «Открыть граф» follows the canvas tools (card 17.15). */
+  consolePlace?: boolean;
   /** A fixed fold instead of the one measured from the window width (tests): see {@link FOLD}. */
   fold?: number;
 }
@@ -314,6 +316,12 @@ export function Toolbar(p: ToolbarProps) {
           )}
           <ZoomControl scale={p.scale ?? 1} onCommand={run} onZoom={p.onZoom} compact={compact} />
           <Sep />
+          {p.consolePlace && (
+            <>
+              <Button variant="ghost" size="m" leadingIcon={<Icon name="workflow" />} onClick={() => run("openConsoleGraph")}>Открыть граф</Button>
+              <Sep />
+            </>
+          )}
         </>
       )}
       {p.map && <MapToolbar map={p.map} onCommand={run} fold={fold} />}

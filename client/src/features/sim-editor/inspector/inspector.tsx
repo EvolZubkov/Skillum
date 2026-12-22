@@ -37,6 +37,7 @@ import { LookPanel } from "./look-panel";
 import { ConsolePanel } from "../console/console-panel";
 import { CommandPanel } from "../console/command-panel";
 import { AttributePanel } from "./attribute-panel";
+import { ConsolePlacePanel } from "./console-place-panel";
 import { ModePanel } from "../console/mode-panel";
 import { ScopePanel } from "../console/scope-panel";
 import { commandText } from "../document/consoles";
@@ -559,6 +560,27 @@ export function Inspector(p: InspectorProps) {
             onPickMark={p.onPickMark}
             onOpenEvent={p.onOpenEvent}
             pipette={p.pipette}
+          />
+        )}
+      </div>
+    );
+  }
+  if (sel.kind === "consolePlace") {
+    const scene = sceneOf(p.scenario, sel.device, sel.scene);
+    const place = scene?.consoles?.find((x) => x.console === sel.console);
+    const toDef = () => p.onSelect({ kind: "console", console: sel.console });
+    return (
+      <div className="ou-formgroup ou-formgroup--one">
+        {heading}
+        {scene && place && (
+          <ConsolePlacePanel
+            scenario={p.scenario}
+            device={sel.device}
+            scene={scene}
+            place={place}
+            apply={p.applyMerged}
+            onOpenDef={toDef}
+            onOpenGraph={() => { toDef(); p.onOpenConsoleGraph?.(sel.console); }}
           />
         )}
       </div>

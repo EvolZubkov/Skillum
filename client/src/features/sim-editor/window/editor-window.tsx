@@ -42,7 +42,7 @@ import { ID_PATTERN, SCENE_ID_ERRORS, renameSceneId, sceneIdError } from "../doc
 import { insertVertex, nudgeStep, removeVertex } from "../canvas/geometry";
 import { isPolygon, zoneOf, type CanvasTool, type Hit, type StatusFact } from "../canvas/gesture";
 import {
-  edgeMenu, elementDeleteText, elementRowMenu, emptyMenu, fieldPickMenu, fieldPlaceMenu, objectMenu, ONCE_TIP, placeRefusalText, replaceItem, vertexMenu,
+  edgeMenu, elementDeleteText, elementRowMenu, emptyMenu, fieldPickMenu, fieldPlaceMenu, hiddenOf, objectMenu, ONCE_TIP, placeRefusalText, replaceItem, vertexMenu,
   zoneRowMenu,
 } from "../canvas/menus";
 import { SceneCanvas, canvasSelection, selectionOf, type SceneCanvasHandle } from "../canvas/scene-canvas";
@@ -122,7 +122,7 @@ import {
 import { ConsoleGraph } from "../console/graph-view";
 import { DictView } from "../console/dict-view";
 import { autoLayout, writerConsole } from "../console/graph-model";
-import { addMode, addTransition, consoleOf, isAttribute, setMode } from "../document/consoles";
+import { addMode, addTransition, consoleOf, isAttribute, removeConsolePlace, setConsolePlace, setMode } from "../document/consoles";
 import type { MenuPick, MenuView } from "../canvas/menu-layer";
 import { focusOrder } from "@shared/sim/focus";
 import { addBranch, makeFinale, reactionsOfEvent, withEvent } from "../document/reactions";
@@ -416,7 +416,8 @@ const LAYER_LABEL: Record<LayerMove, string> = {
  */
 function objectsOf(sel: readonly Selection[]): { device: string; scene: string; refs: ObjectRef[] } | null {
   // A field place is an object of its scene as a zone is (decision Э4-7).
-  const first = sel.find((w) => w.kind === "zone" || w.kind === "element" || w.kind === "fieldPlace");
+  // So is a console place (card 17.15).
+  const first = sel.find((w) => w.kind === "zone" || w.kind === "element" || w.kind === "fieldPlace" || w.kind === "consolePlace");
   if (!first || !("scene" in first)) return null;
   const c = canvasSelection(sel, first.device, first.scene);
   return c.objects.length ? { device: first.device, scene: first.scene, refs: c.objects } : null;
@@ -1474,8 +1475,16 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       }
     }
     // Removing a field place keeps the field of the scenario (card 3.15).
-    const label = own.every((r) => r.kind === "field") ? "Убрать со сцены" : "Удалить";
-    apply(label, (d) => deleteObjects(d, dev, scene, own), { kind: "scene", device: dev, scene });
+    const label = own.every((r) => r.kind === "field" || r.kind === "console") ? "Убрать со сцены" : "Удалить";
+    // A console place goes with its place in the Tab order and the reactions showing or hiding it (card 17.15), also
+    // when the element it belongs to goes.
+    const gone = new Set(own.filter((r) => r.kind === "element").map((r) => r.id));
+    const cons = (sc.consoles ?? []).filter((c) => own.some((r) => r.kind === "console" && r.id === c.console) || (c.element !== undefined && gone.has(c.element)));
+    apply(label, (d) => {
+      const off = cons.reduce<Scenario>((acc, c) => removeConsolePlace(acc, dev, scene, c.console) ?? acc, d);
+      const rest = own.filter((r) => r.kind !== "console");
+      return (rest.length ? deleteObjects(off, dev, scene, rest) : null) ?? (off === d ? null : off);
+    }, { kind: "scene", device: dev, scene });
   };
 
   /**
@@ -1584,7 +1593,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     const fieldTitle = (id: string) => doc.fields?.find((f) => f.id === id)?.title ?? id;
     const label = !one ? `Объектов: ${refs.length}`
       : one.kind === "zone" ? `Зона «${zoneOf(sc, one.id)?.title ?? one.id}»`
-        : one.kind === "field" ? `Место поля «${fieldTitle(one.id)}»` : `Элемент «${one.id}»`;
+        : one.kind === "field" ? `Место поля «${fieldTitle(one.id)}»`
+          : one.kind === "console" ? `Место консоли «${consoleOf(doc, one.id)?.title ?? one.id}»` : `Элемент «${one.id}»`;
     setMenu({ label, at, entries: objectMenu(sc, refs, state), status: { kind: "objectMenu", label } });
   };
 
@@ -1887,8 +1897,9 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     }
     // «Новое поле ▸» of the field pick: the window of card 5.10, the field stands in the waiting frame.
     if (cmd === "pickNewField") { if (arg) setNewField(arg as FieldKind); return; }
-    // Consoles (stage К2): their rows, «Вставка › Консоль ▸» and Delete on a console row.
-    {
+    // Consoles (stage К2): their rows, «Вставка › Консоль ▸» and Delete on a console row. A console place among
+    // several selected objects is one of them: the common commands of the objects take it (card 17.15).
+    if (!(cur?.kind === "consolePlace" && (curObjects()?.refs.length ?? 0) > 1)) {
       const dev = devOf(doc, cur);
       const at = cur && "scene" in cur && "device" in cur && cur.device === dev ? cur.scene : shownScene;
       const act = consoleAction(doc, cmd, arg, cur, { device: dev, scene: at ?? undefined });
@@ -2005,6 +2016,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         if (!dev || !sc || !shownScene) return;
         const refs: ObjectRef[] = [
           ...(sc.elements ?? []).filter((e) => !isSceneShot(sc, e.id)).map((e): ObjectRef => ({ kind: "element", id: e.id })),
+          ...(sc.consoles ?? []).map((c): ObjectRef => ({ kind: "console", id: c.console })),
           ...(showFields ? sc.fields ?? [] : []).map((p): ObjectRef => ({ kind: "field", id: p.field })),
           ...(sc.zones ?? []).map((z): ObjectRef => ({ kind: "zone", id: z.id })),
         ];
@@ -2014,9 +2026,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "toggleHidden":
         if (obj) {
           const sc = sceneOf(doc, obj.device, obj.scene);
-          const hidden = obj.refs.every((r) => (r.kind === "zone" ? sc?.zones?.find((z) => z.id === r.id)?.hidden
-            : r.kind === "field" ? sc?.fields?.find((p) => p.field === r.id)?.hidden
-              : sc?.elements?.find((e) => e.id === r.id)?.hidden) === true);
+          const hidden = !!sc && obj.refs.every((r) => hiddenOf(sc, r) === true);
           apply(hidden ? "Показать" : "Скрыть", (d) => setHidden(d, obj.device, obj.scene, obj.refs, !hidden));
         }
         return;
@@ -2028,10 +2038,11 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         return;
       case "bindElement":
         if (obj) {
-          const zones = obj.refs.filter((r) => r.kind === "zone" || r.kind === "field");
+          const zones = obj.refs.filter((r) => r.kind === "zone" || r.kind === "field" || r.kind === "console");
           const bind = (d: Scenario, r: ObjectRef) => (r.kind === "field"
             ? bindField(d, obj.device, obj.scene, r.id, arg || undefined)
-            : bindZone(d, obj.device, obj.scene, r.id, arg || undefined));
+            : r.kind === "console" ? setConsolePlace(d, obj.device, obj.scene, r.id, { element: arg || undefined })
+              : bindZone(d, obj.device, obj.scene, r.id, arg || undefined));
           apply("Привязать к элементу", (d) => zones.reduce<Scenario | null>((acc, z) => bind(acc ?? d, z) ?? acc, null));
         }
         return;
@@ -3212,6 +3223,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         runHint={runHint}
         map={mapTools}
         console={graphTools}
+        consolePlace={sceneOpen && sel?.kind === "consolePlace"}
         onCommand={run}
       />
       {opened.readError && (

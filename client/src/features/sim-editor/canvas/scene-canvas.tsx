@@ -27,6 +27,7 @@ import {
 import { FocusLayer } from "./focus-layer";
 import { exitsGutter, ExitsLayer, ExitsLegend, type ExitsEdit } from "./exits-layer";
 import { MenuLayer, pictureAt, type MenuPick, type MenuView } from "./menu-layer";
+import { ConsoleFrame, ConsoleWindows } from "./console-place-view";
 import { Tag, Text, Tooltip } from "@skillum/ui-kit";
 import { draggedMedia, draggingFiles } from "../gallery/gallery-view";
 import type { Box, FieldPlacement, Scenario, Scene, Zone } from "@shared/sim/contract";
@@ -191,6 +192,7 @@ export const PIPETTE_STATUS = "Клик — взять цвет · Esc — от�
  */
 export function selectionOf(device: string, scene: string, ref: ObjectRef): Selection {
   if (ref.kind === "field") return { kind: "fieldPlace", device, scene, field: ref.id };
+  if (ref.kind === "console") return { kind: "consolePlace", device, scene, console: ref.id };
   return ref.kind === "zone" ? { kind: "zone", device, scene, zone: ref.id } : { kind: "element", device, scene, element: ref.id };
 }
 
@@ -208,6 +210,7 @@ export function canvasSelection(sel: readonly Selection[], device: string, scene
     if (w.kind === "zone" && w.device === device && w.scene === scene) objects.push({ kind: "zone", id: w.zone });
     if (w.kind === "element" && w.device === device && w.scene === scene) objects.push({ kind: "element", id: w.element });
     if (w.kind === "fieldPlace" && w.device === device && w.scene === scene) objects.push({ kind: "field", id: w.field });
+    if (w.kind === "consolePlace" && w.device === device && w.scene === scene) objects.push({ kind: "console", id: w.console });
   }
   return { objects, single: objects.length === 1 ? objects[0] : null };
 }
@@ -725,6 +728,21 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
   )) : [];
   const newFrame = fieldDraft ?? p.pendingFrame ?? null;
 
+  // Console places (card 17.15): the windows over the elements, a hidden one only while selected; the frames of the
+  // selected ones over the markup.
+  const conPlaces = scene.consoles ?? [];
+  const conSelected = (c: { console: string }) => isSel({ kind: "console", id: c.console });
+  const conFrames = conPlaces.filter(conSelected).map((c) => (
+    <ConsoleFrame
+      key={c.console}
+      title={shown.consoles?.find((d) => d.id === c.console)?.title ?? c.console}
+      frame={{ x: c.x, y: c.y, w: c.w, h: c.h }}
+      single={single?.kind === "console" && single.id === c.console}
+      boxStyle={boxStyle}
+      handles={handles}
+    />
+  ));
+
   // A zone of an element: the element framed with a dashed line and named (card 4.6).
   let owner: ReactNode = null;
   if (singleZone?.element) {
@@ -774,6 +792,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
       zones: marqueeHit.refs.filter((r) => r.kind === "zone").length,
       elements: marqueeHit.refs.filter((r) => r.kind === "element").length,
       fields: marqueeHit.refs.filter((r) => r.kind === "field").length,
+      consoles: marqueeHit.refs.filter((r) => r.kind === "console").length,
     };
   }
   else if (newFrame) fact = { kind: "fieldFrame", w: Math.round(newFrame.w), h: Math.round(newFrame.h) };
@@ -784,6 +803,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
     else if (vertex !== null && editingPolygon.points[vertex]) fact = { kind: "vertex", index: vertex, at: editingPolygon.points[vertex] };
     else fact = { kind: "polygon", vertices: editingPolygon.points.length };
   }
+  else if (single?.kind === "console") fact = { kind: "consolePlace" };
   const caption = sceneCaption(scene, size, drawing ? 1 : 0);
   const variantOf = shown.variants.find((x) => x.id === device);
   const ghostMedia = ghost ? present.media.find((m) => m.id === ghost.media) : undefined;
@@ -847,10 +867,16 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
       >
         <div className="tb-simed-canvas" style={{ left: view.panX, top: view.panY, width: sceneW * scale, height: sceneH * scale }}>
           {els}
+          {conPlaces.length > 0 && (
+            <div className="tb-simed-looks" style={{ width: sceneW, height: sceneH, transform: `scale(${scale})` }}>
+              <ConsoleWindows s={shown} places={conPlaces} isShown={(c) => !c.hidden || conSelected(c)} isHidden={(c) => !!c.hidden} />
+            </div>
+          )}
           <div className="tb-simed-looks" style={{ width: sceneW, height: sceneH, transform: `scale(${scale})` }} aria-hidden="true">
             {(scene.fields ?? []).filter((pl) => !pl.hidden || isSel({ kind: "field", id: pl.field })).map((pl) => <PlaceLook key={pl.field} s={shown} place={pl} />)}
           </div>
           {owner}
+          {conFrames}
           {places}
           {boxZones}
           {p.menuView && (
