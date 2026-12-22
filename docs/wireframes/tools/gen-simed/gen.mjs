@@ -1853,11 +1853,12 @@ add('library-preview', 'Р1', 'галерея: просмотр', state({
  * Settings column of the fragment dialog: name, cut shape, frame, transparent colour and the result preview.
  * @param {object} o
  * @param {string} o.name
- * @param {number[]} o.rect frame x, y, w, h
+ * @param {number[]} o.rect frame x, y, w, h; of a polygon — the box around its vertices
  * @param {number} [o.shape] 0 rectangle, 1 ellipse, 2 polygon
  * @param {string} [o.key] transparent colour; absent — none picked yet
  * @param {string} o.size caption under the preview
- * @param {string} [o.preview] preview markup (checkerboard tile)
+ * @param {string} [o.preview] preview markup (checkerboard)
+ * @param {string} [o.note] a line under the size: what the cut is compared with, or a warning
  * @returns {string}
  */
 function fragSide(o) {
@@ -1868,49 +1869,160 @@ function fragSide(o) {
   <div class="ou-slider__rail"><div class="ou-slider__fill" style="left:0%;right:76%"></div><div role="slider" tabindex="0" class="ou-slider__thumb" style="left:24%" aria-valuemin="0" aria-valuemax="50" aria-valuenow="12" aria-label="Допуск"></div></div>
 </div>${sw('Только фон, соединённый с краем', true)}`
     : btn('Взять цвет пипеткой', { v: 'ghost', s: 's', icon: 'pipette' });
-  return col(`${ff2('Имя', inp(o.name, { s: 'm', label: 'Имя' }))}${ff2('Форма', seg([{ icon: 'square', aria: 'Прямоугольник' }, { icon: 'circle', aria: 'Эллипс' }, { icon: 'pentagon', aria: 'Многоугольник' }], o.shape ?? 0, { label: 'Форма', iconOnly: true }))}${ff2('Рамка', `<div class="ou-lgrid ou-lgrid--cols-2 ou-lgrid--gap-1">${['X', 'Y', 'Ш', 'В'].map((a, i) => inp(String(o.rect[i]), { affix: a, label: a })).join('')}</div>`)}${ff2('Прозрачный цвет', col(key, 2))}${o.preview ? ff2('Результат', o.preview) : ''}${txt(o.size, 'body-s tone-muted')}`, 4);
+  return col(`${ff2('Имя', inp(o.name, { s: 'm', label: 'Имя' }))}${ff2('Форма', seg([{ icon: 'square', aria: 'Прямоугольник' }, { icon: 'circle', aria: 'Эллипс' }, { icon: 'pentagon', aria: 'Многоугольник' }], o.shape ?? 0, { label: 'Форма', iconOnly: true }))}${ff2('Рамка', `<div class="ou-lgrid ou-lgrid--cols-2 ou-lgrid--gap-1">${['X', 'Y', 'Ш', 'В'].map((a, i) => inp(String(o.rect[i]), { affix: a, label: a })).join('')}</div>`)}${ff2('Прозрачный цвет', col(key, 2))}${ff2('Результат', o.preview ?? txt('Появится, когда фигура замкнута', 'body-s tone-muted'))}${col(`${txt(o.size, 'body-s tone-muted')}${o.note ?? ''}`, 1)}`, 4);
 }
+
+/** The eight markers of a cut frame. */
+const CROP_HANDLES = ['tl', 'tr', 'bl', 'br', 't', 'b', 'l', 'r'].map((h) => `<span class="tb-simed-crop__h tb-simed-crop__h--${h}"></span>`).join('');
+
+/**
+ * Position of a rectangle of the source inside the visible part of the source.
+ * @param {number[]} v visible part x, y, w, h in source pixels (16 : 10, as the view)
+ * @returns {(x: number, y: number, w: number, h: number) => string}
+ */
+const inView = (v) => (x, y, w, h) => `left:${((x - v[0]) / v[2]) * 100}%;top:${((y - v[1]) / v[3]) * 100}%;width:${(w / v[2]) * 100}%;height:${(h / v[3]) * 100}%`;
+
+/**
+ * The zoom of the dialog, as on the canvas (decision Э9-4): «−», the value with its presets, «+» and «Вписать».
+ * @param {string} value the scale, a percent; the fitted scale is a percent too, as on the canvas
+ * @returns {string}
+ */
+function fragZoom(value) {
+  return row(`${ibtn('minus', 'Уменьшить (Ctrl + −)')}<span style="display:inline-flex;--ou-select-min-width:var(--wf-size-100)">${sel(value, ['Вписать в окно', '50 %', '100 %', '200 %', '400 %', '800 %'], { label: 'Масштаб' })}</span>${ibtn('plus', 'Увеличить (Ctrl + +)')}${ibtn('maximize', 'Вписать в окно (Ctrl + 0)')}`, 'ou-stack--gap-1');
+}
+
+/**
+ * The source of the dialog with its cut frame and the zoom under it.
+ * @param {object} o
+ * @param {Array<[string, number, number, number, number]>} o.layers images of the source: id, x, y, w, h
+ * @param {number[]} o.view the visible part of the source, x, y, w, h (16 : 10)
+ * @param {string} o.zoom the scale shown
+ * @param {number[]} [o.rect] a rectangle or ellipse frame
+ * @param {boolean} [o.ellipse] the frame is an ellipse: its box is drawn dashed around it
+ * @param {string} [o.extra] more markup over the source (a polygon being drawn)
+ * @param {string} [o.hint] a line under the zoom
+ * @returns {string}
+ */
+function fragView(o) {
+  const at = inView(o.view);
+  const imgs = o.layers.map(([id, x, y, w, h]) => `<img class="tb-simed-el" src="${IMG(id)}" alt="" style="${at(x, y, w, h)}" />`).join('');
+  const frame = o.rect
+    ? o.ellipse
+      ? `<div class="tb-simed-crop tb-simed-crop--ppt tb-simed-crop--ellipse" style="${at(...o.rect)}"></div><div class="tb-simed-crop__bounds" style="${at(...o.rect)}">${HANDLES}</div>`
+      : `<div class="tb-simed-crop tb-simed-crop--ppt" style="${at(...o.rect)}">${CROP_HANDLES}</div>`
+    : '';
+  return col(`<div class="tb-simed-canvas">${imgs}${frame}${o.extra ?? ''}</div>${row(`${fragZoom(o.zoom)}${grow}${o.hint ? txt(o.hint, 'caption tone-muted') : ''}`, 'ou-stack--gap-2')}`, 2);
+}
+
+/**
+ * The result on a checkerboard: the part of the source under the frame, at the size of the preview.
+ * @param {Array<[string, number, number, number, number]>} layers images of the source: id, x, y, w, h
+ * @param {number[]} r the frame, x, y, w, h
+ * @returns {string}
+ */
+function fragPreview(layers, r) {
+  const at = inView(r);
+  return `<div class="tb-simed-cutview" style="aspect-ratio:${r[2]} / ${r[3]}">${layers.map(([id, x, y, w, h]) => `<img class="tb-simed-el" src="${IMG(id)}" alt="" style="${at(x, y, w, h)}" />`).join('')}</div>`;
+}
+
+/** The dialog body: the source on the left, the settings on the right. */
+const fragBody = (view, side) => `<div class="ou-lgrid ou-lgrid--gap-6" style="grid-template-columns:minmax(0,1fr) var(--wf-size-240);align-items:start">${view}
+${side}</div>`;
+
+// From the gallery (owner, 2026-12-22): the source is the image selected in the gallery — «Справочник корреспондентов»
+// in its folder, as in `library-small`; the new image lands in the same folder and is selected there.
+const DIR_LAYERS = [['dir-dialog', 0, 0, 1920, 1200]];
+const DIR_CUT = [480, 168, 960, 888];
 add('fragment', 'Р4', 'вырезка фрагмента', state({
-  id: 'fragment', head: r2head({ mode: 'gallery' }), left: libLeft,
-  center: `<div class="tb-simed-canvas"><img class="tb-simed-el" src="${IMG('list')}" alt="" style="${box(0, 0, 1920, 1200)}" /></div>`, right: galleryImagePanel('list', 'Экраны', LIST_KB),
+  id: 'fragment', head: r2head({ mode: 'gallery' }),
+  left: left(tree({ sel: { scene: 'list', kind: 'scene' } }), 'scenes', true, { images: imagesPane({ folder: 'dir', sel: 'dir-dialog', open: ['dialogs', 'dir'] }) }),
+  center: galleryTiles('dir', 'dir-dialog', { view: 's' }),
+  right: galleryImagePanel('dir-dialog', 'Справочник', DIR_KB),
   overlay: dialog({
-    size: 'xl', title: 'Вырезать фрагмент', desc: 'Источник: «Справочник корреспондентов» · 1920 × 1200',
-    body: `<div class="ou-lgrid ou-lgrid--gap-6" style="grid-template-columns:minmax(0,1fr) var(--wf-size-240);align-items:start"><div class="tb-simed-canvas"><img class="tb-simed-el" src="${IMG('dir-dialog')}" alt="" style="${box(0, 0, 1920, 1200)}" /><div class="tb-simed-crop tb-simed-crop--ppt" style="${box(480, 168, 960, 888)}"><span class="tb-simed-crop__h tb-simed-crop__h--tl"></span><span class="tb-simed-crop__h tb-simed-crop__h--tr"></span><span class="tb-simed-crop__h tb-simed-crop__h--bl"></span><span class="tb-simed-crop__h tb-simed-crop__h--br"></span><span class="tb-simed-crop__h tb-simed-crop__h--t"></span><span class="tb-simed-crop__h tb-simed-crop__h--b"></span><span class="tb-simed-crop__h tb-simed-crop__h--l"></span><span class="tb-simed-crop__h tb-simed-crop__h--r"></span></div></div>
-${fragSide({ name: 'Окно справочника', rect: [480, 168, 960, 888], size: 'PNG · около 96 КБ' })}</div>`,
-    foot: `${btn('Отмена', { go: 'library' })}${btn('Создать изображение', { v: 'primary', icon: 'crop' })}`,
+    size: 'xl', title: 'Вырезать фрагмент', desc: 'Источник: «Справочник корреспондентов» · 1920 × 1200 · новое изображение в папке «Справочник»',
+    body: fragBody(fragView({ layers: DIR_LAYERS, view: [0, 0, 1920, 1200], zoom: '36 %', rect: DIR_CUT }),
+      fragSide({ name: 'Окно справочника', rect: DIR_CUT, size: 'PNG · 960 × 888 · около 96 КБ', preview: fragPreview(DIR_LAYERS, DIR_CUT) })),
+    foot: `${btn('Отмена', { go: 'library-small' })}${btn('Создать изображение', { v: 'primary', icon: 'crop' })}`,
   }),
 }));
-add('fragment-menu', 'Р4', 'вырезка: раскрытое меню', state({
-  id: 'fragment-menu', head: r2head({ mode: 'gallery' }), left: libLeft,
-  center: galleryTiles('screens', 'list'), right: galleryImagePanel('list', 'Экраны', LIST_KB),
+// At a slot (owner, 2026-12-22): the element «menu» holds the full screenshot with the open menu «Файл»; the cut takes
+// its place, and the element moves by the frame offset and takes its size, so the menu stays where it was on the scene.
+// The source is shown at 100 % around the menu (problem 1 of 12.14): fitted, a 400 px menu is too small to set by pixel.
+const MENU_LAYERS = [['list', 0, 0, 1920, 1200], ['file-menu', 19, 132, 402, 276]];
+const MENU_VIEW = [0, 40, 704, 440];
+const MENU_CUT = [19, 132, 403, 276];
+const menuSlot = elementPanel('list-menu', 'menu', { media: { src: IMG('list'), name: 'Входящие с меню «Файл»', w: 1920, h: 1200 }, rect: [0, 0, 1920, 1200] });
+add('fragment-menu', 'Р4', 'вырезка: у слота, раскрытое меню', state({
+  id: 'fragment-menu', left: left(tree({ sel: { scene: 'list-menu', kind: 'el', id: 'menu' } })),
+  center: sceneCenter('list-menu', { faded: new Set(S['list-menu'].zones.map((z) => z.id)) }),
+  right: menuSlot,
   overlay: dialog({
-    size: 'xl', title: 'Вырезать фрагмент', desc: 'Источник: «Входящие с меню „Файл“» — полный скриншот с раскрытым меню · 1920 × 1200',
-    body: `<div class="ou-lgrid ou-lgrid--gap-6" style="grid-template-columns:minmax(0,1fr) var(--wf-size-240);align-items:start"><div class="tb-simed-canvas"><img class="tb-simed-el" src="${IMG('list')}" alt="" style="${box(0, 0, 1920, 1200)}" /><img class="tb-simed-el" src="${IMG('file-menu')}" alt="" style="${box(19, 132, 402, 276)}" /><div class="tb-simed-crop tb-simed-crop--ppt" style="${box(19, 132, 403, 276)}"><span class="tb-simed-crop__h tb-simed-crop__h--tl"></span><span class="tb-simed-crop__h tb-simed-crop__h--tr"></span><span class="tb-simed-crop__h tb-simed-crop__h--bl"></span><span class="tb-simed-crop__h tb-simed-crop__h--br"></span><span class="tb-simed-crop__h tb-simed-crop__h--t"></span><span class="tb-simed-crop__h tb-simed-crop__h--b"></span><span class="tb-simed-crop__h tb-simed-crop__h--l"></span><span class="tb-simed-crop__h tb-simed-crop__h--r"></span></div></div>
-${fragSide({ name: 'Меню «Файл»', rect: [19, 132, 403, 276], size: 'PNG · около 18 КБ' })}</div>`,
-    foot: `${btn('Отмена', { go: 'library' })}${btn('Создать изображение', { v: 'primary', icon: 'crop' })}`,
+    size: 'xl', title: 'Вырезать фрагмент', desc: 'Источник: «Входящие с меню „Файл“» · 1920 × 1200 · изображение элемента «menu»',
+    body: fragBody(fragView({ layers: MENU_LAYERS, view: MENU_VIEW, zoom: '100 %', rect: MENU_CUT }),
+      fragSide({
+        name: 'Меню «Файл»', rect: MENU_CUT, size: 'PNG · 403 × 276 · около 18 КБ', preview: fragPreview(MENU_LAYERS, MENU_CUT),
+        note: txt('Встанет в элемент «menu»: элемент сдвинется на 19, 132 и примет размер 403 × 276 — меню останется на месте', 'caption tone-muted'),
+      })),
+    foot: `${btn('Отмена', { go: 'element' })}${btn('Создать изображение', { v: 'primary', icon: 'crop' })}`,
+  }),
+}));
+// A polygon (decision 42, owner 2026-12-22): the open menu together with its highlighted item «Файл» of the menu bar —
+// an L-shaped figure no rectangle cuts without a corner of the table. Drawn as a polygon zone is (decision 79): five
+// vertices are set, the sixth is the pointer; a click on the first vertex, a double click or Enter closes the figure.
+const POLY_CUT = [[19, 72], [115, 72], [115, 132], [421, 132], [421, 408]];
+const POLY_CUT_PTR = [19, 408];
+const polyAt = (x, y) => `left:${((x - MENU_VIEW[0]) / MENU_VIEW[2]) * 100}%;top:${((y - MENU_VIEW[1]) / MENU_VIEW[3]) * 100}%`;
+const polyPts = (pts) => pts.map(([x, y]) => `${x - MENU_VIEW[0]},${y - MENU_VIEW[1]}`).join(' ');
+const polyDraft = `<svg class="tb-simed-overlay" viewBox="0 0 ${MENU_VIEW[2]} ${MENU_VIEW[3]}" preserveAspectRatio="none" aria-hidden="true"><polygon class="tb-simed-poly tb-simed-poly--open" points="${polyPts([...POLY_CUT, POLY_CUT_PTR])}"/><polyline class="tb-simed-line tb-simed-line--set" points="${polyPts(POLY_CUT)}"/><polyline class="tb-simed-line tb-simed-line--draft" points="${polyPts([POLY_CUT[4], POLY_CUT_PTR])}"/></svg>${POLY_CUT.map(([x, y], i) => `<span class="tb-simed-handle"${i === 0 ? ' title="Замкнуть фигуру"' : ''} style="${polyAt(x, y)}"></span>`).join('')}`;
+add('fragment-polygon', 'Р4', 'вырезка: многоугольник', state({
+  id: 'fragment-polygon', left: left(tree({ sel: { scene: 'list-menu', kind: 'el', id: 'menu' } })),
+  center: sceneCenter('list-menu', { faded: new Set(S['list-menu'].zones.map((z) => z.id)) }),
+  right: menuSlot,
+  overlay: dialog({
+    size: 'xl', title: 'Вырезать фрагмент', desc: 'Источник: «Входящие с меню „Файл“» · 1920 × 1200 · изображение элемента «menu»',
+    body: fragBody(fragView({ layers: MENU_LAYERS, view: MENU_VIEW, zoom: '100 %', extra: polyDraft, hint: 'Вершин 5 · замкнуть: клик по первой вершине, двойной клик или Enter · Esc — отменить фигуру' }),
+      fragSide({ name: 'Меню «Файл» с пунктом', rect: [19, 72, 402, 336], shape: 2, size: 'PNG · 402 × 336' })),
+    foot: `${btn('Отмена', { go: 'element' })}${btn('Создать изображение', { v: 'primary', icon: 'crop', dis: true })}`,
   }),
 }));
 // The mark of a choice field cut from the scene's own screenshot (owner, 2026-10-18): an ellipse around the checked
-// radio button, white around it made transparent. A 28 px mark is cut at a magnified view.
+// radio button, white around it made transparent. A 28 px mark is cut at a magnified view; the frame opens on the mark
+// frame of the option selected in the drawer, so the image is not scaled (owner, 2026-12-22).
 const ZR = [396, 784, 192, 120];
-const zb = (x, y, w, h) => `left:${((x - ZR[0]) / ZR[2]) * 100}%;top:${((y - ZR[1]) / ZR[3]) * 100}%;width:${(w / ZR[2]) * 100}%;height:${(h / ZR[3]) * 100}%`;
-const zoomView = `<div class="ou-stack ou-stack--gap-2"><div class="tb-simed-canvas tb-simed-zoomview">
-<span class="tb-simed-zoomview__radio is-on" style="${zb(422, 800, 28, 28)}"></span><span class="tb-simed-zoomview__opt" style="${zb(466, 800, 122, 28)}">Почта</span>
+const zb = inView(ZR);
+const MARK = [422, 800, 28, 28];
+/**
+ * The magnified view of the mark: the options drawn by the sketch, the ellipse frame and the zoom.
+ * @param {number[]} r the ellipse frame
+ * @returns {string}
+ */
+const zoomView = (r) => col(`<div class="tb-simed-canvas tb-simed-zoomview">
+<span class="tb-simed-zoomview__radio is-on" style="${zb(...MARK)}"></span><span class="tb-simed-zoomview__opt" style="${zb(466, 800, 122, 28)}">Почта</span>
 <span class="tb-simed-zoomview__radio" style="${zb(422, 848, 28, 28)}"></span><span class="tb-simed-zoomview__opt" style="${zb(466, 848, 122, 28)}">Электронно</span>
-<div class="tb-simed-crop tb-simed-crop--ppt tb-simed-crop--ellipse" style="${zb(420, 798, 32, 32)}"></div>
-<div class="tb-simed-crop__bounds" style="${zb(420, 798, 32, 32)}">${HANDLES}</div>
-</div>${row(`${ibtn('zoom-out', 'Уменьшить')}${txt('600 %', 'body-s')}${ibtn('zoom-in', 'Увеличить')}${ibtn('maximize', 'Показать весь скриншот')}`, 'ou-stack--gap-1')}</div>`;
+<div class="tb-simed-crop tb-simed-crop--ppt tb-simed-crop--ellipse" style="${zb(...r)}"></div>
+<div class="tb-simed-crop__bounds" style="${zb(...r)}">${HANDLES}</div>
+</div>${fragZoom('600 %')}`, 2);
 const markPreview = `<div class="ou-stack ou-stack--row ou-stack--gap-3" style="align-items:center"><span class="tb-simed-checker"><span class="tb-simed-zoomview__radio is-on is-cut"></span></span>${txt('на прозрачном фоне', 'caption tone-muted')}</div>`;
-add('fragment-mark', 'Р4', 'вырезка: отметка, эллипс', state({
-  id: 'fragment-mark', left: left(tree({ sel: { scene: 'form', kind: 'field', id: 'delivery' } })),
+const markDialog = (r, note) => dialog({
+  size: 'xl', title: 'Вырезать фрагмент', desc: 'Источник: «Карточка документа» · 1920 × 1200 · изображение отмеченного для поля «Способ доставки»',
+  body: fragBody(zoomView(r), fragSide({ name: 'Способ доставки — отмечено', rect: r, shape: 1, key: '#FFFFFF', size: `PNG · ${r[2]} × ${r[3]} · около 1 КБ`, preview: markPreview, note })),
+  foot: `${btn('Отмена', { go: 'field-choice' })}${btn('Создать изображение', { v: 'primary', icon: 'crop' })}`,
+});
+const markBack = {
+  left: left(tree({ sel: { scene: 'form', kind: 'field', id: 'delivery' } })),
   center: sceneCenter('form', { selField: 'delivery', fields: true, faded: new Set(S.form.zones.map((z) => z.id)) }, { tool: 4, fields: true }),
   right: fieldPanel('form', 'delivery'),
-  overlay: dialog({
-    size: 'xl', title: 'Вырезать фрагмент', desc: 'Источник: «Карточка документа» · 1920 × 1200 · изображение отмеченного для поля «Способ доставки»',
-    body: `<div class="ou-lgrid ou-lgrid--gap-6" style="grid-template-columns:minmax(0,1fr) var(--wf-size-240);align-items:start">${zoomView}
-${fragSide({ name: 'Способ доставки — отмечено', rect: [420, 798, 32, 32], shape: 1, key: '#FFFFFF', size: 'PNG · 32 × 32 · около 1 КБ', preview: markPreview })}</div>`,
-    foot: `${btn('Отмена', { go: 'field-choice' })}${btn('Создать изображение', { v: 'primary', icon: 'crop' })}`,
-  }),
+};
+add('fragment-mark', 'Р4', 'вырезка: отметка, эллипс', state({
+  id: 'fragment-mark', ...markBack,
+  overlay: markDialog(MARK, txt('Как рамка отметки варианта «Почта»: 28 × 28', 'caption tone-muted')),
+}));
+// The frame differs from the mark frame (owner, 2026-12-22): the player fits the image into the mark frame, so the
+// dialog warns before the image is made; nothing is blocked.
+const MARK_BIG = [418, 796, 36, 36];
+add('fragment-mark-size', 'Р4', 'вырезка: отметка не по рамке', state({
+  id: 'fragment-mark-size', ...markBack,
+  overlay: markDialog(MARK_BIG, `<div class="ou-banner ou-banner--warning ou-banner--sm" role="status"><span class="ou-banner__ico">${ic('triangle-alert', 16)}</span><div class="ou-banner__body"><div class="ou-banner__desc">Рамка отметки 28 × 28: изображение будет сжато</div></div></div>`),
 }));
 /**
  * Form field shorthand for dialog bodies.
@@ -2590,7 +2702,7 @@ const SECTIONS = [
   ['Устройства', ['device', 'devices', 'device-start', 'devices-two', 'device-copy', 'device-copied', 'scene-mirror', 'paste-recalc', 'paste-clear', 'device-preset', 'device-custom']],
   ['Маршруты и карта', ['routes', 'routes-empty', 'route-new', 'route-first-link', 'route-first-path', 'route-edit', 'map', 'map-select', 'map-link-sel', 'map-link', 'map-link-menu', 'map-opt', 'map-zoom', 'map-routes-off', 'scene-ms', 'scene-ms-place', 'scene-ms-trap', 'scene-ms-draw', 'scene-ms-enter', 'scene-ms-link', 'scene-ms-fail', 'scene-ms-menu', 'scene-ms-menu-folded', 'map-link-action', 'scene-ms-all', 'scene-ms-final', 'scene-ms-key', 'scene-ms-final-event', 'map-transitions', 'map-transitions-scene', 'map-transitions-sel', 'scene-ms-transitions', 'map-transitions-filter', 'map-transitions-filtered', 'map-transitions-check']],
   ['Прогон', ['run-device', 'run', 'run-done', 'run-axes', 'run-research', 'route-record', 'run-context']],
-  ['Изображения', ['images-open', 'images-drag', 'library', 'upload-drop', 'upload', 'library-view', 'library-small', 'library-menu', 'library-preview', 'library-folder', 'replace-menu', 'replace-size', 'fragment', 'fragment-menu', 'fragment-mark', 'library-move', 'replace-done', 'replace-gallery', 'library-folder-off', 'library-folder-synced', 'library-rename', 'images-folder-new', 'images-folder-menu', 'library-replaced', 'images-folder-delete', 'library-folder-paused']],
+  ['Изображения', ['images-open', 'images-drag', 'library', 'upload-drop', 'upload', 'library-view', 'library-small', 'library-menu', 'library-preview', 'library-folder', 'replace-menu', 'replace-size', 'fragment', 'fragment-menu', 'fragment-mark', 'library-move', 'replace-done', 'replace-gallery', 'library-folder-off', 'library-folder-synced', 'library-rename', 'images-folder-new', 'images-folder-menu', 'library-replaced', 'images-folder-delete', 'library-folder-paused', 'fragment-polygon', 'fragment-mark-size']],
   ['Проверки и сохранение', ['checks', 'checks-clean', 'save-dirty', 'save-unpublished', 'save-close', 'save-revert', 'restore', 'conflict', 'load-confirm', 'load-error']],
 ];
 const LABEL = {

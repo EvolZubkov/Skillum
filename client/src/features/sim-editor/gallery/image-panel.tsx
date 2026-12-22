@@ -3,7 +3,7 @@
  * @description The right panel of a selected image (card 12.3): its folder and name in the heading with «Просмотр
  * (пробел)» and «…», the size, weight and format of the file, «Имя» (a name taken in the folder or with forbidden
  * characters is a message under the field), «Папка», the scenes that use it — each a button that opens the scene —,
- * «Вырезать фрагмент» (disabled until stage Э9), «Заменить файл» and «Удалить», disabled while scenes use the image
+ * «Вырезать фрагмент» (card 12.13), «Заменить файл» and «Удалить», disabled while scenes use the image
  * (decision Э3-16). The picture itself is not repeated: the tile and the preview show it.
  */
 import { useEffect, useState } from "react";
@@ -14,7 +14,7 @@ import { sizeLabel } from "../start/batch";
 import { Icon } from "../window/icons";
 import { plural } from "../window/save-status";
 import { folderLabel, folderOf, mediaUses } from "./media-model";
-import { LATER, usedTip } from "./menus";
+import { usedTip } from "./menus";
 
 /** What the image panel does. */
 export interface ImageActions {
@@ -24,6 +24,8 @@ export interface ImageActions {
   rename: (media: string, title: string) => string | null;
   move: (media: string, folder: string | undefined) => void;
   replace: (media: string) => void;
+  /** «Вырезать фрагмент» (card 12.13). */
+  fragment: (media: string) => void;
   remove: (media: string) => void;
   /** Opens a scene that uses the image. */
   goScene: (device: string, scene: string) => void;
@@ -119,7 +121,7 @@ export function ImagePanel({ scenario: s, media: m, actions: a }: ImagePanelProp
         </div>
       </FormField>
       <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
-        <Button variant="secondary" size="s" leadingIcon={<Icon name="crop" />} disabled title={LATER}>Вырезать фрагмент</Button>
+        <Button variant="secondary" size="s" leadingIcon={<Icon name="crop" />} onClick={() => a.fragment(m.id)}>Вырезать фрагмент</Button>
         <Button variant="ghost" size="s" leadingIcon={<Icon name="replace" />} onClick={() => a.replace(m.id)}>Заменить файл</Button>
       </div>
       <div className="ou-stack ou-stack--row ou-stack--ai-center">

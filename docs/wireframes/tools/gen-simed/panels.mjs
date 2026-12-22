@@ -248,15 +248,19 @@ ${acc(`${accItem('Основное', basics)}${accItem('Реакции', reactio
  * Element properties.
  * @param {string} sceneId
  * @param {string} elId
+ * @param {{after?: string, over?: object, media?: {src: string, name: string, w: number, h: number}, rect?: number[]}} [o]
+ *   markup after the image; the overrides of «Что на него влияет»; another image in the slot and its place (the slot
+ *   before a fragment is cut of it)
  * @returns {string}
  */
 export function elementPanel(sceneId, elId, o = {}) {
   const e = S[sceneId].elements.find((x) => x.id === elId);
-  const m = MEDIA[e.media];
+  const m0 = MEDIA[e.media];
+  const m = o.media ?? { src: IMG(e.media), name: m0.file.replace('media/', '').replace(/\.[^.]+$/, ''), w: m0.w, h: m0.h };
   return `${phead(`${SCENE_TITLE[sceneId]} › Элемент`, elId)}
-${ff('Изображение', `<div class="ou-file"><div class="ou-file__thumb ou-file__thumb--img"><img class="tb-simed-thumb" src="${IMG(e.media)}" alt="" /></div><div class="ou-file__main"><div class="ou-file__name">${m.file.replace('media/', '').replace(/\.[^.]+$/, '')}</div><div class="ou-file__meta">${m.w} × ${m.h}</div></div></div>${row(`${btn('Заменить', { v: 'secondary', s: 's', icon: 'replace', go: 'replace-menu' })}${btn('Вырезать фрагмент', { v: 'ghost', s: 's', icon: 'crop', go: 'fragment-menu' })}`, 'ou-stack--wrap')}`)}
+${ff('Изображение', `<div class="ou-file"><div class="ou-file__thumb ou-file__thumb--img"><img class="tb-simed-thumb" src="${m.src}" alt="" /></div><div class="ou-file__main"><div class="ou-file__name">${m.name}</div><div class="ou-file__meta">${m.w} × ${m.h}</div></div></div>${row(`${btn('Заменить', { v: 'secondary', s: 's', icon: 'replace', go: 'replace-menu' })}${btn('Вырезать фрагмент', { v: 'ghost', s: 's', icon: 'crop', go: 'fragment-menu' })}`, 'ou-stack--wrap')}`)}
 ${o.after ?? ''}
-${ff('Место и размер', xywh([e.x, e.y, e.w ?? m.w, e.h ?? m.h]))}
+${ff('Место и размер', xywh(o.rect ?? [e.x, e.y, e.w ?? m.w, e.h ?? m.h]))}
 ${sw('Скрыто', !!e.hidden, { desc: 'Скрытый элемент не виден участнику, пока его не покажет реакция' })}
 ${sw('Тень', !!e.shadow, { desc: 'Окно или меню поверх скриншота отбрасывает тень. Какую — задаёт «Вид информационной системы › Тень элементов»' })}
 <h3 class="ou-text ou-text--heading-s">Что на него влияет</h3>

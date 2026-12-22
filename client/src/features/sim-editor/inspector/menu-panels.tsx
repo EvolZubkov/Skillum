@@ -291,6 +291,8 @@ export interface MenuPlacePanelProps {
   onPick?: (level?: string) => void;
   /** «Заменить» or «Выбрать картинку» of a level: the gallery picks the image; the level is new when it has none. */
   onPickImage?: (level: string) => void;
+  /** «Вырезать фрагмент» of the picture of a level (card 12.14). */
+  onFragment?: (level: string) => void;
   /** «Добавить объект» of a context menu (card 7.12); absent — waits for its acceptance. */
   onAddObject?: (at: { x: number; y: number }) => void;
 }
@@ -517,7 +519,7 @@ export function MenuLevelPanel(p: MenuLevelPanelProps) {
         </div>
         <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1 ou-stack--wrap">
           <Button variant="secondary" size="s" leadingIcon={<Icon name="replace" />} disabled={!p.onPickImage} onClick={() => p.onPickImage?.(p.level)}>Заменить</Button>
-          <Button variant="ghost" size="s" leadingIcon={<Icon name="crop" />} disabled title="Появится на следующих этапах редактора">Вырезать фрагмент</Button>
+          <Button variant="ghost" size="s" leadingIcon={<Icon name="crop" />} disabled={!media || !p.onFragment} onClick={() => p.onFragment?.(p.level)}>Вырезать фрагмент</Button>
         </div>
       </FormField>
       <FormField label="Место и размер">

@@ -1,7 +1,7 @@
 /**
  * @module features/sim-editor/gallery/menus
  * @description The menus of the gallery (plan Э3, task 8): the menu of an image tile (card 12.8) and the preview size
- * menu (card 12.6), and the menu of a folder (card 12.23). «Вырезать фрагмент…» stands disabled until its stage (Э9, decision Э2-9); «Удалить» of an image
+ * menu (card 12.6), and the menu of a folder (card 12.23). «Вырезать фрагмент…» opens the cut (card 12.13); «Удалить» of an image
  * some scene uses is disabled with the number of those scenes (decision Э3-16).
  */
 import { DIV, item, type MenuDividerEntry, type MenuEntry } from "../window/menus";
@@ -37,7 +37,7 @@ export function imageMenu(scenes: number): (MenuEntry | MenuDividerEntry)[] {
     item("mediaRename", "Переименовать", "pencil", { shortcut: "F2" }),
     item("mediaMove", "Переместить в папку…", "folder-input"),
     DIV,
-    item("mediaFragment", "Вырезать фрагмент…", "crop", { disabled: LATER }),
+    item("mediaFragment", "Вырезать фрагмент…", "crop"),
     item("mediaReplace", "Заменить файл…", "replace"),
     item("mediaCopy", "Копировать", "copy", { shortcut: "Ctrl+C" }),
     DIV,

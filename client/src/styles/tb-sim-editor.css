@@ -514,3 +514,36 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 /* The legend of the «Переходы» view in two columns, as the wireframe of card 10.31. */
 .tb-simed-mapwrap .tb-simed-maplegend--cols { display: block; columns: 2; column-gap: var(--ou-space-6); max-width: calc(100% - var(--ou-space-3) * 2); box-sizing: border-box; }
 .tb-simed-mapwrap .tb-simed-maplegend--cols > .tb-simed-maplegend__item { break-inside: avoid; margin-bottom: var(--ou-space-1); white-space: normal; }
+
+/* ---------- Fragment cut (plan Э9; cards 12.13 – 12.15, 12.27, 12.28) ---------- */
+.tb-simed-frag__body { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: var(--ou-space-6); align-items: start; }
+.tb-simed-frag__left { min-width: 0; }
+.tb-simed-frag__host { position: relative; }
+.tb-simed-frag__view { aspect-ratio: 16 / 10; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--ou-bg-surface-2); border: 1px solid var(--ou-border-soft); border-radius: var(--ou-radius-s); }
+.tb-simed-frag__view.is-zoomed { overflow: auto; align-items: safe center; justify-content: safe center; }
+.tb-simed-frag__stage { position: relative; flex: none; cursor: default; touch-action: none; user-select: none; }
+.tb-simed-frag__stage > img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+.tb-simed-frag__stage.is-pixelated > img { image-rendering: pixelated; }
+.tb-simed-frag__stage.is-picking, .tb-simed-frag__stage.is-drawing { cursor: crosshair; }
+.tb-simed-frag__over { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.tb-simed-frag__dim { fill: color-mix(in srgb, var(--ou-fg-default) 45%, transparent); }
+.tb-simed-frag__line { fill: none; stroke: var(--ou-fg-default); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.tb-simed-frag__stage.is-drawing .tb-simed-frag__line, .tb-simed-frag__draft { stroke: var(--ou-accent-default); stroke-width: 2; fill: none; }
+.tb-simed-frag__draft { stroke-dasharray: 6 4; }
+.tb-simed-frag__bounds { fill: none; stroke: var(--ou-accent-default); stroke-width: 1; stroke-dasharray: 4 3; }
+/* The markers of the frame as in the wireframe: L-shaped corners and bars in the middle of the sides. */
+.tb-simed-frag__handle { --tb-frag-t: 4px; position: absolute; box-sizing: border-box; z-index: 3; border: 0 solid var(--ou-fg-default); filter: drop-shadow(0 0 1px var(--ou-bg-elevated)) drop-shadow(0 0 1px var(--ou-bg-elevated)); }
+.tb-simed-frag__handle--nw, .tb-simed-frag__handle--ne, .tb-simed-frag__handle--sw, .tb-simed-frag__handle--se { width: 18px; height: 18px; }
+.tb-simed-frag__handle--nw { transform: translate(calc(-1 * var(--tb-frag-t)), calc(-1 * var(--tb-frag-t))); border-top-width: var(--tb-frag-t); border-left-width: var(--tb-frag-t); cursor: nwse-resize; }
+.tb-simed-frag__handle--ne { transform: translate(calc(-100% + var(--tb-frag-t)), calc(-1 * var(--tb-frag-t))); border-top-width: var(--tb-frag-t); border-right-width: var(--tb-frag-t); cursor: nesw-resize; }
+.tb-simed-frag__handle--sw { transform: translate(calc(-1 * var(--tb-frag-t)), calc(-100% + var(--tb-frag-t))); border-bottom-width: var(--tb-frag-t); border-left-width: var(--tb-frag-t); cursor: nesw-resize; }
+.tb-simed-frag__handle--se { transform: translate(calc(-100% + var(--tb-frag-t)), calc(-100% + var(--tb-frag-t))); border-bottom-width: var(--tb-frag-t); border-right-width: var(--tb-frag-t); cursor: nwse-resize; }
+.tb-simed-frag__handle--n, .tb-simed-frag__handle--s { width: 18px; height: var(--tb-frag-t); background: var(--ou-fg-default); cursor: ns-resize; }
+.tb-simed-frag__handle--n { transform: translate(-50%, -100%); }
+.tb-simed-frag__handle--s { transform: translate(-50%, 0); }
+.tb-simed-frag__handle--w, .tb-simed-frag__handle--e { width: var(--tb-frag-t); height: 18px; background: var(--ou-fg-default); cursor: ew-resize; }
+.tb-simed-frag__handle--w { transform: translate(-100%, -50%); }
+.tb-simed-frag__handle--e { transform: translate(0, -50%); }
+.tb-simed-frag__result { display: flex; align-items: center; justify-content: center; max-height: 240px; padding: var(--ou-space-1); border: 1px solid var(--ou-border-soft); border-radius: var(--ou-radius-s); background: repeating-conic-gradient(var(--ou-bg-surface-2) 0 25%, var(--ou-bg-elevated) 0 50%) 0 0 / 12px 12px; }
+.tb-simed-frag__result > canvas { display: block; max-width: 100%; max-height: 228px; object-fit: contain; image-rendering: pixelated; }
+.tb-simed-frag__host .tb-simed-lens { z-index: 6; }
