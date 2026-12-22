@@ -953,7 +953,7 @@ function FieldPlaceView(p: FieldPlaceViewProps) {
       <>
         {box && (
           <div className={`tb-simed-field tb-simed-field--list${sel}`} style={boxStyle(box)} title={p.title}>
-            <span className="tb-simed-field__value">{labelOf(def?.initial)}</span>
+            <span className="tb-simed-field__value" style={{ color: placeTextStyle(p.s.look, place).color, background: placeFrame(p.s.look, place, "normal").background }}>{labelOf(def?.initial)}</span>
             {single && tag(cur !== undefined ? `${p.title}: ${labelOf(cur)}` : `Поле: ${p.title}`)}
             {single && handles(box)}
           </div>

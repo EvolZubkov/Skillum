@@ -5,7 +5,8 @@
 import { createHash } from "node:crypto";
 import { describe, it, expect } from "vitest";
 import { anonymizeOf, buildImportPlan, runImport } from "../lms-export-import";
-import { asScenario } from "@shared/sim/upgrade";
+import { encodeProtocol } from "@shared/sim/protocol-codec";
+import { playRun, REFERENCE_SCENARIO } from "../../../tests/helpers/sim-runs";
 
 /** Разобранная книга из одной строки — форма ровно та, что отдаёт `parseLmsExport`. */
 const book = {
@@ -869,45 +870,35 @@ describe("PRD-54 раздел 8.1: попытки одного участник�
 });
 
 describe("runImport — «Сценарий в ИС» (Э5б)", () => {
-  /** Шаги `performance` и доля цены числом — как их пишет пакет (Э4). */
-  const steps = "outcome[.]exited[,]goal[.]0[,]misses[.]0[,]blocked[.]0[,]wrong[.]0[,]detours[.]1[,]traps[.]0[,]hints[.]0";
-  const simBook = (result: string, protocol?: string) => ({
-    ...book,
-    rows: [{ ...book.rows[0], answers: { q1: steps }, results: { q1: result }, simProtocols: protocol ? { q1: protocol } : {} }],
-  });
   /**
-   * Сценарий из одной сцены с одним шагом в сторону: щелчок по нему и выход. Версия 1 — так лежат вопросы,
-   * сохранённые до версии 2, и импорт обязан читать их через перевод (`shared/sim/upgrade`).
+   * Прогон эталонного сценария версии 3: переход во «Входящие» и выход. Протокол и шаги `performance`
+   * собраны из этого прогона так же, как их пишет пакет (Э4), поэтому повтор обязан с ними совпасть.
    */
-  const scenario = {
-    format: "skillum.sim-scenario",
-    version: 1,
-    meta: { title: "Мини", task: "Задание" },
-    settings: {},
-    media: [{ id: "bg", file: "media/bg.png", w: 100, h: 100 }],
-    fields: [],
-    start: "home",
-    scenes: [
-      { id: "home", title: "Стол", elements: [{ id: "bg", media: "bg", x: 0, y: 0 }], zones: [
-        { id: "side", x: 0, y: 0, w: 10, h: 10, role: "detour", effects: [{ goto: "away" }] },
-      ] },
-      { id: "away", title: "В стороне", elements: [{ id: "bg", media: "bg", x: 0, y: 0 }], zones: [] },
-    ],
-  };
-  const withSim = () => ({
-    ...storageStub(),
-    getQuestionsByIds: async () => [{ id: "q1", type: "simulation", prompt: "Задание", topicId: "t1", dataJson: { scenario } }],
+  const scenario = REFERENCE_SCENARIO;
+  const played = playRun("exited");
+  const protocol = encodeProtocol(played.events, played.durationMs);
+  const c = played.counts;
+  const steps = `outcome[.]exited[,]goal[.]0[,]misses[.]${c.misses}[,]blocked[.]${c.blocked}[,]wrong[.]${c.wrongValues}[,]detours[.]${c.detours}[,]traps[.]${c.traps}[,]hints[.]${c.hints}`;
+  const simBook = (result: string, proto?: string) => ({
+    ...book,
+    rows: [{ ...book.rows[0], answers: { q1: steps }, results: { q1: result }, simProtocols: proto ? { q1: proto } : {} }],
   });
+  const withScenario = (stored: unknown) => ({
+    ...storageStub(),
+    getQuestionsByIds: async () => [{ id: "q1", type: "simulation", prompt: "Задание", topicId: "t1", dataJson: { scenario: stored } }],
+  });
+  const withSim = () => withScenario(scenario);
+  const firstAnswer = (s: unknown) => (s as { answers: Array<Array<Record<string, unknown>>> }).answers[0][0];
 
   it("доля цены — в баллы, прогон — повтором протокола", async () => {
     const s = withSim();
-    const res = await runImport(simBook("0.75", "1;aside@3e8;x@3e8;z@0") as never, ON, ctx, s as never);
-    const row = (s as unknown as { answers: Array<Array<Record<string, unknown>>> }).answers[0][0];
+    const res = await runImport(simBook("0.75", protocol) as never, ON, ctx, s as never);
+    const row = firstAnswer(s);
     expect(row).toMatchObject({ questionType: "simulation", result: "incorrect", isCorrect: false, points: 0.75, maxPoints: 1 });
     const run = row.userAnswerJson as { outcome: string; durationMs: number; events: Array<{ type: string }> };
     expect(run.outcome).toBe("exited");
     // Конец прогона — по маркеру `z`: повтор сам знает лишь время последнего ввода.
-    expect(run.durationMs).toBe(2 * parseInt("3e8", 36));
+    expect(run.durationMs).toBe(played.durationMs);
     expect(run.events.map((e) => e.type)).toContain("enter");
     expect(res.warnings.join(" ")).not.toContain("Протоколов сценариев");
   });
@@ -915,12 +906,12 @@ describe("runImport — «Сценарий в ИС» (Э5б)", () => {
   it("без протокола остаются шаги; несовпавший протокол — шаги и предупреждение", async () => {
     const plain = withSim();
     await runImport(simBook("1") as never, ON, ctx, plain as never);
-    const first = (plain as unknown as { answers: Array<Array<Record<string, unknown>>> }).answers[0][0];
-    expect(first).toMatchObject({ userAnswerJson: steps, result: "correct", points: 1 });
+    expect(firstAnswer(plain)).toMatchObject({ userAnswerJson: steps, result: "correct", points: 1 });
 
+    // Чужой протокол: в нём промах, а шаги пакета промахов не знают.
     const foreign = withSim();
-    const res = await runImport(simBook("0", "1;anope@0") as never, ON, ctx, foreign as never);
-    expect((foreign as unknown as { answers: Array<Array<Record<string, unknown>>> }).answers[0][0]).toMatchObject({ userAnswerJson: steps });
+    const res = await runImport(simBook("0", "1;m5,5@0;x@0;z@0") as never, ON, ctx, foreign as never);
+    expect(firstAnswer(foreign)).toMatchObject({ userAnswerJson: steps });
     expect(res.warnings.join(" ")).toContain("Протоколов сценариев, не совпавших со сценарием вопроса: 1");
   });
 
@@ -930,25 +921,20 @@ describe("runImport — «Сценарий в ИС» (Э5б)", () => {
     expect((s as unknown as { answers: unknown[][] }).answers[0]).toEqual([]);
   });
 
-  it("вопрос, сохранённый версией 2, повторяется так же, как версии 1", async () => {
-    const s = {
-      ...storageStub(),
-      getQuestionsByIds: async () => [{ id: "q1", type: "simulation", prompt: "Задание", topicId: "t1", dataJson: { scenario: asScenario(scenario as never) } }],
-    };
-    await runImport(simBook("0.75", "1;aside@3e8;x@3e8;z@0") as never, ON, ctx, s as never);
-    const run = (s as unknown as { answers: Array<Array<Record<string, unknown>>> }).answers[0][0].userAnswerJson as { outcome: string; durationMs: number };
-    expect(run.outcome).toBe("exited");
-    expect(run.durationMs).toBe(2 * parseInt("3e8", 36));
+  it("сценарий старого формата не повторяется: остаются шаги и предупреждение", async () => {
+    // Совместимость прежних форматов не сохраняется (решение владельца 2026-12-12): сценарий версии 2
+    // не читается, а прохождение всё равно загружается — с исходом и счётчиками из шагов.
+    const s = withScenario({ ...scenario, version: 2 });
+    const res = await runImport(simBook("0.75", protocol) as never, ON, ctx, s as never);
+    expect(firstAnswer(s)).toMatchObject({ userAnswerJson: steps, points: 0.75 });
+    expect(res.warnings.join(" ")).toContain("Протоколов сценариев, не совпавших со сценарием вопроса: 1");
   });
 
   it("сценарий не по контракту (без format) не читается: остаются шаги и предупреждение", async () => {
     const { format: _format, version: _version, ...broken } = scenario;
-    const s = {
-      ...storageStub(),
-      getQuestionsByIds: async () => [{ id: "q1", type: "simulation", prompt: "Задание", topicId: "t1", dataJson: { scenario: broken } }],
-    };
-    const res = await runImport(simBook("0.75", "1;aside@3e8;x@3e8;z@0") as never, ON, ctx, s as never);
-    expect((s as unknown as { answers: Array<Array<Record<string, unknown>>> }).answers[0][0]).toMatchObject({ userAnswerJson: steps });
+    const s = withScenario(broken);
+    const res = await runImport(simBook("0.75", protocol) as never, ON, ctx, s as never);
+    expect(firstAnswer(s)).toMatchObject({ userAnswerJson: steps });
     expect(res.warnings.join(" ")).toContain("Протоколов сценариев, не совпавших со сценарием вопроса: 1");
   });
 });

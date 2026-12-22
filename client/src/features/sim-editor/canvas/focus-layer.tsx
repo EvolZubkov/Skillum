@@ -8,10 +8,11 @@
 import type { CSSProperties } from "react";
 import type { Box, Scenario, Scene, Zone } from "@shared/sim/contract";
 import { focusOrder } from "@shared/sim/focus";
+import { DEFAULT_RING } from "@shared/sim/field-look";
 import { frameOf, type ObjectRef } from "../document/objects";
 
 /** The ring of the player when the look sets none (`shared/sim/player`). */
-const RING = { color: "#2563EB", width: 2, offset: 2 };
+const RING = DEFAULT_RING;
 
 /**
  * The object a target of the order names.

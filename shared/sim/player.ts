@@ -60,7 +60,7 @@ import { diffScenes, elementBox, fieldStacking } from "./diff";
 import { boundsOf, contains, radiusOf, svgPoints, type ZoneShape } from "./geometry";
 import { placeBox } from "./hints";
 import { applyMask, maskTemplate } from "./mask";
-import { frameCss, placeFrame, placeTextStyle, shadowFilter, textCss } from "./field-look";
+import { DEFAULT_RING, frameCss, placeFrame, placeTextStyle, shadowFilter, textCss } from "./field-look";
 import type {
   Box,
   Device,
@@ -146,7 +146,6 @@ const WRAP_PADDING = 48;
 const BAR_ESTIMATE = 72;
 
 /** The player's focus ring when the scenario sets none. */
-const DEFAULT_RING = { color: "#2563EB", width: 2, offset: 2 };
 
 const CSS = `
 .tbsim{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--tbsim-bg,#eef0f3);color:var(--tbsim-fg,#16181d);font:14px/1.4 var(--tbsim-font,-apple-system,"Segoe UI",Roboto,Arial,sans-serif);user-select:none}

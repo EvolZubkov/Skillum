@@ -165,10 +165,11 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 .tb-simed-hit.is-selected { border-color: var(--ou-accent-default); background: color-mix(in srgb, var(--ou-accent-default) 6%, transparent); }
 .tb-simed-hit.is-current { border-style: solid; border-color: var(--ou-accent-default); }
 .tb-simed-field--list { display: flex; align-items: center; }
-.tb-simed-field__value { display: flex; align-items: center; width: 100%; height: 100%; padding-left: 12px; font-size: 9px; color: #1f2329; background: #fff; }
-.tb-simed-listimg { display: block; border: 1px solid #9aa1ab; box-shadow: 0 2px 6px rgb(0 0 0 / 0.2); z-index: 1; user-select: none; }
+/* The value of a list field looks as in the player: its text and background come inline from `shared/sim/field-look`. */
+.tb-simed-field__value { display: flex; align-items: center; width: 100%; height: 100%; padding-left: 12px; font-size: 9px; }
+.tb-simed-listimg { display: block; border: 1px solid var(--ou-border-strong); box-shadow: var(--ou-shadow-md); z-index: 1; user-select: none; }
 .tb-simed-hit--row { z-index: 2; }
-.tb-simed-hit--row.is-on { background: color-mix(in srgb, #2f6fed 45%, transparent); }
+.tb-simed-hit--row.is-on { background: color-mix(in srgb, var(--ou-accent-default) 45%, transparent); }
 /* A row of an option in the inspector: the current one is framed (cards 5.5, 5.7). */
 .tb-simed-optrow { padding: var(--ou-space-2); border: 1px solid transparent; border-radius: var(--ou-radius-s); cursor: default; }
 .tb-simed-optrow.is-selected { border-color: var(--ou-accent-default); }

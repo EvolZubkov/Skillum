@@ -455,10 +455,11 @@ describe("GET /analytics/psychometrics/:testId", () => {
         [Q("q1"), Q("q2")].filter(q => ids.includes(q.id)));
 
       const rows = await sheetOf("/api/analytics/psychometrics/test1/matrix", "Матрица ответов");
-      const header = rows.find(row => row[0] === "Респондент");
+      // Колонки подписаны текстами вопросов, строка заголовка открывается идентификаторами участника (FR-54e).
+      const header = rows.find(row => row[0] === "Идентификатор LMS");
 
-      expect(header).toContain("q1");
-      expect(header).not.toContain("q2");
+      expect(header).toContain("Вопрос q1");
+      expect(header).not.toContain("Вопрос q2");
     });
 
     it("исключённый из выдачи вопрос в пул не входит", async () => {
