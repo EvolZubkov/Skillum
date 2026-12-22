@@ -3,7 +3,7 @@
  * @description Stage Э8 (PLAN_sim_e8_map.md, tasks 2, 4 and 5): the map draws a card per scene and the lines of the
  * routes, a click on a line selects the milestone that makes it, a double click opens the second level; the second
  * level puts and takes milestones by a click on a zone, a field place or the entry; a recorded run becomes a route that
- * the same run then walks. On the second level (finding 7 of the Э8 acceptance) the legend names the marks, the field
+ * the same run then walks. The end of a selected line drags to another card (card 10.7). On the second level (finding 7 of the Э8 acceptance) the legend names the marks, the field
  * places look as fields, Esc goes from a milestone back to «Вехи в сцене», and that panel lists the milestones of the scene.
  */
 import { describe, expect, it, vi } from "vitest";
@@ -12,7 +12,7 @@ import type { Scenario } from "@shared/sim/contract";
 import { analyzeRun } from "@shared/sim/analysis";
 import { validateScenario } from "@shared/sim/validate";
 import { addRoute } from "../document/routes";
-import { mergeRecorded, routeIn } from "../document/route-edit";
+import { mergeRecorded, routeIn, routeLines } from "../document/route-edit";
 import { MapView } from "../map/map-view";
 import { SceneLevel } from "../map/scene-level";
 import { SceneMilestones } from "../inspector/route-panels";
@@ -52,6 +52,34 @@ describe("карта", () => {
     );
     expect(container.querySelectorAll("[data-link-from]")).toHaveLength(1);
     expect(container.querySelector("[data-link-from]")?.getAttribute("data-link-from")).toBe("home");
+  });
+});
+
+describe("конец выделенной линии (10.7)", () => {
+  it("у выделенной линии есть конец; отпущенный на другой сцене, он просит действие для новой пары", () => {
+    const s = exampleFull();
+    const v = s.variants[0];
+    const route = routeIn(s, MON, "toolbar")!;
+    const line = routeLines(s, MON, route)[0];
+    const onRelink = vi.fn();
+    const { container } = render(
+      <MapView scenario={s} device={v} selection={{ kind: "milestone", device: MON, route: route.id, milestone: line.milestone }} route={route.id} pending={null} onSelect={vi.fn()} onOpenScene={vi.fn()} onLink={vi.fn()} onRelink={onRelink} />,
+    );
+    const ends = container.querySelectorAll<HTMLElement>("[data-relink]");
+    expect(ends).toHaveLength(1);
+    const other = v.scenes.find((x) => x.id !== line.from && x.id !== line.to)!;
+    const card = container.querySelector<HTMLElement>(`[data-scene="${other.id}"]`)!;
+    const map = container.querySelector<HTMLElement>(".tb-simed-map")!;
+    const was = document.elementFromPoint;
+    document.elementFromPoint = () => card;
+    try {
+      fireEvent.pointerDown(ends[0], { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+      fireEvent.pointerMove(map, { pointerId: 1, clientX: 50, clientY: 50 });
+      fireEvent.pointerUp(map, { pointerId: 1, clientX: 50, clientY: 50 });
+    } finally {
+      document.elementFromPoint = was;
+    }
+    expect(onRelink).toHaveBeenCalledWith(route.id, line.milestone, line.from, other.id, { x: 50, y: 50 });
   });
 });
 

@@ -7,7 +7,9 @@
  * A route selected in the tree (or the one picked last) is drawn alone, otherwise every route of the device. A click on
  * a card selects the scene, on a line — the milestone that makes it; a double click on a card opens its second level.
  * The point on the right edge of the selected card starts the arrow of a new transition: released on another card it
- * asks the window which route and which action (cards 10.9, 10.22). Esc drops the arrow.
+ * asks the window which route and which action (cards 10.9, 10.22). The end of a selected line drags too: released on
+ * another card it asks the window for the action of the new pair, which the milestone moves to (card 10.7, discrepancy 1
+ * of the Э8 plan). Esc drops the arrow.
  *
  * The tools of the map stand on the toolbar of the window (finding 6 of the Э8 acceptance, owner decision 2026-10-17):
  * the map gives its scale through {@link MapViewHandle} and `onScale`; the legend is a card over the map, bottom left.
@@ -56,6 +58,8 @@ export interface MapViewProps {
   onLink: (from: string, to: string, at: { x: number; y: number }) => void;
   /** The arrow of a new transition is being drawn from a scene; `null` — it is released or cancelled. */
   onLinkDrag?: (from: string | null) => void;
+  /** The end of a selected line released on another card: the milestone of the transition is to lead there (card 10.7). */
+  onRelink?: (route: string, milestone: string, from: string, to: string, at: { x: number; y: number }) => void;
   /** The scale of the map changed: the toolbar shows it. */
   onScale?: (scale: number) => void;
 }
@@ -209,7 +213,14 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
   useEffect(() => { onScale?.(view.scale); }, [view.scale, onScale]);
 
   // A drag: panning the empty map, or the arrow of a new transition from the point of the selected card.
-  const drag = useRef<{ kind: "pan"; sx: number; sy: number; vx: number; vy: number } | { kind: "link"; from: string } | null>(null);
+  const drag = useRef<
+    | { kind: "pan"; sx: number; sy: number; vx: number; vy: number }
+    | { kind: "link"; from: string }
+    | { kind: "relink"; from: string; to: string; route: string; milestone: string }
+    | null
+  >(null);
+  // The line whose end is being dragged: drawn faded until the drag ends.
+  const [moving, setMoving] = useState<string | null>(null);
   const [arrow, setArrow] = useState<{ from: string; x: number; y: number } | null>(null);
   const toMap = (cx: number, cy: number) => {
     const r = box.current!.getBoundingClientRect();
@@ -224,6 +235,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
       e.stopPropagation();
       drag.current = null;
       setArrow(null);
+      setMoving(null);
       p.onLinkDrag?.(null);
     };
     window.addEventListener("keydown", onKey, true);
@@ -233,6 +245,19 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     const t = e.target as HTMLElement;
+    const end = t.closest<HTMLElement>("[data-relink]");
+    if (end) {
+      const l = lines.find((x) => `${x.route}/${x.milestone}/${x.to}` === end.dataset.relink);
+      if (!l) return;
+      e.preventDefault();
+      e.stopPropagation();
+      (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+      drag.current = { kind: "relink", from: l.from, to: l.to, route: l.route, milestone: l.milestone };
+      const m = toMap(e.clientX, e.clientY);
+      setArrow({ from: l.from, x: m.x, y: m.y });
+      setMoving(end.dataset.relink!);
+      return;
+    }
     const handle = t.closest<HTMLElement>("[data-link-from]");
     if (handle) {
       e.preventDefault();
@@ -260,8 +285,15 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
   const onPointerUp = (e: React.PointerEvent) => {
     const d = drag.current;
     drag.current = null;
-    if (d?.kind !== "link") return;
+    if (!d || d.kind === "pan") return;
     setArrow(null);
+    if (d.kind === "relink") {
+      setMoving(null);
+      const under = document.elementFromPoint?.(e.clientX, e.clientY)?.closest<HTMLElement>("[data-scene]");
+      const to = under?.dataset.scene;
+      if (to && to !== d.from && to !== d.to) p.onRelink?.(d.route, d.milestone, d.from, to, { x: e.clientX, y: e.clientY });
+      return;
+    }
     p.onLinkDrag?.(null);
     // The card under the pointer: the capture keeps the target on the map, so the point is asked.
     const under = document.elementFromPoint?.(e.clientX, e.clientY)?.closest<HTMLElement>("[data-scene]");
@@ -293,7 +325,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerCancel={() => { drag.current = null; setArrow(null); }}
+        onPointerCancel={() => { drag.current = null; setArrow(null); setMoving(null); }}
         onWheel={onWheel}
       >
         <div className="tb-simed-map__layer" style={{ width, height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}>
@@ -315,7 +347,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
                     const selected = selMilestone === l.milestone && (sel?.kind === "milestone" && sel.route === l.route);
                     return (
                       <g key={`${l.route}-${l.milestone}-${l.to}`}>
-                        <path d={d} className={`tb-simed-mapline${selected ? " is-selected" : ""}`} style={{ stroke: l.color }} markerEnd={mark(l.color)} />
+                        <path d={d} className={`tb-simed-mapline${selected ? " is-selected" : ""}${moving === `${l.route}/${l.milestone}/${l.to}` ? " is-moving" : ""}`} style={{ stroke: l.color }} markerEnd={mark(l.color)} />
                       </g>
                     );
                   })}
@@ -341,6 +373,20 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
               </path>
             ))}
           </svg>
+          {lines.filter((l) => selMilestone === l.milestone && sel?.kind === "milestone" && sel.route === l.route).map((l) => {
+            const b = at(l.to);
+            const key = `${l.route}/${l.milestone}/${l.to}`;
+            return (
+              <span
+                key={`end-${key}`}
+                className="tb-simed-mapline__end"
+                data-relink={key}
+                style={{ left: b.x, top: b.y + CARD_H / 2 + l.offset, ["--tb-route" as string]: l.color }}
+                title="Тяните на другую сцену — переход поведёт туда"
+                aria-label="Конец перехода"
+              />
+            );
+          })}
           {device.scenes.map((sc) => {
             const pos = at(sc.id);
             const selected = selScene === sc.id;

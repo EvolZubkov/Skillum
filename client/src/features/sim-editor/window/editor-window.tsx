@@ -88,7 +88,7 @@ import {
   menuFrameRowMenu, menuLevelRowMenu, menuPlaceRowMenu, operationRowMenu, placeMenuItems, routeAddMenu, routeRowMenu, sceneAddMenu, sceneRowMenu,
 } from "../tree/row-menus";
 import { addRoute, deleteRoute, duplicateRoute, moveRoute, setRouteProps } from "../document/routes";
-import { actionsTo, addMilestone, addRouteLink, mergeRecorded, removeMilestone, toggleMilestone, type SceneAction } from "../document/route-edit";
+import { actionsTo, addMilestone, addRouteLink, mergeRecorded, moveMilestone, removeMilestone, toggleMilestone, type SceneAction } from "../document/route-edit";
 import { MapView, type MapViewHandle, type PendingLink } from "../map/map-view";
 import { SceneLevel } from "../map/scene-level";
 import { recordBlocker, recordedSteps, recordingScenario } from "../run/record";
@@ -416,7 +416,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   // waiting for its route and action (cards 10.9, 10.22).
   const [mapScene, setMapScene] = useState<string | null>(null);
   const [mapRoute, setMapRoute] = useState<{ device: string; route: string } | null>(null);
-  const [linkAsk, setLinkAsk] = useState<{ device: string; from: string; to: string; at: { x: number; y: number }; route?: string; actions?: SceneAction[] } | null>(null);
+  const [linkAsk, setLinkAsk] = useState<{ device: string; from: string; to: string; at: { x: number; y: number }; route?: string; actions?: SceneAction[]; milestone?: string } | null>(null);
   const linkRef = useRef(linkAsk);
   linkRef.current = linkAsk;
   // The arrow of a new transition being drawn on the map: from which scene of which device (card 10.28).
@@ -1416,7 +1416,18 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     const v = stRef.current.history.present.variants.find((x) => x.id === dev);
     return mapRoute && mapRoute.device === dev && v?.routes?.some((r) => r.id === mapRoute.route) ? mapRoute.route : null;
   };
-  const askAction = (dev: string, route: string, from: string, to: string, at: { x: number; y: number }) => {
+  /**
+   * «Действие для перехода» (cards 10.22, 10.28): the actions of `from` that lead to `to`. With `milestone` the end of a
+   * line was dragged to `to` (card 10.7): the action picked moves that milestone instead of adding one.
+   *
+   * @param dev - The device.
+   * @param route - The route.
+   * @param from - The source scene.
+   * @param to - The target scene.
+   * @param at - Where the menu opens.
+   * @param milestone - The milestone of the transition being led elsewhere.
+   */
+  const askAction = (dev: string, route: string, from: string, to: string, at: { x: number; y: number }, milestone?: string) => {
     const doc = stRef.current.history.present;
     const v = doc.variants.find((x) => x.id === dev);
     const r = v?.routes?.find((x) => x.id === route);
@@ -1427,7 +1438,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     // How each action is done, as card 10.28 says it: «зона · клик».
     const KIND = { zone: "зона · клик", key: "сочетание клавиш", menu: "пункт меню" } as const;
     const ICON = { zone: "mouse-pointer-click", key: "keyboard", menu: "square-menu" } as const;
-    setLinkAsk({ device: dev, from, to, at, route, actions });
+    setLinkAsk({ device: dev, from, to, at, route, actions, milestone });
     setMenu({
       label: "Действие для перехода",
       head: { title: "Действие для перехода", meta: `${sceneTitle(from)} → ${toTitle} · маршрут «${r.title}»` },
@@ -1928,6 +1939,14 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         const la = linkRef.current;
         const a = la?.actions?.[Number(arg)];
         if (!la?.route || !a) break;
+        if (la.milestone) {
+          // The end of a line dragged to another card (card 10.7): the transition now leads there, its arrows stay.
+          const moved = moveMilestone(doc, la.device, la.route, la.milestone, a.on);
+          const at: Selection = { kind: "milestone", device: la.device, route: la.route, milestone: la.milestone };
+          if (moved) apply("Перенаправить переход", () => moved, at);
+          else toast({ tone: "info", title: "Это действие уже веха маршрута", description: "Переход оставлен как был" });
+          break;
+        }
         const r = addMilestone(doc, la.device, la.route, la.from, a.on);
         if (!r) break;
         const where: Selection = { kind: "milestone", device: la.device, route: la.route, milestone: r.id };
@@ -2079,7 +2098,9 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const linkScene = (dev: string, id: string) => present.variants.find((v) => v.id === dev)?.scenes.find((x) => x.id === id)?.title ?? id;
   const linkRoute = linkAsk?.route ? { device: linkAsk.device, route: linkAsk.route } : linkDrag ? { device: linkDrag.device, route: activeRouteOf(linkDrag.device) } : null;
   const linkSel: Selection | null = linkRoute?.route ? { kind: "route", device: linkRoute.device, route: linkRoute.route } : null;
-  const linkHint = linkAsk?.route
+  const linkHint = linkAsk?.route && linkAsk.milestone
+    ? `Переход «${linkScene(linkAsk.device, linkAsk.from)}» поведёт в «${linkScene(linkAsk.device, linkAsk.to)}»: выберите действие в меню на карте, Esc — оставить как был.`
+    : linkAsk?.route
     ? `Стрелка «${linkScene(linkAsk.device, linkAsk.from)} → ${linkScene(linkAsk.device, linkAsk.to)}» ждёт действия: выберите его в меню на карте, Esc — отмена.`
     : linkDrag ? `Тяните стрелку от «${linkScene(linkDrag.device, linkDrag.from)}» к другой сцене, Esc — отмена.` : null;
 
@@ -2494,6 +2515,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           }}
           onLink={(from, to, at) => onMapLink(mapDev.id, from, to, at)}
           onLinkDrag={(from) => setLinkDrag(from ? { device: mapDev.id, from } : null)}
+          onRelink={(route, milestone, from, to, at) => askAction(mapDev.id, route, from, to, at, milestone)}
         />
       );
     }
