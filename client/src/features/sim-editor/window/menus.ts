@@ -55,7 +55,9 @@ export type MenuCommand =
   | "insertConsole" | "newConsole" | "placeConsole" | "addConsoleMode" | "addConsoleCommand" | "addSubcommand"
   | "makeStartMode" | "openConsoleDef" | "openConsoleGraph"
   /** The session graph (card 17.6): a command on the spot, the command and the mode of a new arrow. */
-  | "consoleAddHere" | "consoleOutCmd" | "consoleOutTo" | "consoleLink" | "consoleAddScope" | "newAttribute";
+  | "consoleAddHere" | "consoleOutCmd" | "consoleOutTo" | "consoleLink" | "consoleAddScope" | "newAttribute"
+  /** The layer of a route on the graph (card 17.14): `arg` — the route id, `+` a new route, empty — the layer off. */
+  | "consoleRoute";
 
 /** An item of a menu. */
 export interface MenuEntry {

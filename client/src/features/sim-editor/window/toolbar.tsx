@@ -78,6 +78,10 @@ export interface ConsoleTools {
   onAddCommand: () => void;
   scale: number;
   onZoom: (scale: number) => void;
+  /** The route shown over the graph (card 17.14), `null` — none. */
+  route?: string | null;
+  /** «Маршрут»: the list of the routes under the button. */
+  onRoute?: (at: { x: number; y: number }) => void;
 }
 
 /** The view of the centre. */
@@ -480,7 +484,7 @@ function DeviceButton(p: { devices: ToolbarProps["devices"]; device?: string; on
 
 /**
  * The tools of a console (cards 17.6, 17.7): on the graph «Добавить режим» and «Упорядочить автоматически», in the
- * dictionary «Добавить команду»; then «Граф / Словарь», «Маршрут» — it comes with task 10 — and on the graph the scale.
+ * dictionary «Добавить команду»; then «Граф / Словарь», «Маршрут» with the list of the routes, and on the graph the scale.
  *
  * @param p - The tools, the commands of the scale and the narrow form.
  * @returns The tools.
@@ -511,7 +515,19 @@ function ConsoleToolbar(p: { tools: ConsoleTools; onCommand: (c: MenuCommand) =>
         ]}
       />
       <Sep />
-      <Button variant="ghost" size="m" leadingIcon={<Icon name="route" />} disabled title={`Маршрут — ${LATER.toLowerCase()}`}>Маршрут</Button>
+      {dict
+        ? <Button variant="ghost" size="m" leadingIcon={<Icon name="route" />} disabled title="Маршрут размечается на графе">Маршрут</Button>
+        : (
+          <Button
+            variant={p.tools.route ? "secondary" : "ghost"}
+            size="m"
+            leadingIcon={<Icon name="route" />}
+            trailingIcon={<Icon name="chevron-down" size={14} />}
+            onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); p.tools.onRoute?.({ x: r.left, y: r.bottom + 4 }); }}
+          >
+            {p.tools.route ? `Маршрут: ${p.tools.route}` : "Маршрут"}
+          </Button>
+        )}
       <Sep />
       {!dict && (
         <>

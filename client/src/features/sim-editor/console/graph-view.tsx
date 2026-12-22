@@ -4,7 +4,9 @@
  * the crumbs and the legend over it, the cards of the modes with their commands on the spot, the card «Во всех
  * режимах» dashed, the arrows of the commands that move the session, their names on the labels.
  *
- * With an attribute selected (card 17.11) the commands that write it are lit. A click on a card selects the mode, on a command inside a card — the command on the spot, on an arrow or a name on
+ * With an attribute selected (card 17.11) the commands that write it are lit. In the layer of a route (card 17.14) the
+ * milestones carry their numbers, the rest is faded, and a click on an arrow or a command puts or takes a milestone.
+ * A click on a card selects the mode, on a command inside a card — the command on the spot, on an arrow or a name on
  * its label — that arrow. A card is dragged by its body: released, it stays there (`at`). A double click on the empty
  * graph adds a mode at that point. The point on the right edge of the selected mode starts a new arrow: released on
  * another mode, the window asks which command of the dictionary it is. Esc drops the arrow. The empty graph pans, the
@@ -19,6 +21,7 @@ import type { ConsoleDef, Scenario } from "@shared/sim/contract";
 import type { Selection } from "../document/selection";
 import type { MapViewHandle } from "../map/map-view";
 import { Icon } from "../window/icons";
+import { routeCaption, routeKey } from "./route-model";
 import {
   cardPlaces, edgeGeom, edgeLanes, EVERYWHERE, graphCards, graphEdges, graphSize, NODE_H, NODE_W, writesText,
   type CommandFacts, type GraphEdge, type Rect,
@@ -50,6 +53,18 @@ export interface ConsoleGraphProps {
   onScale?: (scale: number) => void;
   /** An attribute selected (card 17.11): the commands that write it are lit. */
   lit?: { field: string; title: string };
+  /** The layer of a route (card 17.14): its title, the numbers of its milestones by {@link routeKey}, the click. */
+  route?: { title: string; numbers: ReadonlyMap<string, number>; onToggle: (mode: string | undefined, command: string) => void };
+}
+
+/**
+ * The numbered disc of a milestone.
+ *
+ * @param p - The number and the route.
+ * @returns The disc.
+ */
+function Disc({ n, route }: { n: number; route: string }) {
+  return <span className="tb-simed-cgraph__ms" title={`Веха ${n} маршрута «${route}»`}>{n}</span>;
 }
 
 /**
@@ -78,7 +93,7 @@ function Marks({ facts, ask }: { facts: CommandFacts; ask?: boolean }) {
  *
  * @returns The legend.
  */
-function Legend() {
+function Legend({ route }: { route?: boolean }) {
   const item = (icon: React.ReactNode, text: string) => <span className="tb-simed-scenelegend__item">{icon}{text}</span>;
   return (
     <div className="tb-simed-scenelegend" aria-label="Легенда">
@@ -88,6 +103,7 @@ function Legend() {
       {item(<Icon name="pen-line" size={12} />, "пишет в атрибуты")}
       {item(<Icon name="text" size={12} />, "выводит текст")}
       {item(<Icon name="key-round" size={12} />, "спрашивает пароль")}
+      {route && item(<span className="tb-simed-cgraph__ms">1</span>, "веха маршрута по порядку")}
     </div>
   );
 }
@@ -270,6 +286,12 @@ export const ConsoleGraph = forwardRef<MapViewHandle, ConsoleGraphProps>(functio
     rectOf(ed.from), rectOf(ed.to), lanes.get(ed.key) ?? 0, ed.from === ed.to, othersOf(ed.from, ed.to),
   );
   const titleOf = (id: string) => cards.find((x) => x.id === id)?.title ?? id;
+  const route = p.route;
+  const modeOf = (card: string) => (card === EVERYWHERE ? undefined : card);
+  // A milestone without a mode counts in any mode: it stands on every arrow and command of its command.
+  const numberOf = (card: string, command: string) => route?.numbers.get(routeKey(modeOf(card), command)) ?? route?.numbers.get(routeKey(undefined, command));
+  const onEdgeCommand = (ed: GraphEdge, command: string) => (route ? route.onToggle(modeOf(ed.from), command) : pickEdge(ed, command));
+  const inRoute = (ed: GraphEdge) => ed.commands.some((x) => numberOf(ed.from, x.command) !== undefined);
 
   const selTitle = selMode !== undefined ? c.modes.find((m) => m.id === selMode)?.title : undefined;
   return (
@@ -280,7 +302,7 @@ export const ConsoleGraph = forwardRef<MapViewHandle, ConsoleGraphProps>(functio
           { label: c.title ?? c.id },
         ]}
       />
-      <Legend />
+      <Legend route={!!route} />
       <div
         ref={box}
         className={`tb-simed-map tb-simed-cgraph${arrow ? " is-linking" : ""}`}
@@ -304,7 +326,8 @@ export const ConsoleGraph = forwardRef<MapViewHandle, ConsoleGraphProps>(functio
             </defs>
             {edges.map((ed) => {
               const on = edgeSelected(ed);
-              return <path key={ed.key} d={geomOf(ed).d} className={`tb-simed-cgraph__edge${on ? " is-selected" : ""}`} markerEnd={`url(#${uid}-${on ? "sel" : "base"})`} />;
+              const ms = route ? (inRoute(ed) ? " is-route" : " is-faded") : "";
+              return <path key={ed.key} d={geomOf(ed).d} className={`tb-simed-cgraph__edge${on ? " is-selected" : ""}${ms}`} markerEnd={`url(#${uid}-${on ? "sel" : "base"})`} />;
             })}
             {p.pending && (
               <path d={edgeGeom(rectOf(p.pending.from), rectOf(p.pending.to), 0, false, othersOf(p.pending.from, p.pending.to)).d} className="tb-simed-cgraph__edge is-pending" markerEnd={`url(#${uid}-sel)`} />
@@ -316,7 +339,7 @@ export const ConsoleGraph = forwardRef<MapViewHandle, ConsoleGraphProps>(functio
           </svg>
           <svg className="tb-simed-map__hits" width={width} height={height}>
             {edges.map((ed) => (
-              <path key={`hit-${ed.key}`} data-edge="" d={geomOf(ed).d} className="tb-simed-mapline__hit" onClick={() => pickEdge(ed, ed.commands[0].command)}>
+              <path key={`hit-${ed.key}`} data-edge="" d={geomOf(ed).d} className="tb-simed-mapline__hit" onClick={() => onEdgeCommand(ed, ed.commands[0].command)}>
                 <title>{`${ed.commands.map((x) => x.text).join(" · ")}: ${titleOf(ed.from)} → ${titleOf(ed.to)}`}</title>
               </path>
             ))}
@@ -346,17 +369,22 @@ export const ConsoleGraph = forwardRef<MapViewHandle, ConsoleGraphProps>(functio
                 <div className="tb-simed-cgraph__here">
                   {card.here.map((h) => {
                     const on = scope !== null && scope.to === undefined && selCard === card.id && scope.command === h.command;
+                    const n = numberOf(card.id, h.command);
+                    const pick = () => (route
+                      ? route.onToggle(modeOf(card.id), h.command)
+                      : p.onSelect({ kind: "consoleScope", console: c.id, ...(global ? {} : { mode: card.id }), command: h.command }));
                     return (
                       <span
                         key={h.command}
                         data-chip=""
                         role="button"
                         tabIndex={0}
-                        className={`tb-simed-cgraph__cmd${on ? " is-selected" : ""}${p.lit && h.facts.writeIds.includes(p.lit.field) ? " is-lit" : ""}`}
+                        className={`tb-simed-cgraph__cmd${on ? " is-selected" : ""}${p.lit && h.facts.writeIds.includes(p.lit.field) ? " is-lit" : ""}${route && n === undefined ? " is-faded" : ""}`}
                         title={writesText(h.facts) || undefined}
-                        onClick={() => p.onSelect({ kind: "consoleScope", console: c.id, ...(global ? {} : { mode: card.id }), command: h.command })}
-                        onKeyDown={(e) => { if (e.key === "Enter") p.onSelect({ kind: "consoleScope", console: c.id, ...(global ? {} : { mode: card.id }), command: h.command }); }}
+                        onClick={pick}
+                        onKeyDown={(e) => { if (e.key === "Enter") pick(); }}
                       >
+                        {n !== undefined && route && <Disc n={n} route={route.title} />}
                         <Icon name="corner-down-left" size={12} />
                         <span className="tb-simed-mono">{h.text}</span>
                         <Marks facts={h.facts} />
@@ -375,17 +403,18 @@ export const ConsoleGraph = forwardRef<MapViewHandle, ConsoleGraphProps>(functio
             const g = geomOf(ed);
             const on = edgeSelected(ed);
             return (
-              <span key={`lbl-${ed.key}`} data-edge="" className={`tb-simed-cgraph__label${on ? " is-selected" : ""}`} style={{ left: g.label.x, top: g.label.y }}>
+              <span key={`lbl-${ed.key}`} data-edge="" className={`tb-simed-cgraph__label${on ? " is-selected" : ""}${route && !inRoute(ed) ? " is-faded" : ""}`} style={{ left: g.label.x, top: g.label.y }}>
                 {ed.commands.map((x, i) => (
                   <span key={x.command} className={`tb-simed-cgraph__lcmd${p.lit && x.facts.writeIds.includes(p.lit.field) ? " is-lit" : ""}`}>
                     {i > 0 && <span aria-hidden="true">·</span>}
+                    {route && numberOf(ed.from, x.command) !== undefined && <Disc n={numberOf(ed.from, x.command)!} route={route.title} />}
                     <span
                       className={`tb-simed-mono${on && scope?.command === x.command ? " is-current" : ""}`}
                       role="button"
                       tabIndex={0}
                       aria-label={`Переход ${x.text}: ${titleOf(ed.from)} → ${titleOf(ed.to)}`}
-                      onClick={() => pickEdge(ed, x.command)}
-                      onKeyDown={(e) => { if (e.key === "Enter") pickEdge(ed, x.command); }}
+                      onClick={() => onEdgeCommand(ed, x.command)}
+                      onKeyDown={(e) => { if (e.key === "Enter") onEdgeCommand(ed, x.command); }}
                     >
                       {x.text}
                     </span>
@@ -398,7 +427,7 @@ export const ConsoleGraph = forwardRef<MapViewHandle, ConsoleGraphProps>(functio
         </div>
       </div>
       <Text variant="caption" tone="muted">
-        {p.lit ? `Выделен атрибут «${p.lit.title}» · подсвечены команды, которые его пишут` : selTitle ? `Выделен режим «${selTitle}». ${GRAPH_HINT}` : GRAPH_HINT}
+        {route ? routeCaption(route.title, new Set(route.numbers.values()).size) : p.lit ? `Выделен атрибут «${p.lit.title}» · подсвечены команды, которые его пишут` : selTitle ? `Выделен режим «${selTitle}». ${GRAPH_HINT}` : GRAPH_HINT}
       </Text>
     </div>
   );

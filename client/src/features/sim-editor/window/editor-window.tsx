@@ -120,6 +120,8 @@ import {
   type ConsoleAction,
 } from "../console/console-actions";
 import { ConsoleGraph } from "../console/graph-view";
+import { ConsoleRoutePanel } from "../console/route-panel";
+import { routeNumbers, toggleConsoleMilestone } from "../console/route-model";
 import { DictView } from "../console/dict-view";
 import { autoLayout, writerConsole } from "../console/graph-model";
 import { addMode, addTransition, consoleOf, isAttribute, removeConsolePlace, setConsolePlace, setMode } from "../document/consoles";
@@ -637,6 +639,10 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
    * the graph selected, or «Открыть граф»; anything that stands on a scene brings the canvas back.
    */
   const [graph, setGraph] = useState<string | null>(null);
+  // The route shown over the graph of a console (card 17.14): a route of the device in the window; another graph or
+  // closing it drops the layer.
+  const [graphRoute, setGraphRoute] = useState<string | null>(null);
+  useEffect(() => { setGraphRoute(null); }, [graph]);
   /** The view of that console: its session graph or its dictionary (cards 17.6, 17.7). */
   const [consoleView, setConsoleView] = useState<ConsoleView>("graph");
   const graphView = useRef<MapViewHandle>(null);
@@ -858,6 +864,13 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   // The menu of a new arrow closed without a choice: the arrow goes.
   useEffect(() => { if (!menu && graphLink) setGraphLink(null); }, [menu, graphLink]);
   const graphCon = view === "scene" && graph !== null ? consoleOf(present, graph) : undefined;
+  const conRoute = graphCon && graphRoute !== null && consoleView === "graph" ? variant?.routes?.find((r) => r.id === graphRoute) : undefined;
+  /** A click on a command of the graph in the route layer, or «Убрать веху» of the panel. */
+  const toggleConRoute = (mode: string | undefined, command: string) => {
+    if (!graphCon || !conRoute || !variant) return;
+    const r = toggleConsoleMilestone(stRef.current.history.present, variant.id, conRoute.id, graphCon.id, mode, command);
+    if (r) apply(r.added ? "Поставить веху" : "Убрать веху", () => r.scenario);
+  };
   const sceneOpen = view === "scene" && !graphCon && !noScenes && !!device && !!shownScene;
   /**
    * «Расставить рамки» of the selected menu place (`level` absent), level or context menu — from the inspector or by a
@@ -1869,6 +1882,18 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       if (cur?.kind === "consolePlace") dispatch({ type: "select", where: { kind: "console", console: id } });
       setGraph(id);
       setView("scene");
+      return;
+    }
+    // «Маршрут» of the graph (card 17.14): a route of the device over the graph, a new one, or the layer off.
+    if (cmd === "consoleRoute") {
+      if (!arg) { setGraphRoute(null); return; }
+      const dev = devOf(doc, cur);
+      if (arg === "+") {
+        const r = dev ? addRoute(doc, dev) : null;
+        if (r) { apply("Новый маршрут", () => r.scenario); setGraphRoute(r.id); }
+        return;
+      }
+      setGraphRoute(arg);
       return;
     }
     if (cmd === "consoleLink") {
@@ -3064,6 +3089,17 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       }),
       scale: graphScale,
       onZoom: (z) => graphView.current?.zoomTo(z),
+      route: conRoute?.title ?? null,
+      onRoute: (at) => setMenu({
+        label: "Маршрут",
+        at,
+        entries: [
+          ...(variant?.routes ?? []).map((r): MenuEntry => ({ kind: "item", command: "consoleRoute", arg: r.id, label: r.title, checked: r.id === conRoute?.id })),
+          ...((variant?.routes ?? []).length ? [{ kind: "divider" } as MenuDividerEntry] : []),
+          { kind: "item", command: "consoleRoute", arg: "+", icon: "plus", label: "Новый маршрут" },
+          ...(conRoute ? [{ kind: "item", command: "consoleRoute", arg: "", icon: "eye-off", label: "Скрыть маршрут" } as MenuEntry] : []),
+        ],
+      }),
     };
     center = consoleView === "dict" ? (
       <DictView
@@ -3097,6 +3133,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           setMenu({ label: "Команда перехода", head: { title: "Команда перехода", meta: `${fromT} → ${toT}` }, at, entries: modeCommandItems(present, con, from, "consoleLink", false) });
         }}
         pending={graphLink && graphLink.console === con ? { from: graphLink.from, to: graphLink.to } : null}
+        route={conRoute ? { title: conRoute.title, numbers: routeNumbers(conRoute, con), onToggle: toggleConRoute } : undefined}
         lit={sel?.kind === "field" && isAttribute(present, sel.field) ? { field: sel.field, title: present.fields?.find((f) => f.id === sel.field)?.title ?? sel.field } : undefined}
         onScale={setGraphScale}
       />
@@ -3342,6 +3379,17 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         </section>
         {prefs.right && (
           <aside className="tb-simed-right">
+            {graphCon && conRoute && variant ? (
+              <ConsoleRoutePanel
+                scenario={present}
+                console={graphCon}
+                device={variant.id}
+                route={conRoute}
+                apply={(label, run) => apply(label, run)}
+                onToggle={toggleConRoute}
+                onSelect={(where) => { setGraphRoute(null); dispatch({ type: "select", where }); }}
+              />
+            ) : (
             <Inspector
               scenario={present}
               selection={pipette ? pipette.sel : linkSel ?? sel}
@@ -3441,6 +3489,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
               recordingKey={!!keyRec && sel?.kind === "key" && keyRec.key === sel.key && keyRec.scene === sel.scene && keyRec.device === sel.device}
               onRecordingKey={(on) => setKeyRec(on && sel?.kind === "key" ? { device: sel.device, scene: sel.scene, key: sel.key } : null)}
             />
+            )}
           </aside>
         )}
       </div>

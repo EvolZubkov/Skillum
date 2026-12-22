@@ -269,8 +269,8 @@ describe("К2, task 5: the graph and its tools", () => {
     expect(screen.getByText("Выделен режим «Настройка». " + GRAPH_HINT)).toBeTruthy();
   });
 
-  it("the toolbar: «Добавить режим», «Упорядочить автоматически», «Словарь» switches the view, «Маршрут» waits for its task", () => {
-    const tools = { view: "graph" as const, onView: vi.fn(), onAddCommand: vi.fn(), onAddMode: vi.fn(), onArrange: vi.fn(), scale: 0.62, onZoom: vi.fn() };
+  it("the toolbar: «Добавить режим», «Упорядочить автоматически», «Словарь» switches the view, «Маршрут» opens the list of the routes", () => {
+    const tools = { view: "graph" as const, onView: vi.fn(), onAddCommand: vi.fn(), onAddMode: vi.fn(), onArrange: vi.fn(), scale: 0.62, onZoom: vi.fn(), route: null, onRoute: vi.fn() };
     const base: ToolbarProps = {
       save: { icon: "cloud-check", text: "Сохранено", canSave: false, saveHint: "", canPublish: false, publishHint: "" },
       canUndo: false, canRedo: false, undoLabel: null, redoLabel: null, canDelete: false,
@@ -283,7 +283,8 @@ describe("К2, task 5: the graph and its tools", () => {
     expect([tools.onAddMode.mock.calls.length, tools.onArrange.mock.calls.length]).toEqual([1, 1]);
     fireEvent.click(screen.getByRole("button", { name: "Словарь" }));
     expect(tools.onView).toHaveBeenCalledWith("dict");
-    expect((screen.getByRole("button", { name: "Маршрут" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Маршрут" }));
+    expect(tools.onRoute).toHaveBeenCalledTimes(1);
     // The canvas tools give way to the graph.
     expect(screen.queryByRole("button", { name: "Прямоугольная зона (R)" })).toBeNull();
   });
