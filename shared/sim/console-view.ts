@@ -42,7 +42,7 @@ const FALLBACK_FONTS = '"Consolas", "Courier New", monospace';
 /** The stylesheet of console windows, added to the player's own. */
 export const CONSOLE_CSS = `
 .tbsim__con{position:absolute;box-sizing:border-box;outline:none;display:flex;flex-direction:column;overflow:hidden;border-radius:6px;background:var(--con-bg);color:var(--con-color);font-family:var(--con-font);font-size:var(--con-size);line-height:1.3;text-align:left;cursor:text;user-select:text}
-.tbsim__con-screen{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:12px 16px;white-space:pre-wrap;word-break:break-all}
+.tbsim__con-screen{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:12px 16px;white-space:pre-wrap;word-break:break-all;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--con-color) 35%,transparent) transparent}
 .tbsim__con-line{min-height:1.3em}
 .tbsim__con-err,.tbsim__con-s-err{color:var(--con-err)}
 .tbsim__con-s-ok{color:var(--con-ok)}

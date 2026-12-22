@@ -377,11 +377,13 @@ function parsePattern(
 export function normalizeUnparsed(def: ConsoleDef, line: string): string {
   const words = splitWords(line);
   const chain = commandChain(def, words);
-  if (!chain) return words.map((w) => quoteWord(w.text)).join(" ");
-  const cmd = chain.path[chain.path.length - 1];
-  if (cmd.pattern !== undefined) return line.trim().split(/\s+/u).join(" ");
   const cs = def.caseSensitive !== false;
   const name = (s: string) => (cs ? s : s.toLowerCase());
+  // An unknown command: only its first word is known to be a command name, so only that word
+  // follows the console's case rule — `ENABEL` and `enabel` are one mistake (decision 133).
+  if (!chain) return words.map((w, i) => quoteWord(i === 0 ? name(w.text) : w.text)).join(" ");
+  const cmd = chain.path[chain.path.length - 1];
+  if (cmd.pattern !== undefined) return line.trim().split(/\s+/u).join(" ");
   const flagDefs = chain.path.flatMap((c) => c.flags ?? []);
   const given = new Map<string, string | undefined>();
   const strange: string[] = [];

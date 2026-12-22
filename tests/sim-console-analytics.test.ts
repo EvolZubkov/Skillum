@@ -28,6 +28,9 @@ describe("нормализация неразобранной строки", () 
   it("пробелы сжаты; узнанная команда — имена словаря, флаги по объявлению, чужие слова как набраны", () => {
     const def = router();
     expect(normalizeUnparsed(def, "foo   bar")).toBe("foo bar");
+    // Case-insensitive console: an unknown command name joins its lowercase twin, its words do not change.
+    expect(normalizeUnparsed(def, "FOO   Bar")).toBe("foo Bar");
+    expect(normalizeUnparsed({ ...def, caseSensitive: true }, "FOO Bar")).toBe("FOO Bar");
     expect(normalizeUnparsed(def, "LS  -n   7")).toBe("ls -n 7");
     expect(normalizeUnparsed(def, "ls -n7 --all")).toBe("ls -a -n 7");
     expect(normalizeUnparsed(def, "ls -x -n 7 /tmp")).toBe("ls -n 7 -x /tmp");
