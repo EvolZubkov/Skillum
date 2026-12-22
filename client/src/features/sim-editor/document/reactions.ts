@@ -31,6 +31,18 @@ export interface EventAddr {
 }
 
 /**
+ * A holder of reactions that is not an event of a scene — a command of a console mode, the branches of a console prompt
+ * (stage К2, task 6): `slot` reads its reactions, hands them to the change and writes the result back. The commands of
+ * this module take it in place of an event, so both kinds of holders keep one order of branches and one stored form.
+ */
+export interface ReactionsSlot {
+  slot: (s: Scenario, fn: (r: Reactions) => Reactions | null) => Scenario | null;
+}
+
+/** An event of a scene or another holder of reactions. */
+export type ReactionsAddr = EventAddr | ReactionsSlot;
+
+/**
  * The reactions of an event as the document stores them.
  *
  * @param scene - The scene.
@@ -111,11 +123,17 @@ function orderHolds(r: Reactions): boolean {
  * Applies a change to the reactions of an event and writes them back in the stored form.
  *
  * @param s - The scenario.
- * @param addr - The event.
+ * @param addr - The event, or another holder of reactions.
  * @param fn - Builds the new reactions; `null` — the command does not apply.
  * @returns The new scenario or `null`, also when the result breaks the order of branches.
  */
-export function withEvent(s: Scenario, addr: EventAddr, fn: (r: Reactions) => Reactions | null): Scenario | null {
+export function withEvent(s: Scenario, addr: ReactionsAddr, fn: (r: Reactions) => Reactions | null): Scenario | null {
+  if ("slot" in addr) {
+    return addr.slot(s, (cur) => {
+      const changed = fn(cur);
+      return changed && orderHolds(changed) ? normalizeReactions(changed) : null;
+    });
+  }
   const ev0 = addr.event;
   if (ev0 !== "enter" && "menu" in ev0) {
     const sc = sceneOf(s, addr.device, addr.scene);
@@ -178,7 +196,7 @@ export function withEvent(s: Scenario, addr: EventAddr, fn: (r: Reactions) => Re
  * @param branch - The branch.
  * @returns The new scenario and the index of the branch, or `null`.
  */
-export function addBranch(s: Scenario, addr: EventAddr, branch: Branch): { scenario: Scenario; index: number } | null {
+export function addBranch(s: Scenario, addr: ReactionsAddr, branch: Branch): { scenario: Scenario; index: number } | null {
   let index = -1;
   const scenario = withEvent(s, addr, (r) => {
     const branches = (r.branches ?? []).slice();
@@ -204,7 +222,7 @@ export function addBranch(s: Scenario, addr: EventAddr, branch: Branch): { scena
  * @param index - The branch.
  * @returns The new scenario or `null`.
  */
-export function removeBranch(s: Scenario, addr: EventAddr, index: number): Scenario | null {
+export function removeBranch(s: Scenario, addr: ReactionsAddr, index: number): Scenario | null {
   return withEvent(s, addr, (r) => {
     if (!r.branches?.[index]) return null;
     const branches = r.branches.filter((_, i) => i !== index);
@@ -222,7 +240,7 @@ export function removeBranch(s: Scenario, addr: EventAddr, index: number): Scena
  * @param to - The new index.
  * @returns The new scenario or `null`.
  */
-export function moveBranch(s: Scenario, addr: EventAddr, from: number, to: number): Scenario | null {
+export function moveBranch(s: Scenario, addr: ReactionsAddr, from: number, to: number): Scenario | null {
   return withEvent(s, addr, (r) => {
     const list = r.branches ?? [];
     if (!list[from] || to < 0 || to >= list.length || to === from) return null;
@@ -242,7 +260,7 @@ export function moveBranch(s: Scenario, addr: EventAddr, from: number, to: numbe
  * @param when - The condition; `undefined` — none.
  * @returns The new scenario or `null`.
  */
-export function setBranchWhen(s: Scenario, addr: EventAddr, index: number, when: ReactionWhen | undefined): Scenario | null {
+export function setBranchWhen(s: Scenario, addr: ReactionsAddr, index: number, when: ReactionWhen | undefined): Scenario | null {
   return withEvent(s, addr, (r) => {
     const b = r.branches?.[index];
     if (!b) return null;
@@ -262,7 +280,7 @@ export function setBranchWhen(s: Scenario, addr: EventAddr, index: number, when:
  * @param on - On or off.
  * @returns The new scenario or `null` when nothing changes or the event has a branch without a condition.
  */
-export function setOtherwise(s: Scenario, addr: EventAddr, on: boolean): Scenario | null {
+export function setOtherwise(s: Scenario, addr: ReactionsAddr, on: boolean): Scenario | null {
   return withEvent(s, addr, (r) => {
     if (on === (r.otherwise !== undefined)) return null;
     if (!on) {
@@ -295,7 +313,7 @@ function withList(r: Reactions, at: BranchAt, list: Effect[]): Reactions {
  * @param index - Where; at the end by default.
  * @returns The new scenario or `null`.
  */
-export function addEffect(s: Scenario, addr: EventAddr, at: BranchAt, effect: Effect, index?: number): Scenario | null {
+export function addEffect(s: Scenario, addr: ReactionsAddr, at: BranchAt, effect: Effect, index?: number): Scenario | null {
   return withEvent(s, addr, (r) => {
     const list = listOf(r, at);
     if (!list) return null;
@@ -314,7 +332,7 @@ export function addEffect(s: Scenario, addr: EventAddr, at: BranchAt, effect: Ef
  * @param effect - The reaction.
  * @returns The new scenario or `null` when the event has a branch without a condition or no branches.
  */
-export function addToOtherwise(s: Scenario, addr: EventAddr, effect: Effect): Scenario | null {
+export function addToOtherwise(s: Scenario, addr: ReactionsAddr, effect: Effect): Scenario | null {
   return withEvent(s, addr, (r) => {
     if (!(r.branches ?? []).length) return null;
     return { ...r, otherwise: [...(r.otherwise ?? []), effect] };
@@ -331,7 +349,7 @@ export function addToOtherwise(s: Scenario, addr: EventAddr, effect: Effect): Sc
  * @param effect - The new reaction.
  * @returns The new scenario or `null`.
  */
-export function setEffect(s: Scenario, addr: EventAddr, at: BranchAt, index: number, effect: Effect): Scenario | null {
+export function setEffect(s: Scenario, addr: ReactionsAddr, at: BranchAt, index: number, effect: Effect): Scenario | null {
   return withEvent(s, addr, (r) => {
     const list = listOf(r, at);
     if (!list?.[index]) return null;
@@ -350,7 +368,7 @@ export function setEffect(s: Scenario, addr: EventAddr, at: BranchAt, index: num
  * @param index - The reaction.
  * @returns The new scenario or `null`.
  */
-export function removeEffect(s: Scenario, addr: EventAddr, at: BranchAt, index: number): Scenario | null {
+export function removeEffect(s: Scenario, addr: ReactionsAddr, at: BranchAt, index: number): Scenario | null {
   return withEvent(s, addr, (r) => {
     const list = listOf(r, at);
     if (!list?.[index]) return null;
@@ -368,7 +386,7 @@ export function removeEffect(s: Scenario, addr: EventAddr, at: BranchAt, index: 
  * @param to - The new index.
  * @returns The new scenario or `null`.
  */
-export function moveEffect(s: Scenario, addr: EventAddr, at: BranchAt, from: number, to: number): Scenario | null {
+export function moveEffect(s: Scenario, addr: ReactionsAddr, at: BranchAt, from: number, to: number): Scenario | null {
   return withEvent(s, addr, (r) => {
     const list = listOf(r, at);
     if (!list?.[from] || to < 0 || to >= list.length || to === from) return null;
@@ -421,5 +439,81 @@ export function makeFinale(s: Scenario, device: string, scene: string): Scenario
     }
     if (r.otherwise !== undefined) return { ...r, otherwise: [...r.otherwise, finish] };
     return { ...r, branches: [...branches, { effects: [finish] }] };
+  });
+}
+
+/**
+ * Rewrites one list of reactions — a branch or «Иначе», creating «Иначе» when it is not written — in one change: the
+ * list of the properties panel edits through it.
+ *
+ * @param s - The scenario.
+ * @param addr - The event or another holder.
+ * @param at - The branch or «Иначе».
+ * @param fn - Builds the new list; `null` — the command does not apply.
+ * @returns The new scenario or `null`.
+ */
+export function editList(s: Scenario, addr: ReactionsAddr, at: BranchAt, fn: (list: Effect[]) => Effect[] | null): Scenario | null {
+  return withEvent(s, addr, (r) => {
+    const cur = listOf(r, at);
+    if (!cur && at !== "otherwise") return null;
+    if (!cur && !(r.branches ?? []).length) return null;
+    const next = fn((cur ?? []).slice());
+    return next && withList(r, at, next);
+  });
+}
+
+/** A holder of one list of reactions: reads the list, hands it to the change and writes the result back. */
+export type ListSlot = (s: Scenario, fn: (list: Effect[]) => Effect[] | null) => Scenario | null;
+
+/**
+ * The list of a branch or «Иначе» of a holder of reactions.
+ *
+ * @param addr - The holder.
+ * @param at - The branch or «Иначе».
+ * @returns The list holder.
+ */
+export const listSlot = (addr: ReactionsAddr, at: BranchAt): ListSlot => (s, fn) => editList(s, addr, at, fn);
+
+/**
+ * The holder of the answer branches of a console prompt (card 17.13): the reaction `ask` at `index` of a list. Its
+ * branches and «иначе» are edited by the same commands as the reactions of an event.
+ *
+ * @param list - The list the reaction `ask` stands in.
+ * @param index - Its place in the list.
+ * @returns The holder.
+ */
+export function askSlot(list: ListSlot, index: number): ReactionsSlot {
+  return {
+    slot: (s, fn) => list(s, (l) => {
+      const e = l[index];
+      if (!e || !("ask" in e)) return null;
+      const changed = fn({
+        ...(e.ask.branches ? { branches: e.ask.branches } : {}),
+        ...(e.ask.otherwise ? { otherwise: e.ask.otherwise } : {}),
+      });
+      if (!changed || !orderHolds(changed)) return null;
+      const { branches: _b, otherwise: _o, ...rest } = e.ask;
+      l[index] = { ...e, ask: { ...rest, ...normalizeReactions(changed) } };
+      return l;
+    }),
+  };
+}
+
+/**
+ * The list Ctrl+C runs in a console prompt (card 17.13, `cancel`): the reaction `ask` at `index` of a list.
+ *
+ * @param list - The list the reaction `ask` stands in.
+ * @param index - Its place in the list.
+ * @returns The list holder; an emptied list is not written.
+ */
+export function cancelSlot(list: ListSlot, index: number): ListSlot {
+  return (s, fn) => list(s, (l) => {
+    const e = l[index];
+    if (!e || !("ask" in e)) return null;
+    const next = fn((e.ask.cancel ?? []).slice());
+    if (!next) return null;
+    const { cancel: _c, ...rest } = e.ask;
+    l[index] = { ...e, ask: next.length ? { ...rest, cancel: next } : rest };
+    return l;
   });
 }

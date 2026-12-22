@@ -10,7 +10,7 @@
  * reactions stand its branches, two lines each — the condition, then «→» and what happens.
  */
 import type {
-  ConditionAtom, Effect, FieldDef, FieldValue, Reactions, Scenario, Scene, Term, Variant,
+  ConditionAtom, ConsoleCommand, Effect, FieldDef, FieldValue, Reactions, Scenario, Scene, Term, Variant,
 } from "@shared/sim/contract";
 import type { AnswerRuleSet } from "@shared/answer-check";
 import { ruleTitleOf } from "@shared/answer-check/describe";
@@ -18,7 +18,9 @@ import { selectionKey, type Selection } from "../document/selection";
 import { reactionsOfEvent, type SceneEvent } from "../document/reactions";
 import { groupsOf } from "../document/conditions";
 import { ACTION_TITLE, fieldEventTitle, type ReactionSource } from "../inspector/facts";
-import { consoleEffectText } from "../inspector/reaction-text";
+import { consoleEffectText, describeEffect } from "../inspector/reaction-text";
+import { attributes, commandAt, consoleOf, consolePlaces, isAttribute } from "../document/consoles";
+import { argName, flagName, patternGroups } from "../console/console-model";
 import type { TreeItem } from "../tree/tree-model";
 
 /** The selection of an event of the tab. */
@@ -238,8 +240,20 @@ export function delayText(ms: number): string {
   return `${String(ms / 1000).replace(".", ",")} с`;
 }
 
-/** What a reaction does, the kinds of «Что сделать» (decision Э4-6). */
-export type EffectKind = "goto" | "show" | "hide" | "toggle" | "set" | "clear" | "operation" | "finish" | "fail";
+/**
+ * What a reaction does, the kinds of «Что сделать» (decision Э4-6); the console ones — in the reactions of a console
+ * command (stage К2, task 6): `screen` is «Очистить экран консоли», the reaction `{ clear: "console:<id>" }`.
+ */
+export type EffectKind = "goto" | "show" | "hide" | "toggle" | "set" | "clear" | "operation" | "finish" | "fail"
+  | "print" | "ask" | "screen" | "mode";
+
+/** The kinds of the reactions of a scene event, in the order of «Что сделать». */
+export const SCENE_EFFECTS: EffectKind[] = ["goto", "show", "hide", "toggle", "set", "clear", "operation", "finish", "fail"];
+
+/** The kinds of the reactions of a console command, in the order of the wireframe (card 17.12). */
+export const CONSOLE_EFFECTS: EffectKind[] = [
+  "print", "ask", "screen", "mode", "goto", "show", "hide", "toggle", "set", "clear", "operation", "finish", "fail",
+];
 
 /** The titles of the kinds of reactions in the order of «Что сделать». */
 export const EFFECT_TITLE: Record<EffectKind, string> = {
@@ -252,6 +266,10 @@ export const EFFECT_TITLE: Record<EffectKind, string> = {
   operation: "Отметить операцию",
   finish: "Завершить прогон",
   fail: "Провал",
+  print: "Вывести в консоль",
+  ask: "Спросить в консоли",
+  screen: "Очистить экран консоли",
+  mode: "Сменить режим",
 };
 
 /**
@@ -261,6 +279,7 @@ export const EFFECT_TITLE: Record<EffectKind, string> = {
  * @returns The kind.
  */
 export function effectKind(e: Effect): EffectKind {
+  if ("clear" in e && e.clear.startsWith("console:")) return "screen";
   return (Object.keys(EFFECT_TITLE) as EffectKind[]).find((k) => k in e) ?? "goto";
 }
 
@@ -482,7 +501,9 @@ export type AtomKind =
   | "valid" | "invalid" | "matches" | "blank"
   | "filled" | "field" | "visible"
   /** Kinds a document may hold that the list does not offer: shown while a row has them. */
-  | "empty" | "hidden" | "operation";
+  | "empty" | "hidden" | "operation"
+  /** A console command (card 17.9): over its line, the mode of the console, a field or a system attribute. */
+  | "flag" | "arg" | "line" | "mode" | "attr";
 
 /** One kind of «Что проверяем»: title, icon and the hint at the right of the list. */
 export interface AtomKindInfo {
@@ -507,6 +528,25 @@ const COMMON_KINDS: AtomKindInfo[] = [
   { kind: "visible", title: "Элемент виден", icon: "eye", meta: "элемент" },
 ];
 
+/** The kinds of a console command (card 17.9): over its line, the console, the fields and the attributes. */
+const CONSOLE_KINDS: AtomKindInfo[] = [
+  { kind: "flag", title: "Флаг", icon: "flag", meta: "флаг дан" },
+  { kind: "arg", title: "Значение аргумента", icon: "brackets", meta: "аргумент и правила" },
+  { kind: "line", title: "Строка", icon: "regex", meta: "выражение" },
+  { kind: "mode", title: "Режим консоли", icon: "layers-2", meta: "режим" },
+  { kind: "field", title: "Значение поля", icon: "text-cursor-input", meta: "поле и правила" },
+  { kind: "attr", title: "Значение атрибута", icon: "database", meta: "атрибут и правила" },
+];
+
+/** The kinds of a branch of the answer to a console prompt (card 17.13). */
+const ASK_KINDS: AtomKindInfo[] = [
+  { kind: "matches", title: "Совпадает с правилом", icon: "regex", meta: "правило" },
+  { kind: "blank", title: "Ответ пустой", icon: "circle-dashed", meta: "" },
+];
+
+/** Where a condition stands: an event of a scene, a console command, a branch of the answer to a prompt. */
+export type CondPlace = "scene" | "console" | "ask";
+
 /** The kinds the list does not offer, by the record a loaded document may hold. */
 const EXTRA_KINDS: AtomKindInfo[] = [
   { kind: "empty", title: "Поля пустые", icon: "list-x", meta: "поля" },
@@ -520,7 +560,12 @@ const EXTRA_KINDS: AtomKindInfo[] = [
  * @param a - The condition.
  * @returns The kind.
  */
-export function atomKind(a: ConditionAtom): AtomKind {
+export function atomKind(a: ConditionAtom, attr?: (field: string) => boolean): AtomKind {
+  if ("flag" in a) return "flag";
+  if ("arg" in a) return "arg";
+  if ("line" in a) return "line";
+  if ("mode" in a) return "mode";
+  if ("field" in a && attr?.(a.field)) return "attr";
   if ("filled" in a) return "filled";
   if ("empty" in a) return "empty";
   if ("field" in a) return "field";
@@ -538,12 +583,42 @@ export function atomKind(a: ConditionAtom): AtomKind {
  *
  * @param commit - The event of entering a value.
  * @param current - The kind of the row, if any.
+ * @param place - Where the condition stands; a console command and a prompt have kinds of their own.
  * @returns The kinds.
  */
-export function atomKinds(commit: boolean, current?: AtomKind): AtomKindInfo[] {
+export function atomKinds(commit: boolean, current?: AtomKind, place: CondPlace = "scene"): AtomKindInfo[] {
+  if (place !== "scene") {
+    const own = place === "ask" ? ASK_KINDS : CONSOLE_KINDS;
+    const extra = own.some((k) => k.kind === current) ? undefined : [...COMMON_KINDS, ...EXTRA_KINDS, ...COMMIT_KINDS].find((k) => k.kind === current);
+    return extra ? [...own, extra] : own;
+  }
   const base = [...(commit ? COMMIT_KINDS : []), ...COMMON_KINDS];
   const extra = EXTRA_KINDS.find((k) => k.kind === current);
   return extra ? [...base, extra] : base;
+}
+
+/** The console command a condition or a reaction stands at. */
+export interface ConsoleCmdRef {
+  console: string;
+  /** The dictionary address; absent — a trap of a mode, without a line. */
+  command?: string;
+  /** The mode it acts in; absent — every mode. */
+  mode?: string;
+}
+
+/**
+ * What of a command has a value: its arguments and its flags that take one, or the named groups of its expression —
+ * «Значение аргумента» and `{{arg.<id>}}` read them (exchange-format.md, section 3.9).
+ *
+ * @param command - The dictionary command.
+ * @returns The options: value — the id, label — how usage writes it.
+ */
+export function valueParams(command: ConsoleCommand | undefined): { value: string; label: string }[] {
+  if (!command) return [];
+  if (command.pattern !== undefined) return patternGroups(command.pattern).map((g) => ({ value: g, label: `(?<${g}>)` }));
+  const args = (command.args ?? []).map((a) => ({ value: a.id, label: argName(a) }));
+  const flags = (command.flags ?? []).filter((f) => f.value).map((f) => ({ value: f.id, label: flagName(f) }));
+  return [...args, ...flags];
 }
 
 /** An empty rule set: the author writes the rules next. */
@@ -568,11 +643,29 @@ export function fieldAtom(f: FieldDef): ConditionAtom {
  * @param scene - The scene.
  * @param kind - The kind.
  * @param own - The field of the event of entering a value, if it is one.
+ * @param cmd - The console command the condition stands at, if any: flags and arguments come from it, and «Значение
+ *   поля» offers the fields with a place, «Значение атрибута» the attributes.
  * @returns The condition, or `null` when the scenario has nothing to check of that kind.
  */
-export function newAtom(s: Scenario, scene: Scene, kind: AtomKind, own?: string): ConditionAtom | null {
-  const fields = s.fields ?? [];
+export function newAtom(s: Scenario, scene: Scene | undefined, kind: AtomKind, own?: string, cmd?: ConsoleCmdRef): ConditionAtom | null {
+  const fields = cmd ? (s.fields ?? []).filter((f) => !isAttribute(s, f.id)) : s.fields ?? [];
+  const c = cmd && consoleOf(s, cmd.console);
+  const command = c && cmd?.command !== undefined ? commandAt(c, cmd.command) : undefined;
   switch (kind) {
+    case "flag": {
+      const f = command?.flags?.[0];
+      return f ? { flag: f.id } : null;
+    }
+    case "arg": {
+      const id = valueParams(command)[0]?.value;
+      return id ? { arg: id, check: NO_RULES } : null;
+    }
+    case "line": return cmd ? { line: "" } : null;
+    case "mode": return c?.modes[0] ? { console: c.id, mode: c.modes[0].id } : null;
+    case "attr": {
+      const f = attributes(s)[0];
+      return f ? fieldAtom(f) : null;
+    }
     case "valid": return { valid: true };
     case "invalid": return { valid: false };
     case "matches": return { matches: NO_RULES };
@@ -585,7 +678,7 @@ export function newAtom(s: Scenario, scene: Scene, kind: AtomKind, own?: string)
     }
     case "visible":
     case "hidden": {
-      const first = sceneObjects(s, scene)[0];
+      const first = scene && sceneObjects(s, scene)[0];
       if (!first) return null;
       return kind === "visible" ? { visible: first.value } : { hidden: first.value };
     }
@@ -609,27 +702,86 @@ export function firstValue(f: FieldDef): FieldValue {
 }
 
 /**
- * A reaction of a kind with its first values, keeping the delay of the one it replaces.
+ * What the reactions of one holder may point at (stage К2, task 6): the scenes «Перейти на сцену» leads to, the objects
+ * «Показать», «Скрыть» and «Переключить» act on and, at a console command, its console. An event of a scene points at
+ * its device and scene; a console command — at every scene where the console stands.
+ */
+export interface RxScope {
+  /** The scenes «Перейти на сцену» offers. */
+  scenes: { value: string; label: string; group?: string }[];
+  /** The scene of the holder: «Перейти» starts with another one. */
+  scene?: string;
+  /** The objects of «С чем». */
+  objects: SceneObjectOption[];
+  /** The console command the reactions belong to. */
+  console?: ConsoleCmdRef;
+}
+
+/**
+ * The scope of an event of a scene.
  *
  * @param s - The scenario.
  * @param v - The device.
  * @param scene - The scene.
+ * @returns The scope.
+ */
+export function sceneScope(s: Scenario, v: Variant, scene: Scene): RxScope {
+  return { scenes: v.scenes.map((x) => ({ value: x.id, label: x.title ?? x.id })), scene: scene.id, objects: sceneObjects(s, scene) };
+}
+
+/**
+ * The scope of a console command: the scenes of the devices where the console stands, and the objects of the scenes
+ * it stands on (exchange-format.md, section 5.6).
+ *
+ * @param s - The scenario.
+ * @param cmd - The console command.
+ * @returns The scope.
+ */
+export function consoleRxScope(s: Scenario, cmd: ConsoleCmdRef): RxScope {
+  const places = consolePlaces(s, cmd.console);
+  const devices = [...new Set(places.map((p) => p.device))];
+  const scenes = devices.flatMap((d) => {
+    const v = s.variants.find((x) => x.id === d);
+    return (v?.scenes ?? []).map((x) => ({ value: x.id, label: x.title ?? x.id, ...(devices.length > 1 ? { group: v!.title } : {}) }));
+  });
+  const seen = new Set<string>();
+  const objects = places.flatMap((p) => {
+    const sc = s.variants.find((x) => x.id === p.device)?.scenes.find((x) => x.id === p.scene);
+    return sc ? sceneObjects(s, sc) : [];
+  }).filter((o) => (seen.has(o.value) ? false : (seen.add(o.value), true)));
+  return { scenes, objects, console: cmd };
+}
+
+/**
+ * The kinds of «Что сделать» in a scope.
+ *
+ * @param scope - The scope.
+ * @returns The kinds.
+ */
+export const effectKinds = (scope: RxScope): EffectKind[] => (scope.console ? CONSOLE_EFFECTS : SCENE_EFFECTS);
+
+/**
+ * A reaction of a kind with its first values in a scope, keeping the delay of the one it replaces.
+ *
+ * @param s - The scenario.
+ * @param scope - What the reactions may point at.
  * @param kind - The kind.
  * @param delayMs - The delay to keep.
- * @returns The reaction, or `null` when there is nothing to point it at (no other scene, no object, no field).
+ * @returns The reaction, or `null` when there is nothing to point it at.
  */
-export function newEffect(s: Scenario, v: Variant, scene: Scene, kind: EffectKind, delayMs?: number): Effect | null {
+export function newEffectIn(s: Scenario, scope: RxScope, kind: EffectKind, delayMs?: number): Effect | null {
   const delay = delayMs ? { delayMs } : {};
   const field = s.fields?.[0];
+  const c = scope.console && consoleOf(s, scope.console.console);
   switch (kind) {
     case "goto": {
-      const to = v.scenes.find((x) => x.id !== scene.id) ?? v.scenes[0];
-      return to ? { goto: to.id, ...delay } : null;
+      const to = scope.scenes.find((x) => x.value !== scope.scene) ?? scope.scenes[0];
+      return to ? { goto: to.value, ...delay } : null;
     }
     case "show":
     case "hide":
     case "toggle": {
-      const first = sceneObjects(s, scene)[0];
+      const first = scope.objects[0];
       if (!first) return null;
       return { [kind]: first.value, ...delay } as unknown as Effect;
     }
@@ -641,7 +793,59 @@ export function newEffect(s: Scenario, v: Variant, scene: Scene, kind: EffectKin
     }
     case "finish": return { finish: {}, ...delay };
     case "fail": return { fail: {}, ...delay };
+    case "print": return c ? { print: "", ...delay } : null;
+    case "ask": return c ? { ask: { text: "" }, ...delay } : null;
+    case "screen": return c ? { clear: `console:${c.id}`, ...delay } : null;
+    case "mode": {
+      const to = c?.modes.find((m) => m.id !== scope.console?.mode) ?? c?.modes[0];
+      return to ? { mode: to.id, ...delay } : null;
+    }
   }
+}
+
+/**
+ * A reaction of a kind with its first values, keeping the delay of the one it replaces.
+ *
+ * @param s - The scenario.
+ * @param v - The device.
+ * @param scene - The scene.
+ * @param kind - The kind.
+ * @param delayMs - The delay to keep.
+ * @returns The reaction, or `null` when there is nothing to point it at (no other scene, no object, no field).
+ */
+export function newEffect(s: Scenario, v: Variant, scene: Scene, kind: EffectKind, delayMs?: number): Effect | null {
+  return newEffectIn(s, sceneScope(s, v, scene), kind, delayMs);
+}
+
+/**
+ * The line of a reaction in a scope, as the wireframe of the console writes it (cards 17.9, 17.10, 17.12, 17.13):
+ * «вывести, ошибки: % Invalid interface», «вписать: Текущий интерфейс ← {{arg.имя}}», «спросить, скрытый ввод:
+ * Password:», «перейти в режим «Интерфейс»»; a scene event keeps {@link effectLine}.
+ *
+ * @param s - The scenario.
+ * @param scope - The scope.
+ * @param e - The reaction.
+ * @returns The line.
+ */
+export function effectLineIn(s: Scenario, scope: RxScope, e: Effect): string {
+  const label = (list: { value: string; label: string }[], id: string) => list.find((x) => x.value === id)?.label ?? id;
+  const c = scope.console && consoleOf(s, scope.console.console);
+  let text: string;
+  if ("print" in e) {
+    const lines = e.print.split("\n");
+    text = `вывести${e.stream === "err" ? ", ошибки" : ""}: ${lines[0]}${lines.length > 1 ? " …" : ""}`;
+  } else if ("ask" in e) text = `спросить${e.ask.secret ? ", скрытый ввод" : ""}: ${e.ask.text}`;
+  else if ("mode" in e) text = `перейти в режим «${c?.modes.find((m) => m.id === e.mode)?.title ?? e.mode}»`;
+  else if ("clear" in e && e.clear.startsWith("console:")) text = "очистить экран консоли";
+  else if ("set" in e) {
+    const f = s.fields?.find((x) => x.id === e.set);
+    text = `вписать: ${fieldTitle(s, e.set)} ← ${valueText(f, e.value)}`;
+  } else if ("goto" in e) text = `перейти: ${label(scope.scenes, e.goto)}`;
+  else if ("show" in e) text = `показать ${label(scope.objects, e.show)}`;
+  else if ("hide" in e) text = `скрыть ${label(scope.objects, e.hide)}`;
+  else if ("toggle" in e) text = `переключить ${label(scope.objects, e.toggle)}`;
+  else text = describeEffect(s, e).replace(/^./, (x) => x.toLowerCase());
+  return e.delayMs ? `${text}, через ${delayText(e.delayMs)}` : text;
 }
 
 /** The highest delay of a reaction (exchange-format.md, section 6.1). */

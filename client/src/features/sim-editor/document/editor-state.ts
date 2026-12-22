@@ -213,7 +213,28 @@ export function selectionExists(s: Scenario, w: Selection): boolean {
  * @returns The selection or `null`.
  */
 function keepSelection(s: Scenario, w: Selection | null): Selection | null {
-  return w && selectionExists(s, w) ? w : null;
+  if (!w) return null;
+  if (selectionExists(s, w)) return w;
+  return w.kind === "consoleScope" ? nearScope(s, w) : null;
+}
+
+/**
+ * Where the selection of a graph command goes when an edit took it away (stage К2, task 6): the reactions of an arrow
+ * now lead into another mode, or into none, or the command left the mode. The same command in the same mode stays
+ * selected — as its first arrow, or as a command on the spot; a command gone leaves its mode selected.
+ *
+ * @param s - The document.
+ * @param w - The selection that no longer names anything.
+ * @returns The nearest selection, or `null`.
+ */
+function nearScope(s: Scenario, w: Extract<Selection, { kind: "consoleScope" }>): Selection | null {
+  const c = (s.consoles ?? []).find((x) => x.id === w.console);
+  if (!c) return null;
+  const mc = scopeCommands(c, w.mode ?? { everywhere: true })?.find((x) => x.command === w.command);
+  if (!mc) return w.mode !== undefined && c.modes.some((m) => m.id === w.mode) ? { kind: "console", console: c.id, mode: w.mode } : { kind: "console", console: c.id };
+  const { to: _to, ...rest } = w;
+  const targets = modeTargets(c, mc);
+  return targets.length ? { ...rest, to: targets[0] } : rest;
 }
 
 /**

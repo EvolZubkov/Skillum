@@ -643,7 +643,7 @@ export function Inspector(p: InspectorProps) {
     return (
       <div className="ou-formgroup ou-formgroup--one">
         {heading}
-        {c && <ScopePanel console={c} sel={sel} onSelect={p.onSelect} />}
+        {c && <ScopePanel scenario={p.scenario} console={c} sel={sel} apply={p.applyMerged} onSelect={p.onSelect} />}
       </div>
     );
   }

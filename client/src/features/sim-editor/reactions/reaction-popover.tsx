@@ -5,10 +5,14 @@
  * delay 0–60 000 ms, the message of «Завершить прогон», the error and the message of «Провал», the operation of
  * «Отметить операцию» with «Новая операция…» named in place (card 6.14, decision 88). Fields apply as in the
  * inspector, without «Сохранить»; «Убрать реакцию» removes it. Esc and the cross close the popover.
+ *
+ * At a console command (stage К2, task 6) «Что сделать» offers the console reactions too; their bodies — the editors of
+ * output and of a prompt (cards 17.12, 17.13) — come from the console module through `extra`. A popover opened inside
+ * this one (a reaction of a branch of the answer) holds it open: outside clicks and Esc are its own.
  */
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Button, FormField, Input, Popover, PopoverHeader, SegmentedControl, Select, Switch, Text, Textarea } from "@skillum/ui-kit";
-import type { Effect, Scenario, Scene, Variant } from "@shared/sim/contract";
+import type { Effect, Scenario } from "@shared/sim/contract";
 import { operationTitleError } from "../document/goal";
 import { finaleNames } from "../document/kind";
 
@@ -19,7 +23,7 @@ const LATER_TIP = "Появится на следующих этапах ред�
 import { CommitInput } from "../inspector/fields";
 import { Icon } from "../window/icons";
 import {
-  EFFECT_TITLE, delayError, effectKind, firstValue, newEffect, sceneObjects, type EffectKind,
+  EFFECT_TITLE, delayError, effectKind, effectKinds, firstValue, newEffectIn, type EffectKind, type RxScope,
 } from "./reactions-model";
 
 /** The item of «Операция» that names a new operation. */
@@ -42,8 +46,8 @@ export const newOperationNote = (id: string) =>
 /** Props of {@link ReactionPopover}. */
 export interface ReactionPopoverProps {
   scenario: Scenario;
-  variant: Variant;
-  scene: Scene;
+  /** What the reaction may point at: the scenes and objects, the console command. */
+  scope: RxScope;
   effect: Effect;
   anchorRef: RefObject<HTMLElement | null>;
   /** A changed reaction; `merge` joins typing in one field into one edit. */
@@ -54,6 +58,10 @@ export interface ReactionPopoverProps {
   onNewOperation: (title: string) => void;
   /** The id the next new operation gets: `op-<номер>` (decision 88). */
   nextOperationId: string;
+  /** The body of a console reaction — output, a prompt, the mode — drawn by the console module. */
+  extra?: React.ReactNode;
+  /** A popover inside this one is open: outside clicks and Esc belong to it. */
+  hold?: boolean;
 }
 
 /** A multi-line text applied on leaving it. */
@@ -75,7 +83,7 @@ function MessageArea(p: { value: string; label: string; onCommit: (v: string) =>
 
 /** The popover of a reaction. */
 export function ReactionPopover(p: ReactionPopoverProps) {
-  const { scenario: s, variant: v, scene: sc, effect: e } = p;
+  const { scenario: s, scope, effect: e } = p;
   const kind = effectKind(e);
   const [naming, setNaming] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -87,13 +95,13 @@ export function ReactionPopover(p: ReactionPopoverProps) {
     return () => window.clearTimeout(t);
   }, [isNaming]);
   const fields = s.fields ?? [];
-  const kinds = (Object.keys(EFFECT_TITLE) as EffectKind[]).map((k) => ({
-    value: k, label: EFFECT_TITLE[k], disabled: k !== kind && !newEffect(s, v, sc, k) && k !== "operation",
+  const kinds = effectKinds(scope).map((k) => ({
+    value: k, label: EFFECT_TITLE[k], disabled: k !== kind && !newEffectIn(s, scope, k) && k !== "operation",
   }));
   const setKind = (k: EffectKind) => {
     if (k === kind) return;
     if (k === "operation" && !(s.operations ?? []).length) { setNaming(""); return; }
-    const next = newEffect(s, v, sc, k, e.delayMs);
+    const next = newEffectIn(s, scope, k, e.delayMs);
     if (next) p.onChange(next, "Изменить реакцию");
   };
   const withDelay = (next: Effect): Effect => (e.delayMs ? { ...next, delayMs: e.delayMs } : next);
@@ -123,12 +131,16 @@ export function ReactionPopover(p: ReactionPopoverProps) {
   const fieldOptions = fields.map((f) => ({ value: f.id, label: f.title ?? f.id }));
 
   let body: React.ReactNode = null;
-  if ("goto" in e) {
-    body = <>{target(e.goto, v.scenes.map((x) => ({ value: x.id, label: x.title ?? x.id })), (x) => ({ goto: x }))}{delay}</>;
+  if (p.extra !== undefined) {
+    body = <>{p.extra}{delay}</>;
+  } else if (kind === "screen") {
+    body = delay;
+  } else if ("goto" in e) {
+    body = <>{target(e.goto, scope.scenes, (x) => ({ goto: x }))}{delay}</>;
   } else if ("show" in e || "hide" in e || "toggle" in e) {
     const k = "show" in e ? "show" : "hide" in e ? "hide" : "toggle";
     const cur = "show" in e ? e.show : "hide" in e ? e.hide : e.toggle;
-    body = <>{target(cur, sceneObjects(s, sc), (x) => ({ [k]: x }) as unknown as Effect)}{delay}</>;
+    body = <>{target(cur, scope.objects, (x) => ({ [k]: x }) as unknown as Effect)}{delay}</>;
   } else if ("set" in e) {
     const f = fields.find((x) => x.id === e.set);
     const value = f?.kind === "choice" ? (
@@ -274,8 +286,9 @@ export function ReactionPopover(p: ReactionPopoverProps) {
       align="start"
       arrow={false}
       aria-label="Реакция"
-      className="tb-simed-rxpop"
-      closeOnEsc={naming === null}
+      className={`tb-simed-rxpop${"print" in e || "ask" in e ? " tb-simed-rxpop--wide" : ""}`}
+      closeOnEsc={naming === null && !p.hold}
+      closeOnOutside={!p.hold}
       onClose={p.onClose}
       header={<PopoverHeader title="Реакция" onClose={p.onClose} />}
       footer={<Button variant="ghost" size="s" leadingIcon={<Icon name="trash-2" />} onClick={p.onRemove}>Убрать реакцию</Button>}

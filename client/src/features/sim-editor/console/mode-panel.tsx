@@ -5,19 +5,22 @@
  * «Команды на месте»: the commands that keep the mode, each with what it writes; «Добавить команду на месте» picks a
  * command of the dictionary. «Переходы»: the commands that lead out, with the mode each leads into; «Добавить
  * переход» picks the command, then the mode. «Входы»: the arrows that lead in. «Неопределённая команда»: a command of
- * the dictionary that the mode does not hold falls into the trap of the console, or into the mode's own reactions.
- * A row opens its command on the graph. Every change is one command of the document with undo.
+ * the dictionary that the mode does not hold falls into the trap of the console, or into the mode's own reactions —
+ * a list edited like any other (task 6). A row opens its command on the graph. Every change is one command of the
+ * document with undo.
  */
 import { Accordion, AccordionItem, Button, FormField, SegmentedControl, Switch, Text } from "@skillum/ui-kit";
 import type { ConsoleDef, ConsoleMode, Scenario } from "@shared/sim/contract";
-import { setMode, setStartMode } from "../document/consoles";
+import { consoleOf, modeOf, setMode, setStartMode } from "../document/consoles";
+import type { ListSlot } from "../document/reactions";
+import { EffectsList } from "../reactions/effects-list";
+import { consoleRxScope, newEffectIn } from "../reactions/reactions-model";
+import { consoleBodies } from "./effect-editors";
 import type { Selection } from "../document/selection";
 import type { FieldApply } from "../inspector/field-def-panel";
 import { CommitInput } from "../inspector/fields";
 import { promptPreview } from "../tree/tree-model";
 import { Icon } from "../window/icons";
-import { describeEffect } from "../inspector/reaction-text";
-import { CONSOLE_LATER } from "./console-actions";
 import { EVERYWHERE, modeLines, type ModeLine } from "./graph-model";
 
 /** The hint of «Приглашение» of a mode. */
@@ -99,6 +102,15 @@ export function ModePanel(p: ModePanelProps) {
     else p.onSelect({ kind: "consoleScope", console: c.id, ...(l.mode === EVERYWHERE ? {} : { mode: l.mode }), command: l.command, to: m.id });
   };
   const own = m.unavailable !== undefined;
+  const trapScope = consoleRxScope(s, { console: c.id, mode: m.id });
+  // The own trap of the mode: a plain list of reactions.
+  const trapList: ListSlot = (doc, fn) => {
+    const cur = consoleOf(doc, c.id);
+    const mode = cur && modeOf(cur, m.id);
+    if (!mode?.unavailable) return null;
+    const next = fn(mode.unavailable.effects.slice());
+    return next && setMode(doc, c.id, m.id, { unavailable: { effects: next } });
+  };
   const point = (e: React.MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     return { x: r.left, y: r.bottom + 4 };
@@ -194,16 +206,16 @@ export function ModePanel(p: ModePanelProps) {
             </FormField>
             {own && (
               <div className="ou-stack ou-stack--gap-1">
-                {m.unavailable!.effects.map((e, i) => (
-                  <div key={i} className="tb-simed-sw__fx">
-                    <span className="tb-simed-sw__arrow" aria-hidden="true">→</span>
-                    <Text variant="body-s">{describeEffect(s, e).replace(/^./, (x) => x.toLowerCase())}</Text>
-                  </div>
-                ))}
                 {!m.unavailable!.effects.length && <Text variant="body-s" tone="muted">Реакций нет: команда молча не выполнится</Text>}
-                <div>
-                  <Button variant="ghost" size="s" leadingIcon={<Icon name="plus" />} disabled title={CONSOLE_LATER}>Добавить реакцию</Button>
-                </div>
+                <EffectsList
+                  scenario={s}
+                  scope={trapScope}
+                  effects={m.unavailable!.effects}
+                  list={trapList}
+                  apply={p.apply}
+                  first={() => newEffectIn(s, trapScope, "print")}
+                  extra={consoleBodies({ scenario: s, console: c, scope: trapScope, apply: p.apply, stay: m.title })}
+                />
               </div>
             )}
             <Text variant="caption" tone="muted">Режим при этом не меняется</Text>

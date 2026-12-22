@@ -25,6 +25,7 @@ import type {
   Effect, FieldDef, Reactions, Scenario, Scene,
 } from "@shared/sim/contract";
 import { trimReactionWhen, trimWhen, type ConditionDrop } from "./conditions";
+import type { ReactionsSlot } from "./reactions";
 import { maxSerial } from "./ids";
 import { withSceneOf } from "./objects";
 import { numberedTitle } from "./stages";
@@ -1270,6 +1271,96 @@ export function removeTransition(s: Scenario, console: string, from: ScopeAt, co
     };
     if (!next.branches && !next.otherwise) return list.filter((x) => x !== mc);
     return list.map((x) => (x === mc ? next : x));
+  });
+}
+
+/**
+ * The holder of the reactions of a mode command for the commands of `document/reactions` (cards 17.9, 17.10): the
+ * switch of the properties of an arrow or of a command on the spot edits the command through it.
+ *
+ * @param console - The console id.
+ * @param at - The mode or `everywhere`.
+ * @param command - The dictionary address.
+ * @returns The holder.
+ */
+export function scopeSlot(console: string, at: ScopeAt, command: string): ReactionsSlot {
+  return {
+    slot: (s, fn) => {
+      const c = consoleOf(s, console);
+      const mc = c && scopeCommands(c, at)?.find((x) => x.command === command);
+      if (!mc) return null;
+      const r = fn({ ...(mc.branches ? { branches: mc.branches } : {}), ...(mc.otherwise ? { otherwise: mc.otherwise } : {}) });
+      return r && setScopeReactions(s, console, at, command, r);
+    },
+  };
+}
+
+/**
+ * Gives a mode command another dictionary command (card 17.9, «Команда»): its branches and «иначе» stay. A command
+ * that already acts in the same place is refused — two entries of one command in a mode are an error of the format.
+ *
+ * @param s - The scenario.
+ * @param console - The console id.
+ * @param at - The mode or `everywhere`.
+ * @param command - The current dictionary address.
+ * @param next - The new one.
+ * @returns The new scenario or `null`.
+ */
+export function setScopeCommand(s: Scenario, console: string, at: ScopeAt, command: string, next: string): Scenario | null {
+  const c = consoleOf(s, console);
+  if (!c || command === next || !commandAt(c, next)) return null;
+  return withScope(s, console, at, (list) => {
+    if (list.some((mc) => mc.command === next) || !list.some((mc) => mc.command === command)) return null;
+    return list.map((mc) => (mc.command === command ? { ...mc, command: next } : mc));
+  });
+}
+
+/**
+ * Moves a mode command with all its branches into another mode (card 17.9, «Из режима»). A mode where the command
+ * already acts is refused.
+ *
+ * @param s - The scenario.
+ * @param console - The console id.
+ * @param from - The mode or `everywhere` it is in.
+ * @param command - The dictionary address.
+ * @param to - The mode or `everywhere` it moves to.
+ * @returns The new scenario or `null`.
+ */
+export function moveScope(s: Scenario, console: string, from: ScopeAt, command: string, to: ScopeAt): Scenario | null {
+  const c = consoleOf(s, console);
+  const mc = c && scopeCommands(c, from)?.find((x) => x.command === command);
+  const same = typeof from === "string" ? from === to : typeof to !== "string";
+  if (!c || !mc || same) return null;
+  const there = scopeCommands(c, to);
+  if (!there && typeof to === "string" && !modeOf(c, to)) return null;
+  if (there?.some((x) => x.command === command)) return null;
+  const left = withScope(s, console, from, (list) => list.filter((x) => x.command !== command));
+  return left && withScope(left, console, to, (list) => [...list, mc]);
+}
+
+/**
+ * Turns an arrow to another mode (card 17.9, «В режим»): every reaction `{ mode: to }` of the command — in its
+ * branches, «иначе» and prompts — leads into `next` instead.
+ *
+ * @param s - The scenario.
+ * @param console - The console id.
+ * @param at - The mode or `everywhere` the arrow starts in.
+ * @param command - The dictionary address.
+ * @param to - The mode it leads into now.
+ * @param next - The mode it will lead into.
+ * @returns The new scenario or `null`.
+ */
+export function retargetTransition(s: Scenario, console: string, at: ScopeAt, command: string, to: string, next: string): Scenario | null {
+  const c = consoleOf(s, console);
+  if (!c || to === next || !modeOf(c, next)) return null;
+  return withScope(s, console, at, (list) => {
+    const i = list.findIndex((x) => x.command === command);
+    if (i < 0) return null;
+    const walked = walkReactions(list[i], (e) => ("mode" in e && e.mode === to && (e.console === undefined || e.console === console) ? { ...e, mode: next } : true));
+    if (!walked) return null;
+    const out = list.slice();
+    out[i] = withReactions(list[i], walked);
+    return out;
   });
 }
 

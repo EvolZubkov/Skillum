@@ -284,6 +284,7 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 .ou-select__value .tb-simed-kindopt__ico, .ou-select__value .tb-simed-kindopt__meta { display: none; }
 /* The popover of a reaction (card 6.5): the width of the wireframe. */
 .tb-simed-rxpop { width: 320px; }
+.ou-popover.tb-simed-rxpop--wide { --_w: 400px; width: 400px; }
 
 /* ── Key binding (cards 7.1, 7.10) ─────────────────────────────────────────── */
 /* «Сочетание»: the keys one by one with «Записать» at the right, or the recording field with «Отмена». */
@@ -584,3 +585,9 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 .tb-simed-cgraph__lcmd > .tb-simed-mono { color: var(--ou-fg-default); cursor: pointer; }
 .tb-simed-cgraph__label.is-selected .tb-simed-mono.is-current { color: var(--ou-accent-default); font-weight: 600; }
 .tb-simed-cgraph__legline { display: inline-block; width: var(--ou-space-6); height: 0; border-top: 2px solid var(--ou-fg-muted); }
+
+/* Stage К2, task 6: the branches of a selected arrow, «Вставить поле или аргумент», «Из режима — В режим». */
+.tb-simed-sw__case.is-marked { box-shadow: inset 3px 0 0 var(--ou-accent-default); padding-left: var(--ou-space-3); }
+.tb-simed-insertmenu { max-height: 240px; overflow-y: auto; }
+.tb-simed-insertmenu__group { display: block; padding: var(--ou-space-1) var(--ou-space-2) 0; }
+.tb-simed-fromto { grid-template-columns: repeat(2, minmax(0, 1fr)); --ou-select-min-width: 0; }

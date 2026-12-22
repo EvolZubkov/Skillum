@@ -7,19 +7,33 @@
  * empty row «Что проверяем» (a new branch «Добавить условие», card 6.4).
  *
  * The rows are written through `rowsOf` / `whenOf` of `document/conditions`; every change is one named edit.
+ *
+ * At a console command (stage К2, task 6; card 17.9) «Что проверяем» offers the flag, the value of an argument, the
+ * line, the mode of the console, the value of a field and of a system attribute; in a branch of the answer to a prompt
+ * (card 17.13) — «Совпадает с правилом» and «Ответ пустой».
  */
 import { useState } from "react";
 import { Button, Combobox, IconButton, SegmentedControl, Select, Switch } from "@skillum/ui-kit";
 import type { ConditionAtom, ReactionWhen, Scenario, Scene } from "@shared/sim/contract";
 import { EMPTY_WHEN, rowsOf, whenOf, type ConditionRow, type RowJoin } from "../document/conditions";
+import { commandAt, consoleOf, isAttribute } from "../document/consoles";
+import { flagName, patternError } from "../console/console-model";
+import { CommitInput } from "../inspector/fields";
 import { Icon } from "../window/icons";
-import { atomKind, atomKinds, fieldAtom, newAtom, sceneObjects, type AtomKind } from "./reactions-model";
+import {
+  atomKind, atomKinds, fieldAtom, newAtom, sceneObjects, valueParams, type AtomKind, type CondPlace, type ConsoleCmdRef,
+} from "./reactions-model";
 import { RuleSetEditor } from "./rule-set-editor";
 
 /** Props of {@link ConditionRows}. */
 export interface ConditionRowsProps {
   scenario: Scenario;
-  scene: Scene;
+  /** The scene of the event; a console command has none. */
+  scene?: Scene;
+  /** Where the condition stands; a scene event by default. */
+  place?: CondPlace;
+  /** The console command of the condition: its flags and arguments. */
+  cmd?: ConsoleCmdRef;
   /** The field of the event of entering a value: the kinds over the value are offered (card 6.7). */
   commitField?: string;
   when: ReactionWhen | undefined;
@@ -48,10 +62,74 @@ function KindLabel(p: { icon: string; title: string; meta: string }) {
  * @param p - The condition and what applies a change.
  * @returns The fields.
  */
-export function RowParams(p: { scenario: Scenario; scene?: Scene; atom: ConditionAtom; onAtom: (a: ConditionAtom, label: string, merge?: string) => void; mergeKey: string }) {
+export function RowParams(p: {
+  scenario: Scenario; scene?: Scene; atom: ConditionAtom; onAtom: (a: ConditionAtom, label: string, merge?: string) => void; mergeKey: string;
+  /** A console command: «Значение поля» lists the fields with a place, «Значение атрибута» the attributes. */
+  cmd?: ConsoleCmdRef;
+}) {
   const { scenario: s, atom: a } = p;
-  const fields = s.fields ?? [];
+  const attr = p.cmd && "field" in a ? isAttribute(s, a.field) : undefined;
+  const fields = (s.fields ?? []).filter((f) => attr === undefined || isAttribute(s, f.id) === attr);
   const fieldOptions = fields.map((f) => ({ value: f.id, label: f.title ?? f.id }));
+  const c = p.cmd && consoleOf(s, p.cmd.console);
+  const command = c && p.cmd?.command !== undefined ? commandAt(c, p.cmd.command) : undefined;
+  if ("flag" in a) {
+    return (
+      <Select
+        size="s"
+        fullWidth
+        aria-label="Флаг"
+        value={a.flag}
+        options={(command?.flags ?? []).map((f) => ({ value: f.id, label: flagName(f) }))}
+        onChange={(v) => p.onAtom({ flag: v }, "Изменить условие")}
+      />
+    );
+  }
+  if ("arg" in a) {
+    return (
+      <>
+        <Select
+          size="s"
+          fullWidth
+          aria-label="Аргумент"
+          value={a.arg}
+          options={valueParams(command)}
+          onChange={(v) => p.onAtom({ arg: v, check: a.check }, "Изменить условие")}
+        />
+        <RuleSetEditor value={a.check} onChange={(check) => p.onAtom({ arg: a.arg, check }, "Изменить правила условия", p.mergeKey)} />
+      </>
+    );
+  }
+  if ("line" in a) {
+    return (
+      <div className="tb-simed-mono">
+        <CommitInput
+          value={a.line}
+          label="Выражение"
+          placeholder="регулярное выражение над всей строкой"
+          onCommit={(v) => {
+            const err = patternError(v);
+            if (err) return err;
+            p.onAtom({ line: v }, "Изменить условие");
+            return null;
+          }}
+        />
+      </div>
+    );
+  }
+  if ("mode" in a) {
+    const host = consoleOf(s, a.console);
+    return (
+      <Select
+        size="s"
+        fullWidth
+        aria-label="Режим консоли"
+        value={a.mode}
+        options={(host?.modes ?? []).map((m) => ({ value: m.id, label: m.title }))}
+        onChange={(v) => p.onAtom({ console: a.console, mode: v }, "Изменить условие")}
+      />
+    );
+  }
   if ("filled" in a || "empty" in a) {
     const list = "filled" in a ? a.filled : a.empty;
     return (
@@ -152,6 +230,8 @@ export function ConditionRows(p: ConditionRowsProps) {
   // «и / или» adds a row the window keeps until its kind is chosen.
   const [extra, setExtra] = useState(false);
   const commit = p.commitField !== undefined;
+  const place = p.place ?? "scene";
+  const attrOf = p.cmd ? (id: string) => isAttribute(p.scenario, id) : undefined;
   const write = (next: ConditionRow[], label: string, merge?: string) => p.onChange(whenOf(next) ?? EMPTY_WHEN, label, merge);
   const setRow = (i: number, row: ConditionRow, label: string, merge?: string) => write(rows.map((r, j) => (j === i ? row : r)), label, merge);
   const kindSelect = (cur: AtomKind | undefined, onKind: (k: AtomKind) => void) => (
@@ -161,10 +241,10 @@ export function ConditionRows(p: ConditionRowsProps) {
       aria-label="Что проверяем"
       placeholder="Что проверяем"
       value={cur}
-      options={atomKinds(commit, cur).map((k) => ({
+      options={atomKinds(commit, cur, place).map((k) => ({
         value: k.kind,
         label: <KindLabel icon={k.icon} title={k.title} meta={k.meta} />,
-        disabled: !newAtom(p.scenario, p.scene, k.kind, p.commitField) && k.kind !== cur,
+        disabled: !newAtom(p.scenario, p.scene, k.kind, p.commitField, p.cmd) && k.kind !== cur,
       }))}
       onChange={(v) => onKind(v as AtomKind)}
     />
@@ -200,8 +280,8 @@ export function ConditionRows(p: ConditionRowsProps) {
                   onChange={(e) => { if (r) setRow(i, { ...r, not: e.target.checked }, "Изменить условие"); }}
                 />
                 <div className="tb-simed-sw__kind">
-                  {kindSelect(r ? atomKind(r.atom) : undefined, (k) => {
-                    const atom = newAtom(p.scenario, p.scene, k, p.commitField);
+                  {kindSelect(r ? atomKind(r.atom, attrOf) : undefined, (k) => {
+                    const atom = newAtom(p.scenario, p.scene, k, p.commitField, p.cmd);
                     if (!atom) return;
                     if (r) { setRow(i, { ...r, atom }, "Изменить условие"); return; }
                     setExtra(false);
@@ -222,6 +302,7 @@ export function ConditionRows(p: ConditionRowsProps) {
                   <RowParams
                     scenario={p.scenario}
                     scene={p.scene}
+                    cmd={p.cmd}
                     atom={r.atom}
                     mergeKey={`cond-row:${i}`}
                     onAtom={(atom, label, merge) => setRow(i, { ...r, atom }, label, merge)}

@@ -209,18 +209,16 @@ describe("К2, task 5: the panels", () => {
     const s = withConsole();
     const c = router(s);
     render(<ModePanel scenario={s} console={c} mode={c.modes[3]} apply={vi.fn()} onSelect={vi.fn()} onAddHere={vi.fn()} onAddOut={vi.fn()} />);
-    expect(screen.getByText("вывести в консоль: % Not in interface mode")).toBeTruthy();
+    expect(screen.getByText("вывести, ошибки: % Not in interface mode")).toBeTruthy();
     expect(promptHint(s, "{{hostname}}#")).toBe("Консоль показывает его, пока сессия в этом режиме. {{атрибут}} подставляет значение: router — из «Имя устройства»");
   });
 
-  it("the panel of a graph command opens its dictionary command and its modes", () => {
+  it("the panel of a graph command opens its dictionary command", () => {
     const s = withConsole();
     const onSelect = vi.fn();
-    render(<ScopePanel console={router(s)} sel={{ kind: "consoleScope", console: "router", mode: "config", command: "interface", to: "iface" }} onSelect={onSelect} />);
-    fireEvent.click(screen.getByText("interface"));
+    render(<ScopePanel scenario={s} console={router(s)} sel={{ kind: "consoleScope", console: "router", mode: "config", command: "interface", to: "iface" }} apply={vi.fn()} onSelect={onSelect} />);
+    fireEvent.click(screen.getByRole("button", { name: "Открыть команду в словаре" }));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "consoleCommand", console: "router", command: "interface" });
-    fireEvent.click(screen.getByText("Интерфейс"));
-    expect(onSelect).toHaveBeenLastCalledWith({ kind: "console", console: "router", mode: "iface" });
   });
 });
 
