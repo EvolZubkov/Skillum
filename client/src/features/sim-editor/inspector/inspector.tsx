@@ -42,7 +42,8 @@ import { renameStage } from "../document/stages";
 const STAGE_DELETE_LATER = "Появится на следующих этапах редактора";
 import type { Pipette } from "./look-fields";
 import { GoalCheckPanel, GoalPanel, OperationPanel, ScenarioPanel } from "./scenario-panels";
-import { PairPanel, pairTitle, SceneTransitions } from "./transition-panels";
+import { ExitPanel, exitTitle, PairPanel, pairTitle, SceneTransitions } from "./transition-panels";
+import { findTransition } from "@shared/sim/transitions";
 import { MilestonePanel, RouteSummary, RoutesPanel, SceneMilestones, SceneRoutes } from "./route-panels";
 import type { OptimumState } from "../routes/use-optimum";
 import { finishPlaces, type EventPlace } from "./goal-facts";
@@ -125,6 +126,11 @@ export function inspectorHead(s: Scenario, sel: Selection): InspectorHead {
       return { parent: `${sc?.title ?? sel.scene} › Место меню`, title: `${s.menus?.find((m) => m.id === sub)?.title ?? sel.level} · уровень 1` };
     }
     case "scenePair": return { parent: "Карта › Переход", title: device ? pairTitle(device, sel.a, sel.b) : `${sel.a} ⇄ ${sel.b}` };
+    case "exit": {
+      const sc = device?.scenes.find((x) => x.id === sel.scene);
+      const t = device && findTransition(s, device, sel.scene, sel.source, sel.branch, sel.effect);
+      return { parent: `${sc?.title ?? sel.scene} › Выход`, title: device && t ? exitTitle(s, device, t) : "Выход" };
+    }
     case "route": return { parent: `Маршруты › ${device?.title ?? sel.device}`, title: device?.routes?.find((r) => r.id === sel.route)?.title ?? sel.route };
     case "event": {
       const sc = device?.scenes.find((x) => x.id === sel.scene);
@@ -607,6 +613,16 @@ export function Inspector(p: InspectorProps) {
       return <MilestonePanel key={`${route.id}-${m.id}`} scenario={p.scenario} device={v} route={route} milestone={m} apply={p.apply} onSelect={p.onSelect} />;
     }
   }
+  if (sel.kind === "exit") {
+    const v = p.scenario.variants.find((x) => x.id === sel.device);
+    const t = v && findTransition(p.scenario, v, sel.scene, sel.source, sel.branch, sel.effect);
+    return (
+      <div className="ou-formgroup ou-formgroup--one">
+        {heading}
+        {v && t && <ExitPanel scenario={p.scenario} device={v} transition={t} onSelect={p.onSelect} onOpenScene={(sc) => p.onSelect({ kind: "scene", device: v.id, scene: sc })} />}
+      </div>
+    );
+  }
   if (sel.kind === "scenePair") {
     const v = p.scenario.variants.find((x) => x.id === sel.device);
     return (
@@ -767,7 +783,7 @@ export function Inspector(p: InspectorProps) {
           )}
         </div>
       </FormField>
-      <SceneTransitions scenario={p.scenario} device={device} scene={scene.id} />
+      <SceneTransitions scenario={p.scenario} device={device} scene={scene.id} onSelect={p.onSelect} selection={sel} />
     </div>
   );
 }

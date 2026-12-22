@@ -7,14 +7,20 @@
  *
  * The texts are shared with the layer of the canvas: an event «Клик «Сохранить»», its condition «если …», «иначе»,
  * «через 0,8 с», the target «Карточка документа», «Завершить прогон», «Провал: …».
+ *
+ * Step 2 of PLAN_sim_transitions.md: a row of «Выходы со сцены» selects its link, and the selected link has its own
+ * panel (card 6.17) — the event, the branch, the condition, the delay, where it leads, «Открыть реакцию» and
+ * «Открыть сцену …».
  */
 import { FormField, Text, Button } from "@skillum/ui-kit";
 import type { Scenario, Variant } from "@shared/sim/contract";
 import {
-  deviceTransitions, sceneEntries, sceneExits, type Transition, type TransitionTarget,
+  deviceTransitions, sceneEntries, sceneExits, sourceKey, type Transition, type TransitionTarget,
 } from "@shared/sim/transitions";
+import type { Selection } from "../document/selection";
+import { eventOfTransition } from "../document/exit-edit";
 import { Icon } from "../window/icons";
-import { eventTitle } from "../reactions/reactions-model";
+import { eventKey, eventTitle } from "../reactions/reactions-model";
 import { conditionText } from "./reaction-text";
 import { delayText } from "./facts";
 
@@ -104,9 +110,13 @@ export function eventsText(s: Scenario, v: Variant, via: Transition[]): string {
  * @param p - The icon, its colour, the title and the caption.
  * @returns The row.
  */
-function Row(p: { icon: string; color?: string; title: string; caption: string }) {
+function Row(p: { icon: string; color?: string; title: string; caption: React.ReactNode; onClick?: () => void; selected?: boolean }) {
+  const go = p.onClick;
   return (
-    <div className="tb-simed-routescene tb-simed-exitrow">
+    <div
+      className={`tb-simed-routescene tb-simed-exitrow${p.selected ? " is-selected" : ""}`}
+      {...(go ? { role: "button", tabIndex: 0, onClick: go, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } } } : {})}
+    >
       <span className="tb-simed-routescene__ico" style={p.color ? { color: p.color } : undefined}><Icon name={p.icon} size={16} /></span>
       <span className="ou-stack ou-stack--gap-0">
         <Text variant="body-s">{p.title}</Text>
@@ -117,6 +127,28 @@ function Row(p: { icon: string; color?: string; title: string; caption: string }
 }
 
 /**
+ * The selection of a link.
+ *
+ * @param device - The device.
+ * @param t - The transition.
+ * @returns The selection.
+ */
+export function exitSelection(device: string, t: Transition): Extract<Selection, { kind: "exit" }> {
+  return { kind: "exit", device, scene: t.from, source: sourceKey(t.source), branch: t.branch, effect: t.effect };
+}
+
+/**
+ * Does a selection name this transition?
+ *
+ * @param sel - The selection.
+ * @param t - The transition.
+ * @returns `true` when it does.
+ */
+export function isExitSelected(sel: Selection | null | undefined, t: Transition): boolean {
+  return sel?.kind === "exit" && sel.scene === t.from && sel.source === sourceKey(t.source) && sel.branch === t.branch && sel.effect === t.effect;
+}
+
+/**
  * «Входы на сцену» and «Выходы со сцены» of a scene (cards 6.16, 10.32): a row per plaque of the layer — the start of
  * the run and every scene whose reactions lead here; every target the reactions of the scene lead to — with the
  * events and their conditions under it.
@@ -124,7 +156,12 @@ function Row(p: { icon: string; color?: string; title: string; caption: string }
  * @param p - The scenario, the device and the scene.
  * @returns The two sections.
  */
-export function SceneTransitions(p: { scenario: Scenario; device: Variant; scene: string }) {
+export function SceneTransitions(p: {
+  scenario: Scenario; device: Variant; scene: string;
+  /** A row of «Выходы со сцены» selects the link of its first event, an event under it — that link (card 6.17). */
+  onSelect?: (sel: Selection) => void;
+  selection?: Selection | null;
+}) {
   const { scenario: s, device: v } = p;
   const all = deviceTransitions(s, v).all;
   const entries = sceneEntries(all, p.scene, v.scenes.map((x) => x.id));
@@ -142,9 +179,39 @@ export function SceneTransitions(p: { scenario: Scenario; device: Variant; scene
       </FormField>
       <FormField label="Выходы со сцены" hint="Выводятся из реакций «Перейти на сцену», «Завершить прогон» и «Провал» событий сцены">
         <div>
-          {exits.map((ex) => (
-            <Row key={JSON.stringify(ex.to)} icon={targetIcon(ex.to)} color={targetColor(ex.to)} title={targetTitle(v, ex.to)} caption={eventsText(s, v, ex.via)} />
-          ))}
+          {exits.map((ex) => {
+            const pick = p.onSelect;
+            const caption = pick && ex.via.length > 1
+              ? ex.via.map((t, i) => {
+                const c = transitionCondition(s, t);
+                return (
+                  <span key={i}>
+                    {i > 0 && "; "}
+                    <span
+                      className={`tb-simed-exitevent${isExitSelected(p.selection, t) ? " is-selected" : ""}`}
+                      role="button"
+                      tabIndex={0}
+                      onClick={(e) => { e.stopPropagation(); pick(exitSelection(v.id, t)); }}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); pick(exitSelection(v.id, t)); } }}
+                    >
+                      {`${transitionEvent(s, v, t)}${c ? ` — ${c}` : ""}`}
+                    </span>
+                  </span>
+                );
+              })
+              : eventsText(s, v, ex.via);
+            return (
+              <Row
+                key={JSON.stringify(ex.to)}
+                icon={targetIcon(ex.to)}
+                color={targetColor(ex.to)}
+                title={targetTitle(v, ex.to)}
+                caption={caption}
+                selected={ex.via.some((t) => isExitSelected(p.selection, t))}
+                onClick={pick ? () => pick(exitSelection(v.id, ex.via[0])) : undefined}
+              />
+            );
+          })}
           {!exits.length && <Text variant="body-s">Выходов нет: со сцены нельзя уйти</Text>}
         </div>
       </FormField>
@@ -198,6 +265,81 @@ export function PairPanel(p: { scenario: Scenario; device: Variant; a: string; b
       <div className="ou-stack ou-stack--row ou-stack--gap-2">
         <Button variant="ghost" size="s" leadingIcon={<Icon name="pencil" />} onClick={() => p.onOpenScene(a)}>{`Открыть «${titleOf(a)}»`}</Button>
       </div>
+    </>
+  );
+}
+
+/**
+ * The heading of a link: ««Сохранить и закрыть» → Карточка · подтверждение» (card 6.17).
+ *
+ * @param s - The scenario.
+ * @param v - The device.
+ * @param t - The transition.
+ * @returns The title.
+ */
+export function exitTitle(s: Scenario, v: Variant, t: Transition): string {
+  const src = t.source;
+  const ev = src.kind === "zone" ? `«${src.title}»` : transitionEvent(s, v, t);
+  return `${ev} → ${targetTitle(v, t.to)}`;
+}
+
+/**
+ * The selection «Открыть реакцию» of a link opens: the event in the «Реакции» tab with the branch of the link, or the
+ * menu placed on the scene for closing a menu.
+ *
+ * @param device - The device.
+ * @param t - The transition.
+ * @returns The selection.
+ */
+export function exitReactionSelection(device: string, t: Transition): Selection {
+  const ev = eventOfTransition(t);
+  if (ev === null) return { kind: "menuPlace", device, scene: t.from, menu: t.source.kind === "close" ? t.source.menu : "" };
+  return { kind: "event", device, scene: t.from, event: eventKey(ev), ...(typeof t.branch === "number" ? { branch: t.branch } : {}) };
+}
+
+/**
+ * The panel of a selected link (card 6.17): the event, the branch, the condition, the delay, where it leads;
+ * «Открыть реакцию» and «Открыть сцену …».
+ *
+ * @param p - The scenario, the device, the transition and where the buttons go.
+ * @returns The panel.
+ */
+export function ExitPanel(p: {
+  scenario: Scenario; device: Variant; transition: Transition;
+  onSelect: (sel: Selection) => void;
+  onOpenScene: (scene: string) => void;
+}) {
+  const { scenario: s, device: v, transition: t } = p;
+  const label = (x: string) => <Text variant="body-s" tone="muted">{x}</Text>;
+  const value = (x: string) => <Text variant="body-s">{x}</Text>;
+  const cond = t.branch === "otherwise" ? "иначе — ни одна ветка выше не выполнилась"
+    : t.when !== undefined ? conditionText(s, t.when, t.source.kind === "field" ? t.source.field : undefined) : "без условия";
+  const goto = "scene" in t.to ? t.to.scene : null;
+  const edited = eventOfTransition(t) !== null;
+  return (
+    <>
+      <div className="ou-lgrid ou-lgrid--gap-1" style={{ gridTemplateColumns: "auto minmax(0,1fr)", columnGap: "var(--ou-space-4)" }}>
+        {label("Событие")}{value(transitionEvent(s, v, t))}
+        {label("Ветка")}{value(t.branch === "otherwise" ? "Иначе" : String(t.branch + 1))}
+        {label("Условие")}{value(cond)}
+        {label("Задержка")}{value(t.delayMs ? delayText(t.delayMs) : "нет")}
+        {label("Куда")}{value(targetTitle(v, t.to))}
+      </div>
+      <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2 ou-stack--wrap">
+        <Button variant="secondary" size="s" leadingIcon={<Icon name="zap" />} onClick={() => p.onSelect(exitReactionSelection(v.id, t))}>Открыть реакцию</Button>
+        {goto && (
+          <Button variant="ghost" size="s" leadingIcon={<Icon name="arrow-right" />} onClick={() => p.onOpenScene(goto)}>
+            {`Открыть сцену «${targetTitle(v, t.to)}»`}
+          </Button>
+        )}
+      </div>
+      <Text variant="caption" tone="muted">
+        {!edited
+          ? "Связь выводится из реакции закрытия меню: изменить её можно в свойствах места меню."
+          : goto
+            ? "Связь выводится из реакции. Конец связи, перетащенный на другой выход, меняет сцену назначения в этой же реакции; Delete убирает реакцию «Перейти на сцену» из ветки, остальные реакции ветки остаются."
+            : "Связь выводится из реакции. Её конец не переносится: это другая реакция. Delete убирает её из ветки, остальные реакции ветки остаются."}
+      </Text>
     </>
   );
 }

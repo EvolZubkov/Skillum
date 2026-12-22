@@ -33,7 +33,12 @@ export type Selection =
    * A line of the «Переходы» view of the map: the pair of scenes joined by reactions, `a` before `b` in the order of the
    * device (card 10.33).
    */
-  | { kind: "scenePair"; device: string; a: string; b: string };
+  | { kind: "scenePair"; device: string; a: string; b: string }
+  /**
+   * A link of the layer «Показывать выходы со сцены»: one reaction «Перейти на сцену», «Завершить прогон» or «Провал»
+   * of the scene — its event (`sourceKey` of `shared/sim/transitions`), its branch and its place in the list (card 6.17).
+   */
+  | { kind: "exit"; device: string; scene: string; source: string; branch: number | "otherwise"; effect: number };
 
 /**
  * A stable string of a selection, for tree keys and comparison.

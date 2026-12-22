@@ -45,7 +45,9 @@ export type MenuCommand =
    */
   | "openMenuDef" | "pickFrames" | "replaceLevelPicture" | "removeFrame"
   /** The arrow of a new transition on the map (stage Э8; cards 10.9, 10.22): its route (`arg`), its action (`arg` — index). */
-  | "linkRoute" | "linkAction";
+  | "linkRoute" | "linkAction"
+  /** A new link or a moved end on the canvas (cards 6.18, 6.19): the scene of «Выход на сцену…», the branch of «В какую ветку». */
+  | "exitScene" | "exitBranch";
 
 /** An item of a menu. */
 export interface MenuEntry {

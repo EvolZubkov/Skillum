@@ -490,6 +490,24 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 .tb-simed-exit--fail { border-color: var(--ou-error-default); color: var(--ou-error-default); }
 .tb-simed-exitmark { position: absolute; transform: translate(-50%, -50%); padding: 0 var(--ou-space-1); border: 1px solid var(--rc, var(--ou-neutral-900)); border-radius: var(--ou-radius-xs); background: var(--ou-bg-elevated); color: var(--ou-fg-default); font: var(--ou-text-caption); white-space: nowrap; pointer-events: auto; }
 .tb-simed-exits__key { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; }
+/* Editing the links on the canvas (cards 6.17-6.19): a wide invisible stroke takes the click, the selected link is
+   thicker in the accent colour with markers on its ends, the target plaque is outlined, a plaque under a pulled link is
+   the drop target, «Выход на сцену…» closes the column while a link is pulled, the port of a selected zone pulls one. */
+.tb-simed-exitlink__hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: pointer; }
+.tb-simed-exitlink.is-selected { stroke: var(--ou-accent-default) !important; stroke-width: 4; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--ou-accent-default) 55%, transparent)); }
+.tb-simed-exitlink.is-drag { stroke: var(--ou-accent-default); stroke-width: 2; stroke-dasharray: 7 5; }
+.tb-simed-exits__end { fill: var(--ou-bg-elevated); stroke: var(--ou-accent-default); stroke-width: 2; pointer-events: all; }
+.tb-simed-exits__end.is-movable { cursor: grab; }
+.tb-simed-exits__zonedrop { fill: color-mix(in srgb, var(--ou-accent-default) 12%, transparent); stroke: var(--ou-accent-default); stroke-width: 2; }
+.tb-simed-exit--new { border-style: dashed; color: var(--ou-fg-muted); box-shadow: none; }
+.tb-simed-exit.is-linked { border-color: var(--ou-accent-default); box-shadow: 0 0 0 1px var(--ou-accent-default); }
+.tb-simed-exit.is-drop { border-color: var(--ou-accent-default); border-style: solid; background: var(--ou-accent-soft); color: var(--ou-fg-default); box-shadow: 0 0 0 2px var(--ou-accent-default); }
+.tb-simed-exitport { position: absolute; width: 12px; height: 12px; transform: translate(-50%, -50%); box-sizing: border-box; border-radius: var(--ou-radius-pill); border: 2px solid var(--ou-accent-default); background: var(--ou-bg-elevated); cursor: crosshair; pointer-events: auto; z-index: 1; }
+.tb-simed-exitport:hover { background: var(--ou-accent-soft); }
+.tb-simed-exitmark.is-selected { color: var(--ou-accent-default); }
+.tb-simed-exitevent { cursor: pointer; border-radius: var(--ou-radius-xs); }
+.tb-simed-exitevent:hover { color: var(--ou-fg-default); text-decoration: underline; }
+.tb-simed-exitevent.is-selected { color: var(--ou-accent-default); }
 /* The legend of the «Переходы» view in two columns, as the wireframe of card 10.31. */
 .tb-simed-mapwrap .tb-simed-maplegend--cols { display: block; columns: 2; column-gap: var(--ou-space-6); max-width: calc(100% - var(--ou-space-3) * 2); box-sizing: border-box; }
 .tb-simed-mapwrap .tb-simed-maplegend--cols > .tb-simed-maplegend__item { break-inside: avoid; margin-bottom: var(--ou-space-1); white-space: normal; }

@@ -5,6 +5,9 @@
  * items, and submenus that open beside their item on hover, on click and on →, as the submenus of the accepted
  * wireframe do. ↑ and ↓ walk the items, Enter runs one, ← closes a submenu, Esc and a click outside close the menu and
  * give the focus back.
+ *
+ * A menu with `typeahead` narrows its items as the author types the start of a title — the scenes of «Выход на
+ * сцену…» (card 6.19); Backspace takes a letter back. A group caption without items left goes too.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -29,6 +32,34 @@ export interface PopupMenuProps {
   head?: { title: string; meta?: string };
   /** Esc closes the menu without a choice: the field pick drops its frame (card 5.8). */
   onCancel?: () => void;
+  /** Typing narrows the items to those whose title, or a word of it, starts with the typed text (card 6.19). */
+  typeahead?: boolean;
+}
+
+/**
+ * The entries left by a typed text: items whose title or a word of it starts with it, the captions of groups that
+ * keep an item, no dividers at the edges.
+ *
+ * @param entries - The entries.
+ * @param query - The typed text.
+ * @returns The entries.
+ */
+export function narrowEntries(entries: PopupEntry[], query: string): PopupEntry[] {
+  const q = query.trim().toLocaleLowerCase("ru");
+  if (!q) return entries;
+  const hit = (label: string) => {
+    const l = label.toLocaleLowerCase("ru");
+    return l.startsWith(q) || l.split(/[\s«»·"(]+/).some((w) => w.startsWith(q));
+  };
+  const out: PopupEntry[] = [];
+  let caption: PopupEntry | null = null;
+  for (const e of entries) {
+    if (e.kind === "label") { caption = e; continue; }
+    if (e.kind !== "item" || !hit(e.label)) continue;
+    if (caption) { out.push(caption); caption = null; }
+    out.push(e);
+  }
+  return out;
 }
 
 /** Props of {@link MenuList}. */
@@ -172,6 +203,7 @@ function Submenu(p: { children: React.ReactNode }) {
 export function PopupMenu(p: PopupMenuProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState(p.at);
+  const [query, setQuery] = useState("");
   const back = useRef<Element | null>(typeof document === "undefined" ? null : document.activeElement);
 
   useLayoutEffect(() => {
@@ -202,9 +234,27 @@ export function PopupMenu(p: PopupMenuProps) {
     if (!e.keepOpen) close();
   };
 
+  const onType = (e: React.KeyboardEvent) => {
+    if (!p.typeahead || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "Backspace") { e.preventDefault(); e.stopPropagation(); setQuery((q) => q.slice(0, -1)); return; }
+    if (e.key.length === 1 && (e.key !== " " || query)) { e.preventDefault(); e.stopPropagation(); setQuery((q) => q + e.key); }
+  };
+  const shown = p.typeahead ? narrowEntries(p.entries, query) : p.entries;
+  const empty = shown.every((e) => e.kind !== "item");
   return createPortal(
-    <div ref={ref} className={p.className} style={{ position: "fixed", left: pos.x, top: pos.y, zIndex: 51 }}>
-      <MenuList label={p.label} entries={p.entries} run={run} close={close} cancel={p.onCancel} autoFocus heading={p.heading} head={p.head} style={{ whiteSpace: "nowrap" }} />
+    <div ref={ref} className={p.className} style={{ position: "fixed", left: pos.x, top: pos.y, zIndex: 51 }} onKeyDownCapture={onType}>
+      <MenuList
+        key={query}
+        label={p.label}
+        entries={empty ? [{ kind: "item", command: "escape", label: "Ничего не найдено", disabled: true }] : shown}
+        run={run}
+        close={close}
+        cancel={p.onCancel}
+        autoFocus
+        heading={query ? `Поиск: ${query}` : p.heading}
+        head={p.head}
+        style={{ whiteSpace: "nowrap", ...(p.typeahead ? { maxHeight: "min(480px, calc(100vh - 16px))", overflow: "auto" } : {}) }}
+      />
     </div>,
     document.body,
   );

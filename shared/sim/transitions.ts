@@ -23,8 +23,11 @@ export type TransitionSource =
   | { kind: "key"; key: string; title: string }
   /** Committing a field: typing, picking, checking. */
   | { kind: "field"; field: string; title: string }
-  /** A menu item; the title is the path «Файл › Создать входящий». */
-  | { kind: "menu"; menu: string; item: string; title: string }
+  /**
+   * A menu item; the title is the path «Файл › Создать входящий». `place` — the menu placed on the scene the item is
+   * reached through; `override` — the reactions are those of the scene (`place.override`), not of the description.
+   */
+  | { kind: "menu"; menu: string; item: string; title: string; place: string; override: boolean }
   /** Closing the open menu of a scene-double. */
   | { kind: "close"; menu: string; title: string };
 
@@ -153,7 +156,8 @@ export function sceneTransitions(s: Scenario, scene: Scene, scenes: Set<string>)
         if (item.submenu !== undefined) continue;
         const path = paths.get(menu) ?? menu;
         const title = path ? `${path} › ${item.title}` : item.title;
-        fromReactions(id, { kind: "menu", menu, item: item.id, title }, itemReactions(place, item), scenes, out);
+        const override = place.override?.[item.id] !== undefined;
+        fromReactions(id, { kind: "menu", menu, item: item.id, title, place: place.menu, override }, itemReactions(place, item), scenes, out);
       }
     }
     if (place.close) fromReactions(id, { kind: "close", menu: place.menu, title: `Закрытие меню «${defs.get(place.menu)?.title ?? place.menu}»` }, place.close, scenes, out);
@@ -283,4 +287,42 @@ export function scenePairs(all: Transition[], order: string[]): ScenePair[] {
     out.set(k, p);
   }
   return [...out.values()];
+}
+
+/**
+ * A stable key of the event of a transition, for a selected link: `enter`, `zone:<id>`, `key:<id>`, `field:<id>`,
+ * `menu:<menu>/<item>`, `close:<menu>`.
+ *
+ * @param src - The event.
+ * @returns The key.
+ */
+export function sourceKey(src: TransitionSource): string {
+  switch (src.kind) {
+    case "enter": return "enter";
+    case "zone": return `zone:${src.zone}`;
+    case "key": return `key:${src.key}`;
+    case "field": return `field:${src.field}`;
+    case "menu": return `menu:${src.menu}/${src.item}`;
+    default: return `close:${src.menu}`;
+  }
+}
+
+/**
+ * The transition of a selected link: the event, the branch and the place of the reaction in its list.
+ *
+ * @param s - The scenario.
+ * @param v - The device.
+ * @param scene - The scene.
+ * @param source - The key of the event ({@link sourceKey}).
+ * @param branch - The branch or «Иначе».
+ * @param effect - The place of the reaction.
+ * @returns The transition, or `undefined` when the reactions no longer make it.
+ */
+export function findTransition(
+  s: Scenario, v: Variant, scene: string, source: string, branch: number | "otherwise", effect: number,
+): Transition | undefined {
+  const sc = v.scenes.find((x) => x.id === scene);
+  if (!sc) return undefined;
+  return sceneTransitions(s, sc, new Set(v.scenes.map((x) => x.id)))
+    .find((t) => sourceKey(t.source) === source && t.branch === branch && t.effect === effect);
 }

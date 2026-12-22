@@ -89,6 +89,8 @@ import {
   menuFrameRowMenu, menuLevelRowMenu, menuPlaceRowMenu, operationRowMenu, placeMenuItems, routeAddMenu, routeRowMenu, sceneAddMenu, sceneRowMenu,
 } from "../tree/row-menus";
 import { addRoute, deleteRoute, duplicateRoute, moveRoute, setRouteProps } from "../document/routes";
+import { exitAddr, removeExit } from "../document/exit-edit";
+import { findTransition } from "@shared/sim/transitions";
 import { actionsTo, addMilestone, addRouteLink, mergeRecorded, moveMilestone, removeMilestone, toggleMilestone, type SceneAction } from "../document/route-edit";
 import { MapView, type MapViewHandle, type PendingLink } from "../map/map-view";
 import { SceneLevel } from "../map/scene-level";
@@ -2036,6 +2038,14 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       }
       case "delete":
         if (cur?.kind === "operation") { onDeleteOperation(cur.operation); break; }
+        // A link of the layer of exits: its reaction goes out of the branch, the rest of the branch stays (card 6.17).
+        if (cur?.kind === "exit") {
+          const v = doc.variants.find((x) => x.id === cur.device);
+          const t = v && findTransition(doc, v, cur.scene, cur.source, cur.branch, cur.effect);
+          const a = t && exitAddr(cur.device, t);
+          if (a) apply("Убрать переход", (d) => removeExit(d, a), { kind: "scene", device: cur.device, scene: cur.scene });
+          break;
+        }
         // A milestone, a transition of the map included: out of the route with its arrows; the zone stays (decision 116).
         if (cur?.kind === "milestone") {
           apply("Убрать веху из маршрута", (d) => removeMilestone(d, cur.device, cur.route, cur.milestone), { kind: "route", device: cur.device, route: cur.route });
@@ -2231,6 +2241,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         if (canvas.current?.cancelDraw()) break;
         if (tool !== "select") { setTool("select"); break; }
         if (s.vertex !== null) { dispatch({ type: "selectVertex", index: null }); break; }
+        // Esc on a selected link drops the selection to its scene (card 6.17).
+        if (cur?.kind === "exit") { dispatch({ type: "select", where: { kind: "scene", device: cur.device, scene: cur.scene } }); break; }
         if (obj) dispatch({ type: "select", where: { kind: "scene", device: obj.device, scene: obj.scene } });
         break;
       default:
@@ -2872,6 +2884,15 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         focused={showFocus ? focusedTarget : null}
         showExits={showExits}
         onOpenScene={(sc) => { if (variant) dispatch({ type: "select", where: { kind: "scene", device: variant.id, scene: sc } }); }}
+        exitEdit={{
+          selection: sel,
+          // A zone that copies text has no reactions — the reactions tab does not list it either: no port on it.
+          port: objs.length === 1 && sel?.kind === "zone" && sel.scene === shownScene
+            && sceneOf(present, sel.device, sel.scene)?.zones?.find((z) => z.id === sel.zone)?.copyText === undefined ? { zone: sel.zone }
+            : sel?.kind === "key" && sel.scene === shownScene ? { key: sel.key } : null,
+          onSelect: (w) => dispatch({ type: "select", where: w }),
+          apply: (label, run, select) => apply(label, run, select),
+        }}
         onOption={setFieldOption}
         onFieldFrame={(frame) => openFieldPick({ device, scene: shownScene, frame })}
         pendingFrame={pendingPlace && pendingPlace.device === device && pendingPlace.scene === shownScene ? pendingPlace.frame : null}
@@ -2909,7 +2930,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         canRedo={st.history.future.length > 0}
         undoLabel={undoLabel(st.history)}
         redoLabel={redoLabel(st.history)}
-        canDelete={selScene !== null || !!objects || sel?.kind === "key" || sel?.kind === "operation" || sel?.kind === "goalCheck" || sel?.kind === "menu" || sel?.kind === "menuPlace" || sel?.kind === "menuLevel" || sel?.kind === "route" || sel?.kind === "milestone" || (sel?.kind === "device" && present.variants.length > 1)}
+        canDelete={selScene !== null || !!objects || sel?.kind === "key" || sel?.kind === "operation" || sel?.kind === "goalCheck" || sel?.kind === "menu" || sel?.kind === "menuPlace" || sel?.kind === "menuLevel" || sel?.kind === "route" || sel?.kind === "milestone" || sel?.kind === "exit" || (sel?.kind === "device" && present.variants.length > 1)}
         canCut={!!objects}
         canPaste={canPaste}
         tool={tool}

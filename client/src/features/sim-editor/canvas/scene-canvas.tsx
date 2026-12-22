@@ -25,7 +25,7 @@ import {
   forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode,
 } from "react";
 import { FocusLayer } from "./focus-layer";
-import { exitsGutter, ExitsLayer, ExitsLegend } from "./exits-layer";
+import { exitsGutter, ExitsLayer, ExitsLegend, type ExitsEdit } from "./exits-layer";
 import { MenuLayer, pictureAt, type MenuPick, type MenuView } from "./menu-layer";
 import { Tag, Text, Tooltip } from "@skillum/ui-kit";
 import { draggedMedia, draggingFiles } from "../gallery/gallery-view";
@@ -174,6 +174,8 @@ export interface SceneCanvasProps {
   showExits?: boolean;
   /** A double click on a plaque of the layer: the scene it names. */
   onOpenScene?: (scene: string) => void;
+  /** The links of the layer are selected and edited here (cards 6.17–6.19). */
+  exitEdit?: ExitsEdit;
 }
 
 /** The line under the canvas while the pipette is on. */
@@ -897,6 +899,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
             gutter={exitsGutter(viewport().w)}
             openOn="dblclick"
             onOpenScene={(sc) => p.onOpenScene?.(sc)}
+            edit={p.exitEdit}
           />
         )}
         {p.pipette && lens && (
