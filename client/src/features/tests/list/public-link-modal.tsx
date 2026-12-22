@@ -2,9 +2,10 @@
  * @module features/tests/list/public-link-modal
  * @description Public link window of a published test: shows the link, copies it, issues a new
  * one (the old one stops working) or disables it. Anyone holding the link takes the test without
- * signing in. Stage 2 (wireframe `docs/wireframes/public-link-group.html`): the link is issued
- * with a required GROUP its passages are attributed to in analytics; the group is shown read-only
- * and changing it means issuing a new link. A link issued before stage 2 has no group and records
+ * signing in. Stage 2 (wireframe `docs/wireframes/public-link-group.html`): passages are recorded
+ * in the test's analytics; the link may carry an optional GROUP they are attributed to — picked
+ * from the existing ones, created on the spot by typing a new name, or left out. The group is
+ * shown read-only and changing it means issuing a new link. A link issued before stage 2 records
  * nothing — the window says so. The server gates every call by `tests.edit` plus the edit scope
  * of the test.
  */
@@ -24,14 +25,22 @@ interface GroupOption {
 interface PublicLinkState {
   url: string | null;
   published: boolean;
-  /** The link's group; `null` without a link, for a stage 1 link or a deleted group. */
+  /** Passages under the link are recorded; `false` for a stage 1 link or without a link. */
+  recording?: boolean;
+  /** The link's group; `null` when none was picked, for a stage 1 link or a deleted group. */
   group?: GroupOption | null;
   /** Groups to pick from. */
   groups?: GroupOption[];
 }
 
-/** What a mutation does: issue (or reissue) with a group, or disable. */
-type LinkAction = { method: "POST"; groupId: string } | { method: "DELETE" };
+/** The group of an issue: an existing one, a new one by name, or none. */
+type GroupChoice = { groupId: string } | { groupName: string } | Record<string, never>;
+
+/** What a mutation does: issue (or reissue) with a group choice, or disable. */
+type LinkAction = { method: "POST"; group: GroupChoice } | { method: "DELETE" };
+
+/** Select value standing for the group typed into the search row, not created yet. */
+const NEW_GROUP = "__new__";
 
 /**
  * Window with the public link of a test.
@@ -51,6 +60,8 @@ export function PublicLinkModal({
   const queryKey = ["/api/tests", testId, "public-link"];
   /** The group picked for enabling or reissuing; empty = not picked yet. */
   const [picked, setPicked] = useState("");
+  /** Name of a group to create on issue (the «create» row of the group list). */
+  const [newName, setNewName] = useState("");
   /** The «Выпустить новую» step: the group is asked before the link is replaced. */
   const [reissuing, setReissuing] = useState(false);
 
@@ -67,7 +78,7 @@ export function PublicLinkModal({
   const mutation = useMutation({
     mutationFn: async (action: LinkAction) => {
       const res = action.method === "POST"
-        ? await apiRequest("POST", `/api/tests/${testId}/public-link`, { groupId: action.groupId })
+        ? await apiRequest("POST", `/api/tests/${testId}/public-link`, action.group)
         : await apiRequest("DELETE", `/api/tests/${testId}/public-link`);
       return (await res.json()) as PublicLinkState;
     },
@@ -75,6 +86,9 @@ export function PublicLinkModal({
       queryClient.setQueryData(queryKey, next);
       setReissuing(false);
       setPicked("");
+      setNewName("");
+      // A group may have been created: the list of the next pick must include it.
+      void queryClient.invalidateQueries({ queryKey: ["/api/groups"] });
     },
     onError: (e: Error) => toast({ tone: "error", title: "Ошибка", description: e.message }),
   });
@@ -84,7 +98,18 @@ export function PublicLinkModal({
   const url = data?.url ?? null;
   const published = data?.published ?? true;
   const group = data?.group ?? null;
-  const groupOptions = (data?.groups ?? []).map((g) => ({ value: g.id, label: g.name }));
+  // A link from before stage 2 has no `recording` flag at all in older answers: treat as recording.
+  const recording = data?.recording ?? true;
+  const groupOptions = [
+    ...(data?.groups ?? []).map((g) => ({ value: g.id, label: g.name })),
+    ...(newName ? [{ value: NEW_GROUP, label: `${newName} (новая)`, searchText: newName }] : []),
+  ];
+
+  /** The group choice the next issue sends. */
+  function choice(): GroupChoice {
+    if (picked === NEW_GROUP && newName) return { groupName: newName };
+    return picked ? { groupId: picked } : {};
+  }
 
   async function copy() {
     if (!url) return;
@@ -97,6 +122,7 @@ export function PublicLinkModal({
   }
 
   function startReissue() {
+    setNewName("");
     setPicked(group?.id ?? "");
     setReissuing(true);
   }
@@ -106,12 +132,33 @@ export function PublicLinkModal({
       size="m"
       fullWidth
       searchable
-      label={<>Группа прохождений <span className="ou-field__lbl-req">*</span></>}
-      placeholder="Выберите группу"
-      emptyMessage="Групп не найдено"
+      // The window body clips overflow: the list is drawn in the page body instead.
+      portal
+      label="Группа прохождений"
+      placeholder="Без группы"
+      emptyMessage="Групп с таким названием нет"
+      createOption={{
+        label: (query) => `Создать группу «${query}»`,
+        onCreate: (query) => {
+          const name = query.trim().replace(/\s+/g, " ");
+          if (!name) return;
+          const same = (data?.groups ?? []).find((g) => g.name.trim().toLowerCase() === name.toLowerCase());
+          if (same) {
+            setPicked(same.id);
+            return;
+          }
+          setNewName(name);
+          setPicked(NEW_GROUP);
+        },
+      }}
       options={groupOptions}
       value={picked || undefined}
       onChange={setPicked}
+      onClear={() => {
+        setPicked("");
+        setNewName("");
+      }}
+      clearLabel="Без группы"
       disabled={mutation.isPending}
       data-testid="public-link-group"
     />
@@ -130,8 +177,8 @@ export function PublicLinkModal({
           variant="primary"
           size="s"
           leadingIcon={<RefreshCw size={14} />}
-          disabled={!picked || mutation.isPending}
-          onClick={() => mutation.mutate({ method: "POST", groupId: picked })}
+          disabled={mutation.isPending}
+          onClick={() => mutation.mutate({ method: "POST", group: choice() })}
           data-testid="public-link-reissue"
         >
           Выпустить
@@ -198,22 +245,25 @@ export function PublicLinkModal({
             Копировать
           </Button>
         </div>
-        {group ? (
+        {recording ? (
           <>
             <FormField label="Группа прохождений">
-              <Text variant="body-m" data-testid="public-link-group-name">{group.name}</Text>
+              <Text variant="body-m" tone={group ? undefined : "muted"} data-testid="public-link-group-name">
+                {group ? group.name : "Без группы"}
+              </Text>
             </FormField>
             <Text variant="body-s" tone="muted">
-              Кто угодно с этой ссылкой может пройти тест. Прохождения попадают в аналитику теста
-              с группой «{group.name}».
+              {group
+                ? `Кто угодно с этой ссылкой может пройти тест. Прохождения попадают в аналитику теста с группой «${group.name}».`
+                : "Кто угодно с этой ссылкой может пройти тест. Прохождения попадают в аналитику теста без группы."}
             </Text>
           </>
         ) : (
           <Banner
             tone="warning"
-            title="Группа не выбрана"
-            description="Прохождения по этой ссылке не сохраняются. Чтобы они попадали в аналитику, выпустите новую ссылку с группой."
-            data-testid="public-link-no-group"
+            title="Прохождения не сохраняются"
+            description="Ссылка выпущена до появления записи прохождений. Чтобы прохождения попадали в аналитику, выпустите новую ссылку."
+            data-testid="public-link-not-recording"
           />
         )}
       </>
@@ -231,7 +281,7 @@ export function PublicLinkModal({
           <>
             <Text variant="body-s" tone="muted">
               После включения любой, у кого есть ссылка, сможет пройти тест без входа. Прохождения
-              попадут в аналитику теста с отметкой выбранной группы.
+              попадут в аналитику теста; если выбрать группу, они будут отмечены ею.
             </Text>
             {groupSelect}
           </>
@@ -245,8 +295,8 @@ export function PublicLinkModal({
             variant="primary"
             size="s"
             leadingIcon={<Link2 size={14} />}
-            disabled={!published || !picked || mutation.isPending || data === undefined}
-            onClick={() => mutation.mutate({ method: "POST", groupId: picked })}
+            disabled={!published || mutation.isPending || data === undefined}
+            onClick={() => mutation.mutate({ method: "POST", group: choice() })}
             data-testid="public-link-enable"
           >
             Включить

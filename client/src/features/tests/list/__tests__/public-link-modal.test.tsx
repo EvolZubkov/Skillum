@@ -2,9 +2,9 @@
  * @module features/tests/list/__tests__/public-link-modal.test
  * @description Component tests for the public link window: the disabled state with the
  * enable action, the enabled state with copy / rotate / disable, and the unpublished test
- * that cannot be given a link. Stage 2: the group is required to enable and is sent with the
- * request, the link's group is shown, «Выпустить новую» asks for the group first, and a link
- * without a group is flagged.
+ * that cannot be given a link. Stage 2: the group is optional — picked, created by name or left
+ * out — and is sent with the request; the link's group is shown, «Выпустить новую» asks for the
+ * group first, and a link that does not record is flagged.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -26,6 +26,7 @@ const GROUPS = [{ id: "g1", name: "Демо 23.12" }, { id: "g2", name: "Пар�
 let state: {
   url: string | null;
   published: boolean;
+  recording?: boolean;
   group?: { id: string; name: string } | null;
   groups?: { id: string; name: string }[];
 };
@@ -39,7 +40,10 @@ beforeEach(() => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ url: String(url), method, ...(body ? { body } : {}) });
     if (method === "POST") {
-      state = { url: URL_2, published: true, group: GROUPS.find((g) => g.id === body?.groupId) ?? null, groups: GROUPS };
+      const group = body?.groupName
+        ? { id: "g-new", name: body.groupName }
+        : GROUPS.find((g) => g.id === body?.groupId) ?? null;
+      state = { url: URL_2, published: true, recording: true, group, groups: GROUPS };
     }
     if (method === "DELETE") state = { url: null, published: true, group: null, groups: GROUPS };
     const answer = state;
@@ -50,9 +54,16 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
+/** Open the group list of the window. */
+function openGroups() {
+  const trigger = document.querySelector('[data-testid="public-link-group"] [aria-haspopup="listbox"]');
+  if (!trigger) throw new Error("group select trigger not found");
+  fireEvent.click(trigger);
+}
+
 /** Open the group list of the window and pick a group by its name. */
 function pickGroup(name: string) {
-  fireEvent.click(screen.getByRole("button", { name: /Группа прохождений|Выберите группу|Демо 23\.12|Партнёры/ }));
+  openGroups();
   fireEvent.click(screen.getByRole("option", { name }));
 }
 
@@ -66,13 +77,34 @@ function renderModal() {
 }
 
 describe("PublicLinkModal", () => {
-  it("requires a group to enable a link and sends it with POST", async () => {
+  it("enables a link without a group", async () => {
+    state = { url: null, published: true, group: null, groups: GROUPS };
+    renderModal();
+    const enable = (await screen.findByTestId("public-link-enable")) as HTMLButtonElement;
+    await waitFor(() => expect(enable.disabled).toBe(false));
+    fireEvent.click(enable);
+    await waitFor(() => expect(screen.getByTestId("public-link-group-name").textContent).toBe("Без группы"));
+    expect(calls).toContainEqual({ url: "/api/tests/t1/public-link", method: "POST", body: {} });
+  });
+
+  it("creates a new group by typing its name", async () => {
+    state = { url: null, published: true, group: null, groups: GROUPS };
+    renderModal();
+    await screen.findByText("Без группы");
+    openGroups();
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "Выставка" } });
+    fireEvent.click(screen.getByRole("option", { name: "Создать группу «Выставка»" }));
+    fireEvent.click(screen.getByTestId("public-link-enable"));
+    await waitFor(() => expect(screen.getByTestId("public-link-group-name").textContent).toBe("Выставка"));
+    expect(calls).toContainEqual({ url: "/api/tests/t1/public-link", method: "POST", body: { groupName: "Выставка" } });
+  });
+
+  it("sends the picked group with POST", async () => {
     state = { url: null, published: true, group: null, groups: GROUPS };
     renderModal();
     expect(await screen.findByText("Ссылка выключена")).toBeTruthy();
     const enable = (await screen.findByTestId("public-link-enable")) as HTMLButtonElement;
-    await screen.findByText("Выберите группу");
-    expect(enable.disabled).toBe(true);
+    await screen.findByText("Без группы");
 
     pickGroup("Демо 23.12");
     await waitFor(() => expect(enable.disabled).toBe(false));
@@ -101,10 +133,10 @@ describe("PublicLinkModal", () => {
     expect(screen.getByTestId("public-link-group-name").textContent).toBe("Партнёры");
   });
 
-  it("flags a link without a group", async () => {
-    state = { url: URL_1, published: true, group: null, groups: GROUPS };
+  it("flags a link that does not record", async () => {
+    state = { url: URL_1, published: true, recording: false, group: null, groups: GROUPS };
     renderModal();
-    expect(await screen.findByText("Группа не выбрана")).toBeTruthy();
+    expect(await screen.findByText("Прохождения не сохраняются")).toBeTruthy();
   });
 
   it("shows the link and copies, rotates and disables it", async () => {
