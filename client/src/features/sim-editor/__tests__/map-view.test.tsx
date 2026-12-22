@@ -55,6 +55,24 @@ describe("карта", () => {
   });
 });
 
+describe("слои маршрутов на карте (10.13)", () => {
+  it("скрытый маршрут не рисуется и пропадает из легенды", () => {
+    const s = exampleFull();
+    const v = s.variants[0];
+    const all = v.routes!;
+    const hidden = all.find((r) => r.id === "toolbar")!;
+    const { container } = render(
+      <MapView scenario={s} device={v} selection={null} route={null} off={[hidden.id]} pending={null} onSelect={vi.fn()} onOpenScene={vi.fn()} onLink={vi.fn()} />,
+    );
+    const legend = container.querySelector(".tb-simed-maplegend")!;
+    expect(legend.querySelectorAll(".tb-simed-legend")).toHaveLength(all.length - 1);
+    expect(legend.textContent).not.toContain(hidden.title);
+    const drawn = container.querySelectorAll(".tb-simed-mapline__hit").length;
+    const expected = all.filter((r) => r.id !== hidden.id).reduce((n, r) => n + routeLines(s, MON, r).length, 0);
+    expect(drawn).toBe(expected);
+  });
+});
+
 describe("конец выделенной линии (10.7)", () => {
   it("у выделенной линии есть конец; отпущенный на другой сцене, он просит действие для новой пары", () => {
     const s = exampleFull();

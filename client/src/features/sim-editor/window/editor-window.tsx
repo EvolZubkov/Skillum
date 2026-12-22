@@ -134,6 +134,38 @@ const VIEW_KEY = "tb.simEditor.view";
 /** The session key of the preview size of the gallery. */
 const SIZE_KEY = "tb.simEditor.gallerySize";
 
+/** The routes the layers of the map hide, per question and device, kept between sessions (card 10.13). */
+const LAYERS_KEY = "tb.simEditor.mapLayers";
+
+/**
+ * Reads the routes the layers of the map hide in a question.
+ *
+ * @param questionId - The question of the scenario.
+ * @returns The hidden routes by device; none when nothing is kept.
+ */
+function readLayers(questionId: string): Record<string, string[]> {
+  try {
+    const all = JSON.parse(localStorage.getItem(LAYERS_KEY) ?? "{}") as Record<string, Record<string, string[]>>;
+    const own = all[questionId];
+    return own && typeof own === "object" ? own : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Keeps the routes the layers of the map hide in a question.
+ *
+ * @param questionId - The question of the scenario.
+ * @param layers - The hidden routes by device.
+ */
+function writeLayers(questionId: string, layers: Record<string, string[]>): void {
+  try {
+    const all = JSON.parse(localStorage.getItem(LAYERS_KEY) ?? "{}") as Record<string, Record<string, string[]>>;
+    localStorage.setItem(LAYERS_KEY, JSON.stringify({ ...all, [questionId]: layers }));
+  } catch { /* the layers stay for this session */ }
+}
+
 /** Widths of the side panels, px: default, least, most. */
 const LEFT_W = { def: 360, min: 240, max: 640 };
 const RIGHT_W = { def: 400, min: 280, max: 640 };
@@ -416,6 +448,23 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   // waiting for its route and action (cards 10.9, 10.22).
   const [mapScene, setMapScene] = useState<string | null>(null);
   const [mapRoute, setMapRoute] = useState<{ device: string; route: string } | null>(null);
+  const [layers, setLayers] = useState<Record<string, string[]>>(() => readLayers(questionId));
+  /**
+   * A check box of the layers menu changed (card 10.13): the routes hide or show, the routes of the device are selected
+   * so the map leaves the route drawn alone, and the choice is kept for the next session.
+   *
+   * @param dev - The device of the map.
+   * @param off - The routes hidden now.
+   */
+  const changeLayers = (dev: string, off: string[]) => {
+    setLayers((was) => {
+      const next = { ...was, [dev]: off };
+      writeLayers(questionId, next);
+      return next;
+    });
+    setMapRoute(null);
+    dispatch({ type: "select", where: { kind: "section", section: "routes", device: stRef.current.history.present.variants.length > 1 ? dev : undefined } });
+  };
   const [linkAsk, setLinkAsk] = useState<{ device: string; from: string; to: string; at: { x: number; y: number }; route?: string; actions?: SceneAction[]; milestone?: string } | null>(null);
   const linkRef = useRef(linkAsk);
   linkRef.current = linkAsk;
@@ -2435,6 +2484,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
 
   let center: React.ReactNode;
   let mapTools: MapTools | undefined;
+  // Only the routes the device still has: a deleted route leaves the kept choice, a new one starts shown.
+  const layersOf = (d: { id: string; routes?: { id: string }[] }) => (layers[d.id] ?? []).filter((id) => d.routes?.some((r) => r.id === id));
   if (view === "map") {
     const mapDev = variant && !noScenes ? variant : undefined;
     const routeId = mapDev ? activeRouteOf(mapDev.id) : null;
@@ -2447,12 +2498,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       mapTools = {
         routes: (mapDev.routes ?? []).map((r, i) => ({ id: r.id, title: r.title, color: routeColor(i) })),
         route: routeId,
-        onRoute: (id) => dispatch({
-          type: "select",
-          where: id
-            ? { kind: "route", device: mapDev.id, route: id }
-            : { kind: "section", section: "routes", device: present.variants.length > 1 ? mapDev.id : undefined },
-        }),
+        off: layersOf(mapDev),
+        onLayers: (off) => changeLayers(mapDev.id, off),
         scale: 1,
         onZoom: () => undefined,
         level: { onEdit: () => { dispatch({ type: "select", where: { kind: "scene", device: mapDev.id, scene: level } }); setView("scene"); } },
@@ -2488,13 +2535,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       mapTools = {
         routes: devRoutes.map((r, i) => ({ id: r.id, title: r.title, color: routeColor(i) })),
         route: routeId,
-        // A route picked on the toolbar is selected as in the tree; «Все маршруты» selects the routes of the device (decision 85).
-        onRoute: (id) => dispatch({
-          type: "select",
-          where: id
-            ? { kind: "route", device: mapDev.id, route: id }
-            : { kind: "section", section: "routes", device: present.variants.length > 1 ? mapDev.id : undefined },
-        }),
+        off: layersOf(mapDev),
+        onLayers: (off) => changeLayers(mapDev.id, off),
         scale: mapScale,
         onZoom: (z) => mapView.current?.zoomTo(z),
       };
@@ -2506,6 +2548,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           device={mapDev}
           selection={sel}
           route={routeId}
+          off={layersOf(mapDev)}
           pending={pending}
           onSelect={(where) => dispatch({ type: "select", where })}
           onOpenScene={(scene) => {

@@ -13,6 +13,7 @@ import { insertObjectItems } from "../canvas/menus";
 export type MenuCommand =
   | KeyCommand
   | "revert" | "exportFile" | "loadFile" | "close"
+  | "layerAll" | "layerRoute"
   | "showFields" | "showZones" | "showOrder" | "showFocus" | "toggleChecks" | "addToFocus"
   | "newMenuBar" | "newMenuDrop" | "newMenuContext" | "placeMenu"
   | "insertElement" | "insertZone" | "insertFieldPlace" | "insertKey" | "insertMenu"
@@ -75,6 +76,8 @@ export interface MenuEntry {
   meta?: string;
   /** The items of the submenu the item opens. */
   children?: (MenuEntry | MenuDividerEntry)[];
+  /** The menu stays open after the item runs: the check boxes of the route layers (card 10.13). */
+  keepOpen?: boolean;
 }
 
 /**

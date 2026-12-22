@@ -9,15 +9,17 @@
  * the canvas tools nor the scale (decision Э3-17). Stage Э4 brings «Место поля» and «Показывать поля» (decision Э4-7).
  * Stage Э8: on the map the same place holds the tools of the map (finding 6 of the Э8 acceptance, owner decision
  * 2026-10-17; card 10.5): «Миникарта» and «Упорядочить автоматически», the views «Маршруты» and «Переходы», the route
- * shown, «Подсветить оптимум» and the scale. The tools of the next step of Э8 stand disabled (rule Э2-9). On the second
+ * shown, «Подсветить оптимум» and the scale; the routes shown are the check boxes of the layers menu (card 10.13). The tools of the next step of Э8 stand disabled (rule Э2-9). On the second
  * level of the map (finding 7): «Редактировать сцену», the view toggles of the canvas (disabled), the route shown and the
  * scale (disabled: the scene is always fitted).
  */
-import type { ReactNode } from "react";
-import { IconButton, SegmentedControl, Select, Separator, Tag } from "@skillum/ui-kit";
+import { useRef, useState, type ReactNode } from "react";
+import { Button, IconButton, SegmentedControl, Select, Separator, Tag } from "@skillum/ui-kit";
 import { shortcutOf, type KeyCommand } from "../keymap";
 import { Icon } from "./icons";
-import { NO_SCENES, type MenuCommand } from "./menus";
+import { NO_SCENES, type MenuCommand, type MenuEntry, type PopupEntry } from "./menus";
+import { PopupMenu } from "./popup-menu";
+import { shownRoutes, toggleLayer } from "../map/layers";
 import type { SaveStatus } from "./save-status";
 import type { CanvasTool } from "../canvas/gesture";
 import { scaleLabel } from "../canvas/scene-canvas";
@@ -28,17 +30,16 @@ const ZOOM_PRESETS = [0.5, 1, 1.5, 2];
 /** Why a tool of the next step of the editor stands disabled (rule Э2-9). */
 const LATER = "Появится на следующих этапах редактора";
 
-/** The value of «Все маршруты» in the list of the route shown on the map. */
-const ALL_ROUTES = "";
-
 /** The tools of the map on the toolbar (finding 6 of the Э8 acceptance). */
 export interface MapTools {
   /** The routes of the device, with their layer colours. */
   routes: { id: string; title: string; color: string }[];
-  /** The route shown alone; `null` — every route. */
+  /** The route selected in the tree, drawn alone; `null` — the routes of the layers. */
   route: string | null;
-  /** A route picked in the list; `null` — «Все маршруты». */
-  onRoute: (route: string | null) => void;
+  /** The routes hidden by the layers menu (card 10.13). */
+  off: string[];
+  /** A check box of the layers menu changed: the routes hidden now. */
+  onLayers: (off: string[]) => void;
   /** The scale of the map. */
   scale: number;
   /** A scale picked in the list. */
@@ -226,27 +227,7 @@ export function Toolbar(p: ToolbarProps) {
  */
 function MapToolbar(p: { map: MapTools; onCommand: (c: MenuCommand) => void }) {
   const { map } = p;
-  // The mark stands inside the label, so the closed list shows it too: the layers icon or the colour of the route.
-  const option = (value: string, title: string, mark: ReactNode) => ({
-    value,
-    label: <span className="tb-simed-routeopt">{mark}{title}</span>,
-    searchText: title,
-  });
-  const layers = <Icon name="layers" size={16} />;
-  const options = map.routes.length
-    ? [option(ALL_ROUTES, "Все маршруты", layers), ...map.routes.map((r) => option(r.id, r.title, <span className="tb-simed-layer__swatch" style={{ background: r.color }} />))]
-    : [option(ALL_ROUTES, "Маршрутов нет", layers)];
-  const routeList = (
-    <span style={{ display: "inline-flex", ["--ou-select-min-width" as string]: "160px" }}>
-      <Select
-        aria-label="Маршрут на карте"
-        options={options}
-        value={map.route ?? ALL_ROUTES}
-        disabled={!map.routes.length}
-        onChange={(v) => map.onRoute(v === ALL_ROUTES ? null : v)}
-      />
-    </span>
-  );
+  const routeList = <RouteLayers routes={map.routes} single={map.route} off={map.off} onLayers={map.onLayers} />;
   const later = (label: string) => `${label} — ${LATER.toLowerCase()}`;
   if (map.level) {
     return (
@@ -296,6 +277,68 @@ function MapToolbar(p: { map: MapTools; onCommand: (c: MenuCommand) => void }) {
       <Sep />
       <ZoomControl scale={map.scale} onCommand={p.onCommand} onZoom={map.onZoom} />
       <Sep />
+    </>
+  );
+}
+
+/** A route of the layers menu. */
+type LayerRoute = MapTools["routes"][number];
+
+/**
+ * The layers of the map (card 10.13): a button that names what is shown — «Все маршруты», the colours of the routes
+ * shown and «N из M», «Маршруты скрыты», the route selected in the tree — and opens the check boxes «Все» and one per
+ * route. The menu stays open while the check boxes change.
+ *
+ * @param p - The routes, the route selected in the tree, the hidden routes and what to do on a change.
+ * @returns The button and its menu.
+ */
+function RouteLayers(p: { routes: LayerRoute[]; single: string | null; off: string[]; onLayers: (off: string[]) => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const swatch = (r: LayerRoute) => <span key={r.id} className="tb-simed-layer__swatch" style={{ background: r.color }} />;
+  const one = p.single ? p.routes.find((r) => r.id === p.single) : undefined;
+  const shown = shownRoutes(p.routes, p.single, p.off);
+  const ids = new Set(shown.map((r) => r.id));
+  const label = one ? <>{swatch(one)}<span>{one.title}</span></>
+    : !p.routes.length ? <span>Маршрутов нет</span>
+    : shown.length === p.routes.length ? <span>Все маршруты</span>
+    : shown.length ? <>{shown.map(swatch)}<span>{`${shown.length} из ${p.routes.length}`}</span></>
+    : <span>Маршруты скрыты</span>;
+  const entries: PopupEntry[] = [
+    { kind: "item", command: "layerAll", label: "Все", checked: !one && shown.length === p.routes.length, keepOpen: true },
+    { kind: "divider" },
+    ...p.routes.map((r): MenuEntry => ({ kind: "item", command: "layerRoute", label: r.title, swatch: r.color, arg: r.id, checked: ids.has(r.id), keepOpen: true })),
+  ];
+  return (
+    <>
+      <Button
+        ref={button}
+        variant="ghost"
+        size="m"
+        aria-haspopup="menu"
+        aria-expanded={at ? true : undefined}
+        title="Маршруты на карте"
+        // The menu closes on a press outside it: the press on the button itself toggles it instead.
+        onMouseDown={(e) => e.stopPropagation()}
+        disabled={!p.routes.length}
+        leadingIcon={<Icon name="layers" size={16} />}
+        trailingIcon={<Icon name="chevron-down" size={14} />}
+        onClick={() => {
+          const r = button.current?.getBoundingClientRect();
+          setAt(at || !r ? null : { x: r.left, y: r.bottom + 4 });
+        }}
+      >
+        <span className="tb-simed-routeopt">{label}</span>
+      </Button>
+      {at && (
+        <PopupMenu
+          label="Показывать маршруты"
+          entries={entries}
+          at={at}
+          onCommand={(c, arg) => p.onLayers(toggleLayer(p.routes, p.single, p.off, c === "layerAll" ? null : arg ?? null))}
+          onClose={() => setAt(null)}
+        />
+      )}
     </>
   );
 }

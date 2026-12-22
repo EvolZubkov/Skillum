@@ -20,6 +20,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffec
 import { Text } from "@skillum/ui-kit";
 import type { Scenario, Variant } from "@shared/sim/contract";
 import { routeLines } from "../document/route-edit";
+import { shownRoutes } from "./layers";
 import type { Selection } from "../document/selection";
 import { routeColor } from "../tree/tree-model";
 import { sceneSize } from "../canvas/scene-canvas";
@@ -47,8 +48,10 @@ export interface MapViewProps {
   scenario: Scenario;
   device: Variant;
   selection: Selection | null;
-  /** The route drawn alone; `null` — every route. */
+  /** The route drawn alone; `null` — every route the layers do not hide. */
   route: string | null;
+  /** The routes the layers of the map hide (card 10.13). */
+  off?: string[];
   /** The arrow waiting for the route and the action. */
   pending: PendingLink | null;
   onSelect: (sel: Selection) => void;
@@ -155,7 +158,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
   const height = MARGIN * 2 + Math.max(1, layout.rows) * ROW_H - (ROW_H - CARD_H);
 
   const routes = device.routes ?? [];
-  const shown = p.route ? routes.filter((r) => r.id === p.route) : routes;
+  const shown = shownRoutes(routes, p.route, p.off ?? []);
   const lines = useMemo(() => {
     const out: DrawnLine[] = [];
     for (const r of shown) {
@@ -424,7 +427,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
           })}
         </div>
         <div className="ou-card ou-card--outlined tb-simed-maplegend" aria-label="Легенда">
-          {(one ? [one] : routes).map((r) => (
+          {shown.map((r) => (
             <span key={r.id} className="tb-simed-maplegend__item">
               <span className="tb-simed-legend" style={{ borderTopColor: routeColor(routes.indexOf(r)) }} />
               {r.title}
