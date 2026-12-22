@@ -78,6 +78,8 @@ export interface MenuEntry {
   children?: (MenuEntry | MenuDividerEntry)[];
   /** The menu stays open after the item runs: the check boxes of the route layers (card 10.13). */
   keepOpen?: boolean;
+  /** A check box item keeps its icon beside the check: the toggles that left the toolbar for «Ещё» (card 3.28). */
+  iconWithCheck?: boolean;
 }
 
 /**

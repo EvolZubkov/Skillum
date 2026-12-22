@@ -12,8 +12,13 @@
  * shown, «Подсветить оптимум» and the scale; the routes shown are the check boxes of the layers menu (card 10.13). The tools of the next step of Э8 stand disabled (rule Э2-9). On the second
  * level of the map (finding 7): «Редактировать сцену», the view toggles of the canvas (disabled), the route shown and the
  * scale (disabled: the scene is always fitted).
+ * A narrow window (owner, 2026-12-22; cards 3.25–3.28): the bar never wraps nor scrolls. It first gets compact — the
+ * scale without its list, the device of the run and the route layers as icons — then moves whole groups into «Ещё» at
+ * its end, right to left: the panel toggles, the tools of the next step of the map, the view toggles of the canvas.
+ * Saving, undo, the views, the drawing tools, «Проверки» and «Тестовый прогон» never leave. The width is tracked
+ * continuously, so the groups come back when the window grows.
  */
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button, IconButton, SegmentedControl, Select, Separator, Tag } from "@skillum/ui-kit";
 import { shortcutOf, type KeyCommand } from "../keymap";
 import { Icon } from "./icons";
@@ -97,6 +102,86 @@ export interface ToolbarProps {
   runHint?: string | null;
   /** The map of a device is shown: its tools stand in place of the canvas tools. */
   map?: MapTools;
+  /** A fixed fold instead of the one measured from the window width (tests): see {@link FOLD}. */
+  fold?: number;
+}
+
+/**
+ * The steps of folding the bar into a narrow window (cards 3.25–3.28); each step keeps the ones before it.
+ */
+export const FOLD = {
+  /** The scale without its list, the device of the run and the route layers as icons. */
+  compact: 1,
+  /** The panel toggles go into «Ещё». */
+  panels: 2,
+  /** «Миникарта» and «Упорядочить автоматически» go into «Ещё». */
+  next: 3,
+  /** The view toggles of the canvas go into «Ещё». */
+  view: 4,
+} as const;
+
+/**
+ * The width the bar needs for its content: the children, the gaps between them and its padding. The children do not
+ * shrink, so their boxes are their own widths whether the bar fits or not.
+ *
+ * @param el - The bar.
+ * @returns The width in pixels.
+ */
+export function toolbarNeed(el: HTMLElement): number {
+  const style = getComputedStyle(el);
+  const kids = Array.from(el.children);
+  const gap = parseFloat(style.columnGap) || 0;
+  const pad = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+  return kids.reduce((sum, k) => sum + k.getBoundingClientRect().width, 0) + gap * Math.max(0, kids.length - 1) + pad;
+}
+
+/**
+ * The next fold of the bar after a measure. The bar remembers what each fold needed; a fold whose need changed means
+ * the content changed, so the memory is dropped and the fold before is tried again.
+ *
+ * @param fold - The present fold.
+ * @param need - What the bar needs at it.
+ * @param avail - The width of the bar.
+ * @param needs - What each fold needed, kept between measures; updated in place.
+ * @returns The fold to show next; the same — the bar is settled.
+ */
+export function nextFold(fold: number, need: number, avail: number, needs: number[]): number {
+  if (needs[fold] !== undefined && Math.abs(needs[fold] - need) > 1) needs.length = 0;
+  needs[fold] = need;
+  if (need > avail + 0.5) return Math.min(fold + 1, FOLD.view);
+  if (fold > 0 && (needs[fold - 1] === undefined || needs[fold - 1] <= avail + 0.5)) return fold - 1;
+  return fold;
+}
+
+/**
+ * The fold of the bar for the width of its window, measured after every render and on every resize.
+ *
+ * @param fixed - A fixed fold (tests); the bar is not measured then.
+ * @returns The ref of the bar and its fold.
+ */
+function useFold(fixed: number | undefined): [React.RefObject<HTMLDivElement | null>, number] {
+  const bar = useRef<HTMLDivElement>(null);
+  const [fold, setFold] = useState(0);
+  const now = useRef(0);
+  const needs = useRef<number[]>([]);
+  now.current = fold;
+  const fit = () => {
+    const el = bar.current;
+    if (fixed !== undefined || !el || !el.clientWidth) return;
+    const next = nextFold(now.current, toolbarNeed(el), el.clientWidth, needs.current);
+    if (next !== now.current) setFold(next);
+  };
+  useLayoutEffect(fit);
+  useEffect(() => {
+    const el = bar.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(() => fit());
+    ro.observe(el);
+    return () => ro.disconnect();
+    // The observer reads the fold through the ref; it is set up once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return [bar, fixed ?? fold];
 }
 
 /**
@@ -145,8 +230,11 @@ export function Toolbar(p: ToolbarProps) {
   const shownDevice = p.devices.some((d) => d.id === p.runDevice) ? p.runDevice : p.devices[0]?.id;
   const run = p.onCommand;
   const checksColor = p.errors ? "var(--ou-error-default)" : p.warnings ? "var(--ou-warning-default)" : "var(--ou-fg-subtle)";
+  const [bar, fold] = useFold(p.fold);
+  const compact = fold >= FOLD.compact;
+  const viewOut = fold >= FOLD.view;
   return (
-    <div className="tb-simed-toolbar" role="toolbar" aria-label="Панель инструментов">
+    <div ref={bar} className="tb-simed-toolbar" role="toolbar" aria-label="Панель инструментов">
       <Group>
         <Tool icon="save" label="Сохранить" title={p.save.saveHint} disabled={!p.save.canSave} onClick={() => run("save")} />
         <Tool icon="upload" label="Опубликовать" title={p.save.publishHint} disabled={!p.save.canPublish} onClick={() => run("publish")} />
@@ -180,21 +268,25 @@ export function Toolbar(p: ToolbarProps) {
             <Tool icon="text-cursor-input" label="Место поля (F)" active={p.tool === "field"} onClick={() => run("toolField")} />
           </Group>
           <Sep />
-          <Group>
-            <Tool icon="rectangle-ellipsis" label="Показывать поля" active={p.showFields !== false} onClick={() => run("showFields")} />
-            <Tool icon="square-dashed" label="Показывать зоны действий" active={p.showZones !== false} onClick={() => run("showZones")} />
-          </Group>
-          <Sep />
-          <Group>
-            <Tool icon="list-ordered" label="Показывать порядок обхода" active={p.showOrder === true} onClick={() => run("showOrder")} />
-            <Tool icon="focus" label="Показывать вид в фокусе" active={p.showFocus === true} onClick={() => run("showFocus")} />
-          </Group>
-          <Sep />
-          <ZoomControl scale={p.scale ?? 1} onCommand={run} onZoom={p.onZoom} />
+          {!viewOut && (
+            <>
+              <Group>
+                <Tool icon="rectangle-ellipsis" label="Показывать поля" active={p.showFields !== false} onClick={() => run("showFields")} />
+                <Tool icon="square-dashed" label="Показывать зоны действий" active={p.showZones !== false} onClick={() => run("showZones")} />
+              </Group>
+              <Sep />
+              <Group>
+                <Tool icon="list-ordered" label="Показывать порядок обхода" active={p.showOrder === true} onClick={() => run("showOrder")} />
+                <Tool icon="focus" label="Показывать вид в фокусе" active={p.showFocus === true} onClick={() => run("showFocus")} />
+              </Group>
+              <Sep />
+            </>
+          )}
+          <ZoomControl scale={p.scale ?? 1} onCommand={run} onZoom={p.onZoom} compact={compact} />
           <Sep />
         </>
       )}
-      {p.map && <MapToolbar map={p.map} onCommand={run} />}
+      {p.map && <MapToolbar map={p.map} onCommand={run} fold={fold} />}
       <span className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
         <Tool icon="bug" label="Проверки" active={p.checksOpen} style={{ color: checksColor }} onClick={() => run("toggleChecks")} />
         {p.errors > 0 && <Tag tone="error" size="s">{String(p.errors)}</Tag>}
@@ -202,22 +294,144 @@ export function Toolbar(p: ToolbarProps) {
       </span>
       <Sep />
       <Tool icon="monitor-play" label="Тестовый прогон" title={p.runHint ?? tip("Тестовый прогон", "runFromStart")} disabled={!!p.runHint} onClick={() => run("runFromStart")} />
-      <span style={{ position: "relative", display: "inline-flex", ["--ou-select-min-width" as string]: "150px" }}>
-        <Select
-          aria-label="Устройство прогона"
-          options={p.devices.map((d) => (d.scenes === 0
-            ? { value: d.id, label: <span title={NO_SCENES}>{d.title}</span>, searchText: d.title, disabled: true, icon: <Icon name="monitor" size={16} />, meta: d.size }
-            : { value: d.id, label: d.title, icon: <Icon name="monitor" size={16} />, meta: d.size }))}
-          value={shownDevice}
-          onChange={(v) => p.onRunDevice?.(v)}
-        />
-      </span>
-      <Sep />
-      <Group>
-        <Tool icon="panel-left" label={tip("Панель «Структура»", "toggleLeft")} active={p.leftPanel} onClick={() => run("toggleLeft")} />
-        <Tool icon="panel-right" label={tip("Панель свойств", "toggleRight")} active={p.rightPanel} onClick={() => run("toggleRight")} />
-      </Group>
+      {compact ? (
+        <DeviceButton devices={p.devices} device={shownDevice} onPick={(d) => p.onRunDevice?.(d)} />
+      ) : (
+        <span style={{ position: "relative", display: "inline-flex", ["--ou-select-min-width" as string]: "150px" }}>
+          <Select
+            aria-label="Устройство прогона"
+            options={p.devices.map((d) => (d.scenes === 0
+              ? { value: d.id, label: <span title={NO_SCENES}>{d.title}</span>, searchText: d.title, disabled: true, icon: <Icon name="monitor" size={16} />, meta: d.size }
+              : { value: d.id, label: d.title, icon: <Icon name="monitor" size={16} />, meta: d.size }))}
+            value={shownDevice}
+            onChange={(v) => p.onRunDevice?.(v)}
+          />
+        </span>
+      )}
+      {fold < FOLD.panels && (
+        <>
+          <Sep />
+          <Group>
+            <Tool icon="panel-left" label={tip("Панель «Структура»", "toggleLeft")} active={p.leftPanel} onClick={() => run("toggleLeft")} />
+            <Tool icon="panel-right" label={tip("Панель свойств", "toggleRight")} active={p.rightPanel} onClick={() => run("toggleRight")} />
+          </Group>
+        </>
+      )}
+      {fold >= FOLD.panels && (
+        <>
+          <Sep />
+          <MoreButton entries={moreEntries(p, fold)} onCommand={run} />
+        </>
+      )}
     </div>
+  );
+}
+
+/**
+ * The items of «Ещё» (card 3.28): the groups that left the bar, in its order left to right, each item with the icon,
+ * label and shortcut of its button; a toggle is a check box and keeps the menu open.
+ *
+ * @param p - The props of the bar.
+ * @param fold - Its fold.
+ * @returns The entries.
+ */
+export function moreEntries(p: ToolbarProps, fold: number): PopupEntry[] {
+  const groups: MenuEntry[][] = [];
+  const later = (label: string) => `${label} — ${LATER.toLowerCase()}`;
+  const toggle = (command: MenuCommand, icon: string, label: string, checked: boolean): MenuEntry => ({
+    kind: "item", command, icon, label, checked, keepOpen: true, iconWithCheck: true, shortcut: shortcutOf(command as KeyCommand) ?? undefined,
+  });
+  const off = (command: MenuCommand, icon: string, label: string): MenuEntry => ({ kind: "item", command, icon, label, disabled: later(label) });
+  if (fold >= FOLD.next && p.map && !p.map.level) {
+    groups.push([off("viewMap", "map", "Миникарта"), off("viewMap", "layout-grid", "Упорядочить автоматически")]);
+  }
+  if (fold >= FOLD.view && p.sceneOpen) {
+    groups.push([toggle("showFields", "rectangle-ellipsis", "Показывать поля", p.showFields !== false), toggle("showZones", "square-dashed", "Показывать зоны действий", p.showZones !== false)]);
+    groups.push([toggle("showOrder", "list-ordered", "Показывать порядок обхода", p.showOrder === true), toggle("showFocus", "focus", "Показывать вид в фокусе", p.showFocus === true)]);
+  }
+  if (fold >= FOLD.view && p.map?.level) {
+    groups.push([off("showFields", "rectangle-ellipsis", "Показывать поля"), off("showZones", "square-dashed", "Показывать зоны действий")]);
+    groups.push([off("showOrder", "list-ordered", "Показывать порядок обхода"), off("showFocus", "focus", "Показывать вид в фокусе")]);
+  }
+  if (fold >= FOLD.panels) {
+    groups.push([toggle("toggleLeft", "panel-left", "Панель «Структура»", p.leftPanel), toggle("toggleRight", "panel-right", "Панель свойств", p.rightPanel)]);
+  }
+  return groups.flatMap((g, i): PopupEntry[] => (i ? [{ kind: "divider" }, ...g] : g));
+}
+
+/**
+ * Opens a menu under its button and closes it on a second press (the press outside the menu closes it otherwise).
+ *
+ * @returns The ref of the button, the point of the open menu and its toggle.
+ */
+function useDropdown(): [React.RefObject<HTMLButtonElement | null>, { x: number; y: number } | null, () => void, () => void] {
+  const button = useRef<HTMLButtonElement>(null);
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const toggle = () => {
+    const r = button.current?.getBoundingClientRect();
+    setAt(at || !r ? null : { x: r.left, y: r.bottom + 4 });
+  };
+  return [button, at, toggle, () => setAt(null)];
+}
+
+/**
+ * «Ещё» at the end of the bar (card 3.28).
+ *
+ * @param p - The items and the commands of the window.
+ * @returns The button and its menu.
+ */
+function MoreButton(p: { entries: PopupEntry[]; onCommand: (c: MenuCommand, arg?: string) => void }) {
+  const [button, at, toggle, close] = useDropdown();
+  return (
+    <>
+      <IconButton
+        ref={button}
+        icon={<Icon name="ellipsis" />}
+        aria-label="Ещё"
+        title="Ещё"
+        aria-haspopup="menu"
+        aria-expanded={at ? true : undefined}
+        size="l"
+        active={!!at}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={toggle}
+      />
+      {at && <PopupMenu label="Ещё" entries={p.entries} at={at} onCommand={p.onCommand} onClose={close} />}
+    </>
+  );
+}
+
+/**
+ * The device of the run in a narrow window (card 3.25): an icon with the same list of devices; the name is in the tip.
+ *
+ * @param p - The devices, the device of the run and what to do on a pick.
+ * @returns The button and its menu.
+ */
+function DeviceButton(p: { devices: ToolbarProps["devices"]; device?: string; onPick: (device: string) => void }) {
+  const [button, at, toggle, close] = useDropdown();
+  const title = p.devices.find((d) => d.id === p.device)?.title;
+  const label = title ? `Устройство прогона: ${title}` : "Устройство прогона";
+  const entries: PopupEntry[] = p.devices.map((d) => ({
+    kind: "item", command: "runDevice", label: d.title, arg: d.id, radio: true, checked: d.id === p.device, meta: d.size,
+    disabled: d.scenes === 0 ? NO_SCENES : false,
+  }));
+  return (
+    <>
+      <Button
+        ref={button}
+        variant="ghost"
+        size="m"
+        aria-haspopup="menu"
+        aria-expanded={at ? true : undefined}
+        aria-label={label}
+        title={label}
+        onMouseDown={(e) => e.stopPropagation()}
+        leadingIcon={<Icon name="monitor" size={16} />}
+        trailingIcon={<Icon name="chevron-down" size={14} />}
+        onClick={toggle}
+      />
+      {at && <PopupMenu label="Устройство прогона" entries={entries} at={at} onCommand={(_c, arg) => { if (arg) p.onPick(arg); }} onClose={close} />}
+    </>
   );
 }
 
@@ -227,9 +441,10 @@ export function Toolbar(p: ToolbarProps) {
  * @param p - The map tools and the commands of the window.
  * @returns The tools, each group followed by a rule.
  */
-function MapToolbar(p: { map: MapTools; onCommand: (c: MenuCommand) => void }) {
+function MapToolbar(p: { map: MapTools; onCommand: (c: MenuCommand) => void; fold: number }) {
   const { map } = p;
-  const routeList = <RouteLayers routes={map.routes} single={map.route} off={map.off} onLayers={map.onLayers} />;
+  const compact = p.fold >= FOLD.compact;
+  const routeList = <RouteLayers routes={map.routes} single={map.route} off={map.off} onLayers={map.onLayers} compact={compact} />;
   const later = (label: string) => `${label} — ${LATER.toLowerCase()}`;
   if (map.level) {
     return (
@@ -238,30 +453,38 @@ function MapToolbar(p: { map: MapTools; onCommand: (c: MenuCommand) => void }) {
           <Tool icon="pencil" label="Редактировать сцену (Alt+1)" onClick={map.level.onEdit} />
         </Group>
         <Sep />
-        <Group>
-          <Tool icon="rectangle-ellipsis" label="Показывать поля" title={later("Показывать поля")} disabled />
-          <Tool icon="square-dashed" label="Показывать зоны действий" title={later("Показывать зоны действий")} disabled />
-        </Group>
-        <Sep />
-        <Group>
-          <Tool icon="list-ordered" label="Показывать порядок обхода" title={later("Показывать порядок обхода")} disabled />
-          <Tool icon="focus" label="Показывать вид в фокусе" title={later("Показывать вид в фокусе")} disabled />
-        </Group>
-        <Sep />
+        {p.fold < FOLD.view && (
+          <>
+            <Group>
+              <Tool icon="rectangle-ellipsis" label="Показывать поля" title={later("Показывать поля")} disabled />
+              <Tool icon="square-dashed" label="Показывать зоны действий" title={later("Показывать зоны действий")} disabled />
+            </Group>
+            <Sep />
+            <Group>
+              <Tool icon="list-ordered" label="Показывать порядок обхода" title={later("Показывать порядок обхода")} disabled />
+              <Tool icon="focus" label="Показывать вид в фокусе" title={later("Показывать вид в фокусе")} disabled />
+            </Group>
+            <Sep />
+          </>
+        )}
         {routeList}
         <Sep />
-        <ZoomControl scale={1} disabled={later("Масштаб второго уровня")} onCommand={p.onCommand} />
+        <ZoomControl scale={1} disabled={later("Масштаб второго уровня")} onCommand={p.onCommand} compact={compact} />
         <Sep />
       </>
     );
   }
   return (
     <>
-      <Group>
-        <Tool icon="map" label="Миникарта" title={`Миникарта — ${LATER.toLowerCase()}`} disabled />
-        <Tool icon="layout-grid" label="Упорядочить автоматически" title={`Упорядочить автоматически — ${LATER.toLowerCase()}`} disabled />
-      </Group>
-      <Sep />
+      {p.fold < FOLD.next && (
+        <>
+          <Group>
+            <Tool icon="map" label="Миникарта" title={`Миникарта — ${LATER.toLowerCase()}`} disabled />
+            <Tool icon="layout-grid" label="Упорядочить автоматически" title={`Упорядочить автоматически — ${LATER.toLowerCase()}`} disabled />
+          </Group>
+          <Sep />
+        </>
+      )}
       {/* Icons only, the names in the tips: with labels the toolbar does not fit a 1536 px window (owner, 2026-12-22). */}
       <SegmentedControl
         size="s"
@@ -277,7 +500,7 @@ function MapToolbar(p: { map: MapTools; onCommand: (c: MenuCommand) => void }) {
       {routeList}
       <OptimumTool optimum={map.optimum} />
       <Sep />
-      <ZoomControl scale={map.scale} onCommand={p.onCommand} onZoom={map.onZoom} />
+      <ZoomControl scale={map.scale} onCommand={p.onCommand} onZoom={map.onZoom} compact={compact} />
       <Sep />
     </>
   );
@@ -289,23 +512,27 @@ type LayerRoute = MapTools["routes"][number];
 /**
  * The layers of the map (card 10.13): a button that names what is shown — «Все маршруты», the colours of the routes
  * shown and «N из M», «Маршруты скрыты», the route selected in the tree — and opens the check boxes «Все» and one per
- * route. The menu stays open while the check boxes change.
+ * route. The menu stays open while the check boxes change. In a narrow window (card 3.26) the button keeps the colours
+ * of the routes shown, the words go to its tip.
  *
- * @param p - The routes, the route selected in the tree, the hidden routes and what to do on a change.
+ * @param p - The routes, the route selected in the tree, the hidden routes, what to do on a change, the narrow form.
  * @returns The button and its menu.
  */
-function RouteLayers(p: { routes: LayerRoute[]; single: string | null; off: string[]; onLayers: (off: string[]) => void }) {
-  const button = useRef<HTMLButtonElement>(null);
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+function RouteLayers(p: { routes: LayerRoute[]; single: string | null; off: string[]; onLayers: (off: string[]) => void; compact?: boolean }) {
+  const [button, at, toggle, close] = useDropdown();
   const swatch = (r: LayerRoute) => <span key={r.id} className="tb-simed-layer__swatch" style={{ background: r.color }} />;
   const one = p.single ? p.routes.find((r) => r.id === p.single) : undefined;
   const shown = shownRoutes(p.routes, p.single, p.off);
   const ids = new Set(shown.map((r) => r.id));
-  const label = one ? <>{swatch(one)}<span>{one.title}</span></>
-    : !p.routes.length ? <span>Маршрутов нет</span>
-    : shown.length === p.routes.length ? <span>Все маршруты</span>
-    : shown.length ? <>{shown.map(swatch)}<span>{`${shown.length} из ${p.routes.length}`}</span></>
-    : <span>Маршруты скрыты</span>;
+  const words = one ? one.title
+    : !p.routes.length ? "Маршрутов нет"
+    : shown.length === p.routes.length ? "Все маршруты"
+    : shown.length ? `${shown.length} из ${p.routes.length}`
+    : "Маршруты скрыты";
+  const label = p.compact ? <>{shown.map(swatch)}</>
+    : one ? <>{swatch(one)}<span>{words}</span></>
+    : shown.length && shown.length < p.routes.length ? <>{shown.map(swatch)}<span>{words}</span></>
+    : <span>{words}</span>;
   const entries: PopupEntry[] = [
     { kind: "item", command: "layerAll", label: "Все", checked: !one && shown.length === p.routes.length, keepOpen: true },
     { kind: "divider" },
@@ -319,16 +546,14 @@ function RouteLayers(p: { routes: LayerRoute[]; single: string | null; off: stri
         size="m"
         aria-haspopup="menu"
         aria-expanded={at ? true : undefined}
-        title="Маршруты на карте"
+        title={p.compact ? `Маршруты на карте: ${words}` : "Маршруты на карте"}
+        aria-label={p.compact ? `Маршруты на карте: ${words}` : undefined}
         // The menu closes on a press outside it: the press on the button itself toggles it instead.
         onMouseDown={(e) => e.stopPropagation()}
         disabled={!p.routes.length}
         leadingIcon={<Icon name="layers" size={16} />}
         trailingIcon={<Icon name="chevron-down" size={14} />}
-        onClick={() => {
-          const r = button.current?.getBoundingClientRect();
-          setAt(at || !r ? null : { x: r.left, y: r.bottom + 4 });
-        }}
+        onClick={toggle}
       >
         <span className="tb-simed-routeopt">{label}</span>
       </Button>
@@ -338,7 +563,7 @@ function RouteLayers(p: { routes: LayerRoute[]; single: string | null; off: stri
           entries={entries}
           at={at}
           onCommand={(c, arg) => p.onLayers(toggleLayer(p.routes, p.single, p.off, c === "layerAll" ? null : arg ?? null))}
-          onClose={() => setAt(null)}
+          onClose={close}
         />
       )}
     </>
@@ -368,12 +593,24 @@ function OptimumTool(p: { optimum?: MapTools["optimum"] }) {
 }
 
 /**
- * The scale of the canvas: out, the present scale with the presets, in, fit to the window (decision Э3-6).
+ * The scale of the canvas: out, the present scale with the presets, in, fit to the window (decision Э3-6). In a narrow
+ * window (card 3.25) the list goes away and the present scale moves into the tips of «−» and «+».
  *
- * @param p - The scale and what to do; `disabled` — why the scale stands disabled (the second level of the map).
+ * @param p - The scale and what to do; `disabled` — why the scale stands disabled (the second level of the map);
+ *   `compact` — the narrow form.
  * @returns The control.
  */
-function ZoomControl(p: { scale: number; onCommand: (c: MenuCommand) => void; onZoom?: (scale: number) => void; disabled?: string }) {
+function ZoomControl(p: { scale: number; onCommand: (c: MenuCommand) => void; onZoom?: (scale: number) => void; disabled?: string; compact?: boolean }) {
+  if (p.compact) {
+    const now = scaleLabel(p.scale);
+    return (
+      <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
+        <Tool icon="minus" label="Уменьшить" title={p.disabled ?? `Уменьшить · ${now}`} disabled={!!p.disabled} onClick={() => p.onCommand("zoomOut")} />
+        <Tool icon="plus" label="Увеличить" title={p.disabled ?? `Увеличить · ${now}`} disabled={!!p.disabled} onClick={() => p.onCommand("zoomIn")} />
+        <Tool icon="maximize" label="Вписать в окно" title={p.disabled ?? "Вписать в окно"} disabled={!!p.disabled} onClick={() => p.onCommand("fitWindow")} />
+      </div>
+    );
+  }
   const preset = ZOOM_PRESETS.find((z) => Math.abs(z - p.scale) < 1e-6);
   const options = [
     { value: "fit", label: "Вписать в окно" },

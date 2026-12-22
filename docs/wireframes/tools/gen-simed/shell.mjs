@@ -38,13 +38,21 @@ const errWord = (n) => {
  * @param {'ok'|'dirty'|'fresh'|'unpublished'|'offline'} [o.save] save and publication state (decision 102): «ok» saved and
  *   published; «dirty» unsaved edits; «fresh» a new scenario never saved nor published; «unpublished» saved but not
  *   published; «offline» no connection to the server
+ * @param {boolean} [o.compact] a narrow window (owner, 2026-12-22): zoom without the select of the presets, the device of the
+ *   run as an icon
+ * @param {Array<'view'|'next'|'panels'>} [o.over] groups moved into «Ещё»; the panel toggles leave first
+ * @param {boolean} [o.moreOpen] the «Ещё» menu is open
+ * @param {object} [o.moreView] state of the toggles shown in «Ещё», as `moreItems` takes it
  * @returns {string}
  */
 export function header(o = {}) {
-  const { sub = 'Контрольный · Монитор WUXGA · 16 сцен', mode = 'scene', err = 0, warn = 2, empty, save = 'ok', runGo = 'run', menu, runMenu, devices = DEVICES.slice(0, 1), devicesOpen, noCanvas } = o;
+  const { sub = 'Контрольный · Монитор WUXGA · 16 сцен', mode = 'scene', err = 0, warn = 2, empty, save = 'ok', runGo = 'run', menu, runMenu, devices = DEVICES.slice(0, 1), devicesOpen, noCanvas, compact, over = [], moreOpen, moreView = {} } = o;
   // The device to run on: a select right of «Тестовый прогон», in every state with that button; the button just runs
   // (owner, 2026-10-18). With one device the select shows it and offers nothing else.
-  const runDevice = devices && devices.length
+  // In a narrow window the select of the device becomes an icon button with the same list (owner, 2026-12-22).
+  const runDevice = devices && devices.length && compact
+    ? `<button type="button" class="ou-btn ou-btn--ghost ou-btn--m" aria-haspopup="listbox" aria-label="Устройство прогона: ${devices[0].title}" title="Устройство прогона: ${devices[0].title}"><span class="ou-btn__ico">${ic(devices[0].icon, 16)}</span><span class="ou-btn__ico">${ic('chevron-down', 14)}</span></button>`
+    : devices && devices.length
     ? `<span style="position:relative;display:inline-flex;--ou-select-min-width:var(--wf-size-150)">${sel(devices[0].title, devices.map((d) => d.title), { label: 'Устройство прогона' })}${devicesOpen ? `<div class="ou-menu ou-menu--sm" role="listbox" aria-label="Устройство прогона" style="position:absolute;left:0;top:calc(100% + var(--ou-space-1));z-index:50;white-space:nowrap">${devices.map((d, i) => `<button type="button" class="ou-menu__item${i === 0 ? ' is-selected' : ''}" role="option" aria-selected="${i === 0}"><span class="ou-menu__item-ico">${ic(d.icon, 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">${d.title}</span></span><span class="ou-menu__item-meta">${d.size}</span></button>`).join('')}</div>` : ''}</span>`
     : '';
   // Decision 102 (2026-12-12, replaces decision 37): «Сохранить» writes the draft and works always, errors included, so the
@@ -80,6 +88,9 @@ export function header(o = {}) {
     .map(([l, go]) => `<button type="button" class="ou-btn ou-btn--${menu === l ? 'secondary' : 'ghost'} ou-btn--s"${go ? ` onclick="showState(null,'${go}')"` : ''}><span>${l}</span></button>`).join('');
   const vsep = '<span class="ou-separator ou-separator--vertical" role="separator"></span>';
   const group = (h) => `<div class="ou-iconbtn-group">${h}</div>`;
+  // «Ещё» ends the toolbar when groups did not fit (owner, 2026-12-22); it is not there while everything fits.
+  const moreMenu = moreOpen ? `<div class="ou-menu ou-menu--sm" role="menu" aria-label="Ещё" style="position:absolute;right:0;top:calc(100% + var(--ou-space-1));z-index:50;min-width:var(--wf-size-280);white-space:nowrap">${moreItems(over, { ...moreView, map: mode === 'map' })}</div>` : '';
+  const more = over.length ? `${vsep}<span style="position:relative;display:inline-flex">${ibtn('ellipsis', 'Ещё', { s: 'l', active: moreOpen }).replace('<button ', `<button aria-haspopup="menu"${moreOpen ? ' aria-expanded="true"' : ''} `)}${moreMenu}</span>` : '';
   // From the scene, «Карта» opens the second level of the scene on the canvas, in the map view chosen last (owner,
   // 2026-12-14); the sketch shows it with «Маршруты» as that view.
   const modeBtns = group(`${ibtn('square-mouse-pointer', 'Сцена (Alt+1)', { s: 'm', active: mode !== 'map' && mode !== 'gallery', go: 'scene' })}${ibtn('waypoints', 'Карта (Alt+2)', { s: 'm', active: mode === 'map', go: mode === 'map' || mode === 'gallery' ? 'map' : 'scene-ms-all' })}${ibtn('layout-grid', 'Галерея изображений (Alt+3)', { s: 'm', active: mode === 'gallery', go: 'library' })}`);
@@ -97,13 +108,14 @@ export function header(o = {}) {
   ${modeBtns}
   ${vsep}
   <!--wf-ctx-->
-  ${empty || noCanvas || mode === 'gallery' ? '' : zoomCtl(mode === 'map' ? 'Вписать · 42 %' : '62 %')}
+  ${empty || noCanvas || mode === 'gallery' ? '' : zoomCtl(mode === 'map' ? 'Вписать · 42 %' : '62 %', compact)}
   ${vsep}
   ${checks}
   ${vsep}
   ${runMenu ? `<span style="position:relative;display:inline-flex">${ibtn('monitor-play', 'Тестовый прогон', { s: 'l', active: true })}${runMenu}</span>` : ibtn('monitor-play', 'Тестовый прогон', { s: 'l', dis: empty || err > 0, go: runGo })}${runDevice}
-  ${vsep}
-  ${group(`${ibtn('panel-left', 'Панель «Структура» (Ctrl+B)', { s: 'l', active: true })}${ibtn('panel-right', 'Панель свойств (Ctrl+Alt+B)', { s: 'l', active: true })}`)}
+  ${over.includes('panels') ? '' : `${vsep}
+  ${group(`${ibtn('panel-left', 'Панель «Структура» (Ctrl+B)', { s: 'l', active: true })}${ibtn('panel-right', 'Панель свойств (Ctrl+Alt+B)', { s: 'l', active: true })}`)}`}
+  ${more}
 </div>`;
 }
 
@@ -415,6 +427,7 @@ export function phead(parent, title, actions = '') {
  * @param {string} [p.dock] dock markup
  * @param {string} [p.overlay] modal or popover over the window
  * @param {boolean} [p.map] map mode layout
+ * @param {number} [p.fit] width of the editor window in pixels, for the states of a narrow screen (owner, 2026-12-22)
  * @returns {string}
  */
 export function state(p) {
@@ -462,7 +475,7 @@ export function state(p) {
   const docked = /<section class="tb-simed-problems" aria-label="([^"]+)"/.exec(dockHtml)?.[1];
   const headOut = docked ? head.replace(new RegExp(`class="(ou-iconbtn[^"]*)"( aria-label="${docked}")`), 'class="$1 is-active" aria-pressed="true"$2') : head;
   return `<div id="wf-${p.id}" class="wf-state">
-<div class="wf-simed">
+<div class="wf-simed"${p.fit ? ` data-wf-demo style="width:${p.fit}px;margin-inline:auto;outline:var(--wf-border-w) solid var(--ou-border-strong)"` : ''}>
 ${headOut}
 ${p.banner ?? ''}
 ${body}
@@ -488,13 +501,39 @@ ${p.overlay ?? ''}
  * @param {string} value current zoom, e.g. «62 %»
  * @returns {string}
  */
-export function zoomCtl(value) {
+export function zoomCtl(value, compact = false) {
+  // A narrow window drops the select of the presets (owner, 2026-12-22): «−», «+» and «Вписать» stay, the value moves into
+  // the hints of the buttons.
+  if (compact) return row(`${ibtn('minus', `Уменьшить · ${value}`, { s: 'l' })}${ibtn('plus', `Увеличить · ${value}`, { s: 'l' })}${ibtn('maximize', 'Вписать в окно', { s: 'l' })}`, 'ou-stack--gap-1');
   return row(`${ibtn('minus', 'Уменьшить', { s: 'l' })}<span style="display:inline-flex;--ou-select-min-width:var(--wf-size-100)">${sel(value, ['Вписать в окно', '50 %', '100 %', '150 %', '200 %'], { label: 'Масштаб' })}</span>${ibtn('plus', 'Увеличить', { s: 'l' })}${ibtn('maximize', 'Вписать в окно', { s: 'l' })}`, 'ou-stack--gap-1');
 }
 
+/**
+ * Menu items of the toolbar groups that a narrow window moved into «Ещё» (owner, 2026-12-22). Each item keeps its icon,
+ * label and shortcut; a toggle shows its check. The items stand in the order of the toolbar, left to right.
+ * @param {Array<'view'|'next'|'panels'>} over groups moved into the menu
+ * @param {{fields?: boolean, order?: boolean, focusPreview?: boolean, exits?: boolean, map?: boolean}} [v] state of the toggles
+ * @returns {string}
+ */
+export function moreItems(over, v = {}) {
+  const item = (icon, title, o = {}) => {
+    const check = o.on !== undefined;
+    const role = check ? 'menuitemcheckbox' : 'menuitem';
+    return `<button type="button" class="ou-menu__item${o.on ? ' is-selected' : ''}" role="${role}"${check ? ` aria-checked="${o.on}"` : ''}${o.dis ? ' aria-disabled="true"' : ''}${o.tip ? ` title="${o.tip}"` : ''}>${check ? `<span class="ou-menu__check">${ic('check', 14)}</span>` : ''}<span class="ou-menu__item-ico">${ic(icon, 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">${title}</span></span><span class="ou-menu__item-meta">${o.keys ?? ''}</span></button>`;
+  };
+  const parts = [];
+  if (over.includes('next') && v.map) parts.push(item('map', 'Миникарта', { on: true, dis: true, tip: 'Следующий этап' }) + item('layout-grid', 'Упорядочить автоматически', { dis: true, tip: 'Следующий этап' }));
+  if (over.includes('view') && !v.map) {
+    parts.push(item('rectangle-ellipsis', 'Показывать поля', { on: !!v.fields }) + item('square-dashed', 'Показывать зоны действий', { on: true }) + item('log-out', 'Показывать выходы со сцены', { on: !!v.exits }));
+    parts.push(item('list-ordered', 'Показывать порядок обхода', { on: !!v.order }) + item('focus', 'Показывать вид в фокусе', { on: !!v.focusPreview }));
+  }
+  if (over.includes('panels')) parts.push(item('panel-left', 'Панель «Структура»', { on: !v.map, dis: v.map, keys: 'Ctrl+B' }) + item('panel-right', 'Панель свойств', { on: true, keys: 'Ctrl+Alt+B' }));
+  return parts.join('<div class="ou-menu__divider" role="separator"></div>');
+}
+
 export function tools(o = {}) {
-  const { tool = 0, fields = false, order = false, focusPreview = false, exits = false, status } = o;
-  return `<!--wf-ctx:${encodeURIComponent(sceneTools({ tool, fields, order, focusPreview, exits }))}-->${status ? row(txt(status, 'body-s tone-muted')) : ''}`;
+  const { tool = 0, fields = false, order = false, focusPreview = false, exits = false, status, over } = o;
+  return `<!--wf-ctx:${encodeURIComponent(sceneTools({ tool, fields, order, focusPreview, exits, over }))}-->${status ? row(txt(status, 'body-s tone-muted')) : ''}`;
 }
 
 /**
@@ -504,7 +543,7 @@ export function tools(o = {}) {
  * @returns {string}
  */
 export function sceneTools(o = {}) {
-  const { tool = 0, fields = false, order = false, focusPreview = false, exits = false } = o;
+  const { tool = 0, fields = false, order = false, focusPreview = false, exits = false, over = [] } = o;
   const vsep = '<span class="ou-separator ou-separator--vertical" role="separator"></span>';
   const drawing = [['mouse-pointer-2', 'Выбор (V)'], ['square', 'Прямоугольная зона (R)'], ['circle', 'Эллипс (E)'], ['pentagon', 'Многоугольник (P)'], ['text-cursor-input', 'Место поля (F)']]
     .map(([i, l], n) => ibtn(i, l, { s: 'l', active: n === tool })).join('');
@@ -513,6 +552,8 @@ export function sceneTools(o = {}) {
     .map(([i, l, on]) => ibtn(i, l, { s: 'l', active: on })).join('');
   const nav = [['list-ordered', 'Показывать порядок обхода', order], ['focus', 'Показывать вид в фокусе', focusPreview]]
     .map(([i, l, on]) => ibtn(i, l, { s: 'l', active: on })).join('');
+  // A narrow window moves the view toggles into «Ещё» (owner, 2026-12-22); the drawing tools always stay.
+  if (over.includes('view')) return `<div class="ou-iconbtn-group">${drawing}</div>${vsep}`;
   return `<div class="ou-iconbtn-group">${drawing}</div>${vsep}<div class="ou-iconbtn-group">${show}</div>${vsep}<div class="ou-iconbtn-group">${nav}</div>${vsep}`;
 }
 
