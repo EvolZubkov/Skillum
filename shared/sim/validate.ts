@@ -140,7 +140,14 @@ export type IssueWhere =
   /** A console description, its mode if the problem is about one (stage К1). */
   | { kind: "console"; console: string; mode?: string }
   /** A console placed on a scene (stage К1). */
-  | { kind: "consolePlace"; device: string; scene: string; console: string };
+  | { kind: "consolePlace"; device: string; scene: string; console: string }
+  /** A command of a console dictionary: `<команда>` or `<команда>/<подкоманда>` (stage К2). */
+  | { kind: "consoleCommand"; console: string; command: string }
+  /**
+   * A command of a mode — of every mode without `mode` (stage К2): `to` — the first mode its reactions lead to, for a
+   * command that moves the session (an arrow of the graph); absent — a command on the spot.
+   */
+  | { kind: "consoleScope"; console: string; mode?: string; command: string; to?: string };
 
 /** One problem with its level and place. */
 export interface ValidationIssue {
@@ -1442,8 +1449,10 @@ class ModelCheck {
     names(c.commands ?? [], what);
     for (const x of all) {
       const label = `${what}: команда «${x.path.map((p) => p.name).join(" ")}»`;
-      if (x.cmd.sub?.length) names(x.cmd.sub, label);
-      this.checkCommand(x.cmd, x.path, label);
+      this.within({ kind: "consoleCommand", console: c.id, command: x.address }, () => {
+        if (x.cmd.sub?.length) names(x.cmd.sub, label);
+        this.checkCommand(x.cmd, x.path, label);
+      });
     }
     this.cmd = null;
     if (c.prompt !== undefined) this.checkTemplate(c.prompt, `${what}: приглашение`);
@@ -1453,24 +1462,26 @@ class ModelCheck {
     if (starts !== 1) this.err(`${what}: начальный режим должен быть ровно один, а их ${starts}`);
     for (const id of repeated(c.modes.map((m) => m.id))) this.err(`${what}: режим ${id} повторяется`);
     const addresses = new Set(all.map((x) => x.address));
-    const entries = (list: { command: string }[] | undefined, label: string, check: (cmd: { command: string } & Reactions) => void) => {
-      for (const a of repeated((list ?? []).map((x) => x.command))) this.err(`${label}: команда ${a} дважды`);
+    const entries = (list: { command: string }[] | undefined, label: string, mode: string | undefined, check: (cmd: { command: string } & Reactions) => void) => {
+      for (const a of repeated((list ?? []).map((x) => x.command))) this.err(`${label}: команда ${a} дважды`, scopeWhere(c, mode, a, list));
       for (const mc of (list ?? []) as ({ command: string } & Reactions)[]) {
-        if (!addresses.has(mc.command)) this.err(`${label}: команды ${mc.command} нет в словаре консоли`);
-        else check(mc);
+        this.within(scopeWhere(c, mode, mc.command, list), () => {
+          if (!addresses.has(mc.command)) this.err(`${label}: команды ${mc.command} нет в словаре консоли`);
+          else check(mc);
+        });
       }
     };
     for (const m of c.modes) this.within({ kind: "console", console: c.id, mode: m.id }, () => {
       const label = `${what}: режим «${m.title || m.id}»`;
       if (m.prompt !== undefined) this.checkTemplate(m.prompt, `${label}: приглашение`);
-      entries(m.commands, label, (mc) => this.checkModeCommand(c, mc, `${label}, команда ${mc.command}`));
+      entries(m.commands, label, m.id, (mc) => this.checkModeCommand(c, mc, `${label}, команда ${mc.command}`));
       if (m.unavailable) {
         this.cmd = { def: c, ids: null, flags: null };
         this.checkConsoleEffects(m.unavailable.effects, c, `${label}: ловушка недоступной команды`);
         this.cmd = null;
       }
     });
-    entries(c.everywhere, `${what}: во всех режимах`, (mc) => this.checkModeCommand(c, mc, `${what}: во всех режимах, команда ${mc.command}`));
+    entries(c.everywhere, `${what}: во всех режимах`, undefined, (mc) => this.checkModeCommand(c, mc, `${what}: во всех режимах, команда ${mc.command}`));
 
     // Warnings (section 11): a mode nothing leads to, a command no mode offers, a command twice over.
     const targets = this.modeTargets(c);
@@ -1482,13 +1493,13 @@ class ModelCheck {
     const offered = [...c.modes.flatMap((m) => (m.commands ?? []).map((x) => x.command)), ...(c.everywhere ?? []).map((x) => x.command)];
     for (const x of all) {
       const covered = offered.some((e) => e === x.address || x.address.startsWith(`${e}/`) || e.startsWith(`${x.address}/`));
-      if (!covered) this.warn(`${what}: команды «${x.path.map((p) => p.name).join(" ")}» нет ни в одном режиме — участник всегда попадёт в ловушку`);
+      if (!covered) this.warn(`${what}: команды «${x.path.map((p) => p.name).join(" ")}» нет ни в одном режиме — участник всегда попадёт в ловушку`, { kind: "consoleCommand", console: c.id, command: x.address });
     }
     const every = new Set((c.everywhere ?? []).map((x) => x.command));
     for (const m of c.modes) {
       for (const mc of m.commands ?? []) {
         if (every.has(mc.command)) {
-          this.warn(`${what}: команда ${mc.command} есть и в режиме «${m.title || m.id}», и во всех режимах — в этом режиме действует команда режима`, { kind: "console", console: c.id, mode: m.id });
+          this.warn(`${what}: команда ${mc.command} есть и в режиме «${m.title || m.id}», и во всех режимах — в этом режиме действует команда режима`, scopeWhere(c, m.id, mc.command, m.commands));
         }
       }
     }
@@ -1750,6 +1761,34 @@ function lineScope(c: ConsoleDef, address: string): ConsoleScope {
 }
 
 /** Every effect of a console's reactions, prompts inside included. */
+/**
+ * The place of a command of a mode in the checks: with the first mode its reactions lead to when it moves the session.
+ *
+ * @param c - The console.
+ * @param mode - The mode, `undefined` for every mode.
+ * @param command - The command address.
+ * @param list - The commands of the mode.
+ * @returns The place.
+ */
+function scopeWhere(c: ConsoleDef, mode: string | undefined, command: string, list: { command: string }[] | undefined): IssueWhere {
+  const mc = (list ?? []).find((x) => x.command === command) as ({ command: string } & Reactions) | undefined;
+  const out: Effect[] = [];
+  const take = (effects: Effect[] | undefined) => {
+    for (const e of effects ?? []) {
+      out.push(e);
+      if ("ask" in e) {
+        for (const b of e.ask.branches ?? []) take(b.effects);
+        take(e.ask.otherwise);
+      }
+    }
+  };
+  for (const b of mc?.branches ?? []) take(b.effects);
+  take(mc?.otherwise);
+  const to = out.map((e) => ("mode" in e && typeof e.mode === "string" && (e.console === undefined || e.console === c.id) ? e.mode : undefined))
+    .find((x): x is string => x !== undefined && x !== mode);
+  return { kind: "consoleScope", console: c.id, ...(mode === undefined ? {} : { mode }), command, ...(to === undefined ? {} : { to }) };
+}
+
 function consoleEffects(c: ConsoleDef): Effect[] {
   const out: Effect[] = [];
   const take = (list: Effect[] | undefined) => {
@@ -1837,7 +1876,7 @@ export interface ScenarioSummary {
   scenes: number;
   images: number;
   fields: number;
-  /** Ways to fail: route traps and «Провал» reactions of the first device. */
+  /** Ways to fail: route traps, «Провал» reactions and console traps of the first device. */
   traps: number;
   /** Goal checks. */
   checks: number;
@@ -1863,6 +1902,15 @@ export function summarizeScenario(input: ScenarioInput): ScenarioSummary {
     for (const z of sc.zones ?? []) count(z);
     for (const k of sc.keys ?? []) count(k);
     for (const p of sc.fields ?? []) count(p.onCommit);
+  }
+  // Console traps (decision 8 of PLAN_sim_console_k2.md): a mode with its own trap for unavailable commands, and a
+  // «Провал» in the reactions of a command — of the consoles that stand on a scene of the device.
+  const placed = new Set((v?.scenes ?? []).flatMap((sc) => (sc.consoles ?? []).map((p) => p.console)));
+  for (const c of input.consoles ?? []) {
+    if (!placed.has(c.id)) continue;
+    fails += c.modes.filter((m) => m.unavailable).length;
+    const own = new Set(c.modes.flatMap((m) => m.unavailable?.effects ?? []));
+    fails += consoleEffects(c).filter((e) => "fail" in e && !own.has(e)).length;
   }
   const routeTraps = (v?.routes ?? []).reduce((n, r) => n + (r.traps?.length ?? 0), 0);
   return {

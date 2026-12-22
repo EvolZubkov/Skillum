@@ -6,6 +6,7 @@
  * Shift+F8.
  */
 import type { Scenario } from "@shared/sim/contract";
+import { commandText } from "../document/consoles";
 import type { IssueWhere, ValidationIssue } from "@shared/sim/validate";
 import { eventOf, eventTitle } from "../reactions/reactions-model";
 import type { Selection } from "../document/selection";
@@ -32,9 +33,8 @@ export function problemTarget(w: IssueWhere): ProblemTarget {
   // Menus have no node of their own in the tree until stage Э7: a description leads to the scenario, a place to its scene.
   if (w.kind === "menu") return { tab: "structure", select: { kind: "scenario" } };
   if (w.kind === "menuPlace") return { tab: "structure", select: { kind: "scene", device: w.device, scene: w.scene } };
-  // Consoles have no node of their own in the tree until stage К2: the same as menus.
-  if (w.kind === "console") return { tab: "structure", select: { kind: "scenario" } };
-  if (w.kind === "consolePlace") return { tab: "structure", select: { kind: "scene", device: w.device, scene: w.scene } };
+  // A console, its mode, a command of its dictionary, a command of a mode, a place: each is a selection of the window
+  // (stage К2, card 17.16) — the console opens with its graph, a command of the dictionary in «Словарь».
   return { tab: "structure", select: w };
 }
 
@@ -84,6 +84,16 @@ export function whereLabel(s: Scenario, w: IssueWhere): string {
       return path("Консоли", c?.title ?? w.console, w.mode !== undefined ? `Режим «${mode?.title ?? w.mode}»` : undefined);
     }
     case "consolePlace": return path(sceneTitle, `Консоль «${s.consoles?.find((c) => c.id === w.console)?.title ?? w.console}»`);
+    // A command of the dictionary reads as typed (card 17.16): «Консоли › systemctl › restart».
+    case "consoleCommand": {
+      const c = s.consoles?.find((x) => x.id === w.console);
+      return path("Консоли", ...(c ? commandText(c, w.command).split(" ") : [w.command]));
+    }
+    case "consoleScope": {
+      const c = s.consoles?.find((x) => x.id === w.console);
+      const mode = w.mode === undefined ? "Во всех режимах" : `Режим «${c?.modes.find((m) => m.id === w.mode)?.title ?? w.mode}»`;
+      return path("Консоли", c?.title ?? w.console, mode, c ? commandText(c, w.command) : w.command);
+    }
   }
 }
 
