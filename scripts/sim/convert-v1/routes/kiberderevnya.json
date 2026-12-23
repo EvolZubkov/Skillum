@@ -1,0 +1,17 @@
+[
+  {
+    "id": "main",
+    "title": "Основной",
+    "rating": 1,
+    "milestones": [
+      { "id": "login", "scene": "login", "on": { "zone": "login-enter" } },
+      { "id": "register", "scene": "home", "on": { "zone": "home-register" } },
+      { "id": "name", "scene": "form", "on": { "field": "name" } },
+      { "id": "arch-pick", "scene": "form", "on": { "zone": "form-arch-pick" } },
+      { "id": "arch", "scene": "form-dir", "on": { "zone": "dir-2" } },
+      { "id": "plot", "scene": "form", "on": { "field": "plot" } },
+      { "id": "save", "scene": "form", "on": { "zone": "form-save" } },
+      { "id": "confirm", "scene": "form-confirm", "on": { "zone": "confirm-ok" } }
+    ]
+  }
+]
