@@ -1,0 +1,21 @@
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1280px;height:800px;font:14px/1.4 "Segoe UI",Arial,sans-serif;color:#1f2532;background:#f3f4f8;overflow:hidden;position:relative}
+.top{position:absolute;left:0;top:0;width:1280px;height:56px;background:#2b3a67;color:#fff;display:flex;align-items:center;padding:0 24px;font-size:18px;font-weight:600}
+.top .u{margin-left:auto;font-size:13px;font-weight:400;opacity:.85}
+.side{position:absolute;left:0;top:56px;width:240px;height:744px;background:#fff;border-right:1px solid #dde0ea;padding-top:16px}
+.side div{height:44px;line-height:44px;padding-left:24px;color:#3b4258}
+.side .on{background:#e8ecf8;color:#2b3a67;font-weight:600}
+.main{position:absolute;left:240px;top:56px;width:1040px;height:744px;padding:28px 32px}
+h1{font-size:22px;font-weight:600;margin-bottom:20px}
+.btn{position:absolute;height:40px;line-height:40px;padding:0 20px;border-radius:6px;background:#2b5bd7;color:#fff;font-weight:600}
+.btn.sec{background:#fff;color:#2b3a67;border:1px solid #c5cbe0;line-height:38px}
+table{width:100%;border-collapse:collapse;background:#fff;margin-top:64px}
+td,th{padding:12px 14px;border-bottom:1px solid #e6e8f0;text-align:left}
+th{color:#6b7288;font-weight:600;font-size:13px}
+.card{background:#fff;border:1px solid #dde0ea;border-radius:8px;padding:20px 24px;width:700px}
+.f{margin-bottom:14px}.f b{display:block;font-size:12px;color:#6b7288;font-weight:600;margin-bottom:4px}
+.f span{display:block;height:34px;line-height:34px;border:1px solid #c5cbe0;border-radius:4px;padding:0 10px;background:#fafbfd}
+.tile{display:inline-block;width:250px;height:110px;background:#fff;border:1px solid #dde0ea;border-radius:8px;margin:0 16px 16px 0;padding:16px}
+.tile b{display:block;font-size:28px;color:#2b3a67}
+.ok{width:620px;margin:120px auto 0;background:#fff;border:1px solid #bfe3cb;border-radius:10px;padding:40px;text-align:center}
+.ok .c{width:64px;height:64px;border-radius:50%;background:#2e9e5b;color:#fff;font-size:36px;line-height:64px;margin:0 auto 16px}
