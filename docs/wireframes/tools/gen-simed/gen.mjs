@@ -3082,11 +3082,12 @@ ${ff('Открытие и закрытие', txt('Правый клик — 1; S
     [ERR_I, `Элемент «${PANO.id}»: плитка 2 шириной 880 px — у всех плиток панорамы одна ширина, ${PANO.w} px`, btn(`${SCENE_TITLE[SCN]} › ${PANO.id}`, { v: 'ghost', s: 's', go: 'scroll-element' })],
     [ERR_I, `Поле «Корреспондент» лежит в прокручиваемом элементе «${PANO.id}»: внутри прокрутки бывают только зоны`, btn(`${SCENE_TITLE[SCN]} › Корреспондент`, { v: 'ghost', s: 's' })],
     [WARN_I, `Элемент «list» на сцене «${SCENE_TITLE['form-exec']}»: изображение не длиннее рамки — прокручивать нечего`, btn(`${SCENE_TITLE['form-exec']} › list`, { v: 'ghost', s: 's', go: 'scroll-element-short' })],
+    [WARN_I, `Зона «Выбрать строку» лежит на прокручиваемом элементе «${PANO.id}», но не внутри него: список под ней прокрутится, а зона останется на месте. Положите её в прокрутку: «Принадлежит элементу» в свойствах зоны`, btn(`${SCENE_TITLE[SCN]} › Выбрать строку`, { v: 'ghost', s: 's' })],
   ]);
   add('scroll-checks', 'Ш10', 'прокрутка: проверки', state({
-    id: 'scroll-checks', head: header({ sub: R2SUB, err: 3, warn: 1, save: 'dirty' }), left: scrollLeft({ kind: 'el', id: PANO.id }),
+    id: 'scroll-checks', head: header({ sub: R2SUB, err: 3, warn: 2, save: 'dirty' }), left: scrollLeft({ kind: 'el', id: PANO.id }),
     center: scrollCenter(0, { sel: true }), right: scrollElPanel(),
-    dock: dock({ open: true, err: 3, warn: 1, list: SCROLL_PROBLEMS }),
+    dock: dock({ open: true, err: 3, warn: 2, list: SCROLL_PROBLEMS }),
   }));
 
   // 18.12–18.13. The test run: the player scrolls the list; a series is one action with its length and cost.
