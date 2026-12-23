@@ -1,7 +1,8 @@
 /**
  * @module demo/lib/runner
  * @description The frame every demo autopilot runs in: the command-line options, the browser and the login, the
- * steps with their prompts for the presenter, the caption plate for a recording, and the editor helpers both demos
+ * steps with their prompts for the presenter, the caption plate that carries the presenter's words for a viewing
+ * without one (`speak()` adds words in the middle of a step, at the moment they are about), and the editor helpers the demos
  * share (the menu bar, DS selects, the panel «Проверки», a new question in a topic, the publication).
  *
  * A demo script declares its steps with `step()` and calls `run()`. Options it understands: `--url`, `--pace
@@ -47,7 +48,7 @@ const SCREENS = screens();
 const SCREEN = opt("monitor", null)
   ? SCREENS[Number(opt("monitor", "1")) - 1]
   : SCREENS.find((m) => !m.primary) ?? SCREENS[0];
-/** Whether a caption plate over the page says what happens: for a recording without the presenter's voice. */
+/** Whether a caption plate over the page carries the presenter's words: for a viewing without the presenter. */
 const CAPTIONS = flag("captions");
 /** The reading pause before each action, as a multiple of the default: `--read 0.5` halves it, `--read 0` drops it. */
 const READ = Number(opt("read", "1"));
@@ -97,6 +98,8 @@ async function done(code = 0) {
 
 /** The caption shown now, so that a tab opened in the middle of a step gets it too. */
 let shownCaption = null;
+/** The heading of the step running now, for the words `speak()` adds in the middle of it. */
+let stepHead = "";
 
 /**
  * Shows a caption in every open tab, when captions are on.
@@ -116,20 +119,38 @@ async function captionNewTabs() {
 }
 
 /**
- * How long a caption stays before its action in the run without stops: long enough to read it.
+ * How long a caption stays before the action it is about: long enough to read the words at an unhurried pace.
  *
  * @param {{ head: string, lines: string[] }} c - The caption.
  * @returns {number} Milliseconds.
  */
 function readingTime(c) {
   const chars = c.lines.join(" ").length;
-  return READ * Math.min(5000, Math.max(1500, 800 + chars * 22));
+  return READ * Math.min(10000, Math.max(2000, 600 + chars * 50));
 }
+
+/**
+ * The presenter's words in the middle of a step, right before the action they are about: printed for the presenter
+ * and, with captions, shown on the plate in place of the step's words, with a pause to read them.
+ *
+ * @param {string} text - The words, in «…» like the `say` of a step.
+ */
+export async function speak(text) {
+  console.log(`  ${C.green}Говорим:${C.off} ${text}`);
+  if (!CAPTIONS) return;
+  const c = { head: stepHead, lines: [unquote(text)] };
+  await caption(c);
+  await new Promise((r) => setTimeout(r, readingTime(c)));
+}
+
+/** The words without their «…». */
+const unquote = (l) => l.replace(/^«(.*)»\.?$/s, "$1");
 
 // ---------- the steps ----------
 
 /**
- * One step of a demo: what the console and the caption say, and the action.
+ * One step of a demo: what happens (`does`, for the console), the presenter's words (`say`: the console and the
+ * caption plate), and the action.
  *
  * @typedef {{ id: string, title: string, does: string, say?: string[], run: () => Promise<void> }} Step
  */
@@ -145,15 +166,16 @@ const steps = [];
 export const step = (s) => { steps.push(s); };
 
 /**
- * The caption of a step: its number and title, what happens, and the presenter's words without the quotes.
+ * The caption of a step: its number and title, and the presenter's words without the quotes; a step without words
+ * shows what happens.
  *
  * @param {number} i - The step's index.
  * @returns {{ head: string, lines: string[] }}
  */
 function stepCaption(i) {
   const s = steps[i];
-  const said = (s.say ?? []).map((l) => l.replace(/^«(.*)»\.?$/s, "$1"));
-  return { head: `Шаг ${i + 1} из ${steps.length} · ${s.title}`, lines: [s.does, ...said] };
+  const said = (s.say ?? []).map(unquote);
+  return { head: `Шаг ${i + 1} из ${steps.length} · ${s.title}`, lines: said.length ? said : [s.does] };
 }
 
 // ---------- editor helpers ----------
@@ -277,6 +299,7 @@ export function questionSteps(q) {
   step({
     id: "q.2", title: "Вопрос: тип и текст задания",
     does: `Тип вопроса — «Сценарий», текст задания: «${q.prompt}».`,
+    say: ["«Тип вопроса — «Сценарий». Текст задания участник увидит над симулятором всё время прохождения»."],
     run: async () => {
       const p = ctx.main;
       await choose({ role: "button", text: "/^(Один ответ|Несколько ответов|Сценарий)$/", within: "[role=dialog]" }, "Сценарий");
@@ -288,6 +311,7 @@ export function questionSteps(q) {
   step({
     id: "q.3", title: "Вопрос: открыть редактор сценария",
     does: "«Открыть редактор сценария»: ящик сохраняет вопрос, редактор открывается в новой вкладке.",
+    say: ["«Сам сценарий собирается в отдельном редакторе. Вопрос сохраняется, редактор открывается в новой вкладке»."],
     run: async () => {
       const p = ctx.main;
       const before = new Set((await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).map((t) => t.id));
@@ -401,6 +425,7 @@ export async function run(o) {
     console.log(`  ${C.bold}Сейчас:${C.off} ${s.does}`);
     for (const line of s.say ?? []) console.log(`  ${C.green}Говорим:${C.off} ${line}`);
     const cap = stepCaption(i);
+    stepHead = cap.head;
     await caption(cap);
     for (;;) {
       const a = await ask();
@@ -409,6 +434,8 @@ export async function run(o) {
       if (CAPTIONS && auto) await new Promise((r) => setTimeout(r, readingTime(cap)));
       try {
         await s.run();
+        // The last words said in the middle of the step stay on the plate a moment after its action.
+        if (CAPTIONS && shownCaption !== cap) await new Promise((r) => setTimeout(r, 1200 * READ));
         await captionNewTabs();
         console.log(`  ${C.green}готово${C.off}`);
         break;

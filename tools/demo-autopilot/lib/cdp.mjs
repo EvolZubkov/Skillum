@@ -51,7 +51,7 @@ const CURSOR_SCRIPT = `(() => {
 })();`;
 
 /**
- * The caption plate drawn over the page for a recording: what the autopilot does now, in words the audience reads.
+ * The caption plate drawn over the page for a viewing without the presenter: the step and the presenter's words.
  * It lets clicks through and starts at the bottom edge with every new caption; when a press lands under it, it moves
  * to the other edge, so the place an action happens in is not hidden (a pointer only passing under it moves nothing).
  *
@@ -78,7 +78,7 @@ const captionScript = (c) => `(() => {
       document.documentElement.appendChild(el);
     }
     el.innerHTML = '<div style="font-weight:600;font-size:13px;letter-spacing:.02em;color:#c9a8ff;margin-bottom:4px">'
-      + esc(c.head) + '</div>' + c.lines.map((l, i) => '<div style="' + (i ? 'margin-top:6px;color:#d8d4e4;font-style:italic' : '')
+      + esc(c.head) + '</div>' + c.lines.map((l, i) => '<div style="font-size:18px' + (i ? ';margin-top:6px' : '')
       + '">' + esc(l) + '</div>').join('');
     place(el);
   };

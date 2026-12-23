@@ -13,7 +13,7 @@
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { choose, clickUntil, closeChecks, menu, page, publishStep, questionSteps, run, step } from "./lib/runner.mjs";
+import { choose, clickUntil, closeChecks, menu, page, publishStep, questionSteps, run, speak, step } from "./lib/runner.mjs";
 import config from "./console.config.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -273,6 +273,7 @@ step({
 step({
   id: "c.3", title: "Консоль: на сцене",
   does: `«Вставка › Консоль › ${config.console.title}» ставит консоль на сцену; рамка — поверх окна терминала на скриншоте.`,
+  say: ["«Ставим консоль на сцену ровно поверх окна терминала на скриншоте: участник будет печатать прямо в нём»."],
   run: async () => {
     const p = page();
     await menu("Вставка", "Консоль", config.console.title);
@@ -322,6 +323,7 @@ step({
 step({
   id: "c.7", title: "Словарь: no shutdown, end, write memory",
   does: "Ещё три команды: «no shutdown», «end» и «write memory».",
+  say: ["«Ещё три команды: включить интерфейс, выйти из настройки и сохранить конфигурацию. Словарь готов»."],
   run: async () => {
     for (const c of config.commands.filter((x) => ["no", "end", "write"].includes(x.name))) await addCommand(c);
   },
@@ -350,6 +352,7 @@ step({
       await fill("Название", config.modes[i].title);
       await fill("Приглашение", config.modes[i].prompt);
     }
+    await speak("«Режимы связаны стрелками-командами. Раскладываем граф, чтобы он читался слева направо».");
     await p.click({ role: "button", label: "Упорядочить автоматически" });
     await p.beat(500);
     await p.click({ role: "button", label: "Вписать в окно", disabled: false });
@@ -384,6 +387,7 @@ step({
 step({
   id: "c.10", title: "Переходы",
   does: config.transitions.map((t) => `«${t.command}»: «${config.modes[t.from].title}» → «${config.modes[t.to].title}»`).join("; ") + ". Тянуть от точки на краю выделенного режима к другому режиму.",
+  say: ["«Остальные переходы рисуются так же: тянем стрелку от режима к режиму и подписываем её командой. Команду вне её режима система не поймёт — как настоящая»."],
   run: async () => {
     for (const t of config.transitions) {
       await link(t.from, t.to, t.command);
@@ -411,6 +415,7 @@ step({
 step({
   id: "c.12", title: "write memory: конец работы",
   does: `В режиме «${config.modes[1].title}» команда на месте «write memory»: печатает «Building configuration... [OK]» и завершает прогон — дальше решают проверки цели.`,
+  say: ["«Сохранение конфигурации — конец работы. Здесь прогон завершается, и цель проверяет, что получилось»."],
   run: async () => {
     await onSpot(1, "write memory");
     await addPrint(config.saved);
@@ -446,19 +451,29 @@ step({
     await p.beat(1000);
     const f = await consoleField();
     await p.clickAt(f.x, f.y);
+    const cues = {
+      enabel: "«Сначала опечатка: такой команды система не знает и ответит, как настоящий маршрутизатор».",
+      cisko: "«Теперь неверный пароль: доступ не дан, а в протоколе останется только, что ответ был неверным».",
+      cisco: "«Верный пароль — участник в привилегированном режиме».",
+      "configure terminal": "«Дальше правильная настройка: режим конфигурации, интерфейс, адрес и включение».",
+      "write memory": "«Сохраняем конфигурацию — и прогон завершается»."
+    };
     for (const line of config.session) {
+      if (cues[line]) await speak(cues[line]);
       await p.type(line);
       await p.beat(300);
       await p.press("Enter");
       await p.beat(900);
     }
     await p.find({ text: "Прогон завершён" }, 10000);
+    await speak("«Цель достигнута. В протоколе — каждая команда, опечатка и неверный пароль отдельными строками».");
   },
 });
 
 step({
   id: "c.15", title: "К редактированию",
   does: "Закрыть прогон: «К редактированию».",
+  say: ["«Возвращаемся в редактор: сценарий проверен прогоном, осталось опубликовать»."],
   run: async () => { await page().click({ role: "button", text: "К редактированию" }); },
 });
 

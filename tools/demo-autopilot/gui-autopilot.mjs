@@ -14,7 +14,7 @@
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { choose, clickUntil, closeChecks, ctx, menu, page, publishStep, questionSteps, run, step } from "./lib/runner.mjs";
+import { choose, clickUntil, closeChecks, ctx, menu, page, publishStep, questionSteps, run, speak, step } from "./lib/runner.mjs";
 import config from "./gui.config.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -415,6 +415,7 @@ step({
 step({
   id: "m.2", title: "Меню: строка меню",
   does: `«Меню» › «+» › «Строка меню»: «${config.menu.bar.title}» с пунктом «${config.menu.bar.item}» (${config.menu.bar.key}), подменю — «${config.menu.drop.title}».`,
+  say: ["«Строка меню — верхний уровень. Её пункт «Заявка» открывает тот выпадающий уровень, который мы только что описали»."],
   run: async () => {
     await describeMenu("Строка меню", config.menu.bar.title, [{ title: config.menu.bar.item, key: config.menu.bar.key, submenu: config.menu.drop.title }]);
   },
@@ -434,6 +435,7 @@ step({
 step({
   id: "m.4", title: "Меню: картинка выпадающего уровня",
   does: `«Выбрать картинку» у пункта «${config.menu.bar.item}» › «${config.menu.drop.media}»; место уровня — под пунктом; «Расставить рамки» — три пункта уровня.`,
+  say: ["«Раскрытое меню — это скриншот раскрытого меню. Ставим его под пунктом и отмечаем, где на нём каждый пункт»."],
   run: async () => {
     const p = page();
     await p.click({ role: "button", text: "Выбрать картинку", within: PANEL });
@@ -539,6 +541,7 @@ step({
 step({
   id: "f.5", title: "Поле «Цель поездки»",
   does: `«Место поля (F)» — обвести поле цели › «Новое поле» › «Текст» «${config.purpose.title}». Реакция на ввод: «Скрыть» сообщение об ошибке.`,
+  say: ["«Поле цели поездки обязательное. Как только участник начинает его заполнять, сообщение об ошибке прячется»."],
   run: async () => {
     await placeField(config.purpose.frame, { kind: "Текст", title: config.purpose.title });
     await openFieldDef(config.purpose.title);
@@ -659,8 +662,10 @@ step({
     await clickUntil({ role: "button", label: "Тестовый прогон", disabled: false }, { sel: ".tb-simed-run__player" });
     await p.beat(1200);
     const m = config.menu;
+    await speak("«Новую заявку открываем через меню, как сделал бы сотрудник».");
     await tap(m.bar.frame);
     await tap(m.drop.items[0].frame);
+    await speak("«Город выбираем из выпадающего списка, даты вводим цифрами — точки ставит маска».");
     await tap(config.city.frame);
     await tap(config.city.rows[config.city.options.indexOf(config.city.correct)]);
     for (const d of config.dates) {
@@ -670,27 +675,33 @@ step({
       await p.beat(500);
     }
     // Tab from the last date is on «Транспорт»: the arrows go through the options, the verdict comes on leaving.
+    await speak("«Транспорт — стрелками. Проходим мимо «Самолёта» к «Поезду»: оценивается только то, на чём остановились».");
     await p.press("ArrowDown");
     await p.beat(600);
     await p.press("ArrowUp");
     await p.beat(600);
     await tap(config.hotel.frame, 0.1);
+    await speak("«Отмечаем гостиницу и сохраняем черновик сочетанием Ctrl+S».");
     await p.press("s", { ctrl: true });
     await p.beat(2500);
+    await speak("«А теперь ошибка нарочно: отправляем без цели поездки».");
     await tap(config.zones.sendFrame);
     await p.beat(800);
+    await speak("«Форма не ушла и показала ошибку. Заполняем цель и отправляем клавишей Enter».");
     await tap(config.purpose.frame);
     await p.type(config.purpose.value);
     await p.press("Tab");
     await p.beat(400);
     await p.press("Enter");
     await p.find({ text: "Прогон завершён" }, 10000);
+    await speak("«Заявка отправлена, проверки цели пройдены. В протоколе — каждое действие, включая нарочную ошибку».");
   },
 });
 
 step({
   id: "r.2", title: "К редактированию",
   does: "Закрыть прогон: «К редактированию».",
+  say: ["«Возвращаемся в редактор: сценарий проверен прогоном, осталось опубликовать»."],
   run: async () => { await page().click({ role: "button", text: "К редактированию" }); },
 });
 

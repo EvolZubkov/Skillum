@@ -11,7 +11,7 @@
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { choose, clickUntil, closeChecks, menu, page, publishStep, questionSteps, run, step } from "./lib/runner.mjs";
+import { choose, clickUntil, closeChecks, menu, page, publishStep, questionSteps, run, speak, step } from "./lib/runner.mjs";
 import config from "./demo.config.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -136,7 +136,9 @@ config.scenes.forEach((sc, i) => {
   step({
     id: "2.3", title: `Сцена ${i + 1}: зона «${sc.zone.name}»`,
     does: `Сцена «${sc.scene}». Инструмент «Прямоугольная зона (R)» — обвести «${sc.zone.name}», назвать зону.`,
-    say: i === 0 ? ["«Зона — это то, что в настоящей системе кликабельно. Клик мимо зон — промах, он попадёт в аналитику»."] : undefined,
+    say: i === 0
+      ? ["«Зона — это то, что в настоящей системе кликабельно. Клик мимо зон — промах, он попадёт в аналитику»."]
+      : [`«Следующий экран — та же работа: обводим «${sc.zone.name}», куда участник должен кликнуть здесь».`],
     run: async () => {
       const p = page();
       await selectScene(sc.scene);
@@ -159,7 +161,9 @@ config.scenes.forEach((sc, i) => {
   step({
     id: "2.3", title: `Сцена ${i + 1}: реакции зоны «${sc.zone.name}»`,
     does: `Правый клик по зоне › «Реакции…» › «Добавить реакцию»: ${sc.reactions.map(rxWords).join("; ")}.`,
-    say: sc.reactions.some((r) => r.kind === "operation") ? ["«Операция — это факт, который мы проверяем в конце: письмо зарегистрировано»."] : undefined,
+    say: sc.reactions.some((r) => r.kind === "operation")
+      ? ["«Операция — это факт, который мы проверяем в конце: письмо зарегистрировано»."]
+      : ["«Реакция говорит, что происходит после клика. Здесь — переход на следующий экран, как в настоящей системе»."],
     run: async () => {
       const p = page();
       const [x, y, w, h] = sc.zone.frame;
@@ -175,6 +179,7 @@ config.scenes.forEach((sc, i) => {
 step({
   id: "2.3", title: `Сцена «${config.finalScene}»: финал`,
   does: `Сцена «${config.finalScene}» › «Сделать финальной»: на входе в неё прогон завершается, исход решают проверки цели.`,
+  say: ["«Последний экран делаем финальным: как только участник на него попал, прогон заканчивается, а исход решают проверки цели»."],
   run: async () => {
     await selectScene(config.finalScene);
     await page().click({ role: "button", text: "Сделать финальной" });
@@ -184,6 +189,7 @@ step({
 step({
   id: "2.3", title: "Выходы со сцены",
   does: "«Вид › Показывать выходы со сцены»: справа от скриншота видно, куда ведёт каждая зона.",
+  say: ["«Справа от скриншота видно, куда ведёт каждая зона. Так связи между экранами проверяются без прогона»."],
   run: async () => {
     await selectScene(config.scenes[config.scenes.length - 1].scene);
     const p = page();
@@ -214,6 +220,7 @@ step({
 step({
   id: "2.5", title: "Маршрут: новый",
   does: "«Вставка › Маршрут». Новый маршрут пуст и выделен в дереве.",
+  say: ["«Создаём маршрут — правильный путь через систему. Рисовать его руками не нужно: его можно записать»."],
   run: async () => { await closeChecks(); await menu("Вставка", "Маршрут"); },
 });
 
@@ -226,6 +233,7 @@ step({
     await menu("Сценарий", "Записать маршрут");
     await p.find({ text: "идёт запись" });
     await p.beat(800);
+    await speak("«Идёт запись. Проходим путь сами: каждый клик становится вехой маршрута».");
     for (let i = 0; i < config.scenes.length; i += 1) await clickZoneInPlayer(i);
   },
 });
@@ -233,6 +241,7 @@ step({
 step({
   id: "2.5", title: "Маршрут: остановить запись",
   does: "«Остановить запись». Маршрут открывается на карте с вехами.",
+  say: ["«Запись остановлена. На карте видны вехи маршрута по порядку — по ним плеер подсказывает и считает эффективность»."],
   run: async () => {
     await page().click({ role: "button", text: "Остановить запись" });
     await page().beat(1200);
@@ -251,6 +260,7 @@ step({
     await p.beat(1000);
     for (let i = 0; i < config.scenes.length; i += 1) {
       if (i === config.miss.sceneIndex) {
+        await speak("«Нарочно кликаем мимо кнопки — так ошибся бы участник».");
         const m = await playerPoint(...config.miss.point);
         await p.clickAt(m.x, m.y);
         await p.beat(900);
@@ -258,12 +268,14 @@ step({
       await clickZoneInPlayer(i);
     }
     await p.find({ text: "Прогон завершён" }, 10000);
+    await speak("«Прогон завершён. Справа итог: результат, эффективность и протокол, где промах стоит отдельной строкой».");
   },
 });
 
 step({
   id: "2.6", title: "К редактированию",
   does: "Закрыть прогон: «К редактированию».",
+  say: ["«Возвращаемся в редактор: сценарий проверен прогоном, осталось опубликовать»."],
   run: async () => { await page().click({ role: "button", text: "К редактированию" }); },
 });
 

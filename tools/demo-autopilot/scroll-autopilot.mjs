@@ -18,7 +18,7 @@
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { choose, clickUntil, closeChecks, ctx, menu, page, publishStep, questionSteps, run, step } from "./lib/runner.mjs";
+import { choose, clickUntil, closeChecks, ctx, menu, page, publishStep, questionSteps, run, speak, step } from "./lib/runner.mjs";
 import config from "./scroll.config.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -273,6 +273,7 @@ step({
 step({
   id: "s.5", title: "Реакция зоны: карточка",
   does: `«Реакции» › «Добавить реакцию»: «Перейти на сцену» › «${config.scenes.card}». На входе в карточку операция «Карточка открыта» и завершение прогона уже стоят в архиве.`,
+  say: ["«Клик по строке открывает карточку контрагента. На входе в карточку операция «Карточка открыта» и конец прогона уже стоят в архиве»."],
   run: async () => {
     const p = page();
     if (!(await p.has({ role: "button", text: "Добавить реакцию", within: PANEL }))) {
@@ -346,6 +347,7 @@ step({
     await closeChecks();
     await clickUntil({ role: "button", label: "Тестовый прогон", disabled: false }, { sel: ".tb-simed-run__player" });
     await p.beat(1500);
+    await speak("«Ищем «Северный ветер» глазами на первом экране — его нет. Кликаем по похожим строкам».");
     for (const f of config.misses) {
       const c = await playerPoint(f[0] + f[2] * 0.25, f[1] + f[3] / 2);
       await p.clickAt(c.x, c.y);
@@ -359,12 +361,14 @@ step({
       return false;
     })();
     if (!hinted) throw new Error(`нет подсказки «${config.hintWords}»`);
-    await p.beat(2500);
+    await speak(`«Два промаха подряд — и плеер подсказывает: «${config.hintWords}». Он обводит рамку списка, потому что строка за прокруткой».`);
+    await p.beat(1000);
     // The wheel goes a screen past the row: a person overshoots, then comes back by the keys.
     const [ax, ay, aw, ah] = config.area;
     const mid = await playerPoint(ax + aw / 2, ay + ah / 2);
     await wheel(mid, rowShift() + ah, 120, 70);
     await p.beat(1500);
+    await speak("«Колесом проскочили нужную строку. Возвращаемся клавишами: PgUp — на экран вверх, стрелка — на строку».");
     await p.press("PageUp");
     await p.beat(900);
     await p.press("ArrowUp");
@@ -372,12 +376,14 @@ step({
     await clickTargetRow();
     await p.find({ text: "Прогон завершён" }, 10000);
     await p.beat(1500);
+    await speak("«Карточка открыта, цель достигнута. В протоколе прокрутка — отдельное действие: куда, на сколько экранов, каким способом и по какой цене».");
   },
 });
 
 step({
   id: "r.2", title: "К редактированию",
   does: "Закрыть прогон: «К редактированию».",
+  say: ["«Возвращаемся в редактор: сценарий проверен прогоном, осталось опубликовать»."],
   run: async () => { await page().click({ role: "button", text: "К редактированию" }); },
 });
 
