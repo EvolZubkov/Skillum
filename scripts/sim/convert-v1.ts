@@ -9,7 +9,8 @@
  * folder. The archive is what the author then uploads into the question's draft.
  *
  * Images come from the instance the scenario lives on: `--server <origin> --login <email>`, the password in
- * the `SIM_PASSWORD` environment variable (`/api/media/<id>` needs a session). `--placeholder-media` draws a
+ * the `SIM_PASSWORD` environment variable (`/api/media/<id>` needs a session); `--header "Name: value"` adds a request
+ * header, e.g. `X-Forwarded-Proto: https` for a stand reached by its address. `--placeholder-media` draws a
  * grey image of the declared size instead — for a local check of the translation only, never for upload.
  *
  * Usage:
@@ -32,7 +33,18 @@ const opt = (name: string): string | undefined => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
 };
-const VALUED = new Set(["--routes", "--out", "--server", "--login"]);
+const VALUED = new Set(["--routes", "--out", "--server", "--login", "--header"]);
+/**
+ * Extra request headers, `--header "Name: value"`, repeatable. A stand reached by its address instead of its HTTPS
+ * domain needs `X-Forwarded-Proto: https`, or the secure session cookie is never set.
+ */
+const extraHeaders: Record<string, string> = Object.fromEntries(
+  args.flatMap((a, i) => (a === "--header" && args[i + 1] ? [args[i + 1]] : [])).map((h) => {
+    const at = h.indexOf(":");
+    return [h.slice(0, at).trim(), h.slice(at + 1).trim()];
+  }),
+);
+
 const positional = args.filter((a, i) => !a.startsWith("--") && !VALUED.has(args[i - 1] ?? ""));
 
 function usage(message: string): never {
@@ -81,7 +93,7 @@ function placeholderPng(w: number, h: number): Buffer {
 async function login(server: string, email: string, password: string): Promise<string> {
   const res = await fetch(`${server}/api/auth/login`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { ...extraHeaders, "Content-Type": "application/json" },
     body: JSON.stringify({ email, password }),
   });
   if (!res.ok) throw new Error(`Вход не удался: ${res.status}`);
@@ -116,7 +128,7 @@ async function main(): Promise<void> {
     const cookie = await login(server!, email!, password);
     for (const m of items) {
       const url = /^https?:/.test(m.file) ? m.file : `${server}${m.file}`;
-      const res = await fetch(url, { headers: { Cookie: cookie } });
+      const res = await fetch(url, { headers: { ...extraHeaders, Cookie: cookie } });
       if (!res.ok) throw new Error(`Изображение ${m.id}: ${res.status}`);
       bytes.set(m.id, Buffer.from(await res.arrayBuffer()));
     }

@@ -10,7 +10,7 @@
  *
  * Usage:
  * `npx tsx scripts/sim/apply-archive.ts --server <origin> --login <email> --question <id> --archive <zip>
- *   [--test <id>] [--write]`, the password in the `SIM_PASSWORD` environment variable.
+ *   [--test <id>] [--write] [--header "Name: value"]`, the password in the `SIM_PASSWORD` environment variable.
  *
  * Exit code 1 on any refusal; the step that refused is named.
  */
@@ -40,11 +40,23 @@ const archive = need("--archive");
 const testId = opt("--test");
 const write = args.includes("--write");
 
+/**
+ * Extra request headers, `--header "Name: value"`, repeatable. A stand reached by its address instead of its HTTPS
+ * domain needs `X-Forwarded-Proto: https`, or the secure session cookie is never set.
+ */
+const extraHeaders: Record<string, string> = Object.fromEntries(
+  args.flatMap((a, i) => (a === "--header" && args[i + 1] ? [args[i + 1]] : [])).map((h) => {
+    const at = h.indexOf(":");
+    return [h.slice(0, at).trim(), h.slice(at + 1).trim()];
+  }),
+);
+
+
 let cookie = "";
 
 /** One API call with the session; a non-2xx answer stops the script with the step's name. */
 async function call(step: string, method: string, url: string, body?: unknown): Promise<Record<string, unknown>> {
-  const init: RequestInit = { method, headers: { Cookie: cookie } };
+  const init: RequestInit = { method, headers: { ...extraHeaders, Cookie: cookie } };
   if (body instanceof FormData) init.body = body;
   else if (body !== undefined) {
     init.body = JSON.stringify(body);
@@ -78,7 +90,7 @@ async function main(): Promise<void> {
 
   const res = await fetch(`${server}/api/auth/login`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { ...extraHeaders, "Content-Type": "application/json" },
     body: JSON.stringify({ email, password }),
   });
   if (!res.ok) {
@@ -86,6 +98,10 @@ async function main(): Promise<void> {
     process.exit(1);
   }
   cookie = res.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+  if (!cookie) {
+    console.error("Вход: сервер не выдал сессию (по адресу без HTTPS нужен --header \"X-Forwarded-Proto: https\")");
+    process.exit(1);
+  }
 
   // ── What is there now ──
   const draft = await call("Черновик вопроса", "GET", `/api/questions/${questionId}/scenario-draft`);
