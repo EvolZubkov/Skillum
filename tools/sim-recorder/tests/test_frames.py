@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import unittest
 
-from skillum_recorder.frames import Frame, FrameSelector
+from skillum_recorder.frames import REPEAT_MS, Frame, FrameSelector
 
 
 def frame(t: int, value: int = 0) -> Frame:
@@ -40,6 +40,40 @@ class FrameSelectorTest(unittest.TestCase):
         selector.observe(frame(0, 0))
         for i, t in enumerate(range(200, 3000, 200)):
             self.assertEqual(selector.observe(frame(t, i + 1)), [])
+
+    def test_blinking_cursor_after_a_change_settles(self) -> None:
+        # The scroll ends at 400; then the cursor flips between two images every 400 ms.
+        selector = FrameSelector(settle_ms=600)
+        selector.observe(frame(0, 1))
+        triggers = []
+        for t, value in ((200, 2), (400, 3), (600, 4), (800, 4), (1000, 3), (1200, 3), (1400, 4), (1600, 4)):
+            triggers += [(p.trigger, t) for p in selector.observe(frame(t, value))]
+        self.assertEqual(triggers, [("settle", 1200)])  # 600 ms after the last new image (4 at 600)
+
+    def test_blinking_alone_picks_nothing(self) -> None:
+        selector = FrameSelector(settle_ms=600)
+        selector.observe(frame(0, 1))
+        selector.observe(frame(400, 2))  # the cursor's other image is new once
+        triggers = []
+        for i, t in enumerate(range(800, 6000, 400)):
+            triggers += [p.trigger for p in selector.observe(frame(t, 1 + i % 2))]
+        self.assertEqual(triggers, ["settle"])  # once, for the first flip, then never again
+
+    def test_looping_spinner_settles(self) -> None:
+        selector = FrameSelector(settle_ms=600)
+        selector.observe(frame(0, 9))
+        triggers = []
+        for i, t in enumerate(range(200, 3000, 200)):
+            triggers += [(p.trigger, t) for p in selector.observe(frame(t, 1 + i % 4))]
+        self.assertEqual(triggers, [("settle", 1400)])  # 600 ms after the fourth phase first showed
+
+    def test_an_image_older_than_the_repeat_window_is_new(self) -> None:
+        selector = FrameSelector(settle_ms=600)
+        selector.observe(frame(0, 1))
+        selector.observe(frame(200, 2))
+        self.assertEqual([p.trigger for p in selector.observe(frame(800, 2))], ["settle"])
+        self.assertEqual(selector.observe(frame(1000 + REPEAT_MS, 1)), [])  # back to 1, but long ago
+        self.assertEqual([p.trigger for p in selector.observe(frame(1600 + REPEAT_MS, 1))], ["settle"])
 
     def test_timer(self) -> None:
         selector = FrameSelector(settle_ms=0, every_ms=1000)

@@ -6,6 +6,12 @@ every polled frame and picks the ones that the signals of the specification sele
 frame. It also keeps a short ring buffer so that a click or a key can be paired with the
 last frame captured BEFORE it, which is what the user was looking at.
 
+"Screen settled" means that no NEW image appeared for ``settle_ms``. An image seen during
+the last :data:`REPEAT_MS` is not new: a blinking text cursor, a looping spinner or a
+hover glow flip between a few images forever, and a rule "unchanged for 600 ms" would never
+fire while one of them is on the screen (the cursor of Windows blinks every 530 ms). A
+scroll, an opened menu or a loaded page produce images not seen before.
+
 Duplicates are not this module's concern: :class:`skillum_recorder.journal.Recording`
 drops a picked frame whose pixels were already saved.
 
@@ -16,7 +22,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Deque, List, Optional, Tuple
+from typing import Deque, Dict, List, Optional, Tuple
 
 #: Trigger names written into ``frames[].trigger``.
 TRIGGER_START = "start"
@@ -28,6 +34,9 @@ TRIGGER_KEY = "key"
 
 Rect = Tuple[int, int, int, int]
 """A rectangle ``(x, y, w, h)`` in physical pixels."""
+
+#: An image seen again within this time is a repeat (blinking, looping), not a change.
+REPEAT_MS = 2000
 
 
 @dataclass
@@ -110,8 +119,8 @@ class FrameSelector:
     """Pick frames from the polled stream by the start, settle and timer signals.
 
     Args:
-        settle_ms: How long the image must stay unchanged after a change before it is
-            picked; ``0`` disables the signal.
+        settle_ms: How long no new image must appear after a change before the frame is
+            picked; ``0`` disables the signal. Repeats within :data:`REPEAT_MS` are not new.
         every_ms: Timer interval; ``0`` disables the timer.
         ring_ms: How far back the ring buffer reaches for :meth:`frame_before`.
     """
@@ -125,12 +134,15 @@ class FrameSelector:
         self._dirty = False
         self._changed_at = 0
         self._timer_at = 0
+        #: Image key -> when it was last seen, for images of the last REPEAT_MS.
+        self._seen: Dict[Tuple[int, int, int], int] = {}
 
     def reset(self) -> None:
         """Forget everything, as after a change of target: the next frame is a start frame."""
         self._ring.clear()
         self._last = None
         self._dirty = False
+        self._seen.clear()
 
     def observe(self, frame: Frame) -> List[Pick]:
         """Take one polled frame and return the picks it causes.
@@ -145,10 +157,12 @@ class FrameSelector:
         if self._last is None:
             picks.append(Pick(frame, TRIGGER_START))
             self._timer_at = frame.t
+            self._remember(frame)
         elif not frame.same_image(self._last):
-            self._dirty = True
-            self._changed_at = frame.t
-        elif self._dirty and self.settle_ms and frame.t - self._changed_at >= self.settle_ms:
+            if self._remember(frame):
+                self._dirty = True
+                self._changed_at = frame.t
+        if self._dirty and self.settle_ms and frame.t - self._changed_at >= self.settle_ms:
             picks.append(Pick(frame, TRIGGER_SETTLE))
             self._dirty = False
         if self.every_ms and self._last is not None and frame.t - self._timer_at >= self.every_ms:
@@ -159,6 +173,17 @@ class FrameSelector:
         while len(self._ring) > 1 and frame.t - self._ring[0].t > self.ring_ms:
             self._ring.popleft()
         return picks
+
+    def _remember(self, frame: Frame) -> bool:
+        """Note an image as seen now; return whether it was not seen in the last REPEAT_MS."""
+        for key in [k for k, seen in self._seen.items() if frame.t - seen > REPEAT_MS]:
+            del self._seen[key]
+        # hash() of bytes is cached on the object and far cheaper than a digest; a collision
+        # would only make a change look like a repeat for a moment.
+        key = (frame.width, frame.height, hash(frame.pixels))
+        new = key not in self._seen
+        self._seen[key] = frame.t
+        return new
 
     def frame_before(self, t: int) -> Optional[Frame]:
         """Return the last frame captured strictly before a moment.

@@ -2,7 +2,7 @@
 
 It has what a walkthrough of a real system has, with content we control: a native menu
 bar (``#32768`` menus), the native "Save as" dialog (``#32770``), a drop-down list (a popup
-window of its own), a text field and a button. With ``--toast`` it is instead a foreign
+window of its own), a text field, a button and a list that scrolls with the wheel. With ``--toast`` it is instead a foreign
 "notification" that lies over another window; with ``--fullscreen`` it covers its monitor,
 so that a recording of the whole screen shows nothing but the fixture.
 
@@ -66,7 +66,10 @@ def main() -> None:
     combo.grid(row=1, column=1, pady=8)
     button = ttk.Button(frame, text="Сохранить", command=lambda: messagebox.showinfo("Готово", "Карточка сохранена", parent=root))
     button.grid(row=2, column=1, sticky="e", pady=16)
-    ttk.Label(frame, text=" " * 80).grid(row=3, column=0, columnspan=2, pady=120)
+    journal = tk.Listbox(frame, height=12, width=48, activestyle="none")
+    for number in range(1, 61):
+        journal.insert("end", "Документ № %d от 23.12.2026" % number)
+    journal.grid(row=3, column=0, columnspan=2, sticky="we", pady=8)
 
     def controls() -> dict:
         def centre(widget: tk.Widget) -> list:
@@ -76,6 +79,7 @@ def main() -> None:
             "entry": centre(entry),
             "combo": centre(combo),
             "button": centre(button),
+            "list": centre(journal),
             # The menu bar is not a Tk widget: "Файл" is its first item, at the top left of the client area.
             "menu": [root.winfo_rootx() + 24, root.winfo_rooty() - 12],
         }

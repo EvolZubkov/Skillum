@@ -187,8 +187,14 @@ def walk(out_dir: str, extra: list) -> str:
         time.sleep(1.5)
         driver.press("Enter")
         time.sleep(1.0)
-        driver.wheel(*ctl["entry"], clicks=1)
-        time.sleep(1.0)
+        # The text cursor blinks in the field while the list scrolls: the screen never stays
+        # unchanged for 600 ms, yet the settled frame after the scroll must be saved.
+        driver.click(*ctl["entry"])
+        time.sleep(0.8)
+        for _ in range(3):
+            driver.wheel(*ctl["list"], clicks=2)
+            time.sleep(0.15)
+        time.sleep(2.0)
         driver.press("Ctrl", "Shift", "Alt", "D", guarded=False)
         lines.wait("Сохранено:", timeout=30)
         recorder.wait(10)
@@ -208,8 +214,12 @@ def check(bundle: str) -> list:
     by_id = {f["id"]: f for f in frames}
     enters = [e for e in events if e["type"] == "key" and e["keys"] == "Enter"]
     box = by_id.get(enters[-1].get("frame")) if enters else None
+    wheels = [e for e in events if e["type"] == "wheel" and e.get("inside")]
+    after = [f for f in frames if wheels and f["trigger"] == "settle" and f["t"] > wheels[-1]["t"]]
     checks = [("message box: in the frame or flagged overflow",
-               box is not None and (box["overflow"] or any(w["kind"] == "dialog" for w in box["windows"])))]
+               box is not None and (box["overflow"] or any(w["kind"] == "dialog" for w in box["windows"]))),
+              ("the wheel scrolled the list: %d events inside" % len(wheels), len(wheels) >= 3),
+              ("a settled frame after the scroll, with the text cursor blinking", bool(after))]
     return report(data, checks + common(data, names, {"menu", "dialog", "popup"}))
 
 
