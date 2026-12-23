@@ -122,8 +122,16 @@ const PX_TOL = 20;
 const INK = 30;
 /** Columns and rows this close to the background are the list's blank margin. */
 const MARGIN_TOL = 8;
-/** The margin of the list is taken in no further than this beyond the box of changes. */
+/**
+ * The margin of the list is taken in no further than this beyond the box of changes, unless it runs into an edge (see
+ * {@link MARGIN_FAR}).
+ */
 const MARGIN_REACH = 24;
+/**
+ * A margin that ends in an edge — a column off the list's background: its border, the window — is taken in up to this
+ * share of the area's width beyond the box: a short last column of a table leaves the list's edge far from its text.
+ */
+const MARGIN_FAR = 0.25;
 
 /** A luminance plane. */
 interface Lum {
@@ -340,11 +348,25 @@ function seamOf(c: ShiftFit[], h: number): Seam {
 /** Class of a column or row of the area: it moves with the list, it does not, or it says nothing. */
 type Vote = 1 | -1 | 0;
 
+/** The longest «does not move» stretch {@link runOf} reads as noise when it sits between lines that do not object. */
+const LONE_STILL = 2;
+
 /**
  * The longest run without a «does not move» vote, trimmed to the votes that move; `within`, when given, lets the run
- * keep its silent ends inside that span — blank lines of the list say nothing, yet they belong to it.
+ * keep its silent ends inside that span — blank lines of the list say nothing, yet they belong to it. A stretch of at
+ * most {@link LONE_STILL} such votes inside the run says nothing either: at a fractional scale of the screen the edge of
+ * the list falls in the middle of a pixel line, the line is the list blended with the window, and the line its partner
+ * is compared with objects. A fixed header or footer is tens of lines and still cuts the run.
  */
-function runOf(votes: Vote[], within?: [number, number]): [number, number] | null {
+function runOf(raw: Vote[], within?: [number, number]): [number, number] | null {
+  const votes = raw.slice();
+  for (let i = 0; i < votes.length;) {
+    if (votes[i] >= 0) { i += 1; continue; }
+    let j = i;
+    while (j < votes.length && votes[j] < 0) j += 1;
+    if (i > 0 && j < votes.length && j - i <= LONE_STILL) votes.fill(0, i, j);
+    i = j;
+  }
   let best: [number, number] | null = null;
   let whole: [number, number] = [0, 0];
   let bestGood = 0;
@@ -426,7 +448,8 @@ function rowVotes(pairs: Pair[], box: Rect, known: Rect, bg: number): Vote[] {
 /**
  * Widens a span across the axis over the margin of the list: lines mostly of its background in every frame. Inside the
  * box of changes it goes as far as such lines go — up to the scroll bar next to the list — and beyond the box no further
- * than {@link MARGIN_REACH}, so a list on a background of its own colour does not swallow the window. Along the axis
+ * than {@link MARGIN_REACH}, so a list on a background of its own colour does not swallow the window, unless the margin
+ * ends in an edge of the list within {@link MARGIN_FAR} (the caller decides by the limits it gives). Along the axis
  * the area is not widened: a still blank row there cannot be told from the window below the list, and rows that do not
  * move would spoil every overlap.
  */
@@ -468,9 +491,16 @@ function areaOf(ls: Lum[], box: Rect): { area: Rect; changing: Rect[]; fixed: Re
   }
   const { w } = ls[0];
   const colLine = (l: Lum, x: number) => { const out: number[] = []; for (let y = area.y; y < area.y + area.h; y += 1) out.push(l.v[y * l.w + x]); return out; };
-  const min = Math.max(0, Math.min(box.x, area.x) - MARGIN_REACH);
-  const max = Math.min(w, Math.max(box.x + box.w, area.x + area.w) + MARGIN_REACH);
-  const [x0, x1] = widen(ls, area.x, area.x + area.w, min, max, bg, colLine);
+  // The margin is taken in up to the far limit, and kept past the old reach only when it stopped at an edge before the
+  // far limit: a margin that runs on to it may be a window of the list's own colour.
+  const left = Math.min(box.x, area.x);
+  const right = Math.max(box.x + box.w, area.x + area.w);
+  const far = Math.max(MARGIN_REACH, Math.round(area.w * MARGIN_FAR));
+  const farMin = Math.max(0, left - far);
+  const farMax = Math.min(w, right + far);
+  let [x0, x1] = widen(ls, area.x, area.x + area.w, farMin, farMax, bg, colLine);
+  if (x0 <= farMin) x0 = Math.max(x0, left - MARGIN_REACH);
+  if (x1 >= farMax) x1 = Math.min(x1, right + MARGIN_REACH);
   area = { ...area, x: x0, w: x1 - x0 };
   if (area.h < MIN_OVERLAP * 2 || area.w < BIN) return null;
   const changing: Rect[] = [];
