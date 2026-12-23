@@ -5,6 +5,10 @@ the target's family. :func:`compose` turns that stack into the frame rectangle a
 metadata: the family windows visible in the frame, the ``overflow`` flag and the
 ``obscured`` rectangles. The rules are written once here, so Windows and X11 agree.
 
+Two helpers serve X11, where the recorder's own windows cannot be hidden from capture:
+:func:`free_place` finds a place for the panel outside the target, and :func:`cover`
+paints the places of the recorder's windows in a frame with an earlier picture.
+
 All rectangles are ``(x, y, w, h)`` in physical screen pixels unless said otherwise.
 
 Module: skillum_recorder.geometry
@@ -12,6 +16,7 @@ Module: skillum_recorder.geometry
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import List, Optional, Sequence, Tuple
 
@@ -172,3 +177,88 @@ def compose(
             if part is not None:
                 obscured.append(shift(part, origin))
     return Layout(rect, windows, overflow, obscured)
+
+
+def grow(rect: Rect, by: int) -> Rect:
+    """Return a rectangle grown by ``by`` pixels on every side."""
+    return (rect[0] - by, rect[1] - by, rect[2] + 2 * by, rect[3] + 2 * by)
+
+
+def free_place(card: Tuple[float, float], target: Optional[Rect], work: Rect, gap: float,
+               margin: float) -> Optional[Tuple[int, int]]:
+    """Find where the panel can stand without covering the target.
+
+    The candidates, in order: the top centre of the work area (as on Windows), its bottom
+    centre, then right above, below, left of and right of the target.
+
+    Args:
+        card: Width and height of the panel's card, in pixels.
+        target: The frame of the recording, or ``None``.
+        work: The work area of the monitor.
+        gap: Distance from an edge.
+        margin: Room kept around the target (its recording frame).
+
+    Returns:
+        The centre of the card's top edge, or ``None`` when no candidate is free.
+    """
+    cw, ch = card
+    wx, wy, ww, wh = work
+    centre = wx + ww / 2.0
+    candidates = [(centre, wy + gap), (centre, wy + wh - gap - ch)]
+    if target is not None:
+        tx, ty, tw, th = target
+        tc = tx + tw / 2.0
+        candidates += [
+            (tc, ty - margin - gap - ch),
+            (tc, ty + th + margin + gap),
+            (tx - margin - gap - cw / 2.0, ty + th / 2.0 - ch / 2.0),
+            (tx + tw + margin + gap + cw / 2.0, ty + th / 2.0 - ch / 2.0),
+        ]
+    keep = grow(target, int(math.ceil(margin - 1e-6))) if target is not None else None
+    for cx, top in candidates:
+        x = min(max(cx - cw / 2.0, wx), wx + ww - cw)
+        y = min(max(top, wy), wy + wh - ch)
+        rect = (int(round(x)), int(round(y)), int(math.ceil(cw - 1e-6)), int(math.ceil(ch - 1e-6)))
+        if rect[0] < wx or rect[1] < wy or rect[0] + rect[2] > wx + ww or rect[1] + rect[3] > wy + wh:
+            continue
+        if keep is not None and intersect(rect, keep) is not None:
+            continue
+        return int(round(x + cw / 2.0)), rect[1]
+    return None
+
+
+def cover(pixels: bytes, rect: Rect, holes: List[Rect], sources: List[Tuple[Rect, bytes]],
+          fill: Tuple[int, int, int] = (231, 232, 234)) -> bytes:
+    """Paint the places of the recorder's windows in a frame with an earlier picture.
+
+    Args:
+        pixels: The frame, RGB rows.
+        rect: Where the frame lies on the screen.
+        holes: Screen rectangles of the recorder's windows.
+        sources: Earlier RGB pictures with their screen rectangles, the best first: the
+            previous frame, then the screen frozen by the picker.
+        fill: The colour of a place no source holds.
+
+    Returns:
+        The frame with the holes painted over; ``pixels`` itself when no hole crosses it.
+    """
+    fx, fy, fw, _fh = rect
+    out: Optional[bytearray] = None
+    for hole in holes:
+        part = intersect(hole, rect)
+        if part is None:
+            continue
+        if out is None:
+            out = bytearray(pixels)
+        hx, hy, hw, hh = part
+        source = next((s for s in sources if intersect(s[0], part) == part), None)
+        n = hw * 3
+        for row in range(hy, hy + hh):
+            dst = ((row - fy) * fw + hx - fx) * 3
+            if source is None:
+                out[dst:dst + n] = bytes(fill) * hw
+                continue
+            (sx, sy, sw, _sh), data = source
+            src = ((row - sy) * sw + hx - sx) * 3
+            out[dst:dst + n] = data[src:src + n]
+    return bytes(out) if out is not None else pixels

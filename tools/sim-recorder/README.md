@@ -29,13 +29,16 @@
 | `config.py` | Настройки пользователя и папка записей |
 | `app.py` | Запись целиком и терминальный режим |
 | `cli.py` | Командная строка |
-| `geometry.py` | Кадр по стеку окон: окна семьи, `overflow`, `obscured`, `--grow` |
+| `geometry.py` | Кадр по стеку окон: окна семьи, `overflow`, `obscured`, `--grow`; место панели вне цели и закраска окон рекордера в кадре (X11) |
+| `ttf.py` | Чтение шрифта TrueType системы и растеризация глифов со сглаживанием (X11) |
+| `raster.py` | Рисование на чистом Python: сглаженные фигуры, тень, текст; пиксели для `XPutImage` (X11) |
 | `backends/win32.py` | Windows: съёмка GDI, семья окон, перехват ввода, горячие клавиши |
 | `backends/winrules.py` | Правила Windows без системы: имена клавиш, вид окна |
 | `backends/winui.py` | Окна Windows: выбор цели, плавающая панель, рамка записи |
 | `backends/gdiplus.py` | Рисование через GDI+: сглаженные фигуры, тени, текст |
 | `backends/x11.py` | Linux X11: съёмка корневого окна, семья окон по EWMH, XRecord, горячие клавиши |
 | `backends/x11rules.py` | Правила X11 без системы: имена клавиш, знаки, уровни, вид окна |
+| `backends/x11ui.py` | Окна X11: выбор цели, плавающая панель и полоска, рамка записи |
 | `backends/xlib.py` | Объявления `libX11`, `libXtst`, `libXrandr` |
 | `backends/fake.py` | Поддельный источник для тестов и демонстраций |
 
@@ -47,7 +50,7 @@ py -V:3.9 tools/sim-recorder/run_tests.py             тесты на Python 3.9
 cd tools/sim-recorder
 python -m skillum_recorder --fake examples/fake-walkthrough.json --out <папка> --no-gui
 python -m skillum_recorder --recover --out <папка>    собрать бандлы из незавершённых записей
-python -m skillum_recorder [--region | --screen] [--grow]  запись на Windows с интерфейсом
+python -m skillum_recorder [--region | --screen] [--grow]  запись с интерфейсом, Windows и Linux X11
 python -m skillum_recorder --no-gui [--screen] [--grow]   терминальный режим, Windows и Linux X11
 ```
 
@@ -57,9 +60,19 @@ python -m skillum_recorder --no-gui [--screen] [--grow]   терминальны
 Ctrl+Shift+Alt+D или Enter заканчивает запись. Перехват ввода не видит окна, запущенные от администратора, если
 рекордер запущен без прав администратора.
 
-В Linux нужен сеанс X11 («Plasma» на экране входа Альт). Цель выбирается так же. Без библиотеки `libXtst` (XRecord)
-рекордер снимает кадры без мыши и клавиатуры и говорит об этом при запуске. В сеансе Wayland запись пока недоступна:
-урезанный режим через портал появится на этапе Р7. Интерфейс Linux появится на этапе Р5.
+В Linux нужен сеанс X11 («Plasma» на экране входа Альт). Интерфейс тот же, но окно X11 нельзя скрыть от съёмки,
+поэтому панель стоит вне цели: вверху экрана, иначе внизу, иначе рядом с целью. Если места нет, в том числе при
+записи всего экрана, панель сворачивается в полоску у верхнего края. Место окон рекордера, если они всё же лежат над
+кадром, закрашивается тем же местом предыдущего кадра. Рамка записи рисуется снаружи цели, у всего экрана её нет.
+
+Окна рисует сам рекордер на Python и выводит через `XPutImage`, без cairo и Xft. Текст берётся из шрифта TrueType
+системы: DejaVu Sans есть на Альт Рабочая станция К всегда (первым берётся DejaVu Sans Condensed, по ширине оно
+совпадает с эскизом), подходят и Liberation Sans, Noto Sans, PT Sans.
+Без них текст рисуется растровыми шрифтами X, без сглаживания. Без композитора (эффекты KWin выключены) панель
+квадратная, без тени, а рамка сплошная.
+
+Без библиотеки `libXtst` (XRecord) рекордер снимает кадры без мыши и клавиатуры и говорит об этом при запуске.
+В сеансе Wayland запись пока недоступна: урезанный режим через портал появится на этапе Р7.
 
 ## Приёмка на Windows
 
@@ -90,6 +103,11 @@ docker build -t sim-recorder-alt-kde:p10 tools/sim-recorder/test-desktop
 docker run --rm -v <репозиторий>:/w -w /w sim-recorder-alt-kde:p10 python3 tools/sim-recorder/run_tests.py
 docker run -d --name simrec-kde -v <репозиторий>:/w sim-recorder-alt-kde:p10          сеанс KWin на :1
 docker exec simrec-kde python3 /w/tools/sim-recorder/acceptance/x11_walkthrough.py /tmp/r3 [--grow | --screen]
+docker exec simrec-kde python3 /w/tools/sim-recorder/acceptance/x11_gui_walkthrough.py /tmp/r5 [--keep]
+docker exec simrec-kde python3 /w/tools/sim-recorder/acceptance/x11_render_states.py <снимки эскиза> <папка>
 ```
+
+Прогон `x11_gui_walkthrough.py` проходит интерфейс X11 так же, как Windows: окно, область, весь экран с полоской.
+`x11_render_states.py` рисует 12 состояний кодом X11 рядом со снимками эскиза.
 
 Рабочий стол виден по VNC на порту 5901 контейнера, если его опубликовать (`-p 5901:5901`).

@@ -37,7 +37,6 @@ import shutil
 import subprocess
 import sys
 import time
-import zlib
 from ctypes import wintypes
 from typing import Dict, List, Optional, Tuple
 
@@ -46,7 +45,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 sys.path.insert(0, HERE)
 
-from bundle_check import load, report, wait_file  # noqa: E402
+from bundle_check import count_color, frame_pixels, load, report, wait_file  # noqa: E402
 from win_walkthrough import INPUT, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, Abort, Driver, user32  # noqa: E402
 
 from skillum_recorder import layout as L  # noqa: E402
@@ -208,42 +207,6 @@ def finish(proc: subprocess.Popen) -> str:
 
 
 # -- frames -----------------------------------------------------------------------------------
-
-
-def frame_pixels(bundle: str, name: str) -> Tuple[int, int, bytes]:
-    """Decode a frame of the bundle (the recorder writes filter 0 rows only)."""
-    import struct
-    import zipfile
-
-    with zipfile.ZipFile(bundle) as archive:
-        data = archive.read(name)
-    width, height = struct.unpack(">II", data[16:24])
-    pos, idat = 8, b""
-    while pos < len(data):
-        length = struct.unpack(">I", data[pos:pos + 4])[0]
-        kind = data[pos + 4:pos + 8]
-        if kind == b"IDAT":
-            idat += data[pos + 8:pos + 8 + length]
-        pos += 12 + length
-    raw = zlib.decompress(idat)
-    stride = width * 3
-    rows = b"".join(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)] for y in range(height))
-    return width, height, rows
-
-
-def count_color(width: int, height: int, rgb: bytes, color: bytes, area: Optional[Rect] = None) -> int:
-    x0, y0, aw, ah = area or (0, 0, width, height)
-    x0, y0 = max(0, x0), max(0, y0)
-    x1, y1 = min(width, x0 + aw), min(height, y0 + ah)
-    n = 0
-    for y in range(y0, y1):
-        row = rgb[(y * width + x0) * 3:(y * width + x1) * 3]
-        i = row.find(color)
-        while i >= 0:
-            if i % 3 == 0:
-                n += 1
-            i = row.find(color, i + 1)
-    return n
 
 
 def no_ui_in_frames(bundle: str, frames: list, area: Optional[Rect]) -> Tuple[bool, str]:

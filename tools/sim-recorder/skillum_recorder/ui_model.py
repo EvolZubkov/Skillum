@@ -60,7 +60,8 @@ class UiModel:
         settings: Remembered choices; the model changes them in place.
         busy_hotkeys: Letters of hotkeys the system refused (state 1a).
         strip_for_screen: Collapse the panel into a strip when the target is a whole
-            screen (Linux X11, where the panel cannot be hidden from capture).
+            screen, or when no free place is left beside the target (Linux X11, where the
+            panel cannot be hidden from capture).
     """
 
     def __init__(self, settings: Settings, busy_hotkeys: Optional[List[str]] = None, strip_for_screen: bool = False) -> None:
@@ -76,6 +77,8 @@ class UiModel:
         self.result: Dict[str, Any] = {}
         self._warnings: Dict[str, _Warning] = {}
         self._strip_until = -1
+        #: No free place for the panel beside the target (set by the platform layer).
+        self.crowded = False
 
     # -- target picking ---------------------------------------------------------------------
 
@@ -216,14 +219,13 @@ class UiModel:
 
     # -- view -------------------------------------------------------------------------------
 
+    def strippable(self) -> bool:
+        """Tell whether the panel of this recording collapses into the strip at all."""
+        return self.strip_for_screen and (self.target == MODE_SCREEN or self.crowded)
+
     def is_strip(self, t: int) -> bool:
         """Tell whether the panel is collapsed into the strip (state 7)."""
-        return (
-            self.strip_for_screen
-            and self.target == MODE_SCREEN
-            and self.state in (RECORDING, PAUSED)
-            and t > self._strip_until
-        )
+        return self.strippable() and self.state in (RECORDING, PAUSED) and t > self._strip_until
 
     def view(self, t: int) -> Dict[str, Any]:
         """Return what to draw now.
@@ -259,6 +261,7 @@ class UiModel:
             view = {
                 "state": self.state,
                 "strip": self.is_strip(t),
+                "strippable": self.strippable(),
                 "tag": ("Пауза " if paused else "Запись ") + texts.clock(self.elapsed_ms),
                 "tag_tone": "neutral" if paused else "error",
                 "strip_label": texts.clock(self.elapsed_ms),

@@ -14,7 +14,12 @@ What it does (sections 4, 4.1, 5 and 6.3 of ``recorder.md``):
 - mouse and keyboard come from XRecord (``libXtst``) on a thread with displays of its
   own; the recorder hotkeys are passive grabs (``XGrabKey``), so the information system
   never receives them;
-- ``capture.dpr`` is ``Xft.dpi`` / 96, or 1 when the resource is not set.
+- ``capture.dpr`` is ``Xft.dpi`` / 96, or 1 when the resource is not set;
+- the recorder's own panel cannot be hidden from ``XGetImage``, so the interface keeps it
+  outside the target; where it still lies over the frame (the strip of a whole-screen
+  target, a panel dragged over the target) its place is painted, frame after frame, with
+  the same place of the previous frame (:func:`skillum_recorder.geometry.cover`), back to the screen frozen by the
+  picker.
 
 Module: skillum_recorder.backends.x11
 """
@@ -32,7 +37,7 @@ from collections import deque
 from typing import Any, Deque, Dict, FrozenSet, List, Optional, Tuple
 
 from ..frames import Frame, Rect
-from ..geometry import StackWindow, compose, intersect
+from ..geometry import Layout, StackWindow, compose, cover, intersect
 from ..keys import MODIFIERS
 from ..png import bgrx_to_rgb
 from . import xlib as X
@@ -251,6 +256,57 @@ class Connection:
         finally:
             X.xrandr.XRRFreeMonitors(monitors)
 
+    def monitors(self) -> List[Rect]:
+        """Return the monitors (XRandR 1.5), or the whole X screen as one."""
+        screen = (0, 0, self.width, self.height)
+        if X.xrandr is None:
+            return [screen]
+        count = ctypes.c_int()
+        monitors = X.xrandr.XRRGetMonitors(self.dpy, self.root, True, ctypes.byref(count))
+        if not monitors:
+            return [screen]
+        try:
+            found = [(monitors[i].x, monitors[i].y, monitors[i].width, monitors[i].height) for i in range(count.value)]
+        finally:
+            X.xrandr.XRRFreeMonitors(monitors)
+        return found or [screen]
+
+    def work_area(self, monitor: Rect) -> Rect:
+        """Return the part of a monitor without the panels of the desktop (``_NET_WORKAREA``)."""
+        area = self.cardinals(self.root, "_NET_WORKAREA")
+        if len(area) >= 4:
+            found = intersect(monitor, tuple(int(v) for v in area[:4]))  # type: ignore[arg-type]
+            if found is not None:
+                return found
+        return monitor
+
+    def grab_bgrx(self, rect: Rect) -> bytes:
+        """Return the pixels of a rectangle of the root window as BGRX rows.
+
+        Raises:
+            OSError: When the server refuses or the pixel format is not 32-bit.
+        """
+        x, y, width, height = rect
+        image = X.x11.XGetImage(self.dpy, self.root, x, y, width, height, X.AllPlanes, X.ZPixmap)
+        if not image:
+            raise OSError("XGetImage failed for %r" % (rect,))
+        try:
+            img = image.contents
+            if img.bits_per_pixel != 32:
+                raise OSError("unsupported pixel format: %d bits" % img.bits_per_pixel)
+            row = width * 4
+            if img.bytes_per_line == row:
+                raw = ctypes.string_at(img.data, row * height)
+            else:
+                raw = b"".join(ctypes.string_at(img.data + r * img.bytes_per_line, row) for r in range(height))
+            if img.byte_order == 0:
+                return raw
+            out = bytearray(len(raw))  # MSBFirst: X R G B in memory
+            out[0::4], out[1::4], out[2::4], out[3::4] = raw[3::4], raw[2::4], raw[1::4], raw[0::4]
+            return bytes(out)
+        finally:
+            X.destroy_image(image)
+
     def grab(self, rect: Rect) -> bytes:
         """Return the RGB pixels of a rectangle of the root window.
 
@@ -366,6 +422,47 @@ def window_stack(conn: Connection, target: int, own_pid: int) -> List[StackWindo
         kind = window_kind(types, override, bool(transient)) if is_family else "main"
         stack.append(StackWindow(handle, rect, is_family, kind))
     return stack
+
+
+def pick_list(conn: Connection, own_pid: int) -> List[Tuple[int, Rect, str, bool]]:
+    """Read the windows the picker can highlight, topmost first.
+
+    Args:
+        conn: The display connection.
+        own_pid: The recorder's process; its windows are left out.
+
+    Returns:
+        ``(client, rect, title, selectable)``: menus, the desktop and the panels of the
+        desktop are in the list, so that what lies under them is not highlighted, but they
+        cannot be chosen.
+    """
+    frames, clients = _frames_to_clients(conn)
+    client_set = set(clients)
+    hidden = conn.atom("_NET_WM_STATE_HIDDEN")
+    found = []
+    for child in reversed(conn.children(conn.root)):
+        attrs = conn.attributes(child)
+        if attrs is None or attrs.class_ == X.InputOnly or attrs.map_state != X.IsViewable:
+            continue
+        if attrs.override_redirect:
+            if conn.pid(child) == own_pid:
+                continue
+            found.append((child, (attrs.x, attrs.y, attrs.width, attrs.height), "", False))
+            continue
+        handle = frames.get(child) or (child if child in client_set else 0)
+        if not handle or hidden in conn.cardinals(handle, "_NET_WM_STATE"):
+            continue
+        client_attrs = conn.attributes(handle)
+        if client_attrs is None:
+            continue
+        pid = conn.pid(handle)
+        if pid and pid == own_pid:
+            continue
+        types = {conn.atom_name(a) for a in conn.cardinals(handle, "_NET_WM_WINDOW_TYPE")}
+        rect = conn.client_rect(handle, client_attrs)
+        if rect[2] > 0 and rect[3] > 0:
+            found.append((handle, rect, conn.text(handle), not SHELL_TYPES & types))
+    return found
 
 
 class InputThread(threading.Thread):
@@ -560,6 +657,16 @@ class X11Backend(Backend):
         self.conn = Connection()
         self.target: Optional[int] = None
         self.title: Optional[str] = None
+        #: ``window``, ``region`` or ``screen``: what the picker chose.
+        self.kind = "screen" if screen else "window"
+        #: The fixed rectangle of a region or a screen target.
+        self.area: Optional[Rect] = None
+        #: Screen rectangles of the recorder's windows to paint over in frames.
+        self.holes: Optional[Any] = None
+        #: The screen frozen by the picker, RGB: the first source for :func:`cover`.
+        self.backdrop: Optional[Tuple[Rect, bytes]] = None
+        self._prev: Optional[Tuple[Rect, bytes]] = None
+        self._last_rect: Optional[Rect] = None
         self._target_pid = 0
         self._own_pid = os.getpid()
         self._closed_reported = False
@@ -594,6 +701,42 @@ class X11Backend(Backend):
         self.title = self.conn.text(window)
         self._target_pid = self.conn.pid(window)
         self._closed_reported = False
+        self._last_rect = None
+
+    def select_target(self, kind: str, rect: Rect, window: Optional[int]) -> None:
+        """Make a target of the picker the target.
+
+        Args:
+            kind: ``window``, ``region`` or ``screen``.
+            rect: The region or the monitor; ignored for a window.
+            window: The client window; for a region or a screen, the window of the
+                information system it was chosen over (its family is tracked), or ``None``.
+        """
+        self.kind = kind
+        self._prev = None
+        if kind == "window" and window:
+            self.screen = False
+            self.area = None
+            self.select(window)
+            return
+        self.target = window or None
+        self.title = self.conn.text(window) if window else None
+        self._target_pid = self.conn.pid(window) if window else 0
+        self._closed_reported = True  # a region outlives its window: nothing to report
+        self.area = rect
+        self._last_rect = None
+
+    def frame_rect(self) -> Optional[Rect]:
+        """Return the rectangle of the last frame (the recording frame goes around it)."""
+        if self._last_rect is not None:
+            return self._last_rect
+        if self.area is not None:
+            return self.area
+        if self.target:
+            attrs = self.conn.attributes(self.target)
+            if attrs is not None:
+                return self.conn.client_rect(self.target, attrs)
+        return None
 
     def window_title(self, window: int) -> str:
         """Return the title of a window."""
@@ -635,7 +778,8 @@ class X11Backend(Backend):
         return {"os": "linux", "session": "x11", "python": _platform.python_version()}
 
     def capture(self) -> Dict[str, Any]:
-        return {"target": "screen" if self.screen else "window", "title": self.title, "dpr": self._dpr, "mode": "full"}
+        kind = self.kind if self.area is not None else ("screen" if self.screen else "window")
+        return {"target": kind, "title": self.title, "dpr": self._dpr, "mode": "full"}
 
     def busy_hotkeys(self) -> List[str]:
         return list(self._input.busy)
@@ -643,7 +787,42 @@ class X11Backend(Backend):
     def now(self) -> int:
         return int((time.monotonic() - self._t0) * 1000)
 
+    def _area_layout(self) -> Optional[Layout]:
+        """A region or a screen: the frame stays put; the family is tracked while its window lives."""
+        area = self.area
+        assert area is not None
+        bounds = (0, 0, self.conn.width, self.conn.height)
+        target = self.target
+        if target:
+            attrs = self.conn.attributes(target)
+            if attrs is not None and attrs.map_state == X.IsViewable:
+                layout = compose(window_stack(self.conn, target, self._own_pid), target, area, False, bounds)
+                if layout is not None:
+                    return layout
+        rect = intersect(area, bounds)
+        return Layout(rect, [], False, []) if rect is not None else None
+
+    def _frame(self, layout: Layout) -> Optional[Frame]:
+        try:
+            pixels = self.conn.grab(layout.rect)
+        except OSError:
+            return None
+        holes = self.holes() if self.holes is not None else []
+        if holes:
+            sources = [s for s in (self._prev, self.backdrop) if s is not None]
+            pixels = cover(pixels, layout.rect, holes, sources)
+        self._prev = (layout.rect, pixels)
+        self._last_rect = layout.rect
+        x, y, width, height = layout.rect
+        return Frame(
+            t=self.now(), width=width, height=height, pixels=pixels, origin=(x, y),
+            windows=layout.windows, overflow=layout.overflow, obscured=layout.obscured,
+        )
+
     def grab(self) -> Optional[Frame]:
+        if self.area is not None:
+            layout_area = self._area_layout()
+            return self._frame(layout_area) if layout_area is not None else None
         target = self.target
         if not target:
             return None
@@ -661,15 +840,7 @@ class X11Backend(Backend):
         layout = compose(window_stack(self.conn, target, self._own_pid), target, frame_rect, self.grow, bounds)
         if layout is None or intersect(layout.rect, bounds) is None:
             return None
-        try:
-            pixels = self.conn.grab(layout.rect)
-        except OSError:
-            return None
-        x, y, width, height = layout.rect
-        return Frame(
-            t=self.now(), width=width, height=height, pixels=pixels, origin=(x, y),
-            windows=layout.windows, overflow=layout.overflow, obscured=layout.obscured,
-        )
+        return self._frame(layout)
 
     def poll_input(self) -> List[InputEvent]:
         events = []

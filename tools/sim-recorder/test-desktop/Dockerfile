@@ -6,6 +6,10 @@ RUN apt-get update && apt-get install -y \
       mesa-dri-drivers xorg-dri-swrast \
       python3 \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
+# DejaVu Sans is on every ALT Workstation K (the boot splash depends on it); the recorder
+# draws its X11 text with it, so the comparison with the wireframe needs it here too.
+RUN mkdir -p /var/lib/apt/lists/partial && apt-get update && apt-get install -y fonts-ttf-dejavu \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
 RUN useradd -m tester
 COPY start.sh /usr/local/bin/start.sh
 RUN chmod +x /usr/local/bin/start.sh

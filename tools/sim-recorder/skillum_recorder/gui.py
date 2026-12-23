@@ -71,6 +71,18 @@ class Surface:
         """Return the screen rectangles of the recorder's visible windows."""
         raise NotImplementedError
 
+    def crowded(self, rect: Rect, view: Dict[str, Any]) -> bool:
+        """Tell whether no free place for the panel is left beside the target.
+
+        Only a platform that cannot hide the panel from capture (X11) answers ``True``; the
+        panel then collapses into the strip. The default is ``False``.
+
+        Args:
+            rect: The frame of the recording.
+            view: The current view of the panel (its size is what must fit).
+        """
+        return False
+
     def reveal(self, path: str, select: bool) -> None:
         """Open a folder in the file manager, selecting the file when ``select``."""
         raise NotImplementedError
@@ -121,6 +133,8 @@ class Controller:
         settings: Remembered choices; changed in place.
         save_settings: Called after a remembered choice changed.
         name: Name of the first recording, ``None`` for the default.
+        strip: The panel collapses into the strip over a whole-screen target or when it
+            has no free place (X11, where it cannot be hidden from capture).
     """
 
     def __init__(
@@ -132,6 +146,7 @@ class Controller:
         settings: Settings,
         save_settings: Callable[[Settings], None],
         name: Optional[str] = None,
+        strip: bool = False,
     ) -> None:
         self.backend = backend
         self.surface = surface
@@ -140,7 +155,7 @@ class Controller:
         self.settings = settings
         self._save_settings = save_settings
         self.name = name
-        self.model = UiModel(settings, busy_hotkeys=backend.busy_hotkeys())
+        self.model = UiModel(settings, busy_hotkeys=backend.busy_hotkeys(), strip_for_screen=strip)
         self.recorder: Optional[Recorder] = None
         self.bundle: Optional[BundleInfo] = None
         self._build: Optional[threading.Thread] = None
@@ -194,6 +209,11 @@ class Controller:
             return
         self.surface.hide_picker()
         rect = self.backend.frame_rect() if self.recorder is not None else None
+        if state in (RECORDING, PAUSED) and rect is not None and self.model.strip_for_screen:
+            crowded = self.surface.crowded(rect, view)
+            if crowded != self.model.crowded:
+                self.model.crowded = crowded
+                view = self.model.view(self.backend.now())
         if state in (RECORDING, PAUSED) and rect is not None:
             self.surface.show_frame(rect, self.model.target == "screen")
         else:

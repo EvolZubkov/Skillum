@@ -46,6 +46,7 @@ class Recorded(Surface):
         self.revealed: List[tuple] = []
         self.quitted = False
         self.own: List[tuple] = []
+        self.no_room = False
 
     def show_picker(self, view: Dict[str, Any]) -> None:
         self.picker = view
@@ -68,6 +69,9 @@ class Recorded(Surface):
     def own_rects(self) -> List[tuple]:
         return self.own
 
+    def crowded(self, rect: tuple, view: Dict[str, Any]) -> bool:
+        return self.no_room
+
     def reveal(self, path: str, select: bool) -> None:
         self.revealed.append((path, select))
 
@@ -83,11 +87,12 @@ class ControllerTest(unittest.TestCase):
     def tearDown(self) -> None:
         shutil.rmtree(self.dir, ignore_errors=True)
 
-    def make(self, **extra: Any) -> Controller:
+    def make(self, strip: bool = False, **extra: Any) -> Controller:
         self.backend = FakeBackend(script(**extra))
         self.surface = Recorded()
         self.settings = Settings()
-        c = Controller(self.backend, self.surface, SessionOptions(), self.dir, self.settings, self.saved.append, "тест")
+        c = Controller(self.backend, self.surface, SessionOptions(), self.dir, self.settings, self.saved.append, "тест",
+                       strip=strip)
         c.start()
         return c
 
@@ -146,6 +151,35 @@ class ControllerTest(unittest.TestCase):
         self.assertTrue(self.surface.revealed[0][1])
         c.key("Escape")
         self.assertTrue(self.surface.quitted)
+
+    def test_strip_over_a_screen_and_when_crowded(self) -> None:
+        c = self.make(strip=True)
+        c.key("3")
+        c.picked("screen", (100, 50, 40, 20), None)
+        self.assertTrue(self.surface.panel["strip"])
+        c.action("strip")
+        self.assertFalse(self.surface.panel["strip"])
+        self.assertTrue(self.surface.panel["strippable"])
+        self.run_for(c, 3400)
+        self.assertTrue(self.surface.panel["strip"])  # collapsed again after 3 s
+
+        c = self.make(strip=True)
+        c.picked("window", (100, 50, 40, 20), 1)
+        self.assertFalse(self.surface.panel["strip"])
+        self.surface.no_room = True
+        c.tick()
+        self.assertTrue(self.surface.panel["strip"])
+        self.surface.no_room = False
+        c.tick()
+        self.assertFalse(self.surface.panel["strip"])
+
+    def test_no_strip_on_windows(self) -> None:
+        c = self.make()
+        c.key("3")
+        c.picked("screen", (100, 50, 40, 20), None)
+        self.surface.no_room = True
+        c.tick()
+        self.assertFalse(self.surface.panel["strip"])
 
     def test_hotkeys_drive_the_panel(self) -> None:
         c = self.make()

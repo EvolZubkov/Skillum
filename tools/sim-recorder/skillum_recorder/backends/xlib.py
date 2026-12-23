@@ -198,6 +198,137 @@ _declare(x11, "XNextEvent", ctypes.c_int, Display_p, P(XEvent))
 _declare(x11, "XConnectionNumber", ctypes.c_int, Display_p)
 _declare(x11, "XResourceManagerString", ctypes.c_char_p, Display_p)
 
+# -- windows of the interface (stage R5) ------------------------------------------------------
+
+KeyPressMask, ButtonPressMask, ButtonReleaseMask = 1 << 0, 1 << 2, 1 << 3
+EnterWindowMask, LeaveWindowMask, PointerMotionMask, ExposureMask = 1 << 4, 1 << 5, 1 << 6, 1 << 15
+MotionNotify, EnterNotify, LeaveNotify, Expose = 6, 7, 8, 12
+CWBackPixmap, CWBackPixel, CWBorderPixel, CWOverrideRedirect = 1 << 0, 1 << 1, 1 << 3, 1 << 9
+CWEventMask, CWColormap, CWCursor = 1 << 11, 1 << 13, 1 << 14
+InputOutput, TrueColor, AllocNone, CopyFromParent = 1, 4, 0, 0
+GrabSuccess, CurrentTime, RevertToParent = 0, 0, 2
+PropModeReplace = 0
+XC_crosshair, XC_hand2, XC_left_ptr = 34, 60, 68
+
+
+class XSetWindowAttributes(ctypes.Structure):
+    _fields_ = [
+        ("background_pixmap", ctypes.c_ulong), ("background_pixel", ctypes.c_ulong),
+        ("border_pixmap", ctypes.c_ulong), ("border_pixel", ctypes.c_ulong), ("bit_gravity", ctypes.c_int),
+        ("win_gravity", ctypes.c_int), ("backing_store", ctypes.c_int), ("backing_planes", ctypes.c_ulong),
+        ("backing_pixel", ctypes.c_ulong), ("save_under", Bool), ("event_mask", ctypes.c_long),
+        ("do_not_propagate_mask", ctypes.c_long), ("override_redirect", Bool), ("colormap", ctypes.c_ulong),
+        ("cursor", ctypes.c_ulong),
+    ]
+
+
+class XVisualInfo(ctypes.Structure):
+    _fields_ = [
+        ("visual", ctypes.c_void_p), ("visualid", ctypes.c_ulong), ("screen", ctypes.c_int), ("depth", ctypes.c_int),
+        ("class_", ctypes.c_int), ("red_mask", ctypes.c_ulong), ("green_mask", ctypes.c_ulong),
+        ("blue_mask", ctypes.c_ulong), ("colormap_size", ctypes.c_int), ("bits_per_rgb", ctypes.c_int),
+    ]
+
+
+class XButtonEvent(ctypes.Structure):
+    """Also the layout of ``XMotionEvent`` and, up to ``state``, of ``XCrossingEvent``."""
+
+    _fields_ = [
+        ("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("send_event", Bool), ("display", Display_p),
+        ("window", Window), ("root", Window), ("subwindow", Window), ("time", ctypes.c_ulong),
+        ("x", ctypes.c_int), ("y", ctypes.c_int), ("x_root", ctypes.c_int), ("y_root", ctypes.c_int),
+        ("state", ctypes.c_uint), ("button", ctypes.c_uint), ("same_screen", Bool),
+    ]
+
+
+class XExposeEvent(ctypes.Structure):
+    _fields_ = [
+        ("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("send_event", Bool), ("display", Display_p),
+        ("window", Window), ("x", ctypes.c_int), ("y", ctypes.c_int), ("width", ctypes.c_int),
+        ("height", ctypes.c_int), ("count", ctypes.c_int),
+    ]
+
+
+class XAnyEvent(ctypes.Structure):
+    _fields_ = [
+        ("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("send_event", Bool), ("display", Display_p),
+        ("window", Window),
+    ]
+
+
+class XUiEvent(ctypes.Union):
+    """``XEvent`` with the members the interface reads."""
+
+    _fields_ = [("type", ctypes.c_int), ("xany", XAnyEvent), ("xkey", XKeyEvent), ("xbutton", XButtonEvent),
+                ("xexpose", XExposeEvent), ("pad", ctypes.c_long * 24)]
+
+
+class XCharStruct(ctypes.Structure):
+    _fields_ = [("lbearing", ctypes.c_short), ("rbearing", ctypes.c_short), ("width", ctypes.c_short),
+                ("ascent", ctypes.c_short), ("descent", ctypes.c_short), ("attributes", ctypes.c_ushort)]
+
+
+class XFontStruct(ctypes.Structure):
+    _fields_ = [
+        ("ext_data", ctypes.c_void_p), ("fid", ctypes.c_ulong), ("direction", ctypes.c_uint),
+        ("min_char_or_byte2", ctypes.c_uint), ("max_char_or_byte2", ctypes.c_uint), ("min_byte1", ctypes.c_uint),
+        ("max_byte1", ctypes.c_uint), ("all_chars_exist", Bool), ("default_char", ctypes.c_uint),
+        ("n_properties", ctypes.c_int), ("properties", ctypes.c_void_p), ("min_bounds", XCharStruct),
+        ("max_bounds", XCharStruct), ("per_char", ctypes.c_void_p), ("ascent", ctypes.c_int), ("descent", ctypes.c_int),
+    ]
+
+
+class XChar2b(ctypes.Structure):
+    _fields_ = [("byte1", ctypes.c_ubyte), ("byte2", ctypes.c_ubyte)]
+
+
+class XRectangle(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_short), ("y", ctypes.c_short), ("width", ctypes.c_ushort), ("height", ctypes.c_ushort)]
+
+
+_declare(x11, "XCreateWindow", Window, Display_p, Window, ctypes.c_int, ctypes.c_int, ctypes.c_uint, ctypes.c_uint,
+         ctypes.c_uint, ctypes.c_int, ctypes.c_uint, ctypes.c_void_p, ctypes.c_ulong, P(XSetWindowAttributes))
+_declare(x11, "XDestroyWindow", ctypes.c_int, Display_p, Window)
+_declare(x11, "XMapRaised", ctypes.c_int, Display_p, Window)
+_declare(x11, "XUnmapWindow", ctypes.c_int, Display_p, Window)
+_declare(x11, "XRaiseWindow", ctypes.c_int, Display_p, Window)
+_declare(x11, "XMoveResizeWindow", ctypes.c_int, Display_p, Window, ctypes.c_int, ctypes.c_int, ctypes.c_uint,
+         ctypes.c_uint)
+_declare(x11, "XDefineCursor", ctypes.c_int, Display_p, Window, ctypes.c_ulong)
+_declare(x11, "XCreateFontCursor", ctypes.c_ulong, Display_p, ctypes.c_uint)
+_declare(x11, "XChangeProperty", ctypes.c_int, Display_p, Window, Atom, Atom, ctypes.c_int, ctypes.c_int,
+         ctypes.c_void_p, ctypes.c_int)
+_declare(x11, "XMatchVisualInfo", Status, Display_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, P(XVisualInfo))
+_declare(x11, "XDefaultVisual", ctypes.c_void_p, Display_p, ctypes.c_int)
+_declare(x11, "XDefaultDepth", ctypes.c_int, Display_p, ctypes.c_int)
+_declare(x11, "XCreateColormap", ctypes.c_ulong, Display_p, Window, ctypes.c_void_p, ctypes.c_int)
+_declare(x11, "XCreateGC", ctypes.c_void_p, Display_p, Window, ctypes.c_ulong, ctypes.c_void_p)
+_declare(x11, "XFreeGC", ctypes.c_int, Display_p, ctypes.c_void_p)
+_declare(x11, "XSetForeground", ctypes.c_int, Display_p, ctypes.c_void_p, ctypes.c_ulong)
+_declare(x11, "XSetClipRectangles", ctypes.c_int, Display_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
+         P(XRectangle), ctypes.c_int, ctypes.c_int)
+_declare(x11, "XSetClipMask", ctypes.c_int, Display_p, ctypes.c_void_p, ctypes.c_ulong)
+_declare(x11, "XCreateImage", P(XImage), Display_p, ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_int,
+         ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint, ctypes.c_int, ctypes.c_int)
+_declare(x11, "XPutImage", ctypes.c_int, Display_p, Window, ctypes.c_void_p, P(XImage), ctypes.c_int, ctypes.c_int,
+         ctypes.c_int, ctypes.c_int, ctypes.c_uint, ctypes.c_uint)
+_declare(x11, "XGrabKeyboard", ctypes.c_int, Display_p, Window, Bool, ctypes.c_int, ctypes.c_int, ctypes.c_ulong)
+_declare(x11, "XUngrabKeyboard", ctypes.c_int, Display_p, ctypes.c_ulong)
+_declare(x11, "XSetInputFocus", ctypes.c_int, Display_p, Window, ctypes.c_int, ctypes.c_ulong)
+_declare(x11, "XGetSelectionOwner", Window, Display_p, Atom)
+_declare(x11, "XLoadQueryFont", P(XFontStruct), Display_p, ctypes.c_char_p)
+_declare(x11, "XSetFont", ctypes.c_int, Display_p, ctypes.c_void_p, ctypes.c_ulong)
+_declare(x11, "XTextWidth16", ctypes.c_int, P(XFontStruct), P(XChar2b), ctypes.c_int)
+_declare(x11, "XDrawString16", ctypes.c_int, Display_p, Window, ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
+         P(XChar2b), ctypes.c_int)
+
+
+def free_image_struct(image) -> None:
+    """Free an image made by ``XCreateImage`` over a Python buffer without freeing the buffer."""
+    image.contents.data = None
+    image.contents.f.destroy_image(image)
+
+
 if xtst is not None:
     _declare(xtst, "XRecordQueryVersion", Status, Display_p, P(ctypes.c_int), P(ctypes.c_int))
     _declare(xtst, "XRecordAllocRange", P(XRecordRange))
