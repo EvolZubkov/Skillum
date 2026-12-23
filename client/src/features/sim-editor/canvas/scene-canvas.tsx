@@ -17,9 +17,10 @@
  * Task 7 of the stage: under the markup a field is drawn as the participant sees it — its initial value in the font and
  * colours of «Вид информационной системы» or of the place (decision Э4-22, `shared/sim/field-look`), each right above its
  * form in the order of the elements, by the player's rule (`canvas/field-stack`): a dialog drawn after the form covers
- * the form's fields, and the frame of a covered place is muted and does not take clicks unless selected. A zone or a
- * field place bound to an element (decision 58) is hidden with that element unless it is selected; the pipette
- * (card 8.8, decision Э4-9) takes the colour of a pixel of the scene, with a lens around the pointer.
+ * the form's fields, and the frame of a covered place is muted, shows no value of a closed list and does not take
+ * clicks unless selected. A zone or a field place bound to an element (decision 58) is hidden with that element unless
+ * it is selected; the pipette (card 8.8, decision Э4-9) takes the colour of a pixel of the scene, with a lens around
+ * the pointer.
  *
  * «Показывать выходы со сцены» (decision 126, card 6.16) puts the layer of entries and exits over the view: the
  * view keeps gutters for its plaques left, right and below the frame, and «Вписать в окно» fits the frame between them.
@@ -1303,7 +1304,11 @@ function FieldPlaceView(p: FieldPlaceViewProps) {
       <>
         {box && (
           <div className={`tb-simed-field tb-simed-field--list${sel}`} style={boxStyle(box)} title={p.title}>
-            <span className="tb-simed-field__value" style={{ color: placeTextStyle(p.s.look, place).color, background: placeFrame(p.s.look, place, "normal").background }}>{labelOf(def?.initial)}</span>
+            {/* A closed list under a dialog is out of the participant's sight: its value and background would paint over
+                the dialog, so only the muted frame stays — until the place is selected. */}
+            {(selected || !p.covered) && (
+              <span className="tb-simed-field__value" style={{ color: placeTextStyle(p.s.look, place).color, background: placeFrame(p.s.look, place, "normal").background }}>{labelOf(def?.initial)}</span>
+            )}
             {single && tag(cur !== undefined ? `${p.title}: ${labelOf(cur)}` : `Поле: ${p.title}`)}
             {single && handles(box)}
           </div>

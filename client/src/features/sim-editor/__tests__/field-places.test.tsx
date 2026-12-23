@@ -351,6 +351,28 @@ describe("поле под окном: холст показывает то же,
     spy.mockRestore();
   });
 
+  it("закрытый список под окном не закрашивает окно своим значением; выделенный — показывает его", () => {
+    const rect = { x: 0, y: 0, left: 0, top: 0, right: 1000, bottom: 625, width: 1000, height: 625, toJSON: () => ({}) };
+    const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(rect as DOMRect);
+    const s = setChoiceView(withDialog(), D, S1, "delivery", "list")!;
+    const draw = (selection: CanvasSelection) => render(
+      <SceneCanvas
+        shown={s} present={s} device={D} sceneId={S1} selection={selection} vertex={null}
+        tool="select" showZones dispatch={vi.fn()} onToolDone={() => {}} onScale={() => {}} onContextMenu={() => {}}
+        onRemoveVertex={() => {}}
+      />,
+    );
+    const covered = draw({ objects: [], single: null });
+    const field = covered.container.querySelector(".tb-simed-field--list")!;
+    expect(field.classList.contains("is-covered")).toBe(true);
+    expect(field.querySelector(".tb-simed-field__value")).toBeNull();
+    covered.unmount();
+    const ref = { kind: "field" as const, id: "delivery" };
+    const selected = draw({ objects: [ref], single: ref });
+    expect(selected.container.querySelector(".tb-simed-field--list .tb-simed-field__value")!.textContent).toBe("Почта");
+    spy.mockRestore();
+  });
+
   /** The dialog scene with a zone `pick` bound to the dialog. */
   function withBoundZone(): Scenario {
     const s = withDialog();
