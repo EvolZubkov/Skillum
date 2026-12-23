@@ -29,27 +29,35 @@ export interface UserReference {
   readonly column: string;
   /** What the deletion does to it. */
   readonly kind: UserRefKind;
+  /**
+   * Set when the column is a FIELD of rows that belong to the user rather than a
+   * reference to them: names the column that picks those rows (`id` for the
+   * `users` row itself, `user_id` for the user's own LMS passages). Such entries
+   * never count as a reference that keeps the row alive.
+   */
+  readonly of?: string;
 }
 
-const ref = (table: string, column: string, kind: UserRefKind): UserReference => ({ table, column, kind });
+const ref = (table: string, column: string, kind: UserRefKind, of?: string): UserReference =>
+  of ? { table, column, kind, of } : { table, column, kind };
 
 /** The classified list; order follows design section 5. */
 export const USER_REFERENCES: ReadonlyArray<UserReference> = [
   // Personal data of the account itself.
-  ref("users", "email", "pii"),
-  ref("users", "email_hash", "pii"),
-  ref("users", "password_hash", "pii"),
-  ref("users", "name", "pii"),
-  ref("users", "external_key", "pii"),
-  ref("users", "lms_learner_id", "pii"),
-  ref("users", "expires_at", "pii"),
+  ref("users", "email", "pii", "id"),
+  ref("users", "email_hash", "pii", "id"),
+  ref("users", "password_hash", "pii", "id"),
+  ref("users", "name", "pii", "id"),
+  ref("users", "external_key", "pii", "id"),
+  ref("users", "lms_learner_id", "pii", "id"),
+  ref("users", "expires_at", "pii", "id"),
   // Personal data the LMS sent with the deleted user's own passages.
-  ref("scorm_attempts", "lms_user_id", "pii"),
-  ref("scorm_attempts", "lms_user_name", "pii"),
-  ref("scorm_attempts", "lms_user_email", "pii"),
-  ref("scorm_attempts", "lms_user_org", "pii"),
-  ref("scorm_attempts", "lms_user_unit", "pii"),
-  ref("scorm_attempts", "lms_user_position", "pii"),
+  ref("scorm_attempts", "lms_user_id", "pii", "user_id"),
+  ref("scorm_attempts", "lms_user_name", "pii", "user_id"),
+  ref("scorm_attempts", "lms_user_email", "pii", "user_id"),
+  ref("scorm_attempts", "lms_user_org", "pii", "user_id"),
+  ref("scorm_attempts", "lms_user_unit", "pii", "user_id"),
+  ref("scorm_attempts", "lms_user_position", "pii", "user_id"),
 
   // Ownership, handed to the successor.
   ref("tests", "owner_id", "ownership"),
@@ -86,9 +94,9 @@ export const USER_REFERENCES: ReadonlyArray<UserReference> = [
   ref("test_folder_access_grants", "granted_by", "history"),
   ref("topic_access_grants", "granted_by", "history"),
   ref("users", "created_by", "history"),
-  ref("users", "organization", "history"),
-  ref("users", "unit", "history"),
-  ref("users", "position", "history"),
+  ref("users", "organization", "history", "id"),
+  ref("users", "unit", "history", "id"),
+  ref("users", "position", "history", "id"),
   ref("folders", "created_by", "history"),
   ref("groups", "created_by", "history"),
   ref("questions", "created_by", "history"),

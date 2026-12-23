@@ -33,6 +33,12 @@ import {
 } from "./storage/analytics-repository";
 import { SlicesRepository } from "./storage/slices-repository";
 import { SavedFiltersRepository } from "./storage/saved-filters-repository";
+import {
+  UserDeletionRepository,
+  type UserDeletionCounts,
+  type DeleteUserOptions,
+  type DeleteUserResult,
+} from "./storage/user-deletion-repository";
 import { ScenarioDraftsRepository, type ScenarioDraftSave } from "./storage/scenario-drafts-repository";
 import { AttemptsRepository } from "./storage/attempts-repository";
 import { ScalesVariablesRepository } from "./storage/scales-variables-repository";
@@ -449,6 +455,10 @@ export interface IStorage {
   ): Promise<SavedListFilter | undefined>;
   deleteSavedFilter(id: string, ownerId: string): Promise<boolean>;
 
+  /** Удаление пользователя суперадмином: обезличивание на месте, владение — преемнику. */
+  getUserDeletionCounts(userId: string): Promise<UserDeletionCounts>;
+  deleteUserAnonymized(userId: string, opts: DeleteUserOptions): Promise<DeleteUserResult>;
+
   /** «Сценарий в ИС»: черновик сценария вопроса и автокопия (решение 102). */
   getScenarioDraft(questionId: string): Promise<ScenarioDraft | undefined>;
   saveScenarioDraft(questionId: string, scenario: unknown, baseRevision: number, userId: string, at: Date): Promise<ScenarioDraftSave>;
@@ -608,6 +618,7 @@ export class DatabaseStorage implements IStorage {
   private readonly analyticsRepo = new AnalyticsRepository();
   private readonly slicesRepo = new SlicesRepository();
   private readonly savedFiltersRepo = new SavedFiltersRepository();
+  private readonly userDeletionRepo = new UserDeletionRepository();
   private readonly scenarioDraftsRepo = new ScenarioDraftsRepository();
   private readonly attemptsRepo = new AttemptsRepository();
   private readonly scalesVariablesRepo = new ScalesVariablesRepository();
@@ -1497,6 +1508,14 @@ export class DatabaseStorage implements IStorage {
 
   deleteSavedFilter(id: string, ownerId: string): Promise<boolean> {
     return this.savedFiltersRepo.deleteSavedFilter(id, ownerId);
+  }
+
+  getUserDeletionCounts(userId: string): Promise<UserDeletionCounts> {
+    return this.userDeletionRepo.getUserDeletionCounts(userId);
+  }
+
+  deleteUserAnonymized(userId: string, opts: DeleteUserOptions): Promise<DeleteUserResult> {
+    return this.userDeletionRepo.deleteUserAnonymized(userId, opts);
   }
 
   getScenarioDraft(questionId: string): Promise<ScenarioDraft | undefined> {
