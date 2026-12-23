@@ -15,6 +15,7 @@ import type { Box, Scenario, Scene, Zone } from "@shared/sim/contract";
 import { boundsOf, contains, type Point } from "@shared/sim/geometry";
 import { addZone, frameOf, isSceneShot, moveObjects, setFrame, setZonePoints, type ObjectRef } from "../document/objects";
 import { setPlacePart } from "../document/fields";
+import { hiddenWithOwner, isPlaceCovered, placeStacking } from "./field-stack";
 import { boxOf, partFrame, placeFrame, placeHasOwnFrame, type PlacePart } from "../document/place-geometry";
 import {
   axisLock, boxHandles, edgeMidpoint, hitEdge, hitMidpoint, hitVertex, insertVertex, movePoint, normalizedBox, resizeBox,
@@ -141,9 +142,13 @@ export function hitAt(s: Scenario, scene: Scene, p: Point, tol: number, sel: Can
       }
     }
   }
+  const isSelected = (r: ObjectRef) => sel.objects.some((o) => o.kind === r.kind && o.id === r.id);
   const zones = scene.zones ?? [];
   for (let i = zones.length - 1; i >= 0; i -= 1) {
-    if (contains(zones[i], x, y)) return { kind: "object", ref: { kind: "zone", id: zones[i].id } };
+    const ref: ObjectRef = { kind: "zone", id: zones[i].id };
+    // A zone of a hidden element is hidden with it (decision 58): the click passes it, as in the player.
+    if (hiddenWithOwner(scene, zones[i].element, ref, isSelected)) continue;
+    if (contains(zones[i], x, y)) return { kind: "object", ref };
   }
   const places = fields ? scene.fields ?? [] : [];
   for (let i = places.length - 1; i >= 0; i -= 1) {
@@ -151,6 +156,10 @@ export function hitAt(s: Scenario, scene: Scene, p: Point, tol: number, sel: Can
     const within = (r: readonly number[] | undefined) => !!r && x >= r[0] && y >= r[1] && x <= r[0] + r[2] && y <= r[1] + r[3];
     const ref: ObjectRef = { kind: "field", id: f.field };
     const selected = sel.objects.some((r) => r.kind === "field" && r.id === f.field);
+    // A place under a dialog, on a hidden form or bound to a hidden element is out of the participant's sight: the
+    // click goes to what lies over it, as in the player. It is still taken while selected (from the tree), to be moved
+    // or resized.
+    if (!selected && (isPlaceCovered(placeStacking(s, scene, f, isSelected)) || hiddenWithOwner(scene, f.element, ref, isSelected))) continue;
     if (f.view === "list" && selected) {
       const row = f.list?.rows.find((r) => within([r.x, r.y, r.w, r.h]));
       if (row) return { kind: "object", ref, option: row.value };

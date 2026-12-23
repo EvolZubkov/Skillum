@@ -303,3 +303,70 @@ describe("свойства места поля (карточки 5.4–5.6)", ()
     expect(correctText({ id: "c", kind: "check" })).toBe("не задано");
   });
 });
+
+describe("поле под окном: холст показывает то же, что плеер", () => {
+  /** The first scene with a full-frame dialog drawn after the form: the form's fields stay under it. */
+  function withDialog(): Scenario {
+    const s = example();
+    const [a, b] = s.variants[0].scenes;
+    return {
+      ...s,
+      media: [...s.media, { id: "img-dlg", title: "dir-dialog", file: "/f/dlg", w: 1920, h: 1200 }],
+      variants: [{
+        ...s.variants[0],
+        scenes: [{ ...a, elements: [...(a.elements ?? []), { id: "dlg", media: "img-dlg", x: 0, y: 0 }] }, b],
+      }],
+    };
+  }
+
+  it("клик по закрытому месту достаётся окну; выделенное место ловится", () => {
+    const s = withDialog();
+    const none: CanvasSelection = { objects: [], single: null };
+    expect(hitAt(s, scene(s), [500, 380], 4, none)).not.toMatchObject({ ref: { kind: "field" } });
+    const sel: CanvasSelection = { objects: [{ kind: "field", id: "num" }], single: { kind: "field", id: "num" } };
+    expect(hitAt(s, scene(s), [500, 380], 4, sel)).toEqual({ kind: "object", ref: { kind: "field", id: "num" } });
+  });
+
+  it("скрытое окно место не закрывает", () => {
+    const s = setHidden(withDialog(), D, S1, [{ kind: "element", id: "dlg" }], true)!;
+    expect(hitAt(s, scene(s), [500, 380], 4, { objects: [], single: null })).toEqual({ kind: "object", ref: { kind: "field", id: "num" } });
+  });
+
+  it("вид поля стоит над своей формой и под окном; рамка закрытого места приглушена", () => {
+    // The canvas fits the scene into the view it measures; jsdom measures nothing.
+    const rect = { x: 0, y: 0, left: 0, top: 0, right: 1000, bottom: 625, width: 1000, height: 625, toJSON: () => ({}) };
+    const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(rect as DOMRect);
+    const s = withDialog();
+    const { container } = render(
+      <SceneCanvas
+        shown={s} present={s} device={D} sceneId={S1} selection={{ objects: [], single: null }} vertex={null}
+        tool="select" showZones dispatch={vi.fn()} onToolDone={() => {}} onScale={() => {}} onContextMenu={() => {}}
+        onRemoveVertex={() => {}}
+      />,
+    );
+    const canvas = container.querySelector(".tb-simed-canvas")!;
+    const layers = [...canvas.children].map((n) => (n.classList.contains("tb-simed-looks") ? "looks" : n.getAttribute("src") ?? ""));
+    expect(layers.slice(0, 3)).toEqual(["/f/1", "looks", "/f/dlg"]);
+    expect(container.querySelector(".tb-simed-field[title='рег. номер']")!.classList.contains("is-covered")).toBe(true);
+    spy.mockRestore();
+  });
+
+  /** The dialog scene with a zone `pick` bound to the dialog. */
+  function withBoundZone(): Scenario {
+    const s = withDialog();
+    const [a, b] = s.variants[0].scenes;
+    return { ...s, variants: [{ ...s.variants[0], scenes: [{ ...a, zones: [...(a.zones ?? []), { id: "pick", element: "dlg", x: 100, y: 100, w: 200, h: 50 }] }, b] }] };
+  }
+
+  it("зона окна скрывается вместе с окном, даже если окно выделено", () => {
+    const none: CanvasSelection = { objects: [], single: null };
+    const s = withBoundZone();
+    expect(hitAt(s, scene(s), [150, 120], 4, none)).toEqual({ kind: "object", ref: { kind: "zone", id: "pick" } });
+    const hidden = setHidden(s, D, S1, [{ kind: "element", id: "dlg" }], true)!;
+    expect(hitAt(hidden, scene(hidden), [150, 120], 4, none)).not.toMatchObject({ ref: { kind: "zone" } });
+    const dlg: CanvasSelection = { objects: [{ kind: "element", id: "dlg" }], single: { kind: "element", id: "dlg" } };
+    expect(hitAt(hidden, scene(hidden), [150, 120], 4, dlg)).not.toMatchObject({ ref: { kind: "zone" } });
+    const zone: CanvasSelection = { objects: [{ kind: "zone", id: "pick" }], single: { kind: "zone", id: "pick" } };
+    expect(hitAt(hidden, scene(hidden), [150, 120], 4, zone)).toMatchObject({ ref: { kind: "zone", id: "pick" } });
+  });
+});
