@@ -195,3 +195,20 @@ export function replacedText(s: Scenario, device: string, scene: string, element
     : `Элемент «${element}» сцены «${sc.title ?? sc.id}» — «${title}»`;
 }
 
+/**
+ * The words of the message after «Заменить панораму» (card 18.2): the element, the first tile and how many, and the
+ * frame — it takes the size of the new panorama across the axis, so the author sees it changed.
+ *
+ * @param s - The scenario after the replacement.
+ * @param device - The device id.
+ * @param scene - The scene id.
+ * @param element - The scrolling element.
+ * @returns The line under «Панорама заменена».
+ */
+export function replacedPanoramaText(s: Scenario, device: string, scene: string, element: string): string {
+  const sc = sceneOf(s, device, scene);
+  const e = sc?.elements?.find((x) => x.id === element);
+  if (!sc || !e?.tiles?.length) return `Элемент «${element}»`;
+  const title = s.media.find((m) => m.id === e.tiles![0])?.title ?? e.tiles[0];
+  return `Элемент «${element}» сцены «${sc.title ?? sc.id}» — «${title}», плиток ${e.tiles.length}; рамка ${e.w} × ${e.h}`;
+}

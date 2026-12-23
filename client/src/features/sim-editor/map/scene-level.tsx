@@ -16,7 +16,8 @@
  * Under the crumbs stands the legend of the marks; the field places are drawn as the fields of the canvas, the zones
  * dashed and faded. «Редактировать сцену» and the route shown stand on the toolbar of the window (finding 7). A zone of an
  * element hidden on entering the scene stays a target — a reaction shows it to the participant — but is dotted, with a
- * tip naming the element (discrepancy 7 of the Э8 plan).
+ * tip naming the element (discrepancy 7 of the Э8 plan). A field place under a dialog drawn after its form is not a
+ * target, as on the canvas (card 5.4), unless a milestone of a route drawn stands on it already.
  *
  * Without a route selected the level shows the milestones and order arrows of every route the layers of the map show,
  * each in its colour; flags of several routes on one target stand side by side (card 10.23). A click on a zone, a field
@@ -37,12 +38,16 @@ import { milestoneTitle } from "../document/route-edit";
 import type { Selection } from "../document/selection";
 import { sceneSize } from "../canvas/scene-canvas";
 import { ScrollFrame } from "../canvas/scroll-frame";
+import { placeStacking } from "../canvas/field-stack";
 import { revealIn, scrollBy, scrollersOf, scrollView, seenInFrame, stageScene, type ScrollView } from "../canvas/scroll-stage";
 import { frameLength } from "@shared/sim/scroll";
 import { Icon } from "../window/icons";
 import type { MapViewHandle } from "./map-view";
 import { useLevelZoom } from "./level-zoom";
 import { inTestRun } from "../keymap";
+
+/** The level selects nothing on the canvas: a hidden element counts as hidden when a place is checked for cover. */
+const nothingSelected = () => false;
 
 /** Props of {@link SceneLevel}. */
 export interface SceneLevelProps {
@@ -176,21 +181,25 @@ export function SceneLevel(p: SceneLevelProps) {
     const y0 = Math.max(b.y, f.y);
     return { x: x0, y: y0, w: Math.min(b.x + b.w, f.x + f.w) - x0, h: Math.min(b.y + b.h, f.y + f.h) - y0 };
   };
+  // The routes drawn: the chosen one, else every route the layers show (card 10.23).
+  const layers = p.route ? [{ route: p.route, color: p.color }] : p.others ?? [];
+  const multi = !p.route && layers.length > 0;
+  const placed = layers.map((l) => ({ ...l, mine: l.route.milestones.filter((m) => m.scene === p.scene) }));
+  // A field place under a dialog drawn after its form is out of the participant's sight (card 5.4): the level does not
+  // offer it, unless a milestone of a route drawn stands on it already — that one stays in sight.
+  const marked = new Set(placed.flatMap((l) => l.mine).flatMap((m) => (m.on !== "enter" && "field" in m.on ? [m.on.field] : [])));
   const targets: Target[] = [
     ...(staged.zones ?? []).filter((z) => !z.hidden && z.copyText === undefined)
       .filter((z) => z.in === undefined || !scrollers.has(z.in) || seenInFrame(z, scrollers.get(z.in)!)).map((z) => ({
         key: `zone:${z.id}`, on: { zone: z.id } as EventRef, title: z.title ?? z.id, box: visibleBox(z), round: z.shape === "ellipse",
         hiddenBy: (z.in ?? z.element) !== undefined && sc.elements?.find((el) => el.id === (z.in ?? z.element))?.hidden ? z.in ?? z.element : undefined,
       })),
-    ...(sc.fields ?? []).filter((f) => !f.hidden && f.x !== undefined && f.y !== undefined && f.w !== undefined && f.h !== undefined).map((f) => ({
+    ...(sc.fields ?? []).filter((f) => !f.hidden && f.x !== undefined && f.y !== undefined && f.w !== undefined && f.h !== undefined)
+      .filter((f) => !placeStacking(scenario, sc, f, nothingSelected).covered || marked.has(f.field)).map((f) => ({
       key: `field:${f.field}`, on: { field: f.field } as EventRef, title: scenario.fields?.find((x) => x.id === f.field)?.title ?? f.field,
       box: { x: f.x!, y: f.y!, w: f.w!, h: f.h! }, round: false, field: true,
     })),
   ];
-  // The routes drawn: the chosen one, else every route the layers show (card 10.23).
-  const layers = p.route ? [{ route: p.route, color: p.color }] : p.others ?? [];
-  const multi = !p.route && layers.length > 0;
-  const placed = layers.map((l) => ({ ...l, mine: l.route.milestones.filter((m) => m.scene === p.scene) }));
   const mine = placed[0] && p.route ? placed[0].mine : [];
   const all = placed.flatMap((l, li) => l.mine.map((m) => ({ m, li })));
   // The overlay works in pixels of the frame on screen: flags and circles keep their size at any scale.

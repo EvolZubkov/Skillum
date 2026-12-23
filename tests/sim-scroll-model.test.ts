@@ -129,6 +129,19 @@ describe("прокрутка: проверки модели (карточка 18
     has(warningsOf((s) => { rows(s).hidden = true; dirScene(s).zones!.push({ ...pick }); }), text);
   });
 
+  it("элемент, которому прокручивать нечего, неподвижные зоны на нём не задевает (сверка со стендом)", () => {
+    // «По вертикали» on the full-screen dialog: its image is not longer than the frame, so only that is reported.
+    const warnings = warningsOf((s) => {
+      const sc = dirScene(s);
+      const i = sc.elements!.findIndex((e) => e.id === "dialog");
+      const d = sc.elements![i];
+      const m = s.media.find((x) => x.id === d.media)!;
+      sc.elements![i] = { id: "dialog", scroll: "y", tiles: [m.id], x: d.x, y: d.y, w: m.w, h: m.h };
+    });
+    has(warnings, "элемент dialog: изображение не длиннее рамки — прокручивать нечего");
+    expect(warnings.filter((w) => w.includes("лежит на прокручиваемом элементе dialog"))).toEqual([]);
+  });
+
   it("внутри прокрутки бывают только зоны: место поля с элементом-прокруткой", () => {
     has(errorsOf((s) => { dirScene(s).fields![0].element = ROWS; }), `лежит в прокручиваемом элементе ${ROWS} — внутри прокрутки бывают только зоны`);
   });

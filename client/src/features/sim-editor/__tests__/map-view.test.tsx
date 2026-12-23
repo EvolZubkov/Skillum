@@ -252,6 +252,21 @@ describe("второй уровень: легенда, поля и «Вехи в
     expect(onBack).not.toHaveBeenCalled();
   });
 
+  it("место поля под окном, нарисованным после формы, — не цель, пока на нём нет вехи (карточка 5.4)", () => {
+    const s = exampleFull();
+    const route = routeIn(s, MON, "toolbar")!;
+    const fieldsOf = (c: HTMLElement) => [...c.querySelectorAll(".tb-simed-level__target--field")].map((b) => b.getAttribute("aria-label"));
+    const level = (sc: Scenario, r: typeof route) => render(
+      <SceneLevel scenario={sc} device={sc.variants[0]} scene="form-dir" route={r} color="red" selection={null} onSelect={vi.fn()} onToggle={vi.fn()} onLink={vi.fn()} onBack={vi.fn()} />,
+    ).container;
+    // The dialog of the directory covers every field of the card.
+    expect(fieldsOf(level(s, route))).toEqual([]);
+    // A milestone already on a covered place keeps it on the map, or the milestone would be lost from sight.
+    const marked = toggleMilestone(s, MON, route.id, "form-dir", { field: "corr" })!.scenario;
+    const title = s.fields!.find((f) => f.id === "corr")!.title;
+    expect(fieldsOf(level(marked, routeIn(marked, MON, "toolbar")!))).toEqual([title]);
+  });
+
   it("зона скрытого при входе элемента — цель с точечной рамкой, подсказкой и пунктом легенды", () => {
     const base = exampleFull();
     const v0 = base.variants[0];
