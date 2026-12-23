@@ -63,6 +63,8 @@ export interface TreeItem {
   label: string;
   /** A lucide icon name. */
   icon?: string;
+  /** What the icon says, for a row whose icon carries meaning: the axis of a scrolling element (step 10). */
+  iconTip?: string;
   /** The media-library address of a thumbnail. */
   thumb?: string;
   meta?: string;
@@ -180,9 +182,12 @@ function sceneChildren(s: Scenario, v: Variant, sc: Scene): TreeItem[] {
   };
   const elRows = elements.map((e, i): TreeItem => {
     const sel: Selection = { kind: "element", device: v.id, scene: sc.id, element: e.id };
-    const bound = zones.filter((z) => z.element === e.id).map(zoneRow);
+    // A scrolling element (step 10) carries the sign of its axis instead of a thumbnail; its zones inside lie under it.
+    const bound = zones.filter((z) => z.element === e.id || z.in === e.id).map(zoneRow);
+    const scroll = e.scroll !== undefined ? (e.scroll === "y" ? "прокрутка по вертикали" : "прокрутка по горизонтали") : undefined;
     return {
-      key: selectionKey(sel), sel, label: e.id, mono: true, thumb: s.media.find((m) => m.id === e.media)?.file,
+      key: selectionKey(sel), sel, label: e.id, mono: true,
+      ...(scroll ? { icon: e.scroll === "y" ? "arrow-down-up" : "arrow-left-right", iconTip: `${e.id} · ${scroll}` } : { thumb: s.media.find((m) => m.id === e.media)?.file }),
       meta: bound.length ? `зон ${bound.length}` : undefined, menu: true,
       ...(i === 0 ? { locked: true } : { hidden: e.hidden === true }),
       ...(bound.length ? { children: bound, open: true } : {}),
@@ -211,7 +216,7 @@ function sceneChildren(s: Scenario, v: Variant, sc: Scene): TreeItem[] {
     out.push({ key: `${at}|fields`, sel: own, label: "Поля", meta: String(places.length), open: true, children: rows });
   }
   if (consoleRows.length) out.push({ key: `${at}|consoles`, sel: own, label: "Консоли", meta: String(consoleRows.length), open: true, children: consoleRows });
-  const free = zones.filter((z) => !z.element || !ids.has(z.element)).map(zoneRow);
+  const free = zones.filter((z) => !(z.in !== undefined && ids.has(z.in)) && (!z.element || !ids.has(z.element))).map(zoneRow);
   // Key bindings of the scene (card 7.1): the combination is the row.
   const keys = (sc.keys ?? []).map((k): TreeItem => {
     const sel: Selection = { kind: "key", device: v.id, scene: sc.id, key: k.id };

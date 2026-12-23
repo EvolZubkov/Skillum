@@ -48,6 +48,8 @@ export const COST_ROWS: readonly { kind: ActionKind; title: string }[] = [
   { kind: "key", title: "Клавиши, Enter на зоне" },
   { kind: "focus", title: "Шаг фокуса" },
   { kind: "field", title: "Фиксация поля" },
+  // Step 10: a series of scrolling; each screen of its path adds half of it (v2-design.md, subsection 1.4).
+  { kind: "scroll", title: "Прокрутка (за экран — ещё половина)" },
 ];
 
 /** Props of {@link PriceField}. */

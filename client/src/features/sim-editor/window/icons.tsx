@@ -16,7 +16,7 @@ import {
   AlignCenterHorizontal, AlignEndHorizontal, AlignVerticalSpaceAround, Split, CornerDownRight, CircleDashed, ListX, Regex, Bold, Italic, TextAlignStart, TextAlignCenter, TextAlignEnd, Pipette, Type, RefreshCw,
   ListOrdered, Focus, Flag, FlaskConical, PanelTop, Info, Map as MapIcon, ArrowRightLeft, LogIn, LogOut, Funnel, Search,
   SquareTerminal, Database, Terminal, Workflow, Layers2, KeyRound, PenLine, Eraser, Text as TextIcon, CornerDownLeft, SquarePlus,
-  Braces, Brackets, Highlighter, OctagonX,
+  Braces, Brackets, Highlighter, OctagonX, ArrowDownUp, ArrowLeftRight, ArrowUpToLine, ArrowLeftToLine, UnfoldVertical, UnfoldHorizontal,
   type LucideProps,
 } from "lucide-react";
 
@@ -45,7 +45,8 @@ const ICONS: Record<string, ComponentType<LucideProps>> = {
   "text-align-center": TextAlignCenter, "text-align-end": TextAlignEnd, pipette: Pipette, type: Type, "refresh-cw": RefreshCw, info: Info,
   "square-terminal": SquareTerminal, braces: Braces, brackets: Brackets, highlighter: Highlighter, "octagon-x": OctagonX, database: Database, terminal: Terminal, workflow: Workflow,
   "layers-2": Layers2, "key-round": KeyRound, "pen-line": PenLine, eraser: Eraser, text: TextIcon, "corner-down-left": CornerDownLeft,
-  "square-plus": SquarePlus,
+  "square-plus": SquarePlus, "arrow-down-up": ArrowDownUp, "arrow-left-right": ArrowLeftRight, "arrow-up-to-line": ArrowUpToLine,
+  "arrow-left-to-line": ArrowLeftToLine, "unfold-vertical": UnfoldVertical, "unfold-horizontal": UnfoldHorizontal,
 };
 
 /**

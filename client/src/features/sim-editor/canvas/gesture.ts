@@ -99,6 +99,20 @@ export function hasHandles(scene: Scene, ref: ObjectRef): boolean {
 }
 
 /**
+ * Is a scene point inside the frame of an element (a scrolling one, step 10)?
+ *
+ * @param scene - The scene.
+ * @param element - The element id.
+ * @param x - Scene x.
+ * @param y - Scene y.
+ * @returns `true` inside the frame.
+ */
+function inFrameOf(scene: Scene, element: string, x: number, y: number): boolean {
+  const e = scene.elements?.find((el) => el.id === element);
+  return !!e && e.w !== undefined && e.h !== undefined && x >= e.x && y >= e.y && x <= e.x + e.w && y <= e.y + e.h;
+}
+
+/**
  * What lies under a point: on the selected polygon its vertices, the middles of its sides and its sides; on the one
  * selected frame its handles; then zones from the top (zones lie over elements), then elements from the top. The
  * screenshot of the scene is the empty place of the canvas; a hidden element is hit only while it is selected.
@@ -147,7 +161,9 @@ export function hitAt(s: Scenario, scene: Scene, p: Point, tol: number, sel: Can
   for (let i = zones.length - 1; i >= 0; i -= 1) {
     const ref: ObjectRef = { kind: "zone", id: zones[i].id };
     // A zone of a hidden element is hidden with it (decision 58): the click passes it, as in the player.
-    if (hiddenWithOwner(scene, zones[i].element, ref, isSelected)) continue;
+    if (hiddenWithOwner(scene, zones[i].in ?? zones[i].element, ref, isSelected)) continue;
+    // A zone inside a panorama (step 10) is taken by its part the frame shows, as in the player.
+    if (zones[i].in !== undefined && !inFrameOf(scene, zones[i].in!, x, y)) continue;
     if (contains(zones[i], x, y)) return { kind: "object", ref };
   }
   const places = fields ? scene.fields ?? [] : [];

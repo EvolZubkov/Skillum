@@ -23,16 +23,31 @@
  *
  * «Показывать выходы со сцены» (decision 126, card 6.16) puts the layer of entries and exits over the view: the
  * view keeps gutters for its plaques left, right and below the frame, and «Вписать в окно» fits the frame between them.
+ *
+ * Step 10 (cards 18.2, 18.4, 18.5): a scrolling element is drawn as its frame over the panorama with the player's bar,
+ * pale beyond the frame while selected. The wheel over a frame and its bar scroll the panorama — a view of the editor
+ * kept by the window, not the document, so it is not undone. The zones inside a panorama are shown, hit and edited where
+ * the frame puts them: every gesture runs on the staged document of `canvas/scroll-stage`. A zone drawn inside a frame
+ * lies in its panorama at once. «Развернуть панораму» lays the whole panorama in place of the scene, with the seams of
+ * its tiles and a frame of what the canvas shows; its zones are drawn and edited there in panorama pixels.
  */
 import {
-  forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode,
+  forwardRef, Fragment, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode,
+  type SetStateAction,
 } from "react";
 import { FocusLayer } from "./focus-layer";
 import { hiddenWithOwner, isPlaceCovered, placeStacking } from "./field-stack";
 import { exitsGutter, ExitsLayer, ExitsLegend, type ExitsEdit } from "./exits-layer";
 import { MenuLayer, pictureAt, type MenuPick, type MenuView } from "./menu-layer";
 import { ConsoleFrame, ConsoleWindows } from "./console-place-view";
-import { Tag, Text, Tooltip } from "@skillum/ui-kit";
+import { Breadcrumbs, Button, IconButton, Tag, Text, Tooltip } from "@skillum/ui-kit";
+import { frameLength, seenTiles } from "@shared/sim/scroll";
+import { Icon } from "../window/icons";
+import { ScrollFrame } from "./scroll-frame";
+import {
+  fromPanoramaDoc, panoramaDoc, positionText, revealIn, runStaged, scrollBy, scrollersOf, scrollerAt, scrollView, seenInFrame,
+  stagedDoc, viewKey, type Scroller, type ScrollView,
+} from "./scroll-stage";
 import { draggedMedia, draggingFiles } from "../gallery/gallery-view";
 import type { Box, FieldPlacement, Scenario, Scene, Zone } from "@shared/sim/contract";
 import type { Point } from "@shared/sim/geometry";
@@ -181,6 +196,9 @@ export interface SceneCanvasProps {
   onOpenScene?: (scene: string) => void;
   /** The links of the layer are selected and edited here (cards 6.17–6.19). */
   exitEdit?: ExitsEdit;
+  /** The scroll positions of the frames (step 10): a view the window keeps; absent — the canvas keeps its own. */
+  scrollView?: ScrollView;
+  onScrollView?: Dispatch<SetStateAction<ScrollView>>;
 }
 
 /** The line under the canvas while the pipette is on. */
@@ -257,11 +275,16 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
   const showFields = p.showFields !== false;
   // The frame the tool «Место поля» is drawing.
   const [fieldDraft, setFieldDraft] = useState<Box | null>(null);
-  const size = sceneSize(shown, device);
   const stage = useRef<HTMLDivElement>(null);
+  // The node of the view: the placeholder shown before the first fit is a different node from the view itself, so the
+  // listeners of the wheel and of the size hang on the node in this state, not on the one present at mount.
+  const [stageEl, setStageEl] = useState<HTMLDivElement | null>(null);
+  const stageRef = useCallback((n: HTMLDivElement | null) => { stage.current = n; setStageEl(n); }, []);
   const [view, setView] = useState<View | null>(null);
   const fitted = useRef(true);
   const [draft, setDraft] = useState<Point[]>([]);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   const [pointer, setPointer] = useState<Point | null>(null);
   const [marquee, setMarquee] = useState<Box | null>(null);
   // What the marquee touches while it is drawn: highlighted at once, selected on release (card 4.16).
@@ -275,18 +298,65 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
   const press = useRef<{ drag: Drag | { kind: "pan"; view: View; client: Point }; client: Point; moved: boolean } | null>(null);
   const props = useRef(p);
   props.current = p;
+  // The scroll positions of the frames (step 10) and the panorama laid whole («Развернуть панораму», card 18.5).
+  const [ownScroll, setOwnScroll] = useState<ScrollView>({});
+  const sview = p.scrollView ?? ownScroll;
+  const setSview = p.onScrollView ?? setOwnScroll;
+  const sviewRef = useRef(sview);
+  sviewRef.current = sview;
+  const [panoEl, setPanoEl] = useState<string | null>(null);
+  const panoRef = useRef(panoEl);
+  panoRef.current = panoEl;
+  /**
+   * A change of the document made on the canvas: on the staged document, or on the panorama laid whole, and back to the
+   * real one (`canvas/scroll-stage`). `adopt` — a new zone inside a frame lies in its panorama.
+   */
+  const edit = useCallback((fn: (s: Scenario) => Scenario | null, adopt = false) => (s: Scenario): Scenario | null => {
+    const cur = props.current;
+    const el = panoRef.current;
+    if (el) {
+      const pd = panoramaDoc(s, cur.device, cur.sceneId, el);
+      return pd ? fromPanoramaDoc(s, fn(pd.doc), cur.device, cur.sceneId, el) : null;
+    }
+    return runStaged(s, cur.device, cur.sceneId, sviewRef.current, fn, adopt);
+  }, []);
   // The pipette: the scene drawn into a canvas, and the lens at the pointer.
   const composite = useRef<HTMLCanvasElement | null>(null);
   const lensRef = useRef<HTMLCanvasElement>(null);
   const [lens, setLens] = useState<{ x: number; y: number; at: Point; hex: string } | null>(null);
 
-  const scene = sceneOf(shown, device, sceneId);
+  // What the canvas shows: the scene with the zones of its panoramas where the frames put them, or the panorama laid whole.
+  const realScene = sceneOf(shown, device, sceneId);
+  const panoShown = panoEl ? panoramaDoc(shown, device, sceneId, panoEl) : null;
+  const toView = (s: Scenario) => (panoEl ? panoramaDoc(s, device, sceneId, panoEl)?.doc ?? s : stagedDoc(s, device, sceneId, sview).doc);
+  const shownV = panoShown?.doc ?? toView(shown);
+  const presentV = toView(present);
+  const scene = sceneOf(shownV, device, sceneId);
+  const scrollers: Map<string, Scroller> = scene ? scrollersOf(shownV, scene, panoShown ? {} : sview) : new Map();
+  const realHosts: Map<string, Scroller> = realScene ? scrollersOf(shown, realScene, sview) : new Map();
+  const realHostsRef = useRef(realHosts);
+  realHostsRef.current = realHosts;
+  const size = panoShown ? { w: panoShown.w, h: panoShown.h } : sceneSize(shown, device);
+  const leavePanorama = useRef(() => {});
+  leavePanorama.current = () => {
+    const el = panoRef.current;
+    setPanoEl(null);
+    const one = props.current.selection.single;
+    const z = one?.kind === "zone" ? realScene?.zones?.find((x) => x.id === one.id) : undefined;
+    const host = el ? realHosts.get(el) : undefined;
+    if (z?.in === el && host) setSview((v) => revealIn(v, sceneId, z, host));
+  };
   useScenarioFonts(shown.fonts);
   // The layers the pipette reads: the visible elements, bottom first, at their frames.
   const pickLayers: PickLayer[] = p.pipette && scene
-    ? (scene.elements ?? []).flatMap((el) => {
+    ? (scene.elements ?? []).flatMap((el): PickLayer[] => {
       if (el.hidden) return [];
-      const f = frameOf(present, scene, { kind: "element", id: el.id });
+      const host = scrollers.get(el.id);
+      if (host) {
+        const clip = { x: el.x, y: el.y, w: host.el.w, h: host.el.h };
+        return seenTiles(host.el, host.pano, host.pos).map((t) => ({ src: t.media.file, box: { x: t.x, y: t.y, w: t.w, h: t.h }, clip }));
+      }
+      const f = frameOf(presentV, scene, { kind: "element", id: el.id });
       const m = present.media.find((x) => x.id === el.media);
       return f && m ? [{ src: m.file, box: f }] : [];
     })
@@ -323,6 +393,16 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
     const vp = viewport();
     if (vp.w === 0 || vp.h === 0) return;
     fitted.current = true;
+    if (panoRef.current) {
+      // The panorama laid whole is a column: it fits the width of the view and is scrolled by the wheel (card 18.5).
+      // It opens on what the frame shows on the canvas, marked there, as the browser keeps the place of a page.
+      const scale = Math.max(0.05, Math.min(vp.w / sceneW, 1));
+      const host = realHostsRef.current.get(panoRef.current);
+      const mid = host?.el.scroll === "y" ? (host.pos + host.el.h / 2) * scale : 0;
+      const panY = mid ? Math.min(0, Math.max(vp.h - sceneH * scale, vp.h / 2 - mid)) : 0;
+      applyView({ scale, panX: (vp.w - sceneW * scale) / 2, panY });
+      return;
+    }
     if (!exitsOn) {
       applyView(fitView({ w: sceneW, h: sceneH }, vp, 0));
       return;
@@ -334,7 +414,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
     const h = Math.max(1, vp.h - g.bottom);
     const scale = Math.max(0.05, Math.min(w / sceneW, h / sceneH, 4));
     applyView({ scale, panX: g.left + (w - sceneW * scale) / 2, panY: (h - sceneH * scale) / 2 });
-  }, [viewport, applyView, sceneW, sceneH, exitsOn]);
+  }, [viewport, applyView, sceneW, sceneH, exitsOn, panoEl]);
 
   // A new scene, or another size, opens fitted to the window (the legend of the wireframe: «По умолчанию сцена вписана
   // в окно целиком»).
@@ -343,15 +423,17 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
     setDraft([]);
     setMarquee(null);
   }, [device, sceneId, fit]);
+  // Another scene leaves the panorama laid whole.
+  useLayoutEffect(() => { setPanoEl(null); }, [device, sceneId]);
 
   // While fitted, the scene follows the size of the view.
   useEffect(() => {
-    const el = stage.current;
+    const el = stageEl;
     if (!el || typeof ResizeObserver === "undefined") return undefined;
     const ro = new ResizeObserver(() => { if (fitted.current) fit(); });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [fit]);
+  }, [fit, stageEl]);
 
   const zoomAround = useCallback((scale: number, sx?: number, sy?: number) => {
     setView((v) => {
@@ -367,15 +449,16 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
   const closeDraft = useCallback((points: Point[]) => {
     const cur = props.current;
     if (points.length < 3) return false;
-    const r = addZone(cur.present, cur.device, cur.sceneId, { shape: "polygon", points });
+    const r = edit((s) => addZone(s, cur.device, cur.sceneId, { shape: "polygon", points })?.scenario ?? null, true)(cur.present);
     setDraft([]);
     setPointer(null);
     if (!r) return false;
-    const id = r.created[0].id;
-    cur.dispatch({ type: "apply", label: "Добавить зону", run: () => r.scenario, select: selectionOf(cur.device, cur.sceneId, { kind: "zone", id }) });
+    const before = new Set((sceneOf(cur.present, cur.device, cur.sceneId)?.zones ?? []).map((z) => z.id));
+    const id = sceneOf(r, cur.device, cur.sceneId)?.zones?.find((z) => !before.has(z.id))?.id;
+    cur.dispatch({ type: "apply", label: "Добавить зону", run: () => r, select: id ? selectionOf(cur.device, cur.sceneId, { kind: "zone", id }) : undefined });
     cur.onToolDone();
     return true;
-  }, []);
+  }, [edit]);
 
   useImperativeHandle(ref, () => ({
     fit,
@@ -404,13 +487,31 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
   // A tool other than «Многоугольник» drops the figure being drawn.
   useEffect(() => { if (tool !== "polygon") setDraft([]); }, [tool]);
 
+  // What the wheel needs of the last render: over a frame it scrolls the panorama (step 10, card 18.2).
+  const wheelCtx = useRef<{ scene?: Scene; scrollers: Map<string, Scroller>; view: View | null; pano: boolean }>({ scrollers: new Map(), view: null, pano: false });
+  wheelCtx.current = { scene, scrollers, view, pano: !!panoShown };
+
   // Ctrl + wheel zooms around the pointer, the wheel moves the view, Shift + wheel moves it sideways (decision Э3-6).
+  // Over the frame of a scrolling element the wheel scrolls its panorama along its axis, Shift + wheel the horizontal one,
+  // as in the player; this is a view of the editor, not an edit.
   useEffect(() => {
-    const el = stage.current;
+    const el = stageEl;
     if (!el) return undefined;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const r = el.getBoundingClientRect();
+      const w = wheelCtx.current;
+      if (!e.ctrlKey && !e.metaKey && w.view && w.scene && !w.pano) {
+        const at = toScene(w.view, e.clientX - r.left, e.clientY - r.top);
+        const host = scrollerAt(w.scene, w.scrollers, at[0], at[1]);
+        const raw = host?.el.scroll === "y" ? (e.shiftKey ? 0 : e.deltaY) : e.shiftKey ? e.deltaY || e.deltaX : e.deltaX;
+        if (host && host.max > 0 && raw) {
+          const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? frameLength(host.el) : 1;
+          const sc = props.current.sceneId;
+          setSview((v) => scrollBy(v, sc, host, raw * unit));
+          return;
+        }
+      }
       if (e.ctrlKey || e.metaKey) {
         setView((v) => {
           if (!v) return v;
@@ -428,7 +529,34 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, []);
+  }, [setSview, stageEl]);
+
+  // A zone inside a panorama selected elsewhere — in the tree, by the arrow of the element's properties — scrolls its
+  // frame to it (card 18.4).
+  const single0 = selection.single;
+  const revealKey = single0?.kind === "zone" ? single0.id : "";
+  useEffect(() => {
+    if (!revealKey || panoRef.current) return;
+    const cur = props.current;
+    const x = sceneOf(cur.shown, cur.device, cur.sceneId);
+    const z = x?.zones?.find((zz) => zz.id === revealKey);
+    const host = z?.in !== undefined && x ? scrollersOf(cur.shown, x, sviewRef.current).get(z.in) : undefined;
+    if (z && host) setSview((v) => revealIn(v, cur.sceneId, z, host));
+  }, [revealKey, setSview]);
+
+  // Esc leaves the panorama laid whole, back to the scene with the frame at the selected zone (card 18.5).
+  useEffect(() => {
+    if (!panoEl) return undefined;
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || document.querySelector(".ou-modal-root") || isTextField(document.activeElement)) return;
+      if (press.current || draftRef.current.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      leavePanorama.current();
+    };
+    window.addEventListener("keydown", esc, true);
+    return () => window.removeEventListener("keydown", esc, true);
+  }, [panoEl]);
 
   // Space held moves the view by dragging, as in graphic editors.
   useEffect(() => {
@@ -461,7 +589,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
   }, []);
 
   if (!scene || !view) {
-    return <div ref={stage} className="tb-simed-view tb-simed-stage" />;
+    return <div ref={stageRef} className="tb-simed-view tb-simed-stage" />;
   }
 
   const scale = view.scale;
@@ -470,10 +598,20 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
     const r = stage.current!.getBoundingClientRect();
     return toScene(view, clientX - r.left, clientY - r.top);
   };
-  const base = sceneOf(present, device, sceneId) ?? scene;
+  const base = sceneOf(presentV, device, sceneId) ?? scene;
+  /** A zone inside a panorama the frame does not show at all: not drawn, not hit, not taken by a selection frame. */
+  const outOfFrame = (z: Zone) => {
+    const host = z.in !== undefined ? scrollers.get(z.in) : undefined;
+    return !!host && !seenInFrame(z, host);
+  };
 
-  // What a selection frame takes: field places only while they are shown.
-  const inFrame = (frame: Box) => objectsInFrame(present, base, frame, boxesIntersect).filter((r) => showFields || r.kind !== "field");
+  // What a selection frame takes: field places only while they are shown; zones of panoramas only where the frame shows them.
+  const inFrame = (frame: Box) => objectsInFrame(presentV, base, frame, boxesIntersect).filter((r) => {
+    if (r.kind === "field") return showFields;
+    if (r.kind !== "zone") return true;
+    const z = base.zones?.find((x) => x.id === r.id);
+    return !z || !outOfFrame(z);
+  });
 
   const select = (refs: ObjectRef[]) => {
     if (refs.length === 0) dispatch({ type: "select", where: { kind: "scene", device, scene: sceneId } });
@@ -515,7 +653,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
     } else if (tool === "field") {
       drag = { kind: "drawField", start: at };
     } else {
-      const hit = hitAt(present, base, at, tol, selection, showFields);
+      const hit = hitAt(presentV, base, at, tol, selection, showFields);
       if (hit.kind === "vertex") {
         dispatch({ type: "selectVertex", index: hit.index });
         const z = zoneOf(base, hit.zone);
@@ -524,7 +662,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
         const z = zoneOf(base, hit.zone);
         if (z && isPolygon(z)) drag = { kind: "mid", zone: z.id, edge: hit.edge, points: z.points, start: at };
       } else if (hit.kind === "handle") {
-        const f = frameOf(present, base, hit.ref);
+        const f = frameOf(presentV, base, hit.ref);
         if (f) drag = { kind: "resize", ref: hit.ref, handle: hit.handle, frame: f, start: at };
       } else if (hit.kind === "part") {
         const place = base.fields?.find((x) => x.field === hit.field);
@@ -542,6 +680,12 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
           drag = { kind: "move", refs: selected ? selection.objects : [r], start: at };
         }
       } else {
+        // A press on the panorama laid whole puts the frame of the canvas there (card 18.5).
+        if (panoShown && panoEl) {
+          const host = realHosts.get(panoEl);
+          const along = host?.el.scroll === "x" ? at[0] : at[1];
+          if (host) setSview((v) => scrollView(v, sceneId, host, along - frameLength(host.el) / 2));
+        }
         drag = { kind: "marquee", start: at, add: e.shiftKey };
       }
     }
@@ -588,7 +732,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
       setDragVertex([vx + lx, vy + ly]);
     }
     const shift = e.shiftKey;
-    dispatch({ type: "preview", run: (s) => dragDocument(d, s, device, sceneId, at, shift) });
+    dispatch({ type: "preview", run: edit((s) => dragDocument(d, s, device, sceneId, at, shift), d.kind === "draw") });
   };
 
   const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -623,22 +767,22 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
       dispatch({ type: "endPreview" });
       // A click on the middle of a side adds a vertex there (card 4.7).
       if (d.kind === "mid") {
-        dispatch({ type: "apply", label: "Добавить вершину", run: (s) => dragDocument(d, s, device, sceneId, d.start, false) });
+        dispatch({ type: "apply", label: "Добавить вершину", run: edit((s) => dragDocument(d, s, device, sceneId, d.start, false)) });
         dispatch({ type: "selectVertex", index: d.edge + 1 });
       }
       return;
     }
     if (d.kind === "draw") {
-      const r = dragDocument(d, present, device, sceneId, at, shift);
+      const r = edit((s) => dragDocument(d, s, device, sceneId, at, shift), true)(present);
       if (!r) { dispatch({ type: "endPreview" }); return; }
-      const before = new Set((base.zones ?? []).map((z) => z.id));
+      const before = new Set((sceneOf(present, device, sceneId)?.zones ?? []).map((z) => z.id));
       const created = sceneOf(r, device, sceneId)?.zones?.find((z) => !before.has(z.id));
       dispatch({ type: "apply", label: "Добавить зону", run: () => r, select: created ? selectionOf(device, sceneId, { kind: "zone", id: created.id }) : undefined });
       props.current.onToolDone();
       return;
     }
     const label = d.kind === "move" ? "Переместить" : d.kind === "resize" || d.kind === "part" ? "Изменить размер" : d.kind === "vertex" ? "Переместить вершину" : "Добавить вершину";
-    dispatch({ type: "apply", label, run: (s) => dragDocument(d, s, device, sceneId, at, shift) });
+    dispatch({ type: "apply", label, run: edit((s) => dragDocument(d, s, device, sceneId, at, shift)) });
     if (d.kind === "mid") dispatch({ type: "selectVertex", index: d.edge + 1 });
   };
 
@@ -647,15 +791,17 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
     const at = atOf(e.clientX, e.clientY);
     const picture = p.menuView && !p.menuPick && scene ? pictureAt(shown, scene, p.menuView, at) : null;
     if (picture) { p.onMenuStartPick?.(picture.level); return; }
-    const hit = hitAt(present, base, at, tol, selection, showFields);
+    const hit = hitAt(presentV, base, at, tol, selection, showFields);
     if (hit.kind === "vertex") p.onRemoveVertex();
+    // A double click on the frame of a scrolling element lays its panorama whole (card 18.5).
+    if (hit.kind === "object" && hit.ref.kind === "element" && !panoShown && realHosts.has(hit.ref.id)) setPanoEl(hit.ref.id);
   };
 
   const onContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
     e.preventDefault();
     if (tool === "polygon" && draft.length > 0) return;
     const at = atOf(e.clientX, e.clientY);
-    const hit = hitAt(present, base, at, tol, selection, showFields);
+    const hit = hitAt(presentV, base, at, tol, selection, showFields);
     if (hit.kind === "object" && !selection.objects.some((x) => same(x, hit.ref))) select([hit.ref]);
     if (hit.kind === "object" && hit.ref.kind === "field") p.onOption?.(hit.option ?? null);
     if (hit.kind === "empty" && selection.objects.length > 0) select([]);
@@ -684,27 +830,61 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
   const els = (scene.elements ?? []).map((el) => {
     const selected = isSel({ kind: "element", id: el.id });
     if (el.hidden && !selected) return null;
-    const f = frameOf(shown, scene, { kind: "element", id: el.id });
-    const media = shown.media.find((m) => m.id === el.media);
-    if (!f || !media) return null;
+    const f = frameOf(shownV, scene, { kind: "element", id: el.id });
+    if (!f) return null;
     // The shadow of «Вид информационной системы» at the scale of the view (decision Э4-22), the player's default
     // when the scenario sets none.
     const filter = shadowFilter(shown.look, el.shadow, scale);
-    const cls = ["tb-simed-el", selected ? "is-selected" : "", fileOver?.element === el.id ? "is-droptarget" : "", el.hidden ? "is-hidden-el" : ""].filter(Boolean).join(" ");
+    const marks = ["", selected ? "is-selected" : "", fileOver?.element === el.id ? "is-droptarget" : "", el.hidden ? "is-hidden-el" : ""].filter(Boolean).join(" ");
+    const own = selected && single?.kind === "element" && hasHandles(scene, single) ? <span style={boxStyle(f)}>{handles(f)}</span> : null;
+    const host = scrollers.get(el.id);
+    if (host) {
+      return (
+        <Fragment key={el.id}>
+          <ScrollFrame
+            host={host}
+            boxStyle={boxStyle}
+            scale={scale}
+            cls={marks.trim()}
+            style={filter ? { filter } : undefined}
+            ghost={selected && !panoShown}
+            onScroll={panoShown ? undefined : (pos) => setSview((v) => scrollView(v, sceneId, host, pos))}
+          />
+          {own}
+        </Fragment>
+      );
+    }
+    const media = shown.media.find((m) => m.id === el.media);
+    if (!media) return null;
     return (
-      <ElementView key={el.id} cls={cls} src={media.file} style={filter ? { ...boxStyle(f), filter } : boxStyle(f)} handles={selected && single?.kind === "element" && hasHandles(scene, single) ? <span style={boxStyle(f)}>{handles(f)}</span> : null} />
+      <ElementView key={el.id} cls={`tb-simed-el${marks}`} src={media.file} style={filter ? { ...boxStyle(f), filter } : boxStyle(f)} handles={own} />
     );
   });
 
   // A zone bound to an element is hidden with it (decision 58), unless the zone itself is selected.
-  const zones: Zone[] = showZones ? (scene.zones ?? []).filter((z) => !hiddenWithOwner(scene, z.element, { kind: "zone", id: z.id }, isSel)) : [];
+  // A zone inside a panorama is shown only where its frame shows it, cut by the frame (step 10, card 18.4).
+  const zones: Zone[] = showZones
+    ? (scene.zones ?? []).filter((z) => !hiddenWithOwner(scene, z.in ?? z.element, { kind: "zone", id: z.id }, isSel) && !outOfFrame(z))
+    : [];
+  const cutOf = (z: Zone, f: Box): React.CSSProperties => {
+    const host = z.in !== undefined ? scrollers.get(z.in) : undefined;
+    if (!host || panoShown) return {};
+    const e = host.el;
+    const top = Math.max(0, e.y - f.y);
+    const left = Math.max(0, e.x - f.x);
+    const bottom = Math.max(0, f.y + f.h - (e.y + e.h));
+    const right = Math.max(0, f.x + f.w - (e.x + e.w));
+    if (!top && !left && !bottom && !right) return {};
+    const k = (v: number, of: number) => `${(v / (of || 1)) * 100}%`;
+    return { clipPath: `inset(${k(top, f.h)} ${k(right, f.w)} ${k(bottom, f.h)} ${k(left, f.w)})` };
+  };
   const boxZones = zones.filter((z) => !isPolygon(z)).map((z) => {
     const selected = isSel({ kind: "zone", id: z.id });
-    const f = frameOf(shown, scene, { kind: "zone", id: z.id })!;
+    const f = frameOf(shownV, scene, { kind: "zone", id: z.id })!;
     const cls = ["tb-simed-zone", z.shape === "ellipse" ? "tb-simed-zone--ellipse" : "", selected ? "is-selected" : "", fadeOthers && !selected ? "is-faded" : ""].filter(Boolean).join(" ");
     const radius = z.shape !== "ellipse" && z.radius ? { borderRadius: `${z.radius * scale}px` } : {};
     return (
-      <div key={z.id} className={cls} style={{ ...boxStyle(f), ...radius }} title={z.title ?? z.id}>
+      <div key={z.id} className={cls} style={{ ...boxStyle(f), ...radius, ...cutOf(z, f) }} title={z.title ?? z.id}>
         {selected && single && (
           <>
             <span className="tb-simed-zone__tag"><Tag tone="accent" size="s">{z.title ?? z.id}</Tag></span>
@@ -771,14 +951,16 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
     />
   ));
 
-  // A zone of an element: the element framed with a dashed line and named (card 4.6).
+  // A zone of an element: the element framed with a dashed line and named (card 4.6); a zone inside a panorama names
+  // the element it lies in (card 18.4).
   let owner: ReactNode = null;
-  if (singleZone?.element) {
-    const f = frameOf(shown, scene, { kind: "element", id: singleZone.element });
+  const ownerId = singleZone?.in ?? singleZone?.element;
+  if (ownerId && !panoShown) {
+    const f = frameOf(shownV, scene, { kind: "element", id: ownerId });
     if (f) {
       owner = (
         <div className="tb-simed-group" style={boxStyle({ x: f.x - 4, y: f.y - 4, w: f.w + 8, h: f.h + 8 })}>
-          <span className="tb-simed-group__tag"><Tag tone="info" size="s">{`Элемент: ${singleZone.element}`}</Tag></span>
+          <span className="tb-simed-group__tag"><Tag tone="info" size="s">{`${singleZone?.in ? "Внутри прокрутки" : "Элемент"}: ${ownerId}`}</Tag></span>
         </div>
       );
     }
@@ -842,15 +1024,71 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
     </div>
   ) : null;
 
+  // The scroll of the selected element, or of the element the selected zone lies in, under the canvas (card 18.2).
+  const capHost = panoShown ? undefined : single?.kind === "element" ? scrollers.get(single.id) : singleZone?.in !== undefined ? scrollers.get(singleZone.in) : undefined;
+  const capY = capHost?.el.scroll === "y";
+  const scrollCaption = capHost ? (
+    <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
+      <Icon name={capY ? "arrow-down-up" : "arrow-left-right"} size={14} />
+      <Text variant="body-s" tone="muted">{`Прокрутка «${capHost.el.id}»: ${positionText(capHost)}`}</Text>
+      <IconButton
+        icon={<Icon name={capY ? "arrow-up-to-line" : "arrow-left-to-line"} size={14} />}
+        aria-label="В начало панорамы"
+        title="В начало панорамы"
+        size="xs"
+        disabled={capHost.pos === 0}
+        onClick={() => setSview((v) => scrollView(v, sceneId, capHost, 0))}
+      />
+      <Button variant="ghost" size="s" leadingIcon={<Icon name={capY ? "unfold-vertical" : "unfold-horizontal"} />} onClick={() => setPanoEl(capHost.el.id)}>
+        Развернуть панораму
+      </Button>
+    </div>
+  ) : null;
+
+  // The panorama laid whole (card 18.5): the seams of its tiles and the frame of what the canvas shows.
+  const panoHost = panoShown && panoEl ? realHosts.get(panoEl) : undefined;
+  const panoMarks = panoHost ? (
+    <>
+      {panoHost.pano.tiles.slice(1).map((t, i) => {
+        const seam: Box = panoHost.el.scroll === "y" ? { x: 0, y: t.offset, w: sceneW, h: 0 } : { x: t.offset, y: 0, w: 0, h: sceneH };
+        return (
+          <div key={t.offset} className={`tb-simed-tileseam${panoHost.el.scroll === "x" ? " tb-simed-tileseam--x" : ""}`} style={boxStyle(seam)}>
+            <span><Tag tone="neutral" size="s">{`Плитка ${i + 2}`}</Tag></span>
+          </div>
+        );
+      })}
+      <div
+        className="tb-simed-seen"
+        style={boxStyle(panoHost.el.scroll === "y"
+          ? { x: 0, y: panoHost.pos, w: sceneW, h: panoHost.el.h }
+          : { x: panoHost.pos, y: 0, w: panoHost.el.w, h: sceneH })}
+        title="Сейчас видно на холсте"
+      />
+    </>
+  ) : null;
+
   return (
     <>
-      {fact && (
+      {panoShown && panoEl && (
+        <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
+          <Breadcrumbs
+            aria-label="Хлебные крошки"
+            items={[
+              { label: realScene?.title ?? sceneId, onClick: (e) => { e.preventDefault(); leavePanorama.current(); } },
+              { label: `Панорама «${panoEl}»` },
+            ]}
+          />
+          <span className="ou-grow" />
+          <Button variant="ghost" size="s" leadingIcon={<Icon name="arrow-left" />} onClick={() => leavePanorama.current()}>Вернуться к сцене</Button>
+        </div>
+      )}
+      {fact && !panoShown && (
         <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
           <Text variant="body-s" tone="muted">{statusLine(fact)}</Text>
         </div>
       )}
       <div
-        ref={stage}
+        ref={stageRef}
         className={`tb-simed-view tb-simed-stage${space ? " is-panning" : ""}${tool !== "select" || p.pipette ? " is-drawing" : ""}`}
         onPointerLeave={() => setLens(null)}
         tabIndex={0}
@@ -865,7 +1103,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
           if (draggingFiles(e) && p.onDropFiles) {
             e.preventDefault();
             e.dataTransfer.dropEffect = "copy";
-            const element = elementAt(present, base, atOf(e.clientX, e.clientY));
+            const element = elementAt(presentV, base, atOf(e.clientX, e.clientY));
             if (fileOver?.element !== element || !fileOver) setFileOver({ element });
             return;
           }
@@ -882,7 +1120,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
             e.preventDefault();
             setFileOver(null);
             const at = atOf(e.clientX, e.clientY);
-            p.onDropFiles(Array.from(e.dataTransfer.files), [Math.round(at[0]), Math.round(at[1])], elementAt(present, base, at));
+            p.onDropFiles(Array.from(e.dataTransfer.files), [Math.round(at[0]), Math.round(at[1])], elementAt(presentV, base, at));
             return;
           }
           const media = draggedMedia();
@@ -904,8 +1142,9 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
           {owner}
           {conFrames}
           {places}
+          {panoMarks}
           {boxZones}
-          {p.menuView && (
+          {p.menuView && !panoShown && (
             <MenuLayer
               scenario={shown}
               scene={scene}
@@ -918,13 +1157,23 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
               onDone={p.onMenuDone}
             />
           )}
-          {(p.showOrder || p.focused) && (
+          {(p.showOrder || p.focused) && !panoShown && (
             <FocusLayer scenario={shown} scene={scene} size={size} order={p.showOrder === true} focused={p.focused ?? null} boxStyle={boxStyle} markerId={markerId} />
           )}
           <svg className="tb-simed-overlay" viewBox={`0 0 ${sceneW} ${sceneH}`} preserveAspectRatio="none" aria-hidden="true">
+            {!panoShown && scrollers.size > 0 && (
+              <defs>
+                {[...scrollers.values()].map((h) => (
+                  <clipPath key={h.el.id} id={`${markerId}-cut-${h.el.id}`}>
+                    <rect x={h.el.x} y={h.el.y} width={h.el.w} height={h.el.h} />
+                  </clipPath>
+                ))}
+              </defs>
+            )}
             {polyZones.map((z) => {
               const selected = isSel({ kind: "zone", id: z.id });
-              return <polygon key={z.id} className={`tb-simed-poly${fadeOthers && !selected ? " is-faded" : ""}${selected ? " is-selected" : ""}`} points={svgPts(z.points)} />;
+              const cut = !panoShown && z.in !== undefined && scrollers.has(z.in) ? `url(#${markerId}-cut-${z.in})` : undefined;
+              return <polygon key={z.id} className={`tb-simed-poly${fadeOthers && !selected ? " is-faded" : ""}${selected ? " is-selected" : ""}`} points={svgPts(z.points)} clipPath={cut} />;
             })}
             {draftPts.length > 0 && (
               <>
@@ -940,7 +1189,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
           {marquee && <div className="tb-simed-marquee" style={boxStyle(marquee)} />}
           {ghostView}
         </div>
-        {exitsOn && variantOf && (
+        {exitsOn && variantOf && !panoShown && (
           <ExitsLayer
             scenario={shown}
             device={variantOf}
@@ -963,13 +1212,20 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
           </div>
         )}
       </div>
+      {scrollCaption}
       <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
-        <Text variant="body-s" tone="muted">
-          {caption.title} · <span className="ou-text ou-text--mono-s">{caption.id}</span>{caption.rest}
-        </Text>
+        {panoHost ? (
+          <Text variant="body-s" tone="muted">
+            {`Панорама ${panoHost.pano.w} × ${panoHost.pano.h} · плиток ${panoHost.pano.tiles.length} · рамкой отмечено, что видно на холсте · зоны рисуются здесь в координатах панорамы`}
+          </Text>
+        ) : (
+          <Text variant="body-s" tone="muted">
+            {caption.title} · <span className="ou-text ou-text--mono-s">{caption.id}</span>{caption.rest}
+          </Text>
+        )}
         {p.pipette && <><span className="ou-grow" /><Text variant="body-s" tone="muted">{PIPETTE_STATUS}</Text></>}
       </div>
-      {exitsOn && <ExitsLegend />}
+      {exitsOn && !panoShown && <ExitsLegend />}
     </>
   );
 });
