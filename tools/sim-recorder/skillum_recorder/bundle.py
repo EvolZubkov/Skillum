@@ -105,6 +105,8 @@ def load_recording(workdir: str) -> Dict[str, Any]:
     """Assemble ``recording.json`` from a working folder.
 
     Frame entries whose file is missing are dropped, and so are events that point at them.
+    A frame written more than once (it learned more windows) keeps its last copy, in the place
+    of its first.
 
     Args:
         workdir: Path of the working folder.
@@ -117,10 +119,10 @@ def load_recording(workdir: str) -> Dict[str, Any]:
     """
     with open(os.path.join(workdir, "meta.json"), encoding="utf-8") as stream:
         recording: Dict[str, Any] = json.load(stream)
-    frames = [
-        f for f in _read_lines(os.path.join(workdir, "frames.jsonl"))
-        if os.path.exists(os.path.join(workdir, f["file"]))
-    ]
+    by_id: Dict[int, Dict[str, Any]] = {}
+    for entry in _read_lines(os.path.join(workdir, "frames.jsonl")):
+        by_id[entry["id"]] = entry  # a frame written again (more windows) replaces its first copy
+    frames = [f for f in by_id.values() if os.path.exists(os.path.join(workdir, f["file"]))]
     known = {f["id"] for f in frames}
     events = [
         e for e in _read_lines(os.path.join(workdir, "events.jsonl"))

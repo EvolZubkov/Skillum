@@ -181,7 +181,16 @@ def main() -> int:
     data, names = load(bundle)
     if TOGGLE:
         print("%s switches the layout: the target and the end by Enter, no mark" % TOGGLE)
-    problems = report(data, common(data, names, {"menu", "dialog", "popup"}, mark=not TOGGLE))
+    checks = common(data, names, {"menu", "dialog", "popup"}, mark=not TOGGLE)
+    # Enter closes the dialog of the stand (the last Enter of the run): the frame before it
+    # shows the dialog, and its description must name it even when a later capture of the
+    # same image, taken while the dialog faded out, was saved first.
+    by_id = {f["id"]: f for f in data["frames"]}
+    enters = [e for e in data["events"] if e["type"] == "key" and e["keys"] == "Enter" and e.get("frame")]
+    closing = by_id.get(enters[-1]["frame"]) if enters else None
+    checks.append(("the frame before closing the dialog names the dialog",
+                   closing is not None and any(w["kind"] == "dialog" for w in closing["windows"])))
+    problems = report(data, checks)
     for problem in problems:
         print("PROBLEM:", problem)
     return 1 if problems else 0

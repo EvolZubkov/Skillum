@@ -72,6 +72,7 @@ class Recording:
         digest = image_digest(frame)
         existing = self._by_digest.get(digest)
         if existing is not None:
+            self._add_windows(existing, frame)
             return existing
         frame_id = len(self.frames) + 1
         name = "%04d.png" % frame_id
@@ -93,6 +94,28 @@ class Recording:
         self._by_digest[digest] = frame_id
         self.workdir.append("frames", entry)
         return frame_id
+
+    def _add_windows(self, frame_id: int, frame: Frame) -> None:
+        """Add to a saved frame the windows another capture of the same image knew of.
+
+        The list of windows is read with each capture, and the screen can lag behind it: a
+        dialog fading out after its close button is still in the image while its window is
+        gone. The capture before the click knew the dialog; it must not be lost because the
+        later capture of the same image was saved first. The entry is written again, and
+        :func:`skillum_recorder.bundle.load_recording` keeps the last copy of an id.
+        """
+        entry = self.frames[frame_id - 1]
+        known = {(w["kind"], w["rect"]["x"], w["rect"]["y"], w["rect"]["w"], w["rect"]["h"]) for w in entry["windows"]}
+        added = False
+        for w in frame.windows:
+            key = (w.kind,) + tuple(w.rect)
+            if key not in known:
+                known.add(key)
+                entry["windows"].append(
+                    {"kind": w.kind, "rect": {"x": w.rect[0], "y": w.rect[1], "w": w.rect[2], "h": w.rect[3]}})
+                added = True
+        if added:
+            self.workdir.append("frames", entry)
 
     def find(self, frame: Frame) -> Optional[int]:
         """Return the id of a saved frame with the same image, without saving anything.
