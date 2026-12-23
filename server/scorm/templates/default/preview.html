@@ -16400,6 +16400,7 @@ var TBTemplate = (() => {
     simCoverState: () => simCoverState,
     simProtocolChunks: () => protocolChunks,
     simRules: () => simRules,
+    simRunProtocol: () => runProtocol,
     simRunReplaces: () => simRunReplaces,
     simulationRatio: () => simulationRatio,
     startImageForVariant: () => startImageForVariant,
@@ -23712,6 +23713,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
   var CONTRACT_VERSION = 3;
   var RESULT_VERSION = 3;
   var RESULT_VERSION_CONSOLE = 4;
+  var RESULT_VERSION_SCROLL = 5;
 
   // shared/sim/conditions.ts
   function isBlank2(value) {
@@ -23823,7 +23825,8 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     focus: 0.5,
     field: 1,
     fieldKey: 0.5,
-    command: 1
+    command: 1,
+    scroll: 0.5
   });
   var usable = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
   function kindCost(kind, costs) {
@@ -24058,19 +24061,54 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     return z.radius ? { x: z.x, y: z.y, w: z.w, h: z.h, radius: z.radius } : { x: z.x, y: z.y, w: z.w, h: z.h };
   }
   function placeBox(p) {
-    var _a, _b, _c;
-    if (p.x !== void 0 && p.y !== void 0 && p.w !== void 0 && p.h !== void 0) return { x: p.x, y: p.y, w: p.w, h: p.h };
-    const frame = (_c = p.hit) != null ? _c : (_b = (_a = p.options) == null ? void 0 : _a[0]) == null ? void 0 : _b.hit;
-    return frame ? { x: frame[0], y: frame[1], w: frame[2], h: frame[3] } : null;
+    var _a;
+    const own = p.x !== void 0 && p.y !== void 0 && p.w !== void 0 && p.h !== void 0 ? { x: p.x, y: p.y, w: p.w, h: p.h } : null;
+    const parts = [];
+    for (const o of (_a = p.options) != null ? _a : []) parts.push(o.mark, o.hit);
+    if (p.mark) parts.push(p.mark);
+    if (p.hit) parts.push(p.hit);
+    if ((p.view === "list" || !parts.length) && own) return own;
+    if (!parts.length) return null;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const [x, y, w, h2] of parts) {
+      x0 = Math.min(x0, x);
+      y0 = Math.min(y0, y);
+      x1 = Math.max(x1, x + w);
+      y1 = Math.max(y1, y + h2);
+    }
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   }
   function fieldMark(p, def) {
     var _a;
     const box = placeBox(p);
     return box ? { target: `field:${p.field}`, box, shape: { ...box }, text: (_a = def == null ? void 0 : def.hint) != null ? _a : "" } : null;
   }
-  function zoneMark(z) {
-    var _a;
-    return { target: `zone:${z.id}`, box: boundsOf(z), shape: zoneShape(z), text: (_a = z.hint) != null ? _a : "" };
+  function scrollWords(side, axis) {
+    if (axis === "x") return side === "after" ? "\u0421\u0442\u043E\u043B\u0431\u0435\u0446 \u043F\u0440\u0430\u0432\u0435\u0435 \u2014 \u043F\u0440\u043E\u043A\u0440\u0443\u0442\u0438\u0442\u0435 \u0441\u043F\u0438\u0441\u043E\u043A" : "\u0421\u0442\u043E\u043B\u0431\u0435\u0446 \u043B\u0435\u0432\u0435\u0435 \u2014 \u043F\u0440\u043E\u043A\u0440\u0443\u0442\u0438\u0442\u0435 \u0441\u043F\u0438\u0441\u043E\u043A";
+    return side === "after" ? "\u0421\u0442\u0440\u043E\u043A\u0430 \u043D\u0438\u0436\u0435 \u2014 \u043F\u0440\u043E\u043A\u0440\u0443\u0442\u0438\u0442\u0435 \u0441\u043F\u0438\u0441\u043E\u043A" : "\u0421\u0442\u0440\u043E\u043A\u0430 \u0432\u044B\u0448\u0435 \u2014 \u043F\u0440\u043E\u043A\u0440\u0443\u0442\u0438\u0442\u0435 \u0441\u043F\u0438\u0441\u043E\u043A";
+  }
+  function zoneMark(z, c) {
+    var _a, _b, _c, _d, _e;
+    const target = `zone:${z.id}`;
+    const v = (_a = c == null ? void 0 : c.zoneView) == null ? void 0 : _a.call(c, z);
+    if (!v) return { target, box: boundsOf(z), shape: zoneShape(z), text: (_b = z.hint) != null ? _b : "" };
+    if (v.side !== "seen" && v.frame) {
+      const words = scrollWords(v.side, (_c = v.axis) != null ? _c : "y");
+      const hint = (_d = z.hint) == null ? void 0 : _d.trim();
+      return { target, box: { ...v.frame }, shape: { ...v.frame }, text: hint ? `${hint.replace(/[.!?…]+$/, "")}. ${words}` : words };
+    }
+    return { target, box: boundsOf(v.shape), shape: v.shape, text: (_e = z.hint) != null ? _e : "", ...v.frame ? { clip: { ...v.frame } } : {} };
+  }
+  var zoneLive = (z, c) => c.isLive ? c.isLive(z) : c.isActive(z);
+  function refreshHint(h2, c) {
+    var _a, _b, _c;
+    if (!c.zoneView || !h2.marks.some((m) => m.target.startsWith("zone:"))) return h2;
+    const zones = new Map(((_a = c.scene.zones) != null ? _a : []).map((z) => [`zone:${z.id}`, z]));
+    const marks = h2.marks.map((m) => {
+      const z = zones.get(m.target);
+      return z ? zoneMark(z, c) : m;
+    });
+    return { ...h2, marks, text: (_c = (_b = marks.find((m) => m.text)) == null ? void 0 : _b.text) != null ? _c : h2.text };
   }
   function findHint(c) {
     var _a, _b, _c, _d, _e;
@@ -24093,8 +24131,8 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       }
       if (!marks.length && next.length) {
         const scenes = new Set(next.map((m) => m.scene).filter((s) => !!s && s !== c.scene.id));
-        const door = ((_b = c.scene.zones) != null ? _b : []).find((z) => c.isActive(z) && leadsTo(z, scenes));
-        if (door) marks.push(zoneMark(door));
+        const door = ((_b = c.scene.zones) != null ? _b : []).find((z) => zoneLive(z, c) && leadsTo(z, scenes));
+        if (door) marks.push(zoneMark(door, c));
         else {
           const target = c.scenario.scenes.find((s) => scenes.has(s.id));
           if (target) {
@@ -24116,7 +24154,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     if (on === "enter") return null;
     if ("zone" in on) {
       const z = ((_a = c.scene.zones) != null ? _a : []).find((x) => x.id === on.zone);
-      return z && c.isActive(z) ? zoneMark(z) : null;
+      return z && zoneLive(z, c) ? zoneMark(z, c) : null;
     }
     if ("field" in on) {
       const p = ((_b = c.scene.fields) != null ? _b : []).find((x) => x.field === on.field);
@@ -24136,6 +24174,73 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     if (!box) return null;
     const title = (_j = (_i = (_h = c.scenario.menus.find((x) => x.id === on.menu)) == null ? void 0 : _h.items.find((i) => i.id === on.item)) == null ? void 0 : _i.title) != null ? _j : on.item;
     return { target: `menu:${on.menu}/${on.item}`, box, shape: { ...box }, text: `\xAB${title}\xBB` };
+  }
+
+  // shared/sim/scroll.ts
+  function isScrolling(el) {
+    return el.scroll !== void 0 && Array.isArray(el.tiles) && el.w !== void 0 && el.h !== void 0;
+  }
+  function panoramaOf(el, media) {
+    const tiles = [];
+    let along = 0;
+    for (const id of el.tiles) {
+      const m = media.get(id);
+      if (!m) return null;
+      tiles.push({ media: m, offset: along });
+      along += el.scroll === "y" ? m.h : m.w;
+    }
+    if (!tiles.length) return null;
+    const cross = el.scroll === "y" ? tiles[0].media.w : tiles[0].media.h;
+    return el.scroll === "y" ? { axis: "y", w: cross, h: along, tiles } : { axis: "x", w: along, h: cross, tiles };
+  }
+  function frameLength(el) {
+    return el.scroll === "y" ? el.h : el.w;
+  }
+  function panoramaLength(p) {
+    return p.axis === "y" ? p.h : p.w;
+  }
+  function maxScroll(el, p) {
+    return Math.max(0, panoramaLength(p) - frameLength(el));
+  }
+  function clampScroll(pos, max) {
+    return Math.min(max, Math.max(0, Math.round(pos)));
+  }
+  function frameBox(el) {
+    return { x: el.x, y: el.y, w: el.w, h: el.h };
+  }
+  function offsetOf(el, pos) {
+    return el.scroll === "y" ? { dx: el.x, dy: el.y - pos } : { dx: el.x - pos, dy: el.y };
+  }
+  function toStage(shape, el, pos) {
+    const { dx, dy } = offsetOf(el, pos);
+    if (shape.shape === "polygon") return { shape: "polygon", points: shape.points.map((p) => [p[0] + dx, p[1] + dy]) };
+    return { ...shape, x: shape.x + dx, y: shape.y + dy };
+  }
+  function toPanorama(el, pos, x, y) {
+    if (x < el.x || y < el.y || x >= el.x + el.w || y >= el.y + el.h) return null;
+    const { dx, dy } = offsetOf(el, pos);
+    return { x: x - dx, y: y - dy };
+  }
+  function spanOf(b, axis) {
+    return axis === "y" ? [b.y, b.y + b.h] : [b.x, b.x + b.w];
+  }
+  function sideOf(shape, el, pos) {
+    const [a, b] = spanOf(boundsOf(shape), el.scroll);
+    if (b <= pos) return "before";
+    if (a >= pos + frameLength(el)) return "after";
+    return "seen";
+  }
+  function revealPos(shape, el, pos, max) {
+    const [a, b] = spanOf(boundsOf(shape), el.scroll);
+    const len = frameLength(el);
+    if (a >= pos && b <= pos + len) return pos;
+    if (b - a > len || a < pos) return clampScroll(a, max);
+    return clampScroll(b - len, max);
+  }
+  var SCROLL_PAUSE_MS = 500;
+  function scrollCost(costs, screens) {
+    const k = kindCost("scroll", costs);
+    return k + k / 2 * Math.max(0, screens);
   }
 
   // shared/sim/menus.ts
@@ -24889,6 +24994,11 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     if (z.copyText !== void 0) return kind === "dblclick" || kind === "rightclick";
     return ((_a = z.action) != null ? _a : "click") === kind;
   }
+  function shapeOf(z) {
+    if (z.shape === "polygon") return { shape: "polygon", points: z.points.map((p) => [p[0], p[1]]) };
+    if (z.shape === "ellipse") return { shape: "ellipse", x: z.x, y: z.y, w: z.w, h: z.h };
+    return z.radius ? { x: z.x, y: z.y, w: z.w, h: z.h, radius: z.radius } : { x: z.x, y: z.y, w: z.w, h: z.h };
+  }
   function valueText(value) {
     return value === void 0 ? "" : String(value);
   }
@@ -24964,6 +25074,9 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     const sessions = new Map(scenario.consoles.map((c) => [c.id, createSession(c)]));
     const language = consoleLanguage(scenario.meta.language);
     let lineSeq = 0;
+    const scrollAt = /* @__PURE__ */ new Map();
+    const panoramas = /* @__PURE__ */ new Map();
+    let series = null;
     const t = () => Math.max(0, Math.round(now() - t0));
     const key = (scene, target) => `${scene}/${target}`;
     const perScene = (target) => target.startsWith("zone:") || target.startsWith("field:") || target.startsWith("console:");
@@ -24983,7 +25096,71 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       else visibility.set(target, on);
     }
     const isVisible = (target) => visibleOn(current, target);
-    const isActive = (z) => isVisible(`zone:${z.id}`) && (z.element === void 0 || isVisible(z.element));
+    function scrollingOf(id) {
+      var _a2;
+      const el = ((_a2 = current.elements) != null ? _a2 : []).find((e) => e.id === id);
+      if (!el || !isScrolling(el)) return null;
+      if (!panoramas.has(el)) panoramas.set(el, panoramaOf(el, mediaById));
+      const pano = panoramas.get(el);
+      return pano ? { el, pano, max: maxScroll(el, pano) } : null;
+    }
+    function posOf(id) {
+      var _a2;
+      const s = scrollingOf(id);
+      return s ? clampScroll((_a2 = scrollAt.get(id)) != null ? _a2 : 0, s.max) : 0;
+    }
+    function placeScrolls(sc) {
+      var _a2, _b2;
+      for (const e of (_a2 = sc.elements) != null ? _a2 : []) if (isScrolling(e) && !scrollAt.has(e.id)) scrollAt.set(e.id, Math.max(0, (_b2 = e.start) != null ? _b2 : 0));
+    }
+    const isLive = (z) => isVisible(`zone:${z.id}`) && (z.element === void 0 || isVisible(z.element)) && (z.in === void 0 || isVisible(z.in));
+    function sideOfZone(z) {
+      if (z.in === void 0) return "seen";
+      const s = scrollingOf(z.in);
+      return s ? sideOf(shapeOf(z), s.el, posOf(z.in)) : "after";
+    }
+    const isActive = (z) => isLive(z) && sideOfZone(z) === "seen";
+    function stageShape(z) {
+      const s = z.in !== void 0 ? scrollingOf(z.in) : null;
+      return s ? toStage(shapeOf(z), s.el, posOf(s.el.id)) : shapeOf(z);
+    }
+    function clipOf(z) {
+      const s = z.in !== void 0 ? scrollingOf(z.in) : null;
+      return s ? frameBox(s.el) : null;
+    }
+    function hits(z, x, y) {
+      if (z.in === void 0) return contains(z, x, y);
+      const s = scrollingOf(z.in);
+      const p = s ? toPanorama(s.el, posOf(z.in), x, y) : null;
+      return p !== null && contains(z, p.x, p.y);
+    }
+    function zoneView(z) {
+      const side = sideOfZone(z);
+      const s = z.in !== void 0 ? scrollingOf(z.in) : null;
+      return { shape: stageShape(z), side, ...s ? { frame: frameBox(s.el), axis: s.el.scroll } : {} };
+    }
+    function reveal(target) {
+      var _a2;
+      if (target === null || !target.startsWith("zone:")) return;
+      const z = ((_a2 = current.zones) != null ? _a2 : []).find((x) => x.id === target.slice(5));
+      const s = (z == null ? void 0 : z.in) !== void 0 ? scrollingOf(z.in) : null;
+      if (z && s) scrollAt.set(s.el.id, revealPos(shapeOf(z), s.el, posOf(s.el.id), s.max));
+    }
+    function closeSeries() {
+      var _a2;
+      const sr = series;
+      if (!sr) return;
+      series = null;
+      if (sr.length <= 0) return;
+      counts.actions += 1;
+      cost += scrollCost(costs, sr.length / sr.frame);
+      events.push({ t: sr.t0, type: "scroll", scene: sr.scene, element: sr.element, from: sr.from, to: (_a2 = scrollAt.get(sr.element)) != null ? _a2 : 0, length: Math.round(sr.length), via: sr.via });
+    }
+    function menuOpen() {
+      const m = menu;
+      if (!m || isDouble(defs.get(m.place.menu), m.place)) return false;
+      return m.levels.length > 0 || m.root !== null;
+    }
     const placeActive = (p) => isVisible(`field:${p.field}`) && (p.element === void 0 || isVisible(p.element));
     const consoleActive = (p) => isVisible(`console:${p.console}`) && (p.element === void 0 || isVisible(p.element));
     const inputPlace = (id) => {
@@ -25027,6 +25204,10 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       }
     }
     const tracker = createRouteTracker(scenario);
+    const scrolls = scenario.scenes.some((sc) => {
+      var _a2;
+      return ((_a2 = sc.elements) != null ? _a2 : []).some(isScrolling);
+    });
     function finish(f) {
       if (finished) return;
       finished = { ...f, at: t() };
@@ -25163,6 +25344,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       focus = (_b2 = (_a2 = next.focus) == null ? void 0 : _a2.initial) != null ? _b2 : null;
       menu = sceneMenu(next);
       appear(next);
+      placeScrolls(next);
       events.push({ t: t(), type: "enter", scene: id });
       if (observe({ scene: id, on: "enter" }) === "progress") {
         stalls = 0;
@@ -25176,12 +25358,21 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       for (; ; ) {
         if (finished) return changed;
         const at = t();
+        if (series && at - series.last >= SCROLL_PAUSE_MS) {
+          closeSeries();
+          changed = true;
+        }
         const due = pending.filter((p) => p.due <= at).sort((a, b) => a.due - b.due || a.seq - b.seq)[0];
         if (!due) return changed;
+        closeSeries();
         pending = pending.filter((p) => p !== due);
         perform(due.effect, due.source, due.ctx);
         changed = true;
       }
+    }
+    function startInput() {
+      settle();
+      closeSeries();
     }
     function observe(e) {
       var _a2;
@@ -25197,6 +25388,25 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       if ("console" in on) return `console:${on.console}/${on.command}`;
       return `${on.menu}/${on.item}`;
     }
+    let browsing = null;
+    function judge() {
+      const b = browsing;
+      if (!b || finished) return;
+      browsing = null;
+      const def = fieldDefs.get(b.field);
+      const value = values.get(b.field);
+      const correct = isCorrect(def, value);
+      const e = events[b.index];
+      if ((e == null ? void 0 : e.type) === "value" && e.field === b.field) e.correct = correct;
+      if (correct === false) wrong.add(b.field);
+      else wrong.delete(b.field);
+      const fault = (def == null ? void 0 : def.inputFault) === true && correct === false;
+      if (fault) counts.wrongValues += 1;
+      const step = observe({ scene: current.id, on: { field: b.field }, via: "key", commit: { field: b.field, value, correct } });
+      if (finished) return;
+      stepped(fault ? "fault" : step);
+      if ((hintOn == null ? void 0 : hintOn.target) === `field:${b.field}` && correct !== false) hintOn = null;
+    }
     function stepped(step) {
       if (step === "progress") {
         stalls = 0;
@@ -25207,12 +25417,15 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       if (step === "foul") return;
       stalls += 1;
       if (hintsOn && !hintOn && !finished && stalls >= hintAfter) {
-        hintOn = findHint({ scenario, scene: current, tracker, values, wrong, isVisible, isActive, placeActive, menuMark });
+        hintOn = findHint(hintContext());
         if (hintOn) {
           counts.hints += 1;
           events.push({ t: t(), type: "hint", scene: current.id, target: hintOn.target });
         }
       }
+    }
+    function hintContext() {
+      return { scenario, scene: current, tracker, values, wrong, isVisible, isActive, isLive, zoneView, placeActive, menuMark };
     }
     function doer(a, via) {
       return { id: a.id, on: "keys" in a ? { key: a.id } : { zone: a.id }, reactions: a, cost: actionCost(a, costs, via) };
@@ -25254,7 +25467,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       if (target.startsWith("console:")) return inputPlace(target.slice(8)) !== null;
       if (target.startsWith("zone:")) {
         const z = ((_a2 = current.zones) != null ? _a2 : []).find((x) => x.id === target.slice(5));
-        return !!z && keyboardZone(z) && isActive(z);
+        return !!z && keyboardZone(z) && isLive(z);
       }
       const p = ((_b2 = current.fields) != null ? _b2 : []).find((x) => x.field === target.slice(6));
       return !!p && p.editable !== false && placeActive(p);
@@ -25270,6 +25483,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         const to = nextFocus(focusOrder(current), focus, combo === "Shift+Tab", usable2);
         if (to === null) return { kind: "none" };
         focus = to;
+        reveal(to);
         return focusEvent(combo, to);
       }
       const bar = barPlace(current, defs);
@@ -25321,7 +25535,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       if (on.startsWith("zone:")) {
         const z = ((_a2 = current.zones) != null ? _a2 : []).find((x) => x.id === on.slice(5));
         if (z) {
-          const b = boundsOf(z);
+          const b = boundsOf(stageShape(z));
           return { x: b.x, y: b.y + b.h };
         }
       }
@@ -25531,13 +25745,13 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     function contextAt(x, y) {
       var _a2, _b2, _c2, _d2, _e2, _f2, _g2;
       const objects = [];
-      for (const z of (_a2 = current.zones) != null ? _a2 : []) if (isActive(z) && contains(z, x, y)) objects.push(`zone:${z.id}`);
+      for (const z of (_a2 = current.zones) != null ? _a2 : []) if (isActive(z) && hits(z, x, y)) objects.push(`zone:${z.id}`);
       for (const p of (_b2 = current.fields) != null ? _b2 : []) {
         const b = placeBox(p);
         if (b && placeActive(p) && inBox(b, x, y)) objects.push(`field:${p.field}`);
       }
       for (const e of ((_c2 = current.elements) != null ? _c2 : []).slice().reverse()) {
-        const img = mediaById.get(e.media);
+        const img = e.media !== void 0 ? mediaById.get(e.media) : void 0;
         if (isVisible(e.id) && inBox({ x: e.x, y: e.y, w: (_e2 = (_d2 = e.w) != null ? _d2 : img == null ? void 0 : img.w) != null ? _e2 : 0, h: (_g2 = (_f2 = e.h) != null ? _f2 : img == null ? void 0 : img.h) != null ? _g2 : 0 }, x, y)) objects.push(`element:${e.id}`);
       }
       objects.push("scene");
@@ -25660,12 +25874,16 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       stage: () => scenario.stage,
       isVisible,
       isActive,
+      isLive,
+      scrollPos: posOf,
+      stageShape,
+      clipOf,
       value: (id) => valueText(values.get(id)),
       fieldValue: (id) => values.get(id),
       isWrong: (id) => wrong.has(id),
       isDone: (id) => operations.some((o) => o.id === id),
       selection: () => selected,
-      hint: () => hintOn,
+      hint: () => hintOn ? refreshHint(hintOn, hintContext()) : null,
       focused: () => focus,
       menuView() {
         var _a2;
@@ -25677,6 +25895,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
           kind: def.kind,
           root: m.root,
           rootItems: def.kind === "context" ? [] : ((_a2 = m.place.items) != null ? _a2 : []).slice(),
+          ...m.on !== void 0 ? { on: m.on } : {},
           levels: m.levels.map((l) => {
             var _a3, _b2, _c2, _d2;
             const box = levelBox(m, l);
@@ -25695,15 +25914,21 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       counters: () => ({ actions: counts.actions, errors: counts.blocked + counts.wrongValues, idle: idleSteps }),
       routes: () => tracker.progress(),
       done: () => !!finished,
-      nextDue: () => finished || !pending.length ? null : Math.min(...pending.map((p) => p.due)),
+      nextDue: () => {
+        if (finished) return null;
+        const dues = pending.map((p) => p.due);
+        if (series) dues.push(series.last + SCROLL_PAUSE_MS);
+        return dues.length ? Math.min(...dues) : null;
+      },
       tick: () => settle(),
       click(x, y, kind = "click") {
         var _a2;
-        settle();
+        startInput();
+        judge();
         if (finished) return { kind: "none" };
         const byMenu = menuClick(x, y, kind);
         if (byMenu) return byMenu;
-        const under = ((_a2 = current.zones) != null ? _a2 : []).filter((z) => isActive(z) && contains(z, x, y));
+        const under = ((_a2 = current.zones) != null ? _a2 : []).filter((z) => isActive(z) && hits(z, x, y));
         const zone = under.find((z) => accepts(z, kind));
         if (zone) {
           if (zone.copyText !== void 0) {
@@ -25722,7 +25947,9 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       },
       key(combo, char) {
         var _a2, _b2;
-        settle();
+        startInput();
+        if (finished) return { kind: "none" };
+        if (!(browsing && focus === `field:${browsing.field}` && (isArrow(combo) || combo === "Space"))) judge();
         if (finished) return { kind: "none" };
         const binding = ((_a2 = current.keys) != null ? _a2 : []).find((k) => k.keys === combo);
         if (binding) return act(doer(binding, "keyboard"), "keyboard");
@@ -25738,6 +25965,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       },
       focusField(fieldId) {
         var _a2;
+        if ((browsing == null ? void 0 : browsing.field) !== fieldId) judge();
         const p = ((_a2 = current.fields) != null ? _a2 : []).find((x) => x.field === fieldId);
         if (!finished && p && p.editable !== false && placeActive(p)) focus = `field:${fieldId}`;
       },
@@ -25756,10 +25984,12 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         };
       },
       focusConsole(consoleId) {
+        judge();
         if (!finished && inputPlace(consoleId)) focus = `console:${consoleId}`;
       },
       sendLine(consoleId, line) {
-        settle();
+        startInput();
+        judge();
         const s = sessions.get(consoleId);
         if (finished || !s || !inputPlace(consoleId) || outputPending(consoleId)) return null;
         focus = `console:${consoleId}`;
@@ -25771,14 +26001,16 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         return runLine(s, line);
       },
       answerBranch(consoleId, branch) {
-        settle();
+        startInput();
+        judge();
         const s = sessions.get(consoleId);
         if (finished || !(s == null ? void 0 : s.ask) || s.ask.def.secret !== true || !inputPlace(consoleId)) return null;
         return answer(s, s.ask, null, branch);
       },
       consoleKey(consoleId, k, input2) {
         var _a2, _b2;
-        settle();
+        startInput();
+        judge();
         const s = sessions.get(consoleId);
         if (finished || !s || !inputPlace(consoleId)) return null;
         const scene = current.id;
@@ -25834,7 +26066,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         return { kind: "complete", console: consoleId, text: c.text, matches: c.matches };
       },
       closeHint() {
-        settle();
+        startInput();
         if (finished || !hintOn) return { kind: "none" };
         hintOn = null;
         stalls = 0;
@@ -25842,7 +26074,8 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         return { kind: "hintclose" };
       },
       focusStep(key2, target) {
-        settle();
+        startInput();
+        judge();
         if (finished) return null;
         if (target !== null && target.startsWith("menu:")) {
           const m = menu;
@@ -25856,12 +26089,16 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
             m.levels = [];
             m.root = item;
           } else return null;
-        } else focus = target;
+        } else {
+          focus = target;
+          reveal(target);
+        }
         return focusEvent(key2, target);
       },
       openMenu(menuId, item, via, on) {
         var _a2, _b2, _c2;
-        settle();
+        startInput();
+        judge();
         if (finished) return null;
         const def = defs.get(menuId);
         if (item === void 0) {
@@ -25884,7 +26121,8 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         return r.kind === "none" ? null : r;
       },
       chooseItem(menuId, item, via) {
-        settle();
+        startInput();
+        judge();
         if (finished) return null;
         if (!menu) {
           const bar = barPlace(current, defs);
@@ -25896,13 +26134,14 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         return activate(menuId, item, via);
       },
       closeMenu(menuId, via) {
-        settle();
+        startInput();
+        judge();
         if (finished || !menu) return null;
         return closeMenus(menuId === menu.place.menu, via);
       },
       commitField(fieldId, value, via) {
         var _a2, _b2;
-        settle();
+        startInput();
         if (finished) return { kind: "none" };
         const place2 = ((_a2 = current.fields) != null ? _a2 : []).find((p) => p.field === fieldId);
         const def = fieldDefs.get(fieldId);
@@ -25912,10 +26151,21 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         if (def.kind === "choice" && !(typeof value === "string" && ((_b2 = def.options) != null ? _b2 : []).some((o) => o.value === value))) return { kind: "none" };
         if (via === "paste" && !def.allowPaste) return { kind: "none" };
         if (def.kind === "text" && def.mask && typeof value === "string") value = applyMask(def.mask, value);
+        const browse = def.kind === "choice" && via === "key";
+        if (!browse || (browsing == null ? void 0 : browsing.field) !== fieldId) judge();
+        if (finished) return { kind: "done", outcome: finished.outcome };
         counts.actions += 1;
         cost += fieldCost(costs, via === "key");
         values.set(fieldId, value);
         focus = `field:${fieldId}`;
+        if (browse) {
+          wrong.delete(fieldId);
+          browsing = { field: fieldId, index: events.length };
+          events.push({ t: t(), type: "value", scene: current.id, field: fieldId, value: valueText(value), correct: null, via });
+          if (place2.onCommit) apply(choose(place2.onCommit, { field: fieldId, value, correct: isCorrect(def, value) }).effects, fieldId);
+          if (finished) return { kind: "done", outcome: finished.outcome };
+          return { kind: "value", field: fieldId, correct: null };
+        }
         const blankText = def.kind === "text" && isBlank2(value);
         const correct = blankText ? null : isCorrect(def, value);
         if (correct === false) wrong.add(fieldId);
@@ -25942,7 +26192,8 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       },
       trigger(id, via = "pointer") {
         var _a2, _b2;
-        settle();
+        startInput();
+        judge();
         if (finished) return null;
         const zone = ((_a2 = current.zones) != null ? _a2 : []).find((z) => z.id === id);
         if (zone) return zone.copyText === void 0 && isActive(zone) ? act(doer(zone, via), via) : null;
@@ -25950,19 +26201,54 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         return binding ? act(doer(binding, "keyboard"), "keyboard") : null;
       },
       missAt(x, y) {
-        settle();
+        startInput();
+        judge();
         if (finished) return { kind: "none" };
         return miss(x, y);
       },
-      exit() {
+      scroll(element, to, via) {
         settle();
+        if (finished) return { kind: "none" };
+        if (menuOpen()) {
+          closeSeries();
+          return closeMenus(true, "keyboard");
+        }
+        const sc = scrollingOf(element);
+        if (!sc || !isVisible(element)) return { kind: "none" };
+        const from = posOf(element);
+        const next = clampScroll(to, sc.max);
+        if (next === from) return { kind: "none" };
+        if (series && series.element !== element) closeSeries();
+        series != null ? series : series = { element, scene: current.id, t0: t(), last: t(), from, length: 0, via, frame: frameLength(sc.el) };
+        series.length += Math.abs(next - from);
+        series.last = t();
+        scrollAt.set(element, next);
+        return { kind: "scroll", element, pos: next };
+      },
+      scrollSeries(element, to, length, via) {
+        startInput();
+        if (finished) return null;
+        const sc = scrollingOf(element);
+        if (!sc || !isVisible(element) || to !== clampScroll(to, sc.max) || !(length > 0)) return null;
+        const from = posOf(element);
+        if (length < Math.abs(to - from) - 1) return null;
+        scrollAt.set(element, to);
+        counts.actions += 1;
+        cost += scrollCost(costs, length / frameLength(sc.el));
+        events.push({ t: t(), type: "scroll", scene: current.id, element, from, to, length: Math.round(length), via });
+        return { kind: "scroll", element, pos: to };
+      },
+      exit() {
+        startInput();
+        judge();
         if (finished) return { kind: "none" };
         events.push({ t: t(), type: "exit" });
         finish({ outcome: "exited", goal: null, finale: null });
         return { kind: "done", outcome: "exited" };
       },
       declare() {
-        settle();
+        startInput();
+        judge();
         if (finished || scenario.kind !== "research" || scenario.settings.finishButton === false) return { kind: "none" };
         events.push({ t: t(), type: "declare" });
         finish({ outcome: "declared", goal: null, finale: null });
@@ -25970,6 +26256,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       },
       timeout() {
         if (finished) return { kind: "none" };
+        judge();
         events.push({ t: t(), type: "timeout" });
         finish({ outcome: "timeout", goal: null, finale: null });
         return { kind: "done", outcome: "timeout" };
@@ -25980,7 +26267,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         for (const [id, v] of values) if (!(typeof v === "string" && v === "")) fields2[id] = valueText(v);
         return {
           format: RESULT_FORMAT,
-          version: scenario.consoles.length ? RESULT_VERSION_CONSOLE : RESULT_VERSION,
+          version: scrolls ? RESULT_VERSION_SCROLL : scenario.consoles.length ? RESULT_VERSION_CONSOLE : RESULT_VERSION,
           scenario: { title: scenario.meta.title },
           variant: scenario.device,
           device: scenario.deviceId,
@@ -26001,6 +26288,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     focus = (_g = (_f = current.focus) == null ? void 0 : _f.initial) != null ? _g : null;
     menu = sceneMenu(current);
     appear(current);
+    placeScrolls(current);
     events.push({ t: 0, type: "enter", scene: current.id });
     if (observe({ scene: current.id, on: "enter" }) === "progress") stalls = 0;
     if (!finished && current.onEnter) apply(choose(current.onEnter).effects, `enter:${current.id}`);
@@ -26085,7 +26373,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
   // shared/sim/diff.ts
   function elementBox(el, media) {
     var _a, _b, _c, _d;
-    const m = media.get(el.media);
+    const m = el.media !== void 0 ? media.get(el.media) : void 0;
     return { x: el.x, y: el.y, w: (_b = (_a = el.w) != null ? _a : m == null ? void 0 : m.w) != null ? _b : 0, h: (_d = (_c = el.h) != null ? _c : m == null ? void 0 : m.h) != null ? _d : 0 };
   }
   function fieldStacking(scene, field, media, isShown) {
@@ -26114,7 +26402,9 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     return { host, shown: isShown(els[host].id), covered };
   }
   function same2(a, b, media) {
-    if (a.media !== b.media) return false;
+    var _a, _b;
+    if (a.media !== b.media || a.scroll !== b.scroll) return false;
+    if (((_a = a.tiles) != null ? _a : []).join("\n") !== ((_b = b.tiles) != null ? _b : []).join("\n")) return false;
     const x = elementBox(a, media);
     const y = elementBox(b, media);
     return x.x === y.x && x.y === y.y && x.w === y.w && x.h === y.h;
@@ -26140,6 +26430,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     normal: { borderColor: "#9CA3AF", borderWidth: 2, background: "#FFFFFF" },
     focus: { borderColor: "#2563EB", borderWidth: 2, background: "#FFFFFF" }
   };
+  var DEFAULT_PLACEHOLDER_COLOR = "#9CA3AF";
   var DEFAULT_RING = { color: "#2563EB", width: 2, offset: 2 };
   var DEFAULT_SHADOW = { color: "#000000", opacity: 0.25, dx: 0, dy: 8, blur: 24 };
   var PLAYER_FONTS = ['"Segoe UI"', "Arial", "sans-serif"];
@@ -26150,13 +26441,26 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     var _a, _b;
     return { ...DEFAULT_FRAME[state], ...(_a = look == null ? void 0 : look.frame) == null ? void 0 : _a[state], ...(_b = place2.frame) == null ? void 0 : _b[state] };
   }
+  function placeholderColor(style) {
+    var _a;
+    return (_a = style.placeholderColor) != null ? _a : DEFAULT_PLACEHOLDER_COLOR;
+  }
+  function placeCovers(place2, list) {
+    var _a;
+    return !list || ((_a = place2.frame) == null ? void 0 : _a.cover) === true;
+  }
+  function placeTrailing(place2, list) {
+    var _a, _b, _c, _d;
+    const t = (_c = (_a = place2.frame) == null ? void 0 : _a.trailing) != null ? _c : list ? (_b = place2.h) != null ? _b : 0 : 0;
+    return Math.max(0, Math.min(t, (_d = place2.w) != null ? _d : t));
+  }
   function fontFamily(style) {
     const quote = (f) => `"${f.replace(/"/g, "")}"`;
     const families = [style.font, style.fallbackFont].filter((f) => !!f).map(quote);
     return [...families, ...PLAYER_FONTS].join(",");
   }
-  function textCss(style, height) {
-    var _a, _b, _c;
+  function textCss(style, height, trailing = 0) {
+    var _a, _b, _c, _d;
     const indent = `${(_a = style.indent) != null ? _a : 0}px`;
     const css = {
       fontFamily: fontFamily(style),
@@ -26166,17 +26470,25 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       textAlign: (_c = style.align) != null ? _c : "left",
       justifyContent: style.align === "center" ? "center" : style.align === "right" ? "flex-end" : "flex-start",
       paddingLeft: indent,
-      paddingRight: indent
+      paddingRight: `${((_d = style.indent) != null ? _d : 0) + trailing}px`
     };
     if (style.color) css.color = style.color;
     return css;
   }
-  function frameCss(frame) {
+  function frameCss(frame, band) {
     var _a, _b, _c;
+    const bg = (_a = frame.background) != null ? _a : "transparent";
+    const border = (_b = frame.borderWidth) != null ? _b : 0;
+    const stop = band && band.trailing > 0 ? Math.max(0, band.width - 2 * border - band.trailing) : null;
+    const banded = stop !== null && bg !== "transparent";
     return {
-      borderColor: (_a = frame.borderColor) != null ? _a : "transparent",
-      borderWidth: `${(_b = frame.borderWidth) != null ? _b : 0}px`,
-      background: (_c = frame.background) != null ? _c : "transparent"
+      borderColor: (_c = frame.borderColor) != null ? _c : "transparent",
+      borderWidth: `${border}px`,
+      backgroundColor: banded ? "transparent" : bg,
+      backgroundImage: banded ? `linear-gradient(to right, ${bg} ${stop}px, transparent ${stop}px)` : "none",
+      backgroundClip: "padding-box",
+      backgroundOrigin: "padding-box",
+      backgroundRepeat: "no-repeat"
     };
   }
   function rgba(color, opacity) {
@@ -26463,10 +26775,23 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
 .tbsim__frame{position:relative;flex:none;margin:auto;box-shadow:0 2px 12px rgba(0,0,0,.12)}
 .tbsim__canvas{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;background:#fff}
 .tbsim__el{position:absolute;display:block;pointer-events:none;-webkit-user-drag:none}
+.tbsim__scroll{position:absolute;overflow:hidden}
+.tbsim__strip{position:absolute;left:0;top:0;pointer-events:none}
+.tbsim__tile{position:absolute;display:block;pointer-events:none;-webkit-user-drag:none}
+.tbsim__sbar{position:absolute;z-index:2;background:var(--tbsim-sbar,#eef0f3);cursor:pointer}
+.tbsim__sbar--y{right:0;top:0;width:14px;height:100%}
+.tbsim__sbar--x{left:0;bottom:0;height:14px;width:100%}
+.tbsim__thumb{position:absolute;border-radius:999px;background:var(--tbsim-thumb,#a3aab5);cursor:default}
+.tbsim__sbar--y .tbsim__thumb{left:20%;width:60%}
+.tbsim__sbar--x .tbsim__thumb{top:20%;height:60%}
+.tbsim__thumb:hover,.tbsim__thumb.is-active{background:var(--tbsim-thumb-active,#5b6270)}
+.tbsim__clip{position:absolute;overflow:hidden;pointer-events:none}
 .tbsim__val{position:absolute;box-sizing:border-box;display:flex;align-items:center;padding:0;pointer-events:none;white-space:nowrap;overflow:hidden}
 .tbsim__input{position:absolute;box-sizing:border-box;margin:0;padding:0;border-style:solid;border-radius:4px;outline:none;user-select:text}
 .tbsim__input.is-wrong{border-color:#b3261e!important;box-shadow:0 0 0 6px rgba(179,38,30,.2)}
+.tbsim__input::placeholder{color:var(--tbsim-ph,#9CA3AF);opacity:1}
 .tbsim__pick{position:absolute;box-sizing:border-box;display:flex;align-items:center;cursor:pointer;white-space:nowrap;overflow:hidden}
+.tbsim__pick.is-framed,.tbsim__val.is-framed{border-style:solid;border-radius:4px}
 .tbsim__pick.is-wrong{box-shadow:0 0 0 6px rgba(179,38,30,.2)}
 .tbsim__mark{position:absolute;display:block;pointer-events:none}
 .tbsim__mark svg{display:block;width:100%;height:100%}
@@ -26559,6 +26884,18 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     }
     return el;
   }
+  function clipped(doc, node, clip) {
+    if (!clip) return node;
+    const box = h(doc, "div", "tbsim__clip");
+    place(box, clip);
+    node.style.left = `${parseFloat(node.style.left) - clip.x}px`;
+    node.style.top = `${parseFloat(node.style.top) - clip.y}px`;
+    box.append(node);
+    return box;
+  }
+  function wheelPixels(delta, mode, page) {
+    return mode === 1 ? delta * 40 : mode === 2 ? delta * page : delta;
+  }
   function glyph(doc, kind) {
     const svg = doc.createElementNS(SVG_NS, "svg");
     svg.setAttribute("viewBox", "0 0 24 24");
@@ -26586,11 +26923,14 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     const s = Math.max(0, Math.round(ms / 1e3));
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   }
-  function applyText(el, style, height) {
-    Object.assign(el.style, textCss(style, height));
+  function applyText(el, style, height, trailing = 0) {
+    Object.assign(el.style, textCss(style, height, trailing));
+    el.style.setProperty("--tbsim-ph", placeholderColor(style));
   }
-  function applyFrame(el, frame) {
-    Object.assign(el.style, frameCss(frame));
+  function applyFrame(el, frame, place2, list = false) {
+    var _a;
+    const band = place2 ? { trailing: placeTrailing(place2, list), width: (_a = place2.w) != null ? _a : 0 } : void 0;
+    Object.assign(el.style, frameCss(frame, band));
   }
   function fontFaces(play, url) {
     return play.fonts.map((f) => {
@@ -26665,9 +27005,11 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     wrap.append(frame);
     shell.append(bar, wrap);
     root.append(shell);
+    const zoneLayer = h(doc, "div");
+    zoneLayer.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:3";
     const overlay = h(doc, "div");
     overlay.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:5";
-    canvas.append(overlay);
+    canvas.append(zoneLayer, overlay);
     let scale = 1;
     function fit() {
       const stage = run.stage();
@@ -26712,6 +27054,116 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     }
     const nodes = /* @__PURE__ */ new Map();
     let drawn = null;
+    const scrollViews = /* @__PURE__ */ new Map();
+    let lastList = null;
+    let pointer = null;
+    function scrollNode(el) {
+      const box = h(doc, "div", "tbsim__scroll");
+      place(box, { x: el.x, y: el.y, w: el.w, h: el.h });
+      const pano = panoramaOf(el, media);
+      if (!pano) return box;
+      const strip2 = h(doc, "div", "tbsim__strip");
+      strip2.style.width = `${pano.w}px`;
+      strip2.style.height = `${pano.h}px`;
+      const tiles = pano.tiles.map((t) => {
+        const img = h(doc, "img", "tbsim__tile");
+        img.alt = "";
+        img.draggable = false;
+        place(img, el.scroll === "y" ? { x: 0, y: t.offset, w: t.media.w, h: t.media.h } : { x: t.offset, y: 0, w: t.media.w, h: t.media.h });
+        strip2.append(img);
+        return img;
+      });
+      box.append(strip2);
+      const max = maxScroll(el, pano);
+      let thumb = null;
+      if (max > 0) {
+        const sbar = h(doc, "div", `tbsim__sbar tbsim__sbar--${el.scroll}`);
+        thumb = h(doc, "div", "tbsim__thumb");
+        sbar.append(thumb);
+        box.append(sbar);
+        barInput(el, sbar, thumb, pano);
+      }
+      scrollViews.set(el.id, { el, pano, max, strip: strip2, tiles, thumb });
+      return box;
+    }
+    function drawScroll(v) {
+      const pos = run.scrollPos(v.el.id);
+      const y = v.el.scroll === "y";
+      v.strip.style.transform = y ? `translateY(${-pos}px)` : `translateX(${-pos}px)`;
+      const len = frameLength(v.el);
+      v.pano.tiles.forEach((t, i) => {
+        const long = y ? t.media.h : t.media.w;
+        if (t.offset + long >= pos - len && t.offset <= pos + 2 * len && !v.tiles[i].src) v.tiles[i].src = options.mediaUrl(t.media.file);
+      });
+      if (v.thumb) {
+        const total = y ? v.pano.h : v.pano.w;
+        const at = `${pos / total * 100}%`;
+        const size = `${len / total * 100}%`;
+        if (y) {
+          v.thumb.style.top = at;
+          v.thumb.style.height = size;
+        } else {
+          v.thumb.style.left = at;
+          v.thumb.style.width = size;
+        }
+      }
+    }
+    function scrollTo(id, to, via) {
+      if (run.done()) return false;
+      const r = run.scroll(id, to, via);
+      if (r.kind === "none") return false;
+      if (r.kind !== "scroll") {
+        react(r);
+        return true;
+      }
+      const v = scrollViews.get(id);
+      if (v) drawScroll(v);
+      drawOverlay();
+      armDue();
+      return true;
+    }
+    function barInput(el, sbar, thumb, pano) {
+      const y = el.scroll === "y";
+      const total = y ? pano.h : pano.w;
+      const len = frameLength(el);
+      for (const type of ["click", "dblclick", "contextmenu"]) sbar.addEventListener(type, (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+      });
+      sbar.addEventListener("mousedown", (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        lastList = el.id;
+        const pos = run.scrollPos(el.id);
+        if (e.target !== thumb) {
+          const r = sbar.getBoundingClientRect();
+          const at = (y ? e.clientY - r.top : e.clientX - r.left) / (y ? r.height : r.width) * total;
+          scrollTo(el.id, at < pos ? pos - len : pos + len, "bar");
+          return;
+        }
+        const start = y ? e.clientY : e.clientX;
+        const span = y ? sbar.getBoundingClientRect().height : sbar.getBoundingClientRect().width;
+        thumb.classList.add("is-active");
+        const move = (m) => scrollTo(el.id, pos + ((y ? m.clientY : m.clientX) - start) / span * total, "bar");
+        const up = () => {
+          thumb.classList.remove("is-active");
+          doc.removeEventListener("mousemove", move);
+          doc.removeEventListener("mouseup", up);
+        };
+        doc.addEventListener("mousemove", move);
+        doc.addEventListener("mouseup", up);
+      });
+    }
+    function listAt(x, y) {
+      var _a2;
+      const els = [...(_a2 = run.scene().elements) != null ? _a2 : []].reverse();
+      for (const el of els) {
+        const v = scrollViews.get(el.id);
+        if (!v || v.el !== el || !run.isVisible(el.id)) continue;
+        if (x >= v.el.x && y >= v.el.y && x < v.el.x + v.el.w && y < v.el.y + v.el.h) return v;
+      }
+      return null;
+    }
     function drawScene() {
       var _a2, _b2, _c2;
       const scene = run.scene();
@@ -26719,9 +27171,14 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       for (const id of d.remove) {
         (_a2 = nodes.get(id)) == null ? void 0 : _a2.remove();
         nodes.delete(id);
+        scrollViews.delete(id);
       }
       for (const el of d.add) {
-        const m = media.get(el.media);
+        if (isScrolling(el)) {
+          nodes.set(el.id, scrollNode(el));
+          continue;
+        }
+        const m = el.media !== void 0 ? media.get(el.media) : void 0;
         const img = h(doc, "img", "tbsim__el");
         img.alt = "";
         img.draggable = false;
@@ -26745,6 +27202,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         const n = nodes.get(el.id);
         if (n) n.style.visibility = run.isVisible(el.id) ? "visible" : "hidden";
       }
+      for (const v of scrollViews.values()) drawScroll(v);
     }
     const fieldNodes = /* @__PURE__ */ new Map();
     const inputs = /* @__PURE__ */ new Map();
@@ -26785,6 +27243,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     let openList = null;
     const textStyle = (p) => placeTextStyle(look, p);
     const frameOf = (p, state) => placeFrame(look, p, state);
+    const framedPicks = /* @__PURE__ */ new Map();
     function commitText(id, input) {
       if (committed.get(id) === input.value) return;
       committed.set(id, input.value);
@@ -26800,7 +27259,9 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       input.type = "text";
       input.setAttribute("aria-label", (_a2 = def == null ? void 0 : def.title) != null ? _a2 : p.field);
       const mask = (def == null ? void 0 : def.kind) === "text" ? def.mask : void 0;
-      if (mask) input.placeholder = maskTemplate(mask);
+      const own = def == null ? void 0 : def.placeholder;
+      const emptyText = (focused) => mask && (focused || !own) ? maskTemplate(mask) : own != null ? own : "";
+      input.placeholder = emptyText(false);
       const masked = () => {
         var _a3;
         if (!mask) return;
@@ -26827,12 +27288,16 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       input.addEventListener("focus", () => {
         var _a3;
         run.focusField(p.field);
-        applyFrame(input, frameOf((_a3 = currentPlace(p.field)) != null ? _a3 : p, "focus"));
+        const at = (_a3 = currentPlace(p.field)) != null ? _a3 : p;
+        applyFrame(input, frameOf(at, "focus"), at);
+        input.placeholder = emptyText(true);
         drawFocus();
       });
       input.addEventListener("blur", () => {
         var _a3;
-        applyFrame(input, frameOf((_a3 = currentPlace(p.field)) != null ? _a3 : p, "normal"));
+        const at = (_a3 = currentPlace(p.field)) != null ? _a3 : p;
+        applyFrame(input, frameOf(at, "normal"), at);
+        input.placeholder = emptyText(false);
         commitText(p.field, input);
       });
       input.addEventListener("paste", (e) => {
@@ -26885,7 +27350,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       }
       if (!on) return null;
       const span = h(doc, "span", "tbsim__mark");
-      span.style.color = (_e2 = textStyle(p).color) != null ? _e2 : "#16181D";
+      span.style.color = (_e2 = textStyle(p).color) != null ? _e2 : DEFAULT_TEXT.color;
       span.append(glyph(doc, kind));
       place(span, box);
       return span;
@@ -26919,16 +27384,19 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         }
         input.classList.toggle("is-wrong", run.isWrong(p.field));
         place(input, box);
-        applyText(input, style, box.h);
-        applyFrame(input, frameOf(p, scope.activeElement === input ? "focus" : "normal"));
+        const trailing = placeTrailing(p, false);
+        applyText(input, style, box.h, trailing);
+        applyFrame(input, frameOf(p, scope.activeElement === input ? "focus" : "normal"), p);
         if (look.caret) input.style.caretColor = look.caret;
         return [input];
       }
       (_a2 = inputs.get(p.field)) == null ? void 0 : _a2.remove();
       inputs.delete(p.field);
-      const label = h(doc, "div", "tbsim__val", run.value(p.field));
+      const value = run.value(p.field);
+      const label = h(doc, "div", "tbsim__val", value || def.placeholder || "");
       place(label, box);
       applyText(label, style, box.h);
+      if (!value && def.placeholder) label.style.color = placeholderColor(style);
       return [label];
     }
     function drawCheck(p, def, box) {
@@ -26961,9 +27429,18 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       const chosen = run.fieldValue(p.field);
       const label = (_c2 = (_b2 = (_a2 = def.options) == null ? void 0 : _a2.find((o) => o.value === chosen)) == null ? void 0 : _b2.label) != null ? _c2 : "";
       const editable = p.editable !== false && p.list !== void 0;
-      const pick = h(doc, "div", editable ? "tbsim__pick" : "tbsim__val", label);
+      const pick = h(doc, "div", editable ? "tbsim__pick" : "tbsim__val", label || def.placeholder || "");
       place(pick, box);
-      applyText(pick, textStyle(p), box.h);
+      const style = textStyle(p);
+      const covers = placeCovers(p, true);
+      const trailing = covers ? placeTrailing(p, true) : 0;
+      applyText(pick, style, box.h, trailing);
+      if (!label && def.placeholder) pick.style.color = placeholderColor(style);
+      if (covers) {
+        pick.classList.add("is-framed");
+        applyFrame(pick, frameOf(p, run.focused() === `field:${p.field}` ? "focus" : "normal"), p, true);
+        framedPicks.set(p.field, { node: pick, place: p });
+      } else framedPicks.delete(p.field);
       pick.classList.toggle("is-wrong", run.isWrong(p.field));
       if (editable) {
         pick.setAttribute("role", "button");
@@ -27018,7 +27495,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       openList = null;
     }
     function drawFields() {
-      var _a2, _b2;
+      var _a2, _b2, _c2;
       const placed = /* @__PURE__ */ new Set();
       for (const p of (_a2 = run.scene().fields) != null ? _a2 : []) {
         const def = fieldDefs.get(p.field);
@@ -27029,7 +27506,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         let made;
         if (def.kind === "text") made = drawText(p, def, box);
         else if (def.kind === "check") made = drawCheck(p, def, box);
-        else if (p.view === "options") made = drawOptions(p, def);
+        else if (((_c2 = p.view) != null ? _c2 : "options") === "options") made = drawOptions(p, def);
         else made = drawList(p, def, box);
         for (const n of made) stack(n, p);
         fieldNodes.set(p.field, made);
@@ -27043,28 +27520,29 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       if (openList && !placed.has(openList.field)) closeList();
     }
     function drawOverlay() {
-      var _a2, _b2, _c2, _d2, _e2;
-      overlay.querySelectorAll(".tbsim__hintbox,.tbsim__hint,.tbsim__sel,.tbsim__zonebox,.tbsim__menu,.tbsim__menusel").forEach((n) => n.remove());
+      var _a2, _b2, _c2, _d2, _e2, _f2;
+      overlay.querySelectorAll(".tbsim__hintbox,.tbsim__hint,.tbsim__sel,.tbsim__menu,.tbsim__menusel").forEach((n) => n.remove());
+      zoneLayer.replaceChildren();
       const view = run.menuView();
       if (view) drawMenu(view);
       if (zonesShown) {
-        for (const z of (_a2 = run.scene().zones) != null ? _a2 : []) if (run.isActive(z)) overlay.append(outline(doc, "tbsim__zonebox", z));
+        for (const z of (_a2 = run.scene().zones) != null ? _a2 : []) if (run.isActive(z)) zoneLayer.append(clipped(doc, outline(doc, "tbsim__zonebox", run.stageShape(z)), run.clipOf(z)));
         for (const p of (_b2 = run.scene().fields) != null ? _b2 : []) {
           const box = placeBox(p);
-          if (box && run.isVisible(`field:${p.field}`)) overlay.append(outline(doc, "tbsim__zonebox", box));
+          if (box && run.isVisible(`field:${p.field}`)) zoneLayer.append(outline(doc, "tbsim__zonebox", box));
         }
         for (const p of (_c2 = run.scene().consoles) != null ? _c2 : []) {
-          if (run.isVisible(`console:${p.console}`)) overlay.append(outline(doc, "tbsim__zonebox", p));
+          if (run.isVisible(`console:${p.console}`)) zoneLayer.append(outline(doc, "tbsim__zonebox", p));
         }
       }
       const hint = run.hint();
       if (hint) {
-        for (const m of hint.marks) overlay.append(outline(doc, "tbsim__hintbox", m.shape));
+        for (const m of hint.marks) overlay.append(clipped(doc, outline(doc, "tbsim__hintbox", m.shape), (_d2 = m.clip) != null ? _d2 : null));
         const bubble = h(doc, "div", "tbsim__hint");
         bubble.append(h(doc, "b", "", "\u041F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0430"), h(doc, "span", "", hint.text), closeButton());
         const stage = run.stage();
         bubble.style.fontSize = `${Math.round(stage.h / 45)}px`;
-        const first = (_d2 = hint.marks[0]) == null ? void 0 : _d2.box;
+        const first = (_e2 = hint.marks[0]) == null ? void 0 : _e2.box;
         if (first) {
           const below = first.y + first.h + 16;
           bubble.style.left = `${Math.max(0, Math.min(first.x, stage.w - 540))}px`;
@@ -27078,8 +27556,8 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       }
       const sel = run.selection();
       if (sel) {
-        const z = ((_e2 = run.scene().zones) != null ? _e2 : []).find((x) => x.id === sel);
-        if (z) overlay.append(outline(doc, "tbsim__sel", z));
+        const z = ((_f2 = run.scene().zones) != null ? _f2 : []).find((x) => x.id === sel);
+        if (z) overlay.append(clipped(doc, outline(doc, "tbsim__sel", run.stageShape(z)), run.clipOf(z)));
       }
       drawFocus();
     }
@@ -27107,9 +27585,16 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       return b;
     }
     function drawFocus() {
-      var _a2, _b2;
+      var _a2, _b2, _c2, _d2, _e2, _f2;
       overlay.querySelectorAll(".tbsim__focus,.tbsim__focusimg").forEach((n) => n.remove());
       const f = run.focused();
+      for (const [id, { node, place: at }] of framedPicks) {
+        if (!node.isConnected) {
+          framedPicks.delete(id);
+          continue;
+        }
+        applyFrame(node, frameOf(at, f === `field:${id}` && !run.done() ? "focus" : "normal"), at, true);
+      }
       if (!f || run.done() || run.menuView()) return;
       const scene = run.scene();
       if (f.startsWith("zone:")) {
@@ -27121,17 +27606,21 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
           img.alt = "";
           img.draggable = false;
           img.src = options.mediaUrl(m.file);
-          place(img, boundsOf(z));
-          overlay.append(img);
+          place(img, boundsOf(run.stageShape(z)));
+          overlay.append(clipped(doc, img, run.clipOf(z)));
           return;
         }
-        overlay.append(focusRing(z));
+        overlay.append(clipped(doc, focusRing(run.stageShape(z)), run.clipOf(z)));
         return;
       }
       const p = ((_b2 = scene.fields) != null ? _b2 : []).find((x) => x.field === f.slice(6));
       const def = p ? fieldDefs.get(p.field) : void 0;
-      const box = p ? placeBox(p) : null;
-      if (!p || !def || !box || def.kind === "text") return;
+      if (!p || !def || def.kind === "text") return;
+      const opts = def.kind === "choice" && ((_c2 = p.view) != null ? _c2 : "options") === "options" ? (_d2 = p.options) != null ? _d2 : [] : [];
+      const chosen = run.fieldValue(p.field);
+      const hitAt = (_f2 = (_e2 = opts.find((o) => o.value === chosen)) != null ? _e2 : opts[0]) == null ? void 0 : _f2.hit;
+      const box = hitAt ? rect(hitAt) : placeBox(p);
+      if (!box) return;
       overlay.append(focusRing(box));
     }
     function focusRing(shape) {
@@ -27167,10 +27656,21 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     const menuById = new Map(scenario.menus.map((m) => [m.id, m]));
     const recolored = /* @__PURE__ */ new Map();
     function drawMenu(view) {
+      var _a2, _b2;
+      const on = ((_a2 = view.on) == null ? void 0 : _a2.startsWith("zone:")) ? ((_b2 = run.scene().zones) != null ? _b2 : []).find((z) => z.id === view.on.slice(5)) : void 0;
+      const onMedia = (on == null ? void 0 : on.in) !== void 0 && on.focusMedia !== void 0 ? media.get(on.focusMedia) : void 0;
+      if (on && onMedia) {
+        const img = h(doc, "img", "tbsim__focusimg");
+        img.alt = "";
+        img.draggable = false;
+        img.src = options.mediaUrl(onMedia.file);
+        place(img, boundsOf(run.stageShape(on)));
+        overlay.append(clipped(doc, img, run.clipOf(on)));
+      }
       if (view.root !== null) {
         const frame2 = view.rootItems.find((f) => f.item === view.root);
         const under = frame2 ? elementUnder(frame2) : null;
-        if (frame2) highlight(view.menu, frame2, under ? { media: under.media, ...elementBox(under, media) } : null);
+        if (frame2) highlight(view.menu, frame2, (under == null ? void 0 : under.media) !== void 0 ? { media: under.media, ...elementBox(under, media) } : null);
       }
       for (const level of view.levels) {
         const m = media.get(level.media);
@@ -27379,7 +27879,12 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     }
     const zoneAt = (x, y, action) => {
       var _a2;
-      return ((_a2 = run.scene().zones) != null ? _a2 : []).find((z) => z.action === action && run.isActive(z) && contains(z, x, y));
+      return ((_a2 = run.scene().zones) != null ? _a2 : []).find((z) => z.action === action && run.isActive(z) && inZone(z, x, y));
+    };
+    const inZone = (z, x, y) => {
+      const c = run.clipOf(z);
+      if (c && (x < c.x || y < c.y || x >= c.x + c.w || y >= c.y + c.h)) return false;
+      return contains(run.stageShape(z), x, y);
     };
     canvas.addEventListener("click", (e) => {
       if (openList) {
@@ -27403,6 +27908,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       var _a2, _b2;
       if (run.done()) return;
       const p = stagePoint(e);
+      pointer = p;
       const view = run.menuView();
       if (view) {
         const at = menuItemAt(view, p.x, p.y);
@@ -27423,6 +27929,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       }, (_b2 = z.hoverMs) != null ? _b2 : DEFAULT_HOVER_MS) } : null;
     });
     canvas.addEventListener("mouseleave", () => {
+      pointer = null;
       if (hovered) cancel(hovered.timer);
       hovered = null;
     });
@@ -27430,8 +27937,22 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     canvas.addEventListener("mousedown", (e) => {
       var _a2;
       const p = stagePoint(e);
+      const list = listAt(p.x, p.y);
+      if (list) lastList = list.el.id;
       dragged = (_a2 = zoneAt(p.x, p.y, "drag")) != null ? _a2 : null;
     });
+    canvas.addEventListener("wheel", (e) => {
+      if (run.done() || shell.querySelector(".tbsim__veil")) return;
+      const p = stagePoint(e);
+      const v = listAt(p.x, p.y);
+      if (!v) return;
+      const len = frameLength(v.el);
+      const along = v.el.scroll === "y" ? e.shiftKey ? 0 : e.deltaY : e.deltaX || (e.shiftKey ? e.deltaY : 0);
+      if (!along) return;
+      e.preventDefault();
+      lastList = v.el.id;
+      scrollTo(v.el.id, run.scrollPos(v.el.id) + wheelPixels(along, e.deltaMode, len), "wheel");
+    }, { passive: false });
     canvas.addEventListener("mouseup", (e) => {
       var _a2;
       const from = dragged;
@@ -27439,11 +27960,27 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       if (!from || run.done()) return;
       const p = stagePoint(e);
       const target = ((_a2 = run.scene().zones) != null ? _a2 : []).find((z) => z.id === from.drop);
-      if (target && contains(target, p.x, p.y)) {
+      if (target && inZone(target, p.x, p.y)) {
         const r = run.trigger(from.id);
         if (r) react(r);
       }
     });
+    function scrollKey(combo) {
+      var _a2, _b2, _c2;
+      if (run.menuView() || openList) return false;
+      const f = run.focused();
+      if ((f == null ? void 0 : f.startsWith("field:")) || (f == null ? void 0 : f.startsWith("console:"))) return false;
+      if (((_a2 = run.scene().keys) != null ? _a2 : []).some((k) => k.keys === combo)) return false;
+      const v = (_c2 = pointer ? listAt(pointer.x, pointer.y) : null) != null ? _c2 : lastList ? (_b2 = scrollViews.get(lastList)) != null ? _b2 : null : null;
+      if (!v || !run.isVisible(v.el.id)) return false;
+      const y = v.el.scroll === "y";
+      const len = frameLength(v.el);
+      const pos = run.scrollPos(v.el.id);
+      const to = combo === (y ? "ArrowDown" : "ArrowRight") ? pos + 40 : combo === (y ? "ArrowUp" : "ArrowLeft") ? pos - 40 : combo === "PageDown" ? pos + len : combo === "PageUp" ? pos - len : combo === "End" ? v.max : combo === "Home" ? 0 : null;
+      if (to === null) return false;
+      scrollTo(v.el.id, to, "key");
+      return true;
+    }
     let altAlone = false;
     const onKey = (e) => {
       var _a2, _b2, _c2, _d2, _e2;
@@ -27466,6 +28003,10 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       const inInput = ((_e2 = target == null ? void 0 : target.classList) == null ? void 0 : _e2.contains("tbsim__input")) && !run.menuView();
       if (inInput && !/^(Ctrl|Alt|Meta)\+/.test(combo) && combo !== "Escape") return;
       if (inInput && /^(Ctrl|Meta)\+[CVXAZ]$/.test(combo)) return;
+      if (!inInput && scrollKey(combo)) {
+        e.preventDefault();
+        return;
+      }
       if (/^(Ctrl|Meta)\+S$/.test(combo)) e.preventDefault();
       if (combo === "Tab" || combo === "Shift+Tab" || combo === "F10" || combo === "Shift+F10" || combo === "ContextMenu") e.preventDefault();
       const reaction = run.key(combo, e.key.length === 1 ? e.key : void 0);
@@ -27539,6 +28080,9 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
   }
 
   // shared/sim/protocol-codec.ts
+  var SCROLL_VERSION = 5;
+  var SCROLL_WAYS = { w: "wheel", b: "bar", k: "key" };
+  var WAY_LETTERS = new Map(Object.entries(SCROLL_WAYS).map(([letter, via]) => [via, letter]));
   var CONSOLE_VERSION = 4;
   var CONSOLE_KEYS = { U: "ArrowUp", D: "ArrowDown", T: "Tab", L: "Ctrl+L", C: "Ctrl+C" };
   var KEY_LETTERS = new Map(Object.entries(CONSOLE_KEYS).map(([letter, key]) => [key, letter]));
@@ -27618,6 +28162,13 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
           needs(CONSOLE_VERSION);
           break;
         }
+        case "scroll": {
+          const way = WAY_LETTERS.get(event.via);
+          if (way === void 0) continue;
+          body = `s${escape(event.element)}=${Math.round(event.to).toString(36)},${Math.round(event.length).toString(36)},${way}`;
+          needs(SCROLL_VERSION);
+          break;
+        }
         case "declare":
           body = "d";
           needs(DECLARE_VERSION);
@@ -27657,7 +28208,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     return "fresh";
   }
   function simCoverShot(scenario) {
-    var _a, _b, _c, _d, _e;
+    var _a, _b, _c, _d;
     if (!scenario) return null;
     let play;
     try {
@@ -27666,9 +28217,10 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       return null;
     }
     const scene = (_a = play.scenes.find((s) => s.id === play.start)) != null ? _a : play.scenes[0];
-    const first = (_d = (_b = scene == null ? void 0 : scene.elements) == null ? void 0 : _b.find((el) => !el.hidden)) != null ? _d : (_c = scene == null ? void 0 : scene.elements) == null ? void 0 : _c[0];
+    const plain = ((_b = scene == null ? void 0 : scene.elements) != null ? _b : []).filter((el) => el.media !== void 0);
+    const first = (_c = plain.find((el) => !el.hidden)) != null ? _c : plain[0];
     const media = first ? play.media.find((m) => m.id === first.media) : void 0;
-    return (_e = media == null ? void 0 : media.file) != null ? _e : null;
+    return (_d = media == null ? void 0 : media.file) != null ? _d : null;
   }
   var esc3 = (text) => String(text).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
   var ICON_PLAY = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg>';
@@ -27772,6 +28324,463 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     if (simCoverState(next) !== "exited") return true;
     const before = simCoverState(previous);
     return before === "fresh" || before === "exited";
+  }
+
+  // shared/sim/context-rows.ts
+  function withContextRows(events, rows, scenario) {
+    const menus = new Map(scenario.menus.map((m) => [m.id, m]));
+    return rows.map((r, i) => {
+      var _a, _b, _c, _d, _e;
+      const e = events[i];
+      if ((e == null ? void 0 : e.type) !== "menu" || !e.open || e.item !== void 0 || e.on === void 0 || ((_a = menus.get(e.menu)) == null ? void 0 : _a.kind) !== "context") return r;
+      const scene = scenario.scenes.find((s) => s.id === e.scene);
+      const zone = (_b = scene == null ? void 0 : scene.zones) == null ? void 0 : _b.find((z) => z.id === e.on);
+      const target = `\xAB${(_c = zone == null ? void 0 : zone.title) != null ? _c : e.on}\xBB`;
+      return {
+        ...r,
+        action: `${e.via === "keyboard" ? "Shift+F10" : "\u041F\u0440\u0430\u0432\u044B\u0439 \u043A\u043B\u0438\u043A"}: ${target}`,
+        tag: { text: `\u043E\u0442\u043A\u0440\u044B\u0442\u043E: ${(_e = (_d = menus.get(e.menu)) == null ? void 0 : _d.title) != null ? _e : e.menu}`, tone: "info" }
+      };
+    });
+  }
+
+  // shared/sim/replay.ts
+  function replayRun(scenario, posted, observe) {
+    var _a, _b, _c, _d, _e, _f;
+    let clock = 0;
+    const claimed = posted;
+    let consistent = true;
+    let play;
+    try {
+      play = playable(scenario, typeof (claimed == null ? void 0 : claimed.device) === "string" ? claimed.device : void 0);
+    } catch (e) {
+      play = playable(scenario);
+      consistent = false;
+    }
+    let at = 0;
+    const onWrite = observe == null ? void 0 : observe.onWrite;
+    const run = createRun(play, {
+      now: () => clock,
+      ...(observe == null ? void 0 : observe.startScene) !== void 0 ? { startScene: observe.startScene } : {},
+      ...onWrite ? { onWrite: (field, value, before) => onWrite(at, field, value, before) } : {}
+    });
+    const events = Array.isArray(claimed == null ? void 0 : claimed.events) ? claimed.events : [];
+    const fieldKind = new Map(play.fields.map((f) => [f.id, f.kind]));
+    const valueOf = (field, text) => fieldKind.get(field) === "check" ? text === "true" : text;
+    for (const [index, event] of events.entries()) {
+      at = index;
+      if (!event || typeof event !== "object" || typeof event.t !== "number") {
+        consistent = false;
+        break;
+      }
+      if (run.done()) {
+        if (event.type === "enter" || event.type === "goal" || event.type === "hint" || event.type === "op") continue;
+        consistent = false;
+        break;
+      }
+      clock = Math.max(clock, event.t);
+      switch (event.type) {
+        case "action":
+        case "blocked": {
+          const via = event.via === "keyboard" ? "keyboard" : "pointer";
+          const reaction = event.menu !== void 0 ? run.chooseItem(event.menu, event.id, via) : run.trigger(event.id, via);
+          const expected = event.type === "blocked" ? "blocked" : null;
+          if (!reaction || expected === "blocked" !== (reaction.kind === "blocked")) consistent = false;
+          break;
+        }
+        case "miss":
+          if (observe == null ? void 0 : observe.onMiss) {
+            const scene = run.scene();
+            const scrolled = ((_a = scene.elements) != null ? _a : []).filter((el) => el.scroll !== void 0 && run.isVisible(el.id));
+            observe.onMiss({
+              scene: scene.id,
+              x: event.x,
+              y: event.y,
+              visible: ((_b = scene.elements) != null ? _b : []).filter((el) => run.isVisible(el.id)).map((el) => el.id),
+              ...scrolled.length ? { scroll: Object.fromEntries(scrolled.map((el) => [el.id, run.scrollPos(el.id)])) } : {}
+            });
+          }
+          run.missAt(event.x, event.y);
+          break;
+        case "value": {
+          const via = event.via === "paste" || event.via === "key" ? event.via : "type";
+          const reaction = run.commitField(event.field, valueOf(event.field, String(event.value)), via);
+          if (reaction.kind === "none") consistent = false;
+          break;
+        }
+        case "focus":
+          if (!run.focusStep(event.key, (_c = event.target) != null ? _c : null)) consistent = false;
+          break;
+        case "menu": {
+          const via = event.via === "keyboard" ? "keyboard" : "pointer";
+          const reaction = event.open ? run.openMenu(event.menu, event.item, via, event.on) : run.closeMenu(event.menu, via);
+          if (!reaction) consistent = false;
+          break;
+        }
+        case "hintclose":
+          if (run.closeHint().kind !== "hintclose") consistent = false;
+          break;
+        case "command":
+          if (((_d = run.consoleView(event.console)) == null ? void 0 : _d.asking) !== false || !run.sendLine(event.console, event.line)) consistent = false;
+          break;
+        case "answer": {
+          const view = run.consoleView(event.console);
+          if (!(view == null ? void 0 : view.asking)) {
+            consistent = false;
+            break;
+          }
+          const reaction = event.cancelled ? run.consoleKey(event.console, "Ctrl+C") : event.line === void 0 ? run.answerBranch(event.console, typeof event.branch === "number" ? event.branch : -1) : view.secret ? null : run.sendLine(event.console, event.line);
+          if (!reaction) consistent = false;
+          break;
+        }
+        case "consolekey":
+          if (event.key === "Ctrl+C" && ((_e = run.consoleView(event.console)) == null ? void 0 : _e.asking) !== false || !run.consoleKey(event.console, event.key)) consistent = false;
+          break;
+        case "scroll":
+          if (!run.scrollSeries(event.element, event.to, event.length, event.via)) consistent = false;
+          break;
+        case "declare":
+          run.declare();
+          break;
+        case "exit":
+          run.exit();
+          break;
+        case "timeout":
+          run.timeout();
+          break;
+        // Derived by the engine itself, or with no bearing on the grade.
+        case "enter":
+        case "hint":
+        case "goal":
+        case "op":
+        case "copy":
+          break;
+        default:
+          consistent = false;
+      }
+      if (!consistent) break;
+    }
+    const end = typeof (claimed == null ? void 0 : claimed.durationMs) === "number" && Number.isFinite(claimed.durationMs) ? claimed.durationMs : Infinity;
+    for (let due = run.nextDue(); consistent && !run.done() && due !== null && due <= end; due = run.nextDue()) {
+      clock = Math.max(clock, due);
+      run.tick();
+    }
+    if (!run.done()) {
+      if (Number.isFinite(end)) clock = Math.max(clock, end);
+      run.exit();
+    }
+    const result = run.result();
+    if (consistent && claimed) {
+      const sameCounts = JSON.stringify(result.counts) === JSON.stringify((_f = claimed.counts) != null ? _f : null);
+      consistent = result.outcome === claimed.outcome && sameCounts;
+    }
+    if (typeof (claimed == null ? void 0 : claimed.startedAt) === "string") result.startedAt = claimed.startedAt;
+    return { result, consistent, routes: run.routes() };
+  }
+
+  // shared/sim/protocol-rows.ts
+  var CONSOLE_ERROR_WORDS = {
+    unknown: "\u043D\u0435 \u0440\u0430\u0437\u043E\u0431\u0440\u0430\u043D\u0430: \u043A\u043E\u043C\u0430\u043D\u0434\u044B \u043D\u0435\u0442",
+    ruleFailed: "\u043D\u0435 \u0440\u0430\u0437\u043E\u0431\u0440\u0430\u043D\u0430: \u043F\u0440\u0430\u0432\u0438\u043B\u043E",
+    unknownFlag: "\u043D\u0435 \u0440\u0430\u0437\u043E\u0431\u0440\u0430\u043D\u0430: \u043D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u044B\u0439 \u0444\u043B\u0430\u0433",
+    missingArg: "\u043D\u0435 \u0440\u0430\u0437\u043E\u0431\u0440\u0430\u043D\u0430: \u043D\u0435\u0442 \u0430\u0440\u0433\u0443\u043C\u0435\u043D\u0442\u0430",
+    badChoice: "\u043D\u0435 \u0440\u0430\u0437\u043E\u0431\u0440\u0430\u043D\u0430: \u043D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u043E\u0435 \u0437\u043D\u0430\u0447\u0435\u043D\u0438\u0435",
+    conflict: "\u043D\u0435 \u0440\u0430\u0437\u043E\u0431\u0440\u0430\u043D\u0430: \u043D\u0435\u0441\u043E\u0432\u043C\u0435\u0441\u0442\u0438\u043C\u044B\u0435 \u0444\u043B\u0430\u0433\u0438"
+  };
+  var SCROLL_VIA_WORDS = { wheel: "\u043A\u043E\u043B\u0435\u0441\u043E", bar: "\u043F\u043E\u043B\u043E\u0441\u0430", key: "\u043A\u043B\u0430\u0432\u0438\u0448\u0438" };
+  function screensWords(n) {
+    const r = Math.round(n * 100) / 100;
+    if (!Number.isInteger(r)) return `${costText(r)} \u044D\u043A\u0440\u0430\u043D\u0430`;
+    const d = r % 10, h2 = r % 100;
+    const word = d === 1 && h2 !== 11 ? "\u044D\u043A\u0440\u0430\u043D" : d >= 2 && d <= 4 && (h2 < 12 || h2 > 14) ? "\u044D\u043A\u0440\u0430\u043D\u0430" : "\u044D\u043A\u0440\u0430\u043D\u043E\u0432";
+    return `${r} ${word}`;
+  }
+  function scrollDirection(axis, from, to) {
+    if (from === void 0 || from === to) return "";
+    if (axis === "x") return to > from ? " \u0432\u043F\u0440\u0430\u0432\u043E" : " \u0432\u043B\u0435\u0432\u043E";
+    return to > from ? " \u0432\u043D\u0438\u0437" : " \u0432\u0432\u0435\u0440\u0445";
+  }
+  var CONSOLE_KEY_TAGS = {
+    Tab: "\u0434\u043E\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435",
+    ArrowUp: "\u0438\u0441\u0442\u043E\u0440\u0438\u044F",
+    ArrowDown: "\u0438\u0441\u0442\u043E\u0440\u0438\u044F"
+  };
+  var KIND_WORDS = {
+    dblclick: "\u0434\u0432\u043E\u0439\u043D\u043E\u0439 \u043A\u043B\u0438\u043A",
+    rightclick: "\u043F\u0440\u0430\u0432\u044B\u0439 \u043A\u043B\u0438\u043A",
+    hover: "\u043D\u0430\u0432\u0435\u0434\u0435\u043D\u0438\u0435",
+    drag: "\u043F\u0435\u0440\u0435\u0442\u0430\u0441\u043A\u0438\u0432\u0430\u043D\u0438\u0435"
+  };
+  var OUTCOME_WORDS = {
+    success: "\u0426\u0435\u043B\u044C \u0434\u043E\u0441\u0442\u0438\u0433\u043D\u0443\u0442\u0430",
+    partial: "\u0426\u0435\u043B\u044C \u0434\u043E\u0441\u0442\u0438\u0433\u043D\u0443\u0442\u0430 \u0447\u0430\u0441\u0442\u0438\u0447\u043D\u043E",
+    fail: "\u0426\u0435\u043B\u044C \u043D\u0435 \u0434\u043E\u0441\u0442\u0438\u0433\u043D\u0443\u0442\u0430",
+    finale: "\u0424\u0438\u043D\u0430\u043B",
+    exited: "\u0412\u044B\u0445\u043E\u0434 \u0434\u043E\u0441\u0440\u043E\u0447\u043D\u043E",
+    declared: "\u0423\u0447\u0430\u0441\u0442\u043D\u0438\u043A \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u043B",
+    timeout: "\u0412\u0440\u0435\u043C\u044F \u0432\u044B\u0448\u043B\u043E"
+  };
+  function protocolTime(ms) {
+    const s = Math.max(0, Math.floor(ms / 1e3));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }
+  function costText(n) {
+    return String(Math.round(n * 100) / 100).replace(".", ",");
+  }
+  function fieldValueWords(def, value) {
+    var _a, _b, _c;
+    if ((def == null ? void 0 : def.kind) === "check") return value === "true" ? "\u043E\u0442\u043C\u0435\u0447\u0435\u043D" : "\u0441\u043D\u044F\u0442";
+    if ((def == null ? void 0 : def.kind) === "choice") return (_c = (_b = (_a = def.options) == null ? void 0 : _a.find((o) => o.value === value)) == null ? void 0 : _b.label) != null ? _c : value;
+    return value === "" ? "\u2014" : value;
+  }
+  function protocolRows(events, scenario) {
+    const scenes = new Map(scenario.scenes.map((s) => [s.id, s]));
+    const fields2 = new Map(scenario.fields.map((f) => [f.id, f]));
+    const costs = scenario.settings.costs;
+    const menus = new Map(scenario.menus.map((m) => [m.id, m]));
+    const modeName = (console2, mode) => {
+      var _a, _b, _c;
+      return (_c = (_b = (_a = scenario.consoles.find((c) => c.id === console2)) == null ? void 0 : _a.modes.find((m) => m.id === mode)) == null ? void 0 : _b.title) != null ? _c : mode;
+    };
+    const modeTitle = (console2, mode) => `\xAB${modeName(console2, mode)}\xBB`;
+    const menuTitle = (id) => {
+      var _a, _b;
+      return `\xAB${(_b = (_a = menus.get(id)) == null ? void 0 : _a.title) != null ? _b : id}\xBB`;
+    };
+    const itemTitle = (menu, item) => {
+      var _a, _b, _c;
+      return `\xAB${(_c = (_b = (_a = menus.get(menu)) == null ? void 0 : _a.items.find((i) => i.id === item)) == null ? void 0 : _b.title) != null ? _c : item}\xBB`;
+    };
+    const targetWords = (scene, target) => {
+      if (target.startsWith("zone:")) return actionWords(actionOf(scene, target.slice(5)), target.slice(5));
+      if (target.startsWith("field:")) return `\xAB${fieldTitle(target.slice(6))}\xBB`;
+      if (target.startsWith("menu:")) {
+        const [menu, item] = target.slice(5).split("/");
+        return `${menuTitle(menu)} \u203A ${itemTitle(menu, item)}`;
+      }
+      return target;
+    };
+    const sceneTitle = (id) => {
+      var _a, _b;
+      return (_b = (_a = scenes.get(id)) == null ? void 0 : _a.title) != null ? _b : id;
+    };
+    const fieldTitle = (id) => {
+      var _a, _b;
+      return (_b = (_a = fields2.get(id)) == null ? void 0 : _a.title) != null ? _b : id;
+    };
+    const actionOf = (scene, id) => {
+      var _a, _b, _c;
+      const s = scenes.get(scene);
+      return (_c = (_a = s == null ? void 0 : s.zones) == null ? void 0 : _a.find((z) => z.id === id)) != null ? _c : (_b = s == null ? void 0 : s.keys) == null ? void 0 : _b.find((k) => k.id === id);
+    };
+    const actionWords = (a, id) => {
+      var _a, _b;
+      if (!a) return `\xAB${id}\xBB`;
+      if ("keys" in a) return a.keys;
+      const kind = KIND_WORDS[(_a = a.action) != null ? _a : "click"];
+      return `\xAB${(_b = a.title) != null ? _b : a.id}\xBB${kind ? ` \xB7 ${kind}` : ""}`;
+    };
+    return events.map((e) => {
+      var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l;
+      const base = { t: e.t, time: protocolTime(e.t) };
+      switch (e.type) {
+        case "enter":
+          return { ...base, action: `\u0412\u0445\u043E\u0434: ${sceneTitle(e.scene)}`, via: "", cost: "" };
+        case "action": {
+          if (e.menu !== void 0) {
+            return {
+              ...base,
+              action: `\u041C\u0435\u043D\u044E ${menuTitle(e.menu)} \u203A ${itemTitle(e.menu, e.id)}`,
+              via: e.via === "keyboard" ? "\u043A\u043B\u0430\u0432\u0438\u0430\u0442\u0443\u0440\u0430" : "\u043C\u044B\u0448\u044C",
+              cost: costText(kindCost(e.via === "keyboard" ? "key" : "click", costs))
+            };
+          }
+          const a = actionOf(e.scene, e.id);
+          const via = e.via === "keyboard" || a && "keys" in a ? "keyboard" : "pointer";
+          return {
+            ...base,
+            action: actionWords(a, e.id),
+            via: via === "keyboard" ? "\u043A\u043B\u0430\u0432\u0438\u0430\u0442\u0443\u0440\u0430" : "\u043C\u044B\u0448\u044C",
+            cost: a ? costText(actionCost(a, costs, via)) : "\u2014"
+          };
+        }
+        case "blocked": {
+          const a = actionOf(e.scene, e.id);
+          return {
+            ...base,
+            action: e.menu !== void 0 ? `\u041C\u0435\u043D\u044E ${menuTitle(e.menu)} \u203A ${itemTitle(e.menu, e.id)}` : actionWords(a, e.id),
+            tag: { text: "\u043E\u0442\u043A\u0430\u0437", tone: "error" },
+            via: e.via === "keyboard" || a && "keys" in a ? "\u043A\u043B\u0430\u0432\u0438\u0430\u0442\u0443\u0440\u0430" : "\u043C\u044B\u0448\u044C",
+            cost: "\u2014"
+          };
+        }
+        case "miss":
+          return { ...base, action: "\u041C\u0438\u043C\u043E \u0437\u043E\u043D", tag: { text: "\u043F\u0440\u043E\u043C\u0430\u0445", tone: "error" }, via: "\u043C\u044B\u0448\u044C", cost: costText(missCost(costs)) };
+        case "value": {
+          const def = fields2.get(e.field);
+          return {
+            ...base,
+            action: `${fieldTitle(e.field)} = ${fieldValueWords(def, e.value)}`,
+            ...e.correct === null ? {} : { tag: e.correct ? { text: "\u0432\u0435\u0440\u043D\u043E", tone: "success" } : { text: "\u043D\u0435\u0432\u0435\u0440\u043D\u043E", tone: "error" } },
+            // The engine writes `via` for a paste and a key: a text value without it was typed, a flag or a choice was clicked.
+            via: e.via === "paste" ? "\u0432\u0441\u0442\u0430\u0432\u043A\u0430" : e.via === "key" ? "\u043A\u043B\u0430\u0432\u0438\u0448\u0430" : e.via === "type" || (def == null ? void 0 : def.kind) === "text" ? "\u043D\u0430\u0431\u043E\u0440" : "\u043C\u044B\u0448\u044C",
+            cost: costText(fieldCost(costs, e.via === "key"))
+          };
+        }
+        case "hint":
+          return { ...base, action: "\u041F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0430", tag: { text: "\u043F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0430", tone: "warning" }, via: "", cost: "\u2014" };
+        case "hintclose":
+          return { ...base, action: "\u041F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0430 \u0437\u0430\u043A\u0440\u044B\u0442\u0430", via: "", cost: "\u2014" };
+        case "op":
+          return {
+            ...base,
+            action: (_b = (_a = scenario.operations.find((o) => o.id === e.id)) == null ? void 0 : _a.title) != null ? _b : e.id,
+            tag: { text: "\u043E\u043F\u0435\u0440\u0430\u0446\u0438\u044F", tone: "accent" },
+            via: "",
+            cost: "\u2014"
+          };
+        case "copy":
+          return { ...base, action: `\u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u043E: \xAB${(_d = (_c = actionOf(e.scene, e.id)) == null ? void 0 : _c.title) != null ? _d : e.id}\xBB`, via: "\u043C\u044B\u0448\u044C", cost: "\u2014" };
+        case "goal":
+          if (e.end === "abort") {
+            return { ...base, action: e.error ? `\u041F\u0440\u043E\u0432\u0430\u043B: ${e.error}` : "\u041F\u0440\u043E\u0432\u0430\u043B", tag: { text: "\u043F\u0440\u043E\u0432\u0430\u043B", tone: "error" }, via: "", cost: "\u2014" };
+          }
+          return { ...base, action: e.finale ? `\u0424\u0438\u043D\u0430\u043B: ${e.finale}` : (_e = OUTCOME_WORDS[e.outcome]) != null ? _e : e.outcome, via: "", cost: "\u2014" };
+        case "exit":
+          return { ...base, action: "\u0412\u044B\u0445\u043E\u0434 \u0434\u043E\u0441\u0440\u043E\u0447\u043D\u043E", via: "", cost: "\u2014" };
+        case "timeout":
+          return { ...base, action: "\u0412\u0440\u0435\u043C\u044F \u0432\u044B\u0448\u043B\u043E", via: "", cost: "\u2014" };
+        case "declare":
+          return { ...base, action: "\u0423\u0447\u0430\u0441\u0442\u043D\u0438\u043A \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u043B", via: "", cost: "\u2014" };
+        case "focus":
+          return {
+            ...base,
+            action: e.target !== void 0 ? `${e.key} \u2192 ${targetWords(e.scene, e.target)}` : `${e.key} \u2192 \u0444\u043E\u043A\u0443\u0441 \u0441\u043D\u044F\u0442`,
+            via: "\u043A\u043B\u0430\u0432\u0438\u0430\u0442\u0443\u0440\u0430",
+            cost: costText(kindCost("focus", costs))
+          };
+        case "menu": {
+          const keyboard = e.via === "keyboard";
+          const kind = (_f = menus.get(e.menu)) == null ? void 0 : _f.kind;
+          if (!e.open) {
+            return { ...base, action: `\u041C\u0435\u043D\u044E ${menuTitle(e.menu)} \u0437\u0430\u043A\u0440\u044B\u0442\u043E`, via: keyboard ? "\u043A\u043B\u0430\u0432\u0438\u0430\u0442\u0443\u0440\u0430" : "\u043C\u044B\u0448\u044C", cost: costText(kindCost(keyboard ? "focus" : "click", costs)) };
+          }
+          const cost = e.item !== void 0 ? kindCost(keyboard ? "key" : "click", costs) : kind === "bar" ? kindCost("focus", costs) : kindCost(keyboard ? "key" : "rightclick", costs);
+          return {
+            ...base,
+            action: e.item !== void 0 ? `\u041C\u0435\u043D\u044E ${menuTitle(e.menu)} \u203A ${itemTitle(e.menu, e.item)}` : `\u041C\u0435\u043D\u044E ${menuTitle(e.menu)}`,
+            via: keyboard ? "\u043A\u043B\u0430\u0432\u0438\u0430\u0442\u0443\u0440\u0430" : "\u043C\u044B\u0448\u044C",
+            cost: costText(cost)
+          };
+        }
+        case "command": {
+          const fault = e.error !== void 0 && ((_g = scenario.consoles.find((c) => c.id === e.console)) == null ? void 0 : _g.parseFault) !== false;
+          const tag = e.error === "unavailable" ? { text: `\u043D\u0435\u0442 \u0432 \u0440\u0435\u0436\u0438\u043C\u0435 ${modeTitle(e.console, e.mode)}`, tone: "error" } : e.error !== void 0 ? { text: (_h = CONSOLE_ERROR_WORDS[e.error]) != null ? _h : "\u043D\u0435 \u0440\u0430\u0437\u043E\u0431\u0440\u0430\u043D\u0430", tone: "error" } : e.next !== void 0 ? { text: `${modeName(e.console, e.mode)} \u2192 ${modeName(e.console, e.next)}`, tone: "accent" } : { text: modeName(e.console, e.mode), tone: "neutral" };
+          return { ...base, action: `\u041A\u043E\u043C\u0430\u043D\u0434\u0430: ${e.line}`, tag, via: "\u043A\u043B\u0430\u0432\u0438\u0430\u0442\u0443\u0440\u0430", cost: fault ? "\u2014" : costText(kindCost("command", costs)) };
+        }
+        case "answer": {
+          if (e.cancelled) return { ...base, action: "\u041E\u0442\u0432\u0435\u0442 \u043D\u0430 \u0437\u0430\u043F\u0440\u043E\u0441: \u043E\u0442\u043C\u0435\u043D\u0451\u043D", tag: { text: "Ctrl+C", tone: "neutral" }, via: "\u043A\u043B\u0430\u0432\u0438\u0430\u0442\u0443\u0440\u0430", cost: "\u2014" };
+          const right = typeof e.branch === "number" && e.branch >= 0;
+          return {
+            ...base,
+            action: `\u041E\u0442\u0432\u0435\u0442 \u043D\u0430 \u0437\u0430\u043F\u0440\u043E\u0441: ${e.line !== void 0 ? `\xAB${e.line}\xBB` : "\u0441\u043A\u0440\u044B\u0442"}${e.next !== void 0 ? ` \u2192 ${modeName(e.console, e.next)}` : ""}`,
+            tag: right ? { text: "\u0432\u0435\u0440\u043D\u044B\u0439", tone: "success" } : { text: "\u043D\u0435\u0432\u0435\u0440\u043D\u044B\u0439", tone: "error" },
+            via: "\u043A\u043B\u0430\u0432\u0438\u0430\u0442\u0443\u0440\u0430",
+            cost: costText(kindCost("command", costs))
+          };
+        }
+        case "consolekey": {
+          const free = e.key === "Ctrl+L" || e.key === "Ctrl+C";
+          const tag = CONSOLE_KEY_TAGS[e.key];
+          return {
+            ...base,
+            action: `\u041A\u043B\u0430\u0432\u0438\u0448\u0430: ${e.key}`,
+            ...tag ? { tag: { text: tag, tone: "neutral" } } : {},
+            via: "\u043A\u043B\u0430\u0432\u0438\u0430\u0442\u0443\u0440\u0430",
+            cost: free ? "\u2014" : costText(kindCost("fieldKey", costs))
+          };
+        }
+        case "scroll": {
+          const el = (_j = (_i = scenes.get(e.scene)) == null ? void 0 : _i.elements) == null ? void 0 : _j.find((x) => x.id === e.element);
+          const frame = el && isScrolling(el) ? frameLength(el) : 0;
+          const screens = frame > 0 ? e.length / frame : 0;
+          return {
+            ...base,
+            action: `\u041F\u0440\u043E\u043A\u0440\u0443\u0442\u043A\u0430 \xAB${e.element}\xBB${scrollDirection((_k = el == null ? void 0 : el.scroll) != null ? _k : "y", e.from, e.to)}${frame > 0 ? `: ${screensWords(screens)}` : ""}`,
+            via: (_l = SCROLL_VIA_WORDS[e.via]) != null ? _l : "",
+            cost: frame > 0 ? costText(scrollCost(costs, screens)) : "\u2014"
+          };
+        }
+      }
+    });
+  }
+  function attributeWrites(events, scenario, startScene) {
+    const out = /* @__PURE__ */ new Map();
+    const placed = new Set(scenario.scenes.flatMap((s) => {
+      var _a;
+      return ((_a = s.fields) != null ? _a : []).map((f) => f.field);
+    }));
+    const attributes = new Set(scenario.fields.filter((f) => !placed.has(f.id)).map((f) => f.id));
+    if (attributes.size === 0 || events.length === 0) return out;
+    replayRun(scenario, { device: scenario.deviceId, events }, {
+      ...startScene !== void 0 ? { startScene } : {},
+      onWrite: (index, field, value, before) => {
+        var _a;
+        if (!attributes.has(field) || sameValue(before, value)) return;
+        const list = (_a = out.get(index)) != null ? _a : [];
+        list.push({ field, value });
+        out.set(index, list);
+      }
+    });
+    return out;
+  }
+  function sameValue(before, value) {
+    return before === value || before === void 0 && value === "";
+  }
+  function withWriteRows(rows, writes, scenario) {
+    if (writes.size === 0) return [...rows];
+    const fields2 = new Map(scenario.fields.map((f) => [f.id, f]));
+    const words = (w) => {
+      const def = fields2.get(w.field);
+      if ((def == null ? void 0 : def.kind) === "check") return w.value === true || w.value === "true" ? "\u0434\u0430" : "\u043D\u0435\u0442";
+      return fieldValueWords(def, typeof w.value === "string" ? w.value : String(w.value));
+    };
+    return rows.flatMap((r, i) => {
+      var _a;
+      return [
+        r,
+        ...((_a = writes.get(i)) != null ? _a : []).map((w) => {
+          var _a2, _b;
+          return {
+            t: r.t,
+            time: r.time,
+            action: `\u0410\u0442\u0440\u0438\u0431\u0443\u0442 \xAB${(_b = (_a2 = fields2.get(w.field)) == null ? void 0 : _a2.title) != null ? _b : w.field}\xBB: ${words(w)}`,
+            tag: { text: "\u0437\u0430\u043F\u0438\u0441\u0430\u043D\u043E", tone: "success" },
+            via: "",
+            cost: ""
+          };
+        })
+      ];
+    });
+  }
+
+  // shared/sim/run-protocol.ts
+  var ACTION_TYPES = /* @__PURE__ */ new Set(["action", "blocked", "value", "command", "answer", "scroll"]);
+  function isRunAction(e) {
+    return ACTION_TYPES.has(e.type) && !(e.type === "answer" && e.cancelled);
+  }
+  function runRows(events, view, startScene) {
+    const base = withContextRows(events, protocolRows(events, view), view);
+    return withWriteRows(base, attributeWrites(events, view, startScene), view);
+  }
+  function runProtocol(scenario, events, device) {
+    const view = playable(scenario, device);
+    return {
+      rows: runRows(events, view),
+      actions: events.filter(isRunAction).length,
+      misses: events.filter((e) => e.type === "miss").length,
+      hints: events.filter((e) => e.type === "hint").length
+    };
   }
   return __toCommonJS(runtime_entry_exports);
 })();
