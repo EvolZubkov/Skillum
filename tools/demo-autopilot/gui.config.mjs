@@ -65,6 +65,11 @@ export default {
     options: ["Поезд", "Самолёт", "Автомобиль"],
     correct: "Поезд",
   },
+  /**
+   * The left indent of the text in fields, stage px («Вид информационной системы» › «Отступ слева»): the text of the
+   * screenshot's inputs and list rows stands 10 css px inside a 1 px border, ×1.5 — about 16.
+   */
+  indent: 16,
   /** The hotel: a check box that shows the note about the booking. */
   hotel: { title: "Нужна гостиница", id: "hotel", frame: L.form.ids.hotel, note: "hotel-note" },
   /** The purpose: a required text field, and the message under it. */
