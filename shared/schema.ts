@@ -23,7 +23,12 @@ export const users = pgTable("users", {
   isExternal: boolean("is_external").notNull().default(false),
   // PRD-13 (T-10): the legacy single `role` column was dropped — roles live in
   // `user_roles` (many-to-many) plus the configuration-derived superadmin.
-  status: text("status", { enum: ["pending", "active", "inactive"] }).notNull().default("pending"),
+  // `deleted`: the account was deleted by a superadmin and anonymized in place
+  // (shared/users/deleted-user.ts); the row stays so history keeps its person.
+  status: text("status", { enum: ["pending", "active", "inactive", "deleted"] }).notNull().default("pending"),
+  // When the account was deleted. Set by the application, not by `DEFAULT now()`:
+  // the database server may live in another time zone.
+  deletedAt: timestamp("deleted_at"),
   mustChangePassword: boolean("must_change_password").notNull().default(true),
   gdprConsent: boolean("gdpr_consent").notNull().default(false),
   gdprConsentAt: timestamp("gdpr_consent_at"),

@@ -249,6 +249,7 @@ describe("Users routes", () => {
   it("GET /:id — returns user with groups", async () => {
     storageMock.getUser
       .mockResolvedValueOnce(authorUser)  // middleware
+      .mockResolvedValueOnce(dbUser)  // rejectDeletedTarget guard
       .mockResolvedValueOnce(dbUser);     // route handler
     storageMock.getUserGroups.mockResolvedValue([]);
     const res = await asAuthor(request(app).get("/api/users/u1"));
@@ -259,6 +260,7 @@ describe("Users routes", () => {
   it("GET /:id — returns 404 when not found", async () => {
     storageMock.getUser
       .mockResolvedValueOnce(authorUser)
+      .mockResolvedValueOnce(undefined)  // rejectDeletedTarget guard
       .mockResolvedValueOnce(undefined);
     const res = await asAuthor(request(app).get("/api/users/ghost"));
     expect(res.status).toBe(404);
@@ -311,6 +313,7 @@ describe("Users routes", () => {
   it("PUT /:id — returns 404 when user not found", async () => {
     storageMock.getUser
       .mockResolvedValueOnce(authorUser)
+      .mockResolvedValueOnce(undefined)  // rejectDeletedTarget guard
       .mockResolvedValueOnce(undefined);
     const res = await asAuthor(request(app).put("/api/users/ghost").send({ name: "X" }));
     expect(res.status).toBe(404);
@@ -329,6 +332,7 @@ describe("Users routes", () => {
   it("POST /:id/reset-password — resets password", async () => {
     storageMock.getUser
       .mockResolvedValueOnce(authorUser)
+      .mockResolvedValueOnce(dbUser)  // rejectDeletedTarget guard
       .mockResolvedValueOnce(dbUser);
     storageMock.updateUserPassword.mockResolvedValue(undefined);
     storageMock.updateUser.mockResolvedValue(undefined);
@@ -347,6 +351,7 @@ describe("Users routes", () => {
   it("POST /:id/deactivate — deactivates learner", async () => {
     storageMock.getUser
       .mockResolvedValueOnce(authorUser)
+      .mockResolvedValueOnce(dbUser)  // rejectDeletedTarget guard
       .mockResolvedValueOnce(dbUser);
     storageMock.deactivateUser.mockResolvedValue(undefined);
     const res = await asAuthor(request(app).post("/api/users/u1/deactivate"));
@@ -366,6 +371,7 @@ describe("Users routes", () => {
   it("POST /:id/activate — activates user", async () => {
     storageMock.getUser
       .mockResolvedValueOnce(authorUser)
+      .mockResolvedValueOnce(dbUser)  // rejectDeletedTarget guard
       .mockResolvedValueOnce(dbUser);
     storageMock.activateUser.mockResolvedValue(undefined);
     const res = await asAuthor(request(app).post("/api/users/u1/activate"));

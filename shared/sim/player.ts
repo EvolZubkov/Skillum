@@ -60,7 +60,7 @@ import { diffScenes, elementBox, fieldStacking } from "./diff";
 import { boundsOf, contains, radiusOf, svgPoints, type ZoneShape } from "./geometry";
 import { placeBox } from "./hints";
 import { applyMask, maskTemplate } from "./mask";
-import { DEFAULT_RING, frameCss, placeFrame, placeTextStyle, shadowFilter, textCss } from "./field-look";
+import { DEFAULT_RING, DEFAULT_TEXT, frameCss, placeFrame, placeTextStyle, shadowFilter, textCss } from "./field-look";
 import type {
   Box,
   Device,
@@ -646,7 +646,7 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     }
     if (!on) return null;
     const span = h(doc, "span", "tbsim__mark");
-    span.style.color = textStyle(p).color ?? "#16181D";
+    span.style.color = textStyle(p).color ?? DEFAULT_TEXT.color;
     span.append(glyph(doc, kind));
     place(span, box);
     return span;

@@ -19,7 +19,7 @@ import {
   type Capability,
 } from "@shared/access";
 
-const SUPERADMIN_ONLY: Capability[] = ["system.config", "system.roles.assignAdmin"];
+const SUPERADMIN_ONLY: Capability[] = ["system.config", "system.roles.assignAdmin", "users.delete"];
 
 const EXPECTED_LEARNER: Capability[] = [
   "auth.self",
@@ -85,8 +85,8 @@ function sorted(values: Iterable<string>): string[] {
 }
 
 describe("capability catalogue", () => {
-  it("has 37 unique capabilities", () => {
-    expect(CAPABILITIES.length).toBe(37);
+  it("has 38 unique capabilities", () => {
+    expect(CAPABILITIES.length).toBe(38);
     expect(new Set(CAPABILITIES).size).toBe(CAPABILITIES.length);
   });
 
@@ -133,7 +133,7 @@ describe("role -> permission map (golden)", () => {
   });
 
   it("administrator has all capabilities except the superadmin-only ones", () => {
-    expect(ROLE_PERMISSIONS[ROLES.ADMINISTRATOR].size).toBe(CAPABILITIES.length - 2);
+    expect(ROLE_PERMISSIONS[ROLES.ADMINISTRATOR].size).toBe(CAPABILITIES.length - SUPERADMIN_ONLY.length);
     for (const cap of CAPABILITIES) {
       const expected = !SUPERADMIN_ONLY.includes(cap);
       expect(ROLE_PERMISSIONS[ROLES.ADMINISTRATOR].has(cap)).toBe(expected);
@@ -154,6 +154,11 @@ describe("hasPermission / getPermissions (union over roles)", () => {
     expect(hasPermission([ROLES.SUPERADMIN], "system.roles.assignAdmin")).toBe(true);
     expect(hasPermission([ROLES.ADMINISTRATOR], "system.config")).toBe(false);
     expect(hasPermission([ROLES.ADMINISTRATOR], "system.roles.assignAdmin")).toBe(false);
+  });
+
+  it("users.delete belongs to the superadmin only", () => {
+    expect(hasPermission([ROLES.SUPERADMIN], "users.delete")).toBe(true);
+    expect(hasPermission([ROLES.ADMINISTRATOR], "users.delete")).toBe(false);
   });
 
   it("learner cannot read tests, author can", () => {

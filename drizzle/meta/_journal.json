@@ -526,6 +526,13 @@
       "when": 1797963898165,
       "tag": "0074_public_link_group_package",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1798041495116,
+      "tag": "0075_user_deleted_at",
+      "breakpoints": true
     }
   ]
 }

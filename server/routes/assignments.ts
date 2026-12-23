@@ -23,6 +23,7 @@ import {
   resolveAssignmentTokenExpiry as resolveTokenExpiry,
 } from "../services/assignment-link";
 import type { RichTextFormat } from "@shared/template/rich-text";
+import { isDeletedUser } from "@shared/users/deleted-user";
 
 const router = Router();
 
@@ -86,6 +87,9 @@ router.get("/tests/:id/assignments", requirePermission("assignments.manage"), re
 
         if (assignment.userId) {
           const u = await storage.getUser(assignment.userId);
+          // The assignment of a deleted user stays as history (it still counts in analytics), but
+          // the person is no longer listed among the assigned (design 2026-12-23, section 5).
+          if (u && isDeletedUser(u)) return null;
           if (u) {
             const { passwordHash, ...safeUser } = u;
             user = safeUser;
@@ -111,7 +115,7 @@ router.get("/tests/:id/assignments", requirePermission("assignments.manage"), re
       })
     );
 
-    res.json(enrichedAssignments);
+    res.json(enrichedAssignments.filter(Boolean));
   } catch (error) {
     logger.error("Get test assignments error: " + (error as Error).message);
     res.status(500).json({ error: "Failed to fetch assignments" });
@@ -136,7 +140,7 @@ router.post("/tests/:id/assignments", requirePermission("assignments.manage"), r
 
     if (userId) {
       const user = await storage.getUser(userId);
-      if (!user) return res.status(404).json({ error: "User not found" });
+      if (!user || isDeletedUser(user)) return res.status(404).json({ error: "User not found" });
     }
 
     if (groupId) {

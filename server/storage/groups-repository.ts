@@ -7,7 +7,7 @@
  * read. Exposed through the `IStorage` facade, never imported by routes.
  */
 import { randomUUID } from "crypto";
-import { eq, and, desc, inArray, sql } from "drizzle-orm";
+import { eq, and, desc, inArray, ne, sql } from "drizzle-orm";
 import { db } from "../db";
 import {
   groups, userGroups, users, scormAttempts, lmsImportBatches,
@@ -124,7 +124,8 @@ export class GroupsRepository {
       .select({ user: users })
       .from(userGroups)
       .innerJoin(users, eq(userGroups.userId, users.id))
-      .where(eq(userGroups.groupId, groupId));
+      // The membership of a deleted user is kept as history, but the member is not listed.
+      .where(and(eq(userGroups.groupId, groupId), ne(users.status, "deleted")));
     // PRD-54 BR-54-42: an imported external participant has no email — keep it `null`.
     return Promise.all(result.map(async r => ({
       ...r.user,

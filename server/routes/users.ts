@@ -7,6 +7,14 @@ import { respondWorkbookReadError } from "../middleware/upload";
 import { getEffectiveRoles, isSuperadmin } from "../services/access";
 import { validateRoleChange, isStoredRole, type StoredRole } from "@shared/access";
 import { sendInviteEmail } from "../email";
+import { isDeletedUser } from "@shared/users/deleted-user";
+import {
+  buildDeletionPreview,
+  destroyUserSessions,
+  performUserDeletion,
+  UserDeletionError,
+} from "../services/user-deletion";
+import type { Request, Response, NextFunction } from "express";
 import multer from "multer";
 import ExcelJS from "exceljs";
 import {
@@ -172,8 +180,60 @@ router.get("/org-values", requirePermission("users.read"), async (_req, res) => 
   }
 });
 
+/**
+ * A deleted user does not exist for the user screens (design 2026-12-23, section 7): the card
+ * answers «not found», and no edit can bring the anonymized row back to life. Placed after the
+ * capability gate, so an unauthenticated caller cannot probe which ids were deleted.
+ */
+async function rejectDeletedTarget(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = await storage.getUser(String(req.params.id));
+    if (user && isDeletedUser(user)) return res.status(404).json({ error: "User not found" });
+    next();
+  } catch (error) {
+    logger.error("Load user error: " + (error as Error).message);
+    res.status(500).json({ error: "Failed to load user" });
+  }
+}
+
+/** Sends a deletion refusal with its code (and the blocker for 409). */
+function sendDeletionError(res: Response, error: unknown, fallback: string) {
+  if (error instanceof UserDeletionError) {
+    return res.status(error.status).json({ error: error.message, code: error.code, blocker: error.blocker });
+  }
+  logger.error(`${fallback}: ${(error as Error).message}`);
+  return res.status(500).json({ error: fallback });
+}
+
+// GET /api/users/:id/deletion-preview — what deleting the user would touch (superadmin only).
+router.get("/:id/deletion-preview", requirePermission("users.delete"), async (req, res) => {
+  try {
+    res.json(await buildDeletionPreview(req.session.userId as string, req.params.id));
+  } catch (error) {
+    sendDeletionError(res, error, "Failed to build deletion preview");
+  }
+});
+
+// DELETE /api/users/:id — delete the user: anonymize in place, hand ownership to the successor.
+router.delete("/:id", requirePermission("users.delete"), async (req, res) => {
+  try {
+    const { counts, successorId } = await performUserDeletion(
+      req.session.userId as string,
+      req.params.id,
+      { successorId: req.body?.successorId ?? null, confirm: req.body?.confirm },
+    );
+    audit.userDelete(req.params.id, successorId, counts);
+    await destroyUserSessions(req.sessionStore, req.params.id).catch((error: Error) =>
+      logger.error("Destroy sessions of a deleted user: " + error.message),
+    );
+    res.json({ success: true, counts });
+  } catch (error) {
+    sendDeletionError(res, error, "Failed to delete user");
+  }
+});
+
 // GET /api/users/:id - Получить пользователя
-router.get("/:id", requirePermission("users.read"), async (req, res) => {
+router.get("/:id", requirePermission("users.read"), rejectDeletedTarget, async (req, res) => {
   try {
     const user = await storage.getUser(req.params.id);
     if (!user) {
@@ -414,7 +474,7 @@ async function linkingKeyConflict(
   return null;
 }
 
-router.put("/:id", requirePermission("users.manage"), async (req, res) => {
+router.put("/:id", requirePermission("users.manage"), rejectDeletedTarget, async (req, res) => {
   try {
     const { email, name, groupIds } = req.body;
     const userId = req.params.id;
@@ -455,7 +515,7 @@ router.put("/:id", requirePermission("users.manage"), async (req, res) => {
 });
 
 // PUT /api/users/:id/roles - Назначить набор ролей (PRD-13, с потолком)
-router.put("/:id/roles", requirePermission("users.role.assign"), async (req, res) => {
+router.put("/:id/roles", requirePermission("users.role.assign"), rejectDeletedTarget, async (req, res) => {
   try {
     const target = await storage.getUser(req.params.id);
     if (!target) return res.status(404).json({ error: "User not found" });
@@ -487,7 +547,7 @@ router.put("/:id/roles", requirePermission("users.role.assign"), async (req, res
 });
 
 // POST /api/users/:id/reset-password - Сбросить пароль пользователя
-router.post("/:id/reset-password", requirePermission("users.manage"), async (req, res) => {
+router.post("/:id/reset-password", requirePermission("users.manage"), rejectDeletedTarget, async (req, res) => {
   try {
     const { newPassword } = req.body;
     if (!newPassword) {
@@ -513,7 +573,7 @@ router.post("/:id/reset-password", requirePermission("users.manage"), async (req
 });
 
 // POST /api/users/:id/deactivate - Деактивировать пользователя
-router.post("/:id/deactivate", requirePermission("users.manage"), async (req, res) => {
+router.post("/:id/deactivate", requirePermission("users.manage"), rejectDeletedTarget, async (req, res) => {
   try {
     const user = await storage.getUser(req.params.id);
     if (!user) {
@@ -534,7 +594,7 @@ router.post("/:id/deactivate", requirePermission("users.manage"), async (req, re
 });
 
 // POST /api/users/:id/activate - Активировать пользователя
-router.post("/:id/activate", requirePermission("users.manage"), async (req, res) => {
+router.post("/:id/activate", requirePermission("users.manage"), rejectDeletedTarget, async (req, res) => {
   try {
     const user = await storage.getUser(req.params.id);
     if (!user) {
@@ -558,7 +618,7 @@ router.post("/:id/activate", requirePermission("users.manage"), async (req, res)
 // carries a password-setup link, so it only makes sense while the account has
 // never been signed into — an `active` account has a password of its own and a
 // blocked one must be unblocked first.
-router.post("/:id/invite", requirePermission("users.manage"), async (req, res) => {
+router.post("/:id/invite", requirePermission("users.manage"), rejectDeletedTarget, async (req, res) => {
   try {
     const user = await storage.getUser(req.params.id);
     if (!user) {
@@ -602,7 +662,7 @@ router.post("/:id/invite", requirePermission("users.manage"), async (req, res) =
 });
 
 // POST /api/users/:id/promote — сделать внешнего участника штатным (PRD-28 FR-05)
-router.post("/:id/promote", requirePermission("users.manage"), async (req, res) => {
+router.post("/:id/promote", requirePermission("users.manage"), rejectDeletedTarget, async (req, res) => {
   try {
     const user = await storage.getUser(req.params.id);
     if (!user) return res.status(404).json({ error: "User not found" });
@@ -651,7 +711,7 @@ router.post("/:id/promote", requirePermission("users.manage"), async (req, res) 
 });
 
 // POST /api/users/:id/reset-attempts - Сбросить попытки пользователя
-router.post("/:id/reset-attempts", requirePermission("users.manage"), async (req, res) => {
+router.post("/:id/reset-attempts", requirePermission("users.manage"), rejectDeletedTarget, async (req, res) => {
   try {
     const { testId } = req.body;
     const userId = req.params.id;
@@ -679,7 +739,7 @@ router.post("/:id/reset-attempts", requirePermission("users.manage"), async (req
 });
 
 // GET /api/users/:id/attempts-summary - Сводка попыток пользователя
-router.get("/:id/attempts-summary", requirePermission("users.read"), async (req, res) => {
+router.get("/:id/attempts-summary", requirePermission("users.read"), rejectDeletedTarget, async (req, res) => {
   try {
     const userId = req.params.id;
 
@@ -730,7 +790,7 @@ router.get("/:id/attempts-summary", requirePermission("users.read"), async (req,
 });
 
 // GET /api/users/:id/groups - Группы пользователя
-router.get("/:id/groups", requirePermission("users.read"), async (req, res) => {
+router.get("/:id/groups", requirePermission("users.read"), rejectDeletedTarget, async (req, res) => {
   try {
     const user = await storage.getUser(req.params.id);
     if (!user) {
@@ -746,7 +806,7 @@ router.get("/:id/groups", requirePermission("users.read"), async (req, res) => {
 });
 
 // PUT /api/users/:id/groups - Обновить группы пользователя
-router.put("/:id/groups", requirePermission("users.manage"), async (req, res) => {
+router.put("/:id/groups", requirePermission("users.manage"), rejectDeletedTarget, async (req, res) => {
   try {
     const { groupIds } = req.body;
     const userId = req.params.id;
