@@ -45,6 +45,14 @@
  * A scenario the player cannot read (an old format kept in a question) does not throw: the player
  * says why and offers to go back, so a test page or a SCORM package keeps working.
  *
+ * Scrolling (step 10, PLAN_sim_scroll.md, task 4; editor-screens.md, cards 18.12 - 18.14): a scrolling element is a
+ * frame that clips its panorama; a tile gets its image only when it comes near the frame. The player draws its own bar
+ * over the frame's far edge — the screenshot's bar is cut out of the panorama. The wheel over the frame (Shift+wheel
+ * for a horizontal one), dragging the thumb, a click on the track (a screen), and the keys ↑↓ / ←→ (40 px), PgUp / PgDn,
+ * Home / End on the list under the pointer or the one clicked last, while focus is not in a field, a menu or a console,
+ * scroll it through the run (`scroll`). A zone inside a scroll is drawn — outline, focus, hint — where it stands now
+ * and clipped by the frame.
+ *
  * Fullscreen is the host's business: the host requests it on the element it mounts the player
  * into (it needs the participant's click), the player only fills its container.
  *
@@ -58,6 +66,7 @@ import { chooseDevice, deviceFit } from "./devices";
 import { recolorPixels } from "./recolor";
 import { diffScenes, elementBox, fieldStacking } from "./diff";
 import { boundsOf, contains, radiusOf, svgPoints, type ZoneShape } from "./geometry";
+import { frameLength, isScrolling, maxScroll, panoramaOf, type Panorama, type ScrollingElement } from "./scroll";
 import { placeBox } from "./hints";
 import { applyMask, maskTemplate } from "./mask";
 import { DEFAULT_RING, DEFAULT_TEXT, frameCss, placeFrame, placeTextStyle, shadowFilter, textCss } from "./field-look";
@@ -166,6 +175,17 @@ const CSS = `
 .tbsim__frame{position:relative;flex:none;margin:auto;box-shadow:0 2px 12px rgba(0,0,0,.12)}
 .tbsim__canvas{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;background:#fff}
 .tbsim__el{position:absolute;display:block;pointer-events:none;-webkit-user-drag:none}
+.tbsim__scroll{position:absolute;overflow:hidden}
+.tbsim__strip{position:absolute;left:0;top:0;pointer-events:none}
+.tbsim__tile{position:absolute;display:block;pointer-events:none;-webkit-user-drag:none}
+.tbsim__sbar{position:absolute;z-index:2;background:var(--tbsim-sbar,#eef0f3);cursor:pointer}
+.tbsim__sbar--y{right:0;top:0;width:14px;height:100%}
+.tbsim__sbar--x{left:0;bottom:0;height:14px;width:100%}
+.tbsim__thumb{position:absolute;border-radius:999px;background:var(--tbsim-thumb,#a3aab5);cursor:default}
+.tbsim__sbar--y .tbsim__thumb{left:20%;width:60%}
+.tbsim__sbar--x .tbsim__thumb{top:20%;height:60%}
+.tbsim__thumb:hover,.tbsim__thumb.is-active{background:var(--tbsim-thumb-active,#5b6270)}
+.tbsim__clip{position:absolute;overflow:hidden;pointer-events:none}
 .tbsim__val{position:absolute;box-sizing:border-box;display:flex;align-items:center;padding:0;pointer-events:none;white-space:nowrap;overflow:hidden}
 .tbsim__input{position:absolute;box-sizing:border-box;margin:0;padding:0;border-style:solid;border-radius:4px;outline:none;user-select:text}
 .tbsim__input.is-wrong{border-color:#b3261e!important;box-shadow:0 0 0 6px rgba(179,38,30,.2)}
@@ -279,6 +299,22 @@ function outline(doc: Document, cls: string, shape: ZoneShape): HTMLElement {
     el.style.borderRadius = `${radiusOf(shape)}px`;
   }
   return el;
+}
+
+/** Move a placed overlay node into a clipping box: a zone inside a scroll is cut by the frame. */
+function clipped(doc: Document, node: HTMLElement, clip: Box | null): HTMLElement {
+  if (!clip) return node;
+  const box = h(doc, "div", "tbsim__clip");
+  place(box, clip);
+  node.style.left = `${parseFloat(node.style.left) - clip.x}px`;
+  node.style.top = `${parseFloat(node.style.top) - clip.y}px`;
+  box.append(node);
+  return box;
+}
+
+/** A wheel delta in pixels: lines are 40 px (the step of the arrow keys), pages a frame. */
+function wheelPixels(delta: number, mode: number, page: number): number {
+  return mode === 1 ? delta * 40 : mode === 2 ? delta * page : delta;
 }
 
 /** The player's own mark of a check box or a chosen option, when the place has no images. */
@@ -461,14 +497,132 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   }
 
   // ── Elements ──
-  const nodes = new Map<string, HTMLImageElement>();
+  const nodes = new Map<string, HTMLElement>();
   let drawn: Scene | null = null;
+
+  // ── Scrolling (step 10) ──
+  /** The drawn scrolling elements: the frame, its strip of tiles, the bar and thumb. */
+  interface ScrollView { el: ScrollingElement; pano: Panorama; max: number; strip: HTMLElement; tiles: HTMLImageElement[]; thumb: HTMLElement | null }
+  const scrollViews = new Map<string, ScrollView>();
+  /** The list keys scroll: the last one clicked; the one under the pointer wins. */
+  let lastList: string | null = null;
+  let pointer: { x: number; y: number } | null = null;
+
+  /** A frame clipping its panorama, the tiles unloaded until they come near, and the player's bar. */
+  function scrollNode(el: ScrollingElement): HTMLElement {
+    const box = h(doc, "div", "tbsim__scroll");
+    place(box, { x: el.x, y: el.y, w: el.w, h: el.h });
+    const pano = panoramaOf(el, media);
+    if (!pano) return box;
+    const strip = h(doc, "div", "tbsim__strip");
+    strip.style.width = `${pano.w}px`;
+    strip.style.height = `${pano.h}px`;
+    const tiles = pano.tiles.map((t) => {
+      const img = h(doc, "img", "tbsim__tile");
+      img.alt = "";
+      img.draggable = false;
+      place(img, el.scroll === "y" ? { x: 0, y: t.offset, w: t.media.w, h: t.media.h } : { x: t.offset, y: 0, w: t.media.w, h: t.media.h });
+      strip.append(img);
+      return img;
+    });
+    box.append(strip);
+    const max = maxScroll(el, pano);
+    let thumb: HTMLElement | null = null;
+    if (max > 0) {
+      const sbar = h(doc, "div", `tbsim__sbar tbsim__sbar--${el.scroll}`);
+      thumb = h(doc, "div", "tbsim__thumb");
+      sbar.append(thumb);
+      box.append(sbar);
+      barInput(el, sbar, thumb, pano);
+    }
+    scrollViews.set(el.id, { el, pano, max, strip, tiles, thumb });
+    return box;
+  }
+
+  /** Move a drawn scrolling element to the run's position: the strip, the tiles near the frame, the thumb. */
+  function drawScroll(v: ScrollView): void {
+    const pos = run.scrollPos(v.el.id);
+    const y = v.el.scroll === "y";
+    v.strip.style.transform = y ? `translateY(${-pos}px)` : `translateX(${-pos}px)`;
+    const len = frameLength(v.el);
+    v.pano.tiles.forEach((t, i) => {
+      const long = y ? t.media.h : t.media.w;
+      // A tile within a frame of the view loads: scrolling a screen never shows an empty tile.
+      if (t.offset + long >= pos - len && t.offset <= pos + 2 * len && !v.tiles[i].src) v.tiles[i].src = options.mediaUrl(t.media.file);
+    });
+    if (v.thumb) {
+      const total = y ? v.pano.h : v.pano.w;
+      const at = `${(pos / total) * 100}%`;
+      const size = `${(len / total) * 100}%`;
+      if (y) { v.thumb.style.top = at; v.thumb.style.height = size; } else { v.thumb.style.left = at; v.thumb.style.width = size; }
+    }
+  }
+
+  /** Scroll an element through the run, and draw only what scrolling changes while the series goes on. */
+  function scrollTo(id: string, to: number, via: "wheel" | "bar" | "key"): boolean {
+    if (run.done()) return false;
+    const r = run.scroll(id, to, via);
+    if (r.kind === "none") return false;
+    if (r.kind !== "scroll") { react(r); return true; }
+    const v = scrollViews.get(id);
+    if (v) drawScroll(v);
+    drawOverlay();
+    armDue();
+    return true;
+  }
+
+  /** The thumb drags, the track pages a screen. */
+  function barInput(el: ScrollingElement, sbar: HTMLElement, thumb: HTMLElement, pano: Panorama): void {
+    const y = el.scroll === "y";
+    const total = y ? pano.h : pano.w;
+    const len = frameLength(el);
+    // The bar is the player's, not the scene's: its presses are not clicks of the run.
+    for (const type of ["click", "dblclick", "contextmenu"] as const) sbar.addEventListener(type, (e) => { e.stopPropagation(); e.preventDefault(); });
+    sbar.addEventListener("mousedown", (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      lastList = el.id;
+      const pos = run.scrollPos(el.id);
+      if (e.target !== thumb) {
+        const r = sbar.getBoundingClientRect();
+        const at = ((y ? e.clientY - r.top : e.clientX - r.left) / (y ? r.height : r.width)) * total;
+        scrollTo(el.id, at < pos ? pos - len : pos + len, "bar");
+        return;
+      }
+      const start = y ? e.clientY : e.clientX;
+      const span = y ? sbar.getBoundingClientRect().height : sbar.getBoundingClientRect().width;
+      thumb.classList.add("is-active");
+      const move = (m: MouseEvent) => scrollTo(el.id, pos + (((y ? m.clientY : m.clientX) - start) / span) * total, "bar");
+      const up = () => {
+        thumb.classList.remove("is-active");
+        doc.removeEventListener("mousemove", move);
+        doc.removeEventListener("mouseup", up);
+      };
+      doc.addEventListener("mousemove", move);
+      doc.addEventListener("mouseup", up);
+    });
+  }
+
+  /** The topmost shown scrolling element under a stage point. */
+  function listAt(x: number, y: number): ScrollView | null {
+    const els = [...(run.scene().elements ?? [])].reverse();
+    for (const el of els) {
+      const v = scrollViews.get(el.id);
+      if (!v || v.el !== el || !run.isVisible(el.id)) continue;
+      if (x >= v.el.x && y >= v.el.y && x < v.el.x + v.el.w && y < v.el.y + v.el.h) return v;
+    }
+    return null;
+  }
 
   function drawScene(): void {
     const scene = run.scene();
     const d = diffScenes(drawn, scene, media);
-    for (const id of d.remove) { nodes.get(id)?.remove(); nodes.delete(id); }
+    for (const id of d.remove) { nodes.get(id)?.remove(); nodes.delete(id); scrollViews.delete(id); }
     for (const el of d.add) {
+      if (isScrolling(el)) {
+        nodes.set(el.id, scrollNode(el));
+        continue;
+      }
       const m = el.media !== undefined ? media.get(el.media) : undefined;
       const img = h(doc, "img", "tbsim__el");
       img.alt = "";
@@ -494,6 +648,7 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
       const n = nodes.get(el.id);
       if (n) n.style.visibility = run.isVisible(el.id) ? "visible" : "hidden";
     }
+    for (const v of scrollViews.values()) drawScroll(v);
   }
 
   // ── Fields ──
@@ -811,7 +966,7 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     const view = run.menuView();
     if (view) drawMenu(view);
     if (zonesShown) {
-      for (const z of run.scene().zones ?? []) if (run.isActive(z)) overlay.append(outline(doc, "tbsim__zonebox", z));
+      for (const z of run.scene().zones ?? []) if (run.isActive(z)) overlay.append(clipped(doc, outline(doc, "tbsim__zonebox", run.stageShape(z)), run.clipOf(z)));
       for (const p of run.scene().fields ?? []) {
         const box = placeBox(p);
         if (box && run.isVisible(`field:${p.field}`)) overlay.append(outline(doc, "tbsim__zonebox", box));
@@ -822,7 +977,7 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     }
     const hint = run.hint();
     if (hint) {
-      for (const m of hint.marks) overlay.append(outline(doc, "tbsim__hintbox", m.shape));
+      for (const m of hint.marks) overlay.append(clipped(doc, outline(doc, "tbsim__hintbox", m.shape), m.clip ?? null));
       const bubble = h(doc, "div", "tbsim__hint");
       bubble.append(h(doc, "b", "", "Подсказка"), h(doc, "span", "", hint.text), closeButton());
       const stage = run.stage();
@@ -842,7 +997,7 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     const sel = run.selection();
     if (sel) {
       const z = (run.scene().zones ?? []).find((x) => x.id === sel);
-      if (z) overlay.append(outline(doc, "tbsim__sel", z));
+      if (z) overlay.append(clipped(doc, outline(doc, "tbsim__sel", run.stageShape(z)), run.clipOf(z)));
     }
     drawFocus();
   }
@@ -888,11 +1043,11 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
         img.alt = "";
         img.draggable = false;
         img.src = options.mediaUrl(m.file);
-        place(img, boundsOf(z));
-        overlay.append(img);
+        place(img, boundsOf(run.stageShape(z)));
+        overlay.append(clipped(doc, img, run.clipOf(z)));
         return;
       }
-      overlay.append(focusRing(z));
+      overlay.append(clipped(doc, focusRing(run.stageShape(z)), run.clipOf(z)));
       return;
     }
     const p = (scene.fields ?? []).find((x) => x.field === f.slice(6));
@@ -942,6 +1097,17 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
 
   /** The open menu: the pictures of its levels and the highlighted items. */
   function drawMenu(view: MenuView): void {
+    // A context menu opened on a row inside a scroll highlights the row with its image in focus (decision 8 of the plan).
+    const on = view.on?.startsWith("zone:") ? (run.scene().zones ?? []).find((z) => z.id === view.on!.slice(5)) : undefined;
+    const onMedia = on?.in !== undefined && on.focusMedia !== undefined ? media.get(on.focusMedia) : undefined;
+    if (on && onMedia) {
+      const img = h(doc, "img", "tbsim__focusimg");
+      img.alt = "";
+      img.draggable = false;
+      img.src = options.mediaUrl(onMedia.file);
+      place(img, boundsOf(run.stageShape(on)));
+      overlay.append(clipped(doc, img, run.clipOf(on)));
+    }
     if (view.root !== null) {
       const frame = view.rootItems.find((f) => f.item === view.root);
       const under = frame ? elementUnder(frame) : null;
@@ -1154,7 +1320,13 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   }
   /** The active zone of an action kind under a stage point, earlier in the array first. */
   const zoneAt = (x: number, y: number, action: "hover" | "drag"): Zone | undefined =>
-    (run.scene().zones ?? []).find((z) => z.action === action && run.isActive(z) && contains(z, x, y));
+    (run.scene().zones ?? []).find((z) => z.action === action && run.isActive(z) && inZone(z, x, y));
+  /** Is a stage point on a zone where it stands now, inside the frame of its scroll? */
+  const inZone = (z: Zone, x: number, y: number): boolean => {
+    const c = run.clipOf(z);
+    if (c && (x < c.x || y < c.y || x >= c.x + c.w || y >= c.y + c.h)) return false;
+    return contains(run.stageShape(z), x, y);
+  };
 
   canvas.addEventListener("click", (e) => {
     if (openList) { closeList(); return; }
@@ -1169,6 +1341,7 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   canvas.addEventListener("mousemove", (e) => {
     if (run.done()) return;
     const p = stagePoint(e);
+    pointer = p;
     const view = run.menuView();
     if (view) {
       // Resting on an item with a submenu opens it; on the bar — only once a menu is pulled down.
@@ -1187,25 +1360,66 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
       ? { id: z.id, timer: later(() => { hovered = null; const r = run.trigger(z.id); if (r) react(r); }, z.hoverMs ?? DEFAULT_HOVER_MS) }
       : null;
   });
-  canvas.addEventListener("mouseleave", () => { if (hovered) cancel(hovered.timer); hovered = null; });
+  canvas.addEventListener("mouseleave", () => { pointer = null; if (hovered) cancel(hovered.timer); hovered = null; });
 
   // Drag: pressed on a drag zone and released over its `drop` zone performs it.
   let dragged: Zone | null = null;
   canvas.addEventListener("mousedown", (e) => {
     const p = stagePoint(e);
+    const list = listAt(p.x, p.y);
+    if (list) lastList = list.el.id;
     dragged = zoneAt(p.x, p.y, "drag") ?? null;
   });
+
+  // The wheel over a scrolling frame scrolls it; Shift+wheel — a horizontal one (decision 4 of the plan).
+  canvas.addEventListener("wheel", (e) => {
+    if (run.done() || shell.querySelector(".tbsim__veil")) return;
+    const p = stagePoint(e);
+    const v = listAt(p.x, p.y);
+    if (!v) return;
+    const len = frameLength(v.el);
+    const along = v.el.scroll === "y" ? (e.shiftKey ? 0 : e.deltaY) : e.deltaX || (e.shiftKey ? e.deltaY : 0);
+    if (!along) return;
+    e.preventDefault();
+    lastList = v.el.id;
+    scrollTo(v.el.id, run.scrollPos(v.el.id) + wheelPixels(along, e.deltaMode, len), "wheel");
+  }, { passive: false });
   canvas.addEventListener("mouseup", (e) => {
     const from = dragged;
     dragged = null;
     if (!from || run.done()) return;
     const p = stagePoint(e);
     const target = (run.scene().zones ?? []).find((z) => z.id === from.drop);
-    if (target && contains(target, p.x, p.y)) {
+    if (target && inZone(target, p.x, p.y)) {
       const r = run.trigger(from.id);
       if (r) react(r);
     }
   });
+
+  /**
+   * The keys of a list (decision 4 of the plan): on the list under the pointer or the one clicked last, while focus is
+   * not in a field or a console and no menu is open; a key binding of the scene stays stronger.
+   */
+  function scrollKey(combo: string): boolean {
+    if (run.menuView() || openList) return false;
+    const f = run.focused();
+    if (f?.startsWith("field:") || f?.startsWith("console:")) return false;
+    if ((run.scene().keys ?? []).some((k) => k.keys === combo)) return false;
+    const v = (pointer ? listAt(pointer.x, pointer.y) : null) ?? (lastList ? scrollViews.get(lastList) ?? null : null);
+    if (!v || !run.isVisible(v.el.id)) return false;
+    const y = v.el.scroll === "y";
+    const len = frameLength(v.el);
+    const pos = run.scrollPos(v.el.id);
+    const to = combo === (y ? "ArrowDown" : "ArrowRight") ? pos + 40
+      : combo === (y ? "ArrowUp" : "ArrowLeft") ? pos - 40
+        : combo === "PageDown" ? pos + len
+          : combo === "PageUp" ? pos - len
+            : combo === "End" ? v.max
+              : combo === "Home" ? 0 : null;
+    if (to === null) return false;
+    scrollTo(v.el.id, to, "key");
+    return true;
+  }
 
   /** Alt pressed with no other key before it is released highlights the menu bar. */
   let altAlone = false;
@@ -1226,6 +1440,7 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     // Inside a field only shortcuts reach the scenario; plain typing stays in the field.
     if (inInput && !/^(Ctrl|Alt|Meta)\+/.test(combo) && combo !== "Escape") return;
     if (inInput && /^(Ctrl|Meta)\+[CVXAZ]$/.test(combo)) return;
+    if (!inInput && scrollKey(combo)) { e.preventDefault(); return; }
     if (/^(Ctrl|Meta)\+S$/.test(combo)) e.preventDefault();
     // Focus never leaves the stage for the browser's controls: Tab is the run's.
     if (combo === "Tab" || combo === "Shift+Tab" || combo === "F10" || combo === "Shift+F10" || combo === "ContextMenu") e.preventDefault();
