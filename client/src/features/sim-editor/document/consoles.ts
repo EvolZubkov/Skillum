@@ -24,7 +24,7 @@ import type {
   Box, ConsoleArg, ConsoleCommand, ConsoleDef, ConsoleFlag, ConsoleMode, ConsoleModeCommand, ConsolePlacement,
   Effect, FieldDef, Reactions, Scenario, Scene,
 } from "@shared/sim/contract";
-import { trimReactionWhen, trimWhen, type ConditionDrop } from "./conditions";
+import { trimMilestoneWhen, trimReactionWhen, trimWhen, type ConditionDrop } from "./conditions";
 import type { ReactionsSlot } from "./reactions";
 import { maxSerial } from "./ids";
 import { withSceneOf } from "./objects";
@@ -359,7 +359,7 @@ function walkScenario(s: Scenario, fn: EffectFn, drop?: ConditionDrop): Scenario
       routes = v.routes.map((rt) => {
         let route = rt;
         const milestones = rt.milestones.map((m) => {
-          const t = m.when !== undefined ? trimWhen(m.when, drop) : null;
+          const t = m.when !== undefined ? trimMilestoneWhen({ ...m, when: m.when }, drop) : null;
           return t ? { ...m, when: t.when } : m;
         });
         if (milestones.some((m, i) => m !== rt.milestones[i])) route = { ...route, milestones };

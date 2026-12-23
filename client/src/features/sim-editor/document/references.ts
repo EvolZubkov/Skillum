@@ -30,9 +30,9 @@
  */
 import type {
   AskDef, ConditionAtom, ConsoleCommand, ConsoleDef, ConsoleModeCommand, Effect, EventRef, FieldDef, FieldPlacement,
-  Reactions, Scenario, Scene, Variant,
+  Reactions, Scenario, Scene, Variant, When,
 } from "@shared/sim/contract";
-import { atomsOf, groupsOf, trimReactionWhen, trimWhen, type ConditionChange, type ConditionDrop } from "./conditions";
+import { atomsOf, groupsOf, trimMilestoneWhen, trimReactionWhen, trimWhen, type ConditionChange, type ConditionDrop } from "./conditions";
 
 /** What the references are looked for. */
 export type RefTarget =
@@ -314,7 +314,7 @@ function sweepVariant(v: Variant, rule: Rule, refs: Reference[]): Variant {
     routes = v.routes.map((rt) => {
       let route = rt;
       const milestones = rt.milestones.map((m) => {
-        const t = m.when !== undefined ? trimWhen(m.when, rule.atom!) : null;
+        const t = m.when !== undefined ? trimMilestoneWhen({ ...m, when: m.when }, rule.atom!) : null;
         if (!t) return m;
         refs.push({ where: { kind: "milestone", device: v.id, route: rt.id, milestone: m.id }, condition: t.change });
         return { ...m, when: t.when };
@@ -566,7 +566,8 @@ function correctReaders(s: Scenario, field: string): Reference[] {
     for (const rt of v.routes ?? []) {
       for (const m of rt.milestones) {
         if (typeof m.on !== "object" || !("field" in m.on) || m.on.field !== field) continue;
-        if (m.when === undefined || atomsOf(m.when).atoms.some((a) => "valid" in a)) {
+        // A field milestone is never a console one: its condition has the shape of a goal check.
+        if (m.when === undefined || atomsOf(m.when as When).atoms.some((a) => "valid" in a)) {
           refs.push({ where: { kind: "milestone", device: v.id, route: rt.id, milestone: m.id } });
         }
       }

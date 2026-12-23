@@ -82,6 +82,29 @@ describe("проверки консоли: режимы", () => {
     });
     expect(errors.filter((e) => /Режим|веха c1/.test(e))).toEqual([]);
   });
+
+  // A milestone on a console command takes the condition of a reaction branch, with «не» (owner, 2026-12-23).
+  const at = (s: Scenario, when: unknown, on: unknown = { console: "router", command: "interface" }, scene?: string) => {
+    s.variants[0].routes = [{ id: "cli", title: "Консоль", rating: 1, milestones: [{ id: "c1", ...(scene ? { scene } : {}), on, when } as never] }];
+  };
+
+  it("условие вехи на команде консоли — как у ветки реакции: «не», группы «и» внутри «или», со сценой и без", () => {
+    const ok = errorsOf((s) => at(s, { any: [{ all: [{ arg: "name", check: rule("^eth0$") }, { not: { line: "eth1" } }] }, { not: { console: "router", mode: "priv" } }] }));
+    expect(ok.filter((e) => /c1|Консоль/.test(e))).toEqual([]);
+    const onScene = errorsOf((s) => at(s, { not: { line: "eth1" } }, { console: "router", command: "interface" }, s.variants[0].start));
+    expect(onScene.filter((e) => /c1|Консоль/.test(e))).toEqual([]);
+  });
+
+  it("условие вехи на команде консоли: пустое и с флагом, которого нет у команды, — ошибки", () => {
+    has(errorsOf((s) => at(s, { all: [] })), "не осталось условий — задайте условие или уберите условие вехи");
+    has(errorsOf((s) => at(s, { not: { flag: "nope" } })), "у команды нет флага nope");
+  });
+
+  it("у прочих вех «не» — ошибка своими словами; неизвестное условие названо как есть", () => {
+    has(errorsOf((s) => at(s, { not: { console: "router", mode: "priv" } }, "enter", s.variants[0].start)), "бывают только в условии вехи команды консоли");
+    const unknown = errorsOf((s) => at(s, { nope: 1 }, "enter", s.variants[0].start));
+    expect(unknown.some((e) => e.includes("вехи команды консоли")), unknown.join("\n")).toBe(false);
+  });
 });
 
 describe("проверки консоли: реакции и подстановки", () => {

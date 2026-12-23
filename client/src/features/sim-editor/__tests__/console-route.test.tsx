@@ -149,15 +149,20 @@ describe("К2, task 10: the route layer and its panel", () => {
 });
 
 describe("К2, task 13.3: the condition of a milestone on a console (card 17.23)", () => {
-  it("the condition is written into `when` and taken away with the last condition", () => {
+  it("the condition is written into `when`, «не» included, and taken away with the last row", () => {
     const { s, dev, route } = walk();
     const ms = routeOf(s, dev, route).milestones[2];
-    const a = setMilestoneWhen(s, dev, route, ms.id, [{ arg: "name", check: { answerKind: "text", join: "any", rules: [{ kind: "text", match: "regex", value: "^eth0$" }] } }], "all")!;
-    expect(routeOf(a, dev, route).milestones[2].when).toEqual({ arg: "name", check: { answerKind: "text", join: "any", rules: [{ kind: "text", match: "regex", value: "^eth0$" }] } });
+    const arg = { arg: "name", check: { answerKind: "text" as const, join: "any" as const, rules: [{ kind: "text" as const, match: "regex" as const, value: "^eth0$" }] } };
+    const a = setMilestoneWhen(s, dev, route, ms.id, arg)!;
+    expect(routeOf(a, dev, route).milestones[2].when).toEqual(arg);
     expect(routeRows(a, consoleOf(a, "router")!, routeOf(a, dev, route)).map((r) => r.conditional)).toEqual([false, false, true, false]);
-    const b = setMilestoneWhen(a, dev, route, ms.id, [], "all")!;
+    // The owner, 2026-12-23: the condition of a console milestone is that of a reaction branch, with «не».
+    const negated = setMilestoneWhen(a, dev, route, ms.id, { all: [arg, { not: { line: "eth1" } }] })!;
+    expect(routeOf(negated, dev, route).milestones[2].when).toEqual({ all: [arg, { not: { line: "eth1" } }] });
+    const b = setMilestoneWhen(a, dev, route, ms.id, { all: [] })!;
     expect("when" in routeOf(b, dev, route).milestones[2]).toBe(false);
-    expect(setMilestoneWhen(a, dev, route, "nope", [], "all")).toBeNull();
+    expect("when" in routeOf(setMilestoneWhen(a, dev, route, ms.id, undefined)!, dev, route).milestones[2]).toBe(false);
+    expect(setMilestoneWhen(a, dev, route, "nope", undefined)).toBeNull();
   });
 
   it("a click on a milestone of the list opens it; its «×» only removes it", () => {
@@ -186,27 +191,32 @@ describe("К2, task 13.3: the condition of a milestone on a console (card 17.23)
     expect(screen.getByText(MS_WHEN_HINT)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Открыть переход" }));
     expect(onSelect).toHaveBeenLastCalledWith({ kind: "consoleScope", console: "router", mode: "config", command: "interface", to: "iface" });
-    // The first kind the command allows: `interface` has no flags, so the value of its argument.
-    fireEvent.click(screen.getByRole("button", { name: "Добавить условие" }));
-    expect(apply).toHaveBeenLastCalledWith("Добавить условие вехи", expect.any(Function), undefined);
-    const run = apply.mock.calls.at(-1)![1] as (d: Scenario) => Scenario;
-    expect(routeOf(run(s), dev, route).milestones[2].when).toMatchObject({ arg: "name" });
+    // No condition yet: the editor of a branch shows one empty row «Что проверяем», «и / или» waits for it.
+    expect(document.querySelectorAll(".tb-simed-sw__row")).toHaveLength(1);
+    expect(screen.getByLabelText("Что проверяем")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "и / или" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onBack).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Убрать веху" }));
     expect(onToggle).toHaveBeenLastCalledWith("config", "interface");
   });
 
-  it("a milestone with a condition: «Значение аргумента», its rules, two conditions join «Все» or «Любое»", () => {
+  it("a milestone with a condition: rows with «не» and «и» / «или», the switch «не» rewrites `when`", () => {
     const { s, dev, route } = walk();
     const ms = routeOf(s, dev, route).milestones[2];
     const rule = { answerKind: "text" as const, join: "any" as const, rules: [{ kind: "text" as const, match: "regex" as const, value: "^eth0$" }] };
-    const a = setMilestoneWhen(s, dev, route, ms.id, [{ arg: "name", check: rule }, { line: "^int" }], "all")!;
-    render(<ConsoleMilestonePanel scenario={a} console={consoleOf(a, "router")!} device={dev} route={routeOf(a, dev, route)} milestone={ms.id} apply={vi.fn()} onBack={vi.fn()} onToggle={vi.fn()} onSelect={vi.fn()} />);
+    const a = setMilestoneWhen(s, dev, route, ms.id, { all: [{ arg: "name", check: rule }, { not: { line: "eth1" } }] })!;
+    const apply = vi.fn();
+    render(<ConsoleMilestonePanel scenario={a} console={consoleOf(a, "router")!} device={dev} route={routeOf(a, dev, route)} milestone={ms.id} apply={apply} onBack={vi.fn()} onToggle={vi.fn()} onSelect={vi.fn()} />);
     expect(document.querySelectorAll(".tb-simed-sw__row")).toHaveLength(2);
-    expect(screen.getByText("Все условия")).toBeTruthy();
-    expect(screen.getByText("Любое условие")).toBeTruthy();
+    expect(screen.getAllByLabelText("И или или")).toHaveLength(1);
     expect(screen.getByText("Значение — это")).toBeTruthy();
+    const nots = screen.getAllByLabelText("Не") as HTMLInputElement[];
+    expect(nots.map((x) => x.checked)).toEqual([false, true]);
+    fireEvent.click(nots[1]);
+    expect(apply).toHaveBeenLastCalledWith("Изменить условие", expect.any(Function), undefined);
+    const run = apply.mock.calls.at(-1)![1] as (d: Scenario) => Scenario;
+    expect(routeOf(run(a), dev, route).milestones[2].when).toEqual({ all: [{ arg: "name", check: rule }, { line: "eth1" }] });
   });
 
   it("the graph: a click on the number opens the milestone, the open one is drawn selected", () => {
@@ -219,7 +229,16 @@ describe("К2, task 13.3: the condition of a milestone on a console (card 17.23)
     fireEvent.click(screen.getByRole("button", { name: "Веха 3: свойства" }));
     expect(onOpen).toHaveBeenLastCalledWith("config", "interface");
     expect(onToggle).not.toHaveBeenCalled();
-    const chip = screen.getByRole("button", { name: "Веха 4: свойства" }).closest(".tb-simed-cgraph__cmd")!;
+    const disc = screen.getByRole("button", { name: "Веха 4: свойства" });
+    const chip = disc.closest(".tb-simed-cgraph__cmd")!;
     expect(chip.classList.contains("is-selected")).toBe(true);
+    // The owner, 2026-12-23: the number and the command are two buttons side by side, not a button in a button.
+    expect(chip.getAttribute("role")).toBeNull();
+    const command = within(chip as HTMLElement).getByRole("button", { name: /ip address/ });
+    expect(command.contains(disc)).toBe(false);
+    fireEvent.click(command);
+    expect(onToggle).toHaveBeenLastCalledWith("iface", "ip/address");
+    fireEvent.keyDown(command, { key: "Enter" });
+    expect(onToggle).toHaveBeenCalledTimes(2);
   });
 });

@@ -15,7 +15,7 @@
  * or removes the branch. A row the author removes by hand leaves no such mark: a branch without rows is a branch
  * without a condition.
  */
-import type { ConditionAtom, ReactionWhen, Term, TermsAll, When } from "@shared/sim/contract";
+import type { ConditionAtom, Milestone, ReactionWhen, Term, TermsAll, When } from "@shared/sim/contract";
 
 /** How a row joins the row above it. */
 export type RowJoin = "and" | "or";
@@ -175,7 +175,23 @@ export function trimReactionWhen(
 }
 
 /**
- * Drops the conditions a deletion takes away from a goal check or a milestone condition.
+ * Drops the conditions a deletion takes away from the condition of a milestone: a milestone on a console command has
+ * the condition of a reaction branch, with «не» (owner, 2026-12-23), any other the condition of a goal check.
+ *
+ * @param m - The milestone; its `when` is set.
+ * @param drop - Does a condition go, or what does it become?
+ * @returns The new condition and what happened, or `null` when no condition changes.
+ */
+export function trimMilestoneWhen(
+  m: Milestone & { when: When | ReactionWhen }, drop: ConditionDrop,
+): { when: When | ReactionWhen; change: ConditionChange } | null {
+  if (typeof m.on === "object" && "console" in m.on) return trimReactionWhen(m.when, drop);
+  // The validator holds every other milestone to the shape of a goal check (scenario.schema.json, milestone).
+  return trimWhen(m.when as When, drop);
+}
+
+/**
+ * Drops the conditions a deletion takes away from a goal check or a milestone condition other than a console one.
  *
  * @param when - The condition.
  * @param drop - Does a condition go, or what does it become?

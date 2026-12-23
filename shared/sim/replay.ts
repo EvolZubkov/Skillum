@@ -64,9 +64,10 @@ export interface ReplayObserver {
   onMiss?: (miss: ObservedMiss) => void;
   /**
    * A reaction wrote a field or attribute while the event at `index` of the protocol was replayed (a delayed
-   * reaction counts toward the input it fired before, or toward the last one at the end of the run).
+   * reaction counts toward the input it fired before, or toward the last one at the end of the run); `before` — the
+   * value it replaced, `undefined` when the field had none.
    */
-  onWrite?: (index: number, field: string, value: FieldValue) => void;
+  onWrite?: (index: number, field: string, value: FieldValue, before: FieldValue | undefined) => void;
   /** The author's test run «from the selected scene»: the scene the replayed run enters first. */
   startScene?: string;
 }
@@ -96,7 +97,7 @@ export function replayRun(scenario: ScenarioInput | PlayableScenario, posted: un
   const run = createRun(play, {
     now: () => clock,
     ...(observe?.startScene !== undefined ? { startScene: observe.startScene } : {}),
-    ...(onWrite ? { onWrite: (field: string, value: FieldValue) => onWrite(at, field, value) } : {}),
+    ...(onWrite ? { onWrite: (field: string, value: FieldValue, before: FieldValue | undefined) => onWrite(at, field, value, before) } : {}),
   });
   const events: SimEvent[] = Array.isArray(claimed?.events) ? (claimed!.events as SimEvent[]) : [];
   const fieldKind = new Map(play.fields.map((f) => [f.id, f.kind]));

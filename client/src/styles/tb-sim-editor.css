@@ -576,7 +576,9 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 .tb-simed-cgraph__prompt { align-self: flex-start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 var(--ou-space-2); border-radius: var(--ou-radius-s); background: var(--ou-neutral-900); color: var(--ou-neutral-100); font: var(--ou-text-mono-s); }
 .tb-simed-cgraph__here { display: flex; flex-wrap: wrap; gap: var(--ou-space-1); }
 .tb-simed-cgraph__cmd { display: inline-flex; align-items: center; white-space: nowrap; gap: var(--ou-space-1); padding: 0 var(--ou-space-1); border: 1px solid var(--ou-border-default); border-radius: var(--ou-radius-s); color: var(--ou-fg-muted); font: var(--ou-text-mono-s); cursor: pointer; }
-.tb-simed-cgraph__cmd > .tb-simed-mono { color: var(--ou-fg-default); }
+.tb-simed-cgraph__cmdbtn { display: inline-flex; align-items: center; gap: var(--ou-space-1); border-radius: var(--ou-radius-s); }
+.tb-simed-cgraph__cmdbtn:focus-visible { outline: 2px solid var(--ou-accent-default); outline-offset: 1px; }
+.tb-simed-cgraph__cmd .tb-simed-mono { color: var(--ou-fg-default); }
 .tb-simed-cgraph__cmd:hover { border-color: var(--ou-accent-default); }
 .tb-simed-cgraph__cmd.is-selected { border-color: var(--ou-accent-default); background: var(--ou-accent-soft); }
 .tb-simed-cgraph__label { position: absolute; z-index: 2; display: inline-flex; align-items: center; gap: var(--ou-space-1); padding: 0 var(--ou-space-2); transform: translate(-50%, -50%); border: 1px solid var(--ou-border-default); border-radius: var(--ou-radius-pill); background: var(--ou-bg-elevated); color: var(--ou-fg-muted); font: var(--ou-text-mono-s); white-space: nowrap; }

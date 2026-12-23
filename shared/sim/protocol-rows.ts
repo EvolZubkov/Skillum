@@ -25,7 +25,8 @@
  * нет», «нет в режиме «Интерфейс»»); «Ответ на запрос: скрыт» with «верный» / «неверный»; a cancelled prompt with
  * «Ctrl+C»; the way is «клавиатура». The attributes a line wrote are not in the protocol: {@link attributeWrites}
  * replays the run to learn them and {@link withWriteRows} puts a row «Атрибут «…»: …» with «записано» after the event
- * that wrote it — the format of the protocol does not change.
+ * that changed it — a write of the value the attribute already held gives no row; the format of the protocol does not
+ * change.
  *
  * Pure and framework-free.
  */
@@ -302,7 +303,10 @@ export interface AttributeWrite {
 /**
  * The writes into attributes of the system — fields without a place on any scene of the device — that each event of a
  * protocol caused. The protocol records inputs only, so the run is replayed through the engine; a protocol that does
- * not replay cleanly yields what replayed up to the break.
+ * not replay cleanly yields what replayed up to the break. Only a write that changed the value counts (owner,
+ * 2026-12-23): the protocol says what changed in the system, and a line that writes «нет» into «Конфигурация
+ * сохранена» after every command would bury the real changes. A text attribute without a value and an empty one are
+ * the same.
  *
  * @param events - The protocol.
  * @param scenario - The played device view of the scenario.
@@ -316,14 +320,19 @@ export function attributeWrites(events: readonly SimEvent[], scenario: PlayableS
   if (attributes.size === 0 || events.length === 0) return out;
   replayRun(scenario, { device: scenario.deviceId, events }, {
     ...(startScene !== undefined ? { startScene } : {}),
-    onWrite: (index, field, value) => {
-      if (!attributes.has(field)) return;
+    onWrite: (index, field, value, before) => {
+      if (!attributes.has(field) || sameValue(before, value)) return;
       const list = out.get(index) ?? [];
       list.push({ field, value });
       out.set(index, list);
     },
   });
   return out;
+}
+
+/** Is a write no change: the same value, or an empty text where there was none? */
+function sameValue(before: FieldValue | undefined, value: FieldValue): boolean {
+  return before === value || (before === undefined && value === "");
 }
 
 /**

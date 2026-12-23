@@ -276,6 +276,7 @@ function checkShape(input: Obj, mode: ValidateOptions["mode"]): string[] {
       "zone/allOf/0": "у многоугольника задаются только вершины points, у прямоугольника и эллипса — x, y, w, h",
       "zone/allOf/1": "скругление бывает только у прямоугольника",
       "zone/allOf/2": "у зоны с копируемым текстом не бывает реакций",
+      "milestone/allOf/0": "«не» и группы «и» внутри «или» бывают только в условии вехи команды консоли; у прочих вех — одно условие или «и» / «или» одного уровня",
     },
     patterns: {
       id: "недопустимый идентификатор: латиница, цифры, дефис и подчёркивание, до 64 знаков",
@@ -569,10 +570,12 @@ class ModelCheck {
     for (const atom of atoms) this.checkAtom(atom, place, what, scope, ownField);
   }
 
-  /** A reaction or trap condition: rows with «не», «и» groups inside «или». */
+  /** A reaction, trap or console milestone condition: rows with «не», «и» groups inside «или». */
   private checkReactionWhen(when: unknown, place: CondPlace, what: string, scope: SceneScope | null, ownField?: string): void {
     if (isEmptyAll(when)) {
-      this.err(`${what}: ${place === "trap" ? "у ловушки не осталось условий — задайте условие или уберите условие ловушки" : "у ветки не осталось условий — задайте условие или уберите ветку"}`);
+      this.err(`${what}: ${place === "trap" ? "у ловушки не осталось условий — задайте условие или уберите условие ловушки"
+        : place === "milestone" ? "не осталось условий — задайте условие или уберите условие вехи"
+          : "у ветки не осталось условий — задайте условие или уберите ветку"}`);
       return;
     }
     const w = when as Obj;
@@ -1005,7 +1008,7 @@ class ModelCheck {
             this.err(`${at}: консоль ${on.console} не стоит ни на одной сцене устройства`);
           }
           this.checkVia(m, null, at);
-          if (m.when !== undefined) this.withLine(on, () => this.checkWhen(m.when, "milestone", at, null));
+          if (m.when !== undefined) this.withLine(on, () => this.checkReactionWhen(m.when, "milestone", at, null));
           continue;
         }
         this.err(`${at}: не задана сцена`);
@@ -1017,7 +1020,13 @@ class ModelCheck {
       if (m.via === "paste" && field && !this.fields.get(field)?.allowPaste) this.err(`${at}: в поле ${field} вставка запрещена`);
       // Without `when` a field milestone means «the value is correct», or «any value» when the
       // field has no correct value (decision 99): nothing to check.
-      if (m.when !== undefined) this.withLine(m.on, () => this.checkWhen(m.when, field ? "milestone-field" : "milestone", at, sceneScope(sc), field ?? undefined));
+      // A milestone on a console command takes the condition of a reaction branch, with «не» (owner, 2026-12-23).
+      const consoleOn = isObj(m.on) && "console" in m.on;
+      if (m.when !== undefined) {
+        this.withLine(m.on, () => consoleOn
+          ? this.checkReactionWhen(m.when, "milestone", at, sceneScope(sc))
+          : this.checkWhen(m.when, field ? "milestone-field" : "milestone", at, sceneScope(sc), field ?? undefined));
+      }
     }
     for (const [i, t] of (r.traps ?? []).entries()) {
       const at = `${what}: ловушка ${i + 1}`;

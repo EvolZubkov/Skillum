@@ -12,8 +12,8 @@
  *
  * Every command is a pure function returning a new document, or `null` when it does not apply.
  */
-import type { ConditionAtom, ConsoleDef, Milestone, Route, RouteLink, Scenario } from "@shared/sim/contract";
-import { atomsOf, goalWhenOf, type GoalJoin } from "../document/conditions";
+import type { ConditionAtom, ConsoleDef, Milestone, ReactionWhen, Route, RouteLink, Scenario } from "@shared/sim/contract";
+import { atomsOf, isEmptyWhen } from "../document/conditions";
 import { commandText, isAttribute } from "../document/consoles";
 import { goalCheckName } from "../document/goal";
 import { maxSerial } from "../document/ids";
@@ -120,19 +120,19 @@ export const MS_CAPTION = "Условие — те же виды, что у ко
 export const MS_WHERE_HINT = "Веха стоит на стрелке или на команде на месте; поменять место — снять веху и поставить на другой команде";
 
 /**
- * Sets the condition of a milestone of a route (card 17.23): the milestone counts only when it holds. No conditions — the
+ * Sets the condition of a milestone of a route (card 17.23): the milestone counts only when it holds. The condition is
+ * that of a reaction branch — rows with «не», «и» binds tighter than «или» (owner, 2026-12-23). No rows — the
  * milestone has no `when` and counts on any parsed line of its command.
  *
  * @param s - The scenario.
  * @param device - The device of the route.
  * @param route - The route id.
  * @param milestone - The milestone id.
- * @param atoms - The conditions.
- * @param join - «Все условия» or «Любое условие».
+ * @param when - The condition; absent or emptied — none.
  * @returns The new scenario, or `null` when there is no such milestone.
  */
 export function setMilestoneWhen(
-  s: Scenario, device: string, route: string, milestone: string, atoms: readonly ConditionAtom[], join: GoalJoin,
+  s: Scenario, device: string, route: string, milestone: string, when: ReactionWhen | undefined,
 ): Scenario | null {
   return withRoutes(s, device, (list) => {
     const i = list.findIndex((r) => r.id === route);
@@ -140,7 +140,7 @@ export function setMilestoneWhen(
     const j = list[i].milestones.findIndex((m) => m.id === milestone);
     if (j < 0) return null;
     const { when: _old, ...bare } = list[i].milestones[j];
-    const ms: Milestone = atoms.length ? { ...bare, when: goalWhenOf(atoms, join) } : bare;
+    const ms: Milestone = when !== undefined && !isEmptyWhen(when) ? { ...bare, when } : bare;
     const milestones = list[i].milestones.slice();
     milestones[j] = ms;
     const out = list.slice();

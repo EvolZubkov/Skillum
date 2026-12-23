@@ -635,7 +635,12 @@ export interface Milestone {
   /** Optional for a menu item: absent — any scene with that menu. */
   scene?: string;
   on: EventRef;
-  when?: When;
+  /**
+   * The condition the milestone counts under. A milestone on a console command takes the shape of a reaction
+   * branch — rows with «не», `all` groups inside `any` (owner, 2026-12-23); any other milestone the shape of a goal
+   * check (exchange-format.md, section 6.2).
+   */
+  when?: When | ReactionWhen;
   via?: "pointer" | "keyboard" | "type" | "paste";
 }
 

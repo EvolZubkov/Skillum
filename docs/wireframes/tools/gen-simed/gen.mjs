@@ -2750,6 +2750,9 @@ const CON_TASK = 'Почтовая служба СЭД не принимает �
 const conRun = (o) => runState({ scene: 'home', vals: {}, task: CON_TASK, misses: '0', ...o });
 const P0 = ['0:00', 'Вход: Рабочий стол', '', '', ''];
 const cmdRow = (t, line, note, tone = 'accent', cost = '1') => [t, `Команда: ${line}`, tag(note, tone), 'клавиатура', cost];
+/* An attribute the command changed: a row of its own under the command, only when the value became another one
+   (owner, 2026-12-23); a fault — a line the console did not parse — costs nothing (result-format.md, section 9). */
+const attrRow = (t, title, value) => [t, `Атрибут «${title}»: ${value}`, tag('записано', 'success'), '', ''];
 add('run-console', 'К1', 'прогон: консоль', conRun({
   id: 'run-console', clock: '0:31', actions: 2,
   extra: consoleView([...BANNER, { in: 'systemctl status sed-mail' }, '[b]● sed-mail.service[/] — почтовая служба СЭД', '   Active: [err]failed[/] (код выхода 1) с 09:12', { in: 'journalctl -u sed-mail -n 3' }, '09:12:01 sed-mail[812]: [warn]очередь писем переполнена[/]', '09:12:02 sed-mail[812]: [err]не удалось открыть порт 25[/]', '09:12:02 systemd[1]: sed-mail.service: [err]failed[/]']),
@@ -2758,22 +2761,22 @@ add('run-console', 'К1', 'прогон: консоль', conRun({
 add('run-console-usage', 'К1', 'прогон: консоль, ошибка в команде', conRun({
   id: 'run-console-usage', clock: '0:44', actions: 2,
   extra: consoleView([...BANNER, { in: 'systemclt status sed-mail' }, { err: 'systemclt: команда не найдена' }, { in: 'journalctl -u sed-mail -n все' }, { err: 'journalctl: значение -n «все» не подходит: целое число от 1 до 1000' }, ...USAGE_JOURNAL]),
-  protocolRows: [P0, cmdRow('0:17', 'systemclt status sed-mail', 'не разобрана: команды нет', 'error'), cmdRow('0:44', 'journalctl -u sed-mail -n все', 'не разобрана: правило', 'error')],
+  protocolRows: [P0, cmdRow('0:17', 'systemclt status sed-mail', 'не разобрана: команды нет', 'error', '—'), cmdRow('0:44', 'journalctl -u sed-mail -n все', 'не разобрана: правило', 'error', '—')],
 }));
 add('run-console-ask', 'К1', 'прогон: консоль, запрос пароля', conRun({
   id: 'run-console-ask', clock: '1:05', actions: 3,
   extra: consoleView([...BANNER, { in: 'sudo systemctl restart sed-mail' }, { ask: '[sudo] пароль для admin: ', value: '^C' }, { in: 'sudo systemctl restart sed-mail' }], { ask: '[sudo] пароль для admin: ' }),
-  protocolRows: [P0, cmdRow('0:48', 'sudo systemctl restart sed-mail', 'Оболочка', 'neutral'), ['0:55', 'Ответ на запрос: отменён', tag('Ctrl+C', 'neutral'), 'клавиатура', '1'], cmdRow('1:05', 'sudo systemctl restart sed-mail', 'Оболочка', 'neutral')],
+  protocolRows: [P0, cmdRow('0:48', 'sudo systemctl restart sed-mail', 'Оболочка', 'neutral'), ['0:55', 'Ответ на запрос: отменён', tag('Ctrl+C', 'neutral'), 'клавиатура', '—'], cmdRow('1:05', 'sudo systemctl restart sed-mail', 'Оболочка', 'neutral')],
 }));
 add('run-console-tab', 'К1', 'прогон: консоль, дополнение по Tab', conRun({
   id: 'run-console-tab', clock: '0:09', actions: 3,
   extra: consoleView([...BANNER, { in: 'systemctl ' }, 'restart   status'], { typed: 'systemctl ' }),
-  protocolRows: [P0, ['0:06', 'Tab: «sys» → «systemctl»', tag('дополнение', 'neutral'), 'клавиатура', '0,5'], ['0:08', 'Tab', tag('дополнение', 'neutral'), 'клавиатура', '0,5'], ['0:09', 'Tab: список из 2', tag('дополнение', 'neutral'), 'клавиатура', '0,5']],
+  protocolRows: [P0, ['0:06', 'Клавиша: Tab', tag('дополнение', 'neutral'), 'клавиатура', '0,5'], ['0:08', 'Клавиша: Tab', tag('дополнение', 'neutral'), 'клавиатура', '0,5'], ['0:09', 'Клавиша: Tab', tag('дополнение', 'neutral'), 'клавиатура', '0,5']],
 }));
 add('run-console-busy', 'К1', 'прогон: консоль, идёт вывод', conRun({
   id: 'run-console-busy', clock: '1:31', actions: 4,
   extra: consoleView([...BANNER, { in: 'sudo systemctl restart sed-mail' }, { ask: '[sudo] пароль для admin: ' }, '[ok]служба sed-mail перезапущена[/]', { in: 'journalctl -u sed-mail -f' }, '09:14:00 sed-mail[901]: запуск службы', '09:14:01 sed-mail[901]: [ok]порт 25 открыт[/]'], { caret: false }),
-  protocolRows: [P0, cmdRow('1:05', 'sudo systemctl restart sed-mail', 'Оболочка', 'neutral'), ['1:12', 'Ответ на запрос', tag('верный', 'success'), 'клавиатура', '1'], ['1:12', 'Атрибут «Служба перезапущена»: да', tag('записано', 'success'), '', ''], cmdRow('1:30', 'journalctl -u sed-mail -f', 'Оболочка', 'neutral')],
+  protocolRows: [P0, cmdRow('1:05', 'sudo systemctl restart sed-mail', 'Оболочка', 'neutral'), ['1:12', 'Ответ на запрос: скрыт', tag('верный', 'success'), 'клавиатура', '1'], attrRow('1:12', 'Служба перезапущена', 'да'), cmdRow('1:30', 'journalctl -u sed-mail -f', 'Оболочка', 'neutral')],
 }));
 
 /* The graph of a console session (owner, 2026-12-22, variant «А»): modes are nodes, commands that change the mode are
@@ -2845,10 +2848,12 @@ add('run-console-graph', 'К1', 'прогон: консоль, смена реж
     { in: 'end', p: 'router(config-if)#' },
   ], { prompt: 'router#' }),
   protocolRows: [P0,
-    cmdRow('0:08', 'enable', 'Пользователь → Привилегированный'), ['0:12', 'Ответ на запрос: скрыт', tag('верный', 'success'), 'клавиатура', '1'],
-    cmdRow('0:21', 'configure terminal', 'Привилегированный → Настройка'), cmdRow('0:30', 'interface eth0', 'Настройка → Интерфейс · Текущий интерфейс = eth0'),
-    cmdRow('0:44', 'ip address 10.0.0.1 255.255.255.0', 'пишет: eth0: IP-адрес, eth0: Маска', 'neutral'), cmdRow('0:52', 'no shutdown', 'пишет: eth0: включён = да', 'neutral'),
-    cmdRow('1:05', 'write memory', 'нет в режиме «Интерфейс»', 'error'), cmdRow('1:18', 'end', 'Интерфейс → Привилегированный')],
+    // The mode changes on the answer, not on the command: a wrong password or Ctrl+C keeps the mode (owner, 2026-12-23).
+    cmdRow('0:08', 'enable', 'Пользователь', 'neutral'), ['0:12', 'Ответ на запрос: скрыт → Привилегированный', tag('верный', 'success'), 'клавиатура', '1'],
+    cmdRow('0:21', 'configure terminal', 'Привилегированный → Настройка'), cmdRow('0:30', 'interface eth0', 'Настройка → Интерфейс'), attrRow('0:30', 'Текущий интерфейс', 'eth0'),
+    cmdRow('0:44', 'ip address 10.0.0.1 255.255.255.0', 'Интерфейс', 'neutral'), attrRow('0:44', 'eth0: IP-адрес', '10.0.0.1'), attrRow('0:44', 'eth0: Маска', '255.255.255.0'),
+    cmdRow('0:52', 'no shutdown', 'Интерфейс', 'neutral'), attrRow('0:52', 'eth0: включён', 'да'),
+    cmdRow('1:05', 'write memory', 'нет в режиме «Интерфейс»', 'error', '—'), cmdRow('1:18', 'end', 'Интерфейс → Привилегированный')],
 }));
 
 const SECTIONS = [

@@ -127,6 +127,31 @@ describe("консоль в протоколе", () => {
     expect(encodeProtocol(result.events, result.durationMs)).not.toContain("ip0");
   });
 
+  it("строка атрибута — только когда значение стало другим (решение 2026-12-23): повтор того же значения строки не даёт", () => {
+    const scenario = withConsole((s) => {
+      // «Конфигурация сохранена» — a check box every line of the address writes «нет» into, as in the router example.
+      s.fields!.push({ id: "saved", title: "Конфигурация сохранена", kind: "check", fill: "effect" } as never);
+      s.fields!.push({ id: "note", title: "Заметка", kind: "text", fill: "effect" } as never);
+      const ip = s.consoles![0].modes.find((m) => m.id === "iface")!.commands!.find((c) => c.command === "ip/address")!;
+      ip.branches![0].effects.push({ set: "saved", value: false }, { set: "cur-if", value: "eth0" }, { set: "note", value: "" });
+    });
+    const run = createRun(scenario, { now: () => 0 });
+    for (const l of ["enable", "cisco", "configure terminal", "interface eth0", "ip address 10.0.0.1 255.255.255.0", "ip address 10.0.0.1 255.255.255.0", "ip address 10.0.0.2 255.255.255.0"]) run.sendLine("router", l);
+    run.exit();
+    const { events } = run.result();
+    const view = playable(scenario);
+    const actions = withWriteRows(protocolRows(events, view), attributeWrites(events, view), view).map((r) => r.action);
+    const after = (n: number) => {
+      const i = actions.findIndex((a, k) => a.startsWith("Команда: ip address") && actions.slice(0, k).filter((x) => x.startsWith("Команда: ip address")).length === n);
+      const next = actions.slice(i + 1);
+      return next.slice(0, Math.max(0, next.findIndex((a) => !a.startsWith("Атрибут")))).filter((a) => a.startsWith("Атрибут"));
+    };
+    // «нет» over an unchecked box, «eth0» over «eth0» and an empty text where there was none are no change.
+    expect(after(0)).toEqual(["Атрибут «eth0: IP-адрес»: 10.0.0.1"]);
+    expect(after(1)).toEqual([]);
+    expect(after(2)).toEqual(["Атрибут «eth0: IP-адрес»: 10.0.0.2"]);
+  });
+
   it("строка без атрибутов в сценарии и прогон без событий — вставок нет", () => {
     const { scenario, result } = played();
     expect(attributeWrites([], playable(scenario)).size).toBe(0);
