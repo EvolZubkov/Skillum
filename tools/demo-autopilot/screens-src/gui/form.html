@@ -1,0 +1,31 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="gui.css"><body>
+<div class="top">Портал сотрудника <span class="u">Ирина Соколова · Отдел аудита</span></div>
+<div class="bar"><div>Заявка</div><div>Вид</div><div>Справка</div></div>
+<div class="main"><h1>Новая заявка на командировку</h1></div>
+<div class="card" style="left:40px;top:144px;width:780px;height:488px"></div>
+<div class="lab" style="left:64px;top:170px">Город назначения</div>
+<div class="inp sel" data-id="city" style="left:240px;top:162px;width:320px">Выберите город</div>
+<div class="lab" style="left:64px;top:222px">Отъезд</div>
+<div class="inp" data-id="date-from" style="left:240px;top:214px;width:150px">дд.мм.гггг</div>
+<div class="lab" style="left:416px;top:222px">Возврат</div>
+<div class="inp" data-id="date-to" style="left:490px;top:214px;width:150px">дд.мм.гггг</div>
+<div class="lab" style="left:64px;top:272px">Транспорт</div>
+<div class="radio" data-id="tr-train" style="left:240px;top:268px;width:160px">Поезд</div>
+<div class="radio" data-id="tr-plane" style="left:240px;top:292px;width:160px">Самолёт</div>
+<div class="radio" data-id="tr-car" style="left:240px;top:316px;width:160px">Автомобиль</div>
+<div class="lab" style="left:64px;top:366px">Проживание</div>
+<div class="check" data-id="hotel" style="left:240px;top:362px">Нужна гостиница</div>
+<div class="el note" data-el="hotel-note" style="left:240px;top:396px;width:520px">Гостиница будет забронирована по корпоративному тарифу на даты поездки</div>
+<div class="lab" style="left:64px;top:458px">Цель поездки</div>
+<div class="inp" data-id="purpose" style="left:240px;top:450px;width:520px">Например, аудит филиала</div>
+<div class="el err" data-el="purpose-error" style="left:240px;top:494px;width:520px">Укажите цель поездки: без неё заявку не согласуют</div>
+<div class="btn" data-id="send" style="left:240px;top:556px;width:250px">Отправить на согласование</div>
+<div class="btn sec" data-id="draft" style="left:506px;top:556px;width:180px">Сохранить черновик</div>
+<div class="btn sec" data-id="cancel" style="left:702px;top:556px;width:100px">Отмена</div>
+<div style="position:absolute;left:240px;top:604px;color:#8a93a3;font-size:12px">Ctrl+S — сохранить черновик · Enter — отправить</div>
+<div class="side"><b>Правила командировок</b><p>Заявку подают не позже чем за 5 рабочих дней до поездки.</p><p>Поездки до 800 км — поездом, дальше — самолётом эконом-класса.</p><p>Проживание — до 5 000 ₽ в сутки, бронирует отдел кадров.</p><p>Отчёт о командировке сдают в течение 3 дней после возвращения.</p></div>
+<div class="lvl menu flat" data-media="city-list" style="left:240px;top:198px;width:320px">
+<div data-row="msk">Москва</div><div data-row="kzn">Казань</div><div data-row="nsk">Новосибирск</div><div data-row="spb">Санкт-Петербург</div></div>
+<div class="el toast" data-el="saving" style="left:960px;top:716px;width:280px"><span class="spin"></span>Сохранение черновика…</div>
+<div class="el toast" data-el="saved" style="left:960px;top:716px;width:280px">Черновик сохранён</div>
+</body>

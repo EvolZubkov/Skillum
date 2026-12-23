@@ -248,7 +248,9 @@ export async function choose(trigger, option) {
  * The first three steps of every demo: a new question of the type «Сценарий» in a topic, its task, and the editor
  * opened from the drawer in a new tab.
  *
- * @param {{ topic: string, prompt: string, say?: string[] }} q - The topic and the task of the question.
+ * @param {{ topic: string, prompt: string, say?: string[], before?: Step[] }} q - The topic and the task of the
+ *   question; `before` — steps done in the drawer before the editor opens (their ids start with `q.`, so that
+ *   `--question` skips them too).
  */
 export function questionSteps(q) {
   step({
@@ -282,6 +284,7 @@ export function questionSteps(q) {
       await p.type(q.prompt);
     },
   });
+  for (const s of q.before ?? []) step(s);
   step({
     id: "q.3", title: "Вопрос: открыть редактор сценария",
     does: "«Открыть редактор сценария»: ящик сохраняет вопрос, редактор открывается в новой вкладке.",

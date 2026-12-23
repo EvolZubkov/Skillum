@@ -251,6 +251,8 @@ export class Page {
     if (pace === 0) this.pace = 0.01;
     await this.moveTo(x2, y2, { buttons: 1 });
     this.pace = pace;
+    // The canvas takes the drawn frame from its state on the next frame: release only after it has been drawn.
+    await sleep(80);
     await this.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: x2, y: y2, button: "left", buttons: 0, clickCount: 1 });
     await this.eval("window.__demoCursor && window.__demoCursor.press(false)");
     await this.beat(250);
@@ -461,7 +463,9 @@ export async function openBrowser(o) {
       `--remote-debugging-port=${o.port}`, `--user-data-dir=${o.profile}`, `--window-size=${o.width},${o.height}`,
       ...(o.screen ? [`--window-position=${o.screen.x + 40},${o.screen.y + 40}`] : []),
       ...(o.zoom && o.zoom !== 1 ? [`--force-device-scale-factor=${o.zoom}`] : []),
-      "--no-first-run", "--no-default-browser-check", "--disable-features=Translate", o.url,
+      "--no-first-run", "--no-default-browser-check", "--disable-features=Translate",
+      // A window covered by another one must keep drawing: the canvas drags of the editor wait for frames.
+      "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling", o.url,
     ], { detached: true, stdio: "ignore" });
     child.unref();
     for (let i = 0; i < 50 && !targets; i += 1) {
@@ -506,6 +510,9 @@ export async function attach(port, pace, pick, timeout = 15000) {
   p.targetId = page.id;
   await p.send("Page.enable");
   await p.send("Runtime.enable");
+  // A window covered by another one counts as hidden for Chrome: it stops drawing frames, and a drag, which waits
+  // for them, hangs. The tab keeps thinking it is in focus and visible while the autopilot drives it.
+  await p.send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
   await p.send("Page.addScriptToEvaluateOnNewDocument", { source: CURSOR_SCRIPT });
   await p.eval(CURSOR_SCRIPT);
   return p;
