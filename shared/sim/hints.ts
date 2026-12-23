@@ -63,11 +63,27 @@ function zoneShape(z: Zone): ZoneShape {
   return z.radius ? { x: z.x, y: z.y, w: z.w, h: z.h, radius: z.radius } : { x: z.x, y: z.y, w: z.w, h: z.h };
 }
 
-/** Bounding box of a field place: its frame, or the hit frame of a check or the first option. */
+/**
+ * Bounding box of a field place, as the editor frames it (`placeFrame`): the own frame of a text field or a list; the
+ * mark and the hit area of a check box; the marks and the hit areas of every option of a choice shown as options. A
+ * choice without options yet keeps the frame it was drawn in.
+ *
+ * @param p - The place.
+ * @returns The box, or `null` when the place has none.
+ */
 export function placeBox(p: FieldPlacement): Box | null {
-  if (p.x !== undefined && p.y !== undefined && p.w !== undefined && p.h !== undefined) return { x: p.x, y: p.y, w: p.w, h: p.h };
-  const frame = p.hit ?? p.options?.[0]?.hit;
-  return frame ? { x: frame[0], y: frame[1], w: frame[2], h: frame[3] } : null;
+  const own = p.x !== undefined && p.y !== undefined && p.w !== undefined && p.h !== undefined ? { x: p.x, y: p.y, w: p.w, h: p.h } : null;
+  const parts: [number, number, number, number][] = [];
+  for (const o of p.options ?? []) parts.push(o.mark, o.hit);
+  if (p.mark) parts.push(p.mark);
+  if (p.hit) parts.push(p.hit);
+  if ((p.view === "list" || !parts.length) && own) return own;
+  if (!parts.length) return null;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y, w, h] of parts) {
+    x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + w); y1 = Math.max(y1, y + h);
+  }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
 function fieldMark(p: FieldPlacement, def: FieldDef | undefined): HintMark | null {
