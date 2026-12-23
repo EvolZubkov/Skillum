@@ -41,6 +41,8 @@
  *   its branch only (decision 138); `N<console>` — the prompt cancelled by Ctrl+C (version 4);
  * - `u<console>=<key>` — a console key that sends no line: `U` ↑, `D` ↓, `T` Tab, `L` Ctrl+L, `C` Ctrl+C
  *   (version 4);
+ * - `s<element>=<to>,<length>,<way>` — a series of scrolling: the element, the position it ended at and the path, in
+ *   panorama pixels in base 36, and the way: `w` the wheel, `b` the bar, `k` the keys (version 5, step 10);
  * - `d` — «Я закончил» (research scenarios, version 2);
  * - `x` — exit, `o` — timeout;
  * - `z` — the end of the run, last: its time makes the duration, which a replay cannot know (the
@@ -48,8 +50,8 @@
  *
  * Versions. A protocol without letters of versions 2 and 3 is written as version 1, with `d` and
  * without letters of version 3 — as version 2, with letters of version 3 — as version 3, with console
- * letters — as version 4: a protocol is written in the oldest version that can carry it. The decoder
- * reads all four; a letter of a newer version in an older string marks damage, and the string is
+ * letters — as version 4, with scrolling — as version 5: a protocol is written in the oldest version that can carry it. The decoder
+ * reads all five; a letter of a newer version in an older string marks damage, and the string is
  * rejected.
  *
  * Ids, fields and values are escaped: `%`, `;`, `@`, `=`, `,`, `~`, `/` and whitespace become
@@ -63,10 +65,15 @@
  *
  * Pure and framework-free: the package gets it through the `TBTemplate` bundle.
  */
-import type { ConsoleKey, SimEvent } from "./contract";
+import type { ConsoleKey, ScrollVia, SimEvent } from "./contract";
 
 /** Newest format version, the first field of the encoded string. */
-export const PROTOCOL_CODEC_VERSION = 4;
+export const PROTOCOL_CODEC_VERSION = 5;
+/** The version of scrolling (step 10). */
+const SCROLL_VERSION = 5;
+/** Ways of scrolling by their letter in `s<element>=<to>,<length>,<way>`. */
+const SCROLL_WAYS: Record<string, ScrollVia> = { w: "wheel", b: "bar", k: "key" };
+const WAY_LETTERS = new Map(Object.entries(SCROLL_WAYS).map(([letter, via]) => [via, letter]));
 /** The version of the console letters (stage К1). */
 const CONSOLE_VERSION = 4;
 /** Console keys by their letter in `u<console>=<key>`. */
@@ -97,11 +104,11 @@ export const SIM_PROTOCOL_PREFIX = "sim_";
 
 const CHUNK_MARK = "~";
 
-/** An input event of the protocol — what a replay needs. */
+/** An input event of the protocol — what a replay needs; a series of scrolling without `from`, which the replay knows. */
 export type ProtocolInput = Extract<SimEvent, {
   type: "action" | "blocked" | "miss" | "value" | "declare" | "exit" | "timeout" | "focus" | "menu" | "hintclose"
     | "command" | "answer" | "consolekey";
-}>;
+}> | Omit<Extract<SimEvent, { type: "scroll" }>, "from">;
 
 /** A decoded protocol. */
 export interface DecodedProtocol {
@@ -179,6 +186,13 @@ export function encodeProtocol(events: readonly SimEvent[] | null | undefined, d
         if (letter === undefined) continue;
         body = `u${escape(event.console)}=${letter}`;
         needs(CONSOLE_VERSION);
+        break;
+      }
+      case "scroll": {
+        const way = WAY_LETTERS.get(event.via);
+        if (way === undefined) continue;
+        body = `s${escape(event.element)}=${Math.round(event.to).toString(36)},${Math.round(event.length).toString(36)},${way}`;
+        needs(SCROLL_VERSION);
         break;
       }
       case "declare": body = "d"; needs(DECLARE_VERSION); break;
@@ -333,6 +347,17 @@ export function decodeProtocol(encoded: string | null | undefined): DecodedProto
         const key = eq < 1 ? undefined : CONSOLE_KEYS[body.slice(eq + 1)];
         if (version < CONSOLE_VERSION || key === undefined) return null;
         out.push({ t, type: "consolekey", scene: "", console: unescape(body.slice(0, eq)), key });
+        break;
+      }
+      case "s": {
+        // The scene is not carried: the replay knows it.
+        const eq = body.indexOf("=");
+        const [tos, lengths, way] = eq < 1 ? [] : body.slice(eq + 1).split(",");
+        const to = /^[0-9a-z]+$/.test(tos ?? "") ? parseInt(tos, 36) : NaN;
+        const length = /^[0-9a-z]+$/.test(lengths ?? "") ? parseInt(lengths, 36) : NaN;
+        const via = way === undefined ? undefined : SCROLL_WAYS[way];
+        if (version < SCROLL_VERSION || !Number.isFinite(to) || !(length > 0) || via === undefined) return null;
+        out.push({ t, type: "scroll", scene: "", element: unescape(body.slice(0, eq)), to, length, via });
         break;
       }
       case "d":

@@ -64,11 +64,25 @@
  *   no actions; Ctrl+L and Ctrl+C are free; an empty line at the prompt is no event;
  * - delayed reactions of a console command survive leaving the scene; while its delayed `print` waits, the
  *   console's input is locked and Ctrl+C drops the rest of that output.
+ *
+ * Scrolling (step 10, PLAN_sim_scroll.md, task 2; v2-design.md, subsection 1.4; exchange-format.md, section 8):
+ * - the scroll position of a scrolling element is kept per element id for the whole run, as its visibility; its
+ *   `start` sets it on the element's first appearance;
+ * - a zone `in` a scrolling element is active only while it is seen in the frame (it intersects the frame); a click
+ *   reaches it on its seen part — the stage point is moved into the panorama;
+ * - the host reports scrolling by `scroll(element, to, via)`: moves until a pause of 0.5 s (`nextDue`, `tick`) or
+ *   another input are ONE series — one action costing `scroll` and half of it per screen of the path, written as the
+ *   event `scroll` when it closes; not a step without progress, not a miss;
+ * - scrolling while a menu is open only closes the menu, as Esc does;
+ * - Tab onto a zone hidden by scrolling scrolls its frame until the zone is whole in view: a part of the focus step,
+ *   with no series and no cost of its own;
+ * - a hint to a zone hidden by scrolling outlines the frame and says where to scroll; it scrolls nothing itself.
  */
 import {
   RESULT_FORMAT,
   RESULT_VERSION,
   RESULT_VERSION_CONSOLE,
+  RESULT_VERSION_SCROLL,
   type Box,
   type ConsoleDef,
   type ConsoleKey,
@@ -85,6 +99,7 @@ import {
   type Outcome,
   type Reactions,
   type Scene,
+  type ScrollVia,
   type SimEvent,
   type SimResult,
   type Size,
@@ -98,7 +113,11 @@ import { actionCost, fieldCost, kindCost, missCost } from "./costs";
 import { arrowBack, focusOrder, isArrow, keyboardZone, nextFocus, nextOption } from "./focus";
 import { boundsOf, contains, type ZoneShape } from "./geometry";
 import { createRouteTracker, type RouteProgress, type RouteTracker } from "./routes";
-import { findHint, placeBox, type Hint } from "./hints";
+import { findHint, placeBox, refreshHint, type Hint, type ZoneView } from "./hints";
+import {
+  frameBox, frameLength, isScrolling, maxScroll, panoramaOf, revealPos, scrollCost, sideOf, SCROLL_PAUSE_MS, toPanorama, toStage,
+  clampScroll, type Panorama, type ScrollingElement,
+} from "./scroll";
 import {
   barPlace, contextPlace, doublePlace, isDouble, itemOf, itemReactions, levelOf, menuDefs, placeAt, shifted,
 } from "./menus";
@@ -140,6 +159,8 @@ export type Reaction =
   | { kind: "recall"; console: string; text: string }
   /** Tab in a console: the completed input and every match. */
   | { kind: "complete"; console: string; text: string; matches: string[] }
+  /** A scrolling element moved to `pos` (step 10). */
+  | { kind: "scroll"; element: string; pos: number }
   | { kind: "done"; outcome: Outcome };
 
 /** A level of an open menu as the host draws it. */
@@ -168,6 +189,8 @@ export interface MenuView {
   /** Frames of the bar or scene-double items; none for a context menu. */
   rootItems: MenuItemPlace[];
   levels: MenuLevelView[];
+  /** The object a context menu was opened on: `zone:<id>`, `field:<field>`, `element:<id>`, `scene`. */
+  on?: string;
 }
 
 /** A console as the host draws it. */
@@ -229,8 +252,19 @@ export interface SimRun {
   stage(): Size;
   /** Is an object of the current scene shown: an element `<id>`, `zone:<id>`, `field:<field>`? */
   isVisible(target: string): boolean;
-  /** Is a zone of the current scene active now: shown, and its element (if any) shown? */
+  /**
+   * Is a zone of the current scene active now: shown, its element (if any) shown, and a zone `in` a scrolling
+   * element seen in its frame?
+   */
   isActive(zone: Zone): boolean;
+  /** Is a zone shown with its element, wherever the scrolling stands — the zones Tab may reach? */
+  isLive(zone: Zone): boolean;
+  /** The scroll position of a scrolling element, panorama pixels; `0` for any other id. */
+  scrollPos(element: string): number;
+  /** A zone's shape on the stage now: a zone `in` a scrolling element moved by its scrolling. */
+  stageShape(zone: Zone): ZoneShape;
+  /** The frame that clips a zone: of the scrolling element it lies in; `null` — none. */
+  clipOf(zone: Zone): Box | null;
   /** The current value of a field as a string: text; `true` / `false`; an option's value; '' when empty. */
   value(fieldId: string): string;
   /** The current value of a field as stored. */
@@ -314,6 +348,14 @@ export interface SimRun {
   trigger(id: string, via?: Via): Reaction | null;
   /** Replay: a click past every zone at stage point `(x, y)`. */
   missAt(x: number, y: number): Reaction;
+  /**
+   * The participant scrolled a scrolling element of the current scene to `to` (panorama pixels, kept within the
+   * panorama) by the wheel, the bar or the keys. Moves until a pause or another input are one series. With a menu open
+   * the scrolling only closes the menu. `none` — no such shown element or nothing moved.
+   */
+  scroll(element: string, to: number, via: ScrollVia): Reaction;
+  /** Replay: a whole series of scrolling, as the protocol wrote it. `null` — it does not fit the run. */
+  scrollSeries(element: string, to: number, length: number, via: ScrollVia): Reaction | null;
   exit(): Reaction;
   /** «Я закончил» of a research scenario; does nothing in a control one or when switched off. */
   declare(): Reaction;
@@ -471,6 +513,12 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
   const language = consoleLanguage(scenario.meta.language);
   /** Lines sent to consoles so far: the number of the last one marks its output for Ctrl+C. */
   let lineSeq = 0;
+  /** Scroll positions of scrolling elements by element id for the whole run, as their visibility (step 10). */
+  const scrollAt = new Map<string, number>();
+  /** Panoramas of scrolling elements, per element object of a scene. */
+  const panoramas = new Map<ScrollingElement, Panorama | null>();
+  /** The open series of scrolling, if any. */
+  let series: { element: string; scene: string; t0: number; last: number; from: number; length: number; via: ScrollVia; frame: number } | null = null;
 
   const t = () => Math.max(0, Math.round(now() - t0));
   const key = (scene: string, target: string) => `${scene}/${target}`;
@@ -497,7 +545,85 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
   }
 
   const isVisible = (target: string) => visibleOn(current, target);
-  const isActive = (z: Zone) => isVisible(`zone:${z.id}`) && (z.element === undefined || isVisible(z.element));
+
+  // ── Scrolling ──
+
+  /** A scrolling element of the current scene with its panorama and last position; `null` — no such element. */
+  function scrollingOf(id: string): { el: ScrollingElement; pano: Panorama; max: number } | null {
+    const el = (current.elements ?? []).find((e) => e.id === id);
+    if (!el || !isScrolling(el)) return null;
+    if (!panoramas.has(el)) panoramas.set(el, panoramaOf(el, mediaById));
+    const pano = panoramas.get(el);
+    return pano ? { el, pano, max: maxScroll(el, pano) } : null;
+  }
+
+  /** The scroll position of an element of the current scene, kept within its panorama. */
+  function posOf(id: string): number {
+    const s = scrollingOf(id);
+    return s ? clampScroll(scrollAt.get(id) ?? 0, s.max) : 0;
+  }
+
+  /** Scrolling elements appearing for the first time take their `start`. */
+  function placeScrolls(sc: Scene): void {
+    for (const e of sc.elements ?? []) if (isScrolling(e) && !scrollAt.has(e.id)) scrollAt.set(e.id, Math.max(0, e.start ?? 0));
+  }
+
+  /** Is a zone shown with its element — wherever the scrolling stands? */
+  const isLive = (z: Zone) =>
+    isVisible(`zone:${z.id}`) && (z.element === undefined || isVisible(z.element)) && (z.in === undefined || isVisible(z.in));
+  /** Where a zone `in` a scrolling element stands against its frame; `seen` for any other zone. */
+  function sideOfZone(z: Zone): "seen" | "before" | "after" {
+    if (z.in === undefined) return "seen";
+    const s = scrollingOf(z.in);
+    return s ? sideOf(shapeOf(z), s.el, posOf(z.in)) : "after";
+  }
+  const isActive = (z: Zone) => isLive(z) && sideOfZone(z) === "seen";
+  /** A zone's shape on the stage now. */
+  function stageShape(z: Zone): ZoneShape {
+    const s = z.in !== undefined ? scrollingOf(z.in) : null;
+    return s ? toStage(shapeOf(z), s.el, posOf(s.el.id)) : shapeOf(z);
+  }
+  /** The frame that clips a zone, if it lies in a scrolling element. */
+  function clipOf(z: Zone): Box | null {
+    const s = z.in !== undefined ? scrollingOf(z.in) : null;
+    return s ? frameBox(s.el) : null;
+  }
+  /** Does a stage point hit a zone — for a zone `in` a scrolling element, on its part seen in the frame? */
+  function hits(z: Zone, x: number, y: number): boolean {
+    if (z.in === undefined) return contains(z, x, y);
+    const s = scrollingOf(z.in);
+    const p = s ? toPanorama(s.el, posOf(z.in), x, y) : null;
+    return p !== null && contains(z, p.x, p.y);
+  }
+  /** What a hint draws of a zone now. */
+  function zoneView(z: Zone): ZoneView {
+    const side = sideOfZone(z);
+    const s = z.in !== undefined ? scrollingOf(z.in) : null;
+    return { shape: stageShape(z), side, ...(s ? { frame: frameBox(s.el), axis: s.el.scroll } : {}) };
+  }
+  /** Tab onto a zone hidden by scrolling: its frame scrolls until the zone is whole in view (decision 6 of the plan). */
+  function reveal(target: string | null): void {
+    if (target === null || !target.startsWith("zone:")) return;
+    const z = (current.zones ?? []).find((x) => x.id === target.slice(5));
+    const s = z?.in !== undefined ? scrollingOf(z.in) : null;
+    if (z && s) scrollAt.set(s.el.id, revealPos(shapeOf(z), s.el, posOf(s.el.id), s.max));
+  }
+  /** Close the open series of scrolling: one action, its cost, the event `scroll`. */
+  function closeSeries(): void {
+    const sr = series;
+    if (!sr) return;
+    series = null;
+    if (sr.length <= 0) return;
+    counts.actions += 1;
+    cost += scrollCost(costs, sr.length / sr.frame);
+    events.push({ t: sr.t0, type: "scroll", scene: sr.scene, element: sr.element, from: sr.from, to: scrollAt.get(sr.element) ?? 0, length: Math.round(sr.length), via: sr.via });
+  }
+  /** Is a menu open that scrolling closes: an open level or a highlighted bar, not the scene's own drop menu? */
+  function menuOpen(): boolean {
+    const m = menu;
+    if (!m || isDouble(defs.get(m.place.menu), m.place)) return false;
+    return m.levels.length > 0 || m.root !== null;
+  }
   const placeActive = (p: FieldPlacement) =>
     isVisible(`field:${p.field}`) && (p.element === undefined || isVisible(p.element));
   const consoleActive = (p: ConsolePlacement) =>
@@ -544,6 +670,8 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
   }
 
   const tracker: RouteTracker = createRouteTracker(scenario);
+  /** The scenario has scrolling elements: its results are of version 5. */
+  const scrolls = scenario.scenes.some((sc) => (sc.elements ?? []).some(isScrolling));
 
   // ── Ending ──
 
@@ -687,24 +815,36 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     focus = next.focus?.initial ?? null;
     menu = sceneMenu(next);
     appear(next);
+    placeScrolls(next);
     events.push({ t: t(), type: "enter", scene: id });
     if (observe({ scene: id, on: "enter" }) === "progress") { stalls = 0; hintOn = null; }
     if (finished) return;
     if (next.onEnter) apply(choose(next.onEnter).effects, `enter:${id}`);
   }
 
-  /** Fire what is due by the clock, in order of time and scheduling. */
+  /**
+   * Fire what is due by the clock, in order of time and scheduling. A series of scrolling closes after its pause, and
+   * before a delayed reaction fires: the reaction happens after it.
+   */
   function settle(): boolean {
     let changed = false;
     for (;;) {
       if (finished) return changed;
       const at = t();
+      if (series && at - series.last >= SCROLL_PAUSE_MS) { closeSeries(); changed = true; }
       const due = pending.filter((p) => p.due <= at).sort((a, b) => a.due - b.due || a.seq - b.seq)[0];
       if (!due) return changed;
+      closeSeries();
       pending = pending.filter((p) => p !== due);
       perform(due.effect, due.source, due.ctx);
       changed = true;
     }
+  }
+
+  /** The start of an input: what is due fires, and an open series of scrolling closes — another action came. */
+  function startInput(): void {
+    settle();
+    closeSeries();
   }
 
   // ── Steps and hints ──
@@ -736,12 +876,17 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     if (step === "foul") return;
     stalls += 1;
     if (hintsOn && !hintOn && !finished && stalls >= hintAfter) {
-      hintOn = findHint({ scenario, scene: current, tracker, values, wrong, isVisible, isActive, placeActive, menuMark });
+      hintOn = findHint(hintContext());
       if (hintOn) {
         counts.hints += 1;
         events.push({ t: t(), type: "hint", scene: current.id, target: hintOn.target });
       }
     }
+  }
+
+  /** What a hint reads of the run now. */
+  function hintContext() {
+    return { scenario, scene: current, tracker, values, wrong, isVisible, isActive, isLive, zoneView, placeActive, menuMark };
   }
 
   // ── Actions ──
@@ -791,7 +936,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     if (target.startsWith("console:")) return inputPlace(target.slice(8)) !== null;
     if (target.startsWith("zone:")) {
       const z = (current.zones ?? []).find((x) => x.id === target.slice(5));
-      return !!z && keyboardZone(z) && isActive(z);
+      return !!z && keyboardZone(z) && isLive(z);
     }
     const p = (current.fields ?? []).find((x) => x.field === target.slice(6));
     return !!p && p.editable !== false && placeActive(p);
@@ -810,6 +955,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
       const to = nextFocus(focusOrder(current), focus, combo === "Shift+Tab", usable);
       if (to === null) return { kind: "none" };
       focus = to;
+      reveal(to);
       return focusEvent(combo, to);
     }
     const bar = barPlace(current, defs);
@@ -862,7 +1008,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
   function cornerOf(on: string, place: MenuPlace): { x: number; y: number } {
     if (on.startsWith("zone:")) {
       const z = (current.zones ?? []).find((x) => x.id === on.slice(5));
-      if (z) { const b = boundsOf(z); return { x: b.x, y: b.y + b.h }; }
+      if (z) { const b = boundsOf(stageShape(z)); return { x: b.x, y: b.y + b.h }; }
     }
     if (on.startsWith("field:")) {
       const p = (current.fields ?? []).find((x) => x.field === on.slice(6));
@@ -1089,7 +1235,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
   /** The object of a right click that has a context menu: a zone, a field place, an element, the scene. */
   function contextAt(x: number, y: number): { place: MenuPlace; on: string } | null {
     const objects: string[] = [];
-    for (const z of current.zones ?? []) if (isActive(z) && contains(z, x, y)) objects.push(`zone:${z.id}`);
+    for (const z of current.zones ?? []) if (isActive(z) && hits(z, x, y)) objects.push(`zone:${z.id}`);
     for (const p of current.fields ?? []) {
       const b = placeBox(p);
       if (b && placeActive(p) && inBox(b, x, y)) objects.push(`field:${p.field}`);
@@ -1234,12 +1380,16 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     stage: () => scenario.stage,
     isVisible,
     isActive,
+    isLive,
+    scrollPos: posOf,
+    stageShape,
+    clipOf,
     value: (id) => valueText(values.get(id)),
     fieldValue: (id) => values.get(id),
     isWrong: (id) => wrong.has(id),
     isDone: (id) => operations.some((o) => o.id === id),
     selection: () => selected,
-    hint: () => hintOn,
+    hint: () => (hintOn ? refreshHint(hintOn, hintContext()) : null),
     focused: () => focus,
     menuView(): MenuView | null {
       const m = menu;
@@ -1250,6 +1400,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
         kind: def.kind,
         root: m.root,
         rootItems: def.kind === "context" ? [] : (m.place.items ?? []).slice(),
+        ...(m.on !== undefined ? { on: m.on } : {}),
         levels: m.levels.map((l) => {
           const box = levelBox(m, l);
           return {
@@ -1262,18 +1413,23 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     counters: () => ({ actions: counts.actions, errors: counts.blocked + counts.wrongValues, idle: idleSteps }),
     routes: () => tracker.progress(),
     done: () => !!finished,
-    nextDue: () => (finished || !pending.length ? null : Math.min(...pending.map((p) => p.due))),
+    nextDue: () => {
+      if (finished) return null;
+      const dues = pending.map((p) => p.due);
+      if (series) dues.push(series.last + SCROLL_PAUSE_MS);
+      return dues.length ? Math.min(...dues) : null;
+    },
     tick: () => settle(),
 
     click(x, y, kind = "click") {
-      settle();
+      startInput();
       if (finished) return { kind: "none" };
       // An open menu takes the click first: inside it a level or an item, outside it a closing.
       const byMenu = menuClick(x, y, kind);
       if (byMenu) return byMenu;
       // Overlap is resolved among the zones that take this kind of click: a single click over a
       // double-click zone still reaches the click zone beneath it.
-      const under = (current.zones ?? []).filter((z) => isActive(z) && contains(z, x, y));
+      const under = (current.zones ?? []).filter((z) => isActive(z) && hits(z, x, y));
       const zone = under.find((z) => accepts(z, kind));
       if (zone) {
         if (zone.copyText !== undefined) {
@@ -1294,7 +1450,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     },
 
     key(combo, char) {
-      settle();
+      startInput();
       if (finished) return { kind: "none" };
       const binding = (current.keys ?? []).find((k) => k.keys === combo);
       if (binding) return act(doer(binding, "keyboard"), "keyboard");
@@ -1334,7 +1490,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     },
 
     sendLine(consoleId, line) {
-      settle();
+      startInput();
       const s = sessions.get(consoleId);
       if (finished || !s || !inputPlace(consoleId) || outputPending(consoleId)) return null;
       focus = `console:${consoleId}`;
@@ -1348,14 +1504,14 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     },
 
     answerBranch(consoleId, branch) {
-      settle();
+      startInput();
       const s = sessions.get(consoleId);
       if (finished || !s?.ask || s.ask.def.secret !== true || !inputPlace(consoleId)) return null;
       return answer(s, s.ask, null, branch);
     },
 
     consoleKey(consoleId, k, input) {
-      settle();
+      startInput();
       const s = sessions.get(consoleId);
       if (finished || !s || !inputPlace(consoleId)) return null;
       const scene = current.id;
@@ -1412,7 +1568,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     },
 
     closeHint() {
-      settle();
+      startInput();
       if (finished || !hintOn) return { kind: "none" };
       hintOn = null;
       stalls = 0;
@@ -1421,7 +1577,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     },
 
     focusStep(key, target) {
-      settle();
+      startInput();
       if (finished) return null;
       if (target !== null && target.startsWith("menu:")) {
         const m = menu;
@@ -1435,12 +1591,15 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
           m.levels = [];
           m.root = item;
         } else return null;
-      } else focus = target;
+      } else {
+        focus = target;
+        reveal(target);
+      }
       return focusEvent(key, target);
     },
 
     openMenu(menuId, item, via, on) {
-      settle();
+      startInput();
       if (finished) return null;
       const def = defs.get(menuId);
       if (item === undefined) {
@@ -1464,7 +1623,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     },
 
     chooseItem(menuId, item, via) {
-      settle();
+      startInput();
       if (finished) return null;
       if (!menu) {
         const bar = barPlace(current, defs);
@@ -1477,13 +1636,13 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     },
 
     closeMenu(menuId, via) {
-      settle();
+      startInput();
       if (finished || !menu) return null;
       return closeMenus(menuId === menu.place.menu, via);
     },
 
     commitField(fieldId, value, via) {
-      settle();
+      startInput();
       if (finished) return { kind: "none" };
       const place = (current.fields ?? []).find((p) => p.field === fieldId);
       const def = fieldDefs.get(fieldId);
@@ -1519,7 +1678,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     },
 
     trigger(id, via = "pointer") {
-      settle();
+      startInput();
       if (finished) return null;
       const zone = (current.zones ?? []).find((z) => z.id === id);
       if (zone) return zone.copyText === undefined && isActive(zone) ? act(doer(zone, via), via) : null;
@@ -1528,13 +1687,48 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     },
 
     missAt(x, y) {
-      settle();
+      startInput();
       if (finished) return { kind: "none" };
       return miss(x, y);
     },
 
-    exit() {
+    scroll(element, to, via) {
       settle();
+      if (finished) return { kind: "none" };
+      if (menuOpen()) {
+        closeSeries();
+        return closeMenus(true, "keyboard");
+      }
+      const sc = scrollingOf(element);
+      if (!sc || !isVisible(element)) return { kind: "none" };
+      const from = posOf(element);
+      const next = clampScroll(to, sc.max);
+      if (next === from) return { kind: "none" };
+      if (series && series.element !== element) closeSeries();
+      series ??= { element, scene: current.id, t0: t(), last: t(), from, length: 0, via, frame: frameLength(sc.el) };
+      series.length += Math.abs(next - from);
+      series.last = t();
+      scrollAt.set(element, next);
+      return { kind: "scroll", element, pos: next };
+    },
+
+    scrollSeries(element, to, length, via) {
+      startInput();
+      if (finished) return null;
+      const sc = scrollingOf(element);
+      if (!sc || !isVisible(element) || to !== clampScroll(to, sc.max) || !(length > 0)) return null;
+      const from = posOf(element);
+      // The path is at least the distance between the ends.
+      if (length < Math.abs(to - from) - 1) return null;
+      scrollAt.set(element, to);
+      counts.actions += 1;
+      cost += scrollCost(costs, length / frameLength(sc.el));
+      events.push({ t: t(), type: "scroll", scene: current.id, element, from, to, length: Math.round(length), via });
+      return { kind: "scroll", element, pos: to };
+    },
+
+    exit() {
+      startInput();
       if (finished) return { kind: "none" };
       events.push({ t: t(), type: "exit" });
       finish({ outcome: "exited", goal: null, finale: null });
@@ -1542,7 +1736,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     },
 
     declare() {
-      settle();
+      startInput();
       if (finished || scenario.kind !== "research" || scenario.settings.finishButton === false) return { kind: "none" };
       events.push({ t: t(), type: "declare" });
       finish({ outcome: "declared", goal: null, finale: null });
@@ -1561,7 +1755,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
       for (const [id, v] of values) if (!(typeof v === "string" && v === "")) fields[id] = valueText(v);
       return {
         format: RESULT_FORMAT,
-        version: scenario.consoles.length ? RESULT_VERSION_CONSOLE : RESULT_VERSION,
+        version: scrolls ? RESULT_VERSION_SCROLL : scenario.consoles.length ? RESULT_VERSION_CONSOLE : RESULT_VERSION,
         scenario: { title: scenario.meta.title },
         variant: scenario.device,
         device: scenario.deviceId,
@@ -1583,6 +1777,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
   focus = current.focus?.initial ?? null;
   menu = sceneMenu(current);
   appear(current);
+  placeScrolls(current);
   events.push({ t: 0, type: "enter", scene: current.id });
   if (observe({ scene: current.id, on: "enter" }) === "progress") stalls = 0;
   if (!finished && current.onEnter) apply(choose(current.onEnter).effects, `enter:${current.id}`);

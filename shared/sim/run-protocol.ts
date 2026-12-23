@@ -18,9 +18,10 @@ import { playable, type PlayableScenario } from "./variant";
 /**
  * Events that count as actions in the heading «действий N»: accepted, refused and value commits, and the lines a
  * console takes — a command and an answer to its question, not a cancelled one (stage К2, task 12). The keys of a
- * console (Tab, Ctrl+C, the arrows) are not actions, as the opening of a menu is not.
+ * console (Tab, Ctrl+C, the arrows) are not actions, as the opening of a menu is not. A series of scrolling is one action
+ * (step 10, v2-design.md, subsection 1.4).
  */
-const ACTION_TYPES = new Set<SimEvent["type"]>(["action", "blocked", "value", "command", "answer"]);
+const ACTION_TYPES = new Set<SimEvent["type"]>(["action", "blocked", "value", "command", "answer", "scroll"]);
 
 /**
  * Whether an event counts in «действий N».

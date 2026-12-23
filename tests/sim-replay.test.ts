@@ -166,7 +166,8 @@ describe("кодек версии 3", () => {
     expect(decodeProtocol("1;Ago@0")).toBeNull();
     expect(decodeProtocol("2;pnum=1@0")).toBeNull();
     expect(decodeProtocol("1;d@0")).toBeNull();
-    expect(decodeProtocol("5;ago@0")).toBeNull();
+    expect(decodeProtocol("6;ago@0")).toBeNull();
+    expect(decodeProtocol("4;sl=a,a,w@0")).toBeNull();
     expect(decodeProtocol("3;Ago@a;pnum=1@0;d@0")).toEqual({
       events: [
         { t: 10, type: "action", scene: "", id: "go", via: "keyboard" },

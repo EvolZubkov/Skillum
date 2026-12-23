@@ -16,6 +16,10 @@
  * hint of its own and is named by its title. A menu item is outlined where the participant sees it: in
  * the open level, or on the bar item its menu opens from (stage Э6).
  *
+ * A zone in a scrolling element (step 10) is outlined where it stands on the stage now, clipped by the frame; a zone
+ * hidden by the scrolling outlines the frame instead and says where to scroll. The hint scrolls nothing itself, and a
+ * shown hint follows the scrolling (`refreshHint`).
+ *
  * Pure and framework-free.
  */
 import type { Box, FieldDef, FieldPlacement, FieldValue, Milestone, Scene, Zone } from "./contract";
@@ -31,6 +35,18 @@ export interface HintMark {
   /** Outline: a field place is a rectangle, a zone keeps its own shape. */
   shape: ZoneShape;
   text: string;
+  /** The frame that clips the outline: a zone seen in a scrolling element. */
+  clip?: Box;
+}
+
+/** What a hint draws of a zone now: where it stands on the stage and how it stands against a scrolling frame. */
+export interface ZoneView {
+  shape: ZoneShape;
+  /** `seen` — in view (or not in a scrolling element); `before`/`after` — hidden above or left / below or right. */
+  side: "seen" | "before" | "after";
+  /** The frame of the scrolling element the zone lies in. */
+  frame?: Box;
+  axis?: "y" | "x";
 }
 
 /** The hint shown to the participant. */
@@ -52,6 +68,10 @@ export interface HintContext {
   wrong: Set<string>;
   isVisible(target: string): boolean;
   isActive(zone: Zone): boolean;
+  /** Is a zone shown with its element, wherever the scrolling stands (step 10)? Absent — `isActive`. */
+  isLive?(zone: Zone): boolean;
+  /** Where a zone stands now (step 10). Absent — its own shape, in view. */
+  zoneView?(zone: Zone): ZoneView;
   placeActive(place: FieldPlacement): boolean;
   /** Where a menu item is seen now: its frame in an open level, or the bar item it opens from. */
   menuMark?(menu: string, item: string): Box | null;
@@ -75,8 +95,39 @@ function fieldMark(p: FieldPlacement, def: FieldDef | undefined): HintMark | nul
   return box ? { target: `field:${p.field}`, box, shape: { ...box }, text: def?.hint ?? "" } : null;
 }
 
-function zoneMark(z: Zone): HintMark {
-  return { target: `zone:${z.id}`, box: boundsOf(z), shape: zoneShape(z), text: z.hint ?? "" };
+/** The words added to a hint of a zone hidden by scrolling: where to scroll. */
+export function scrollWords(side: "before" | "after", axis: "y" | "x"): string {
+  if (axis === "x") return side === "after" ? "Столбец правее — прокрутите список" : "Столбец левее — прокрутите список";
+  return side === "after" ? "Строка ниже — прокрутите список" : "Строка выше — прокрутите список";
+}
+
+function zoneMark(z: Zone, c?: HintContext): HintMark {
+  const target = `zone:${z.id}`;
+  const v = c?.zoneView?.(z);
+  if (!v) return { target, box: boundsOf(z), shape: zoneShape(z), text: z.hint ?? "" };
+  if (v.side !== "seen" && v.frame) {
+    const words = scrollWords(v.side, v.axis ?? "y");
+    const hint = z.hint?.trim();
+    return { target, box: { ...v.frame }, shape: { ...v.frame }, text: hint ? `${hint.replace(/[.!?…]+$/, "")}. ${words}` : words };
+  }
+  return { target, box: boundsOf(v.shape), shape: v.shape, text: z.hint ?? "", ...(v.frame ? { clip: { ...v.frame } } : {}) };
+}
+
+/** Is a zone one the hint may point at: shown, and — a zone in a scrolling element — wherever it is scrolled. */
+const zoneLive = (z: Zone, c: HintContext) => (c.isLive ? c.isLive(z) : c.isActive(z));
+
+/**
+ * A shown hint as the scrolling stands now: the outlines of its zones follow their scrolling elements. The objects
+ * outlined stay the same — a hint is chosen once.
+ *
+ * @param h The hint chosen.
+ * @param c The run's state now.
+ */
+export function refreshHint(h: Hint, c: HintContext): Hint {
+  if (!c.zoneView || !h.marks.some((m) => m.target.startsWith("zone:"))) return h;
+  const zones = new Map((c.scene.zones ?? []).map((z) => [`zone:${z.id}`, z]));
+  const marks = h.marks.map((m) => { const z = zones.get(m.target); return z ? zoneMark(z, c) : m; });
+  return { ...h, marks, text: marks.find((m) => m.text)?.text ?? h.text };
 }
 
 /**
@@ -107,8 +158,8 @@ export function findHint(c: HintContext): Hint | null {
     }
     if (!marks.length && next.length) {
       const scenes = new Set(next.map((m) => m.scene).filter((s): s is string => !!s && s !== c.scene.id));
-      const door = (c.scene.zones ?? []).find((z) => c.isActive(z) && leadsTo(z, scenes));
-      if (door) marks.push(zoneMark(door));
+      const door = (c.scene.zones ?? []).find((z) => zoneLive(z, c) && leadsTo(z, scenes));
+      if (door) marks.push(zoneMark(door, c));
       else {
         const target = c.scenario.scenes.find((s) => scenes.has(s.id));
         if (target) {
@@ -130,7 +181,7 @@ function markOf(m: Milestone, c: HintContext, fields: Map<string, FieldDef>): Hi
   if (on === "enter") return null;
   if ("zone" in on) {
     const z = (c.scene.zones ?? []).find((x) => x.id === on.zone);
-    return z && c.isActive(z) ? zoneMark(z) : null;
+    return z && zoneLive(z, c) ? zoneMark(z, c) : null;
   }
   if ("field" in on) {
     const p = (c.scene.fields ?? []).find((x) => x.field === on.field);

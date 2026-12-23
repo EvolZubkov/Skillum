@@ -12,7 +12,11 @@
  *
  * Pure and framework-free — safe to bundle into the SCORM runtime.
  */
-import type { MediaItem, SceneElement, ScrollAxis } from "./contract";
+import type { ActionCosts, Box, MediaItem, SceneElement, ScrollAxis } from "./contract";
+
+export type { ScrollVia } from "./contract";
+import { kindCost } from "./costs";
+import { boundsOf, type ZoneShape } from "./geometry";
 
 /** A scrolling element: one with `scroll`, its `tiles` and its frame size. */
 export type ScrollingElement = SceneElement & { scroll: ScrollAxis; tiles: string[]; w: number; h: number };
@@ -126,4 +130,143 @@ export function maxScroll(el: ScrollingElement, p: Panorama): number {
  */
 export function clampScroll(pos: number, max: number): number {
   return Math.min(max, Math.max(0, Math.round(pos)));
+}
+
+/**
+ * The frame of a scrolling element on the scene.
+ *
+ * @param el - A scrolling element.
+ * @returns Stage pixels.
+ */
+export function frameBox(el: ScrollingElement): Box {
+  return { x: el.x, y: el.y, w: el.w, h: el.h };
+}
+
+/** The shift from panorama to stage pixels at a scroll position. */
+function offsetOf(el: ScrollingElement, pos: number): { dx: number; dy: number } {
+  return el.scroll === "y" ? { dx: el.x, dy: el.y - pos } : { dx: el.x - pos, dy: el.y };
+}
+
+/**
+ * A shape drawn in panorama pixels, moved to where it stands on the stage at a scroll position. The
+ * frame clips it; this does not — the host clips by `frameBox`.
+ *
+ * @param shape - A zone shape in panorama pixels.
+ * @param el - The scrolling element it lies in.
+ * @param pos - The scroll position.
+ * @returns The shape in stage pixels.
+ */
+export function toStage(shape: ZoneShape, el: ScrollingElement, pos: number): ZoneShape {
+  const { dx, dy } = offsetOf(el, pos);
+  if (shape.shape === "polygon") return { shape: "polygon", points: shape.points.map((p) => [p[0] + dx, p[1] + dy]) };
+  return { ...shape, x: shape.x + dx, y: shape.y + dy };
+}
+
+/**
+ * A stage point inside the frame, in panorama pixels.
+ *
+ * @param el - A scrolling element.
+ * @param pos - The scroll position.
+ * @param x - Stage x.
+ * @param y - Stage y.
+ * @returns The panorama point, or `null` when the point is outside the frame.
+ */
+export function toPanorama(el: ScrollingElement, pos: number, x: number, y: number): { x: number; y: number } | null {
+  if (x < el.x || y < el.y || x >= el.x + el.w || y >= el.y + el.h) return null;
+  const { dx, dy } = offsetOf(el, pos);
+  return { x: x - dx, y: y - dy };
+}
+
+/** The span of a box along the scroll axis. */
+function spanOf(b: Box, axis: ScrollAxis): [number, number] {
+  return axis === "y" ? [b.y, b.y + b.h] : [b.x, b.x + b.w];
+}
+
+/**
+ * Where a shape in the panorama stands against the frame at a scroll position: seen (it intersects the
+ * frame), or hidden before or after it along the axis.
+ *
+ * @param shape - A zone shape in panorama pixels.
+ * @param el - The scrolling element.
+ * @param pos - The scroll position.
+ * @returns `seen`, `before` (scroll back to it) or `after` (scroll on to it).
+ */
+export function sideOf(shape: ZoneShape, el: ScrollingElement, pos: number): "seen" | "before" | "after" {
+  const [a, b] = spanOf(boundsOf(shape), el.scroll);
+  if (b <= pos) return "before";
+  if (a >= pos + frameLength(el)) return "after";
+  return "seen";
+}
+
+/**
+ * The nearest scroll position that shows a shape whole — as a browser scrolls a focused control into
+ * view: it does not move when the shape is already whole in the frame; a shape longer than the frame is
+ * aligned to its start.
+ *
+ * @param shape - A zone shape in panorama pixels.
+ * @param el - The scrolling element.
+ * @param pos - The scroll position now.
+ * @param max - The last position (`maxScroll`).
+ * @returns The position to scroll to.
+ */
+export function revealPos(shape: ZoneShape, el: ScrollingElement, pos: number, max: number): number {
+  const [a, b] = spanOf(boundsOf(shape), el.scroll);
+  const len = frameLength(el);
+  if (a >= pos && b <= pos + len) return pos;
+  if (b - a > len || a < pos) return clampScroll(a, max);
+  return clampScroll(b - len, max);
+}
+
+/** A tile as it is seen on the stage at a scroll position: the whole tile placed, and what the frame cuts off it. */
+export interface SeenTile {
+  media: MediaItem;
+  /** The whole tile in stage pixels. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Pixels of the tile cut off by the frame on each side. */
+  crop: { top: number; right: number; bottom: number; left: number };
+}
+
+/**
+ * The tiles seen in the frame at a scroll position — what a picture of the screen at that moment draws (the miss map
+ * of the analytics).
+ *
+ * @param el - A scrolling element.
+ * @param pano - Its panorama.
+ * @param pos - The scroll position.
+ * @returns The tiles that intersect the frame, in order.
+ */
+export function seenTiles(el: ScrollingElement, pano: Panorama, pos: number): SeenTile[] {
+  const len = frameLength(el);
+  const { dx, dy } = offsetOf(el, pos);
+  const out: SeenTile[] = [];
+  for (const t of pano.tiles) {
+    const long = el.scroll === "y" ? t.media.h : t.media.w;
+    const before = Math.max(0, pos - t.offset);
+    const after = Math.max(0, t.offset + long - (pos + len));
+    if (before >= long || after >= long) continue;
+    const crop = el.scroll === "y" ? { top: before, right: 0, bottom: after, left: 0 } : { top: 0, right: after, bottom: 0, left: before };
+    const x = el.scroll === "y" ? dx : dx + t.offset;
+    const y = el.scroll === "y" ? dy + t.offset : dy;
+    out.push({ media: t.media, x, y, w: t.media.w, h: t.media.h, crop });
+  }
+  return out;
+}
+
+/** A series of scrolling ends after this pause, ms (v2-design.md, subsection 1.4). */
+export const SCROLL_PAUSE_MS = 500;
+
+/**
+ * The cost of a series of scrolling: `scroll` of `settings.costs` (0.5 by default) for the series and
+ * half of it for every screen of the path — 0.5 + 0.25 per screen with the defaults.
+ *
+ * @param costs - `settings.costs` of the scenario.
+ * @param screens - The path of the series in frame lengths.
+ * @returns Steps.
+ */
+export function scrollCost(costs: ActionCosts | undefined, screens: number): number {
+  const k = kindCost("scroll", costs);
+  return k + (k / 2) * Math.max(0, screens);
 }

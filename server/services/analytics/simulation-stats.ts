@@ -24,6 +24,8 @@ import type { Outcome, Scene, SimEvent } from "@shared/sim/contract";
 import type { ScenarioInput } from "@shared/sim/upgrade";
 import { playable, type PlayableScenario } from "@shared/sim/variant";
 import { replayRun } from "@shared/sim/replay";
+import { screensWords } from "@shared/sim/protocol-rows";
+import { clampScroll, frameLength, isScrolling, maxScroll, panoramaOf, seenTiles } from "@shared/sim/scroll";
 import { actionLabel, mainPathScenes } from "@shared/sim/analysis";
 import { normalizeUnparsed } from "@shared/sim/console/parse";
 
@@ -148,6 +150,15 @@ export interface ErrorRow {
  * У каждой сцены есть состояние «как при входе»; состояния с другими слоями — только где
  * промахивались.
  */
+/**
+ * Ключ состояния карты промахов: сцена, видимые слои и — шаг 10 — положения прокручиваемых элементов, ведь участник
+ * видел другие строки списка.
+ */
+function stateKeyOf(scene: string, visible: string[], scroll: Record<string, number>): string {
+  const pos = Object.entries(scroll).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([el, p]) => `${el}=${p}`);
+  return `${scene}|${visible.join(",")}${pos.length ? `|${pos.join(",")}` : ""}`;
+}
+
 export interface MissMapScene {
   sceneId: string;
   /** Ключ состояния: сцена и видимые слои. */
@@ -156,8 +167,11 @@ export interface MissMapScene {
   /** Чем состояние отличается от входа в сцену: «+ «Ошибка сохранения»»; нет — вид при входе. */
   stateLabel: string | null;
   stage: { w: number; h: number };
-  /** Видимые слои — изображения в координатах сцены, в порядке наложения. */
-  layers: Array<{ file: string; x: number; y: number; w: number; h: number }>;
+  /**
+   * Видимые слои — изображения в координатах сцены, в порядке наложения. У плитки прокручиваемого элемента
+   * `crop` — сколько пикселей изображения срезает рамка с каждой стороны (шаг 10).
+   */
+  layers: Array<{ file: string; x: number; y: number; w: number; h: number; crop?: { top: number; right: number; bottom: number; left: number } }>;
   points: Array<[number, number]>;
   runs: number;
 }
@@ -229,7 +243,7 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
   const sceneMisses = new Map<string, number>();
   const sceneHintRuns = new Map<string, number>();
   const exitScenes = new Map<string, number>();
-  const missStates = new Map<string, { scene: string; visible: string[]; points: Array<[number, number]>; runs: number }>();
+  const missStates = new Map<string, { scene: string; visible: string[]; scroll: Record<string, number>; points: Array<[number, number]>; runs: number }>();
   const errorRuns = new Map<string, ErrorRow>();
   let withProtocol = 0;
   let runsWithMisses = 0;
@@ -313,8 +327,9 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
     const statesHere = new Set<string>();
     replayRun(scenario, { outcome: run.outcome, counts: run.counts, events: run.events }, {
       onMiss: (miss) => {
-        const key = `${miss.scene}|${miss.visible.join(",")}`;
-        const state = missStates.get(key) ?? { scene: miss.scene, visible: miss.visible, points: [], runs: 0 };
+        const scroll = miss.scroll ?? {};
+        const key = stateKeyOf(miss.scene, miss.visible, scroll);
+        const state = missStates.get(key) ?? { scene: miss.scene, visible: miss.visible, scroll, points: [], runs: 0 };
         if (state.points.length < MISS_POINTS_MAX) state.points.push([miss.x, miss.y]);
         missStates.set(key, state);
         statesHere.add(key);
@@ -366,6 +381,12 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
 
   const stage = scenario.stage;
   const mediaById = new Map(scenario.media.map((m) => [m.id, m]));
+  /** Положения прокручиваемых элементов сцены при первом входе: `start` в пределах панорамы. */
+  const initialScroll = (scene: Scene | undefined): Record<string, number> => Object.fromEntries((scene?.elements ?? []).flatMap((el) => {
+    if (!isScrolling(el)) return [];
+    const pano = panoramaOf(el, mediaById);
+    return pano ? [[el.id, clampScroll(el.start ?? 0, maxScroll(el, pano))]] : [];
+  }));
   // Подложка — у КАЖДОЙ сцены разбора, в его порядке: вид при входе есть всегда (рейл
   // переключает и на сцену без промахов — она показывается чистой), за ним — состояния с другими
   // открытыми слоями, где промахивались. Открывать первым — состояние с наибольшим числом
@@ -375,24 +396,38 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
     const el = (scene?.elements ?? []).find((e) => e.id === id);
     return (el?.media !== undefined && mediaById.get(el.media)?.title) || id;
   };
-  const stateOf = (id: string, visible: string[], points: Array<[number, number]>, runsCount: number): MissMapScene => {
+  const stateOf = (id: string, visible: string[], scroll: Record<string, number>, points: Array<[number, number]>, runsCount: number): MissMapScene => {
     const scene = scenes.get(id);
     const initial = (scene?.elements ?? []).filter((el) => !el.hidden).map((el) => el.id);
     const opened = visible.filter((v) => !initial.includes(v));
     const closed = initial.filter((v) => !visible.includes(v));
+    const startAt = initialScroll(scene);
+    // A scrolled list: the participant saw other rows than at entry.
+    const scrolled = Object.entries(scroll).filter(([el, pos]) => pos !== (startAt[el] ?? 0)).map(([el, pos]) => {
+      const def = (scene?.elements ?? []).find((e) => e.id === el);
+      const len = def && isScrolling(def) ? frameLength(def) : 0;
+      return len > 0 ? `«${el}» прокручен на ${screensWords(pos / len)}` : `«${el}» прокручен`;
+    });
     const parts = [
       ...opened.map((v) => `+ «${layerName(scene, v)}»`),
       ...closed.map((v) => `без «${layerName(scene, v)}»`),
+      ...scrolled,
     ];
     return {
       sceneId: id,
-      stateKey: `${id}|${visible.join(",")}`,
+      stateKey: stateKeyOf(id, visible, scroll),
       title: titleOf(id),
       stateLabel: parts.length > 0 ? parts.join(" ") : null,
       stage,
       layers: (scene?.elements ?? [])
         .filter((el) => visible.includes(el.id))
         .flatMap((el) => {
+          if (isScrolling(el)) {
+            const pano = panoramaOf(el, mediaById);
+            if (!pano) return [];
+            const pos = clampScroll(scroll[el.id] ?? startAt[el.id] ?? 0, maxScroll(el, pano));
+            return seenTiles(el, pano, pos).map((t) => ({ file: t.media.file, x: t.x, y: t.y, w: t.w, h: t.h, crop: t.crop }));
+          }
           const media = el.media !== undefined ? mediaById.get(el.media) : undefined;
           return media ? [{ file: media.file, x: el.x, y: el.y, w: el.w ?? media.w, h: el.h ?? media.h }] : [];
         }),
@@ -403,13 +438,14 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
   const missMap: MissMapScene[] = sceneOrder.flatMap((id) => {
     const scene = scenes.get(id);
     const initial = (scene?.elements ?? []).filter((el) => !el.hidden).map((el) => el.id);
-    const initialKey = `${id}|${initial.join(",")}`;
+    const startAt = Object.fromEntries(Object.entries(initialScroll(scene)).filter(([el]) => initial.includes(el)));
+    const initialKey = stateKeyOf(id, initial, startAt);
     const own = [...missStates.entries()].filter(([, s]) => s.scene === id);
     const atEntry = missStates.get(initialKey);
     const others = own.filter(([key]) => key !== initialKey).sort((a, b) => b[1].points.length - a[1].points.length);
     return [
-      stateOf(id, initial, atEntry?.points ?? [], atEntry?.runs ?? 0),
-      ...others.map(([, s]) => stateOf(id, s.visible, s.points, s.runs)),
+      stateOf(id, initial, startAt, atEntry?.points ?? [], atEntry?.runs ?? 0),
+      ...others.map(([, s]) => stateOf(id, s.visible, s.scroll, s.points, s.runs)),
     ];
   });
 

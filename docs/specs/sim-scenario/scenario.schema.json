@@ -82,7 +82,8 @@
         "focus": {"type": "number", "minimum": 0},
         "field": {"type": "number", "minimum": 0},
         "fieldKey": {"type": "number", "minimum": 0},
-        "command": {"type": "number", "minimum": 0, "description": "Строка, отправленная в консоль, и ответ на запрос (решение 130)."}
+        "command": {"type": "number", "minimum": 0, "description": "Строка, отправленная в консоль, и ответ на запрос (решение 130)."},
+        "scroll": {"type": "number", "minimum": 0, "description": "Серия прокрутки (шаг 10): цена серии, за каждый экран пути — её половина."}
       },
       "additionalProperties": false
     },

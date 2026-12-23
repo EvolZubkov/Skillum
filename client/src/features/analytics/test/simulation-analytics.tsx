@@ -68,7 +68,8 @@ export interface SimulationStatsView {
     /** Чем состояние отличается от входа в сцену; `null` — вид при входе. */
     stateLabel: string | null;
     stage: { w: number; h: number };
-    layers: Array<{ file: string; x: number; y: number; w: number; h: number }>;
+    /** `crop` — what the frame of a scrolling element cuts off its tile, in image pixels (step 10). */
+    layers: Array<{ file: string; x: number; y: number; w: number; h: number; crop?: { top: number; right: number; bottom: number; left: number } }>;
     points: Array<[number, number]>;
     runs: number;
   }>;
@@ -358,6 +359,9 @@ export function SimulationAnalytics({ testId, questionId, search, itemRest, topi
                     top: `${(layer.y / map.stage.h) * 100}%`,
                     width: `${(layer.w / map.stage.w) * 100}%`,
                     height: `${(layer.h / map.stage.h) * 100}%`,
+                    ...(layer.crop ? {
+                      clipPath: `inset(${(layer.crop.top / layer.h) * 100}% ${(layer.crop.right / layer.w) * 100}% ${(layer.crop.bottom / layer.h) * 100}% ${(layer.crop.left / layer.w) * 100}%)`,
+                    } : {}),
                   }}
                 />
               ))}

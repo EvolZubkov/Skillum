@@ -40,6 +40,8 @@ export const CONTRACT_VERSION = 3;
 export const RESULT_VERSION = 3;
 /** Result document version of a run that has console events (result-format.md, section 9). */
 export const RESULT_VERSION_CONSOLE = 4;
+/** Result document version of a run of a scenario with scrolling elements (step 10): the event `scroll`. */
+export const RESULT_VERSION_SCROLL = 5;
 
 /** A rectangle in stage pixels; `x`, `y` is the top-left corner. */
 export interface Box {
@@ -71,7 +73,7 @@ export type Device = "desktop" | "tablet" | "phone";
 export type ZoneAction = "click" | "dblclick" | "rightclick" | "hover" | "drag";
 
 /** Kinds of action a cost is set for (exchange-format.md, section 7). */
-export type ActionKind = "click" | "rightclick" | "dblclick" | "hover" | "drag" | "key" | "focus" | "field" | "fieldKey" | "command";
+export type ActionKind = "click" | "rightclick" | "dblclick" | "hover" | "drag" | "key" | "focus" | "field" | "fieldKey" | "command" | "scroll";
 
 /** Cost of an action by its kind, in steps; absent kinds take the system default. */
 export type ActionCosts = Partial<Record<ActionKind, number>>;
@@ -497,6 +499,9 @@ export interface ConsolePlacement extends Box {
 /** The axis a scrolling element scrolls along (v2-design.md, subsection 1.4). */
 export type ScrollAxis = "y" | "x";
 
+/** How a series of scrolling began: the wheel, the scroll bar (its thumb or track), the keys. */
+export type ScrollVia = "wheel" | "bar" | "key";
+
 /**
  * An image placed on a scene. Array order is the layer order: later is on top.
  *
@@ -815,7 +820,14 @@ export type SimEvent =
   /** Version 4: the answer to an `ask`; a secret prompt has no `line`; `cancelled` — Ctrl+C. */
   | { t: number; type: "answer"; scene: string; console: string; line?: string; branch?: number; cancelled?: true; next?: string }
   /** Version 4: a console key that sends no line. */
-  | { t: number; type: "consolekey"; scene: string; console: string; key: ConsoleKey };
+  | { t: number; type: "consolekey"; scene: string; console: string; key: ConsoleKey }
+  /**
+   * Version 5: a series of scrolling of a scrolling element (step 10) — the wheel, the bar or the keys until a pause
+   * of 0.5 s or another action. `from` and `to` — the positions it began and ended at, `length` — the path, the sum of
+   * every move, all in panorama pixels; `via` — how the series began. `t` — when it began. The LMS protocol does not
+   * carry `from`: the replay knows it.
+   */
+  | { t: number; type: "scroll"; scene: string; element: string; from: number; to: number; length: number; via: ScrollVia };
 
 /** Why a console line was not run (exchange-format.md, section 3.9). */
 export type ConsoleError = "unknown" | "unavailable" | "unknownFlag" | "missingArg" | "badChoice" | "ruleFailed" | "conflict";
