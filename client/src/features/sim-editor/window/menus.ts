@@ -14,7 +14,7 @@ export type MenuCommand =
   | KeyCommand
   | "revert" | "exportFile" | "loadFile" | "close"
   | "layerAll" | "layerRoute" | "levelRoute" | "transFilter" | "showExits" | "showMinimap"
-  | "showFields" | "showZones" | "showOrder" | "showFocus" | "toggleChecks" | "addToFocus"
+  | "showFields" | "showZones" | "showOrder" | "showFocus" | "toggleChecks" | "toggleTheme" | "addToFocus"
   | "newMenuBar" | "newMenuDrop" | "newMenuContext" | "placeMenu"
   | "insertElement" | "insertZone" | "insertFieldPlace" | "insertKey" | "insertMenu"
   | "insertScene" | "insertStage" | "insertRoute" | "insertGoalCheck" | "insertDevice"
@@ -159,6 +159,8 @@ export interface MenuState {
   leftPanel: boolean;
   rightPanel: boolean;
   checksPanel: boolean;
+  /** The window is in the dark theme («Вид › Тёмная тема», card 3.8). */
+  darkTheme?: boolean;
   /** The scenario has more than one device. */
   manyDevices: boolean;
   /** «Сценарий › Устройство прогона ▸»: the devices, their sizes and scene counts (decision Э7-11). */
@@ -272,6 +274,8 @@ export function editorMenus(s: MenuState): EditorMenu[] {
         item("toggleLeft", "Левая панель", undefined, { checked: s.leftPanel }),
         item("toggleRight", "Панель свойств", undefined, { checked: s.rightPanel }),
         item("toggleChecks", "Проверки", undefined, { checked: s.checksPanel }),
+        DIV,
+        item("toggleTheme", "Тёмная тема", undefined, { checked: s.darkTheme === true }),
       ],
     },
     {

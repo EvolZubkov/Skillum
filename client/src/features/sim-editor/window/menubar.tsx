@@ -9,6 +9,7 @@
  */
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { Button, Menu, MenuDivider, MenuItem } from "@skillum/ui-kit";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Icon } from "./icons";
 import { PopupMenu } from "./popup-menu";
 import { entryByAccessKey, letterOf, menuByLetter, tipRef, type EditorMenu, type MenuCommand, type MenuEntry } from "./menus";
@@ -145,6 +146,9 @@ export const Menubar = forwardRef<MenubarHandle, MenubarProps>(function Menubar(
             {m.title}
           </Button>
         ))}
+        {/* The appearance switch of the other windows, at the right end (card 3.8, 2026-12-23). */}
+        <span className="ou-grow" />
+        <ThemeToggle size="s" />
       </nav>
       {menu && (
         <Menu

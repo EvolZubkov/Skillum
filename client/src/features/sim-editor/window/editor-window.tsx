@@ -22,6 +22,7 @@ import type { Point } from "@shared/sim/geometry";
 import { emptyScenario } from "@shared/sim/presets";
 import { ScenarioReadError, asScenario } from "@shared/sim/upgrade";
 import "@/styles/tb-sim-editor.css";
+import { useTheme } from "@/components/theme-provider";
 import {
   addScene,
   deleteScene,
@@ -513,6 +514,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const stRef = useRef(st);
   stRef.current = st;
   const { push: toast } = useToast();
+  const { theme, toggleTheme } = useTheme();
 
   const save = useSave({
     questionId,
@@ -2448,6 +2450,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "toggleLeft": setPrefs({ ...prefs, left: !prefs.left }); break;
       case "toggleRight": setPrefs({ ...prefs, right: !prefs.right }); break;
       case "toggleChecks": setPrefs({ ...prefs, checks: !prefs.checks }); break;
+      case "toggleTheme": toggleTheme(); break;
       case "nextProblem": goProblem(stepProblem(issues, problem, 1)); break;
       case "prevProblem": goProblem(stepProblem(issues, problem, -1)); break;
       case "keysHelp": setKeysOpen(true); break;
@@ -2611,6 +2614,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     leftPanel: prefs.left,
     rightPanel: prefs.right,
     checksPanel: prefs.checks,
+    darkTheme: theme === "dark",
     manyDevices: present.variants.length > 1,
     runDevices: present.variants.map((v) => ({ id: v.id, title: v.title, size: `${v.screen.w} × ${v.screen.h}`, scenes: v.scenes.length })),
     runDevice,
@@ -3279,7 +3283,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   ) : null;
 
   return (
-    <div className="ou tb-simed-window">
+    <div className="tb-simed-window">
       <Menubar ref={menubar} menus={menus} onCommand={run} />
       <Toolbar
         save={status}
@@ -4104,11 +4108,11 @@ export default function SimEditorPage() {
     return () => { live = false; };
   }, [id]);
   if (!state) {
-    return <div className="ou tb-simed-window tb-simed-window--center"><Spinner ariaLabel="Загрузка сценария" /></div>;
+    return <div className="tb-simed-window tb-simed-window--center"><Spinner ariaLabel="Загрузка сценария" /></div>;
   }
   if ("error" in state) {
     return (
-      <div className="ou tb-simed-window tb-simed-window--center">
+      <div className="tb-simed-window tb-simed-window--center">
         <EmptyState title="Редактор сценария не открыт" description={state.error} />
       </div>
     );
