@@ -32,6 +32,7 @@ Module: acceptance.x11_gui_walkthrough
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -177,12 +178,13 @@ def views() -> Dict[str, dict]:
 # -- the fixture and the recorder -------------------------------------------------------------
 
 
-def start_fixture(out_dir: str, name: str, x: int, y: int) -> Tuple[subprocess.Popen, dict]:
+def start_fixture(out_dir: str, name: str, x: int, y: int, place: bool = False,
+                  width: int = 600) -> Tuple[subprocess.Popen, dict]:
     path = os.path.join(out_dir, name + ".json")
     if os.path.exists(path):
         os.remove(path)
     proc = subprocess.Popen([sys.executable, os.path.join(HERE, "x11_fixture.py"), "--report", path,
-                             "--x", str(x), "--y", str(y)])
+                             "--x", str(x), "--y", str(y), "--width", str(width)] + (["--place"] if place else []))
     wait_file(path)
     time.sleep(1.0)  # let the window manager settle the position
     return proc, wait_file(path)
@@ -200,9 +202,9 @@ COMMAND, COMMAND_ENV = recorder_command(sys.argv)
 LAUNCHED: List[subprocess.Popen] = []
 
 
-def launch(out_dir: str, name: str) -> subprocess.Popen:
+def launch(out_dir: str, name: str, config: str = "config") -> subprocess.Popen:
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1",
-               XDG_CONFIG_HOME=os.path.join(out_dir, "config"))
+               XDG_CONFIG_HOME=os.path.join(out_dir, config))
     env.update(COMMAND_ENV)
     env = {k: v for k, v in env.items() if v != "" or k == "PATH"}
     proc = subprocess.Popen(COMMAND + ["--out", out_dir, "--name", name],
@@ -353,6 +355,9 @@ def run_window(out_dir: str, v: Dict[str, dict]) -> List[str]:
         ("neither the panel nor the frame in any frame", ok),
         ("mark, pause, resume from the panel", {"mark", "pause", "resume"} <= set(types)),
         ("one target event (the cancelled change leaves none)", types.count("target") == 1),
+        # The run presses Esc only on the recorder's own picker: the IS gets Tab, ↓ and Enter.
+        ("the keys of the IS and not the Esc of the picker",
+         [e["keys"] for e in events if e["type"] == "key"] == ["Tab", "ArrowDown", "Enter"]),
         ("frames of one size", len({(f["size"]["w"], f["size"]["h"]) for f in frames}) == 1),
     ]
     return report(data, checks)
@@ -490,12 +495,125 @@ def run_screen(out_dir: str, v: Dict[str, dict]) -> List[str]:
     return report(data, checks)
 
 
+def run_pause_place(out_dir: str, v: Dict[str, dict]) -> List[str]:
+    """Pause must not move the panel, though "Продолжить" makes the card wider.
+
+    The target stands at the top of the screen with its left edge just right of the panel's
+    card: the card of a recording fits at the top centre, the wider card of a pause would
+    touch the target. The panel used to look for a new place then and land at the bottom of
+    the screen; it must stay in its row, step aside if need be, and come back on resume.
+    """
+    mon = conn.monitors()[0]
+    centre = mon[0] + mon[2] / 2.0
+    narrow = L.panel(ui.measurer(SCALE), v["recording"]).card[0] * SCALE
+    wide = L.panel(ui.measurer(SCALE), v["paused"]).card[0] * SCALE
+    margin = int(math.ceil((S.FRAME_OFFSET + S.FRAME_WIDTH) * SCALE + 2))
+    wanted = int(centre + (narrow + wide) / 4.0)  # the left edge of the room kept around the target
+    x = wanted + margin
+    fixture = None
+    for _ in range(3):
+        if fixture is not None:
+            fixture.terminate()
+        fixture, info = start_fixture(out_dir, "fixture-pause", x, int(40 * SCALE), place=True, width=300)
+        r = fixture_rect(info["window"])
+        miss = (r[0] - margin) - wanted
+        if abs(miss) <= 2:
+            break
+        x -= miss
+    keep_left = r[0] - margin
+    setup = centre + narrow / 2.0 <= keep_left < centre + wide / 2.0 and r[1] - margin < mon[1] + 80 * SCALE
+    print("pause place: cards %.0f / %.0f px, room kept from x=%d, target %s" % (narrow, wide, keep_left, r))
+    proc = launch(out_dir, "приёмка-пауза", config="config-pause")
+    notes: List[Tuple[str, bool]] = [("the target is set where the wider card would touch it", setup)]
+    inside = (r[0] + r[2] // 2, r[1] + r[3] - 40)
+    try:
+        xdo("mousemove", str(inside[0]), str(inside[1]))
+        wait_window(proc.pid, "picker")
+        time.sleep(0.8)
+        click(*inside)
+        wait_window(proc.pid, "panel")
+        wait_window(proc.pid, "picker", present=False)
+        time.sleep(0.8)
+        recording = recorder_windows(proc.pid)["panel"]
+        click(*panel_point(proc.pid, v["recording"], "pause"))
+        time.sleep(1.0)
+        paused = recorder_windows(proc.pid)["panel"]
+        click(*panel_point(proc.pid, v["paused"], "resume"))
+        time.sleep(1.0)
+        resumed = recorder_windows(proc.pid)["panel"]
+        print("  panel: recording %s, paused %s, resumed %s" % (recording, paused, resumed))
+        notes.append(("pause keeps the panel in its row", paused[1] == recording[1]))
+        notes.append(("the paused panel does not cover the target", outside(paused, r)))
+        notes.append(("resume puts the panel back where it stood", resumed == recording))
+        hotkey(proc.pid, v, "d")
+        wait_bundle(os.path.join(out_dir, "приёмка-пауза.recording.zip"), 30)
+        key("Escape")
+        proc.wait(10)
+    finally:
+        output = finish(proc)
+        fixture.terminate()
+    if output.strip():
+        print(output)
+    for name, ok in notes:
+        print("  [%s] %s" % ("ok" if ok else "FAIL", name))
+    return [name for name, ok in notes if not ok]
+
+
+def run_picker_escape(out_dir: str, v: Dict[str, dict]) -> List[str]:
+    """Esc on the first picker closes the recorder, also when the keyboard was held at its start.
+
+    KDE holds the keyboard for a moment after its "trust this launcher?" question, and the
+    picker's single attempt to take it came too early. A helper grabs the keyboard for 1.5 s
+    while the recorder starts; Esc is pressed after the helper lets go.
+    """
+    holder = subprocess.Popen([sys.executable, "-c", HOLD_KEYBOARD, ROOT])
+    time.sleep(0.5)
+    proc = launch(out_dir, "приёмка-esc", config="config-esc")
+    try:
+        wait_window(proc.pid, "picker")
+        holder.wait(10)
+        time.sleep(0.5)
+        key("Escape")
+        try:
+            proc.wait(5)
+            closed = proc.returncode == 0
+        except subprocess.TimeoutExpired:
+            closed = False
+    finally:
+        output = finish(proc)
+        if holder.poll() is None:
+            holder.terminate()
+    if output.strip():
+        print(output)
+    name = "Esc on the first picker closes the recorder after a keyboard grab elsewhere"
+    print("  [%s] %s" % ("ok" if closed else "FAIL", name))
+    return [] if closed else [name]
+
+
+#: A program that holds the keyboard for 1.5 s, as KDE does right after its launch question.
+HOLD_KEYBOARD = """
+import sys, time
+sys.path.insert(0, sys.argv[1])
+from skillum_recorder.backends import xlib as X
+from skillum_recorder.backends.x11 import Connection
+conn = Connection()
+for _ in range(100):
+    if X.x11.XGrabKeyboard(conn.dpy, conn.root, True, X.GrabModeAsync, X.GrabModeAsync, X.CurrentTime) == X.GrabSuccess:
+        break
+    time.sleep(0.01)
+X.x11.XSync(conn.dpy, False)
+time.sleep(1.5)
+X.x11.XUngrabKeyboard(conn.dpy, X.CurrentTime)
+X.x11.XSync(conn.dpy, False)
+"""
+
+
 # -- the compositor ------------------------------------------------------------------------
 
 #: How long the compositor must keep its state before the run starts. After
 #: ``Compositing.suspend`` KWin keeps the compositor selection until the next input event,
 #: so a run started right after it begins with the compositor and loses it at the first
-#: move of the pointer. The run moves the pointer first and then waits this long.
+#: move of the pointer. The run keeps moving the pointer until the state holds this long.
 STABLE_S = 3.0
 
 #: The longest wait for a stable compositor.
@@ -518,11 +636,13 @@ class CompositorWatch:
     @staticmethod
     def wait_stable() -> bool:
         """Wait until the compositor keeps its state for :data:`STABLE_S`; return the state."""
-        xdo("mousemove", "40", "40", "mousemove", "80", "80")
-        time.sleep(0.3)
         state, since = ui.composited(), time.time()
         end = since + STABLE_MAX_S
+        moves = 0
         while time.time() < end and time.time() - since < STABLE_S:
+            if moves % 5 == 0:  # an input event every half second lets KWin finish its change
+                xdo("mousemove", str(40 + moves % 2 * 40), "40")
+            moves += 1
             time.sleep(0.1)
             now = ui.composited()
             if now != state:
@@ -572,7 +692,7 @@ def main() -> int:
     v = views()
     problems: List[str] = []
     try:
-        for run in (run_window, run_region, run_screen):
+        for run in (run_window, run_region, run_screen, run_pause_place, run_picker_escape):
             print("==", run.__name__)
             problems += run(out_dir, v)
     except TimeoutError as error:

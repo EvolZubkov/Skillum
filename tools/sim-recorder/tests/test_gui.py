@@ -241,6 +241,24 @@ class ControllerTest(unittest.TestCase):
         self.finish(c)
         self.assertFalse([e for e in self.journal_bundle(c)["events"] if e["type"] == "click"])
 
+    def test_keys_of_a_change_of_target_are_not_the_walkthrough(self) -> None:
+        # Esc closes the picker of "Сменить цель" before the next poll takes it from the
+        # input queue: the recording is on again by then, and the key used to land in it.
+        c = self.make(input=[{"kind": "key_down", "t": 1050, "name": "Escape"},
+                             {"kind": "key_up", "t": 1150, "name": "Escape"},
+                             {"kind": "key_down", "t": 1700, "name": "Tab"}])
+        c.picked("window", (100, 50, 40, 20), 1)
+        self.run_for(c, 1000)
+        c.action("target")
+        self.assertEqual(self.surface.picker is not None, True)
+        self.backend.wait(100)
+        c.key("Escape")
+        self.assertEqual(self.surface.panel["state"], RECORDING)
+        self.run_for(c, 1000)
+        self.finish(c)
+        keys = [e["keys"] for e in self.journal_bundle(c)["events"] if e["type"] == "key"]
+        self.assertEqual(keys, ["Tab"])
+
     def test_target_closed_opens_the_picker_paused(self) -> None:
         c = self.make(input=[{"kind": "target_closed", "t": 1000}])
         c.picked("window", (100, 50, 40, 20), 1)

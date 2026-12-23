@@ -106,6 +106,8 @@ class Recorder:
         self.ignore = ignore
         self.done = False
         self.target_closed = False
+        #: Input up to this time belongs to the recorder's picker, not to the walkthrough.
+        self.quiet_until = -1
         #: Lines for the terminal mode about what just happened, oldest first.
         self.notices: List[str] = []
 
@@ -121,6 +123,8 @@ class Recorder:
         """Route one input event to the session or to a recorder command."""
         s = self.session
         if event.kind in (CLICK, WHEEL) and self.ignore is not None and self.ignore(event.x, event.y):
+            return
+        if event.kind in (CLICK, WHEEL, KEY_DOWN, KEY_UP) and event.t <= self.quiet_until:
             return
         if event.kind == CLICK:
             s.click(event.t, event.x, event.y, event.button, event.double)

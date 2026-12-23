@@ -151,8 +151,8 @@ class Fixture:
         while True:
             x11.XNextEvent(self.d, ctypes.byref(event))
 
-    def run(self, x: int, y: int, report: str, place: bool = False) -> None:
-        main = self.make(x, y, 600, 420, 0xDDDDDD, "Стенд рекордера", "NORMAL", place=place)
+    def run(self, x: int, y: int, report: str, place: bool = False, width: int = 600) -> None:
+        main = self.make(x, y, width, 420, 0xDDDDDD, "Стенд рекордера", "NORMAL", place=place)
         self.windows["main"] = main
         x11.XMapRaised(self.d, main)
         x11.XSync(self.d, 0)
@@ -239,12 +239,13 @@ def main() -> None:
     parser.add_argument("--x", type=int, default=200)
     parser.add_argument("--y", type=int, default=150)
     parser.add_argument("--place", action="store_true", help="ask the window manager to keep --x and --y")
+    parser.add_argument("--width", type=int, default=600, help="a narrower window clips the controls on the right")
     args = parser.parse_args()
     fixture = Fixture()
     if args.toast:
         fixture.toast(args.x, args.y, args.report)
     else:
-        fixture.run(args.x, args.y, args.report, args.place)
+        fixture.run(args.x, args.y, args.report, args.place, args.width)
 
 
 if __name__ == "__main__":
