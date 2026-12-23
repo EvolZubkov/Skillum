@@ -18,6 +18,7 @@ import type { Box, FieldDef, FieldPlacement, Scenario, Scene, Variant } from "@s
 import type { AnswerRuleSet } from "@shared/answer-check/rules";
 import { describeNumericRule } from "@shared/answer-check/describe";
 import { applyMask } from "@shared/sim/mask";
+import { DEFAULT_TEXT } from "@shared/sim/field-look";
 import {
   alignMark, distributeRows, isFieldOnScene, setChoiceView, setFieldPlaceProps, setFieldProps, setPlaceField,
 } from "../document/fields";
@@ -572,7 +573,7 @@ function MarkLook(p: MarkLookProps) {
             <Input size="s" aria-label="Размер, % рамки" disabled title={LATER} value="" placeholder="—" onChange={() => {}} />
           </FormField>
           <FormField label="Цвет">
-            <ColorPicker value={place.style?.color ?? "#16181D"} aria-label="Цвет значка" disabled title={LATER} onChange={() => {}} />
+            <ColorPicker value={place.style?.color ?? DEFAULT_TEXT.color} aria-label="Цвет значка" disabled title={LATER} onChange={() => {}} />
           </FormField>
           <FormField label="Форма рамки">
             <Select size="s" fullWidth aria-label="Форма рамки" disabled title={LATER} value={p.check ? "round" : "circle"} options={[{ value: "circle", label: "Круг" }, { value: "rect", label: "Прямоугольник" }, { value: "round", label: "Скругление" }]} onChange={() => {}} />
