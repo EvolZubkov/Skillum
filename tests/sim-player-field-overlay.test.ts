@@ -87,7 +87,7 @@ describe("закрытый список: рамка и фон места", () =>
   it("без cover список пишет одну подпись, как раньше", () => {
     const pick = mount(scenario())<HTMLElement>('.tbsim__pick[aria-label="Город"]');
     expect(pick.classList.contains("is-framed")).toBe(false);
-    expect(pick.style.background).toBe("");
+    expect(pick.style.backgroundImage).toBe("");
   });
 
   it("с cover рисует рамку и фон, фон не заходит в полосу кнопки — по умолчанию высота места", () => {
@@ -95,8 +95,11 @@ describe("закрытый список: рамка и фон места", () =>
     expect(pick.classList.contains("is-framed")).toBe(true);
     expect(pick.style.borderColor).toBe("transparent");
     // 300 wide, border 2 on each side (the default), band 40: the background stops at 256 px.
-    expect(pick.style.background).toContain("256px");
+    expect(pick.style.backgroundImage).toContain("256px");
     expect(pick.style.paddingRight).toBe("52px");
+    // The background stays inside the border and does not tile: the screenshot's border shows through a transparent one.
+    expect(pick.style.backgroundClip).toBe("padding-box");
+    expect(pick.style.backgroundRepeat).toBe("no-repeat");
   });
 
   it("пустой список показывает текст в пустом поле цветом из вида системы; выбор его заменяет", () => {
@@ -140,7 +143,7 @@ describe("текст в пустом поле у текстового поля",
 
   it("полоса справа у текстового поля: фон короче, текст в неё не заходит", () => {
     const topic = mount(scenario())<HTMLInputElement>('.tbsim__input[aria-label="Тема"]');
-    expect(topic.style.background).toContain("256px");
+    expect(topic.style.backgroundImage).toContain("256px");
     expect(topic.style.paddingRight).toBe("52px");
   });
 });
