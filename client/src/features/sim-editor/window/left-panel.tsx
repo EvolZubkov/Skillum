@@ -16,6 +16,7 @@
 import { useState, type ReactNode } from "react";
 import { Button, IconButton, Tabs, Text, Tooltip, Tree, type TreeNodeData } from "@skillum/ui-kit";
 import type { MediaItem, Scenario } from "@shared/sim/contract";
+import { elementMediaIds } from "@shared/sim/scroll";
 import { CommitInput } from "../inspector/fields";
 import { draggingFiles, draggingMedia, MEDIA_DRAG, startMediaDrag } from "../gallery/gallery-view";
 import { childFolders, imagesIn } from "../gallery/media-model";
@@ -103,7 +104,7 @@ export function scenesPerImage(s: Scenario): Map<string, number> {
   const out = new Map<string, number>();
   for (const v of s.variants) {
     for (const sc of v.scenes) {
-      for (const media of new Set((sc.elements ?? []).map((e) => e.media))) out.set(media, (out.get(media) ?? 0) + 1);
+      for (const media of new Set((sc.elements ?? []).flatMap(elementMediaIds))) out.set(media, (out.get(media) ?? 0) + 1);
     }
   }
   return out;

@@ -24,7 +24,7 @@ export interface SceneDiff {
 
 /** The box an element occupies, with the image size filling the gaps. */
 export function elementBox(el: SceneElement, media: Map<string, MediaItem>): { x: number; y: number; w: number; h: number } {
-  const m = media.get(el.media);
+  const m = el.media !== undefined ? media.get(el.media) : undefined;
   return { x: el.x, y: el.y, w: el.w ?? m?.w ?? 0, h: el.h ?? m?.h ?? 0 };
 }
 
@@ -89,7 +89,8 @@ export function fieldStacking(
 }
 
 function same(a: SceneElement, b: SceneElement, media: Map<string, MediaItem>): boolean {
-  if (a.media !== b.media) return false;
+  if (a.media !== b.media || a.scroll !== b.scroll) return false;
+  if ((a.tiles ?? []).join("\n") !== (b.tiles ?? []).join("\n")) return false;
   const x = elementBox(a, media);
   const y = elementBox(b, media);
   return x.x === y.x && x.y === y.y && x.w === y.w && x.h === y.h;

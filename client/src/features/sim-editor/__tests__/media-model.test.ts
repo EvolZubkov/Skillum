@@ -139,6 +139,14 @@ describe("изображения", () => {
     expect(deleteMedia(s, "img-10")!.media.some((m) => m.id === "img-10")).toBe(false);
   });
 
+  it("плитка панорамы — используемое изображение (шаг 10)", () => {
+    const s = base();
+    const sc = s.variants[0].scenes[1];
+    sc.elements = [...(sc.elements ?? []), { id: "rows", scroll: "y", tiles: ["img-10", "img-11"], x: 0, y: 0, w: 960, h: 400 }];
+    expect(mediaUses(s, "img-11").map((u) => u.title)).toEqual(["Карточка"]);
+    expect(deleteMedia(s, "img-11")).toBeNull();
+  });
+
   it("изображение на сцене в дереве — новая сцена после неё со скриншотом", () => {
     const s = base();
     const r = sceneFromMedia(s, D, "scene-1", "img-11", 2)!;

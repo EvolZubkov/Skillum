@@ -469,7 +469,7 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     const d = diffScenes(drawn, scene, media);
     for (const id of d.remove) { nodes.get(id)?.remove(); nodes.delete(id); }
     for (const el of d.add) {
-      const m = media.get(el.media);
+      const m = el.media !== undefined ? media.get(el.media) : undefined;
       const img = h(doc, "img", "tbsim__el");
       img.alt = "";
       img.draggable = false;
@@ -945,7 +945,7 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     if (view.root !== null) {
       const frame = view.rootItems.find((f) => f.item === view.root);
       const under = frame ? elementUnder(frame) : null;
-      if (frame) highlight(view.menu, frame, under ? { media: under.media, ...elementBox(under, media) } : null);
+      if (frame) highlight(view.menu, frame, under?.media !== undefined ? { media: under.media, ...elementBox(under, media) } : null);
     }
     for (const level of view.levels) {
       const m = media.get(level.media);

@@ -9,6 +9,7 @@
  * one edit — a whole upload batch included.
  */
 import type { MediaFolder, MediaItem, Scenario } from "@shared/sim/contract";
+import { elementUses } from "@shared/sim/scroll";
 import { addScene, BACKGROUND_ELEMENT_ID, type Created, type Screenshot } from "../document/commands";
 import { freeTitle, maxSerial, nextMediaId } from "../document/ids";
 import { withSceneOf } from "../document/objects";
@@ -136,7 +137,7 @@ export function mediaUses(s: Scenario, media: string): MediaUse[] {
   const out: MediaUse[] = [];
   for (const v of s.variants) {
     for (const sc of v.scenes) {
-      if ((sc.elements ?? []).some((e) => e.media === media)) out.push({ device: v.id, scene: sc.id, title: sc.title ?? sc.id });
+      if ((sc.elements ?? []).some((e) => elementUses(e, media))) out.push({ device: v.id, scene: sc.id, title: sc.title ?? sc.id });
     }
   }
   return out;

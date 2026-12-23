@@ -373,7 +373,7 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
   const sceneOrder = [...path, ...off];
   const layerName = (scene: Scene | undefined, id: string) => {
     const el = (scene?.elements ?? []).find((e) => e.id === id);
-    return (el && mediaById.get(el.media)?.title) || id;
+    return (el?.media !== undefined && mediaById.get(el.media)?.title) || id;
   };
   const stateOf = (id: string, visible: string[], points: Array<[number, number]>, runsCount: number): MissMapScene => {
     const scene = scenes.get(id);
@@ -393,7 +393,7 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
       layers: (scene?.elements ?? [])
         .filter((el) => visible.includes(el.id))
         .flatMap((el) => {
-          const media = mediaById.get(el.media);
+          const media = el.media !== undefined ? mediaById.get(el.media) : undefined;
           return media ? [{ file: media.file, x: el.x, y: el.y, w: el.w ?? media.w, h: el.h ?? media.h }] : [];
         }),
       points,

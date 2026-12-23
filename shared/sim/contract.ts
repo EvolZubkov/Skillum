@@ -494,19 +494,37 @@ export interface ConsolePlacement extends Box {
 
 // ── Scene ───────────────────────────────────────────────────────────────────
 
-/** An image placed on a scene. Array order is the layer order: later is on top. */
+/** The axis a scrolling element scrolls along (v2-design.md, subsection 1.4). */
+export type ScrollAxis = "y" | "x";
+
+/**
+ * An image placed on a scene. Array order is the layer order: later is on top.
+ *
+ * A SCROLLING element (step 10, v2-design.md, subsection 1.4; exchange-format.md, section 5.2) has
+ * `scroll` and `tiles` instead of `media`: its `x, y, w, h` (required then) are the FRAME — the
+ * window on the scene — and the PANORAMA behind it is the tiles laid end to end along the axis, each
+ * within the image limits. The tiles share one cross size, equal to the frame's. Zones with `in`
+ * lie inside the panorama, in its coordinates.
+ */
 export interface SceneElement {
   id: string;
-  media: string;
+  /** The image of a plain element; absent on a scrolling one, which has `tiles`. */
+  media?: string;
   x: number;
   y: number;
-  /** Defaults to the image's own size. */
+  /** Defaults to the image's own size; required on a scrolling element — the frame. */
   w?: number;
   h?: number;
   /** Hidden at first (decision 75). */
   hidden?: boolean;
   /** Casts the shadow of `look.shadow` (decision 109). */
   shadow?: boolean;
+  /** The element scrolls inside its frame along this axis; then `tiles` replace `media`. */
+  scroll?: ScrollAxis;
+  /** The panorama of a scrolling element: images laid end to end along the axis, first to last. */
+  tiles?: string[];
+  /** The scroll position on the element's first appearance, panorama pixels along the axis; default 0. */
+  start?: number;
 }
 
 /** What a zone has besides its shape. */
@@ -520,6 +538,12 @@ export interface ZoneExtras extends Reactions {
   drop?: string;
   /** The element the zone belongs to: active only while the element is visible. */
   element?: string;
+  /**
+   * The scrolling element the zone lies in (step 10): the shape is in the element's panorama, and the
+   * zone is active only while the element is visible AND the zone is seen in the frame. Replaces
+   * `element`: a zone has one or the other.
+   */
+  in?: string;
   hidden?: boolean;
   /** Copyable text; such a zone has no reactions. */
   copyText?: string;

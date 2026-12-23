@@ -353,7 +353,7 @@ export function ElementPanel(p: ElementPanelProps) {
   const sc = scene.id;
   const el = scene.elements?.find((e) => e.id === element);
   if (!el) return null;
-  const media = scenario.media.find((m) => m.id === el.media);
+  const media = el.media !== undefined ? scenario.media.find((m) => m.id === el.media) : undefined;
   const box = frameOf(scenario, scene, { kind: "element", id: element });
   const lines = affectsOf(scenario, scene, element);
   const go = (src: ReactionSource) => () => p.onSelect(sourceSelection(d, sc, eventOfSource(src)));
@@ -362,7 +362,7 @@ export function ElementPanel(p: ElementPanelProps) {
       <FormField label="Изображение">
         <div className="ou-stack ou-stack--gap-2">
           <FileItem
-            name={imageName(media?.title ?? media?.file ?? el.media)}
+            name={imageName(media?.title ?? media?.file ?? el.media ?? el.id)}
             meta={media ? `${media.w} × ${media.h}` : undefined}
             kind="img"
             thumb={media ? <img className="tb-simed-thumb" src={media.file} alt="" /> : undefined}

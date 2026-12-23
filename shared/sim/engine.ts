@@ -1095,7 +1095,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
       if (b && placeActive(p) && inBox(b, x, y)) objects.push(`field:${p.field}`);
     }
     for (const e of (current.elements ?? []).slice().reverse()) {
-      const img = mediaById.get(e.media);
+      const img = e.media !== undefined ? mediaById.get(e.media) : undefined;
       if (isVisible(e.id) && inBox({ x: e.x, y: e.y, w: e.w ?? img?.w ?? 0, h: e.h ?? img?.h ?? 0 }, x, y)) objects.push(`element:${e.id}`);
     }
     objects.push("scene");

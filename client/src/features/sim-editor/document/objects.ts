@@ -595,6 +595,10 @@ export function replaceElementMedia(s: Scenario, device: string, scene: string, 
     const next: SceneElement = { ...e, media };
     delete next.w;
     delete next.h;
+    // One image in place of a panorama makes the element a plain one again.
+    delete next.scroll;
+    delete next.tiles;
+    delete next.start;
     if (frame) Object.assign(next, { x: Math.round(frame.x), y: Math.round(frame.y), w: Math.round(frame.w), h: Math.round(frame.h) });
     return next;
   });

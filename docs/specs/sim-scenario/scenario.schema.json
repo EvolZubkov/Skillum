@@ -748,7 +748,7 @@
     },
     "element": {
       "type": "object",
-      "required": ["id", "media", "x", "y"],
+      "required": ["id", "x", "y"],
       "properties": {
         "id": {"$ref": "#/$defs/id"},
         "media": {"$ref": "#/$defs/id"},
@@ -757,9 +757,19 @@
         "w": {"type": "integer", "minimum": 1},
         "h": {"type": "integer", "minimum": 1},
         "hidden": {"type": "boolean"},
-        "shadow": {"type": "boolean"}
+        "shadow": {"type": "boolean"},
+        "scroll": {"enum": ["y", "x"]},
+        "tiles": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 1},
+        "start": {"type": "integer", "minimum": 0}
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {"required": ["scroll"]},
+          "then": {"required": ["tiles", "w", "h"], "not": {"required": ["media"]}},
+          "else": {"required": ["media"], "not": {"anyOf": [{"required": ["tiles"]}, {"required": ["start"]}]}}
+        }
+      ]
     },
     "zone": {
       "type": "object",
@@ -778,6 +788,7 @@
         "hoverMs": {"type": "integer", "minimum": 0},
         "drop": {"$ref": "#/$defs/id"},
         "element": {"$ref": "#/$defs/id"},
+        "in": {"$ref": "#/$defs/id"},
         "hidden": {"type": "boolean"},
         "copyText": {"type": "string"},
         "cost": {"type": "number", "minimum": 0},
@@ -811,7 +822,8 @@
         {
           "if": {"required": ["copyText"]},
           "then": {"not": {"anyOf": [{"required": ["branches"]}, {"required": ["otherwise"]}]}}
-        }
+        },
+        {"not": {"required": ["in", "element"]}}
       ]
     },
     "key": {

@@ -155,6 +155,13 @@ describe("видимость, тень, изображение", () => {
     const b = replaceElementMedia(s, D, S1, "bg", "img-menu", { x: 0, y: 60, w: 1920, h: 1080 })!;
     expect(scene(b).elements![0]).toEqual({ id: "bg", media: "img-menu", x: 0, y: 60, w: 1920, h: 1080 });
   });
+
+  it("одно изображение вместо панорамы делает элемент обычным (шаг 10)", () => {
+    const s = withDialog();
+    scene(s).elements![1] = { id: "el-1", scroll: "y", tiles: ["img-menu", "img-dlg"], start: 40, x: 600, y: 400, w: 350, h: 200 };
+    const a = replaceElementMedia(s, D, S1, "el-1", "img-menu")!;
+    expect(scene(a).elements![1]).toEqual({ id: "el-1", media: "img-menu", x: 600, y: 400 });
+  });
 });
 
 describe("слои элементов (решение 120)", () => {
