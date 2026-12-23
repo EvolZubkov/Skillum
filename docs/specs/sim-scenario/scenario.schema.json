@@ -966,10 +966,22 @@
         "id": {"$ref": "#/$defs/id"},
         "scene": {"$ref": "#/$defs/id"},
         "on": {"$ref": "#/$defs/eventRef"},
-        "when": {"$ref": "#/$defs/when"},
+        "when": {
+          "description": "Условие вехи. У вехи команды консоли — как у ветки реакции: строки с «не», группы all внутри any (решение владельца 2026-12-23); у прочих вех — как у проверки цели, exchange-format.md 6.2.",
+          "anyOf": [{"$ref": "#/$defs/when"}, {"$ref": "#/$defs/reactionWhen"}]
+        },
         "via": {"enum": ["pointer", "keyboard", "type", "paste"]}
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {"required": ["on"], "properties": {"on": {"type": "object", "required": ["console"]}}},
+          "else": {
+            "if": {"properties": {"when": {"$ref": "#/$defs/reactionWhen"}}},
+            "then": {"properties": {"when": {"$ref": "#/$defs/when"}}}
+          }
+        }
+      ]
     },
     "route": {
       "type": "object",

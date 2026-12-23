@@ -116,6 +116,17 @@ describe("маршрут в прогоне: вехи и ловушки на ко
     expect(r.events.find((e) => e.type === "command" && e.command === "ip/address")).toMatchObject({ step: "progress" });
   });
 
+  it("условие вехи с «не» (решение 2026-12-23): interface eth1 веху не засчитывает, interface eth0 — засчитывает", () => {
+    const ms: Route["milestones"] = [{ id: "m1", on: { console: "router", command: "interface" }, when: { not: { line: "eth1" } } }];
+    const pass = (line: string) => {
+      const run = createRun(scenario([route(ms)], ipSet), { now: () => 0 });
+      for (const l of ["enable", "cisco", "configure terminal", line]) run.sendLine("router", l);
+      return run.routes()[0].passed;
+    };
+    expect(pass("interface eth1")).toEqual([]);
+    expect(pass("interface eth0")).toEqual(["m1"]);
+  });
+
   it("ловушка на команде консоли — провал маршрута с её ошибкой", () => {
     const run = createRun(scenario([route([{ id: "m1", on: { console: "router", command: "ip/address" } }], {
       traps: [{ scene: "term", on: { console: "router", command: "enable", mode: "user" }, error: "Без пароля" }],
