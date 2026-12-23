@@ -38,7 +38,7 @@ import {
   moveZoneInList, pasteObjects as pasteObjects0, renameElement, sceneOf, setFrame, setHidden, setShadow, setZonePoints, setZoneProps, type LayerMove,
   type ObjectRef,
 } from "../document/objects";
-import { longAxis, scrollElementWithNew, setTiles } from "../document/scroll-objects";
+import { longAxis, scrollElementWithNew, setTiles, stitchedWithNew } from "../document/scroll-objects";
 import { ScrollPasteDialog, type LongPasteMode } from "../media/scroll-paste-dialog";
 import { loadImageFile, sliceImage, tileName, type LoadedImage } from "../media/slice";
 import { MAX_IMAGE_SIDE } from "@shared/sim/limits";
@@ -81,7 +81,8 @@ import { folderMenu, imageMenu, TILE_SIZES, type TileSize } from "../gallery/men
 import { MoveDialog } from "../gallery/move-dialog";
 import { PreviewModal } from "../gallery/preview-modal";
 import { FragmentDialog, type FragmentResult } from "../fragment/fragment-dialog";
-import { pngFile } from "../fragment/encode";
+import { pixelsCanvas, pngFile } from "../fragment/encode";
+import { StitchDialog, type StitchOutcome } from "../media/stitch-dialog";
 import { fragmentSource, placeFragment, setMarkImage, type FragmentTarget, type MarkState } from "../fragment/target";
 import { copyImageToClipboard, imageFileOf, PASTE_NONE, pasteRefusal, readClipboardImage } from "../media/clipboard";
 import { FitDialog, STAY_WARNING } from "../media/fit-dialog";
@@ -816,6 +817,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   // Replacing and inserting images: the window of the way to fit, the gallery pick, the target of the file input.
   const [fit, setFit] = useState<FitAsk | null>(null);
   // A long image waiting for the way to put it on the scene (step 10, card 18.1).
+  // «Собрать панораму…» of an element and «Вставка › Панорама из скриншотов…» (step 10, cards 18.6–18.8).
+  const [stitching, setStitching] = useState<{ device: string; scene: string; element: string | null; wantShot: boolean } | null>(null);
   const [longPaste, setLongPaste] = useState<{ p: InsertPlace; file: File; title: string; image: LoadedImage; axis: "x" | "y"; at: Point } | null>(null);
   const [picking, setPicking] = useState<Exclude<PickFor, { kind: "media" }> | null>(null);
   const pickFor = useRef<PickFor | null>(null);
@@ -1326,6 +1329,46 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     } finally {
       URL.revokeObjectURL(lp.image.src);
     }
+  };
+  /**
+   * «Создать элемент» of the stitching window (card 18.7): the panorama is cut into tiles in the browser, the tiles — and
+   * for «Вставка» on a scene without a screenshot, the still part of the screen — are stored as uploads are and go with
+   * the element into one edit. The tiles go to the folder of the element's image, else to the open gallery folder. A
+   * file the upload refuses stops it, and the window stays open.
+   *
+   * @param o - The panorama, its area, axis and name.
+   * @returns Whether the panorama was placed.
+   */
+  const placeStitched = async (o: StitchOutcome): Promise<boolean> => {
+    const t = stitching;
+    if (!t) return false;
+    const fail = (description: string) => { toast({ tone: "error", title: "Панорама не создана", description }); return false; };
+    const board = pixelsCanvas(o.panorama);
+    if (!board) return fail("Браузер не дал холст для панорамы");
+    const files = await sliceImage({ img: board, w: o.panorama.width, h: o.panorama.height }, o.axis, MAX_IMAGE_SIDE, o.name);
+    if (!files) return fail("Браузер не смог записать плитки");
+    const shots: Screenshot[] = [];
+    for (const [i, f] of files.entries()) {
+      const shot = await storeImage(f, tileName(o.name, i));
+      if (!shot) return false;
+      shots.push(shot);
+    }
+    let still: Screenshot | undefined;
+    if (o.sceneShot) {
+      const file = await pngFile(o.sceneShot, `${o.name} · экран`);
+      if (!file) return fail("Браузер не смог записать скриншот сцены");
+      const shot = await storeImage(file, `${o.name} · экран`);
+      if (!shot) return false;
+      still = shot;
+    }
+    const doc = stRef.current.history.present;
+    const el = t.element ? sceneOf(doc, t.device, t.scene)?.elements?.find((e) => e.id === t.element) : undefined;
+    const folder = doc.media.find((m) => m.id === (el?.tiles?.[0] ?? el?.media))?.folder ?? openG;
+    const r = stitchedWithNew(doc, t.device, t.scene, t.element, shots, o.area, o.axis, folder, still);
+    if (!r) return fail("Элемента или сцены больше нет");
+    apply(t.element ? "Собрать панораму" : "Вставить панораму", () => r.scenario, selectionOf(t.device, t.scene, r.created[0]));
+    setStitching(null);
+    return true;
   };
   /** A new element from an image of the gallery. */
   const insertMedia = (p: InsertPlace, media: string) => {
@@ -2225,6 +2268,11 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "insertZoneRect": setView("scene"); insertZoneAt("rect", hit?.at ?? null); return;
       case "insertZoneEllipse": setView("scene"); insertZoneAt("ellipse", hit?.at ?? null); return;
       case "insertZonePolygon": setView("scene"); setTool("polygon"); return;
+      case "insertPanorama": {
+        const p = insertPlace();
+        if (p) setStitching({ device: p.device, scene: p.scene, element: null, wantShot: !sceneOf(stRef.current.history.present, p.device, p.scene)?.elements?.length });
+        return;
+      }
       case "insertFieldPlace": setView("scene"); insertFieldPlaceAt(hit?.at ?? null); return;
       case "toolField": setTool("field"); return;
       case "showFields": setShowFields((v) => !v); return;
@@ -3571,6 +3619,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
               onFieldOption={setFieldOption}
               onPickListImage={() => { if (sel?.kind === "fieldPlace") setListPick({ device: sel.device, scene: sel.scene, field: sel.field }); }}
               onFragment={setFragment}
+              onStitch={(device, scene, element) => setStitching({ device, scene, element, wantShot: false })}
               onPickMark={(state) => { if (sel?.kind === "fieldPlace") setMarkPick({ device: sel.device, scene: sel.scene, field: sel.field, state }); }}
               pendingPlace={pendingPlace}
               onPickPending={placePending}
@@ -4017,6 +4066,17 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           />
         );
       })()}
+      {stitching && (
+        <StitchDialog
+          scenario={present}
+          element={stitching.element ?? undefined}
+          sceneTitle={sceneOf(present, stitching.device, stitching.scene)?.title ?? stitching.scene}
+          wantShot={stitching.wantShot}
+          mediaUrl={(f) => f}
+          onCreate={placeStitched}
+          onClose={() => setStitching(null)}
+        />
+      )}
       {longPaste && (
         <ScrollPasteDialog
           image={{ name: longPaste.file.name, src: longPaste.image.src, w: longPaste.image.w, h: longPaste.image.h }}

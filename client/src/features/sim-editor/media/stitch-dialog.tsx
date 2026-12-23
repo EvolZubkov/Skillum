@@ -1,0 +1,654 @@
+/**
+ * @module features/sim-editor/media/stitch-dialog
+ * @description The windows that stitch a panorama from a series of screenshots (step 10, cards 18.6–18.8).
+ *
+ * «Собрать панораму из скриншотов» (18.6) gathers the series: files from the disk and images of the gallery, ordered
+ * by file names and reordered by dragging; a frame of another size is refused with the reason, under two frames
+ * «Склеить» stays unavailable. The files are only read in the browser — neither they nor the frames of the gallery go
+ * into the scenario.
+ *
+ * «Склейка панорамы» (18.7, 18.8): on the left the frames with «в склейке» and how each joins the previous one, in the
+ * middle the panorama in a column with its seams — where the new rows of a frame begin — that the mouse drags and
+ * ↑↓ move by 1 px (with Shift by 10 px), on the right the name, the axis, the scrolled area — found by the shift of the
+ * rows, shown and corrected on the first frame or by numbers — with what is left out, and the selected seam: its shift,
+ * «Вернуть найденный сдвиг», the overlap and the share of matching rows, or the shifts of an ambiguous seam to choose
+ * from. A gap stops «Создать элемент»; an ambiguous seam and a spot of one frame only warn. The computations are the
+ * pure functions of `media/stitch`; this window only shows them.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Banner, Button, Checkbox, FileItem, FormField, IconButton, Input, ModalDialog, SegmentedControl, Select, Tag, Text,
+} from "@skillum/ui-kit";
+import type { Scenario, ScrollAxis } from "@shared/sim/contract";
+import { aboutSize, loadPixels, pixelsCanvas } from "../fragment/encode";
+import { FRAGMENT_ZOOMS, fragmentZoomStep } from "../fragment/fragment-dialog";
+import { moveFrame, resizeFrame, type FrameHandle } from "../fragment/frame";
+import { FrameFields, NumberField } from "../inspector/fields";
+import { Icon } from "../window/icons";
+import { PickDialog } from "./pick-dialog";
+import { loadImageFile } from "./slice";
+import { analyseSeries, fitSeams, matchAt, sceneShot, stitchSeries, type Pixels, type Rect, type SeriesAnalysis } from "./stitch";
+import {
+  frameMeta, insertByName, moveInSeries, resultLine, seamLabel, seriesName, seriesSize, stitchProblems, type SeriesFrame,
+} from "./stitch-series";
+
+/** What «Создать элемент» hands over. */
+export interface StitchOutcome {
+  name: string;
+  axis: ScrollAxis;
+  /** The scrolled area: the frame of the element, screen pixels. */
+  area: Rect;
+  panorama: Pixels;
+  /** The still part of the screen, for «Вставка» on a scene without a screenshot. */
+  sceneShot?: Pixels;
+}
+
+/** Props of {@link StitchDialog}. */
+export interface StitchDialogProps {
+  scenario: Scenario;
+  /** The element the window was opened for; absent — «Вставка › Панорама из скриншотов…». */
+  element?: string;
+  sceneTitle: string;
+  /** «Вставка» on a scene without a screenshot: the still part of the screen becomes it. */
+  wantShot: boolean;
+  mediaUrl: (file: string) => string;
+  /** Stores and places the panorama; `false` keeps the window open. */
+  onCreate: (r: StitchOutcome) => Promise<boolean>;
+  onClose: () => void;
+}
+
+let serial = 0;
+const nextKey = () => `frame-${(serial += 1)}`;
+
+/** The eight markers of the area on the first frame, with where each sits in it, percent. */
+const HANDLES: { h: FrameHandle; x: number; y: number }[] = [
+  { h: "nw", x: 0, y: 0 }, { h: "n", x: 50, y: 0 }, { h: "ne", x: 100, y: 0 }, { h: "e", x: 100, y: 50 },
+  { h: "se", x: 100, y: 100 }, { h: "s", x: 50, y: 100 }, { h: "sw", x: 0, y: 100 }, { h: "w", x: 0, y: 50 },
+];
+
+const pct = (v: number) => `${Math.round(v * 100)} %`;
+
+/**
+ * Reads files as frames of a series.
+ *
+ * @param files - The files.
+ * @returns The frames and the names of the files the browser did not read.
+ */
+async function readFiles(files: readonly File[]): Promise<{ frames: SeriesFrame[]; refused: string[] }> {
+  const frames: SeriesFrame[] = [];
+  const refused: string[] = [];
+  for (const file of files) {
+    const img = await loadImageFile(file);
+    if (img) frames.push({ key: nextKey(), name: file.name, src: img.src, w: img.w, h: img.h, own: true });
+    else refused.push(file.name);
+  }
+  return { frames, refused };
+}
+
+/** Where a strip left out of the stitch lies next to the area. */
+function sideOf(r: Rect, area: Rect): string {
+  if (r.x >= area.x + area.w) return "справа";
+  if (r.x + r.w <= area.x) return "слева";
+  if (r.y + r.h <= area.y) return "сверху";
+  return "снизу";
+}
+
+/** The windows of a stitch: the series first, then the stitch. */
+export function StitchDialog(p: StitchDialogProps) {
+  const [phase, setPhase] = useState<"pick" | "stitch">("pick");
+  const [frames, setFrames] = useState<SeriesFrame[]>([]);
+  const [refused, setRefused] = useState<string[]>([]);
+  const [picking, setPicking] = useState(false);
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const [px, setPx] = useState<Record<string, Pixels>>({});
+  const [off, setOff] = useState<ReadonlySet<string>>(new Set());
+  const [axisPick, setAxisPick] = useState<ScrollAxis | null>(null);
+  const [areaPick, setAreaPick] = useState<Rect | null>(null);
+  const [areaDraft, setAreaDraft] = useState<Rect | null>(null);
+  const [manual, setManual] = useState<Record<string, number>>({});
+  const [byHand, setByHand] = useState<ReadonlySet<string>>(new Set());
+  const [sel, setSel] = useState(0);
+  const [name, setName] = useState<string | null>(null);
+  const [zoom, setZoom] = useState<number | "fit">("fit");
+  const [viewW, setViewW] = useState(0);
+  const [size, setSize] = useState<string | undefined>(undefined);
+  const [analysis, setAnalysis] = useState<SeriesAnalysis | null>(null);
+  const [creating, setCreating] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const replaceInput = useRef<HTMLInputElement>(null);
+  const replaceKey = useRef<string | null>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const view = useRef<HTMLDivElement>(null);
+  const shotImg = useRef<HTMLImageElement>(null);
+  const seamDrag = useRef<{ i: number; key: string; start: number; from: number } | null>(null);
+  const areaDrag = useRef<{ handle: FrameHandle | null; from: [number, number]; start: Rect } | null>(null);
+
+  // The object addresses of the files are the window's: they go with it.
+  const owned = useRef<SeriesFrame[]>([]);
+  owned.current = frames;
+  useEffect(() => () => { for (const f of owned.current) if (f.own) URL.revokeObjectURL(f.src); }, []);
+
+  const addFiles = async (list: FileList | null) => {
+    if (!list?.length) return;
+    const r = await readFiles([...list]);
+    setRefused(r.refused);
+    if (r.frames.length) setFrames((now) => insertByName(now, r.frames));
+  };
+  const replaceFile = async (list: FileList | null) => {
+    const key = replaceKey.current;
+    replaceKey.current = null;
+    if (!list?.length || !key) return;
+    const r = await readFiles([list[0]]);
+    setRefused(r.refused);
+    const next = r.frames[0];
+    if (!next) return;
+    setFrames((now) => now.map((f) => {
+      if (f.key !== key) return f;
+      if (f.own) URL.revokeObjectURL(f.src);
+      return next;
+    }));
+  };
+  const removeFrame = (key: string) => setFrames((now) => now.filter((f) => {
+    if (f.key === key && f.own) URL.revokeObjectURL(f.src);
+    return f.key !== key;
+  }));
+
+  const sizes = seriesSize(frames);
+  const incl = frames.filter((f) => !off.has(f.key));
+  const inclKey = incl.map((f) => f.key).join("|");
+  const ready = phase === "stitch" && incl.length >= 2 && incl.every((f) => px[f.key]);
+  const pixels = useMemo(() => incl.map((f) => px[f.key]), [inclKey, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The pixels of the frames are read when the stitch opens and when a frame comes in.
+  useEffect(() => {
+    if (phase !== "stitch") return;
+    let live = true;
+    for (const f of frames) {
+      if (px[f.key]) continue;
+      void loadPixels(f.src).then((d) => { if (live && d) setPx((now) => ({ ...now, [f.key]: d })); });
+    }
+    return () => { live = false; };
+  }, [phase, frames]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The analysis takes a few hundred milliseconds: the window shows «Склеиваю кадры…» first.
+  useEffect(() => {
+    setAnalysis(null);
+    if (!ready) return undefined;
+    const t = setTimeout(() => setAnalysis(analyseSeries(pixels, axisPick ?? undefined)), 30);
+    return () => clearTimeout(t);
+  }, [ready, pixels, axisPick]);
+
+  const ok = analysis?.kind === "ok" ? analysis : null;
+  const axis: ScrollAxis = ok?.axis ?? axisPick ?? "y";
+  const area = areaPick ?? ok?.area ?? null;
+  const seams = useMemo(() => (ok && area ? (areaPick ? fitSeams(pixels, areaPick, axis) : ok.seams) : []), [ok, areaPick, axis, pixels]); // eslint-disable-line react-hooks/exhaustive-deps
+  const len = area ? (axis === "y" ? area.h : area.w) : 0;
+  const pairKey = (i: number) => `${incl[i]?.key}>${incl[i + 1]?.key}`;
+  const shifts = seams.map((s, i) => manual[pairKey(i)] ?? s.shift);
+  const shiftsKey = shifts.join(",");
+  const stitched = useMemo(
+    () => (ok && area && seams.length === pixels.length - 1 ? stitchSeries(pixels, area, axis, shifts) : null),
+    [ok, area?.x, area?.y, area?.w, area?.h, axis, shiftsKey, pixels], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const unresolved = seams.flatMap((s, i) => (s.ambiguous && manual[pairKey(i)] === undefined ? [i] : []));
+  const numbers = incl.map((f) => frames.indexOf(f) + 1);
+  const problems = stitched ? stitchProblems(numbers, stitched.gaps, unresolved, stitched.spots) : null;
+  const gapAfter = (i: number) => stitched?.gaps.find((g) => g.after === i);
+  const panoName = name ?? seriesName(frames.map((f) => f.name));
+  const seamSel = Math.min(sel, Math.max(0, seams.length - 1));
+
+  // The panorama is drawn into the canvas of the column; its weight comes a moment later.
+  useEffect(() => {
+    setSize(undefined);
+    if (!stitched || !canvas.current) return undefined;
+    pixelsCanvas(stitched.pixels, canvas.current);
+    const t = setTimeout(() => canvas.current?.toBlob((b) => { if (b) setSize(aboutSize(b.size)); }, "image/png"), 400);
+    return () => clearTimeout(t);
+  }, [stitched]);
+
+  useEffect(() => {
+    const el = view.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(() => setViewW(el.clientWidth));
+    ro.observe(el);
+    setViewW(el.clientWidth);
+    return () => ro.disconnect();
+  }, [phase, ok]);
+
+  const pw = stitched?.pixels.width ?? 1;
+  const ph = stitched?.pixels.height ?? 1;
+  const fitK = axis === "y" ? Math.min(1, Math.max(0.02, (viewW - 32) / pw)) : Math.min(1, 360 / ph);
+  const k = zoom === "fit" ? fitK : zoom / 100;
+  const zoomPct = Math.round(k * 100);
+
+  const setShift = useCallback((i: number, v: number) => {
+    const key = `${incl[i]?.key}>${incl[i + 1]?.key}`;
+    const found = seams[i]?.found;
+    const next = Math.max(1, Math.round(v));
+    setManual((now) => {
+      const out = { ...now };
+      if (next === found && !seams[i]?.ambiguous) delete out[key];
+      else out[key] = next;
+      return out;
+    });
+  }, [inclKey, seams]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const blocked = !stitched || !!problems?.blocked || creating;
+  const create = async () => {
+    if (blocked || !stitched || !area) return;
+    setCreating(true);
+    const done = await p.onCreate({
+      name: panoName.trim() || "Панорама",
+      axis,
+      area,
+      panorama: stitched.pixels,
+      ...(p.wantShot ? { sceneShot: sceneShot(pixels, area) } : {}),
+    });
+    if (!done) setCreating(false);
+  };
+
+  // Esc closes; ↑↓ move the selected seam by 1 px, with Shift by 10 px (card 18.7).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (picking) return;
+      if (e.key === "Escape") { e.stopPropagation(); p.onClose(); return; }
+      if (phase !== "stitch" || !seams.length || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest("input, textarea, select, [role='radiogroup'], [role='tablist']")) return;
+      e.preventDefault();
+      setShift(seamSel, shifts[seamSel] + (e.key === "ArrowDown" ? 1 : -1) * (e.shiftKey ? 10 : 1));
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  });
+
+  const pickTitle = "Собрать панораму из скриншотов";
+  const desc = p.element ? `Для элемента «${p.element}» на сцене «${p.sceneTitle}»` : `Новый элемент на сцене «${p.sceneTitle}»`;
+  const inputs = (
+    <>
+      <input ref={fileInput} type="file" accept="image/*" multiple hidden onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }} />
+      <input ref={replaceInput} type="file" accept="image/*" hidden onChange={(e) => { void replaceFile(e.target.files); e.target.value = ""; }} />
+      {picking && (
+        <PickDialog
+          scenario={p.scenario}
+          title="Скриншот из галереи"
+          description="Изображение галереи станет кадром серии"
+          action="Добавить в серию"
+          actionIcon="plus"
+          mediaUrl={p.mediaUrl}
+          onPick={(id) => {
+            const m = p.scenario.media.find((x) => x.id === id);
+            setPicking(false);
+            if (m) setFrames((now) => insertByName(now, [{ key: nextKey(), name: m.title, src: p.mediaUrl(m.file), w: m.w, h: m.h }]));
+          }}
+          onClose={() => setPicking(false)}
+        />
+      )}
+    </>
+  );
+  const refusedBanner = refused.length > 0 && (
+    <Banner tone="error" size="sm" role="alert" title="Не прочитаны" description={refused.join(", ")} onClose={() => setRefused([])} />
+  );
+
+  if (phase === "pick") {
+    const canStitch = frames.length >= 2 && sizes.odd.size === 0;
+    return (
+      <ModalDialog
+        open
+        onClose={p.onClose}
+        closeOnEsc={false}
+        size="l"
+        icon={<Icon name="images" size={20} />}
+        iconTone="info"
+        title={pickTitle}
+        description={desc}
+        footer={(
+          <>
+            <Button variant="secondary" onClick={p.onClose}>Отмена</Button>
+            <span title={canStitch ? undefined : frames.length < 2 ? "Нужно хотя бы два скриншота" : "Уберите скриншоты другого размера"}>
+              <Button variant="primary" leadingIcon={<Icon name="arrow-right" />} disabled={!canStitch} onClick={() => setPhase("stitch")}>Склеить</Button>
+            </span>
+          </>
+        )}
+      >
+        <div className="ou-stack ou-stack--gap-4">
+          <Text variant="body-s">Скриншоты одного экрана, снятые с прокруткой: каждый следующий — после прокрутки списка на часть, так, чтобы соседние кадры перекрывались. В сценарий попадёт только собранная панорама, сами скриншоты — нет</Text>
+          <Banner tone="info" size="sm" role="note" description="Перед съёмкой уведите указатель со списка и отключите уведомления: что попало на кадр внутри списка, попадёт в панораму" />
+          {refusedBanner}
+          <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
+            <Button variant="secondary" size="s" leadingIcon={<Icon name="upload" />} onClick={() => fileInput.current?.click()}>Добавить файлы</Button>
+            <Button variant="ghost" size="s" leadingIcon={<Icon name="images" />} onClick={() => setPicking(true)}>Из галереи</Button>
+            <span className="ou-grow" />
+            <Text variant="caption" tone="muted">по именам файлов · перетащите, чтобы изменить порядок</Text>
+          </div>
+          <div className="tb-simed-shotlist" role="list" aria-label="Скриншоты серии">
+            {frames.length === 0 && <Text variant="body-s" tone="muted">Скриншотов пока нет</Text>}
+            {frames.map((f, i) => (
+              <div
+                key={f.key}
+                role="listitem"
+                draggable
+                className={dragFrom === i ? "is-dragging" : undefined}
+                onDragStart={(e) => { setDragFrom(i); e.dataTransfer.effectAllowed = "move"; }}
+                onDragOver={(e) => { if (dragFrom !== null) e.preventDefault(); }}
+                onDrop={(e) => { e.preventDefault(); if (dragFrom !== null) setFrames((now) => moveInSeries(now, dragFrom, i)); setDragFrom(null); }}
+                onDragEnd={() => setDragFrom(null)}
+              >
+                <FileItem
+                  name={f.name}
+                  meta={sizes.odd.has(f.key) ? `${f.w} × ${f.h} — другой размер: серия ${sizes.w} × ${sizes.h}` : `${f.w} × ${f.h}`}
+                  status={sizes.odd.has(f.key) ? "error" : "idle"}
+                  kind="img"
+                  thumb={<img className="tb-simed-thumb" src={f.src} alt="" draggable={false} />}
+                  actions={[{ icon: <Icon name="x" size={14} />, ariaLabel: "Убрать из серии", onClick: () => removeFrame(f.key) }]}
+                />
+              </div>
+            ))}
+          </div>
+          <div className="ou-lgrid ou-lgrid--gap-1" style={{ gridTemplateColumns: "auto minmax(0,1fr)", columnGap: "var(--ou-space-4)" }}>
+            <Text variant="body-s" tone="muted">Скриншотов</Text>
+            <Text variant="body-s">{String(frames.length)}</Text>
+            <Text variant="body-s" tone="muted">Ось склейки</Text>
+            <Text variant="body-s">определится по кадрам: по вертикали или по горизонтали</Text>
+          </div>
+        </div>
+        {inputs}
+      </ModalDialog>
+    );
+  }
+
+  // The marks of the first frame: the area, the changing strips and the fixed bands, in percent of the screen.
+  const first = incl[0];
+  const sw = first?.w ?? 1;
+  const sh = first?.h ?? 1;
+  const box = (r: Rect): React.CSSProperties => ({
+    position: "absolute", left: `${(r.x / sw) * 100}%`, top: `${(r.y / sh) * 100}%`, width: `${(r.w / sw) * 100}%`, height: `${(r.h / sh) * 100}%`,
+  });
+  const shown = areaDraft ?? area;
+  const onAreaDown = (e: React.PointerEvent) => {
+    if (!area || !shotImg.current) return;
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    const handle = ((e.target as HTMLElement).dataset.handle as FrameHandle | undefined) ?? null;
+    areaDrag.current = { handle, from: [e.clientX, e.clientY], start: area };
+  };
+  const onAreaMove = (e: React.PointerEvent) => {
+    const d = areaDrag.current;
+    if (!d || !shotImg.current) return;
+    const s = sw / shotImg.current.clientWidth;
+    const dx = Math.round((e.clientX - d.from[0]) * s);
+    const dy = Math.round((e.clientY - d.from[1]) * s);
+    const src = { w: sw, h: sh };
+    setAreaDraft(d.handle ? resizeFrame(d.start, d.handle, dx, dy, src) : moveFrame(d.start, dx, dy, src));
+  };
+  const onAreaUp = () => {
+    if (!areaDrag.current) return;
+    areaDrag.current = null;
+    if (areaDraft) setAreaPick(areaDraft);
+    setAreaDraft(null);
+  };
+  const commitArea = (b: Rect) => {
+    const x = Math.max(0, Math.min(sw - 1, Math.round(b.x)));
+    const y = Math.max(0, Math.min(sh - 1, Math.round(b.y)));
+    setAreaPick({ x, y, w: Math.max(1, Math.min(sw - x, Math.round(b.w))), h: Math.max(1, Math.min(sh - y, Math.round(b.h))) });
+  };
+
+  // The seams on the column: a seam is dragged along the axis, the content after it follows the pointer.
+  const along = (pos: number, size?: number): React.CSSProperties => (axis === "y"
+    ? { left: 0, right: 0, top: pos * k, ...(size !== undefined ? { height: size * k } : {}) }
+    : { top: 0, bottom: 0, left: pos * k, ...(size !== undefined ? { width: size * k } : {}) });
+  const onSeamDown = (i: number) => (e: React.PointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    setSel(i);
+    seamDrag.current = { i, key: pairKey(i), start: shifts[i], from: axis === "y" ? e.clientY : e.clientX };
+  };
+  const onSeamMove = (e: React.PointerEvent) => {
+    const d = seamDrag.current;
+    if (!d) return;
+    setShift(d.i, d.start + ((axis === "y" ? e.clientY : e.clientX) - d.from) / k);
+  };
+  const onSeamUp = () => { seamDrag.current = null; };
+
+  const seam = seams[seamSel];
+  const seamKey = pairKey(seamSel);
+  const curShift = shifts[seamSel];
+  const gapNow = seam ? curShift >= len : false;
+  const matchNow = seam && !gapNow && pixels[seamSel] && pixels[seamSel + 1] && area ? matchAt(pixels[seamSel], pixels[seamSel + 1], area, axis, curShift) : 0;
+  const choose = seam?.ambiguous;
+  const chosen = manual[seamKey];
+  const seamValue = byHand.has(seamKey) || (chosen !== undefined && !seam?.candidates.some((c) => c.shift === chosen)) ? "manual" : chosen !== undefined ? String(chosen) : "";
+  const seamPanel = seam && (
+    <FormField
+      label={`Шов кадров ${numbers[seamSel]} и ${numbers[seamSel + 1]}`}
+      hint={choose && seamValue === "" ? "Два сдвига совпадают почти одинаково (похожие строки или сжатие JPEG): выберите верный по панораме" : undefined}
+      tone={choose && seamValue === "" ? "warning" : undefined}
+    >
+      <div className="ou-stack ou-stack--gap-1">
+        {choose && (
+          <SegmentedControl
+            size="s"
+            aria-label="Сдвиг шва"
+            value={seamValue}
+            items={[
+              ...seam.candidates.map((c) => ({ value: String(c.shift), label: `${c.shift} px · ${pct(c.match)}` })),
+              { value: "manual", label: "Вручную" },
+            ]}
+            onChange={(v) => {
+              if (v === "manual") { setByHand((now) => new Set(now).add(seamKey)); setManual((now) => ({ ...now, [seamKey]: curShift })); return; }
+              setByHand((now) => { const n = new Set(now); n.delete(seamKey); return n; });
+              setManual((now) => ({ ...now, [seamKey]: Number(v) }));
+            }}
+          />
+        )}
+        {(!choose || seamValue === "manual") && (
+          <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
+            <NumberField value={curShift} label="Сдвиг шва" prefix="Сдвиг" positive width={130} onCommit={(v) => setShift(seamSel, v)} />
+            <Text variant="body-s" tone="muted">px</Text>
+            <span className="ou-grow" />
+            <IconButton
+              icon={<Icon name="rotate-ccw" size={14} />}
+              aria-label="Вернуть найденный сдвиг"
+              title="Вернуть найденный сдвиг"
+              size="s"
+              disabled={chosen === undefined}
+              onClick={() => {
+                setByHand((now) => { const n = new Set(now); n.delete(seamKey); return n; });
+                setManual((now) => { const out = { ...now }; delete out[seamKey]; return out; });
+              }}
+            />
+          </div>
+        )}
+        <Text variant="caption" tone="muted">
+          {gapNow ? "кадры не перекрываются" : `перекрытие ${len - curShift} px · совпадение строк ${pct(matchNow)}`}
+        </Text>
+      </div>
+    </FormField>
+  );
+
+  const tags = ok && (
+    <div className="ou-stack ou-stack--row ou-stack--gap-1 ou-stack--wrap">
+      {ok.changing.length > 0 && area && ok.changing.map((r, i) => <Tag key={`c${i}`} tone="warning" size="s">{`${sideOf(r, area)} · меняется`}</Tag>)}
+      {ok.fixed.length > 0 && area && ok.fixed.map((r, i) => <Tag key={`f${i}`} tone="info" size="s">{`${sideOf(r, area)} · закреплено`}</Tag>)}
+      {ok.minor && <Tag tone="neutral" size="s">мелкие изменения вне списка</Tag>}
+    </div>
+  );
+
+  const zoomOptions = [
+    { value: "fit", label: zoom === "fit" ? `${zoomPct} %` : "Вписать в окно" },
+    ...FRAGMENT_ZOOMS.map((x) => ({ value: String(x), label: `${x} %` })),
+  ];
+
+  return (
+    <ModalDialog
+      open
+      onClose={p.onClose}
+      closeOnEsc={false}
+      size="xl"
+      title="Склейка панорамы"
+      description={`${incl.length} скриншотов · ${p.sceneTitle}${p.element ? ` · элемент «${p.element}»` : " · новый элемент"}`}
+      footer={(
+        <>
+          <Button variant="secondary" onClick={p.onClose}>Отмена</Button>
+          <span title={problems?.blocked ?? (analysis?.kind === "same" ? "Кадры не отличаются" : undefined)}>
+            <Button variant="primary" leadingIcon={<Icon name="check" />} disabled={blocked} onClick={() => { void create(); }}>Создать элемент</Button>
+          </span>
+        </>
+      )}
+    >
+      <div className="ou-stack ou-stack--gap-4">
+        {refusedBanner}
+        {analysis?.kind === "same" && <Banner tone="error" size="sm" role="alert" title="Кадры не отличаются: снимайте с прокруткой" description="Прокручиваемая область ищется по сдвигу строк между кадрами" />}
+        {problems && (
+          <Banner
+            tone={problems.tone}
+            size="sm"
+            role={problems.tone === "error" ? "alert" : "status"}
+            title={problems.title}
+            description={problems.description || undefined}
+            actions={problems.tone === "error" ? [{ label: "Добавить файлы", onClick: () => fileInput.current?.click() }] : undefined}
+          />
+        )}
+        <div className="tb-simed-stitch">
+          <div className="ou-stack ou-stack--gap-2">
+            <Text variant="body-s" weight="semibold">{`Кадры · ${frames.length}`}</Text>
+            <div className="tb-simed-shotlist tb-simed-shotlist--tall" role="list" aria-label="Кадры серии">
+              {frames.map((f) => {
+                const j = incl.indexOf(f);
+                const spot = stitched?.spots.find((s) => s.frame === j);
+                const before = j > 0 ? { shift: shifts[j - 1], gap: !!gapAfter(j - 1), ambiguous: unresolved.includes(j - 1) } : undefined;
+                return (
+                  <div
+                    key={f.key}
+                    role="listitem"
+                    className={`ou-file${j < 0 ? " tb-simed-file--off" : ""}${j > 0 && seamSel === j - 1 ? " is-selected" : ""}`}
+                    onClick={() => { if (j > 0) setSel(j - 1); }}
+                  >
+                    <div className="ou-file__thumb ou-file__thumb--img"><img className="tb-simed-thumb" src={f.src} alt="" draggable={false} /></div>
+                    <div className="ou-file__main">
+                      <div className="ou-file__name">{f.name}</div>
+                      <div className="ou-file__meta">{frameMeta(f, before, j === 0)}</div>
+                      {spot && <Tag tone="warning" size="s">{`пятно ${spot.rect.w} × ${spot.rect.h} px`}</Tag>}
+                    </div>
+                    <div className="ou-file__actions">
+                      {spot && (
+                        <IconButton
+                          icon={<Icon name="replace" size={14} />}
+                          aria-label="Переснять: заменить файл кадра"
+                          title="Переснять: заменить файл кадра"
+                          size="xs"
+                          onClick={(e) => { e.stopPropagation(); replaceKey.current = f.key; replaceInput.current?.click(); }}
+                        />
+                      )}
+                      <Checkbox
+                        size="s"
+                        aria-label={`${f.name} в склейке`}
+                        title="В склейке"
+                        checked={j >= 0}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => {
+                          const on = e.target.checked;
+                          setOff((now) => { const n = new Set(now); if (on) n.delete(f.key); else n.add(f.key); return n; });
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+          <div className="ou-stack ou-stack--gap-2">
+            <div ref={view} className="tb-simed-panoview tb-simed-panoview--dialog">
+              {!analysis && <Text variant="body-s" tone="muted">Склеиваю кадры…</Text>}
+              {stitched && (
+                <div
+                  className="tb-simed-pano"
+                  style={{ width: pw * k, height: ph * k }}
+                  onPointerMove={onSeamMove}
+                  onPointerUp={onSeamUp}
+                >
+                  <canvas ref={canvas} className="tb-simed-pano__img" aria-label={`Панорама ${pw} × ${ph}`} />
+                  {stitched.gaps.map((g) => (
+                    <div key={`g${g.after}`} className="tb-simed-pano__gap" style={along(g.from, g.length)} title={`Нет кадра: ${g.length} px списка не сняты`} />
+                  ))}
+                  {stitched.spots.map((s, i) => (
+                    <div
+                      key={`s${i}`}
+                      className="tb-simed-pano__spot"
+                      style={{ left: s.rect.x * k, top: s.rect.y * k, width: s.rect.w * k, height: s.rect.h * k }}
+                      title={`Кадр ${numbers[s.frame]}: пятно ${s.rect.w} × ${s.rect.h} px не совпадает с соседним кадром`}
+                    >
+                      <span><Tag tone="warning" size="s">{`кадр ${numbers[s.frame]} · пятно`}</Tag></span>
+                    </div>
+                  ))}
+                  {stitched.seams.map((pos, i) => {
+                    const gap = gapAfter(i);
+                    const tone = gap ? " is-error" : unresolved.includes(i) ? " is-warning" : "";
+                    return (
+                      <div
+                        key={`m${i}`}
+                        className={`tb-simed-pano__seam${axis === "x" ? " tb-simed-pano__seam--x" : ""}${tone}${seamSel === i ? " is-selected" : ""}`}
+                        style={along(pos)}
+                        onPointerDown={onSeamDown(i)}
+                        title="Тяните шов мышью; ↑↓ — на 1 px, с Shift — на 10 px"
+                      >
+                        <span><Tag tone={gap ? "error" : unresolved.includes(i) ? "warning" : "neutral"} size="s">{seamLabel(numbers[i + 1], shifts[i], gap)}</Tag></span>
+                        {seamSel === i && <i className="tb-simed-pano__grip" aria-hidden="true" />}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
+              <IconButton icon={<Icon name="minus" size={16} />} aria-label="Уменьшить" title="Уменьшить" size="s" onClick={() => setZoom(fragmentZoomStep(zoomPct, -1))} />
+              <Select size="s" aria-label="Масштаб" value={zoom === "fit" ? "fit" : String(zoom)} options={zoomOptions} onChange={(v) => setZoom(v === "fit" ? "fit" : Number(v))} />
+              <IconButton icon={<Icon name="plus" size={16} />} aria-label="Увеличить" title="Увеличить" size="s" onClick={() => setZoom(fragmentZoomStep(zoomPct, 1))} />
+              <span className="ou-grow" />
+              <Text variant="caption" tone="muted">швы тянут мышью</Text>
+            </div>
+            {stitched && <Text variant="body-s" weight="semibold">{resultLine(pw, ph, axis, size)}</Text>}
+          </div>
+          <div className="ou-stack ou-stack--gap-4">
+            <FormField label="Имя панорамы">
+              <Input fullWidth value={panoName} aria-label="Имя панорамы" onChange={(e) => setName(e.target.value)} />
+            </FormField>
+            <FormField label="Ось" hint="Найдена по кадрам; по двум осям сразу склейки нет">
+              <SegmentedControl<ScrollAxis>
+                size="s"
+                stretch
+                aria-label="Ось склейки"
+                value={axis}
+                items={[{ value: "y", label: "По вертикали" }, { value: "x", label: "По горизонтали" }]}
+                onChange={(v) => { if (v === axis) return; setAxisPick(v); setAreaPick(null); setManual({}); setByHand(new Set()); setSel(0); }}
+              />
+            </FormField>
+            {area && first && (
+              <FormField label="Прокручиваемая область" hint="Найдена по сдвигу строк, станет рамкой элемента. Что меняется, но не прокручивается, закреплённое и мелкие изменения вне списка в склейку не входят">
+                <div className="ou-stack ou-stack--gap-2">
+                  <FrameFields box={area} onCommit={commitArea} />
+                  <div className="tb-simed-stitchshot" onPointerMove={onAreaMove} onPointerUp={onAreaUp}>
+                    <img ref={shotImg} src={first.src} alt="Первый кадр" draggable={false} />
+                    {ok?.changing.map((r, i) => <div key={`c${i}`} className="tb-simed-stitch__cut" style={box(r)} title="Меняется от кадра к кадру — в склейку не входит" />)}
+                    {ok?.fixed.map((r, i) => <div key={`f${i}`} className="tb-simed-stitch__fixed" style={box(r)} title="Не меняется — закреплено, в склейку не входит" />)}
+                    {shown && (
+                      <div className="tb-simed-stitch__area" style={box(shown)} onPointerDown={onAreaDown} title="Прокручиваемая область: тяните её или маркеры">
+                        {HANDLES.map((h) => (
+                          <span key={h.h} className={`tb-simed-frag__handle tb-simed-frag__handle--${h.h}`} data-handle={h.h} style={{ left: `${h.x}%`, top: `${h.y}%` }} />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  {tags}
+                </div>
+              </FormField>
+            )}
+            {seamPanel}
+          </div>
+        </div>
+      </div>
+      {inputs}
+    </ModalDialog>
+  );
+}

@@ -115,6 +115,44 @@
 .tb-simed-tileseam--x { border-top: 0; border-left: 2px dashed var(--ou-fg-muted); }
 .tb-simed-tileseam > span { position: absolute; left: var(--ou-space-2); top: var(--ou-space-1); white-space: nowrap; }
 .tb-simed-seen { border: 2px solid var(--ou-info-default); pointer-events: none; }
+/* The stitching windows (step 10, cards 18.6-18.8): the series, the panorama with its seams, the area on the first frame. */
+.tb-simed-stitch { display: grid; grid-template-columns: 240px minmax(0, 1fr) 280px; gap: var(--ou-space-6); align-items: start; }
+.tb-simed-shotlist { display: flex; flex-direction: column; gap: var(--ou-space-1); max-height: 240px; overflow: auto; }
+.tb-simed-shotlist--tall { max-height: 480px; }
+.tb-simed-shotlist [draggable="true"] { cursor: grab; }
+.tb-simed-shotlist .is-dragging { opacity: .5; }
+.tb-simed-shotlist > .ou-file { cursor: pointer; }
+.tb-simed-shotlist > .ou-file.is-selected { outline: 2px solid var(--ou-accent-default); outline-offset: -2px; }
+.tb-simed-file--off { opacity: .5; }
+.tb-simed-panoview { display: flex; justify-content: center; align-items: flex-start; padding: var(--ou-space-4); overflow: auto; background: var(--ou-bg-surface-2); border-radius: var(--ou-radius-s); }
+.tb-simed-panoview--dialog { height: 480px; }
+.tb-simed-pano { position: relative; flex: none; background: var(--ou-neutral-0); border: 1px solid var(--ou-border-soft); }
+.tb-simed-pano > * { position: absolute; box-sizing: border-box; }
+.tb-simed-pano__img { left: 0; top: 0; width: 100%; height: 100%; }
+.tb-simed-pano__seam { height: 0; border-top: 2px solid var(--ou-fg-muted); z-index: 3; cursor: ns-resize; }
+.tb-simed-pano__seam::before { content: ""; position: absolute; left: 0; right: 0; top: -6px; height: 12px; }
+.tb-simed-pano__seam--x { width: 0; border-top: 0; border-left: 2px solid var(--ou-fg-muted); cursor: ew-resize; }
+.tb-simed-pano__seam--x::before { left: -6px; right: auto; top: 0; bottom: 0; width: 12px; height: auto; }
+.tb-simed-pano__seam > span { position: absolute; left: var(--ou-space-1); top: var(--ou-space-1); white-space: nowrap; pointer-events: none; }
+.tb-simed-pano__seam.is-warning { border-color: var(--ou-warning-default); }
+.tb-simed-pano__seam.is-error { border-color: var(--ou-error-default); }
+.tb-simed-pano__seam.is-selected { border-top-width: 4px; }
+.tb-simed-pano__seam--x.is-selected { border-left-width: 4px; }
+.tb-simed-pano__grip { position: absolute; left: 50%; top: 0; width: var(--ou-space-6); height: var(--ou-space-3); transform: translate(-50%, -50%); background: var(--ou-bg-elevated); border: 2px solid var(--ou-accent-default); border-radius: var(--ou-radius-pill); pointer-events: none; }
+.tb-simed-pano__seam--x .tb-simed-pano__grip { left: 0; top: 50%; width: var(--ou-space-3); height: var(--ou-space-6); }
+.tb-simed-pano__spot { outline: 2px solid var(--ou-warning-default); outline-offset: var(--ou-space-1); z-index: 3; pointer-events: none; }
+.tb-simed-pano__spot > span { position: absolute; left: calc(100% + var(--ou-space-2)); top: 50%; transform: translateY(-50%); white-space: nowrap; }
+.tb-simed-pano__gap { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--ou-error-default) 40%, transparent) 0 var(--ou-space-1), var(--ou-neutral-0) var(--ou-space-1) var(--ou-space-2)); outline: 1px solid var(--ou-error-default); z-index: 2; pointer-events: none; }
+.tb-simed-stitchshot { position: relative; user-select: none; }
+.tb-simed-stitchshot > img { display: block; width: 100%; height: auto; border: 1px solid var(--ou-border-soft); }
+.tb-simed-stitchshot > div { position: absolute; box-sizing: border-box; }
+.tb-simed-stitch__area { border: 2px solid var(--ou-accent-default); cursor: move; z-index: 2; }
+.tb-simed-stitch__area > .tb-simed-frag__handle { --tb-frag-t: 3px; }
+.tb-simed-stitch__area > .tb-simed-frag__handle--nw, .tb-simed-stitch__area > .tb-simed-frag__handle--ne, .tb-simed-stitch__area > .tb-simed-frag__handle--sw, .tb-simed-stitch__area > .tb-simed-frag__handle--se { width: 10px; height: 10px; }
+.tb-simed-stitch__area > .tb-simed-frag__handle--n, .tb-simed-stitch__area > .tb-simed-frag__handle--s { width: 10px; }
+.tb-simed-stitch__area > .tb-simed-frag__handle--w, .tb-simed-stitch__area > .tb-simed-frag__handle--e { height: 10px; }
+.tb-simed-stitch__cut { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--ou-warning-default) 45%, transparent) 0 var(--ou-space-1), transparent var(--ou-space-1) var(--ou-space-2)); outline: 1px dashed var(--ou-warning-default); pointer-events: none; }
+.tb-simed-stitch__fixed { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--ou-info-default) 35%, transparent) 0 var(--ou-space-1), transparent var(--ou-space-1) var(--ou-space-2)); outline: 1px dashed var(--ou-info-default); pointer-events: none; }
 .tb-simed-zone { --tb-zc: var(--ou-accent-default); border: 2px solid var(--tb-zc); background: color-mix(in srgb, var(--tb-zc) 12%, transparent); border-radius: var(--ou-radius-xs); }
 .tb-simed-zone.is-selected { box-shadow: 0 0 0 2px var(--ou-bg-elevated), 0 0 0 4px var(--tb-zc); z-index: 2; }
 .tb-simed-zone.is-error { --tb-zc: var(--ou-error-default); border-style: solid; }

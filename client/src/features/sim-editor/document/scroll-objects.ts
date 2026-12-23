@@ -242,6 +242,48 @@ export function scrollElementWithNew(
   return addScrollElement(added.scenario, device, scene, added.created, frame, axis);
 }
 
+/**
+ * «Создать элемент» of the stitching window (card 18.7), as one edit: the stored tiles become images of a gallery folder,
+ * and the panorama goes where the window was opened from. From an element — scrolling or plain — the element shows the
+ * panorama: `scroll`, `tiles` and the frame of the found area, its image and `start` dropped, the zones inside kept in
+ * panorama pixels. From «Вставка» — a new scrolling element on top; on a scene without a screenshot the still part of
+ * the screen becomes its screenshot first, at the corner of the scene.
+ *
+ * @param s - The scenario.
+ * @param device - The device id.
+ * @param scene - The scene id.
+ * @param element - The element the window was opened for, or `null` for «Вставка».
+ * @param shots - The stored tiles, first to last.
+ * @param frame - The found area: the frame of the element.
+ * @param axis - The axis of the series.
+ * @param folder - The gallery folder the tiles go to.
+ * @param sceneShot - The stored screenshot of the scene, for «Вставка» on a scene without one.
+ * @returns The new scenario and the element, or `null` for an unknown scene or element.
+ */
+export function stitchedWithNew(
+  s: Scenario, device: string, scene: string, element: string | null, shots: readonly Screenshot[], frame: Box, axis: ScrollAxis,
+  folder?: string, sceneShot?: Screenshot,
+): CreatedObjects | null {
+  const added = addMedia(s, folder, sceneShot ? [sceneShot, ...shots] : shots);
+  if (added.created.length !== shots.length + (sceneShot ? 1 : 0)) return null;
+  const tiles = sceneShot ? added.created.slice(1) : added.created;
+  if (element === null) {
+    let base = added.scenario;
+    if (sceneShot) {
+      const bg = added.created[0];
+      const placed = withSceneOf(base, device, scene, (x) => (x.elements?.length ? null : { ...x, elements: [{ id: "el-1", media: bg, x: 0, y: 0 }] }));
+      if (placed) base = placed;
+    }
+    return addScrollElement(base, device, scene, tiles, frame, axis);
+  }
+  const f = { x: Math.round(frame.x), y: Math.round(frame.y), w: Math.round(frame.w), h: Math.round(frame.h) };
+  const scenario = withElementScene(added.scenario, device, scene, element, (e, x) => {
+    const { media: _m, start: _st, ...rest } = e;
+    return putElement(x, { ...rest, scroll: axis, tiles: [...tiles], ...f });
+  });
+  return scenario ? { scenario, created: [{ kind: "element", id: element }] } : null;
+}
+
 /** How a long image goes onto a scene (card 18.1): the axis and the frame of the scrolling element. */
 export interface LongPlacement {
   axis: ScrollAxis;

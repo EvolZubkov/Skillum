@@ -225,6 +225,8 @@ export interface InspectorProps {
   onOpenEvent?: (sel: Selection) => void;
   /** «Заменить» of an element. */
   onReplace: (at: { x: number; y: number }) => void;
+  /** «Собрать панораму…» of an element (card 18.6). */
+  onStitch?: (device: string, scene: string, element: string) => void;
   /** What the panel of an image does. */
   image?: ImageActions;
   /** The current option of the selected choice place (card 5.5). */
@@ -724,6 +726,7 @@ export function Inspector(p: InspectorProps) {
             apply={p.apply}
             onSelect={p.onSelect}
             onReplace={p.onReplace}
+            onStitch={p.onStitch ? () => p.onStitch!(variant.id, scene.id, sel.element) : undefined}
             onFragment={p.onFragment ? () => p.onFragment!({ kind: "element", device: variant.id, scene: scene.id, element: sel.element }) : undefined}
           />
         )}

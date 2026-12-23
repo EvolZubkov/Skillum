@@ -11,7 +11,7 @@ import { loadScreenshots } from "../document/commands";
 import { addZone, boundTo, copyObjects, deleteObjects, duplicateObjects, moveObjects, pasteObjects, remapRefs } from "../document/objects";
 import {
   addScrollElement, axisChangeable, longAxis, longFrame, placeZoneIn, scrollElementWithNew, setScrollAxis, setScrollStart,
-  tileSpans, wholeRange, zonesIn,
+  stitchedWithNew, tileSpans, wholeRange, zonesIn,
 } from "../document/scroll-objects";
 import {
   dragThumb, positionText, revealIn, runStaged, scrollersOf, scrollView, stagedDoc, thumbOf, viewKey,
@@ -110,6 +110,45 @@ describe("прокручиваемый элемент: команды (карт�
     expect(longFrame({ w: 884, h: 4320 }, { w: 1920, h: 1200 }, [518, 445], "y")).toEqual({ x: 518, y: 445, w: 884, h: 755 });
     expect(tileSpans(4320, 3840)).toEqual([{ from: 0, length: 3840 }, { from: 3840, length: 480 }]);
     expect(tileSpans(3840, 3840)).toEqual([{ from: 0, length: 3840 }]);
+  });
+});
+
+describe("склейка: результат в сценарии (карточка 18.7)", () => {
+  const tiles = [{ title: "Склейка · 1", file: "/u/s1", w: 884, h: 3840 }, { title: "Склейка · 2", file: "/u/s2", w: 884, h: 480 }];
+  const frame = { x: 500, y: 300, w: 884, h: 756 };
+  it("из прокручиваемого элемента: новые плитки и рамка из найденной области, зоны внутри остаются", () => {
+    const s0 = withList();
+    const r = stitchedWithNew({ ...s0, mediaFolders: [{ id: "folder-1", title: "Справочник" }] }, D, S1, "el-1", tiles, frame, "y", "folder-1")!;
+    const el = scene(r.scenario).elements![1];
+    expect(el).toMatchObject({ id: "el-1", scroll: "y", ...frame });
+    expect(el.tiles!.map((t) => r.scenario.media.find((m) => m.id === t)!.folder)).toEqual(["folder-1", "folder-1"]);
+    expect(zone(r.scenario, "zone-1").in).toBe("el-1");
+    expect(r.created).toEqual([{ kind: "element", id: "el-1" }]);
+  });
+  it("из обычного элемента: изображение заменяется панорамой, положение при первом показе сбрасывается", () => {
+    let s = base();
+    scene(s).elements!.push({ id: "list", media: "list", x: 480, y: 300 });
+    s = stitchedWithNew(s, D, S1, "list", tiles, frame, "y")!.scenario;
+    const el = scene(s).elements![1];
+    expect(el.media).toBeUndefined();
+    expect(el).toMatchObject({ id: "list", scroll: "y", ...frame });
+    expect(el.tiles).toHaveLength(2);
+  });
+  it("из «Вставки»: новый элемент; на сцене без скриншота — и скриншот сцены под ним", () => {
+    const r = stitchedWithNew(base(), D, S1, null, tiles, frame, "y")!;
+    expect(scene(r.scenario).elements).toHaveLength(2);
+    expect(r.created).toEqual([{ kind: "element", id: "el-1" }]);
+    let s = base();
+    scene(s).elements = [];
+    const shot = { title: "Экран", file: "/u/shot", w: 1920, h: 1200 };
+    const e = stitchedWithNew(s, D, S1, null, tiles, frame, "y", undefined, shot)!;
+    const els = scene(e.scenario).elements!;
+    expect(els.map((x) => x.scroll ?? "shot")).toEqual(["shot", "y"]);
+    expect(els[0]).toMatchObject({ x: 0, y: 0 });
+    expect(e.scenario.media.find((m) => m.id === els[0].media)!.title).toBe("Экран");
+  });
+  it("неизвестный элемент — команда не применяется", () => {
+    expect(stitchedWithNew(base(), D, S1, "nope", tiles, frame, "y")).toBeNull();
   });
 });
 

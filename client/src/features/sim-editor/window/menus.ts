@@ -16,7 +16,7 @@ export type MenuCommand =
   | "layerAll" | "layerRoute" | "levelRoute" | "transFilter" | "showExits" | "showMinimap"
   | "showFields" | "showZones" | "showOrder" | "showFocus" | "toggleChecks" | "addToFocus"
   | "newMenuBar" | "newMenuDrop" | "newMenuContext" | "placeMenu"
-  | "insertElement" | "insertZone" | "insertFieldPlace" | "insertKey" | "insertMenu"
+  | "insertElement" | "insertZone" | "insertFieldPlace" | "insertKey" | "insertMenu" | "insertPanorama"
   | "insertScene" | "insertStage" | "insertRoute" | "insertGoalCheck" | "insertDevice"
   | "runDevice" | "recordRoute" | "showOptimum" | "authorGuide" | "showRoute"
   | "addScene" | "makeStart" | "makeFinal" | "moveToStage"
@@ -278,6 +278,7 @@ export function editorMenus(s: MenuState): EditorMenu[] {
       title: "Вставка",
       entries: [
         ...insertObjectItems().map((e) => ({ ...e, disabled: !s.sceneOpen })),
+        item("insertPanorama", "Панорама из скриншотов…", "images", { disabled: !s.sceneOpen }),
         item("insertFieldPlace", "Поле на сцене…", "rectangle-ellipsis", { disabled: !s.sceneOpen }),
         DIV,
         item("insertKey", "Сочетание клавиш", "keyboard", { disabled: !s.sceneOpen }),

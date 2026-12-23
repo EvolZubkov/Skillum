@@ -1,0 +1,263 @@
+/**
+ * @module features/sim-editor/__tests__/stitch.test
+ * @description The stitching core of step 10 (cards 18.7, 18.8) on synthetic screenshot series: a list with a fixed
+ * header, the system's own scroll bar right of it and a clock that ticks outside it. The area is found by the shift of
+ * the rows, the shift by the share of matching rows, a skipped position is a gap, a repeating list is ambiguous, a spot
+ * in an overlap is taken from the clean frame, the screenshot of the scene is the majority of the frames.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  analyseSeries, fitSeams, fitShift, matchAt, sceneShot, stitchSeries, transposePixels, type Pixels, type Rect,
+} from "../media/stitch";
+
+/** A seeded random number generator, so the series are the same on every run. */
+function rng(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+/** Grey pixels of a size, filled with one value. */
+function blank(w: number, h: number, v = 250): Pixels {
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i += 1) {
+    data[i * 4] = v; data[i * 4 + 1] = v; data[i * 4 + 2] = v; data[i * 4 + 3] = 255;
+  }
+  return { width: w, height: h, data };
+}
+
+function fill(p: Pixels, r: Rect, v: number, rgb?: [number, number, number]): void {
+  for (let y = Math.max(0, r.y); y < Math.min(p.height, r.y + r.h); y += 1) {
+    for (let x = Math.max(0, r.x); x < Math.min(p.width, r.x + r.w); x += 1) {
+      const i = (y * p.width + x) * 4;
+      p.data[i] = rgb?.[0] ?? v; p.data[i + 1] = rgb?.[1] ?? v; p.data[i + 2] = rgb?.[2] ?? v;
+    }
+  }
+}
+
+/** A long list: a row every 25 px with dark blocks of random width, like text. */
+function listOf(w: number, h: number, seed: number, period?: number): Pixels {
+  const p = blank(w, h);
+  const r = rng(seed);
+  const rows = Math.ceil(h / 25);
+  const words: Array<Array<[number, number]>> = [];
+  for (let k = 0; k < rows; k += 1) {
+    if (period && k >= period) { words.push(words[k % period]); continue; }
+    const line: Array<[number, number]> = [];
+    let x = 6 + Math.floor(r() * 20);
+    while (x < w - 30) {
+      const len = 8 + Math.floor(r() * 50);
+      line.push([x, Math.min(len, w - 10 - x)]);
+      x += len + 6 + Math.floor(r() * 30);
+    }
+    words.push(line);
+  }
+  words.forEach((line, k) => { for (const [x, len] of line) fill(p, { x, y: k * 25 + 8, w: len, h: 10 }, 40); });
+  return p;
+}
+
+const SCREEN = { w: 400, h: 300 };
+const AREA: Rect = { x: 20, y: 60, w: 340, h: 200 };
+
+/** One screenshot: the header, the list scrolled to `pos`, the scroll bar, the clock and optional noise. */
+function screenshot(list: Pixels, pos: number, o: { tick?: number; noise?: () => number; spot?: Rect } = {}): Pixels {
+  const p = blank(SCREEN.w, SCREEN.h, 236);
+  // A fixed header of the table right above the list.
+  fill(p, { x: AREA.x, y: 30, w: AREA.w, h: 30 }, 220);
+  fill(p, { x: AREA.x + 10, y: 40, w: 80, h: 10 }, 60);
+  fill(p, { x: AREA.x + 200, y: 40, w: 60, h: 10 }, 60);
+  for (let y = 0; y < AREA.h; y += 1) {
+    const src = (pos + y) * list.width * 4;
+    p.data.set(list.data.subarray(src, src + AREA.w * 4), ((AREA.y + y) * SCREEN.w + AREA.x) * 4);
+  }
+  // The system's scroll bar: the track and a thumb that moves with the list.
+  fill(p, { x: 364, y: AREA.y, w: 12, h: AREA.h }, 238);
+  const thumb = Math.round((AREA.h * AREA.h) / list.h);
+  fill(p, { x: 365, y: AREA.y + Math.round((pos * AREA.h) / list.h), w: 10, h: thumb }, 150);
+  // A clock in the corner ticks from frame to frame.
+  fill(p, { x: 380, y: 4, w: 14, h: 8 }, 30 + ((o.tick ?? 0) % 5) * 30);
+  if (o.spot) fill(p, o.spot, 0, [230, 40, 40]);
+  if (o.noise) {
+    for (let i = 0; i < p.data.length; i += 4) {
+      const n = Math.round((o.noise() - 0.5) * 12);
+      p.data[i] += n; p.data[i + 1] += n; p.data[i + 2] += n;
+    }
+  }
+  return p;
+}
+
+function seriesOf(list: Pixels, positions: number[], o: { noise?: boolean; spots?: Record<number, Rect> } = {}): Pixels[] {
+  const noise = o.noise ? rng(7) : undefined;
+  return positions.map((pos, i) => screenshot(list, pos, { tick: i, noise, spot: o.spots?.[i] }));
+}
+
+/** The largest difference of a channel between two pixel sets of one size. */
+function maxDiff(a: Pixels, b: Pixels, r: Rect = { x: 0, y: 0, w: a.width, h: a.height }): number {
+  let m = 0;
+  for (let y = r.y; y < r.y + r.h; y += 1) {
+    for (let x = r.x; x < r.x + r.w; x += 1) {
+      const i = (y * a.width + x) * 4;
+      const j = (y * b.width + x) * 4;
+      for (let c = 0; c < 3; c += 1) m = Math.max(m, Math.abs(a.data[i + c] - b.data[j + c]));
+    }
+  }
+  return m;
+}
+
+function cropOf(p: Pixels, r: Rect): Pixels {
+  const out = blank(r.w, r.h);
+  for (let y = 0; y < r.h; y += 1) out.data.set(p.data.subarray(((r.y + y) * p.width + r.x) * 4, ((r.y + y) * p.width + r.x + r.w) * 4), y * r.w * 4);
+  return out;
+}
+
+const LIST = listOf(AREA.w, 1000, 11);
+const POS = [0, 150, 300, 450, 600, 750, 800];
+
+describe("analyseSeries", () => {
+  it("finds the scrolled area by the shift of the rows, without the scroll bar, the header and the clock", () => {
+    const a = analyseSeries(seriesOf(LIST, POS));
+    expect(a.kind).toBe("ok");
+    if (a.kind !== "ok") return;
+    expect(a.axis).toBe("y");
+    expect(Math.abs(a.area.x - AREA.x)).toBeLessThanOrEqual(6);
+    expect(Math.abs(a.area.x + a.area.w - (AREA.x + AREA.w))).toBeLessThanOrEqual(6);
+    expect(Math.abs(a.area.y - AREA.y)).toBeLessThanOrEqual(8);
+    expect(Math.abs(a.area.y + a.area.h - (AREA.y + AREA.h))).toBeLessThanOrEqual(8);
+    expect(a.area.x + a.area.w).toBeLessThanOrEqual(364);
+    expect(a.changing.some((r) => r.x >= 360)).toBe(true);
+    expect(a.fixed).toEqual([{ x: a.area.x, y: 30, w: a.area.w, h: a.area.y - 30 }]);
+    expect(a.minor).toBe(true);
+    expect(a.seams.map((s) => s.shift)).toEqual([150, 150, 150, 150, 150, 50]);
+    expect(a.seams.every((s) => !s.gap && !s.ambiguous)).toBe(true);
+  });
+
+  it("tells identical frames apart from a series", () => {
+    const shot = screenshot(LIST, 0);
+    expect(analyseSeries([shot, screenshot(LIST, 0)]).kind).toBe("same");
+  });
+
+  it("finds the shift through the noise of JPEG", () => {
+    const a = analyseSeries(seriesOf(LIST, POS, { noise: true }));
+    expect(a.kind).toBe("ok");
+    if (a.kind !== "ok") return;
+    expect(a.seams.map((s) => s.shift)).toEqual([150, 150, 150, 150, 150, 50]);
+  });
+
+  it("marks a skipped position as a gap with the length not shot", () => {
+    const a = analyseSeries(seriesOf(LIST, [0, 150, 300, 600, 750]));
+    expect(a.kind).toBe("ok");
+    if (a.kind !== "ok") return;
+    const gap = a.seams[2];
+    expect(gap.gap).toBe(true);
+    expect(a.seams.filter((s) => s.gap)).toHaveLength(1);
+    // Two regular shifts of 150 over the area found: the list moved by 300 and the area showed its height of it. The
+    // blank rows at the edges of the list do not move visibly, so the area may be a little shorter than the list.
+    expect(gap.missing).toBe(300 - a.area.h);
+    expect(Math.abs(gap.missing - 100)).toBeLessThanOrEqual(16);
+  });
+
+  it("marks a seam that two shifts fit almost equally as ambiguous", () => {
+    // The rows repeat every 100 px: a shift of 150 and of 50 fit the same.
+    const list = listOf(AREA.w, 1000, 5, 4);
+    const a = analyseSeries(seriesOf(list, [0, 150, 300]));
+    expect(a.kind).toBe("ok");
+    if (a.kind !== "ok") return;
+    expect(a.seams[0].ambiguous).toBe(true);
+    expect(a.seams[0].candidates.length).toBeGreaterThan(1);
+    expect(a.seams[0].candidates.map((c) => c.shift)).toContain(150);
+  });
+
+  it("finds a horizontal series by its axis", () => {
+    const frames = seriesOf(LIST, POS).map(transposePixels);
+    const a = analyseSeries(frames);
+    expect(a.kind).toBe("ok");
+    if (a.kind !== "ok") return;
+    expect(a.axis).toBe("x");
+    expect(Math.abs(a.area.y - AREA.x)).toBeLessThanOrEqual(6);
+    expect(a.seams.map((s) => s.shift)).toEqual([150, 150, 150, 150, 150, 50]);
+  });
+});
+
+describe("fitShift", () => {
+  it("rates the true shift by the share of matching rows", () => {
+    const frames = seriesOf(LIST, [0, 150]);
+    const fit = fitShift(frames[0], frames[1], AREA, "y");
+    expect(fit.candidates[0].shift).toBe(150);
+    expect(fit.candidates[0].match).toBeGreaterThan(0.95);
+  });
+});
+
+describe("fitSeams and matchAt", () => {
+  it("fits the seams within an area the author set, and rates a shift typed by hand", () => {
+    const frames = seriesOf(LIST, POS);
+    expect(fitSeams(frames, AREA, "y").map((s) => s.shift)).toEqual([150, 150, 150, 150, 150, 50]);
+    expect(matchAt(frames[0], frames[1], AREA, "y", 150)).toBe(1);
+    expect(matchAt(frames[0], frames[1], AREA, "y", 140)).toBeLessThan(0.5);
+  });
+
+  it("keeps the axis the author chose", () => {
+    const a = analyseSeries(seriesOf(LIST, POS), "x");
+    expect(a.kind === "ok" ? a.axis : a.kind).not.toBe("y");
+  });
+});
+
+describe("stitchSeries", () => {
+  it("lays the new rows of every frame into the panorama of the list", () => {
+    const frames = seriesOf(LIST, POS);
+    const st = stitchSeries(frames, AREA, "y", [150, 150, 150, 150, 150, 50]);
+    expect(st.pixels.width).toBe(AREA.w);
+    expect(st.pixels.height).toBe(1000);
+    expect(maxDiff(st.pixels, LIST)).toBe(0);
+    expect(st.seams).toEqual([200, 350, 500, 650, 800, 950]);
+    expect(st.spots).toEqual([]);
+  });
+
+  it("takes the rows of an overlap from the frame without a spot", () => {
+    // The spot on frame 1 lies in the rows frame 2 shows too, away from the edges of the overlap; it covers a word.
+    const spot = { x: AREA.x + 100, y: AREA.y + 160, w: 12, h: 12 };
+    const frames = seriesOf(LIST, POS, { spots: { 1: spot } });
+    const st = stitchSeries(frames, AREA, "y", [150, 150, 150, 150, 150, 50]);
+    expect(maxDiff(st.pixels, LIST)).toBe(0);
+    expect(st.spots).toEqual([]);
+  });
+
+  it("warns of a spot that reaches out of the overlap: it has no other version there", () => {
+    // Frame 2 overlaps frame 1 in its rows 0..49; the spot crosses row 50.
+    const spot = { x: AREA.x + 100, y: AREA.y + 40, w: 16, h: 20 };
+    const frames = seriesOf(LIST, POS, { spots: { 2: spot } });
+    const st = stitchSeries(frames, AREA, "y", [150, 150, 150, 150, 150, 50]);
+    expect(st.spots).toHaveLength(1);
+    expect(st.spots[0].frame).toBe(2);
+    expect(st.spots[0].rect.y).toBeLessThanOrEqual(300 + 40);
+  });
+
+  it("leaves the gap empty and says where it is", () => {
+    const frames = seriesOf(LIST, [0, 150, 300, 600, 750]);
+    const st = stitchSeries(frames, AREA, "y", [150, 150, 300, 150]);
+    expect(st.gaps).toEqual([{ after: 2, from: 500, length: 100 }]);
+    expect(st.pixels.height).toBe(950);
+    expect(st.pixels.data[(550 * AREA.w + 10) * 4 + 3]).toBe(0);
+  });
+
+  it("stitches a horizontal series along its axis", () => {
+    const frames = seriesOf(LIST, POS).map(transposePixels);
+    const area = { x: AREA.y, y: AREA.x, w: AREA.h, h: AREA.w };
+    const st = stitchSeries(frames, area, "x", [150, 150, 150, 150, 150, 50]);
+    expect(st.pixels.width).toBe(1000);
+    expect(st.pixels.height).toBe(AREA.w);
+    expect(maxDiff(st.pixels, transposePixels(LIST))).toBe(0);
+  });
+});
+
+describe("sceneShot", () => {
+  it("keeps what most frames show outside the area and the first frame inside it", () => {
+    const frames = seriesOf(LIST, POS, { spots: { 3: { x: 4, y: 270, w: 20, h: 20 } } });
+    const shot = sceneShot(frames, AREA);
+    expect(maxDiff(shot, frames[0], AREA)).toBe(0);
+    // The spot of one frame below the list is not in the shot.
+    expect(maxDiff(shot, frames[0], { x: 0, y: 265, w: 30, h: 30 })).toBe(0);
+    expect(cropOf(shot, { x: 0, y: 0, w: 10, h: 10 }).data[0]).toBe(236);
+  });
+});

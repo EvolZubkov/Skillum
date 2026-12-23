@@ -33,16 +33,23 @@ export function loadImageFile(file: File): Promise<LoadedImage | null> {
   });
 }
 
+/** What {@link sliceImage} cuts: a loaded image, or a canvas a stitched panorama was drawn into. */
+export interface SliceSource {
+  img: CanvasImageSource;
+  w: number;
+  h: number;
+}
+
 /**
  * Cuts an image into tiles along an axis, each a PNG named «<name> · N».
  *
- * @param image - The loaded image.
+ * @param image - The loaded image or the canvas of a panorama.
  * @param axis - The scroll axis.
  * @param limit - The longest tile.
  * @param name - The name of the image without extension.
  * @returns The files in order, or `null` when the browser gives no canvas or does not encode a tile.
  */
-export async function sliceImage(image: LoadedImage, axis: ScrollAxis, limit: number, name: string): Promise<File[] | null> {
+export async function sliceImage(image: SliceSource, axis: ScrollAxis, limit: number, name: string): Promise<File[] | null> {
   const spans = tileSpans(axis === "y" ? image.h : image.w, limit);
   const out: File[] = [];
   for (const [i, span] of spans.entries()) {
