@@ -373,7 +373,8 @@ ${[['mouse-pointer-click', 'Сохранить и закрыть', 'мышь'], 
   // Minimap: every scene as a block, the visible area as a frame; drag the frame or click to move the view.
   const vp = o.zoom100 ? [0, 0, 1120, 500] : [0, 0, MAP2_W, MAP2_H];
   const blocks = Object.keys(POS).map((id) => `<rect x="${x0(id)}" y="${y0(id)}" width="${NW}" height="${NH}" rx="8" class="tb-simed-minimap__node${OPT_NODES.has(id) && o.opt ? ' is-hl' : ''}"/>`).join('');
-  const mini = o.minimap === false ? '' : `<div class="ou-card ou-card--outlined tb-simed-minimap" aria-label="Миникарта"><svg viewBox="0 0 ${MAP2_W} ${MAP2_H}" preserveAspectRatio="xMidYMid meet">${blocks}<rect class="tb-simed-minimap__view" x="${vp[0]}" y="${vp[1]}" width="${vp[2]}" height="${vp[3]}"/></svg></div>`;
+  // A narrow field (card 10.38): the legend in two columns and the minimap do not fit side by side — the minimap goes up.
+  const mini = o.minimap === false ? '' : `<div class="ou-card ou-card--outlined tb-simed-minimap${o.miniTop ? ' tb-simed-minimap--top' : ''}" aria-label="Миникарта"><svg viewBox="0 0 ${MAP2_W} ${MAP2_H}" preserveAspectRatio="xMidYMid meet">${blocks}<rect class="tb-simed-minimap__view" x="${vp[0]}" y="${vp[1]}" width="${vp[2]}" height="${vp[3]}"/></svg></div>`;
   const view = o.zoom100
     ? `<div class="tb-simed-mapscroll">${map}</div>`
     : `<svg class="wf-simed__mapfit tb-simed-mapfit--overlays" viewBox="-24 -24 ${MAP2_W + 48} ${MAP2_H + 48}" preserveAspectRatio="xMidYMid meet"><foreignObject style="overflow:visible" x="0" y="0" width="${MAP2_W}" height="${MAP2_H}">${map}</foreignObject></svg>`;
@@ -404,6 +405,8 @@ ${[['mouse-pointer-click', 'Сохранить и закрыть', 'мышь'], 
   const linkTo = SCENE_TITLE[o.link?.to];
   const linkMenu = o.linkMenu ? `<div class="ou-menu ou-menu--sm" role="menu" aria-label="Действие для перехода" style="position:absolute;left:30%;top:4%;z-index:5"><div class="ou-menu__head"><div class="ou-menu__head-text"><div class="ou-menu__head-title">Действие для перехода</div><div class="ou-menu__head-meta">${SCENE_TITLE[o.link.from]} → ${linkTo}${linkRoute ? ` · маршрут «${linkRoute.title}»` : ''}</div></div></div><div class="ou-menu__label">Ведут в «${linkTo}»</div>${leadHtml}<div class="ou-menu__divider" role="separator"></div><div class="ou-menu__label">Создать</div>${item('square-dashed-mouse-pointer', 'Новая зона…')}${item('keyboard', 'Новое сочетание клавиш…')}<div class="ou-menu__divider" role="separator"></div><div style="white-space:normal;max-width:var(--wf-size-280);padding:var(--ou-space-1) var(--ou-space-3)"><span class="ou-text ou-text--caption ou-text--tone-muted">Действия, которые ведут в другие сцены, здесь не предлагаются: их переход меняют в реакциях сцены</span></div></div>` : '';
   const overMenu = !o.zoom100 && o.chooser ? chooser.replace(/style="position:absolute;left:[^"]*"/, 'style="position:absolute;left:46%;top:44%;z-index:5"') : '';
-  return `<div class="wf-simed__view wf-simed__view--map">${view}${overMenu}${routeMenu}${linkMenu}${trans ? transLegend : legend}${mini}</div>`;
+  // With the minimap up (card 10.38) the legend takes the width of the field: two columns side by side.
+  const leg = (trans ? transLegend : legend).replace('tb-simed-maplegend--cols"', `tb-simed-maplegend--cols${o.miniTop ? ' tb-simed-maplegend--wide' : ''}"`);
+  return `<div class="wf-simed__view wf-simed__view--map">${view}${overMenu}${routeMenu}${linkMenu}${leg}${mini}</div>`;
 }
 

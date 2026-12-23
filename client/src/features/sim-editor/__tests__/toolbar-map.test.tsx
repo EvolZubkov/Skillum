@@ -1,7 +1,8 @@
 /**
  * @module features/sim-editor/__tests__/toolbar-map
  * @description The tools of the map on the toolbar of the window (finding 6 of the Э8 acceptance, owner decision
- * 2026-10-17; card 10.5): the tools of the next step stand disabled, the layers button names the routes shown and its
+ * 2026-10-17; card 10.5): «Миникарта» is a toggle, pressed by default (card 10.11), «Упорядочить автоматически» stands
+ * disabled, the layers button names the routes shown and its
  * check boxes hide and show them (card 10.13), the scale drives the map through the commands of the window. On the second
  * level: «Редактировать сцену», the view toggles and the scale disabled, the layers.
  */
@@ -55,7 +56,7 @@ describe("инструменты карты на панели", () => {
     expect(screen.queryByRole("button", { name: /Все маршруты/ })).toBeNull();
   });
 
-  it("погашенные инструменты следующего шага, слои маршрутов и масштаб", () => {
+  it("«Миникарта» — переключатель, нажат по умолчанию; «Упорядочить автоматически» погашена; слои маршрутов и масштаб", () => {
     const onLayers = vi.fn();
     const onCommand = vi.fn();
     render(
@@ -65,7 +66,12 @@ describe("инструменты карты на панели", () => {
         map={{ routes: ROUTES, route: "r2", off: [], onLayers, scale: 1, onZoom: vi.fn() }}
       />,
     );
-    for (const name of ["Миникарта", "Упорядочить автоматически", "Подсветить оптимум"]) {
+    const mini = screen.getByRole("button", { name: "Миникарта" }) as HTMLButtonElement;
+    expect(mini.disabled).toBe(false);
+    expect(mini.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(mini);
+    expect(onCommand).toHaveBeenCalledWith("showMinimap");
+    for (const name of ["Упорядочить автоматически", "Подсветить оптимум"]) {
       expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
     }
     expect((screen.getByRole("button", { name: "Переходы" }) as HTMLButtonElement).disabled).toBe(false);
@@ -81,6 +87,21 @@ describe("инструменты карты на панели", () => {
     expect(onCommand).toHaveBeenCalledWith("zoomIn");
     // The canvas tools stay off the map.
     expect(screen.queryByRole("button", { name: /Прямоугольная зона/ })).toBeNull();
+  });
+
+  it("«Миникарта» выключена — кнопка отжата и снова доступна с клавиатуры", () => {
+    render(<Toolbar {...base} map={{ routes: ROUTES, route: null, off: [], onLayers: vi.fn(), scale: 1, onZoom: vi.fn(), minimap: false }} />);
+    const mini = screen.getByRole("button", { name: "Миникарта" });
+    expect(mini.getAttribute("aria-pressed")).toBe("false");
+    // A native button: Tab reaches it, Enter and Space press it.
+    expect(mini.tagName).toBe("BUTTON");
+    mini.focus();
+    expect(document.activeElement).toBe(mini);
+  });
+
+  it("вид «Переходы»: «Миникарта» на месте", () => {
+    render(<Toolbar {...base} map={{ routes: ROUTES, route: null, off: [], onLayers: vi.fn(), scale: 1, onZoom: vi.fn(), kind: "transitions", onKind: vi.fn() }} />);
+    expect((screen.getByRole("button", { name: "Миникарта" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("второй уровень: «Редактировать сцену», погашенные переключатели, рабочий масштаб уровня, список маршрута", () => {

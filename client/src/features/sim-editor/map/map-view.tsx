@@ -15,6 +15,9 @@
  *
  * The tools of the map stand on the toolbar of the window (finding 6 of the Э8 acceptance, owner decision 2026-10-17):
  * the map gives its scale through {@link MapViewHandle} and `onScale`; the legend is a card over the map, bottom left.
+ * The minimap (card 10.11, PLAN_sim_minimap.md) is a card bottom right, in both views: the scenes as blocks and the
+ * frame of the visible area; it moves the view, never the scale. While it is shown the legend narrows to keep clear of
+ * it (point 8 of the plan).
  *
  * The «Переходы» view (decision 126, addendum 2026-12-14; cards 10.31–10.37) puts the cards on the same places and
  * draws the transitions of the reactions instead of the routes: one neutral line per pair of scenes, an arrow per
@@ -34,6 +37,8 @@ import type { Selection } from "../document/selection";
 import { routeColor } from "../tree/tree-model";
 import { sceneSize } from "../canvas/scene-canvas";
 import { Icon } from "../window/icons";
+import { Minimap } from "./minimap-view";
+import { minimapOnTop } from "./minimap";
 import { layoutMap, sceneFinishes } from "./map-layout";
 import { deviceTransitions } from "@shared/sim/transitions";
 import {
@@ -88,6 +93,8 @@ export interface MapViewProps {
   onClearSelection?: () => void;
   /** A row over the map: the strip «Скрыто:» of the filter (card 10.36). */
   above?: ReactNode;
+  /** The minimap is shown (card 10.11); absent — it is not. */
+  minimap?: boolean;
 }
 
 /** The scale of the map, driven from the toolbar of the window. */
@@ -232,6 +239,29 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
   // The view: scale and pan of the map layer.
   const box = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ scale: 1, x: 0, y: 0 });
+  // The size of the field, for the frame of the minimap: it follows the panels and the window.
+  const [boxSize, setBoxSize] = useState({ w: 0, h: 0 });
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return undefined;
+    const measure = () => setBoxSize((was) => (was.w === el.clientWidth && was.h === el.clientHeight ? was : { w: el.clientWidth, h: el.clientHeight }));
+    measure();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // The corner of the minimap (card 10.38): up when the legend and the minimap do not fit side by side.
+  const [miniTop, setMiniTop] = useState(false);
+  useLayoutEffect(() => {
+    const el = box.current;
+    const legend = el?.querySelector<HTMLElement>(".tb-simed-maplegend");
+    const mini = el?.querySelector<HTMLElement>(".tb-simed-minimap");
+    // The legend of transitions stretches while the minimap is up: its own width is its min-width.
+    const own = legend?.classList.contains("tb-simed-maplegend--cols") ? parseFloat(getComputedStyle(legend).minWidth) : NaN;
+    const top = !!legend && !!mini && minimapOnTop(Number.isFinite(own) ? own : legend.offsetWidth, mini.offsetWidth, boxSize.w);
+    if (top !== miniTop) setMiniTop(top);
+  });
   const fit = useCallback(() => {
     const el = box.current;
     if (!el) return;
@@ -374,7 +404,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
       {p.above}
       <div
         ref={box}
-        className={`tb-simed-map${arrow ? " is-linking" : ""}`}
+        className={`tb-simed-map tb-simed-map--device${arrow ? " is-linking" : ""}${p.minimap && miniTop ? " is-mini-top" : ""}`}
         role="region"
         aria-label={`Карта устройства «${device.title}»`}
         onPointerDown={onPointerDown}
@@ -383,6 +413,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
         onPointerCancel={() => { drag.current = null; setArrow(null); setMoving(null); }}
         onWheel={onWheel}
       >
+        <div className="tb-simed-map__clip">
         <div className="tb-simed-map__layer" style={{ width, height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}>
           <svg className="tb-simed-map__lines" width={width} height={height} aria-hidden="true">
             <defs>
@@ -524,6 +555,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
             );
           })}
         </div>
+        </div>
         {transOn && (
           <div className="ou-card ou-card--outlined tb-simed-maplegend tb-simed-maplegend--cols" aria-label="Легенда">
             <span className="tb-simed-maplegend__item"><span className="tb-simed-linesample is-arrow" />переход реакции: стрелка — куда</span>
@@ -554,6 +586,16 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
           <span className="tb-simed-maplegend__item"><Icon name="circle-play" size={14} />старт</span>
           <span className="tb-simed-maplegend__item"><Icon name="circle-stop" size={14} />конец</span>
         </div>}
+        {p.minimap && (
+          <Minimap
+            map={{ w: width, h: height }}
+            blocks={device.scenes.map((sc) => ({ id: sc.id, ...at(sc.id), w: CARD_W, h: cardH, hl: !!p.optimum?.scenes.includes(sc.id) }))}
+            view={view}
+            box={boxSize}
+            onView={setView}
+            top={miniTop}
+          />
+        )}
       </div>
       <Text variant="caption" tone="muted">
         {transOn
