@@ -179,6 +179,8 @@ export interface SceneCanvasProps {
   onDropFiles?: (files: File[], at: Point, element: string | null) => void;
   /** The pipette is on (card 8.8): a click takes the colour of a pixel of the scene. */
   pipette?: boolean;
+  /** The caption at the right of the line under the canvas: what was just taken from the screenshot (cards 5.14, 5.16). */
+  note?: string;
   /** The colour a click of the pipette took. */
   onPick?: (color: string) => void;
   /** «Показывать выходы со сцены» (card 6.16). */
@@ -973,7 +975,8 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
         <Text variant="body-s" tone="muted">
           {caption.title} · <span className="ou-text ou-text--mono-s">{caption.id}</span>{caption.rest}
         </Text>
-        {p.pipette && <><span className="ou-grow" /><Text variant="body-s" tone="muted">{PIPETTE_STATUS}</Text></>}
+        {p.pipette ? <><span className="ou-grow" /><Text variant="body-s" tone="muted">{PIPETTE_STATUS}</Text></>
+          : p.note && <><span className="ou-grow" /><Text variant="body-s" tone="muted" role="status">{p.note}</Text></>}
       </div>
       {exitsOn && <ExitsLegend />}
     </>

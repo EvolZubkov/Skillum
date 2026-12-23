@@ -227,6 +227,8 @@ export interface FieldPlacePanelProps {
   pipette?: Pipette;
   /** «Взять вид со скриншота» of «Рамка и фон» (decision 144, cards 5.13, 5.14). */
   onSampleLook?: () => void;
+  /** «Подогнать отметки по скриншоту» of «Варианты на сцене» and «Рамки» (decision 145, card 5.16). */
+  onFitMarks?: () => void;
 }
 
 /**
@@ -466,7 +468,16 @@ export function FieldPlacePanel(p: FieldPlacePanelProps) {
   );
   const opts = place.options ?? [];
   const cur = opts.find((o) => o.value === p.option)?.value ?? opts[0]?.value;
+  // Card 5.16: the marks put on the circles or boxes of the screenshot, every option at once.
+  const fit = (
+    <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
+      <Button variant="ghost" size="s" leadingIcon={<Icon name="scan" />} disabled={!p.onFitMarks} onClick={p.onFitMarks}>
+        {opts.length ? "Подогнать отметки по скриншоту" : "Подогнать отметку по скриншоту"}
+      </Button>
+    </div>
+  );
   const frames = opts.length ? (
+    <div className="ou-stack ou-stack--gap-2">
     <div className="ou-stack ou-stack--gap-1">
       {opts.map((o) => (
         <div key={o.value} className={`tb-simed-optrow${o.value === cur ? " is-selected" : ""}`} onClick={() => p.onOption(o.value)}>
@@ -479,11 +490,14 @@ export function FieldPlacePanel(p: FieldPlacePanelProps) {
         </div>
       ))}
     </div>
+    {fit}
+    </div>
   ) : place.mark && place.hit ? (
     <div className="ou-stack ou-stack--gap-1">
       <Text variant="caption" tone="muted">{frameLine("Отметка", place.mark)}</Text>
       <Text variant="caption" tone="muted">{frameLine("Зона нажатия", place.hit)}</Text>
       {align(undefined)}
+      {fit}
     </div>
   ) : (
     box && <FrameFields box={box} onCommit={(b: Box) => apply("Изменить место и размер", (x) => setFrame(x, d, sc, { kind: "field", id: f.id }, b))} />
@@ -589,20 +603,24 @@ function MarkLook(p: MarkLookProps) {
           {slot("unchecked")}
         </>
       ) : (
-        <div className="ou-lgrid ou-lgrid--cols-2 ou-lgrid--gap-2">
-          <FormField label="Значок">
-            <Select size="s" fullWidth aria-label="Значок" disabled title={LATER} value={p.check ? "check" : "dot"} options={[{ value: "dot", label: "Точка" }, { value: "check", label: "Галочка" }, { value: "fill", label: "Заливка рамки" }]} onChange={() => {}} />
-          </FormField>
-          <FormField label="Размер, % рамки">
-            <Input size="s" aria-label="Размер, % рамки" disabled title={LATER} value="" placeholder="—" onChange={() => {}} />
-          </FormField>
-          <FormField label="Цвет">
-            <ColorPicker value={place.style?.color ?? DEFAULT_TEXT.color} aria-label="Цвет значка" disabled title={LATER} onChange={() => {}} />
-          </FormField>
-          <FormField label="Форма рамки">
-            <Select size="s" fullWidth aria-label="Форма рамки" disabled title={LATER} value={p.check ? "round" : "circle"} options={[{ value: "circle", label: "Круг" }, { value: "rect", label: "Прямоугольник" }, { value: "round", label: "Скругление" }]} onChange={() => {}} />
-          </FormField>
-        </div>
+        <>
+          <div className="tb-simed-pair">
+            <FormField label="Значок">
+              <Select size="s" fullWidth aria-label="Значок" disabled title={LATER} value={p.check ? "check" : "dot"} options={[{ value: "dot", label: "Точка" }, { value: "check", label: "Галочка" }, { value: "fill", label: "Заливка рамки" }]} onChange={() => {}} />
+            </FormField>
+            <FormField label="Размер, % рамки">
+              <Input size="s" fullWidth aria-label="Размер, % рамки" disabled title={LATER} value="" placeholder="—" onChange={() => {}} />
+            </FormField>
+          </div>
+          <div className="tb-simed-pair">
+            <FormField label="Цвет">
+              <ColorPicker value={place.style?.color ?? DEFAULT_TEXT.color} aria-label="Цвет значка" disabled title={LATER} onChange={() => {}} />
+            </FormField>
+            <FormField label="Форма рамки">
+              <Select size="s" fullWidth aria-label="Форма рамки" disabled title={LATER} value={p.check ? "round" : "circle"} options={[{ value: "circle", label: "Круг" }, { value: "rect", label: "Прямоугольник" }, { value: "round", label: "Скругление" }]} onChange={() => {}} />
+            </FormField>
+          </div>
+        </>
       )}
     </div>
   );

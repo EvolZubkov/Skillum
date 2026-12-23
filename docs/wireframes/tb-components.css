@@ -3435,6 +3435,8 @@
    is not covered, the screenshot's own arrow shows through it — the hatch only marks the band in the sketch. */
 .tb-simed-field__value--ph { flex: none; color: #9ca3af; }
 .tb-simed-field__keep { flex: none; height: 100%; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ou-success-default) 35%, transparent) 0 2px, transparent 2px 6px); }
+/* «Отметка по скриншоту»: where the guessed mark stood before it was fitted to the circle of the screenshot. */
+.tb-simed-field__was { position: absolute; z-index: 3; box-sizing: border-box; border: 2px dashed var(--ou-warning-default); border-radius: 2px; pointer-events: none; }
 .tb-simed-shotpatch__combo { padding-left: 12px; border: 1px solid #9aa1ab; border-radius: 3px; background: #fff linear-gradient(#fff, #fff); }
 .tb-simed-shotpatch__combo::after { content: "▾"; margin-left: auto; padding-right: 8px; color: #6b7280; }
 .tb-simed-listimg { display: flex; flex-direction: column; padding: 0; border: 1px solid #9aa1ab; background: #fff; box-shadow: 0 2px 6px rgb(0 0 0 / 0.2); z-index: 1; }
