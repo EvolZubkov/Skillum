@@ -108,6 +108,30 @@ describe("обход с клавиатуры", () => {
     expect(p.run!.result().events.filter((e) => e.type === "value").pop()).toMatchObject({ field: "exec", via: "key" });
   });
 
+  it("фокус на группе вариантов — рамка у варианта в фокусе и идёт за стрелками (решение 35)", () => {
+    const s = exampleFull();
+    const form = s.variants[0].scenes.find((x) => x.id === "form")!;
+    const place = form.fields!.find((f) => f.field === "exec")!;
+    delete place.list;
+    delete place.x; delete place.y; delete place.w; delete place.h;
+    place.view = "options";
+    place.options = [
+      { value: "ivanov", mark: [430, 690, 24, 24], hit: [422, 680, 200, 44] },
+      { value: "petrova", mark: [650, 690, 24, 24], hit: [642, 680, 200, 44] },
+    ];
+    const p = mount(s);
+    clickZone(p, "home-inbox");
+    clickZone(p, "list-create");
+    inputOf("Тема").focus();
+    press({ key: "Tab", code: "Tab" }, inputOf("Тема"));
+    expect(p.run!.focused()).toBe("field:exec");
+    expect($(".tbsim__focus")!.style.left).toBe("422px");
+    press({ key: "ArrowDown", code: "ArrowDown" });
+    expect($(".tbsim__focus")!.style.left).toBe("642px");
+    press({ key: "ArrowUp", code: "ArrowUp" });
+    expect($(".tbsim__focus")!.style.left).toBe("422px");
+  });
+
   it("своё изображение зоны в фокусе вместо рамки", () => {
     const s = exampleFull();
     s.variants[0].scenes.find((x) => x.id === "list")!.zones!.find((z) => z.id === "list-create")!.focusMedia = "row-selected";
