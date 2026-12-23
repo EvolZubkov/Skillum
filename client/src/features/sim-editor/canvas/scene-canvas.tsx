@@ -17,9 +17,8 @@
  * Task 7 of the stage: under the markup a field is drawn as the participant sees it — its initial value in the font and
  * colours of «Вид информационной системы» or of the place (decision Э4-22, `shared/sim/field-look`), each right above its
  * form in the order of the elements, by the player's rule (`canvas/field-stack`): a dialog drawn after the form covers
- * the form's fields, and the frame of a covered place is muted, shows no value of a closed list and does not take
- * clicks unless selected. A zone or a field place bound to an element (decision 58) is hidden with that element unless
- * it is selected; the pipette (card 8.8, decision Э4-9) takes the colour of a pixel of the scene, with a lens around
+ * the form's fields, and a covered place is not drawn at all unless selected (card 5.4). A zone or a field place
+ * bound to an element (decision 58) is hidden with that element unless it is selected; the pipette (card 8.8, decision Э4-9) takes the colour of a pixel of the scene, with a lens around
  * the pointer.
  *
  * «Показывать выходы со сцены» (decision 126, card 6.16) puts the layer of entries and exits over the view: the
@@ -904,13 +903,16 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
   const stacks = new Map((scene.fields ?? []).map((pl) => [pl.field, placeStacking(shown, scene, pl, isSel)] as const));
   // A place bound to a hidden element is hidden with it, as a zone is.
   const placeShown = (pl: FieldPlacement) => !hiddenWithOwner(scene, pl.element, { kind: "field", id: pl.field }, isSel);
-  const places = showFields ? (scene.fields ?? []).filter(placeShown).map((pl) => (
+  // The frame of a place the participant does not see — under a dialog, on a hidden form — is not drawn until the place
+  // is selected (card 5.4); its look stays in its layer, under the dialog, so a part sticking out from under it shows.
+  const frameShown = (pl: FieldPlacement) =>
+    placeShown(pl) && (isSel({ kind: "field", id: pl.field }) || !isPlaceCovered(stacks.get(pl.field)!));
+  const places = showFields ? (scene.fields ?? []).filter(frameShown).map((pl) => (
     <FieldPlaceView
       key={pl.field}
       s={shown}
       place={pl}
       title={fieldTitle(pl.field)}
-      covered={isPlaceCovered(stacks.get(pl.field)!)}
       selected={isSel({ kind: "field", id: pl.field })}
       single={single?.kind === "field" && single.id === pl.field}
       option={selection.option ?? null}
@@ -1271,8 +1273,6 @@ interface FieldPlaceViewProps {
   /** The one selected object: its tag and handles are shown. */
   single: boolean;
   option: string | null;
-  /** The participant does not see the place on this scene (under a dialog, on a hidden form): a muted frame. */
-  covered: boolean;
   boxStyle: (b: Box) => React.CSSProperties;
   handles: (b: Box) => ReactNode;
 }
@@ -1281,9 +1281,8 @@ interface FieldPlaceViewProps {
  * A field place on the canvas (decision Э4-7, cards 5.4–5.7): a text field as a frame; a check box and every option of
  * a choice as a mark in a dashed hit area, the mark of the initial value carrying the player's mark; a list as its
  * closed field with the initial value, and while selected the image of the open list with the rows. A place the
- * participant does not see on this scene — under a dialog drawn after its form, or on a hidden form — keeps a thin
- * dashed frame without a fill, so the author still sees it is there, while the dialog over it stays readable; selected,
- * it is drawn in full.
+ * participant does not see on this scene — under a dialog drawn after its form, or on a hidden form — never gets here
+ * unless selected (card 5.4).
  *
  * @param p - The place and how it is drawn.
  * @returns The frames.
@@ -1292,7 +1291,7 @@ function FieldPlaceView(p: FieldPlaceViewProps) {
   const { place, selected, single, boxStyle, handles } = p;
   const def = p.s.fields?.find((f) => f.id === place.field);
   const labelOf = (v: unknown) => def?.options?.find((o) => o.value === v)?.label ?? "";
-  const sel = selected ? " is-selected" : p.covered ? " is-covered" : "";
+  const sel = selected ? " is-selected" : "";
   const tag = (text: string) => <span className="tb-simed-zone__tag"><Tag tone="success" size="s">{text}</Tag></span>;
   const parts = single ? editedParts(place, p.option) : [];
   const first = parts[0];
@@ -1304,11 +1303,7 @@ function FieldPlaceView(p: FieldPlaceViewProps) {
       <>
         {box && (
           <div className={`tb-simed-field tb-simed-field--list${sel}`} style={boxStyle(box)} title={p.title}>
-            {/* A closed list under a dialog is out of the participant's sight: its value and background would paint over
-                the dialog, so only the muted frame stays — until the place is selected. */}
-            {(selected || !p.covered) && (
-              <span className="tb-simed-field__value" style={{ color: placeTextStyle(p.s.look, place).color, background: placeFrame(p.s.look, place, "normal").background }}>{labelOf(def?.initial)}</span>
-            )}
+            <span className="tb-simed-field__value" style={{ color: placeTextStyle(p.s.look, place).color, background: placeFrame(p.s.look, place, "normal").background }}>{labelOf(def?.initial)}</span>
             {single && tag(cur !== undefined ? `${p.title}: ${labelOf(cur)}` : `Поле: ${p.title}`)}
             {single && handles(box)}
           </div>
@@ -1359,7 +1354,7 @@ function FieldPlaceView(p: FieldPlaceViewProps) {
     const check = def?.kind === "check";
     return (
       <>
-        <div className={`tb-simed-hit${selected ? " is-selected is-current" : p.covered ? " is-covered" : ""}`} style={boxStyle(hit)} aria-hidden="true">
+        <div className={`tb-simed-hit${selected ? " is-selected is-current" : ""}`} style={boxStyle(hit)} aria-hidden="true">
           {single && tag(p.title)}
           {single && handles(hit)}
         </div>

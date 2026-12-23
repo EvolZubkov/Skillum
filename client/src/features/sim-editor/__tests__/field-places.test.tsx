@@ -332,7 +332,7 @@ describe("поле под окном: холст показывает то же,
     expect(hitAt(s, scene(s), [500, 380], 4, { objects: [], single: null })).toEqual({ kind: "object", ref: { kind: "field", id: "num" } });
   });
 
-  it("вид поля стоит над своей формой и под окном; рамка закрытого места приглушена", () => {
+  it("вид поля стоит над своей формой и под окном; закрытое место холст не рисует (карточка 5.4)", () => {
     // The canvas fits the scene into the view it measures; jsdom measures nothing.
     const rect = { x: 0, y: 0, left: 0, top: 0, right: 1000, bottom: 625, width: 1000, height: 625, toJSON: () => ({}) };
     const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(rect as DOMRect);
@@ -347,11 +347,11 @@ describe("поле под окном: холст показывает то же,
     const canvas = container.querySelector(".tb-simed-canvas")!;
     const layers = [...canvas.children].map((n) => (n.classList.contains("tb-simed-looks") ? "looks" : n.getAttribute("src") ?? ""));
     expect(layers.slice(0, 3)).toEqual(["/f/1", "looks", "/f/dlg"]);
-    expect(container.querySelector(".tb-simed-field[title='рег. номер']")!.classList.contains("is-covered")).toBe(true);
+    expect(container.querySelector(".tb-simed-field[title='рег. номер']")).toBeNull();
     spy.mockRestore();
   });
 
-  it("закрытый список под окном не закрашивает окно своим значением; выделенный — показывает его", () => {
+  it("закрытое окном место не рисуется, пока не выделено; выделенное — целиком, со значением", () => {
     const rect = { x: 0, y: 0, left: 0, top: 0, right: 1000, bottom: 625, width: 1000, height: 625, toJSON: () => ({}) };
     const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(rect as DOMRect);
     const s = setChoiceView(withDialog(), D, S1, "delivery", "list")!;
@@ -363,12 +363,11 @@ describe("поле под окном: холст показывает то же,
       />,
     );
     const covered = draw({ objects: [], single: null });
-    const field = covered.container.querySelector(".tb-simed-field--list")!;
-    expect(field.classList.contains("is-covered")).toBe(true);
-    expect(field.querySelector(".tb-simed-field__value")).toBeNull();
+    expect(covered.container.querySelector(".tb-simed-field--list")).toBeNull();
     covered.unmount();
     const ref = { kind: "field" as const, id: "delivery" };
     const selected = draw({ objects: [ref], single: ref });
+    expect(selected.container.querySelector(".tb-simed-field--list")!.classList.contains("is-selected")).toBe(true);
     expect(selected.container.querySelector(".tb-simed-field--list .tb-simed-field__value")!.textContent).toBe("Почта");
     spy.mockRestore();
   });
