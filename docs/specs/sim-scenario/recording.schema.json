@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skillum.example/schemas/sim-recording-1.json",
+  "title": "Запись прохода рекордера, recording.json",
+  "description": "Описание записи внутри <имя>.recording.zip. Спецификация: docs/specs/sim-scenario/recorder.md, раздел 7. Координаты — физические пиксели кадра от левого верхнего угла, время t — миллисекунды от старта записи.",
+  "type": "object",
+  "required": ["format", "version", "recorder", "createdAt", "name", "platform", "capture", "signals", "frames", "events"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "skillum.sim-recording" },
+    "version": { "const": 1 },
+    "recorder": { "type": "string" },
+    "createdAt": { "type": "string" },
+    "name": { "type": "string" },
+    "platform": {
+      "type": "object",
+      "required": ["os", "session", "python"],
+      "additionalProperties": false,
+      "properties": {
+        "os": { "type": "string" },
+        "session": { "type": "string" },
+        "python": { "type": "string" }
+      }
+    },
+    "capture": {
+      "type": "object",
+      "required": ["target", "dpr", "mode", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "target": { "enum": ["window", "region", "screen"] },
+        "title": { "type": "string" },
+        "dpr": { "type": ["number", "null"] },
+        "mode": { "enum": ["full", "reduced"] },
+        "text": { "type": "boolean" }
+      }
+    },
+    "signals": {
+      "type": "array",
+      "items": { "enum": ["settle", "timer", "click", "key", "hotkey"] }
+    },
+    "frames": { "type": "array", "items": { "$ref": "#/$defs/frame" } },
+    "events": { "type": "array", "items": { "$ref": "#/$defs/event" } }
+  },
+  "$defs": {
+    "rect": {
+      "type": "object",
+      "required": ["x", "y", "w", "h"],
+      "additionalProperties": false,
+      "properties": {
+        "x": { "type": "integer" },
+        "y": { "type": "integer" },
+        "w": { "type": "integer", "minimum": 0 },
+        "h": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "frame": {
+      "type": "object",
+      "required": ["id", "file", "t", "trigger", "size", "windows", "overflow", "obscured"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "file": { "type": "string" },
+        "t": { "type": "integer", "minimum": 0 },
+        "trigger": { "enum": ["start", "settle", "timer", "click", "key", "hotkey"] },
+        "size": {
+          "type": "object",
+          "required": ["w", "h"],
+          "additionalProperties": false,
+          "properties": {
+            "w": { "type": "integer", "minimum": 1 },
+            "h": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "windows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["kind", "rect"],
+            "additionalProperties": false,
+            "properties": {
+              "kind": { "enum": ["main", "dialog", "menu", "popup", "tooltip"] },
+              "rect": { "$ref": "#/$defs/rect" }
+            }
+          }
+        },
+        "overflow": { "type": "boolean" },
+        "obscured": { "type": "array", "items": { "$ref": "#/$defs/rect" } }
+      }
+    },
+    "event": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["t", "type", "button", "double", "x", "y", "inside"],
+          "additionalProperties": false,
+          "properties": {
+            "t": { "type": "integer", "minimum": 0 },
+            "type": { "const": "click" },
+            "button": { "enum": ["left", "right", "middle"] },
+            "double": { "type": "boolean" },
+            "x": { "type": "integer" },
+            "y": { "type": "integer" },
+            "inside": { "type": "boolean" },
+            "frame": { "type": "integer", "minimum": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["t", "type", "dx", "dy", "x", "y", "inside"],
+          "additionalProperties": false,
+          "properties": {
+            "t": { "type": "integer", "minimum": 0 },
+            "type": { "const": "wheel" },
+            "dx": { "type": "integer" },
+            "dy": { "type": "integer" },
+            "x": { "type": "integer" },
+            "y": { "type": "integer" },
+            "inside": { "type": "boolean" },
+            "frame": { "type": "integer", "minimum": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["t", "type", "keys"],
+          "additionalProperties": false,
+          "properties": {
+            "t": { "type": "integer", "minimum": 0 },
+            "type": { "const": "key" },
+            "keys": { "type": "string" },
+            "frame": { "type": "integer", "minimum": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["t", "type", "end", "length"],
+          "additionalProperties": false,
+          "properties": {
+            "t": { "type": "integer", "minimum": 0 },
+            "type": { "const": "text" },
+            "end": { "type": "integer", "minimum": 0 },
+            "length": { "type": "integer", "minimum": 0 },
+            "value": { "type": "string" },
+            "frame": { "type": "integer", "minimum": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["t", "type"],
+          "additionalProperties": false,
+          "properties": {
+            "t": { "type": "integer", "minimum": 0 },
+            "type": { "enum": ["pause", "resume"] }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["t", "type", "frame"],
+          "additionalProperties": false,
+          "properties": {
+            "t": { "type": "integer", "minimum": 0 },
+            "type": { "const": "mark" },
+            "frame": { "type": "integer", "minimum": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["t", "type", "target"],
+          "additionalProperties": false,
+          "properties": {
+            "t": { "type": "integer", "minimum": 0 },
+            "type": { "const": "target" },
+            "target": { "enum": ["window", "region", "screen"] },
+            "title": { "type": "string" }
+          }
+        }
+      ]
+    }
+  }
+}

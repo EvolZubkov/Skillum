@@ -1,0 +1,201 @@
+"""Running a recording end to end: the terminal mode and the pieces the GUI reuses.
+
+:func:`start_recording` prepares the working folder and the journal; :class:`Recorder`
+polls the backend, feeds the session, dispatches input and hotkeys; :func:`run_terminal`
+is the terminal mode (``--no-gui``): a status line, recorder hotkeys where the backend has
+them, Enter in the terminal to finish.
+
+Module: skillum_recorder.app
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import os
+import sys
+import threading
+from typing import Any, Callable, Dict, List, Optional, TextIO
+
+from . import FORMAT_ID, FORMAT_VERSION, __version__, texts
+from .backends.base import CLICK, HOTKEY, KEY_DOWN, KEY_UP, TARGET_CLOSED, WHEEL, Backend
+from .bundle import BUNDLE_SUFFIX, WORKDIR_SUFFIX, BundleInfo, WorkDir, build_bundle, default_name, unique_base
+from .journal import Recording
+from .session import RecordingSession, SessionOptions
+
+
+def signal_names(options: SessionOptions) -> List[str]:
+    """Return ``signals`` of ``recording.json`` for the given options."""
+    names = []
+    if options.settle_ms:
+        names.append("settle")
+    if options.every_ms:
+        names.append("timer")
+    if options.clicks:
+        names.append("click")
+    if options.keys:
+        names.append("key")
+    names.append("hotkey")
+    return names
+
+
+def start_recording(backend: Backend, options: SessionOptions, out_dir: str, name: Optional[str] = None) -> Recording:
+    """Create the working folder and the journal of a new recording.
+
+    Args:
+        backend: The platform layer, for ``platform`` and ``capture``.
+        options: Signals and options.
+        out_dir: Folder of recordings; created when missing.
+        name: Recording name without suffix; ``запись-<date>-<time>`` by default.
+
+    Returns:
+        The journal, its working folder already on disk.
+    """
+    os.makedirs(out_dir, exist_ok=True)
+    base = unique_base(out_dir, name or default_name())
+    # A missing title (Wayland) is left out; an unknown scale stays as null.
+    capture = {k: v for k, v in backend.capture().items() if v is not None or k == "dpr"}
+    capture["text"] = options.text
+    meta: Dict[str, Any] = {
+        "format": FORMAT_ID,
+        "version": FORMAT_VERSION,
+        "recorder": __version__,
+        "createdAt": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+        "name": base,
+        "platform": backend.platform(),
+        "capture": capture,
+        "signals": signal_names(options),
+    }
+    return Recording(WorkDir(os.path.join(out_dir, base + WORKDIR_SUFFIX)), meta)
+
+
+class Recorder:
+    """Poll a backend into a session; the GUI and the terminal mode both drive it.
+
+    Args:
+        backend: The platform layer.
+        session: The session to feed.
+        on_hotkey: Called with the hotkey letter after the recorder handled it.
+    """
+
+    def __init__(self, backend: Backend, session: RecordingSession, on_hotkey: Optional[Callable[[str], None]] = None) -> None:
+        self.backend = backend
+        self.session = session
+        self.on_hotkey = on_hotkey
+        self.done = False
+        self.target_closed = False
+
+    def step(self) -> None:
+        """Capture one frame and dispatch the input that arrived meanwhile."""
+        frame = self.backend.grab()
+        if frame is not None:
+            self.session.observe(frame)
+        for event in self.backend.poll_input():
+            self.dispatch(event)
+
+    def dispatch(self, event: Any) -> None:
+        """Route one input event to the session or to a recorder command."""
+        s = self.session
+        if event.kind == CLICK:
+            s.click(event.t, event.x, event.y, event.button, event.double)
+        elif event.kind == WHEEL:
+            s.wheel(event.t, event.x, event.y, event.dx, event.dy)
+        elif event.kind == KEY_DOWN:
+            s.key_down(event.t, event.name, event.modifiers, event.char)
+        elif event.kind == KEY_UP:
+            s.key_up(event.t, event.name)
+        elif event.kind == TARGET_CLOSED:
+            s.pause(event.t)
+            self.target_closed = True
+        elif event.kind == HOTKEY:
+            if event.name == "S":
+                s.mark(event.t)
+            elif event.name == "P":
+                (s.resume if s.paused else s.pause)(event.t)
+            elif event.name == "D":
+                self.done = True
+            if self.on_hotkey:
+                self.on_hotkey(event.name)
+
+    def finish(self, out_dir: str) -> BundleInfo:
+        """End the session and build the bundle next to the working folder.
+
+        Args:
+            out_dir: Folder of recordings.
+
+        Returns:
+            Facts about the bundle.
+
+        Raises:
+            OSError: When the bundle cannot be written; the working folder stays.
+        """
+        self.session.finish(self.backend.now())
+        recording = self.session.recording
+        out_path = os.path.join(out_dir, recording.meta["name"] + BUNDLE_SUFFIX)
+        return build_bundle(recording.workdir.path, out_path)
+
+
+def _stdin_waiter() -> threading.Event:
+    pressed = threading.Event()
+
+    def wait() -> None:
+        try:
+            sys.stdin.readline()
+        except (OSError, ValueError):
+            return
+        pressed.set()
+
+    threading.Thread(target=wait, daemon=True).start()
+    return pressed
+
+
+def run_terminal(
+    backend: Backend,
+    options: SessionOptions,
+    out_dir: str,
+    name: Optional[str] = None,
+    poll_ms: int = 200,
+    out: Optional[TextIO] = None,
+    stop: Optional[threading.Event] = None,
+) -> BundleInfo:
+    """Record in the terminal mode until Enter, the "done" hotkey or the end of a script.
+
+    Args:
+        backend: The platform layer.
+        options: Signals and options.
+        out_dir: Folder of recordings.
+        name: Recording name; the default name when ``None``.
+        poll_ms: Polling period.
+        out: Where the status line goes; the current ``sys.stdout`` by default.
+        stop: Event that ends the recording; Enter on stdin by default.
+
+    Returns:
+        Facts about the built bundle.
+    """
+    out = out or sys.stdout
+    recording = start_recording(backend, options, out_dir, name)
+    session = RecordingSession(recording, options)
+    recorder = Recorder(backend, session)
+    stop = stop or _stdin_waiter()
+    busy = backend.busy_hotkeys()
+    if busy:
+        banner = texts.busy_banner(busy)
+        out.write(banner["title"] + ". " + banner["desc"] + "\n")
+    out.write("Идёт запись. Enter — закончить.\n")
+    shown = ""
+    while not (stop.is_set() or recorder.done or backend.finished()):
+        recorder.step()
+        t = backend.now()
+        status = "%s%s · %s" % (
+            "Пауза " if session.paused else "Запись ",
+            texts.clock(session.active_ms(t)),
+            texts.frames_count(recording.frame_count()),
+        )
+        if status != shown:
+            out.write("\r" + status)
+            out.flush()
+            shown = status
+        backend.wait(poll_ms)
+    out.write("\n" + texts.saving_line(recording.frame_count()) + "\n")
+    info = recorder.finish(out_dir)
+    out.write("Сохранено: %s\n" % info.path)
+    return info
