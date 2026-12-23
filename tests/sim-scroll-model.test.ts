@@ -111,6 +111,24 @@ describe("прокрутка: проверки модели (карточка 18
     expect(errorsOf((s) => { zone(s, "dir-trade").y = 4248; })).toEqual([]);
   });
 
+  it("неподвижная зона поверх списка — предупреждение: центр зоны в рамке, зона не в прокрутке", () => {
+    const pick = { id: "dir-pick", title: "Выбрать строку", x: 518, y: 588, w: 883, h: 72 };
+    const text = `зона dir-pick лежит на прокручиваемом элементе ${ROWS}, но не внутри него: список под ней прокрутится, а зона останется на месте`;
+    has(warningsOf((s) => { dirScene(s).zones!.push({ ...pick }); }), text);
+    // Bound to the list itself it still stands still.
+    has(warningsOf((s) => { dirScene(s).zones!.push({ ...pick, element: ROWS }); }), text);
+    // A zone that only touches the frame with its edge — a button of the panel beside the list — says nothing.
+    expect(warningsOf((s) => { dirScene(s).zones!.push({ ...pick, y: FRAME.y - 60 }); }).filter((w) => w.includes("dir-pick"))).toEqual([]);
+    // A zone of an element drawn over the list — a popup — belongs to the popup, not to the list.
+    expect(warningsOf((s) => {
+      const sc = dirScene(s);
+      sc.elements!.push({ id: "popup", media: "save-error", x: 518, y: 560, w: 883, h: 120 });
+      sc.zones!.push({ ...pick, element: "popup" });
+    }).filter((w) => w.includes("dir-pick"))).toEqual([]);
+    // A hidden list is still the list: it shows up later and the zone stays where it was.
+    has(warningsOf((s) => { rows(s).hidden = true; dirScene(s).zones!.push({ ...pick }); }), text);
+  });
+
   it("внутри прокрутки бывают только зоны: место поля с элементом-прокруткой", () => {
     has(errorsOf((s) => { dirScene(s).fields![0].element = ROWS; }), `лежит в прокручиваемом элементе ${ROWS} — внутри прокрутки бывают только зоны`);
   });

@@ -21,6 +21,10 @@
  * of a run — is checked on every scene where the console stands, and a console's `goto` adds arrows from those
  * scenes to the scene graph of the device.
  *
+ * Scrolling (step 10, card 18.11): the tiles, the frame and the start of a scrolling element, the zones inside its
+ * panorama and nothing but zones there; a warning for a panorama no longer than its frame and for a still zone over
+ * the list — its centre in the frame, the zone neither inside the scroll nor of an element drawn over the list.
+ *
  * Two modes, one rule set:
  * - `archive` — read from an exchange archive: media and font paths are `media/…` and `fonts/…`
  *   and must be among `files` / `fonts`, which carry what the server read from the bytes;
@@ -735,7 +739,10 @@ class ModelCheck {
     for (const z of sc.zones ?? []) this.within({ kind: "zone", ...at, zone: z.id }, () => {
       const what = `${where}: зона ${z.id}`;
       if (z.in !== undefined) this.checkZoneIn(z, z.in, what, elements, panoramas);
-      else this.checkZoneShape(z, size, what);
+      else {
+        this.checkZoneShape(z, size, what);
+        this.checkZoneOverScroll(z, what, sc.elements ?? []);
+      }
       if (z.element !== undefined && !elements.has(z.element)) this.err(`${what}: элемента ${z.element} на этой сцене нет`);
       if (z.action === "drag") {
         if (z.drop === undefined) this.err(`${what}: перетаскивание без места, куда отпустить (drop)`);
@@ -811,6 +818,27 @@ class ModelCheck {
     this.checkZoneShape(z, pano ?? null, what, (b) => {
       const end = pano!.axis === "y" ? b.y + b.h : b.x + b.w;
       return `${what} выходит за край панорамы ${owner}: панорама ${pano!.w} × ${pano!.h}, зона до ${end}`;
+    });
+  }
+
+  /**
+   * A still zone over a scrolling list (card 18.11): a zone without `in` whose centre lies in the frame of a scrolling
+   * element stays where it is while the rows under it move, and fires on whatever row comes under it. A zone of an
+   * element drawn after the list — a dialog, a popup over it — belongs to that element and says nothing; so does a zone
+   * that only touches the frame with its edge. A warning, not an error: a still button over a list happens on purpose.
+   */
+  private checkZoneOverScroll(z: Zone, what: string, elements: readonly SceneElement[]): void {
+    const b = boundsOf(z);
+    const cx = b.x + b.w / 2;
+    const cy = b.y + b.h / 2;
+    const owner = z.element !== undefined ? elements.findIndex((e) => e.id === z.element) : -1;
+    elements.forEach((e, i) => {
+      if (!isScrolling(e) || owner > i) return;
+      if (cx < e.x || cx >= e.x + e.w || cy < e.y || cy >= e.y + e.h) return;
+      this.warn(
+        `${what} лежит на прокручиваемом элементе ${e.id}, но не внутри него: список под ней прокрутится, а зона останется на месте. `
+        + "Положите её в прокрутку: «Принадлежит элементу» в свойствах зоны",
+      );
     });
   }
 

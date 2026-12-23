@@ -4,7 +4,9 @@
  * example with menus and focus since stage Э6), produced by the REAL engine (`createRun` + clicks on
  * zones, keys), one per outcome, plus the successful runs from the keyboard only and through the menu
  * «Файл» (PLAN_sim_e6_model.md, task 11), and a success with the correspondent picked from the scrolling list
- * (step 10, PLAN_sim_scroll.md, task 5) — on the example with that list (`withScrollList`).
+ * (step 10, PLAN_sim_scroll.md, task 5) — on the example with that list (`withScrollList`). On that list every run
+ * picks the correspondent where the list has it — row 32 inside the scroll — since its still rows are gone (card
+ * 18.11).
  *
  * A hand-made `SimResult` is not a run: the web `/finish` replays the protocol (`shared/sim/replay`)
  * and grades what the protocol leads to, so a forged object would be graded differently on the two
@@ -25,17 +27,44 @@ export type SimRunKind = "success" | "partial" | "fail" | "exited" | "timeout" |
 /** The reference scenario with the scrolling directory list: what a `scroll` run is played on. */
 export const SCROLL_SCENARIO: Scenario = withScrollList();
 
+/** Does the scenario carry the scrolling directory list: its rows are then zones inside the scroll, not still rows. */
+const scrolls = (s: Scenario) => s.variants.some((v) => v.scenes.some((sc) => (sc.elements ?? []).some((e) => e.id === ROWS)));
+
+/**
+ * «ООО «Ромашка»» picked in the directory: on the still dialog — its third row and «Выбрать»; on the scrolling list —
+ * the list scrolled to the row and the row itself, or, from the keyboard, Tab to the row (it scrolls into view) and
+ * Enter.
+ */
+function pickRomashka(run: SimRun, s: Scenario, how: "mouse" | "keyboard"): void {
+  if (scrolls(s)) {
+    if (how === "keyboard") {
+      tabTo(run, "zone:dir-romashka");
+      run.key("Enter");
+    } else {
+      run.scroll(ROWS, 29 * ROW_H, "wheel");
+      run.trigger("dir-romashka");
+    }
+  } else if (how === "keyboard") {
+    tabTo(run, "zone:dir-row-2");
+    run.key("Space");
+    tabTo(run, "zone:dir-choose");
+    run.key("Enter");
+  } else {
+    clickZone(run, "dir-row-2");
+    clickZone(run, "dir-choose");
+  }
+}
+
 /**
  * The route «Кнопка «Создать»» of the scenario. `topic` is a NON-critical goal check (a wrong value
  * gives `partial`), `num` a critical one (a wrong value gives `fail`).
  */
-function mainPath(run: SimRun, values: { num: string; topic: string }, tick: () => void) {
+function mainPath(run: SimRun, s: Scenario, values: { num: string; topic: string }, tick: () => void) {
   clickZone(run, "home-inbox");
   tick();
   clickZone(run, "list-create");
   clickZone(run, "form-corr");
-  clickZone(run, "dir-row-2");
-  clickZone(run, "dir-choose");
+  pickRomashka(run, s, "mouse");
   run.commitField("num", values.num);
   run.commitField("topic", values.topic);
   run.commitField("exec", "petrova");
@@ -51,7 +80,7 @@ function tabTo(run: SimRun, target: string): void {
 }
 
 /** The card filled from the keyboard and saved by Enter (focus.initial is the number field). */
-function cardByKeyboard(run: SimRun, tick: () => void): void {
+function cardByKeyboard(run: SimRun, s: Scenario, tick: () => void): void {
   run.commitField("num", "ВХ-1183");
   run.key("Tab");
   run.commitField("topic", "Запрос коммерческого предложения");
@@ -59,10 +88,7 @@ function cardByKeyboard(run: SimRun, tick: () => void): void {
   run.key("ArrowDown");
   tabTo(run, "zone:form-corr");
   run.key("Enter");
-  tabTo(run, "zone:dir-row-2");
-  run.key("Space");
-  tabTo(run, "zone:dir-choose");
-  run.key("Enter");
+  pickRomashka(run, s, "keyboard");
   run.key("Enter");
   tick();
   run.key("Enter");
@@ -76,9 +102,9 @@ export function playRun(kind: SimRunKind, scenario: Scenario = kind === "scroll"
   };
   const run = createRun(scenario, { now: () => now });
   const right = { num: "ВХ-1183", topic: "Запрос коммерческого предложения" };
-  if (kind === "success") mainPath(run, right, tick);
-  else if (kind === "partial") mainPath(run, { ...right, topic: "Не та тема" }, tick);
-  else if (kind === "fail") mainPath(run, { ...right, num: "1183" }, tick);
+  if (kind === "success") mainPath(run, scenario, right, tick);
+  else if (kind === "partial") mainPath(run, scenario, { ...right, topic: "Не та тема" }, tick);
+  else if (kind === "fail") mainPath(run, scenario, { ...right, num: "1183" }, tick);
   else if (kind === "scroll") {
     // The correspondent from the scrolling list: a wheel series to row 32, a pause, then the row itself.
     clickZone(run, "home-inbox");
@@ -100,13 +126,13 @@ export function playRun(kind: SimRunKind, scenario: Scenario = kind === "scroll"
     tick();
     tabTo(run, "zone:list-create");
     run.key("Enter");
-    cardByKeyboard(run, tick);
+    cardByKeyboard(run, scenario, tick);
   } else if (kind === "menu") {
     clickZone(run, "home-inbox");
     tick();
     run.key("Alt+A", "ф");
     run.key("Enter");
-    cardByKeyboard(run, tick);
+    cardByKeyboard(run, scenario, tick);
   } else {
     clickZone(run, "home-inbox");
     tick();
