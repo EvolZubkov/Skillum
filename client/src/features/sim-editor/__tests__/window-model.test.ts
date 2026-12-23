@@ -95,18 +95,20 @@ describe("строка меню", () => {
     expect(view.map((e) => e.label)).toEqual([
       "Сцена", "Карта", "Галерея изображений", "Показывать поля", "Показывать зоны действий", "Показывать выходы со сцены",
       "Показывать порядок обхода", "Показывать вид в фокусе", "Вписать в окно",
-      "Левая панель", "Панель свойств", "Проверки", "Тёмная тема",
+      "Левая панель", "Панель свойств", "Проверки", "Тема",
     ]);
     expect(view.slice(-4, -1).map((e) => e.checked)).toEqual([true, false, true]);
     expect(view.slice(0, 3).map((e) => e.shortcut)).toEqual(["Alt+1", "Alt+2", "Alt+3"]);
   });
 
-  it("«Вид › Тёмная тема»: флажок показывает тему окна (карточка 3.8)", () => {
-    const theme = (s: Partial<MenuState>) => items("Вид", { ...STATE, ...s }).find((e) => e.label === "Тёмная тема");
-    expect(theme({ darkTheme: true })).toMatchObject({ command: "toggleTheme", checked: true });
-    expect(theme({ darkTheme: false })?.checked).toBe(false);
-    expect(theme({})?.checked).toBe(false);
-    expect(theme({})?.shortcut).toBeUndefined();
+  it("«Вид › Тема ▸»: «Тёмная» и «Светлая», маркер у текущей темы окна (карточка 3.8)", () => {
+    const theme = (s: Partial<MenuState>) => items("Вид", { ...STATE, ...s }).find((e) => e.label === "Тема");
+    expect(theme({})?.submenu).toBe(true);
+    const pick = (s: Partial<MenuState>) => (theme(s)?.children ?? []).filter((e): e is MenuEntry => e.kind === "item")
+      .map((e) => [e.label, e.command, e.arg, e.radio, e.checked]);
+    expect(pick({ darkTheme: true })).toEqual([["Тёмная", "setTheme", "dark", true, true], ["Светлая", "setTheme", "light", true, false]]);
+    expect(pick({ darkTheme: false }).map((e) => e[4])).toEqual([false, true]);
+    expect(pick({}).map((e) => e[4])).toEqual([false, true]);
   });
 
   it("«Вставка»: без открытой сцены доступны сцена, этап, маршрут и устройство (Э7)", () => {

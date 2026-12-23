@@ -103,6 +103,18 @@ describe("ThemeProvider actions", () => {
     expect(document.body.classList.contains("ou--dark")).toBe(true);
     expect(localStorage.getItem("theme")).toBe("dark");
   });
+
+  it("remember: false applies the theme to this window and keeps the remembered one", () => {
+    localStorage.setItem("theme", "light");
+    const { result } = renderHook(() => useTheme(), { wrapper });
+    act(() => result.current.setTheme("dark", { remember: false }));
+    expect(result.current.theme).toBe("dark");
+    expect(document.body.classList.contains("ou--dark")).toBe(true);
+    expect(localStorage.getItem("theme")).toBe("light");
+    act(() => result.current.toggleTheme({ remember: false }));
+    expect(result.current.theme).toBe("light");
+    expect(localStorage.getItem("theme")).toBe("light");
+  });
 });
 
 describe("useTheme guard", () => {

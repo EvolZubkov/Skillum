@@ -12,6 +12,10 @@
  *  2. the operating system preference (`prefers-color-scheme`);
  *  3. light.
  *
+ * A window may also apply an appearance for itself only — the scenario
+ * editor does: its choice is not remembered, so the next window opens in the
+ * appearance of the service again (see {@link ThemeOptions}).
+ *
  * Only a recognised value is ever read back from storage, and every storage
  * access tolerates a browser that refuses it (private mode, blocked site
  * data): the appearance then still works for the session, it is just not
@@ -30,14 +34,29 @@ import {
 /** Appearance of the application shell. */
 export type Theme = "light" | "dark";
 
+/** How an appearance change is applied. */
+export interface ThemeOptions {
+  /**
+   * Remember the choice for the next visits (default `true`). `false` applies
+   * it to this window only: the remembered appearance of the service stays.
+   */
+  remember?: boolean;
+}
+
 /** What {@link useTheme} hands to consumers. */
 export interface ThemeState {
   /** Appearance currently applied to the document. */
   theme: Theme;
   /** Switch to the opposite appearance. */
-  toggleTheme: () => void;
+  toggleTheme: (options?: ThemeOptions) => void;
   /** Apply the given appearance. */
-  setTheme: (theme: Theme) => void;
+  setTheme: (theme: Theme, options?: ThemeOptions) => void;
+}
+
+/** The applied appearance and whether it is to be remembered. */
+interface Applied {
+  theme: Theme;
+  remember: boolean;
 }
 
 /**
@@ -107,22 +126,30 @@ const ThemeContext = createContext<ThemeState | null>(null);
  * {@link useTheme}. Mounted once at the application root.
  */
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(initialTheme);
+  const [applied, setApplied] = useState<Applied>(() => ({ theme: initialTheme(), remember: true }));
+  const { theme } = applied;
 
   // Layout effect: the palette lands before the browser paints, so switching
   // never shows a frame of the previous appearance.
   useLayoutEffect(() => {
-    paintBody(theme);
-    rememberTheme(theme);
-  }, [theme]);
+    paintBody(applied.theme);
+    if (applied.remember) rememberTheme(applied.theme);
+  }, [applied]);
 
-  const toggleTheme = useCallback(() => {
-    setTheme((current) => (current === "dark" ? "light" : "dark"));
+  const setTheme = useCallback((next: Theme, options?: ThemeOptions) => {
+    setApplied({ theme: next, remember: options?.remember ?? true });
+  }, []);
+
+  const toggleTheme = useCallback((options?: ThemeOptions) => {
+    setApplied((current) => ({
+      theme: current.theme === "dark" ? "light" : "dark",
+      remember: options?.remember ?? true,
+    }));
   }, []);
 
   const state = useMemo<ThemeState>(
     () => ({ theme, toggleTheme, setTheme }),
-    [theme, toggleTheme],
+    [theme, toggleTheme, setTheme],
   );
 
   return <ThemeContext.Provider value={state}>{children}</ThemeContext.Provider>;
