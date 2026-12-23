@@ -10,7 +10,7 @@
 К2 выходят одним выпуском.
 
 **Когда.** После согласования плана. Ветка `sim-console-k2` от `main` (`53917bc1`), рабочее дерево
-`C:\Repositories\skill'ум\test-builder-sim-console-k2`.
+`C:\Repositories\skillum\test-builder-sim-console-k2`.
 
 **Основа — без нового обсуждения модели.** Эскизы раздела 17 «Консоли» редактора: карточки 17.1–17.16
 ([editor-screens.md](../specs/sim-scenario/editor-screens.md), состояния в

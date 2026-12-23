@@ -10,7 +10,7 @@
 Автор в К1 создаёт консоль в файле сценария; редактор консоли — К2.
 
 **Когда.** После согласования плана. Ветка `sim-console-k1` от `main` (`01a8405c`), рабочее дерево
-`C:\Repositories\skill'ум\test-builder-sim-console-k1`.
+`C:\Repositories\skillum\test-builder-sim-console-k1`.
 
 **Основа — без нового обсуждения модели.** Контракт сценария
 [exchange-format.md](../specs/sim-scenario/exchange-format.md): разделы 2, 3.5 (атрибуты системы), 3.8, 3.9 (консоли,

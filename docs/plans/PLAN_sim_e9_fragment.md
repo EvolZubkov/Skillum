@@ -11,7 +11,7 @@
 окно открыто у слота (элемент, уровень меню, отметка поля), — сразу в этот слот.
 
 **Когда.** После согласования плана и приёмки правленых эскизов. Ветка `sim-e9` от `main` (`eff1b4b1`), рабочее дерево
-`C:\Repositories\skill'ум\test-builder-sim-e9`.
+`C:\Repositories\skillum\test-builder-sim-e9`.
 
 **Карточки этапа** ([editor-screens.md](../specs/sim-scenario/editor-screens.md)):
 
