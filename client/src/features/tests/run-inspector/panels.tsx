@@ -11,13 +11,15 @@
  * Стили общие — слой `dbg__*` из отладчика; он импортируется здесь, чтобы обе
  * страницы получали его вместе с панелями.
  */
-import { Box, Button, ProgressBar, Stack, Table, Tag, Text, type TableColumn } from "@skillum/ui-kit";
+import { useState } from "react";
+import { Box, Button, IconButton, ProgressBar, Stack, Table, Tag, Text, type TableColumn, type Tone } from "@skillum/ui-kit";
 import {
   CircleDot, CheckSquare, Unplug, ListOrdered, ThermometerSun, SlidersHorizontal, Download,
+  MonitorPlay, ChevronRight, ChevronDown,
 } from "lucide-react";
 import {
   protocolToCsv,
-  type InspectorSnapshot, type ProtocolRow, type ScoreVM, type AdaptiveBar,
+  type InspectorSnapshot, type ProtocolRow, type ScoreVM, type AdaptiveBar, type SimActionRow,
 } from "../debug-player/inspector-snapshot";
 import "../debug-player/debug-player.css";
 
@@ -30,6 +32,7 @@ function qTypeIcon(type: string) {
   // PRD-44: у распределения своя пиктограмма — без неё тип получал бы иконку
   // ранжирования по остаточному принципу, и в списке вопросов они бы слились.
   if (type === "allocation") return <SlidersHorizontal {...p} />;
+  if (type === "simulation") return <MonitorPlay {...p} />;
   return <ListOrdered {...p} />;
 }
 
@@ -51,6 +54,7 @@ function verdictTag(r: ProtocolRow) {
   // Измерительный вопрос не проверяется — вердикта у него нет и быть не может
   // (PRD-26 FR-08). Красное «неверно» здесь читалось бы как ошибка ученика.
   if (r.verdict === "measure") return <Tag size="s" variant="outline">не оценивается</Tag>;
+  if (r.verdict === "running") return <Tag size="s" tone="accent">идёт прогон</Tag>;
   if (r.verdict === "none") return <Tag size="s" variant="soft">нет ответа</Tag>;
   if (r.verdict === "correct") return <Tag size="s" tone="success">верно</Tag>;
   if (r.verdict === "partial") return <Tag size="s" tone="warning">{`частично ${r.ratioPct}%`}</Tag>;
@@ -131,8 +135,51 @@ export function ScorePanel({ snap }: { snap: InspectorSnapshot }) {
   );
 }
 
+/** The tones a scenario protocol tag may carry; anything else reads as neutral. */
+const SIM_TAG_TONES: ReadonlySet<string> = new Set<Tone>(["error", "success", "accent", "warning", "info", "neutral"]);
+
+/** The DS tone of a scenario protocol tag. */
+function simTone(tone: string): Tone {
+  return SIM_TAG_TONES.has(tone) ? (tone as Tone) : "neutral";
+}
+
+/** Columns of a scenario run's actions — the columns of the author's run in the scenario editor. */
+const SIM_ACTION_COLUMNS: TableColumn<SimActionRow & { i: number }>[] = [
+  { key: "time", header: "Время", width: "56px", render: (a) => <span className="dbg__sim-time">{a.time}</span> },
+  {
+    key: "action",
+    header: "Действие",
+    render: (a) => (
+      <span className="dbg__sim-action">
+        <span>{a.action}</span>
+        {a.tag ? (
+          <Tag size="s" tone={simTone(a.tag.tone)}>{a.tag.text}</Tag>
+        ) : null}
+      </span>
+    ),
+  },
+  { key: "via", header: "Способ", width: "96px", render: (a) => a.via },
+  { key: "cost", header: "Цена", width: "56px", render: (a) => a.cost },
+];
+
+/** The actions of a scenario run under its protocol row. */
+function SimActions({ row }: { row: ProtocolRow }) {
+  const sim = row.sim;
+  if (!sim?.actions) return null;
+  const actions = sim.actions.map((a, i) => ({ ...a, i }));
+  return (
+    <Stack gap={1} className="dbg__sim-actions" data-testid="sim-actions">
+      <Table density="compact" columns={SIM_ACTION_COLUMNS} rows={actions} rowKey={(a) => String(a.i)} />
+      {sim.running ? <span className="dbg__contrib">Строки дописываются по ходу прогона</span> : null}
+    </Stack>
+  );
+}
+
 export function ProtocolPanel({ snap }: { snap: InspectorSnapshot }) {
   const rows = snap.protocol.rows;
+  // A running scenario is open until the author closes it; a finished one is closed until opened.
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const isOpen = (r: ProtocolRow): boolean => toggled[String(r.idx)] ?? !!r.sim?.running;
   if (!rows.length) {
     return <PanelEmpty text={snap.protocol.note || (snap.hasData ? "Пока нет выданных вопросов — начните отвечать." : "Запустите пакет и начните отвечать.")} />;
   }
@@ -145,18 +192,34 @@ export function ProtocolPanel({ snap }: { snap: InspectorSnapshot }) {
       header: "Вопрос",
       render: (r) => (
         <Stack gap={1}>
-          <QuestionLabel type={r.type} prompt={r.prompt} topic={r.topicName} />
+          {r.sim?.actions ? (
+            <span className="dbg__sim-head">
+              <IconButton
+                size="xs"
+                variant="ghost"
+                aria-label={isOpen(r) ? "Свернуть действия" : "Показать действия"}
+                aria-expanded={isOpen(r)}
+                icon={isOpen(r) ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                onClick={() => setToggled((t) => ({ ...t, [String(r.idx)]: !isOpen(r) }))}
+              />
+              <QuestionLabel type={r.type} prompt={r.prompt} topic={r.topicName} />
+            </span>
+          ) : (
+            <QuestionLabel type={r.type} prompt={r.prompt} topic={r.topicName} />
+          )}
           {r.contribs.map((c, i) => (
             <span key={i} className="dbg__contrib">{`шкала ${c.scaleKey} ${c.delta >= 0 ? "+" : ""}${c.delta}`}</span>
           ))}
           {r.priceNote ? <span className="dbg__price">{r.priceNote}</span> : null}
+          {r.sim?.note ? <span className="dbg__contrib">{r.sim.note}</span> : null}
         </Stack>
       ),
     },
     { key: "status", header: "Статус", width: "104px", render: statusTag },
     { key: "verdict", header: "Вердикт", width: "118px", render: verdictTag },
-    { key: "score", header: "Балл", width: "78px", render: (r) => `${r.earned} / ${r.points}` },
+    { key: "score", header: "Балл", width: "78px", render: (r) => (r.verdict === "running" ? "—" : `${r.earned} / ${r.points}`) },
   ];
+  const expanded = rows.filter((r) => r.sim?.actions && isOpen(r)).map((r) => String(r.idx));
   return (
     <Stack gap={3}>
       <div className="dbg__ins-toolbar">
@@ -165,7 +228,13 @@ export function ProtocolPanel({ snap }: { snap: InspectorSnapshot }) {
           Протокол в CSV
         </Button>
       </div>
-      <Table columns={columns} rows={rows} rowKey={(r) => String(r.idx)} />
+      <Table
+        columns={columns}
+        rows={rows}
+        rowKey={(r) => String(r.idx)}
+        renderExpanded={(r) => <SimActions row={r} />}
+        expandedKeys={expanded}
+      />
       <div className="dbg__sum">
         <span>{`итог: `}<strong>{`${Math.round(earned * 100) / 100} из ${possible}`}</strong>{` баллов · ${pct}%`}</span>
         {snap.score.available && !snap.score.adaptive

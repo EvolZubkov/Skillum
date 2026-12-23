@@ -279,3 +279,5 @@ export { encodeProtocol as encodeSimProtocol, protocolChunks as simProtocolChunk
 // Сценарий в обычном разделе (техдолг №5): обложка в области ответа и окно правил — одна разметка
 // для веба и пакета.
 export { renderSimCover, renderSimRulesDialog, simCoverShot, simCoverState, simRules, simRunReplaces } from "../sim/cover";
+// Протокол прогона в отладчике теста (PRD-18): строки тех же слов, что в прогоне редактора сценария.
+export { runProtocol as simRunProtocol } from "../sim/run-protocol";

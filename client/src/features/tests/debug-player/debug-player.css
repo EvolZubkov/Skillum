@@ -217,6 +217,16 @@
 .dbg__qico { flex: 0 0 auto; margin-top: 3px; color: var(--ou-fg-muted); }
 .dbg__q-label { display: flex; align-items: flex-start; gap: var(--ou-space-1); font: var(--ou-text-body-s); min-width: 0; }
 .dbg__q-topic { color: var(--ou-fg-muted); }
+
+/* «Сценарий в ИС» in the «Протокол»: the disclosure beside the title and the actions of the run
+   (the wireframe prd18-debug-player.html, state «сценарий · Протокол»). */
+.dbg__sim-head { display: flex; align-items: flex-start; gap: var(--ou-space-1); margin-left: calc(-1 * var(--ou-space-1)); }
+.dbg__sim-head > .dbg__q-label { flex: 1 1 auto; padding-top: 2px; }
+.dbg__sim-actions { padding: var(--ou-space-1) 0 var(--ou-space-2); }
+.dbg__sim-actions .ou-tbl td { white-space: nowrap; }
+.dbg__sim-actions .ou-tbl th, .dbg__sim-actions .ou-tbl td { padding-block: var(--ou-space-1); }
+.dbg__sim-time { color: var(--ou-fg-muted); font-variant-numeric: tabular-nums; }
+.dbg__sim-action { display: inline-flex; align-items: center; gap: var(--ou-space-1); }
 .dbg__sum {
   display: flex;
   align-items: center;

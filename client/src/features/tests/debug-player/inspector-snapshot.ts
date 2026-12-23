@@ -19,6 +19,27 @@ export interface ScormBridge {
   reset(): void;
 }
 
+/** One action of a scenario run in the «Протокол» (the words of `shared/sim/run-protocol`). */
+export interface SimActionRow {
+  time: string;
+  action: string;
+  via: string;
+  cost: string;
+  tag: { text: string; tone: string } | null;
+}
+
+/**
+ * The scenario part of a protocol row («Сценарий в ИС»). `actions` is null when this session no
+ * longer holds them — the run was restored after a reload or belongs to a past attempt — and `note`
+ * then says so.
+ */
+export interface SimRowInfo {
+  running: boolean;
+  summary: string;
+  actions: SimActionRow[] | null;
+  note: string;
+}
+
 export interface ProtocolRow {
   idx: number;
   topicName: string;
@@ -38,7 +59,7 @@ export interface ProtocolRow {
    * (PRD-26 FR-08). Значение приходит из compute, а не выводится в UI, чтобы правило
    * «что считается измерительным» жило в одном месте.
    */
-  verdict: "none" | "correct" | "partial" | "wrong" | "measure";
+  verdict: "none" | "correct" | "partial" | "wrong" | "measure" | "running";
   /** True для измерительного вопроса — балл и вердикт к нему неприменимы. */
   measurement?: boolean;
   ratio: number;
@@ -52,6 +73,8 @@ export interface ProtocolRow {
   difficulty: number | string | null;
   levelName: string | null;
   contribs: { scaleKey: string; delta: number }[];
+  /** «Сценарий в ИС»: the run's summary and actions; absent for other types. */
+  sim?: SimRowInfo | null;
 }
 
 export interface ScaleRow {
@@ -451,7 +474,11 @@ export function buildSnapshot(
   };
 }
 
-/** Serialize the live protocol rows to CSV (the debug run's only export; R-2). */
+/**
+ * Serialize the live protocol rows to CSV (the debug run's only export; R-2). The actions of a
+ * scenario run follow its row, one line each, with the action in «Ответ» and the time, the way
+ * and the cost after it — so the file reads as the panel does.
+ */
 export function protocolToCsv(rows: ProtocolRow[]): string {
   const cell = (s: unknown): string => {
     const v = String(s == null ? "" : s);
@@ -467,6 +494,10 @@ export function protocolToCsv(rows: ProtocolRow[]): string {
       r.score == null ? "" : r.score, r.sMax == null ? "" : r.sMax, r.earned, r.points,
       r.difficulty == null ? "" : r.difficulty, cell(contribs),
     ].join(";"));
+    (r.sim?.actions ?? []).forEach((a) => {
+      const words = [a.time, a.action + (a.tag ? ` [${a.tag.text}]` : ""), a.via, a.cost].filter((x) => x !== "").join(" · ");
+      lines.push(["", "", "", "action", cell(words), "", "", "", "", "", "", "", "", ""].join(";"));
+    });
   });
   return lines.join("\n");
 }
