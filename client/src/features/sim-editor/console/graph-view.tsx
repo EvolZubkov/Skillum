@@ -398,21 +398,28 @@ export const ConsoleGraph = forwardRef<MapViewHandle, ConsoleGraphProps>(functio
                     const pick = () => (route
                       ? route.onToggle(modeOf(card.id), h.command)
                       : p.onSelect({ kind: "consoleScope", console: c.id, ...(global ? {} : { mode: card.id }), command: h.command }));
+                    // The chip is a frame, not a button: the number of a milestone and the command are two buttons side
+                    // by side in it (owner, 2026-12-23), so a screen reader never meets a button inside a button. A click
+                    // anywhere on the frame still picks the command.
                     return (
                       <span
                         key={h.command}
                         data-chip=""
-                        role="button"
-                        tabIndex={0}
                         className={`tb-simed-cgraph__cmd${on || isOpen(card.id, h.command) ? " is-selected" : ""}${p.lit && h.facts.writeIds.includes(p.lit.field) ? " is-lit" : ""}${route && n === undefined ? " is-faded" : ""}`}
                         title={writesText(h.facts) || undefined}
                         onClick={pick}
-                        onKeyDown={(e) => { if (e.key === "Enter") pick(); }}
                       >
                         {n !== undefined && route && <Disc n={n} route={route.title} onOpen={openOf(card.id, h.command)} />}
-                        <Icon name="corner-down-left" size={12} />
-                        <span className="tb-simed-mono">{h.text}</span>
-                        <Marks facts={h.facts} />
+                        <span
+                          className="tb-simed-cgraph__cmdbtn"
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => { if (e.key === "Enter") pick(); }}
+                        >
+                          <Icon name="corner-down-left" size={12} />
+                          <span className="tb-simed-mono">{h.text}</span>
+                          <Marks facts={h.facts} />
+                        </span>
                       </span>
                     );
                   })}

@@ -229,7 +229,16 @@ describe("К2, task 13.3: the condition of a milestone on a console (card 17.23)
     fireEvent.click(screen.getByRole("button", { name: "Веха 3: свойства" }));
     expect(onOpen).toHaveBeenLastCalledWith("config", "interface");
     expect(onToggle).not.toHaveBeenCalled();
-    const chip = screen.getByRole("button", { name: "Веха 4: свойства" }).closest(".tb-simed-cgraph__cmd")!;
+    const disc = screen.getByRole("button", { name: "Веха 4: свойства" });
+    const chip = disc.closest(".tb-simed-cgraph__cmd")!;
     expect(chip.classList.contains("is-selected")).toBe(true);
+    // The owner, 2026-12-23: the number and the command are two buttons side by side, not a button in a button.
+    expect(chip.getAttribute("role")).toBeNull();
+    const command = within(chip as HTMLElement).getByRole("button", { name: /ip address/ });
+    expect(command.contains(disc)).toBe(false);
+    fireEvent.click(command);
+    expect(onToggle).toHaveBeenLastCalledWith("iface", "ip/address");
+    fireEvent.keyDown(command, { key: "Enter" });
+    expect(onToggle).toHaveBeenCalledTimes(2);
   });
 });
