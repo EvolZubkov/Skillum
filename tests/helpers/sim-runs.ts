@@ -3,7 +3,8 @@
  * @description Played runs of the reference scenario (`docs/specs/sim-scenario/example`, the full
  * example with menus and focus since stage Э6), produced by the REAL engine (`createRun` + clicks on
  * zones, keys), one per outcome, plus the successful runs from the keyboard only and through the menu
- * «Файл» (PLAN_sim_e6_model.md, task 11).
+ * «Файл» (PLAN_sim_e6_model.md, task 11), and a success with the correspondent picked from the scrolling list
+ * (step 10, PLAN_sim_scroll.md, task 5) — on the example with that list (`withScrollList`).
  *
  * A hand-made `SimResult` is not a run: the web `/finish` replays the protocol (`shared/sim/replay`)
  * and grades what the protocol leads to, so a forged object would be graded differently on the two
@@ -13,12 +14,16 @@ import { createRun, type SimRun } from "@shared/sim/engine";
 import type { Scenario, SimResult } from "@shared/sim/contract";
 import { exampleFull } from "./sim-example";
 import { clickZone } from "./sim-drive";
+import { ROW_H, ROWS, withScrollList } from "./sim-scroll";
 
 /** The reference scenario the runs are played on. */
 export const REFERENCE_SCENARIO: Scenario = exampleFull();
 
 /** The outcomes a passage can ask for; `keyboard` and `menu` are successes walked another way. */
-export type SimRunKind = "success" | "partial" | "fail" | "exited" | "timeout" | "keyboard" | "menu";
+export type SimRunKind = "success" | "partial" | "fail" | "exited" | "timeout" | "keyboard" | "menu" | "scroll";
+
+/** The reference scenario with the scrolling directory list: what a `scroll` run is played on. */
+export const SCROLL_SCENARIO: Scenario = withScrollList();
 
 /**
  * The route «Кнопка «Создать»» of the scenario. `topic` is a NON-critical goal check (a wrong value
@@ -64,7 +69,7 @@ function cardByKeyboard(run: SimRun, tick: () => void): void {
 }
 
 /** A finished run of `kind`, deterministic: the clock is the test's. */
-export function playRun(kind: SimRunKind, scenario: Scenario = REFERENCE_SCENARIO): SimResult {
+export function playRun(kind: SimRunKind, scenario: Scenario = kind === "scroll" ? SCROLL_SCENARIO : REFERENCE_SCENARIO): SimResult {
   let now = 1000;
   const tick = () => {
     now += 5000;
@@ -74,7 +79,22 @@ export function playRun(kind: SimRunKind, scenario: Scenario = REFERENCE_SCENARI
   if (kind === "success") mainPath(run, right, tick);
   else if (kind === "partial") mainPath(run, { ...right, topic: "Не та тема" }, tick);
   else if (kind === "fail") mainPath(run, { ...right, num: "1183" }, tick);
-  else if (kind === "keyboard") {
+  else if (kind === "scroll") {
+    // The correspondent from the scrolling list: a wheel series to row 32, a pause, then the row itself.
+    clickZone(run, "home-inbox");
+    tick();
+    clickZone(run, "list-create");
+    clickZone(run, "form-corr");
+    run.scroll(ROWS, 29 * ROW_H, "wheel");
+    tick();
+    run.trigger("dir-romashka");
+    run.commitField("num", right.num);
+    run.commitField("topic", right.topic);
+    run.commitField("exec", "petrova");
+    clickZone(run, "form-save-close");
+    tick();
+    clickZone(run, "confirm-ok");
+  } else if (kind === "keyboard") {
     run.key("Tab");
     run.key("Enter");
     tick();
@@ -94,7 +114,7 @@ export function playRun(kind: SimRunKind, scenario: Scenario = REFERENCE_SCENARI
     else run.timeout();
   }
   const result = run.result();
-  const expected = kind === "keyboard" || kind === "menu" ? "success" : kind;
+  const expected = kind === "keyboard" || kind === "menu" || kind === "scroll" ? "success" : kind;
   if (result.outcome !== expected) throw new Error(`sim-runs: asked for ${kind}, the run gave ${result.outcome}`);
   return result;
 }
