@@ -19,6 +19,8 @@
  * its end, right to left: the panel toggles, the tools of the map, the view toggles of the canvas.
  * Saving, undo, the views, the drawing tools, «Проверки» and «Тестовый прогон» never leave. The width is tracked
  * continuously, so the groups come back when the window grows.
+ * The theme switch (card 3.8, owner 2026-12-23) stands apart at the right edge of the bar and never leaves it either:
+ * the moon while light, the sun while dark, as the switch in the headers of the other windows.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button, IconButton, SegmentedControl, Select, Separator, Tag } from "@skillum/ui-kit";
@@ -109,6 +111,8 @@ export interface ToolbarProps {
   errors: number;
   warnings: number;
   checksOpen: boolean;
+  /** The window is in the dark theme: the last button of the bar switches to the light one, and back. */
+  darkTheme?: boolean;
   /**
    * The devices; one without scenes stands disabled in the list of the run (decision Э7-11). `size` is the screen,
    * shown at the right of its option with the device icon at the left (card `run-device`).
@@ -370,6 +374,13 @@ export function Toolbar(p: ToolbarProps) {
           <MoreButton entries={moreEntries(p, fold)} onCommand={run} />
         </>
       )}
+      {/* Pushed to the right edge by its margin: a margin is not part of the width the fold measures. */}
+      <Tool
+        icon={p.darkTheme ? "sun" : "moon"}
+        label={p.darkTheme ? "Включить светлую тему" : "Включить тёмную тему"}
+        style={{ marginLeft: "auto" }}
+        onClick={() => run("toggleTheme")}
+      />
     </div>
   );
 }

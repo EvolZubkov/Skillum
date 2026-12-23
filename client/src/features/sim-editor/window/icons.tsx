@@ -16,11 +16,12 @@ import {
   AlignCenterHorizontal, AlignEndHorizontal, AlignVerticalSpaceAround, Split, CornerDownRight, CircleDashed, ListX, Regex, Bold, Italic, TextAlignStart, TextAlignCenter, TextAlignEnd, Pipette, Type, RefreshCw,
   ListOrdered, Focus, Flag, FlaskConical, PanelTop, Info, Map as MapIcon, ArrowRightLeft, LogIn, LogOut, Funnel, Search,
   SquareTerminal, Database, Terminal, Workflow, Layers2, KeyRound, PenLine, Eraser, Text as TextIcon, CornerDownLeft, SquarePlus,
-  Braces, Brackets, Highlighter, OctagonX,
+  Braces, Brackets, Highlighter, OctagonX, Moon, Sun,
   type LucideProps,
 } from "lucide-react";
 
 const ICONS: Record<string, ComponentType<LucideProps>> = {
+  moon: Moon, sun: Sun,
   "grip-vertical": GripVertical, "user-pen": UserPen, "align-start-vertical": AlignStartVertical,
   "align-center-vertical": AlignCenterVertical, "align-end-vertical": AlignEndVertical, "align-start-horizontal": AlignStartHorizontal,
   "align-center-horizontal": AlignCenterHorizontal, "align-end-horizontal": AlignEndHorizontal,
