@@ -469,8 +469,14 @@ export async function openBrowser(o) {
       targets = await fetchTargets(o.port);
     }
     if (!targets) throw new Error("браузер не открыл порт отладки");
+    // Chrome does not always write DevToolsActivePort for a fixed port: remember the browser socket ourselves.
+    const v = await (await fetch(`http://127.0.0.1:${o.port}/json/version`)).json();
+    writeFileSync(path.join(o.profile, MARKER), `${o.port}\n${new URL(v.webSocketDebuggerUrl).pathname}\n`);
   }
-  const page = await attach(o.port, o.pace, (t) => /^(https?:|about:)/.test(t.url) && (!o.pick || o.pick(t)));
+  const fits = (t) => t.type === "page" && /^(https?:|about:)/.test(t.url) && (!o.pick || o.pick(t));
+  // A browser of an earlier run may hold only tabs the script does not want here (the editor): open a fresh one.
+  if (!targets.some(fits)) await fetch(`http://127.0.0.1:${o.port}/json/new?${encodeURIComponent(o.url)}`, { method: "PUT" });
+  const page = await attach(o.port, o.pace, fits);
   if (o.screen) await page.placeOn(o.screen);
   return page;
 }
@@ -508,15 +514,31 @@ export async function attach(port, pace, pick, timeout = 15000) {
 /**
  * Whether the browser listening on a port is the one started with this profile: Chrome writes its port and the path
  * of its browser socket into `DevToolsActivePort` of the profile folder, and the browser on the port reports the
- * same socket. A file left by a closed browser does not match a stranger that took the port since.
+ * same socket; when Chrome writes no such file, the autopilot keeps the same two lines in its own file there. A file
+ * left by a closed browser does not match a stranger that took the port since.
  *
  * @param {string} profile - The profile folder.
  * @param {number} port - The debugging port.
  * @returns {Promise<boolean>}
  */
 async function ownsPort(profile, port) {
+  for (const file of ["DevToolsActivePort", MARKER]) if (await socketMatches(path.join(profile, file), port)) return true;
+  return false;
+}
+
+/** The file an autopilot writes into the profile folder with the port and the socket of the browser it started. */
+const MARKER = "demo-autopilot-port";
+
+/**
+ * Whether a port file (two lines: the port, the browser socket path) names the browser listening on the port.
+ *
+ * @param {string} file - The file.
+ * @param {number} port - The debugging port.
+ * @returns {Promise<boolean>}
+ */
+async function socketMatches(file, port) {
   try {
-    const [p, socket] = readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split(/\r?\n/).map((l) => l.trim());
+    const [p, socket] = readFileSync(file, "utf8").split(/\r?\n/).map((l) => l.trim());
     const v = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
     return p === String(port) && !!socket && String(v.webSocketDebuggerUrl ?? "").endsWith(socket);
   } catch {

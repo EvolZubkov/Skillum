@@ -5,129 +5,18 @@
  * presenter, then waits for Enter: the presenter speaks, presses Enter, the action happens.
  *
  * Run: node sim-autopilot.mjs [--url http://localhost:8081] [--pace demo|fast|<number>] [--auto] [--from <step>]
- *      [--to <step>] [--question <id>] [--monitor <N>] [--zoom <1.25>] [--captions] [--list]
- * `--captions` draws a plate over the page with the step, what happens and the presenter's words, for a screen
- * recording without a voice; with `--auto` each caption stays long enough to read before its action
- * (`--read <factor>` scales that pause).
- * The browser opens on the first monitor that is not the main one (`--monitor 1` — the main one), maximised.
- * `--zoom` enlarges the whole window for the audience; it applies when the browser starts, not to an open one.
- * Login: SKILLUM_EMAIL and SKILLUM_PASSWORD, or log in by hand in the opened window when asked.
+ *      [--to <step>] [--question <id>] [--monitor <N>] [--zoom <1.25>] [--captions] [--read <factor>] [--list]
+ * The options, the browser, the login and the caption plate are those of `lib/runner.mjs`.
  * No dependencies: Node 22+ and an installed Chrome or Edge.
  */
 import path from "node:path";
-import readline from "node:readline/promises";
 import { fileURLToPath } from "node:url";
-import { attach, openBrowser, screens } from "./lib/cdp.mjs";
+import { choose, clickUntil, closeChecks, menu, page, publishStep, questionSteps, run, step } from "./lib/runner.mjs";
 import config from "./demo.config.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-// ---------- options ----------
-
-const argv = process.argv.slice(2);
-const opt = (name, dflt) => {
-  const i = argv.indexOf(`--${name}`);
-  return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[i + 1] : dflt;
-};
-const flag = (name) => argv.includes(`--${name}`);
-const BASE = opt("url", "http://localhost:8081").replace(/\/$/, "");
-const PACE = { demo: 1, fast: 0.15 }[opt("pace", "demo")] ?? Number(opt("pace", "1"));
-/** The debugging port: not the common 9222/9333, which test browsers of other tools take. */
-const PORT = Number(opt("port", "9471"));
-/** The monitor for the browser: `--monitor N` (1 — the first), by default the first one that is not the main one. */
-const SCREENS = screens();
-const SCREEN = opt("monitor", null)
-  ? SCREENS[Number(opt("monitor", "1")) - 1]
-  : SCREENS.find((m) => !m.primary) ?? SCREENS[0];
-
-// ---------- console ----------
-
-const C = { dim: "\x1b[2m", bold: "\x1b[1m", purple: "\x1b[35m", green: "\x1b[32m", red: "\x1b[31m", yellow: "\x1b[33m", off: "\x1b[0m" };
-const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-let rlClosed = false;
-rl.on("close", () => { rlClosed = true; });
-let auto = flag("auto");
-/** Whether a caption plate over the page says what happens: for a recording without the presenter's voice. */
-const CAPTIONS = flag("captions");
-/** The reading pause before each action, as a multiple of the default: `--read 0.5` halves it, `--read 0` drops it. */
-const READ = Number(opt("read", "1"));
-
-/**
- * Asks the presenter what to do with the next step.
- *
- * @returns {Promise<"run"|"skip"|"quit">}
- */
-async function ask() {
-  if (auto) return "run";
-  if (rlClosed) return "quit";
-  const a = (await rl.question(`${C.dim}  Enter — выполнить · п — пропустить · а — дальше без остановок · в — выйти${C.off} `)).trim().toLowerCase();
-  if (["п", "s", "g"].includes(a)) return "skip";
-  if (["в", "q", "d"].includes(a)) return "quit";
-  if (["а", "a", "f"].includes(a)) { auto = true; return "run"; }
-  return "run";
-}
-
-// ---------- browser state ----------
-
-/** The tab with the topics, and the tab of the editor once it is open. */
-const ctx = { main: null, editor: null, questionId: opt("question", null), scenes: new Map() };
-
-/**
- * Ends the script: the cursor marker goes from every tab it was drawn in, then the process exits.
- *
- * @param {number} [code] - The exit code.
- */
-async function done(code = 0) {
-  for (const p of [ctx.main, ctx.editor]) if (p) await p.hideCursor();
-  rl.close();
-  process.exit(code);
-}
-
-/** The page actions now happen in. */
-const page = () => ctx.editor ?? ctx.main;
-
-/** The caption shown now, so that a tab opened in the middle of a step gets it too. */
-let shownCaption = null;
-
-/**
- * Shows a caption in every open tab, when captions are on.
- *
- * @param {{ head: string, lines: string[] }} c - The caption.
- */
-async function caption(c) {
-  if (!CAPTIONS) return;
-  shownCaption = c;
-  for (const p of [ctx.main, ctx.editor]) if (p) await p.caption(c);
-}
-
-/** Gives a tab opened during a step the caption the other tab shows. */
-async function captionNewTabs() {
-  if (!CAPTIONS || !shownCaption) return;
-  for (const p of [ctx.main, ctx.editor]) if (p && !p.captionScriptId) await p.caption(shownCaption);
-}
-
-/**
- * The caption of a step: its number and title, what happens, and the presenter's words without the quotes.
- *
- * @param {number} i - The step's index.
- * @returns {{ head: string, lines: string[] }}
- */
-function stepCaption(i) {
-  const s = steps[i];
-  const said = (s.say ?? []).map((l) => l.replace(/^«(.*)»\.?$/s, "$1"));
-  return { head: `Шаг ${i + 1} из ${steps.length} · ${s.title}`, lines: [s.does, ...said] };
-}
-
-/**
- * How long a caption stays before its action in the run without stops: long enough to read it.
- *
- * @param {{ head: string, lines: string[] }} c - The caption.
- * @returns {number} Milliseconds.
- */
-function readingTime(c) {
-  const chars = c.lines.join(" ").length;
-  return READ * Math.min(5000, Math.max(1500, 800 + chars * 22));
-}
+// ---------- helpers of this demo ----------
 
 /**
  * Converts a point of the screenshot into the client point of the canvas of the scene shown now.
@@ -168,54 +57,8 @@ async function playerPoint(x, y) {
   return { x: r.x + x * k, y: r.y + y * k };
 }
 
-/**
- * Clicks an element until another one appears: a press can be lost while the window rebuilds after a layer closes.
- *
- * @param {object} spec - What to click.
- * @param {object} expect - What must appear.
- * @param {number} [tries] - How many clicks at most.
- */
-async function clickUntil(spec, expect, tries = 3) {
-  const p = page();
-  for (let i = 0; i < tries; i += 1) {
-    await p.click(spec, { timeout: 20000 });
-    try {
-      await p.find(expect, 3000);
-      return;
-    } catch {
-      // try again
-    }
-  }
-  await p.find(expect, 1000);
-}
-
 /** How many zones the scene shown now has, from the line under the canvas. */
 const zoneCount = () => page().eval(() => Number((document.body.innerText.match(/· зон (\d+) ·/) ?? [0, 0])[1]));
-
-/** Opens a menu of the menu bar and picks an item; an item that is off says why, and the step stops on it. */
-async function menu(top, item) {
-  const p = page();
-  await p.click({ role: "button", text: top });
-  await p.beat(500);
-  // The first press after the tab comes to the front can be swallowed: open the menu once more if it is not open.
-  if (!(await p.has({ sel: "[role=menu]" }))) await p.click({ role: "button", text: top });
-  await p.find({ sel: "[role=menu]" }, 5000);
-  const text = `/^${item.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/`;
-  const why = await p.eval((t) => {
-    const re = new RegExp(t.slice(1, -1));
-    const el = [...document.querySelectorAll("[role=menu] [role^=menuitem]")].find((e) => re.test(e.innerText.trim()));
-    if (!el) return "нет такого пункта";
-    return el.disabled || el.getAttribute("aria-disabled") === "true" ? `пункт выключен: ${el.title || el.getAttribute("aria-label") || ""}` : "";
-  }, text);
-  if (why) { await p.press("Escape"); throw new Error(`«${top} › ${item}»: ${why}`); }
-  await p.click({ role: "menuitem", text, within: "[role=menu]" });
-}
-
-/** Closes the panel «Проверки» under the canvas: it takes half the height of the scene. */
-async function closeChecks() {
-  const p = page();
-  if (await p.has({ role: "button", label: "Закрыть панель" })) await p.click({ role: "button", label: "Закрыть панель" });
-}
 
 /** Selects a scene in the tree of «Структура» and fits it into the window. */
 async function selectScene(title) {
@@ -226,15 +69,6 @@ async function selectScene(title) {
   // Fit the scene into the canvas: the toolbar button, not Ctrl+0, which a focused tree row may take for itself.
   await p.click({ role: "button", label: "Вписать в окно", disabled: false });
   await p.beat(400);
-}
-
-/** Picks an option of a DS select: opens it by its trigger and clicks the option. */
-async function choose(trigger, option) {
-  const p = page();
-  await p.click(trigger);
-  await p.beat(300);
-  await p.click({ role: "option", text: option });
-  await p.beat(300);
 }
 
 /** The reaction popover's selects, in order: «Что сделать», «С чем» or «Операция». */
@@ -277,53 +111,10 @@ async function clickZoneInPlayer(i) {
 
 // ---------- the steps ----------
 
-/** @type {{ id: string, title: string, does: string, say?: string[], run: () => Promise<void> }[]} */
-const steps = [];
-const step = (s) => steps.push(s);
-
-step({
-  id: "2.1", title: "Вопрос: ящик нового вопроса",
-  does: `«Темы и вопросы» › тема «${config.topic}» › меню темы › «Добавить вопрос».`,
+questionSteps({
+  topic: config.topic,
+  prompt: config.prompt,
   say: ["«Сценарий — обычный вопрос в теме. Тема и есть банк сценариев: можно положить несколько сценариев на одну операцию, и тест выдаст участнику один из них»."],
-  run: async () => {
-    const p = ctx.main;
-    if (!(await p.eval(() => location.pathname)).startsWith("/author/content")) await p.goto(`${BASE}/author/content`);
-    const row = await p.find({ sel: "[role=button]", text: `/^${config.topic}/` });
-    await p.moveTo(row.x + row.w - 40, row.cy);
-    // The menu button of the topic's row: the one on the same line.
-    const btn = await p.eval((cy) => {
-      const b = [...document.querySelectorAll("button[aria-label='Действия темы']")].map((e) => e.getBoundingClientRect())
-        .find((r) => Math.abs(r.top + r.height / 2 - cy) < 12);
-      return b ? { x: b.left + b.width / 2, y: b.top + b.height / 2 } : null;
-    }, row.cy);
-    if (!btn) throw new Error("нет кнопки меню темы");
-    await p.clickAt(btn.x, btn.y);
-    await p.click({ role: "button", text: "Добавить вопрос" });
-    await p.find({ role: "dialog" });
-  },
-});
-
-step({
-  id: "2.1", title: "Вопрос: тип и текст задания",
-  does: `Тип вопроса — «Сценарий», текст задания: «${config.prompt}».`,
-  run: async () => {
-    const p = ctx.main;
-    await choose({ role: "button", text: "/^(Один ответ|Несколько ответов|Сценарий)$/", within: "[role=dialog]" }, "Сценарий");
-    await p.click({ sel: "textarea", within: "[role=dialog]" });
-    await p.type(config.prompt);
-  },
-});
-
-step({
-  id: "2.1", title: "Вопрос: открыть редактор сценария",
-  does: "«Открыть редактор сценария»: ящик сохраняет вопрос, редактор открывается в новой вкладке.",
-  run: async () => {
-    const p = ctx.main;
-    const before = new Set((await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).map((t) => t.id));
-    await p.click({ role: "button", text: "Открыть редактор сценария" });
-    ctx.editor = await attach(PORT, PACE, (t) => /\/author\/questions\/[^/]+\/scenario/.test(t.url) && !before.has(t.id), 30000);
-    await prepareEditor();
-  },
 });
 
 step({
@@ -476,114 +267,11 @@ step({
   run: async () => { await page().click({ role: "button", text: "К редактированию" }); },
 });
 
-step({
-  id: "2.7", title: "Публикация",
-  does: "«Сохранить», затем «Опубликовать» на панели инструментов. Черновик становится рабочей версией вопроса.",
-  say: ["«Пока не опубликовано, автор может править сколько угодно: участники видят только рабочую версию»."],
-  run: async () => {
-    const p = page();
-    if (await p.has({ role: "button", label: "Сохранить", disabled: false })) {
-      await p.click({ role: "button", label: "Сохранить", disabled: false });
-      await p.waitFor(() => /Сохранено/.test(document.body.innerText), [], { timeout: 20000, what: "сохранения" });
-      await p.beat(600);
-    }
-    await p.click({ role: "button", label: "Опубликовать", disabled: false }, { timeout: 20000 });
-    await p.waitFor(() => !/не опубликовано/.test(document.body.innerText), [], { timeout: 20000, what: "публикации" });
-  },
+publishStep();
+
+await run({
+  title: "Автопилот сборки симулятора",
+  profile: path.join(here, ".profile"),
+  shots: path.join(here, ".shots"),
+  finale: "Сценарий собран, проверен прогоном и опубликован: тест может выдавать его участникам.",
 });
-
-// ---------- the run ----------
-
-/** A freshly opened editor tab: wait until the editor is up. */
-async function prepareEditor() {
-  const p = ctx.editor;
-  await p.waitFor(() => (document.getElementById("root")?.children.length ?? 0) > 0, [], { timeout: 30000, what: "окна редактора" });
-  await p.find({ role: "button", text: "Файл" }, 30000);
-}
-
-/** Opens the browser and makes sure the presenter is logged in. */
-async function start() {
-  ctx.main = await openBrowser({
-    port: PORT, profile: path.join(here, ".profile"), width: 1600, height: 950, pace: PACE, url: "about:blank",
-    pick: (t) => !/\/scenario/.test(t.url), screen: SCREEN, zoom: Number(opt("zoom", "1")),
-  });
-  await ctx.main.goto(`${BASE}/login`);
-  const me = () => ctx.main.eval(() => fetch("/api/auth/me", { credentials: "include" }).then((r) => r.ok));
-  if (!(await me())) {
-    const email = process.env.SKILLUM_EMAIL;
-    const password = process.env.SKILLUM_PASSWORD;
-    if (email && password) {
-      const status = await ctx.main.eval((e, pw) => fetch("/api/auth/login", {
-        method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ email: e, password: pw }),
-      }).then((r) => r.status), email, password);
-      if (status !== 200) throw new Error(`вход не удался: HTTP ${status}`);
-    } else {
-      await rl.question(`${C.yellow}Войдите в открывшемся окне браузера и нажмите Enter здесь.${C.off} `);
-      if (!(await me())) throw new Error("вход не выполнен");
-    }
-  }
-  const open = ((await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()) ?? [])
-    .find((t) => t.type === "page" && /\/author\/questions\/[^/]+\/scenario/.test(t.url));
-  if (opt("from", null) && open && !ctx.questionId) {
-    // Resuming in the middle: the editor tab of the earlier run is still open, keep its unsaved state.
-    ctx.editor = await attach(PORT, PACE, (t) => t.id === open.id);
-  } else if (ctx.questionId) {
-    await ctx.main.goto(`${BASE}/author/questions/${ctx.questionId}/scenario`);
-    ctx.editor = ctx.main;
-    await prepareEditor();
-  } else {
-    await ctx.main.goto(`${BASE}/author/content`);
-  }
-}
-
-if (flag("list")) {
-  steps.forEach((s, i) => console.log(`${String(i + 1).padStart(2)}. [${s.id}] ${s.title} — ${s.does}`));
-  process.exit(0);
-}
-
-process.on("SIGINT", () => { void done(130); });
-rl.on("SIGINT", () => { void done(130); });
-
-console.log(`${C.bold}Автопилот сборки симулятора${C.off} · ${BASE} · темп ${PACE}`);
-await start();
-
-const fromArg = opt("from", null);
-let from = 0;
-if (ctx.questionId) from = steps.findIndex((s) => s.id === "2.2");
-if (fromArg) from = Number(fromArg) - 1;
-
-const to = Number(opt("to", String(steps.length)));
-
-for (let i = from; i < Math.min(to, steps.length); i += 1) {
-  const s = steps[i];
-  console.log(`\n${C.purple}${C.bold}── ${i + 1}/${steps.length} · ${s.id} · ${s.title}${C.off}`);
-  console.log(`  ${C.bold}Сейчас:${C.off} ${s.does}`);
-  for (const line of s.say ?? []) console.log(`  ${C.green}Говорим:${C.off} ${line}`);
-  const cap = stepCaption(i);
-  await caption(cap);
-  for (;;) {
-    const a = await ask();
-    if (a === "quit") await done();
-    if (a === "skip") { console.log(`  ${C.dim}пропущено${C.off}`); break; }
-    if (CAPTIONS && auto) await new Promise((r) => setTimeout(r, readingTime(cap)));
-    try {
-      await s.run();
-      await captionNewTabs();
-      console.log(`  ${C.green}готово${C.off}`);
-      break;
-    } catch (e) {
-      const shot = path.join(here, ".shots", `fail-${String(i + 1).padStart(2, "0")}.png`);
-      await page().screenshot(shot).catch(() => {});
-      console.log(`  ${C.red}Не получилось: ${e.message}${C.off}\n  ${C.dim}снимок экрана: ${shot}${C.off}`);
-      console.log(`  ${C.yellow}Доделайте руками и нажмите «п», или Enter — повторить шаг.${C.off}`);
-      auto = false;
-    }
-  }
-}
-
-console.log(`\n${C.bold}Сборка завершена.${C.off} Вкладка редактора остаётся открытой.`);
-if (CAPTIONS) {
-  await caption({ head: "Готово", lines: ["Сценарий собран, проверен прогоном и опубликован: тест может выдавать его участникам."] });
-  await new Promise((r) => setTimeout(r, 5000));
-}
-await done();
