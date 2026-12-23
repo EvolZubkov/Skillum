@@ -136,16 +136,16 @@ lucide-react. Новых зависимостей нет.
   как в SQL. Содержимое — таблица раздела 5 дизайна плюс поля `users` из вида «Персональные данные». Колонки
   `users.organization`, `unit`, `position`, `created_by` — вид `history`.
 
-- [ ] **Шаг 1. Тест.** Обойти все экспорты `shared/schema.ts`, являющиеся таблицами (`is(value, PgTable)`), через
+- [x] **Шаг 1. Тест.** Обойти все экспорты `shared/schema.ts`, являющиеся таблицами (`is(value, PgTable)`), через
   `getTableConfig`. Колонка считается ссылкой на пользователя, если у неё внешний ключ на `users` или имя
   подходит под `/^(user_id|owner_id|grantee_id|reviewer_id|author_id|created_by|granted_by|assigned_by|imported_by|published_by|resolved_by|saved_by|autosave_by|lms_user_.+|lms_learner_id)$/`.
   Утверждения: каждая найденная колонка есть в `USER_REFERENCES`; каждая запись `USER_REFERENCES` существует в
   схеме; пары `(table, column)` не повторяются. Сообщение о падении называет колонку.
-- [ ] **Шаг 2.** Тест падает: `npm test -- tests/user-deletion-references.test.ts`.
-- [ ] **Шаг 3.** Заполнить `USER_REFERENCES`. Если тест найдёт колонку, которой нет в разделе 5 дизайна (например,
+- [x] **Шаг 2.** Тест падает: `npm test -- tests/user-deletion-references.test.ts`.
+- [x] **Шаг 3.** Заполнить `USER_REFERENCES`. Если тест найдёт колонку, которой нет в разделе 5 дизайна (например,
   `content_pages.created_by`), её вид — `history` для `*_by` и `ownership` для `owner_id`; каждая такая колонка
   перечисляется в отчёте владельцу.
-- [ ] **Шаг 4.** Тест проходит.
+- [x] **Шаг 4.** Тест проходит.
 - [ ] **Шаг 5.** Коммит по разрешению: `feat(users): виды ссылок на пользователя и тест полноты`.
 
 ## Задача 4. Транзакция удаления в хранилище
