@@ -57,6 +57,8 @@ import { PresetDialog } from "../inspector/device-panel";
 import { presetChange, setDevicePreset, type PresetChange } from "../document/scenario-props";
 import { referenceLines, referencesLead } from "../inspector/field-facts";
 import { addField, addFieldPlace, addFieldWithPlace, deleteField, removeOption, renameFieldId, setListImage, type FieldKind } from "../document/fields";
+import { setPlaceLook } from "../document/look";
+import { lookFromScreenshot, takesScreenshotLook } from "../canvas/screenshot-look";
 import { referencesTo } from "../document/references";
 import { chordOf, isTextField, resolveKey } from "../keymap";
 import { ProblemsList } from "../problems/problems-panel";
@@ -960,6 +962,29 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     dispatch({ type: "apply", label, run, select });
   }, []);
 
+  /**
+   * «Взять вид со скриншота» of a field place (decision 144, cards 5.13, 5.14): the background from the screenshot, the
+   * normal frame transparent, its own edit. A new place does it by itself right after it is put, so the first Ctrl+Z
+   * returns the scenario's look and the second removes the place.
+   *
+   * @param device - The device id.
+   * @param scene - The scene id.
+   * @param field - The field id.
+   * @param auto - Done for a new place, not by the button.
+   * @param doc - The scenario the place is already in; the present one by default.
+   */
+  const sampleLook = useCallback(async (device: string, scene: string, field: string, auto: boolean, doc?: Scenario) => {
+    const from = doc ?? stRef.current.history.present;
+    const place = sceneOf(from, device, scene)?.fields?.find((x) => x.field === field);
+    if (!takesScreenshotLook(from.fields?.find((f) => f.id === field), place)) return;
+    const frame = await lookFromScreenshot(from, device, scene, field);
+    if (!frame) {
+      toast({ tone: "info", title: "Вид со скриншота не взят: в рамке нет сплошного фона" });
+      return;
+    }
+    apply(auto ? "Вид поля со скриншота" : "Взять вид со скриншота", (d) => setPlaceLook(d, device, scene, field, { frame }));
+  }, [apply, toast]);
+
   /** Carries out an action over consoles (stage К2): applies it, asks first, or selects. */
   const doConsole = useCallback((a: ConsoleAction) => {
     if (a.kind === "apply") apply(a.label, a.run, a.select);
@@ -1617,6 +1642,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     setPendingPlace(null);
     setTool("select");
     apply("Поставить поле на сцену", (d) => addFieldPlace(d, pp.device, pp.scene, field, pp.frame), { kind: "fieldPlace", device: pp.device, scene: pp.scene, field });
+    const placed = addFieldPlace(stRef.current.history.present, pp.device, pp.scene, field, pp.frame);
+    if (placed) void sampleLook(pp.device, pp.scene, field, true, placed);
   };
 
   /** Opens the menu of what lies under a right click on the canvas: a vertex, a side, objects, the empty place. */
@@ -3490,6 +3517,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
               fieldOption={fieldOption}
               onFieldOption={setFieldOption}
               onPickListImage={() => { if (sel?.kind === "fieldPlace") setListPick({ device: sel.device, scene: sel.scene, field: sel.field }); }}
+              onSampleLook={() => { if (sel?.kind === "fieldPlace") void sampleLook(sel.device, sel.scene, sel.field, false); }}
               onFragment={setFragment}
               onPickMark={(state) => { if (sel?.kind === "fieldPlace") setMarkPick({ device: sel.device, scene: sel.scene, field: sel.field, state }); }}
               pendingPlace={pendingPlace}
@@ -3775,7 +3803,10 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
               const r = addFieldWithPlace(stRef.current.history.present, init, pp.device, pp.scene, pp.frame);
               setPendingPlace(null);
               setTool("select");
-              if (r) apply("Добавить поле", () => r.scenario, { kind: "fieldPlace", device: pp.device, scene: pp.scene, field: r.id });
+              if (r) {
+                apply("Добавить поле", () => r.scenario, { kind: "fieldPlace", device: pp.device, scene: pp.scene, field: r.id });
+                void sampleLook(pp.device, pp.scene, r.id, true, r.scenario);
+              }
               return;
             }
             const r = addField(stRef.current.history.present, init);

@@ -7,7 +7,7 @@
  *
  * Every command is pure: `(Scenario, …) → Scenario | null`, `null` when nothing changes.
  */
-import type { FieldPlacement, FontDef, FrameState, FrameStyle, Look, Scenario, TextStyle } from "@shared/sim/contract";
+import type { FieldPlacement, FontDef, FrameState, FrameStyle, Look, PlaceFrame, Scenario, TextStyle } from "@shared/sim/contract";
 import { withSceneOf } from "./objects";
 
 /** A patch of one section of `look`: `undefined` removes a value. */
@@ -23,10 +23,10 @@ export interface LookPatch {
   shadow?: SectionPatch<NonNullable<Look["shadow"]>>;
 }
 
-/** A patch of the own look of a field place. */
+/** A patch of the own look of a field place: the frame also carries `cover` and `trailing` (decision 144). */
 export interface PlaceLookPatch {
   style?: SectionPatch<TextStyle>;
-  frame?: { normal?: SectionPatch<FrameState>; focus?: SectionPatch<FrameState> };
+  frame?: { normal?: SectionPatch<FrameState>; focus?: SectionPatch<FrameState>; cover?: boolean | undefined; trailing?: number | undefined };
 }
 
 /**
@@ -59,6 +59,22 @@ function patchedFrame(base: FrameStyle | undefined, patch: NonNullable<LookPatch
   if (normal) out.normal = normal;
   if (focus) out.focus = focus;
   return normal || focus ? out : undefined;
+}
+
+/**
+ * The frame of a place with a patch applied: the states, and «Закрывать скриншот под полем» and «Кнопка справа».
+ *
+ * @param base - The frame.
+ * @param patch - The patch.
+ * @returns The frame, or `undefined` when empty.
+ */
+function patchedPlaceFrame(base: PlaceFrame | undefined, patch: NonNullable<PlaceLookPatch["frame"]>): PlaceFrame | undefined {
+  const { cover: _c, trailing: _t, ...states } = base ?? {};
+  let out: PlaceFrame = { ...patchedFrame(states, patch) };
+  const keep = (key: "cover" | "trailing") => (key in patch ? patch[key] : base?.[key]);
+  out = withKey(out, "cover", keep("cover") as boolean | undefined);
+  out = withKey(out, "trailing", keep("trailing") as number | undefined);
+  return Object.keys(out).length ? out : undefined;
 }
 
 /**
@@ -114,7 +130,7 @@ export function setPlaceLook(s: Scenario, device: string, scene: string, field: 
     if (i < 0) return null;
     let place: FieldPlacement = sc.fields![i];
     if (patch.style) place = withKey(place, "style", patched(place.style, patch.style));
-    if (patch.frame) place = withKey(place, "frame", patchedFrame(place.frame, patch.frame));
+    if (patch.frame) place = withKey(place, "frame", patchedPlaceFrame(place.frame, patch.frame));
     if (JSON.stringify(place) === JSON.stringify(sc.fields![i])) return null;
     const fields = sc.fields!.slice();
     fields[i] = place;

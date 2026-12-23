@@ -13,7 +13,7 @@ import {
 import { phead, STAGES, node, fieldIcon } from './shell.mjs';
 import { deviceProps } from './devices.mjs';
 import { RULES_BLOCK, HINT_STALLS, DONE_BUTTON } from './inspector.mjs';
-import { LOOK, colorRow, textToggles, fontMenu } from './look.mjs';
+import { LOOK, PLACEHOLDER, colorRow, textToggles, fontMenu } from './look.mjs';
 
 const SCENE_OPTS = Object.values(SCENE_TITLE);
 // Show, hide and toggle reach elements and field placements alike (decision 25 of 2026-10-18).
@@ -294,21 +294,23 @@ const HINTS = { num: 'Номер указан в задании. Ввод под
  * The initial value and the mask are edited here too (decision 18), with a note that the edit changes the field on every
  * scene; the right value, the input fault, paste and the hint are read-only, edited in the field definition.
  * @param {string} fieldId
+ * @param {{ph?: boolean}} [o] ph — the track «Поле поверх скриншота»: «Текст в пустом поле» of a text field and a list
  * @returns {{title: string, sub: string, body: string}} accordion section parts
  */
-function sharedSection(fieldId) {
+function sharedSection(fieldId, o = {}) {
   const def = FD[fieldId] ?? {};
   const scenes = Object.values(S).filter((s) => (s.fields ?? []).some((p) => p.field === fieldId)).length;
   const label = (v) => def.options?.find((x) => x.value === v)?.label ?? v;
   const ro = (what, value) => `<div class="ou-stack ou-stack--gap-0">${txt(what, 'body-s w-semibold')}${txt(value, 'body-s')}</div>`;
   const note = 'Меняет поле на всех сценах, где оно стоит';
-  const edit = def.kind === 'choice'
+  const empty = o.ph && def.kind !== 'check' ? ff('Текст в пустом поле', inp(PLACEHOLDER[fieldId] ?? '', { label: 'Текст в пустом поле', ph: 'нет' }), { desc: note }) : '';
+  const edit = empty + (def.kind === 'choice'
     ? ff('Начальное значение', `<div style="--ou-select-min-width:0">${sel(label(def.initial), def.options.map((x) => x.label), { label: 'Начальное значение' }).replace('ou-field--s', 'ou-field--s ou-field--full')}</div>`, { desc: note })
     : def.kind === 'check'
       ? ff('Начальное значение', seg(['да', 'нет'], def.initial === 'да' ? 0 : 1, { label: 'Начальное значение' }), { desc: note })
       : `${ff('Начальное значение', inp('', { label: 'Начальное значение', ph: 'пусто' }))}
 ${ff('Маска ввода', inp('ВХ-0000', { label: 'Маска ввода' }))}
-${ff('Проба', `<div class="ou-field ou-field--m ou-field--full"><div class="ou-field__box"><input class="ou-field__input" type="text" value="ВХ-1183" aria-label="Проба маски" /></div></div>`, { desc: note })}`;
+${ff('Проба', `<div class="ou-field ou-field--m ou-field--full"><div class="ou-field__box"><input class="ou-field__input" type="text" value="ВХ-1183" aria-label="Проба маски" /></div></div>`, { desc: note })}`);
   const right = def.kind ? (def.correct ? label(def.correct) : 'не задано') : '«ВХ-1183» или ^вх[-\\s]?1183$';
   const fault = def.kind ? (def.correct ? 'выключен' : 'недоступен: нет верного значения') : 'включён';
   const readOnly = col(`${ro('Верное значение', right)}${ro('Неверный ввод — сбой', fault)}${def.kind ? '' : ro('Вставка', 'разрешена')}${ro('Подсказка', HINTS[fieldId] ?? 'нет')}`, 3);
@@ -321,6 +323,31 @@ ${btn('Изменить в описании поля', { v: 'ghost', s: 's', ico
   };
 }
 
+/**
+ * «Рамка и фон» of a field place in the track «Поле поверх скриншота» (2026-12-23): the frame and background of a text
+ * field, and of a closed list once it is turned on; «Кнопка справа» — a band at the right edge the background leaves
+ * open; «Взять вид со скриншота» — the background from the screenshot inside the frame, the frame transparent.
+ * @param {{list?: boolean, sampled?: boolean}} [o] list — the closed field of a list: the switch that turns frame and
+ *   background on, and a button band of the field's height; sampled — values just taken from the screenshot
+ * @returns {string}
+ */
+function frameSection(o = {}) {
+  const two = (a, b) => `<div class="ou-formgroup ou-formgroup--two" style="grid-template-columns:repeat(2,minmax(0,1fr));--ou-select-min-width:0">${a}${b}</div>`;
+  const inherited = (value) => `${value} · как в сценарии`;
+  const own = (label, value) => colorRow(label, value, o.sampled ? { reset: true } : { inherited: true });
+  // Taken from the screenshot, the frame of the normal state is transparent rather than 0 px thick: the width is one for
+  // both states, and the frame in focus has to stay visible.
+  const width = ff('Толщина рамки, px', inp('', { label: 'Толщина рамки', ph: inherited(LOOK.width) }));
+  const band = o.list
+    ? ff('Кнопка справа, px', inp('', { label: 'Кнопка справа', ph: '36 · по высоте поля' }), { desc: 'Фон не закрывает полосу у правого края: стрелка списка остаётся со скриншота' })
+    : ff('Кнопка справа, px', inp('', { label: 'Кнопка справа', ph: '0' }), { desc: 'Полоса у правого края, которую фон не закрывает: кнопка поля остаётся со скриншота' });
+  return col(`${o.list ? sw('Закрывать скриншот под полем', true, { desc: 'Фон и рамка рисуются поверх того, что написано в поле на скриншоте' }) : ''}
+${two(own('Фон', '#FFFFFF'), o.sampled ? colorRow('Рамка', 'прозрачная', { reset: true }) : colorRow('Рамка', LOOK.border, { inherited: true }))}
+${two(colorRow('Фон в фокусе', LOOK.bgFocus, { inherited: true }), colorRow('Рамка в фокусе', LOOK.borderFocus, { inherited: true }))}
+${two(width, band)}
+${btn('Взять вид со скриншота', { v: 'secondary', s: 's', icon: 'scan-eye' })}`, 4);
+}
+
 /** Under «Скрыто» of a field placement, as under the element's switch (decision 75). */
 const HIDDEN_DESC = 'Скрытое место не видно участнику и не принимает ввод, пока его не покажет реакция';
 
@@ -329,8 +356,11 @@ const HIDDEN_DESC = 'Скрытое место не видно участник�
  * (decision 48): an inherited value reads «как в сценарии», an own value has «Вернуть как в сценарии».
  * @param {string} sceneId
  * @param {string} fieldId
- * @param {{over?: object, look?: string, fontOpen?: boolean, fontQuery?: string}} [o] look: which look section is open —
- *   'text' (default) or 'frame'; fontOpen: the font list is open; fontQuery: a name typed into its search
+ * @param {{over?: object, look?: string, fontOpen?: boolean, fontQuery?: string, ph?: boolean, sampled?: boolean}} [o] look: which
+ *   look section is open — 'text' (default) or 'frame'; fontOpen: the font list is open; fontQuery: a name typed into its
+ *   search; ph — the track «Поле поверх скриншота» (2026-12-23): «Цвет текста в пустом поле», «Кнопка справа»,
+ *   «Взять вид со скриншота» and «Текст в пустом поле» of the field; sampled — the frame and background were just taken
+ *   from the screenshot: own values with «Вернуть как в сценарии»
  * @returns {string}
  */
 export function fieldPanel(sceneId, fieldId, o = {}) {
@@ -343,7 +373,7 @@ ${ff('Поле', `<div style="--ou-select-min-width:0">${sel(FT[fieldId], Object
 ${ff('Место и размер', xywh([p.x, p.y, p.w, p.h]))}
 ${sw('Редактируется пользователем', !!p.editable)}
 ${sw('Скрыто', !!p.hidden, { desc: HIDDEN_DESC })}`, 4);
-  const shared = sharedSection(fieldId);
+  const shared = sharedSection(fieldId, { ph: o.ph });
   const inherited = (value) => `${value} · как в сценарии`;
   const reset = ibtn('rotate-ccw', 'Вернуть как в сценарии');
   const fontSel = `<div class="ou-select ou-field--s ou-field--full${o.fontOpen ? ' wf-open-static' : ''}"><button type="button" class="ou-select__trigger" aria-label="Шрифт"${o.fontOpen ? ' aria-expanded="true"' : ''}${sceneId === 'form' && fieldId === 'num' ? ` onclick="showState(null,'${o.fontOpen ? 'field' : 'look-font-pick'}')"` : ''}><span class="ou-select__value is-placeholder">${inherited(LOOK.font)}</span><svg class="ou-select__chev" width="14" height="14"><use href="#i-chevron-down"/></svg></button>${o.fontOpen ? fontMenu('Как в сценарии', { field: true, query: o.fontQuery }) : ''}</div>`;
@@ -351,9 +381,9 @@ ${sw('Скрыто', !!p.hidden, { desc: HIDDEN_DESC })}`, 4);
 ${ff('Шрифт', fontSel)}
 ${ff('Размер, px', inp('', { label: 'Размер', ph: inherited(LOOK.size) }))}
 ${textToggles()}
-${colorRow('Цвет текста', LOOK.color, { inherited: true })}
+${o.ph ? two(colorRow('Цвет текста', LOOK.color, { inherited: true }), colorRow('Цвет текста в пустом поле', LOOK.phColor, { inherited: true })) : colorRow('Цвет текста', LOOK.color, { inherited: true })}
 ${ff('Отступ слева, px', row(`${inp('12', { label: 'Отступ слева' })}${reset}`))}`, 4);
-  const frame = col(`
+  const frame = o.ph ? frameSection({ sampled: o.sampled }) : col(`
 ${two(colorRow('Рамка', LOOK.border, { inherited: true }), colorRow('Фон', LOOK.bg, { inherited: true }))}
 ${two(colorRow('Рамка в фокусе', LOOK.borderFocus, { inherited: true }), colorRow('Фон в фокусе', '#FEF3C7', { reset: true }))}
 ${ff('Толщина рамки, px', inp('', { label: 'Толщина рамки', ph: inherited(LOOK.width) }))}`, 4);
@@ -1071,8 +1101,8 @@ ${def.kind === 'choice' ? ff('Вид на сцене', seg(['Варианты', 
   const ref = (t, v) => txt(`${t}: ${v[0]}, ${v[1]} · ${v[2]} × ${v[3]}`, 'caption tone-muted');
   const two = (a, b) => `<div class="ou-formgroup ou-formgroup--two" style="grid-template-columns:repeat(2,minmax(0,1fr));--ou-select-min-width:0">${a}${b}</div>`;
   // The common part of the field is folded here (decision 100): these states are about the frames and the mark.
-  const shared = sharedSection(fieldId);
-  const tail = `${accItem('Реакции', reactionsLink(sceneId, `field:${fieldId}`, o.over))}${accItem('Что на него влияет', affectsSection(sceneId, `field:${fieldId}`, !!p.hidden, o.over, { noSwitch: true }))}${accItem(shared.title, shared.body, { open: false, sub: shared.sub })}`;
+  const shared = sharedSection(fieldId, { ph: o.ph });
+  const tail = `${accItem('Реакции', reactionsLink(sceneId, `field:${fieldId}`, o.over))}${accItem('Что на него влияет', affectsSection(sceneId, `field:${fieldId}`, !!p.hidden, o.over, { noSwitch: true }))}${accItem(shared.title, shared.body, { open: !!o.ph, sub: shared.sub })}`;
   // «Список» (owner, 2026-10-18): a drop-down list is a «Выбор» field. The closed frame shows the chosen variant as
   // text over a fill that hides the screenshot's own text; the open list is an image; a row is an option's hit area,
   // and the chosen row is drawn with the same highlight look as an arrow group.
@@ -1082,13 +1112,16 @@ ${def.kind === 'choice' ? ff('Вид на сцене', seg(['Варианты', 
     const closed = col(`${ref('Рамка', [p.x, p.y, p.w, p.h])}
 ${ff('Шрифт', `<div class="ou-select ou-field--s ou-field--full"><button type="button" class="ou-select__trigger" aria-label="Шрифт"><span class="ou-select__value is-placeholder">${LOOK.font} · как в сценарии</span><svg class="ou-select__chev" width="14" height="14"><use href="#i-chevron-down"/></svg></button></div>`)}
 ${two(ff('Размер, px', inp('20', { label: 'Размер' })), ff('Отступ слева, px', inp('12', { label: 'Отступ слева' })))}
-${two(ff('Цвет текста', colorBtn('Цвет текста', '#1F2329')), ff('Фон под текстом', colorBtn('Фон под текстом', '#FFFFFF')))}`, 4);
+${o.ph ? two(ff('Цвет текста', colorBtn('Цвет текста', '#1F2329')), colorRow('Цвет текста в пустом поле', LOOK.phColor, { inherited: true })) : two(ff('Цвет текста', colorBtn('Цвет текста', '#1F2329')), ff('Фон под текстом', colorBtn('Фон под текстом', '#FFFFFF')))}`, 4);
     const list = col(`${ff('Изображение списка', `<div class="ou-file"><div class="ou-file__thumb ou-file__thumb--img">${ic('list', 16)}</div><div class="ou-file__main"><div class="ou-file__name">doctype-list.png</div><div class="ou-file__meta">${p.list[2]} × ${p.list[3]}</div></div></div>${row(`${btn('Выбрать', { v: 'secondary', s: 's', icon: 'image' })}${btn('Вырезать фрагмент', { v: 'ghost', s: 's', icon: 'crop', go: 'fragment-menu' })}`, 'ou-stack--wrap')}`)}
 ${ref('Место', p.list)}
 ${ff('Строки', col(p.options.map((op, i) => `<div class="tb-simed-optrow${i === cur ? ' is-selected' : ''}">${col(`${txt(def.options.find((x) => x.value === op.value).label, `body-s${i === cur ? ' w-semibold' : ''}`)}${ref('Строка', op.hit)}`, 1)}</div>`).join(''), 1))}
 ${btn('Разложить строки по высоте списка', { v: 'ghost', s: 's', icon: 'align-vertical-space-around' })}`, 4);
     return `${phead(`${SCENE_TITLE[sceneId]} › Поле на сцене`, FT[fieldId])}
-${acc(`${accItem('Основное', basics, { open: true })}${accItem('Закрытое поле', closed, { open: true })}${accItem('Раскрытый список', list, { open: true })}${accItem('Выделенная строка', col(lookBlock(1), 4), { open: true })}${tail}`)}`;
+${o.ph
+    // The track «Поле поверх скриншота»: the closed field gets «Рамка и фон» of a text field; the open list folds.
+    ? acc(`${accItem('Основное', basics, { open: false })}${accItem('Закрытое поле', closed, { open: true })}${accItem('Рамка и фон', frameSection({ list: true, sampled: true }), { open: true })}${accItem('Раскрытый список', list, { open: false })}${accItem('Выделенная строка', col(lookBlock(1), 4), { open: false })}${tail}`)
+    : acc(`${accItem('Основное', basics, { open: true })}${accItem('Закрытое поле', closed, { open: true })}${accItem('Раскрытый список', list, { open: true })}${accItem('Выделенная строка', col(lookBlock(1), 4), { open: true })}${tail}`)}`;
   }
   // Two places per option (owner, 2026-10-18): where the mark is drawn and where a click selects the option — the
   // mark with its label, as a real radio button or check box reacts.

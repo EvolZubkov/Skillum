@@ -47,7 +47,7 @@ import {
   type CanvasSelection, type CanvasTool, type Drag, type Hit, type StatusFact,
 } from "./gesture";
 import { composeScene, drawLens, LENS_PIXELS, LENS_ZOOM, pixelAt, type PickLayer } from "./pipette";
-import { frameCss, placeFrame, placeTextStyle, shadowFilter, textCss } from "@shared/sim/field-look";
+import { frameCss, placeCovers, placeFrame, placeholderColor, placeTextStyle, placeTrailing, shadowFilter, textCss } from "@shared/sim/field-look";
 import type { FontDef } from "@shared/sim/contract";
 
 /**
@@ -73,7 +73,9 @@ export function useScenarioFonts(fonts: readonly FontDef[] | undefined): void {
 /**
  * A field place as the participant sees it (decision Э4-22): a text field with its frame and initial value, a label of
  * a field the participant does not type into, the closed field of a list with the label of its initial value — in the
- * font and colours of the place or of «Вид информационной системы». Stage pixels; the layer is scaled as a whole.
+ * font and colours of the place or of «Вид информационной системы». A list draws its frame and background once
+ * `frame.cover` turns them on, the background short of the band «Кнопка справа»; an empty field shows its «Текст в
+ * пустом поле» (decision 144), as the player does. Stage pixels; the layer is scaled as a whole.
  *
  * @param p - The scenario and the place.
  * @returns The node, or nothing for a check box and options.
@@ -82,17 +84,21 @@ function PlaceLook({ s, place }: { s: Scenario; place: FieldPlacement }) {
   const def = s.fields?.find((f) => f.id === place.field);
   const box = placeBox(place);
   if (!def || !box || place.options?.length || (place.mark && place.hit)) return null;
-  const style = textCss(placeTextStyle(s.look, place), box.h);
   const list = place.view === "list";
   const input = !list && def.kind === "text" && place.editable !== false && def.fill !== "effect";
+  const framed = input || (list && placeCovers(place, true));
+  const trailing = framed ? placeTrailing(place, list) : 0;
+  const text = placeTextStyle(s.look, place);
+  const style = textCss(text, box.h, trailing);
   const value = list ? def.options?.find((o) => o.value === def.initial)?.label ?? "" : typeof def.initial === "string" ? def.initial : "";
-  const frame = input ? frameCss(placeFrame(s.look, place, "normal")) : {};
+  const empty = !value && !!def.placeholder;
+  const frame = framed ? frameCss(placeFrame(s.look, place, "normal"), { trailing, width: box.w }) : {};
   return (
     <div
-      className={`tb-simed-look${input ? " tb-simed-look--input" : ""}`}
-      style={{ left: box.x, top: box.y, width: box.w, height: box.h, ...style, ...frame }}
+      className={`tb-simed-look${framed ? " tb-simed-look--input" : ""}`}
+      style={{ left: box.x, top: box.y, width: box.w, height: box.h, ...style, ...frame, ...(empty ? { color: placeholderColor(text) } : {}) }}
     >
-      {value}
+      {empty ? def.placeholder : value}
     </div>
   );
 }
@@ -1047,7 +1053,6 @@ function FieldPlaceView(p: FieldPlaceViewProps) {
       <>
         {box && (
           <div className={`tb-simed-field tb-simed-field--list${sel}`} style={boxStyle(box)} title={p.title}>
-            <span className="tb-simed-field__value" style={{ color: placeTextStyle(p.s.look, place).color, background: placeFrame(p.s.look, place, "normal").background }}>{labelOf(def?.initial)}</span>
             {single && tag(cur !== undefined ? `${p.title}: ${labelOf(cur)}` : `Поле: ${p.title}`)}
             {single && handles(box)}
           </div>

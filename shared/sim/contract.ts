@@ -79,6 +79,9 @@ export type ActionCosts = Partial<Record<ActionKind, number>>;
 /** A colour `#RRGGBB`. */
 export type Color = string;
 
+/** A colour of a field's border or background: `#RRGGBB` or `transparent` (decision 144). */
+export type FrameColor = Color | "transparent";
+
 // ── Common part ─────────────────────────────────────────────────────────────
 
 /** The task text and the facts about a scenario. */
@@ -122,19 +125,32 @@ export interface TextStyle {
   color?: Color;
   align?: "left" | "center" | "right";
   indent?: number;
+  /** The text of an empty field (`FieldDef.placeholder`); absent — muted grey (decision 144). */
+  placeholderColor?: Color;
 }
 
 /** Border and background of a field in one state. */
 export interface FrameState {
-  borderColor?: Color;
+  borderColor?: FrameColor;
   borderWidth?: number;
-  background?: Color;
+  background?: FrameColor;
 }
 
 /** Border and background of a field, normal and focused. */
 export interface FrameStyle {
   normal?: FrameState;
   focus?: FrameState;
+}
+
+/** Border and background of a field place: the frame style and what only a place has (decision 144). */
+export interface PlaceFrame extends FrameStyle {
+  /** Choice of view `list` only: draw the frame and background of the closed field; default `false`. */
+  cover?: boolean;
+  /**
+   * Stage pixels: a band at the right edge the background leaves open, so the field's own button stays from the
+   * screenshot; absent — 0 for a text field, the height of the place for a list.
+   */
+  trailing?: number;
 }
 
 /** The look inside the frame (decision 48); the look outside the frame belongs to the test template. */
@@ -224,6 +240,8 @@ export interface FieldDef {
   mask?: string;
   allowPaste?: boolean;
   hint?: string;
+  /** Text and choice only: the text an empty field shows, visual only (decision 144). */
+  placeholder?: string;
 }
 
 /** A significant step of the task, marked by the `operation` reaction (control only). */
@@ -586,7 +604,7 @@ export interface FieldPlacement {
   list?: { media: string; x: number; y: number; w?: number; h?: number; rows: ListRow[] };
   marks?: { checked?: string; unchecked?: string };
   style?: TextStyle;
-  frame?: FrameStyle;
+  frame?: PlaceFrame;
   onCommit?: Reactions;
 }
 

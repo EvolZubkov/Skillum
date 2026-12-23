@@ -20,7 +20,7 @@ import { scenarioPanel, fieldDefPanel, goalPanel, goalCheckPanel, operationPanel
 import { deviceProps, devicesPanel, stageDevicePanel, deviceCopyBody, customDeviceBody } from './devices.mjs';
 import { DEVICES } from './shell.mjs';
 import { ACCEPTED } from './acceptance.mjs';
-import { lookOverlay, pipetteOverlay, lookPanel } from './look.mjs';
+import { lookOverlay, pipetteOverlay, lookPanel, lookField, PLACEHOLDER } from './look.mjs';
 import { exitsLayer, exitsSection, entriesSection, exitsOf, exitPanel, exitsLegend, linkLabel } from './exits.mjs';
 import { header, tree, left, dock, state, tools, caption, endTags, STAGES, zoomCtl, phead, node } from './shell.mjs';
 import { consoleGraph, consoleDict, graphCenter, routerNodes, routerAttrNodes, RATTRS, gstatePanel, gedgePanel, ghere, gprintPanel, gaskPanel, groutePanel, gmsPanel, gattrPanel, gdictPanel } from './cgraph.mjs';
@@ -749,6 +749,11 @@ add('look', 'Р1', 'вид информационной системы', state({
   id: 'look', left: left(tree({ sel: { kind: 'look' } })),
   center: LOOK_CENTER(), right: lookPanel(),
 }));
+// «Цвет текста в пустом поле» of the scenario (track «Поле поверх скриншота»): «тема» is empty and shows its text in it.
+add('look-placeholder', 'Р1', 'вид информационной системы: текст в пустом поле', state({
+  id: 'look-placeholder', left: left(tree({ sel: { kind: 'look' } })),
+  center: sceneCenter('form', { zones: false, extra: lookOverlay({ empty: true }) }), right: lookPanel({ ph: true }),
+}));
 // The pipette of «Цвет текста»: the cursor on a stroke of the date «06.10.2026», the loupe shows the pixels under it.
 add('look-pick', 'Р1', 'вид информационной системы: цвет пипеткой', state({
   id: 'look-pick', left: left(tree({ sel: { kind: 'look' } })),
@@ -838,6 +843,35 @@ add('field-list', 'Р1', 'поле на сцене: список', state({
   id: 'field-list', left: left(tree({ sel: { scene: 'form', kind: 'field', id: 'doctype' } })),
   center: sceneCenter('form', { selField: 'doctype', fields: true, faded: new Set(S.form.zones.map((z) => z.id)) }, { tool: 4, fields: true }),
   right: fieldPanel('form', 'doctype'),
+}));
+// Track «Поле поверх скриншота» (2026-12-23). A closed list gets the «Рамка и фон» of a text field: the fill covers
+// the screenshot's own text («Письмо»), the band «Кнопка справа» leaves its arrow visible; an empty field shows
+// «Текст в пустом поле». These states supersede the «Закрытое поле» part of 5.7 and the frame part of 8.12.
+const FADED_FORM = () => new Set(S.form.zones.map((z) => z.id));
+add('field-list-frame', 'Р1', 'поле на сцене: рамка и фон списка', state({
+  id: 'field-list-frame', left: left(tree({ sel: { scene: 'form', kind: 'field', id: 'doctype' } })),
+  center: sceneCenter('form', { selField: 'doctype', fields: true, faded: FADED_FORM(), listLook: { text: PLACEHOLDER.doctype, keep: 36 } }, { tool: 4, fields: true }),
+  right: fieldPanel('form', 'doctype', { ph: true }),
+}));
+// A place just drawn over the screenshot: the editor took the background inside the frame and made the normal frame
+// transparent; Ctrl+Z returns the values of the scenario.
+add('field-new-look', 'Р1', 'поле на сцене: вид взят со скриншота', state({
+  id: 'field-new-look', left: left(tree({ sel: { scene: 'form', kind: 'field', id: 'topic' } })),
+  center: sceneCenter('form', {
+    selField: 'topic', fields: true, faded: FADED_FORM(),
+    extra: lookField([422, 564, 1056, 72], PLACEHOLDER.topic, { empty: true, border: 'transparent' }),
+  }, { tool: 4, fields: true }, txt('Вид поля взят со скриншота · Ctrl+Z — вернуть как в сценарии', 'body-s tone-muted')),
+  right: fieldPanel('form', 'topic', { ph: true, sampled: true, look: 'frame' }),
+}));
+// «Текст в пустом поле» in the field description: «рег. номер» in focus shows the template of its mask instead,
+// «тема» without a mask shows its own text until the first character.
+add('field-def-placeholder', 'Р1', 'поле сценария: текст в пустом поле', state({
+  id: 'field-def-placeholder', left: left(tree({ sel: { kind: 'field-def', id: 'num' } })),
+  center: sceneCenter('form', {
+    zones: false,
+    extra: lookField([422, 348, 480, 72], 'ВХ-____', { focus: true, empty: true }) + lookField([422, 564, 1056, 72], PLACEHOLDER.topic, { empty: true }),
+  }, {}, txt('«рег. номер» в фокусе: шаблон маски · «тема»: текст в пустом поле', 'body-s tone-muted')),
+  right: fieldDefPanel('num', { ph: true }),
 }));
 // The node «Цель» itself (decisions 86, 89): the outcome rule, the weights, where each device's finale is.
 add('goal', 'Р1', 'цель', state({
@@ -2867,10 +2901,10 @@ const SECTIONS = [
   ['Начало', ['empty', 'empty-loaded']],
   ['Окно и дерево', ['panels-hidden', 'pane-collapsed', 'tree-add', 'tree-menu', 'tree-drag', 'menu-file', 'menu-edit', 'menu-view', 'menu-insert', 'insert-place-scene', 'insert-place-stage', 'menu-scenario', 'tree-menu-zone', 'tree-menu-element', 'tree-menu-field', 'tree-menu-route', 'menu-help', 'keys-help', 'tree-add-field', 'tree-menu-field-def', 'tree-menu-key', 'tree-menu-operation', 'tree-menu-check', 'tree-menu-menu', 'toolbar-narrow', 'toolbar-narrow-map', 'toolbar-narrow-1280', 'toolbar-more']],
   ['Холст', ['scene', 'zone', 'polygon', 'element', 'element-affects', 'zone-element', 'polygon-edit', 'polygon-vertex-drag', 'polygon-vertex-min', 'polygon-vertex-menu', 'element-delete', 'canvas-menu-object', 'canvas-menu-empty', 'polygon-edge-menu', 'canvas-menu-element', 'canvas-marquee', 'canvas-menu-insert', 'insert-gallery', 'element-error', 'canvas-drop-file']],
-  ['Поля', ['field-def', 'field-def-choice', 'field-option-delete', 'field-def-check', 'field', 'field-choice', 'field-check', 'field-list', 'field-pick', 'field-new', 'field-new-tree', 'field-delete']],
+  ['Поля', ['field-def', 'field-def-choice', 'field-option-delete', 'field-def-check', 'field', 'field-choice', 'field-check', 'field-list', 'field-pick', 'field-new', 'field-new-tree', 'field-delete', 'field-list-frame', 'field-new-look', 'field-def-placeholder']],
   ['Реакции', ['reactions-add', 'zone-cond', 'reactions-kinds', 'reactions-add-case', 'reactions-edit-fx', 'reactions', 'field-commit', 'reactions-choice', 'reactions-hover', 'end-finish', 'end', 'end-cond', 'reactions-op', 'reactions-op-new', 'reactions-event-menu', 'scene-exits', 'scene-exit-sel', 'scene-exit-drag', 'scene-exit-pick', 'scene-exit-move', 'scene-exit-branch']],
   ['Клавиатура', ['key', 'focus-order', 'menu-bar', 'group', 'menu-pick', 'cost', 'menu-desc', 'menu-context', 'menu-frame-edit', 'key-record', 'focus-order-clicks', 'menu-context-object']],
-  ['Сценарий и цель', ['scenario', 'scenario-settings', 'scenario-settings-research', 'goal-check', 'research', 'stage', 'look', 'look-pick', 'look-fonts', 'look-font-pick', 'look-font-custom', 'field-inherit', 'operation-def', 'goal-check-multi', 'goal', 'operation-delete', 'goal-empty', 'look-font-edit', 'stage-delete', 'research-finale-new', 'scenario-kind']],
+  ['Сценарий и цель', ['scenario', 'scenario-settings', 'scenario-settings-research', 'goal-check', 'research', 'stage', 'look', 'look-pick', 'look-fonts', 'look-font-pick', 'look-font-custom', 'field-inherit', 'operation-def', 'goal-check-multi', 'goal', 'operation-delete', 'goal-empty', 'look-font-edit', 'stage-delete', 'research-finale-new', 'scenario-kind', 'look-placeholder']],
   ['Устройства', ['device', 'devices', 'device-start', 'devices-two', 'device-copy', 'device-copied', 'scene-mirror', 'paste-recalc', 'paste-clear', 'device-preset', 'device-custom']],
   ['Маршруты и карта', ['routes', 'routes-empty', 'route-new', 'route-first-link', 'route-first-path', 'route-edit', 'map', 'map-select', 'map-link-sel', 'map-link', 'map-link-menu', 'map-opt', 'map-zoom', 'map-routes-off', 'scene-ms', 'scene-ms-place', 'scene-ms-trap', 'scene-ms-draw', 'scene-ms-enter', 'scene-ms-link', 'scene-ms-fail', 'scene-ms-menu', 'scene-ms-menu-folded', 'map-link-action', 'scene-ms-all', 'scene-ms-final', 'scene-ms-key', 'scene-ms-final-event', 'map-transitions', 'map-transitions-scene', 'map-transitions-sel', 'scene-ms-transitions', 'map-transitions-filter', 'map-transitions-filtered', 'map-transitions-check', 'map-mini-narrow']],
   ['Прогон', ['run-device', 'run', 'run-done', 'run-axes', 'run-research', 'route-record', 'run-context']],
@@ -3019,7 +3053,7 @@ const html = `<!doctype html>
   <link rel="stylesheet" href="/docs/wireframes/prd7-shared.css?v=4" />
   <script defer src="/docs/wireframes/prd7-shared.js?v=2"></script>
   <link rel="stylesheet" href="/docs/wireframes/ds/wf-utils.css?v=4" />
-  <link rel="stylesheet" href="/docs/wireframes/tb-components.css?v=117" />
+  <link rel="stylesheet" href="/docs/wireframes/tb-components.css?v=118" />
   <style>
     /* ─── Эскизный фрейм ─── */
     body { --wf-nav-offset: var(--wf-size-52); }

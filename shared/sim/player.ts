@@ -60,7 +60,7 @@ import { diffScenes, elementBox, fieldStacking } from "./diff";
 import { boundsOf, contains, radiusOf, svgPoints, type ZoneShape } from "./geometry";
 import { placeBox } from "./hints";
 import { applyMask, maskTemplate } from "./mask";
-import { DEFAULT_RING, DEFAULT_TEXT, frameCss, placeFrame, placeTextStyle, shadowFilter, textCss } from "./field-look";
+import { DEFAULT_RING, DEFAULT_TEXT, frameCss, placeCovers, placeFrame, placeholderColor, placeTextStyle, placeTrailing, shadowFilter, textCss } from "./field-look";
 import type {
   Box,
   Device,
@@ -169,7 +169,9 @@ const CSS = `
 .tbsim__val{position:absolute;box-sizing:border-box;display:flex;align-items:center;padding:0;pointer-events:none;white-space:nowrap;overflow:hidden}
 .tbsim__input{position:absolute;box-sizing:border-box;margin:0;padding:0;border-style:solid;border-radius:4px;outline:none;user-select:text}
 .tbsim__input.is-wrong{border-color:#b3261e!important;box-shadow:0 0 0 6px rgba(179,38,30,.2)}
+.tbsim__input::placeholder{color:var(--tbsim-ph,#9CA3AF);opacity:1}
 .tbsim__pick{position:absolute;box-sizing:border-box;display:flex;align-items:center;cursor:pointer;white-space:nowrap;overflow:hidden}
+.tbsim__pick.is-framed,.tbsim__val.is-framed{border-style:solid;border-radius:4px}
 .tbsim__pick.is-wrong{box-shadow:0 0 0 6px rgba(179,38,30,.2)}
 .tbsim__mark{position:absolute;display:block;pointer-events:none}
 .tbsim__mark svg{display:block;width:100%;height:100%}
@@ -311,14 +313,19 @@ function mmss(ms: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-/** Apply a text style to a node: font, size, weight, slant, colour, alignment and indent (`shared/sim/field-look`). */
-function applyText(el: HTMLElement, style: TextStyle, height: number): void {
-  Object.assign(el.style, textCss(style, height));
+/**
+ * Apply a text style to a node: font, size, weight, slant, colour, alignment and indent (`shared/sim/field-look`); the
+ * text keeps out of the band at the right edge, and an empty field's text takes its own colour.
+ */
+function applyText(el: HTMLElement, style: TextStyle, height: number, trailing = 0): void {
+  Object.assign(el.style, textCss(style, height, trailing));
+  el.style.setProperty("--tbsim-ph", placeholderColor(style));
 }
 
-/** Apply one state of a frame: border and background. */
-function applyFrame(el: HTMLElement, frame: FrameState): void {
-  Object.assign(el.style, frameCss(frame));
+/** Apply one state of a frame: border and background, the background short of the band at the right edge. */
+function applyFrame(el: HTMLElement, frame: FrameState, place?: FieldPlacement, list = false): void {
+  const band = place ? { trailing: placeTrailing(place, list), width: place.w ?? 0 } : undefined;
+  Object.assign(el.style, frameCss(frame, band));
 }
 
 /** The `@font-face` rules of the scenario's embedded fonts. */
@@ -543,6 +550,8 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
 
   const textStyle = (p: FieldPlacement): TextStyle => placeTextStyle(look, p);
   const frameOf = (p: FieldPlacement, state: "normal" | "focus"): FrameState => placeFrame(look, p, state);
+  /** The closed fields of lists that draw their frame (decision 144): the frame follows the run's focus. */
+  const framedPicks = new Map<string, { node: HTMLElement; place: FieldPlacement }>();
 
   function commitText(id: string, input: HTMLInputElement): void {
     if (committed.get(id) === input.value) return;
@@ -561,7 +570,11 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     input.type = "text";
     input.setAttribute("aria-label", def?.title ?? p.field);
     const mask = def?.kind === "text" ? def.mask : undefined;
-    if (mask) input.placeholder = maskTemplate(mask);
+    // «Текст в пустом поле» (decision 144): in focus a masked field shows the template of its mask instead; without
+    // its own text the field shows the template always, as before.
+    const own = def?.placeholder;
+    const emptyText = (focused: boolean): string => (mask && (focused || !own) ? maskTemplate(mask) : own ?? "");
+    input.placeholder = emptyText(false);
     /** Pass the input through the mask, keeping the caret after the characters before it. */
     const masked = (): void => {
       if (!mask) return;
@@ -589,11 +602,15 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     });
     input.addEventListener("focus", () => {
       run.focusField(p.field);
-      applyFrame(input, frameOf(currentPlace(p.field) ?? p, "focus"));
+      const at = currentPlace(p.field) ?? p;
+      applyFrame(input, frameOf(at, "focus"), at);
+      input.placeholder = emptyText(true);
       drawFocus();
     });
     input.addEventListener("blur", () => {
-      applyFrame(input, frameOf(currentPlace(p.field) ?? p, "normal"));
+      const at = currentPlace(p.field) ?? p;
+      applyFrame(input, frameOf(at, "normal"), at);
+      input.placeholder = emptyText(false);
       commitText(p.field, input);
     });
     input.addEventListener("paste", (e) => {
@@ -679,16 +696,19 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
       }
       input.classList.toggle("is-wrong", run.isWrong(p.field));
       place(input, box);
-      applyText(input, style, box.h);
-      applyFrame(input, frameOf(p, scope.activeElement === input ? "focus" : "normal"));
+      const trailing = placeTrailing(p, false);
+      applyText(input, style, box.h, trailing);
+      applyFrame(input, frameOf(p, scope.activeElement === input ? "focus" : "normal"), p);
       if (look.caret) input.style.caretColor = look.caret;
       return [input];
     }
     inputs.get(p.field)?.remove();
     inputs.delete(p.field);
-    const label = h(doc, "div", "tbsim__val", run.value(p.field));
+    const value = run.value(p.field);
+    const label = h(doc, "div", "tbsim__val", value || def.placeholder || "");
     place(label, box);
     applyText(label, style, box.h);
+    if (!value && def.placeholder) label.style.color = placeholderColor(style);
     return [label];
   }
 
@@ -721,9 +741,20 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     const chosen = run.fieldValue(p.field);
     const label = def.options?.find((o) => o.value === chosen)?.label ?? "";
     const editable = p.editable !== false && p.list !== undefined;
-    const pick = h(doc, "div", editable ? "tbsim__pick" : "tbsim__val", label);
+    const pick = h(doc, "div", editable ? "tbsim__pick" : "tbsim__val", label || def.placeholder || "");
     place(pick, box);
-    applyText(pick, textStyle(p), box.h);
+    const style = textStyle(p);
+    // The frame and background of the closed field (decision 144): they cover the screenshot's own text, the band at
+    // the right edge keeps the list's arrow from the screenshot.
+    const covers = placeCovers(p, true);
+    const trailing = covers ? placeTrailing(p, true) : 0;
+    applyText(pick, style, box.h, trailing);
+    if (!label && def.placeholder) pick.style.color = placeholderColor(style);
+    if (covers) {
+      pick.classList.add("is-framed");
+      applyFrame(pick, frameOf(p, run.focused() === `field:${p.field}` ? "focus" : "normal"), p, true);
+      framedPicks.set(p.field, { node: pick, place: p });
+    } else framedPicks.delete(p.field);
     pick.classList.toggle("is-wrong", run.isWrong(p.field));
     if (editable) {
       pick.setAttribute("role", "button");
@@ -878,6 +909,10 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   function drawFocus(): void {
     overlay.querySelectorAll(".tbsim__focus,.tbsim__focusimg").forEach((n) => n.remove());
     const f = run.focused();
+    for (const [id, { node, place: at }] of framedPicks) {
+      if (!node.isConnected) { framedPicks.delete(id); continue; }
+      applyFrame(node, frameOf(at, f === `field:${id}` && !run.done() ? "focus" : "normal"), at, true);
+    }
     if (!f || run.done() || run.menuView()) return;
     const scene = run.scene();
     if (f.startsWith("zone:")) {

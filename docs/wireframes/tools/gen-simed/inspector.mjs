@@ -6,6 +6,7 @@
  */
 import { SC, FT, FD, OT, OPERATIONS, checkKey, checkName, checkTerms, grow, ic, btn, ibtn, seg, sel, inp, area, ff, sw, col, txt, acc, accItem, grid } from './lib.mjs';
 import { phead, STAGES } from './shell.mjs';
+import { PLACEHOLDER } from './look.mjs';
 
 /** Under «Вид поля» (decision 95): what a change of the kind does to the rules and places of the field. */
 const KIND_NOTE = 'Правила и места прежнего вида сохраняются до конца сеанса: вернёте прежний вид — вернутся и они';
@@ -77,16 +78,23 @@ export const RULES_BLOCK = `<div class="ou-formgroup ou-formgroup--one">
 <div class="ou-formfield"><span class="ou-formfield__lbl">Проверить ответ</span><div class="tb-probe"><div class="ou-field ou-field--m ou-field--full"><div class="ou-field__box"><input class="ou-field__input" type="text" value="вх 1183" aria-label="Проверить ответ" /></div></div><span class="ou-tag ou-tag--success">Зачтено</span></div><span class="ou-formfield__desc">Выполнено правило «^вх[-\\s]?1183$».</span></div>
 </div>`;
 
-export function fieldDefPanel(id) {
+/**
+ * Description of a field of the scenario.
+ * @param {string} id field id
+ * @param {{ph?: boolean}} [o] ph — the track «Поле поверх скриншота» (2026-12-23): «Текст в пустом поле»
+ * @returns {string}
+ */
+export function fieldDefPanel(id, o = {}) {
   const def = FD[id] ?? {};
   if (def.kind === 'choice' || def.kind === 'check') return choiceDefPanel(id);
   return `${phead('Сценарий › Поля', FT[id])}
 ${ff('Название', inp(FT[id], { label: 'Название' }))}
 ${ff('Идентификатор', inp(id, { label: 'Идентификатор' }))}
 ${ff('Вид поля', seg(['Текст', 'Флажок', 'Выбор'], { check: 1, choice: 2 }[FD[id]?.kind] ?? 0, { stretch: true, label: 'Вид поля' }), { desc: KIND_NOTE })}
-${acc(accItem('Верное значение', `${RULES_BLOCK}${txt(READERS[id] ?? '', 'caption tone-muted')}`, { open: true }))}
+${acc(accItem('Верное значение', `${RULES_BLOCK}${txt(READERS[id] ?? '', 'caption tone-muted')}`, { open: !o.ph }))}
 ${faultSwitch(true, true)}
 ${ff('Начальное значение', inp('', { label: 'Начальное', ph: 'пусто' }))}
+${o.ph ? ff('Текст в пустом поле', inp(PLACEHOLDER[id] ?? '', { label: 'Текст в пустом поле', ph: 'нет' }), { desc: 'Виден, пока поле пустое. В фокусе поле с маской показывает вместо него шаблон маски' }) : ''}
 ${ff('Маска ввода', inp('ВХ-0000', { label: 'Маска ввода' }))}
 ${ff('Проба маски', `<div class="tb-probe"><div class="ou-field ou-field--m ou-field--full"><div class="ou-field__box"><input class="ou-field__input" type="text" value="ВХ-1183" aria-label="Проба маски" /></div></div></div>`)}
 ${sw('Разрешить вставку', true)}

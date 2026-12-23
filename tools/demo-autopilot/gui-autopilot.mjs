@@ -467,8 +467,11 @@ step({
 
 step({
   id: "f.1", title: "Поле «Город»: выпадающий список",
-  does: `Сцена «${config.scenes.form}». Инструмент «Место поля (F)» — обвести поле города › «Новое поле» › «Выбор» «${config.city.title}»; вид на сцене — «Список»; в описании варианты ${config.city.options.map((o) => `«${o}»`).join(", ")}, верный — «${config.city.correct}»; картинка раскрытого списка — «${config.city.media}».`,
-  say: ["«Поле живёт в описании сценария, а на экране у него только место. Раскрытый список — это картинка, строки плеер подсвечивает сам»."],
+  does: `Сцена «${config.scenes.form}». Инструмент «Место поля (F)» — обвести поле города › «Новое поле» › «Выбор» «${config.city.title}»; вид на сцене — «Список»; в описании варианты ${config.city.options.map((o) => `«${o}»`).join(", ")}, верный — «${config.city.correct}»; картинка раскрытого списка — «${config.city.media}»; текст в пустом поле — «${config.city.placeholder}»; «Рамка и фон» › «Взять вид со скриншота»: фон поля закрывает надпись на скриншоте, стрелка списка остаётся.`,
+  say: [
+    "«Поле живёт в описании сценария, а на экране у него только место. Раскрытый список — это картинка, строки плеер подсвечивает сам».",
+    "«Фон берётся со скриншота пипеткой: выбранный город не наложится на надпись «Выберите город», её теперь рисует плеер»."
+  ],
   run: async () => {
     const p = page();
     await openScene("form");
@@ -477,11 +480,17 @@ step({
     await p.beat(300);
     await openFieldDef(config.city.title);
     await choiceDef(config.city);
+    await fill("Текст в пустом поле", config.city.placeholder);
     await openPlace(config.city.frame);
     await p.click({ role: "button", text: "Выбрать", within: PANEL });
     await pickImage(config.city.media);
     await p.click({ role: "button", text: "Разложить строки по высоте списка", within: PANEL });
     await p.beat(300);
+    // Decision 144: the list draws its frame and background, taken from the screenshot; the band of the arrow stays open.
+    await p.click({ role: "button", text: "Рамка и фон", within: PANEL });
+    await p.beat(300);
+    await p.click({ role: "button", text: "Взять вид со скриншота", within: PANEL });
+    await p.beat(600);
   },
 });
 

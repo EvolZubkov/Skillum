@@ -511,6 +511,9 @@ export const HANDLES = [[0, 0], [50, 0], [100, 0], [0, 50], [100, 50], [0, 100],
  * @param {Array<object>} [o.zoneList] override zone list
  * @param {Array<object>} [o.elList] override element list
  * @param {Array<object>} [o.fieldList] override field placement list
+ * @param {number} [o.selOption] index of the current option of the selected field
+ * @param {{text: string, keep: number}} [o.listLook] the selected list drawn closed: «Текст в пустом поле» and the
+ *   width of «Кнопка справа», px of the scene
  * @returns {string}
  */
 export function canvas(sceneId, o = {}) {
@@ -541,8 +544,16 @@ export function canvas(sceneId, o = {}) {
       const labelOf = (v) => def.options.find((x) => x.value === v).label;
       // The selected row is the one the closed frame shows (the initial value): the tag and the frame tell the same text.
       const selIdx = o.selOption ?? p.options.findIndex((x) => x.value === def.initial);
-      const closed = `<div class="tb-simed-field tb-simed-field--list${isSel ? ' is-selected' : ''}" style="${box(p.x, p.y, p.w, p.h)}" title="${esc(FT[p.field])}">${badge}<span class="tb-simed-field__value">${labelOf(def.initial)}</span>${isSel ? `<span class="tb-simed-zone__tag">${tag(`${FT[p.field]}: ${labelOf(p.options[selIdx].value)}`, 'success')}</span>` : ''}</div>`;
-      if (!isSel) return closed;
+      // The track «Поле поверх скриншота» (2026-12-23): `listLook` draws the closed frame alone, with «Текст в пустом
+      // поле» muted over the fill and the band «Кнопка справа» left to the screenshot, hatched so the band reads.
+      const lk = isSel ? o.listLook : null;
+      const keepPct = lk ? (lk.keep / p.w) * 100 : 0;
+      const value = lk
+        ? `<span class="tb-simed-field__value tb-simed-field__value--ph" style="width:${100 - keepPct}%">${esc(lk.text)}</span><span class="tb-simed-field__keep" style="width:${keepPct}%" aria-hidden="true"></span>`
+        : `<span class="tb-simed-field__value">${labelOf(def.initial)}</span>`;
+      const tagText = lk ? `${FT[p.field]}: пусто` : `${FT[p.field]}: ${labelOf(p.options[selIdx].value)}`;
+      const closed = `<div class="tb-simed-field tb-simed-field--list${isSel ? ' is-selected' : ''}" style="${box(p.x, p.y, p.w, p.h)}" title="${esc(FT[p.field])}">${badge}${value}${isSel ? `<span class="tb-simed-zone__tag">${tag(tagText, 'success')}</span>${lk ? HANDLES : ''}` : ''}</div>`;
+      if (!isSel || lk) return closed;
       const cur = selIdx;
       const img = `<div class="tb-simed-listimg" style="${box(...p.list)}" aria-hidden="true">${p.options.map((op) => `<span>${labelOf(op.value)}</span>`).join('')}</div>`;
       const rows = p.options.map((op, i) => `<div class="tb-simed-hit tb-simed-hit--row is-selected${i === cur ? ' is-current' : ''}${op.value === def.initial ? ' is-on' : ''}" style="${box(...op.hit)}" title="${esc(`${FT[p.field]}: ${labelOf(op.value)}`)}">${i === cur ? HANDLES : ''}</div>`).join('');

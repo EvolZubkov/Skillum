@@ -19,6 +19,9 @@ export const DEFAULT_FRAME: { normal: FrameState; focus: FrameState } = {
   focus: { borderColor: "#2563EB", borderWidth: 2, background: "#FFFFFF" },
 };
 
+/** The colour of the text of an empty field when neither the look nor the place sets one (decision 144). */
+export const DEFAULT_PLACEHOLDER_COLOR = "#9CA3AF";
+
 /** Defaults of the selection of a list row and a menu item: the player's `--tbsim-sel-*`. */
 export const DEFAULT_SELECTION = { background: "#2563EB", color: "#FFFFFF" } as const;
 
@@ -67,6 +70,41 @@ export function placeFrame(look: Look | undefined, place: Pick<FieldPlacement, "
 }
 
 /**
+ * The colour of the text an empty field shows.
+ *
+ * @param style - The text style of the place.
+ * @returns The colour.
+ */
+export function placeholderColor(style: TextStyle): Color {
+  return style.placeholderColor ?? DEFAULT_PLACEHOLDER_COLOR;
+}
+
+/**
+ * Whether a place draws its frame and background: a text field always, the closed field of a list once `frame.cover`
+ * turns it on (decision 144), so a list placed before it keeps its look.
+ *
+ * @param place - The place.
+ * @param list - The place is the closed field of a list.
+ * @returns `true` — draw them.
+ */
+export function placeCovers(place: Pick<FieldPlacement, "frame">, list: boolean): boolean {
+  return !list || place.frame?.cover === true;
+}
+
+/**
+ * The band at the right edge of a place the background leaves open (`frame.trailing`, decision 144): absent — 0 for a
+ * text field, the height of the place for a list; never wider than the place.
+ *
+ * @param place - The place.
+ * @param list - The place is the closed field of a list.
+ * @returns Stage pixels.
+ */
+export function placeTrailing(place: Pick<FieldPlacement, "frame" | "w" | "h">, list: boolean): number {
+  const t = place.frame?.trailing ?? (list ? place.h ?? 0 : 0);
+  return Math.max(0, Math.min(t, place.w ?? t));
+}
+
+/**
  * A CSS font-family list: the scenario's font, its fallback, then the player's.
  *
  * @param style - The text style.
@@ -87,9 +125,10 @@ export type CssRecord = Record<string, string>;
  *
  * @param style - The text style.
  * @param height - The height of the box, stage pixels: the size of a style without one is a third of it.
+ * @param trailing - The band at the right edge the text keeps out of, stage pixels (decision 144).
  * @returns The properties.
  */
-export function textCss(style: TextStyle, height: number): CssRecord {
+export function textCss(style: TextStyle, height: number, trailing = 0): CssRecord {
   const indent = `${style.indent ?? 0}px`;
   const css: CssRecord = {
     fontFamily: fontFamily(style),
@@ -99,23 +138,30 @@ export function textCss(style: TextStyle, height: number): CssRecord {
     textAlign: style.align ?? "left",
     justifyContent: style.align === "center" ? "center" : style.align === "right" ? "flex-end" : "flex-start",
     paddingLeft: indent,
-    paddingRight: indent,
+    paddingRight: `${(style.indent ?? 0) + trailing}px`,
   };
   if (style.color) css.color = style.color;
   return css;
 }
 
 /**
- * The CSS of one frame state: border colour and width, background.
+ * The CSS of one frame state: border colour and width, background. With a band at the right edge the background stops
+ * short of it, so the screenshot shows through there; the border still goes round the whole place.
  *
  * @param frame - The state.
+ * @param band - The band the background leaves open and the width of the place, stage pixels (decision 144).
  * @returns The properties.
  */
-export function frameCss(frame: FrameState): CssRecord {
+export function frameCss(frame: FrameState, band?: { trailing: number; width: number }): CssRecord {
+  const bg = frame.background ?? "transparent";
+  const border = frame.borderWidth ?? 0;
+  // The background fills the padding box, inside the border: the band is measured from its right edge. Pixel stops,
+  // not `calc()`, so the value is the same in every engine that reads it.
+  const stop = band && band.trailing > 0 ? Math.max(0, band.width - 2 * border - band.trailing) : null;
   return {
     borderColor: frame.borderColor ?? "transparent",
-    borderWidth: `${frame.borderWidth ?? 0}px`,
-    background: frame.background ?? "transparent",
+    borderWidth: `${border}px`,
+    background: stop !== null && bg !== "transparent" ? `linear-gradient(to right, ${bg} ${stop}px, transparent ${stop}px)` : bg,
   };
 }
 
