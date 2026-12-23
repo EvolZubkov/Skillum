@@ -23,6 +23,7 @@ import { ROLES, type Role } from "./roles";
 export const SUPERADMIN_ONLY: readonly Capability[] = [
   "system.config",
   "system.roles.assignAdmin",
+  "users.delete",
 ];
 
 /** Baseline capabilities every authenticated user has via any role. */

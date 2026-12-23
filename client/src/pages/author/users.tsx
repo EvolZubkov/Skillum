@@ -23,6 +23,7 @@ import {
   Download,
   FileSpreadsheet,
   MailPlus,
+  Trash2,
 } from "lucide-react";
 import {
   Box,
@@ -56,7 +57,8 @@ import { t } from "@/lib/i18n";
 import { RolePicker } from "@/components/role-picker";
 import { useAuth } from "@/lib/auth";
 import { ROLE_LABELS } from "@/lib/roles";
-import { ROLE_PRIORITY, type Role } from "@shared/access";
+import { ROLE_PRIORITY, hasPermission, type Role } from "@shared/access";
+import { DeleteUserDialog } from "@/features/users/delete-user-dialog";
 import { foldOrgValues, orgValueKey, type OrgField, type OrgValueCount } from "@shared/org-fields";
 import { OrgFieldControl } from "@/features/users/org-field-control";
 import { importableCount, useUsersBulkImport } from "@/features/users/bulk-import/use-users-bulk-import";
@@ -148,6 +150,10 @@ export default function UsersPage() {
   const { user: currentUser } = useAuth();
   /** Acting user's effective roles, drives the role-assignment ceiling (WF-1). */
   const actorRoles = (currentUser?.roles ?? []) as Role[];
+  // Deleting a user is superadmin-only (`users.delete`); the effective roles of the session
+  // carry the configuration superadmin, so the check needs no extra request.
+  const mayDelete = hasPermission(actorRoles, "users.delete");
+  const [deleteTarget, setDeleteTarget] = useState<User | null>(null);
 
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>("all");
@@ -797,6 +803,23 @@ export default function UsersPage() {
           ) : (
             <MenuItem danger icon={<UserX size={16} />} onClick={() => openDeactivateDialog(u)}>{t.users.deactivate}</MenuItem>
           )}
+          {/* Deletion (design 2026-12-23): last, after its own divider, superadmin only. The own
+              row keeps the item, dead, with the reason — like «Сбросить пароль» of an external
+              participant. A configuration superadmin is refused by the dialog itself: the list
+              carries stored roles only, so the row cannot tell. */}
+          {mayDelete && (
+            <>
+              <MenuDivider />
+              <MenuItem
+                danger
+                icon={<Trash2 size={16} />}
+                title="Удалить пользователя…"
+                meta={u.id === currentUser?.id ? "Себя удалить нельзя" : undefined}
+                disabled={u.id === currentUser?.id}
+                onClick={() => setDeleteTarget(u)}
+              />
+            </>
+          )}
         </MenuTrigger>
       ),
     },
@@ -1106,7 +1129,25 @@ export default function UsersPage() {
         size="narrow"
         title={t.users.editUser}
         footer={
-          <Cluster justify="end" gap={2}>
+          // Deletion sits on its own row above «Отмена» / «Сохранить»: in a narrow drawer the three
+          // buttons of size m need 409 px and the footer offers 372, so one row would clip «Сохранить».
+          <Stack gap={3} grow>
+            {mayDelete && selectedUser && selectedUser.id !== currentUser?.id && (
+              <Cluster>
+              <Button
+                variant="ghost"
+                leadingIcon={<Trash2 size={16} />}
+                onClick={() => {
+                  // Unsaved edits are dropped: the drawer closes and the deletion dialog opens.
+                  setIsEditOpen(false);
+                  setDeleteTarget(selectedUser);
+                }}
+              >
+                Удалить пользователя
+              </Button>
+              </Cluster>
+            )}
+            <Cluster justify="end" gap={2}>
             <Button variant="secondary" onClick={() => setIsEditOpen(false)}>{t.common.cancel}</Button>
             <Button
               onClick={() =>
@@ -1135,7 +1176,8 @@ export default function UsersPage() {
             >
               {t.common.save}
             </Button>
-          </Cluster>
+            </Cluster>
+          </Stack>
         }
       >
         <Stack gap={4}>
@@ -1274,6 +1316,17 @@ export default function UsersPage() {
           </ScrollArea>
         )}
       </ModalDialog>
+
+      {/* Delete user (design 2026-12-23): superadmin only, anonymizes in place. */}
+      {mayDelete && (
+        <DeleteUserDialog
+          user={deleteTarget}
+          actorId={currentUser?.id ?? null}
+          open={deleteTarget !== null}
+          onClose={() => setDeleteTarget(null)}
+          onDeleted={() => setDeleteTarget(null)}
+        />
+      )}
 
       {/* Deactivate User Confirmation */}
       <ModalDialog

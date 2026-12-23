@@ -16,6 +16,7 @@ import type { IStorage } from "../storage";
 import type { User } from "@shared/schema";
 import { ORG_FIELDS, normalizeOrgValue } from "@shared/org-fields";
 import { readOrgColumns } from "../utils/org-columns";
+import { isBlockedStatus } from "@shared/users/deleted-user";
 
 /** What the pipeline refused on, told apart without reading the message. */
 export type ParticipantsInviteErrorKind =
@@ -216,7 +217,7 @@ export async function classifyParticipants(
 
     const user = await ctx.storage.getUserByEmail(row.email);
     if (!user) return { ...row, status: "new", userId: null };
-    if (user.status === "inactive") {
+    if (isBlockedStatus(user.status)) {
       return { ...row, status: "error", userId: user.id, error: "Учётная запись деактивирована" };
     }
     if (assignedUserIds.has(user.id)) return { ...row, status: "assigned", userId: user.id };

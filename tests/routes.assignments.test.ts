@@ -188,6 +188,16 @@ describe("GET /api/tests/:id/assignments", () => {
     expect(res.body[0].user).toBeNull();
   });
 
+  it("hides the personal assignment of a deleted user (design 2026-12-23, section 5)", async () => {
+    const gone = { ...learnerUser, id: "gone1", email: null, name: "Удалённый пользователь", status: "deleted" };
+    storageMock.getUser.mockImplementation((id: string) =>
+      Promise.resolve(id === "author1" ? authorUser : id === "gone1" ? gone : learnerUser));
+    storageMock.getTestAssignments.mockResolvedValue([dbAssignment, { ...dbAssignment, id: "asgn2", userId: "gone1" }]);
+    const res = await asAuthor(request(makeApp()).get("/api/tests/test1/assignments"));
+    expect(res.status).toBe(200);
+    expect(res.body.map((a: { id: string }) => a.id)).toEqual(["asgn1"]);
+  });
+
   it("returns empty array when no assignments", async () => {
     storageMock.getTest.mockResolvedValue(dbTest);
     storageMock.getTestAssignments.mockResolvedValue([]);
@@ -294,6 +304,15 @@ describe("POST /api/tests/:id/assignments", () => {
       .send({ userId: "ghost" }));
     expect(res.status).toBe(404);
     expect(res.body.error).toMatch(/user not found/i);
+  });
+
+  it("returns 404 when the user was deleted", async () => {
+    const gone = { ...learnerUser, id: "gone1", email: null, status: "deleted" };
+    storageMock.getUser.mockImplementation((id: string) =>
+      Promise.resolve(id === "author1" ? authorUser : id === "gone1" ? gone : undefined));
+    const res = await asAuthor(request(makeApp()).post("/api/tests/test1/assignments").send({ userId: "gone1" }));
+    expect(res.status).toBe(404);
+    expect(storageMock.createTestAssignment).not.toHaveBeenCalled();
   });
 
   it("returns 404 when group not found", async () => {

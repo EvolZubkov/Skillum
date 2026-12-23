@@ -110,6 +110,7 @@
 | `users.create` | Создание пользователей | с потолком роли |
 | `users.manage` | Правка, блокировка, сброс пароля, импорт, сброс попыток | нет |
 | `users.role.assign` | Назначение и смена роли пользователя | с потолком роли |
+| `users.delete` | Удаление пользователя: обезличивание, передача владения преемнику | нет (только SU) |
 | `analytics.read` | Аналитика по тестам, попыткам, результатам | по доступу |
 | `analytics.export` | Экспорт аналитики | по доступу |
 | `scormPackages.manage` | Управление SCORM-пакетами, регенерация ключей телеметрии | нет |
@@ -157,6 +158,7 @@
 | `users.create` | + | + | | | о | |
 | `users.manage` | + | + | | | | |
 | `users.role.assign` | + | о | | | | |
+| `users.delete` | + | | | | | |
 | `analytics.read` | + | + | о | о | о | |
 | `analytics.export` | + | + | о | о | о | |
 | `scormPackages.manage` | + | + | | | | |
@@ -226,6 +228,7 @@
 | Пользователи — создание | + | + | | | о только обычных | |
 | Пользователи — правка, блокировка, сброс пароля, импорт | + | + | | | | |
 | Назначение роли пользователю | + все | о до Разработчика, Автора и Менеджера | | | | |
+| Пользователи — удаление | + | | | | | |
 | Выдача и отзыв доступа к тесту, смена владельца | + | + | о гранты своих тестов | о гранты своих тестов | | |
 | Аналитика и результаты | + | + | о по доступным тестам | о по доступным тестам | о по назначаемым тестам | |
 | Админ-реестр шаблонов (загрузка, активация, удаление) | + | + | + | | | |
@@ -662,6 +665,7 @@ applyRoleChange(actor, target, requestedRoles):
 | `POST /api/users`, `POST /api/users/bulk-*` | `users.create` | потолок роли |
 | `PUT /api/users/:id` (смена роли) | `users.role.assign` | потолок роли |
 | `PUT /api/users/:id`, `reset-password`, `activate`, `deactivate`, `reset-attempts` | `users.manage` | — |
+| `GET /api/users/:id/deletion-preview`, `DELETE /api/users/:id` | `users.delete` | — |
 | `GET /api/analytics/*`, `combined*` | `analytics.read` | по доступу |
 | `GET /api/analytics/**/export/excel`, `/api/export/*` | `analytics.export` | по доступу |
 | `GET/POST /api/scorm-packages/*` | `scormPackages.manage` | — |
