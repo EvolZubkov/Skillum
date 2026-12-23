@@ -23,6 +23,7 @@ h1{font-size:22px;font-weight:600}
 .spin{display:inline-block;width:14px;height:14px;border:2px solid #9fb3c8;border-top-color:#fff;border-radius:50%;margin-right:10px;vertical-align:-2px}
 .menu{background:#fff;border:1px solid #c4ccd8;border-radius:4px;box-shadow:0 6px 16px rgba(0,0,0,.18);padding:4px 0}
 .menu.flat{padding:0}
+.menu.flat div{padding:0 10px}
 .menu div{height:32px;line-height:32px;padding:0 16px;color:#1d2433}
 .menu hr{border:0;border-top:1px solid #e3e7ee;margin:4px 0}
 .menu .k{float:right;color:#8a93a3;font-size:12px}

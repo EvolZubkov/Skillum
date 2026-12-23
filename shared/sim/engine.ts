@@ -726,6 +726,38 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
   }
 
   /** Count a step: progress resets the stall counter, every other step adds to it. */
+  /**
+   * The choice whose value the participant is going through with the keyboard (decision 35, amended 2026-12-23): the
+   * field and the index of its last value event. Arrows and Space select at once, as in a real group of radio
+   * buttons, but the value is judged only when the participant leaves the group: until then the event has no verdict,
+   * is no step of the route and no fault, so going through the options neither stalls the run into a hint nor counts
+   * the passing options as wrong. Each press is still an action and is paid for.
+   */
+  let browsing: { field: string; index: number } | null = null;
+
+  /**
+   * Judges the value the participant has left a choice with (see `browsing`): stamps the verdict on its last value
+   * event and does what a commit does after the reactions — the wrong mark, the fault, the step of the route.
+   */
+  function judge(): void {
+    const b = browsing;
+    if (!b || finished) return;
+    browsing = null;
+    const def = fieldDefs.get(b.field);
+    const value = values.get(b.field);
+    const correct = isCorrect(def, value);
+    const e = events[b.index];
+    if (e?.type === "value" && e.field === b.field) e.correct = correct;
+    if (correct === false) wrong.add(b.field);
+    else wrong.delete(b.field);
+    const fault = def?.inputFault === true && correct === false;
+    if (fault) counts.wrongValues += 1;
+    const step = observe({ scene: current.id, on: { field: b.field }, via: "key", commit: { field: b.field, value: value as FieldValue, correct } });
+    if (finished) return;
+    stepped(fault ? "fault" : step);
+    if (hintOn?.target === `field:${b.field}` && correct !== false) hintOn = null;
+  }
+
   function stepped(step: Step | "fault" | "miss"): void {
     if (step === "progress") {
       stalls = 0;
@@ -1267,6 +1299,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
 
     click(x, y, kind = "click") {
       settle();
+      judge();
       if (finished) return { kind: "none" };
       // An open menu takes the click first: inside it a level or an item, outside it a closing.
       const byMenu = menuClick(x, y, kind);
@@ -1296,6 +1329,9 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     key(combo, char) {
       settle();
       if (finished) return { kind: "none" };
+      // An arrow or Space on the choice being gone through keeps going through it; any other key leaves it.
+      if (!(browsing && focus === `field:${browsing.field}` && (isArrow(combo) || combo === "Space"))) judge();
+      if (finished) return { kind: "none" };
       const binding = (current.keys ?? []).find((k) => k.keys === combo);
       if (binding) return act(doer(binding, "keyboard"), "keyboard");
       if ((combo === "Ctrl+C" || combo === "Meta+C") && selected) {
@@ -1311,6 +1347,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     },
 
     focusField(fieldId) {
+      if (browsing?.field !== fieldId) judge();
       const p = (current.fields ?? []).find((x) => x.field === fieldId);
       if (!finished && p && p.editable !== false && placeActive(p)) focus = `field:${fieldId}`;
     },
@@ -1330,11 +1367,13 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     },
 
     focusConsole(consoleId) {
+      judge();
       if (!finished && inputPlace(consoleId)) focus = `console:${consoleId}`;
     },
 
     sendLine(consoleId, line) {
       settle();
+      judge();
       const s = sessions.get(consoleId);
       if (finished || !s || !inputPlace(consoleId) || outputPending(consoleId)) return null;
       focus = `console:${consoleId}`;
@@ -1349,6 +1388,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
 
     answerBranch(consoleId, branch) {
       settle();
+      judge();
       const s = sessions.get(consoleId);
       if (finished || !s?.ask || s.ask.def.secret !== true || !inputPlace(consoleId)) return null;
       return answer(s, s.ask, null, branch);
@@ -1356,6 +1396,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
 
     consoleKey(consoleId, k, input) {
       settle();
+      judge();
       const s = sessions.get(consoleId);
       if (finished || !s || !inputPlace(consoleId)) return null;
       const scene = current.id;
@@ -1422,6 +1463,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
 
     focusStep(key, target) {
       settle();
+      judge();
       if (finished) return null;
       if (target !== null && target.startsWith("menu:")) {
         const m = menu;
@@ -1441,6 +1483,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
 
     openMenu(menuId, item, via, on) {
       settle();
+      judge();
       if (finished) return null;
       const def = defs.get(menuId);
       if (item === undefined) {
@@ -1465,6 +1508,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
 
     chooseItem(menuId, item, via) {
       settle();
+      judge();
       if (finished) return null;
       if (!menu) {
         const bar = barPlace(current, defs);
@@ -1478,6 +1522,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
 
     closeMenu(menuId, via) {
       settle();
+      judge();
       if (finished || !menu) return null;
       return closeMenus(menuId === menu.place.menu, via);
     },
@@ -1494,10 +1539,22 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
       if (via === "paste" && !def.allowPaste) return { kind: "none" };
       // A masked text field stores its value with the constants; the checks judge that form.
       if (def.kind === "text" && def.mask && typeof value === "string") value = applyMask(def.mask, value);
+      const browse = def.kind === "choice" && via === "key";
+      if (!browse || browsing?.field !== fieldId) judge();
+      if (finished) return { kind: "done", outcome: (finished as Finished).outcome };
       counts.actions += 1;
       cost += fieldCost(costs, via === "key");
       values.set(fieldId, value);
       focus = `field:${fieldId}`;
+      if (browse) {
+        // Going through the options: the reactions of the system run, the verdict waits for leaving the group.
+        wrong.delete(fieldId);
+        browsing = { field: fieldId, index: events.length };
+        events.push({ t: t(), type: "value", scene: current.id, field: fieldId, value: valueText(value), correct: null, via });
+        if (place.onCommit) apply(choose(place.onCommit, { field: fieldId, value, correct: isCorrect(def, value) }).effects, fieldId);
+        if (finished) return { kind: "done", outcome: (finished as Finished).outcome };
+        return { kind: "value", field: fieldId, correct: null };
+      }
       const blankText = def.kind === "text" && isBlank(value);
       const correct = blankText ? null : isCorrect(def, value);
       if (correct === false) wrong.add(fieldId);
@@ -1520,6 +1577,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
 
     trigger(id, via = "pointer") {
       settle();
+      judge();
       if (finished) return null;
       const zone = (current.zones ?? []).find((z) => z.id === id);
       if (zone) return zone.copyText === undefined && isActive(zone) ? act(doer(zone, via), via) : null;
@@ -1529,12 +1587,14 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
 
     missAt(x, y) {
       settle();
+      judge();
       if (finished) return { kind: "none" };
       return miss(x, y);
     },
 
     exit() {
       settle();
+      judge();
       if (finished) return { kind: "none" };
       events.push({ t: t(), type: "exit" });
       finish({ outcome: "exited", goal: null, finale: null });
@@ -1543,6 +1603,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
 
     declare() {
       settle();
+      judge();
       if (finished || scenario.kind !== "research" || scenario.settings.finishButton === false) return { kind: "none" };
       events.push({ t: t(), type: "declare" });
       finish({ outcome: "declared", goal: null, finale: null });
@@ -1551,6 +1612,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
 
     timeout() {
       if (finished) return { kind: "none" };
+      judge();
       events.push({ t: t(), type: "timeout" });
       finish({ outcome: "timeout", goal: null, finale: null });
       return { kind: "done", outcome: "timeout" };

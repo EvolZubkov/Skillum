@@ -59,10 +59,14 @@ async function frame(f, within = PANEL) {
 async function treeAdd(key) {
   const p = page();
   const row = `.ou-tree__row[data-key*='${key}']`;
-  // «+» appears on the row once it is selected.
-  await p.click({ sel: `${row} .ou-tree__label` });
-  await p.beat(300);
-  await p.click({ sel: `${row} button[aria-label='Добавить']` });
+  // «+» appears on the row once it is selected. A row brought into view by scrolling the tree may still move under
+  // the pointer, and the click then selects its neighbour: select again until the row is the selected one.
+  const plus = `${row} button[aria-label='Добавить']`;
+  for (let i = 0; i < 3 && (i === 0 || !(await p.has({ sel: plus }))); i += 1) {
+    await p.click({ sel: `${row} .ou-tree__label` });
+    await p.beat(400);
+  }
+  await p.click({ sel: plus });
   await p.beat(400);
 }
 
@@ -537,6 +541,20 @@ step({
 });
 
 step({
+  id: "l.1", title: "Вид системы: отступ текста в полях",
+  does: `«Вид информационной системы» › «Текст поля» › «Отступ слева» — ${config.indent} px: значения встают туда же, где текст на скриншоте.`,
+  say: ["«Вид полей — это вид той системы, которую мы показываем: шрифт, цвет, отступ, рамка. Один раз на весь сценарий»."],
+  run: async () => {
+    const p = page();
+    if (await p.has({ role: "tab", text: "Структура" })) await p.click({ role: "tab", text: "Структура" });
+    await p.click({ sel: ".ou-tree__row[data-key='kind=look'] .ou-tree__label" });
+    await p.find({ sel: "input", label: "Отступ слева", within: PANEL });
+    await p.beat(300);
+    await fill("Отступ слева", String(config.indent));
+  },
+});
+
+step({
   id: "v.1", title: "Проверка ввода на «Отправить»",
   does: `Правый клик по «${config.zones.send}» › «Реакции…» › «Добавить условие»: если НЕ заполнено «${config.purpose.title}» — «Показать» сообщение об ошибке; прежние реакции ушли в «иначе».`,
   say: ["«Валидация — обычная ветка с условием: не заполнена цель — показываем ошибку и остаёмся на форме. Иначе заявка уходит»."],
@@ -624,8 +642,8 @@ step({
 
 step({
   id: "r.1", title: "Тестовый прогон",
-  does: "«Тестовый прогон»: меню «Заявка › Новая командировка»; город из списка, даты с маской, поезд, гостиница; Ctrl+S; «Отправить» без цели — ошибка; цель — и Enter.",
-  say: ["«Пройдём как участник. Ошибку с пустой целью сделаем нарочно: она попадёт в протокол»."],
+  does: "«Тестовый прогон»: меню «Заявка › Новая командировка»; город из списка, даты с маской; транспорт стрелками ↓ ↑ — поезд; гостиница; Ctrl+S; «Отправить» без цели — ошибка; цель — и Enter.",
+  say: ["«Пройдём как участник. Транспорт выберем стрелками: пройденный «Самолёт» не ошибка, оценивается то, с чем ушли из группы. Ошибку с пустой целью сделаем нарочно: она попадёт в протокол»."],
   run: async () => {
     const p = page();
     await closeChecks();
@@ -642,9 +660,11 @@ step({
       await p.press("Tab");
       await p.beat(500);
     }
-    const t = config.transport;
-    const row = t.frame[3] / t.options.length;
-    await tap([t.frame[0], t.frame[1] + row * t.options.indexOf(t.correct), t.frame[2], row], 0.1);
+    // Tab from the last date is on «Транспорт»: the arrows go through the options, the verdict comes on leaving.
+    await p.press("ArrowDown");
+    await p.beat(600);
+    await p.press("ArrowUp");
+    await p.beat(600);
     await tap(config.hotel.frame, 0.1);
     await p.press("s", { ctrl: true });
     await p.beat(2500);

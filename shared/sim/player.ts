@@ -898,8 +898,14 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     }
     const p = (scene.fields ?? []).find((x) => x.field === f.slice(6));
     const def = p ? fieldDefs.get(p.field) : undefined;
-    const box = p ? placeBox(p) : null;
-    if (!p || !def || !box || def.kind === "text") return;
+    if (!p || !def || def.kind === "text") return;
+    // A group of options is one stop of the order, and the ring is at the option in focus: the chosen one, the first
+    // while none is (decision 35), so it follows the arrows.
+    const opts = def.kind === "choice" && (p.view ?? "options") === "options" ? p.options ?? [] : [];
+    const chosen = run.fieldValue(p.field);
+    const hitAt = (opts.find((o) => o.value === chosen) ?? opts[0])?.hit;
+    const box = hitAt ? rect(hitAt) : placeBox(p);
+    if (!box) return;
     overlay.append(focusRing(box));
   }
 

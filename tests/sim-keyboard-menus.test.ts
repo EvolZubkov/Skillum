@@ -131,6 +131,48 @@ describe("обход и клавиатура", () => {
     expect(r.cost - before).toBeCloseTo(focusCost + 4 * 0.5);
   });
 
+  it("стрелки по вариантам выбирают без вердикта; вердикт — при уходе из группы (решение 35, уточнение 2026-12-23)", () => {
+    const s = exampleFull();
+    s.settings.hints = { enabled: true, afterStalls: 1 };
+    const exec = s.fields.find((f) => f.id === "exec")!;
+    exec.inputFault = true;
+    const result = live(s, (run, step) => {
+      clickZone(run, "home-inbox");
+      clickZone(run, "list-create");
+      step(); tabTo(run, "field:exec");
+      const before = run.result();
+      step(); run.key("ArrowUp");
+      step(); run.key("ArrowUp");
+      expect(run.value("exec")).toBe("sidorov");
+      expect(run.isWrong("exec")).toBe(false);
+      // Going through the options: each press is paid for, but it is no fault and no stall into a hint.
+      const during = run.result();
+      expect(during.counts.wrongValues).toBe(before.counts.wrongValues);
+      expect(during.counts.actions).toBe(before.counts.actions + 2);
+      expect(run.hint()).toBeNull();
+      const values = during.events.filter((e) => e.type === "value" && e.field === "exec");
+      expect(values.map((e) => e.type === "value" && e.correct)).toEqual([null, null]);
+      // Leaving the group judges the value it was left with, on its last event.
+      step(); run.key("Tab");
+      expect(run.isWrong("exec")).toBe(true);
+      const after = run.result();
+      expect(after.counts.wrongValues).toBe(before.counts.wrongValues + 1);
+      const judged = after.events.filter((e) => e.type === "value" && e.field === "exec");
+      expect(judged.map((e) => e.type === "value" && e.correct)).toEqual([null, false]);
+      // A click on an option is a choice made on purpose: judged at once.
+      step(); tabTo(run, "field:exec");
+      step(); run.key("ArrowDown");
+      step(); run.commitField("exec", "petrova");
+      const last = run.result().events.filter((e) => e.type === "value" && e.field === "exec").slice(-2);
+      expect(last.map((e) => e.type === "value" && e.correct)).toEqual([false, true]);
+      step(); run.key("ArrowDown");
+      // Ending the run leaves the group too.
+      step(); run.exit();
+      expect(run.result().events.filter((e) => e.type === "value" && e.field === "exec").pop()).toMatchObject({ value: "sidorov", correct: false });
+    });
+    circle(s, result);
+  });
+
   it("сочетание сцены сильнее обхода: Escape диалога удаления — его сочетание", () => {
     const s = exampleFull();
     const { run } = startRun(s);
