@@ -40,6 +40,8 @@
     "scorm:probe": "tsx scripts/scorm/generate-probe-scorm.ts",
     "scorm:probe:fullscreen": "tsx scripts/scorm/generate-fullscreen-probe-scorm.ts",
     "sim:play": "tsx scripts/sim/play.ts",
+    "sim:recorder:test": "python tools/sim-recorder/run_tests.py",
+    "sim:recorder:build": "python tools/sim-recorder/build.py",
     "scorm:player": "node scripts/scorm/scorm-player.mjs",
     "scorm:previews": "node scripts/docs/generate-prd1-template-previews.mjs",
     "icons:gen": "tsx scripts/build/gen-lucide-icons.ts",
