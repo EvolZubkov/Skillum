@@ -20,8 +20,8 @@
   "properties": {
     "format": {"const": "skillum.sim-result"},
     "version": {
-      "enum": [1, 2, 3, 4],
-      "description": "1 — результат прежнего плеера (без variant, finale, cost, declare); 2 — до контракта сценария версии 3; 3 — нынешний, только добавляет; 4 — прогон с консолью, только добавляет события command, answer и consolekey."
+      "enum": [1, 2, 3, 4, 5],
+      "description": "1 — результат прежнего плеера (без variant, finale, cost, declare); 2 — до контракта сценария версии 3; 3 — нынешний, только добавляет; 4 — прогон с консолью, только добавляет события command, answer и consolekey; 5 — прогон сценария с прокручиваемыми элементами, только добавляет событие scroll."
     },
     "scenario": {"type": "object", "required": ["title"], "properties": {"title": {"type": "string"}}},
     "variant": {
@@ -247,6 +247,19 @@
             "key": {"enum": ["ArrowUp", "ArrowDown", "Tab", "Ctrl+L", "Ctrl+C"]}
           },
           "required": ["scene", "console", "key"]
+        },
+        {
+          "description": "Версия 5: серия прокрутки прокручиваемого элемента — колесо, полоса или клавиши до паузы 0,5 с или другого действия; from и to — начальное и конечное положение, length — пройденный путь, в пикселях панорамы; via — чем начата.",
+          "properties": {
+            "type": {"const": "scroll"},
+            "scene": {"type": "string"},
+            "element": {"type": "string"},
+            "from": {"type": "integer", "minimum": 0},
+            "to": {"type": "integer", "minimum": 0},
+            "length": {"type": "integer", "minimum": 0},
+            "via": {"enum": ["wheel", "bar", "key"]}
+          },
+          "required": ["scene", "element", "from", "to", "length", "via"]
         }
       ]
     }

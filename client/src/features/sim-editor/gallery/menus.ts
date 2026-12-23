@@ -29,19 +29,22 @@ export const usedTip = (scenes: number) => `Используется в сцен
  * The menu of an image tile (card 12.8).
  *
  * @param scenes - The number of scenes that use the image.
+ * @param tile - The tip of the image being a tile of a panorama: its cut, replacement and deletion are unavailable.
  * @returns The entries.
  */
-export function imageMenu(scenes: number): (MenuEntry | MenuDividerEntry)[] {
+export function imageMenu(scenes: number, tile?: string): (MenuEntry | MenuDividerEntry)[] {
+  // A tile of a panorama (step 10, card 18.9) is renamed and moved, never cut, replaced or deleted alone.
+  const off = tile ? { disabled: tile } : {};
   return [
     item("mediaPreview", "Просмотр", "maximize", { shortcut: "Пробел" }),
     item("mediaRename", "Переименовать", "pencil", { shortcut: "F2" }),
     item("mediaMove", "Переместить в папку…", "folder-input"),
     DIV,
-    item("mediaFragment", "Вырезать фрагмент…", "crop"),
-    item("mediaReplace", "Заменить файл…", "replace"),
+    item("mediaFragment", "Вырезать фрагмент…", "crop", off),
+    item("mediaReplace", "Заменить файл…", "replace", off),
     item("mediaCopy", "Копировать", "copy", { shortcut: "Ctrl+C" }),
     DIV,
-    item("mediaDelete", "Удалить", "trash-2", { shortcut: "Delete", ...(scenes > 0 ? { disabled: usedTip(scenes) } : {}) }),
+    item("mediaDelete", "Удалить", "trash-2", { shortcut: "Delete", ...(tile ? off : scenes > 0 ? { disabled: usedTip(scenes) } : {}) }),
   ];
 }
 

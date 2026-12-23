@@ -14,7 +14,7 @@ const keys = (extra: Partial<KeyBinding> = {}): KeyBinding => ({ id: "k", keys: 
 describe("стоимость действия", () => {
   it("умолчания системы по виду", () => {
     expect(DEFAULT_ACTION_COSTS).toEqual({
-      click: 1, rightclick: 1, dblclick: 1, hover: 0.5, drag: 1.5, key: 0.5, focus: 0.5, field: 1, fieldKey: 0.5, command: 1,
+      click: 1, rightclick: 1, dblclick: 1, hover: 0.5, drag: 1.5, key: 0.5, focus: 0.5, field: 1, fieldKey: 0.5, command: 1, scroll: 0.5,
     });
     expect(actionCost(zone())).toBe(1);
     expect(actionCost(zone({ action: "dblclick" }))).toBe(1);

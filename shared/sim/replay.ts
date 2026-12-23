@@ -57,6 +57,8 @@ export interface ObservedMiss {
   y: number;
   /** Elements of the scene visible at the moment of the miss, in scene order. */
   visible: string[];
+  /** Positions of the visible scrolling elements at the moment of the miss, by element id (step 10). */
+  scroll?: Record<string, number>;
 }
 
 /** Optional observers of a replay — the analytics reads the screen state at each miss. */
@@ -130,11 +132,13 @@ export function replayRun(scenario: ScenarioInput | PlayableScenario, posted: un
       case "miss":
         if (observe?.onMiss) {
           const scene = run.scene();
+          const scrolled = (scene.elements ?? []).filter((el) => el.scroll !== undefined && run.isVisible(el.id));
           observe.onMiss({
             scene: scene.id,
             x: event.x,
             y: event.y,
             visible: (scene.elements ?? []).filter((el) => run.isVisible(el.id)).map((el) => el.id),
+            ...(scrolled.length ? { scroll: Object.fromEntries(scrolled.map((el) => [el.id, run.scrollPos(el.id)])) } : {}),
           });
         }
         run.missAt(event.x, event.y);
@@ -173,6 +177,9 @@ export function replayRun(scenario: ScenarioInput | PlayableScenario, posted: un
       case "consolekey":
         // Ctrl+C at an open prompt is written as a cancelled answer.
         if ((event.key === "Ctrl+C" && run.consoleView(event.console)?.asking !== false) || !run.consoleKey(event.console, event.key)) consistent = false;
+        break;
+      case "scroll":
+        if (!run.scrollSeries(event.element, event.to, event.length, event.via)) consistent = false;
         break;
       case "declare":
         run.declare();

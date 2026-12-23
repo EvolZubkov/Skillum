@@ -12,6 +12,8 @@ import { CANVAS_BACKGROUND } from "@shared/sim/field-look";
 export interface PickLayer {
   src: string;
   box: Box;
+  /** The frame that cuts the image: a tile of a panorama (step 10). */
+  clip?: Box;
 }
 
 /** Pixels the lens shows on a side: an odd number, the picked one in the middle. */
@@ -65,8 +67,15 @@ export async function composeScene(w: number, h: number, layers: readonly PickLa
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   const images = await Promise.all(layers.map((l) => loadImage(l.src)));
   images.forEach((img, i) => {
-    const b = layers[i].box;
-    if (img) ctx.drawImage(img, b.x, b.y, b.w, b.h);
+    const { box: b, clip } = layers[i];
+    if (!img) return;
+    if (!clip) { ctx.drawImage(img, b.x, b.y, b.w, b.h); return; }
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(clip.x, clip.y, clip.w, clip.h);
+    ctx.clip();
+    ctx.drawImage(img, b.x, b.y, b.w, b.h);
+    ctx.restore();
   });
   return canvas;
 }

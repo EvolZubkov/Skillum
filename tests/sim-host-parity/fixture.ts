@@ -19,7 +19,7 @@ import { randomUUID } from "node:crypto";
 import { topics, questions, users, testAssignments } from "@shared/schema";
 import type { Scenario } from "@shared/sim/contract";
 import type { Harness } from "../it/db-harness";
-import { exampleFull } from "../helpers/sim-example";
+import { SCROLL_SCENARIO } from "../helpers/sim-runs";
 import { storage } from "../../server/storage";
 import { testSettingsService } from "../../server/services/test-settings";
 
@@ -38,9 +38,10 @@ export const LEARNER_ID = "learner-parity";
 
 /**
  * The reference scenario of the contract, the full one with menus and focus (stage Э6) — a real one,
- * so `/finish` can replay its protocol, keyboard and menu steps included.
+ * so `/finish` can replay its protocol, keyboard and menu steps included. Since step 10 it carries the scrolling
+ * directory list (`withScrollList`): a run that scrolls is replayed by both hosts, and every other run plays as before.
  */
-export const EXAMPLE_SCENARIO: Scenario = exampleFull();
+export const EXAMPLE_SCENARIO: Scenario = SCROLL_SCENARIO;
 
 /** What a passage varies. Everything else is the same fixture for every passage. */
 export interface FixtureOptions {

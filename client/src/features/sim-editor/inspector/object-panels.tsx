@@ -7,17 +7,28 @@
  * adds «Оценка» — «Цена клика» — and «Клавиатура» — «Вид в фокусе». Every change is one named command of the
  * document. What the later stages own stands in place, unavailable (Э2-9, Э3-12): the reactions tab (Э4), the routes
  * (Э7–Э8). Labels and hints are those of the accepted wireframe.
+ *
+ * Step 10 (cards 18.2–18.4): a scrolling element shows its panorama — the name, the size, the tiles — with «Заменить
+ * панораму» and «Собрать панораму…», «Прокрутка: Нет / По вертикали / По горизонтали», the frame as the window of the
+ * scroll, «Положение при первом показе» and the zones inside; a plain element offers the same axis choice and warns when
+ * its image is not longer than the frame. A zone inside a panorama «Лежит в элементе»: its coordinates are panorama
+ * pixels, and the hint names the positions at which the frame shows it whole.
  */
 import {
-  Accordion, AccordionItem, Button, FileItem, FormField, IconButton, SegmentedControl, Select, Switch, Text, Textarea,
+  Accordion, AccordionItem, Button, FileItem, FormField, IconButton, ModalDialog, SegmentedControl, Select, Switch, Text, Textarea,
 } from "@skillum/ui-kit";
+import type { ScrollAxis } from "@shared/sim/contract";
+import { isScrolling, maxScroll, panoramaOf } from "@shared/sim/scroll";
+import {
+  AXIS_LOCKED_TIP, axisChangeable, placeZoneIn, SCROLL_AXIS_LABELS, setScrollAxis, setScrollStart, UNSCROLL_QUESTION, wholeRange, zonesIn,
+} from "../document/scroll-objects";
 import { useEffect, useState } from "react";
 import type { Box, Point, Scenario, Scene, Variant, Zone, ZoneAction } from "@shared/sim/contract";
 import { actionCost } from "@shared/sim/costs";
 import { isPolygon } from "../canvas/gesture";
 import { MIN_VERTICES, removeVertex } from "../canvas/geometry";
 import {
-  bindZone, frameOf, isSceneShot, setFrame, setHidden, setShadow, setZonePoints, setZoneProps, setZoneRadius, setZoneShape,
+  frameOf, isSceneShot, setFrame, setHidden, setShadow, setZonePoints, setZoneProps, setZoneRadius, setZoneShape,
 } from "../document/objects";
 import type { Selection } from "../document/selection";
 import { eventOfSource, eventSelection, sourceSelection } from "../reactions/reactions-model";
@@ -92,6 +103,8 @@ export interface ZonePanelProps {
   onGoCosts?: () => void;
   /** «Своё изображение» of «Вид в фокусе»: the gallery picks the image. */
   onPickFocus?: () => void;
+  /** The scroll positions the canvas shows on this scene, by element id (step 10). */
+  scrollPos?: Readonly<Record<string, number>>;
 }
 
 /** The hint of «Цена клика» (card 7.6). */
@@ -161,6 +174,23 @@ export function HintArea(p: { value: string; onCommit: (v: string) => void }) {
 }
 
 /**
+ * The hint of a zone inside a panorama (card 18.4): its coordinates are the panorama's, it works only while the frame
+ * shows it, and the positions at which it is seen whole.
+ *
+ * @param s - The scenario.
+ * @param z - The zone.
+ * @param host - The element it lies in.
+ * @returns The hint.
+ */
+function inScrollDesc(s: Scenario, z: Zone, host: NonNullable<Scene["elements"]>[number]): string {
+  const pano = isScrolling(host) ? panoramaOf(host, new Map(s.media.map((m) => [m.id, m]))) : null;
+  if (!pano || !isScrolling(host)) return `Зона внутри прокрутки «${host.id}»: координаты — в панораме`;
+  const whole = wholeRange(z, host, maxScroll(host, pano));
+  return `Зона внутри прокрутки «${host.id}»: координаты — в панораме ${pano.w} × ${pano.h}, зона прокручивается с ней и задействуется, только когда видна в рамке. `
+    + (whole ? `Целиком видна при положении ${whole[0]}–${whole[1]} px` : "Целиком в рамку не помещается");
+}
+
+/**
  * The properties of a zone.
  *
  * @param p - The zone and where it is.
@@ -172,6 +202,7 @@ export function ZonePanel(p: ZonePanelProps) {
   const sc = scene.id;
   const elements = (scene.elements ?? []).filter((e) => !isSceneShot(scene, e.id));
   const shape = z.shape ?? "rect";
+  const host = z.in !== undefined ? scene.elements?.find((e) => e.id === z.in) : undefined;
   const milestones = zoneMilestones(variant, sc, z.id);
   const events = zoneEvents(scenario, scene, z.id);
   const box = frameOf(scenario, scene, { kind: "zone", id: z.id });
@@ -193,14 +224,21 @@ export function ZonePanel(p: ZonePanelProps) {
       <FormField label="Название">
         <CommitInput value={z.title ?? z.id} label="Название" onCommit={(t) => { apply("Переименовать зону", (s) => setZoneProps(s, d, sc, z.id, { title: t })); }} />
       </FormField>
-      <FormField label="Принадлежит элементу" hint={z.element ? boundZoneDesc(z.element) : OWN_ZONE_DESC}>
+      <FormField
+        label={host ? "Лежит в элементе" : "Принадлежит элементу"}
+        hint={host ? inScrollDesc(scenario, z, host) : z.element ? boundZoneDesc(z.element) : OWN_ZONE_DESC}
+      >
         <Select
           size="s"
           fullWidth
-          aria-label="Принадлежит элементу"
-          value={z.element ?? ""}
-          options={[{ value: "", label: "Сцене" }, ...elements.map((e) => ({ value: e.id, label: e.id }))]}
-          onChange={(v) => apply(v ? "Привязать к элементу" : "Отвязать от элемента", (s) => bindZone(s, d, sc, z.id, v || undefined))}
+          aria-label={host ? "Лежит в элементе" : "Принадлежит элементу"}
+          value={z.in ?? z.element ?? ""}
+          options={[{ value: "", label: "Сцене" }, ...elements.map((e) => ({ value: e.id, label: e.scroll !== undefined ? `${e.id} · прокрутка` : e.id }))]}
+          onChange={(v) => {
+            const into = elements.find((e) => e.id === v);
+            const label = into?.scroll !== undefined ? "Положить в прокрутку" : host ? "Вынести из прокрутки" : v ? "Привязать к элементу" : "Отвязать от элемента";
+            apply(label, (s) => placeZoneIn(s, d, sc, z.id, v || undefined, p.scrollPos));
+          }}
         />
       </FormField>
       <FormField label="Форма">
@@ -331,7 +369,37 @@ export interface ElementPanelProps {
   onReplace: (at: { x: number; y: number }) => void;
   /** «Вырезать фрагмент» of the element's image (card 12.14). */
   onFragment?: () => void;
+  /** «Собрать панораму…» (card 18.6); absent — the button stands unavailable. */
+  onStitch?: () => void;
 }
+
+/** The hint of «Прокрутка» (card 18.2). */
+const SCROLL_DESC = "Изображение прокручивается внутри рамки по одной оси. В прогоне прокрутка — действие участника: колесо, полоса и клавиши до паузы 0,5 с — одна серия";
+/** The hint of the frame of a scrolling element (card 18.2). */
+const SCROLL_FRAME_DESC = "Видимая часть панорамы на сцене. Маркеры рамки на холсте меняют её, не трогая панораму";
+/** The hint of «Положение при первом показе» (card 18.2). */
+const START_DESC = "Сколько панорамы прокручено, когда элемент впервые появляется в прогоне. Дальше положение помнится до конца прогона, как видимость, и на соседних сценах с тем же элементом";
+/** The hint of «Плитки» (card 18.2). */
+const TILES_DESC = "Панорама хранится частями не длиннее 3840 px — лимит изображения. Плитки лежат в галерее, плеер подгружает их по мере прокрутки";
+/** The hint of the zones inside (card 18.2). */
+const INSIDE_DESC = "Координаты зон — в панораме. Зона задействуется, только когда видна в рамке";
+/**
+ * The warning of a panorama not longer than its frame (card 18.3).
+ *
+ * @param w - The width of the panorama.
+ * @param h - Its height.
+ * @returns The words.
+ */
+export const shortPanorama = (w: number, h: number) =>
+  `Изображение ${w} × ${h} не длиннее рамки — прокручивать нечего. Уменьшите рамку маркерами на холсте или замените изображение панорамой`;
+
+/**
+ * The name of a panorama: the title of its first tile without « · 1».
+ *
+ * @param title - The title of the first tile.
+ * @returns The name.
+ */
+export const panoramaName = (title: string): string => imageName(title).replace(/\s·\s\d+$/, "");
 
 /**
  * The name of an image without its extension.
@@ -349,20 +417,156 @@ export const imageName = (title: string): string => title.replace(/^.*\//, "").r
  */
 export function ElementPanel(p: ElementPanelProps) {
   const { scenario, variant, scene, element, apply } = p;
+  const [unscroll, setUnscroll] = useState(false);
   const d = variant.id;
   const sc = scene.id;
   const el = scene.elements?.find((e) => e.id === element);
   if (!el) return null;
-  const media = scenario.media.find((m) => m.id === el.media);
+  const media = el.media !== undefined ? scenario.media.find((m) => m.id === el.media) : undefined;
   const box = frameOf(scenario, scene, { kind: "element", id: element });
   const lines = affectsOf(scenario, scene, element);
   const go = (src: ReactionSource) => () => p.onSelect(sourceSelection(d, sc, eventOfSource(src)));
+  const shot = isSceneShot(scene, element);
+  const lib = new Map(scenario.media.map((m) => [m.id, m]));
+  const pano = isScrolling(el) ? panoramaOf(el, lib) : null;
+  const max = pano && isScrolling(el) ? maxScroll(el, pano) : 0;
+  const inside = zonesIn(scene, element);
+  const setAxis = (v: ScrollAxis | "none") => {
+    if (v === "none" && inside.length) { setUnscroll(true); return; }
+    apply(v === "none" ? "Убрать прокрутку" : "Прокрутка элемента", (s) => setScrollAxis(s, d, sc, element, v === "none" ? null : v));
+  };
+  const scrollField = !shot && (
+    <FormField
+      label="Прокрутка"
+      hint={el.scroll !== undefined && pano && max === 0 ? shortPanorama(pano.w, pano.h) : SCROLL_DESC}
+      tone={el.scroll !== undefined && pano && max === 0 ? "warning" : undefined}
+    >
+      <SegmentedControl<ScrollAxis | "none">
+        size="s"
+        stretch
+        aria-label="Прокрутка"
+        value={el.scroll ?? "none"}
+        items={SCROLL_AXIS_LABELS.map(([value, label]) => ({
+          value,
+          label,
+          disabled: el.scroll !== undefined && value !== "none" && value !== el.scroll && !axisChangeable(el),
+          ariaLabel: el.scroll !== undefined && value !== "none" && value !== el.scroll && !axisChangeable(el) ? `${label}: ${AXIS_LOCKED_TIP}` : undefined,
+        }))}
+        onChange={setAxis}
+      />
+    </FormField>
+  );
+  const confirm = unscroll && (
+    <ModalDialog
+      open
+      onClose={() => setUnscroll(false)}
+      size="s"
+      icon={<Icon name="triangle-alert" size={20} />}
+      iconTone="warning"
+      title="Убрать прокрутку?"
+      description={`${UNSCROLL_QUESTION.replace(/^Убрать прокрутку\? /, "")}: ${inside.length}`}
+      footer={(
+        <>
+          <Button variant="secondary" onClick={() => setUnscroll(false)}>Отмена</Button>
+          <Button variant="primary" autoFocus onClick={() => { setUnscroll(false); apply("Убрать прокрутку", (s) => setScrollAxis(s, d, sc, element, null)); }}>Убрать прокрутку</Button>
+        </>
+      )}
+    />
+  );
+  if (el.scroll !== undefined) {
+    const first = el.tiles?.[0] !== undefined ? lib.get(el.tiles[0]) : undefined;
+    const axisLetter = el.scroll === "y" ? "Y" : "X";
+    return (
+      <>
+        <FormField label="Изображение">
+          <div className="ou-stack ou-stack--gap-2">
+            <FileItem
+              name={panoramaName(first?.title ?? first?.file ?? el.id)}
+              meta={pano ? `панорама ${pano.w} × ${pano.h} · плиток ${pano.tiles.length}` : "панорама не собрана: плитки нет в галерее"}
+              kind="img"
+              thumb={first ? <img className="tb-simed-thumb" src={first.file} alt="" /> : undefined}
+            />
+            <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1 ou-stack--wrap">
+              <Button
+                variant="secondary"
+                size="s"
+                leadingIcon={<Icon name="replace" />}
+                aria-haspopup="menu"
+                onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); p.onReplace({ x: r.left, y: r.bottom + 4 }); }}
+              >
+                Заменить панораму
+              </Button>
+              <Button variant="ghost" size="s" leadingIcon={<Icon name="images" />} disabled={!p.onStitch} title={p.onStitch ? undefined : LATER} onClick={() => p.onStitch?.()}>Собрать панораму…</Button>
+            </div>
+          </div>
+        </FormField>
+        {scrollField}
+        {box && (
+          <FormField label="Рамка — окно прокрутки" hint={SCROLL_FRAME_DESC}>
+            <FrameFields box={box} onCommit={(b) => apply("Изменить рамку", (s) => setFrame(s, d, sc, { kind: "element", id: element }, b))} />
+          </FormField>
+        )}
+        <FormField label="Положение при первом показе" hint={START_DESC}>
+          <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
+            <NumberField value={el.start ?? 0} label="Положение при первом показе" prefix={axisLetter} width={120} onCommit={(v) => apply("Положение при первом показе", (s) => setScrollStart(s, d, sc, element, Math.min(v, max)))} />
+            <Text variant="body-s" tone="muted">{(el.start ?? 0) === 0 ? "px панорамы · в начале" : `px панорамы из ${max}`}</Text>
+          </div>
+        </FormField>
+        <FormField label="Плитки" hint={TILES_DESC}>
+          <div className="ou-stack ou-stack--gap-1">
+            {(el.tiles ?? []).map((id, i) => {
+              const m = lib.get(id);
+              return (
+                <FileItem
+                  key={`${id}:${i}`}
+                  name={m?.title ?? id}
+                  meta={m ? `плитка ${i + 1} из ${el.tiles!.length} · ${m.w} × ${m.h}` : "нет в галерее"}
+                  kind="img"
+                  thumb={m ? <img className="tb-simed-thumb" src={m.file} alt="" /> : undefined}
+                />
+              );
+            })}
+          </div>
+        </FormField>
+        <FormField label={`Зоны внутри прокрутки: ${inside.length}`} hint={INSIDE_DESC}>
+          <div className="ou-stack ou-stack--gap-1">
+            {inside.length
+              ? inside.map((z) => (
+                <LinkRow
+                  key={z.id}
+                  icon="mouse-pointer-click"
+                  text={`${z.title ?? z.id} · ${el.scroll === "y" ? "y" : "x"} ${el.scroll === "y" ? frameOf(scenario, scene, { kind: "zone", id: z.id })?.y : frameOf(scenario, scene, { kind: "zone", id: z.id })?.x}`}
+                  arrowLabel="Выделить зону"
+                  onGo={() => p.onSelect({ kind: "zone", device: d, scene: sc, zone: z.id })}
+                />
+              ))
+              : <Text variant="body-s" tone="muted">Зон нет. Прокрутите рамку колесом на холсте и нарисуйте зону внутри</Text>}
+          </div>
+        </FormField>
+        <Switch
+          size="s"
+          label="Скрыто"
+          description={ELEMENT_HIDDEN_DESC}
+          checked={el.hidden === true}
+          onChange={(e) => apply("Скрыть или показать", (s) => setHidden(s, d, sc, [{ kind: "element", id: element }], e.target.checked))}
+        />
+        <Switch
+          size="s"
+          label="Тень"
+          description={SHADOW_DESC}
+          checked={el.shadow === true}
+          onChange={(e) => apply("Тень элемента", (s) => setShadow(s, d, sc, element, e.target.checked))}
+        />
+        {confirm}
+      </>
+    );
+  }
   return (
     <>
       <FormField label="Изображение">
         <div className="ou-stack ou-stack--gap-2">
           <FileItem
-            name={imageName(media?.title ?? media?.file ?? el.media)}
+            name={imageName(media?.title ?? media?.file ?? el.media ?? el.id)}
             meta={media ? `${media.w} × ${media.h}` : undefined}
             kind="img"
             thumb={media ? <img className="tb-simed-thumb" src={media.file} alt="" /> : undefined}
@@ -378,9 +582,11 @@ export function ElementPanel(p: ElementPanelProps) {
               Заменить
             </Button>
             <Button variant="ghost" size="s" leadingIcon={<Icon name="crop" />} disabled={!media || !p.onFragment} onClick={() => p.onFragment?.()}>Вырезать фрагмент</Button>
+            {!shot && <Button variant="ghost" size="s" leadingIcon={<Icon name="images" />} disabled={!p.onStitch} title={p.onStitch ? undefined : LATER} onClick={() => p.onStitch?.()}>Собрать панораму…</Button>}
           </div>
         </div>
       </FormField>
+      {scrollField}
       {box && (
         <FormField label="Место и размер">
           <FrameFields box={box} onCommit={(b) => apply("Изменить место и размер", (s) => setFrame(s, d, sc, { kind: "element", id: element }, b))} />

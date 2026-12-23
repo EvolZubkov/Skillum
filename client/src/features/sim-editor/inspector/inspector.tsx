@@ -225,6 +225,8 @@ export interface InspectorProps {
   onOpenEvent?: (sel: Selection) => void;
   /** «Заменить» of an element. */
   onReplace: (at: { x: number; y: number }) => void;
+  /** «Собрать панораму…» of an element (card 18.6). */
+  onStitch?: (device: string, scene: string, element: string) => void;
   /** What the panel of an image does. */
   image?: ImageActions;
   /** The current option of the selected choice place (card 5.5). */
@@ -294,6 +296,8 @@ export interface InspectorProps {
   costsOpen?: number;
   /** «Своё изображение» of «Вид в фокусе» of the selected zone (card 7.6). */
   onPickFocus?: () => void;
+  /** The scroll positions the canvas shows, by `${scene}:${element}` (step 10): a zone moved into or out of a panorama keeps its place. */
+  scrollView?: Readonly<Record<string, number>>;
   /** The optimum of the routes in steps, when counted (decision Э7-8). */
   optimum?: number | null;
   /** The numbers of the routes of the shown device, from the Web Worker of the window (decision Э7-8). */
@@ -716,6 +720,7 @@ export function Inspector(p: InspectorProps) {
             onOpenEvent={p.onOpenEvent}
             onGoCosts={p.onGoCosts}
             onPickFocus={p.onPickFocus}
+            scrollPos={Object.fromEntries(Object.entries(p.scrollView ?? {}).filter(([k]) => k.startsWith(`${scene.id}:`)).map(([k, v]) => [k.slice(scene.id.length + 1), v]))}
           />
         )}
         {variant && scene && sel.kind === "element" && (
@@ -727,6 +732,7 @@ export function Inspector(p: InspectorProps) {
             apply={p.apply}
             onSelect={p.onSelect}
             onReplace={p.onReplace}
+            onStitch={p.onStitch ? () => p.onStitch!(variant.id, scene.id, sel.element) : undefined}
             onFragment={p.onFragment ? () => p.onFragment!({ kind: "element", device: variant.id, scene: scene.id, element: sel.element }) : undefined}
           />
         )}

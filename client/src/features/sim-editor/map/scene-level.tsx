@@ -23,6 +23,10 @@
  * place or the entry then asks the window which route the milestone is for; arrows are drawn with a route selected.
  *
  * The level opens fitted and scales like the canvas (decision К9, {@link useLevelZoom}).
+ *
+ * A scrolling element (step 10, card 18.14) is drawn as on the canvas: its frame over the panorama with the player's bar.
+ * The wheel over the frame and the bar scroll the panorama — a view of the level, not data; a zone inside is a target
+ * only by the part the frame shows, and a milestone selected elsewhere scrolls its frame to it.
  */
 import { useCallback, useEffect, useRef, useState, type Ref } from "react";
 import { Breadcrumbs, Text } from "@skillum/ui-kit";
@@ -32,6 +36,9 @@ import { sameOn } from "@shared/sim/routes";
 import { milestoneTitle } from "../document/route-edit";
 import type { Selection } from "../document/selection";
 import { sceneSize } from "../canvas/scene-canvas";
+import { ScrollFrame } from "../canvas/scroll-frame";
+import { revealIn, scrollBy, scrollersOf, scrollView, seenInFrame, stageScene, type ScrollView } from "../canvas/scroll-stage";
+import { frameLength } from "@shared/sim/scroll";
 import { Icon } from "../window/icons";
 import type { MapViewHandle } from "./map-view";
 import { useLevelZoom } from "./level-zoom";
@@ -96,6 +103,51 @@ export function SceneLevel(p: SceneLevelProps) {
   const { k, zoomed } = useLevelZoom(box, fitOf, [size.w, size.h], p.handle, p.onScale);
 
   const [drag, setDrag] = useState<{ from: string; x: number; y: number; sx: number; sy: number; moved: boolean } | null>(null);
+  // The scroll positions of the frames of the scene: a view of the level (card 18.14).
+  const [sv, setSv] = useState<ScrollView>({});
+  const frameEl = useRef<HTMLDivElement>(null);
+  const scrollers = sc ? scrollersOf(scenario, sc, sv) : new Map();
+  const wheelCtx = useRef({ scrollers, k: 1, scene: p.scene });
+  // A milestone selected elsewhere on a zone inside a panorama scrolls its frame to it.
+  const selKey = p.selection?.kind === "milestone" ? `${p.selection.route}/${p.selection.milestone}` : "";
+  useEffect(() => {
+    const s = p.selection;
+    if (s?.kind !== "milestone" || !sc) return;
+    const m = device.routes?.find((r) => r.id === s.route)?.milestones.find((x) => x.id === s.milestone);
+    const zid = m && m.on !== "enter" && "zone" in m.on ? m.on.zone : undefined;
+    const z = zid ? sc.zones?.find((x) => x.id === zid) : undefined;
+    if (z?.in === undefined) return;
+    setSv((v) => {
+      const host = scrollersOf(scenario, sc, v).get(z.in!);
+      return host ? revealIn(v, sc.id, z, host) : v;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selKey]);
+  // The wheel over a frame scrolls its panorama, not the level.
+  useEffect(() => {
+    const el = frameEl.current;
+    if (!el) return undefined;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) return;
+      const w = wheelCtx.current;
+      const r = el.getBoundingClientRect();
+      const x = (e.clientX - r.left) / w.k;
+      const y = (e.clientY - r.top) / w.k;
+      for (const host of [...w.scrollers.values()].reverse()) {
+        const f = host.el;
+        if (f.hidden || host.max <= 0 || x < f.x || y < f.y || x >= f.x + f.w || y >= f.y + f.h) continue;
+        const raw = f.scroll === "y" ? (e.shiftKey ? 0 : e.deltaY) : e.shiftKey ? e.deltaY || e.deltaX : e.deltaX;
+        if (!raw) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? frameLength(f) : 1;
+        setSv((v) => scrollBy(v, w.scene, host, raw * unit));
+        return;
+      }
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [sc]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Under a test run Esc is the player's (card 11.2; stage К2, task 12).
@@ -113,11 +165,23 @@ export function SceneLevel(p: SceneLevelProps) {
   }, [drag, p]);
 
   if (!sc) return null;
+  // A zone inside a panorama stands where its frame shows it, and is a target only by the part the frame shows.
+  const staged = stageScene(sc, scrollers);
+  const visibleBox = (z: NonNullable<typeof sc.zones>[number]) => {
+    const b = boundsOf(z);
+    const host = z.in !== undefined ? scrollers.get(z.in) : undefined;
+    if (!host) return b;
+    const f = host.el;
+    const x0 = Math.max(b.x, f.x);
+    const y0 = Math.max(b.y, f.y);
+    return { x: x0, y: y0, w: Math.min(b.x + b.w, f.x + f.w) - x0, h: Math.min(b.y + b.h, f.y + f.h) - y0 };
+  };
   const targets: Target[] = [
-    ...(sc.zones ?? []).filter((z) => !z.hidden && z.copyText === undefined).map((z) => ({
-      key: `zone:${z.id}`, on: { zone: z.id } as EventRef, title: z.title ?? z.id, box: boundsOf(z), round: z.shape === "ellipse",
-      hiddenBy: z.element !== undefined && sc.elements?.find((el) => el.id === z.element)?.hidden ? z.element : undefined,
-    })),
+    ...(staged.zones ?? []).filter((z) => !z.hidden && z.copyText === undefined)
+      .filter((z) => z.in === undefined || !scrollers.has(z.in) || seenInFrame(z, scrollers.get(z.in)!)).map((z) => ({
+        key: `zone:${z.id}`, on: { zone: z.id } as EventRef, title: z.title ?? z.id, box: visibleBox(z), round: z.shape === "ellipse",
+        hiddenBy: (z.in ?? z.element) !== undefined && sc.elements?.find((el) => el.id === (z.in ?? z.element))?.hidden ? z.in ?? z.element : undefined,
+      })),
     ...(sc.fields ?? []).filter((f) => !f.hidden && f.x !== undefined && f.y !== undefined && f.w !== undefined && f.h !== undefined).map((f) => ({
       key: `field:${f.field}`, on: { field: f.field } as EventRef, title: scenario.fields?.find((x) => x.id === f.field)?.title ?? f.field,
       box: { x: f.x!, y: f.y!, w: f.w!, h: f.h! }, round: false, field: true,
@@ -130,6 +194,7 @@ export function SceneLevel(p: SceneLevelProps) {
   const mine = placed[0] && p.route ? placed[0].mine : [];
   const all = placed.flatMap((l, li) => l.mine.map((m) => ({ m, li })));
   // The overlay works in pixels of the frame on screen: flags and circles keep their size at any scale.
+  wheelCtx.current = { scrollers, k, scene: sc.id };
   const fw = size.w * k;
   const fh = size.h * k;
   const entryY = fh / 2;
@@ -225,12 +290,25 @@ export function SceneLevel(p: SceneLevelProps) {
       <Text variant="body-s" tone="muted">{hint}</Text>
       <div ref={box} className={`tb-simed-level__stage${p.route || multi ? "" : " is-idle"}${zoomed ? " is-zoomed" : ""}`} style={{ ["--tb-route" as string]: p.route ? p.color : "var(--ou-accent-default)" }}>
         <div
+          ref={frameEl}
           className="tb-simed-level__frame"
           style={{ width: fw, height: fh, marginLeft: SIDE, marginRight: SIDE }}
           onPointerMove={moveDrag}
         >
           <div style={{ position: "absolute", inset: 0, width: size.w, height: size.h, transform: `scale(${k})`, transformOrigin: "0 0" }}>
             {(sc.elements ?? []).filter((el) => !el.hidden).map((el) => {
+              const host = scrollers.get(el.id);
+              if (host) {
+                return (
+                  <ScrollFrame
+                    key={el.id}
+                    host={host}
+                    scale={1}
+                    boxStyle={(b) => ({ position: "absolute", left: b.x, top: b.y, width: b.w, height: b.h })}
+                    onScroll={(pos) => setSv((v) => scrollView(v, sc.id, host, pos))}
+                  />
+                );
+              }
               const media = scenario.media.find((m) => m.id === el.media);
               if (!media) return null;
               return <img key={el.id} src={media.file} alt="" draggable={false} style={{ position: "absolute", left: el.x, top: el.y, width: el.w ?? media.w, height: el.h ?? media.h }} />;

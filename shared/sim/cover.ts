@@ -42,7 +42,9 @@ export function simCoverShot(scenario: ScenarioInput | PlayableScenario | null |
     return null;
   }
   const scene = play.scenes.find((s) => s.id === play.start) ?? play.scenes[0];
-  const first = scene?.elements?.find((el) => !el.hidden) ?? scene?.elements?.[0];
+  // A scrolling element has no single image: the cover takes the first plain one (step 10).
+  const plain = (scene?.elements ?? []).filter((el) => el.media !== undefined);
+  const first = plain.find((el) => !el.hidden) ?? plain[0];
   const media = first ? play.media.find((m) => m.id === first.media) : undefined;
   return media?.file ?? null;
 }

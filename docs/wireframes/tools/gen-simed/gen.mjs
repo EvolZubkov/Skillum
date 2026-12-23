@@ -24,6 +24,9 @@ import { lookOverlay, pipetteOverlay, lookPanel, lookField, PLACEHOLDER } from '
 import { exitsLayer, exitsSection, entriesSection, exitsOf, exitPanel, exitsLegend, linkLabel } from './exits.mjs';
 import { header, tree, left, dock, state, tools, caption, endTags, STAGES, zoomCtl, phead, node } from './shell.mjs';
 import { consoleGraph, consoleDict, graphCenter, routerNodes, routerAttrNodes, RATTRS, gstatePanel, gedgePanel, ghere, gprintPanel, gaskPanel, groutePanel, gmsPanel, gattrPanel, gdictPanel } from './cgraph.mjs';
+import { PANO, MAX_POS, ROWS, ROW_H, ROMASHKA, TRADE, SZONES, ROW_MENU, SCROLL_ICON, withScroll, scrollEl, scrollCanvas, shot, panoColumn, rowMenu as scrollRowMenu, markScrollRow, tileUrl } from './scroll.mjs';
+import { xywh, chk, card, radios } from './lib.mjs';
+import { FOLDERS, TITLES as MEDIA_TITLES } from './gallery.mjs';
 import { CON, CON_PLACE, BANNER, USAGE_JOURNAL, consoleView, consoleNodes, consolePlaceNodes, consolePanel, commandPanel, subcommandPanel, patternPanel, placePanel } from './console.mjs';
 import {
   scenePanel, startFinale, zonePanel, elementPanel, fieldPanel, fieldNewPanel, keyPanel, routePanel, routesPanel, orderPanel,
@@ -172,6 +175,7 @@ function protocol(n) {
  * @param {Array<string[]>} [o.protocolRows] protocol rows instead of the common demo run
  * @param {number} [o.actions] number of actions in the protocol heading
  * @param {string} [o.misses] the misses tile
+ * @param {object} [o.canvasOpts] more options of the player's canvas: the elements and their overlay (a scrolling element)
  * @returns {string}
  */
 function runState(o) {
@@ -185,7 +189,7 @@ function runState(o) {
   ${btn('Начать заново', { icon: 'rotate-ccw' })}`}
 </header>`;
   const bar = `<div class="wf-runplayer__bar">${txt(o.task ?? TASK, 'body-s')}${grow}${row(`${ic('clock', 16)}${txt(o.clock ?? '0:52', 'body-s w-semibold')}`)}${o.research ? btn('Я закончил', { s: 's', icon: 'flag' }) : ''}${btn('Выйти досрочно', { v: 'ghost', s: 's', icon: 'log-out' })}</div>`;
-  const player = `<div class="wf-runplayer">${bar}<div class="wf-runplayer__stage wf-simed__view">${canvas(o.scene, { zones: false, extra: values(o.scene, vals) + (o.extra ?? '') })}</div></div>`;
+  const player = `<div class="wf-runplayer">${bar}<div class="wf-runplayer__stage wf-simed__view">${canvas(o.scene, { zones: false, ...(o.canvasOpts ?? {}), extra: values(o.scene, vals) + (o.canvasOpts?.extra ?? '') + (o.extra ?? '') })}</div></div>`;
   const prot = grid(['Время', 'Действие', 'Способ', 'Цена'], (o.protocolRows ?? protocol(o.rows)).map(([a, b, c, d, e]) => [a, row(b + c, 'ou-stack--wrap'), d, e]), { center: [0, 3] });
   const right = `${o.result ?? ''}${row(`<h2 class="ou-text ou-text--heading-s">Протокол</h2>${grow}${txt(`действий ${o.actions ?? Math.max(0, o.rows - 2)}`, 'body-s tone-muted')}${ibtn('file-spreadsheet', 'Выгрузить протокол в Excel', { s: 'm' })}`)}${prot}<div class="ou-lgrid ou-lgrid--cols-3 ou-lgrid--gap-1">${kpi('время', o.clock ?? '0:52')}${kpi('промахов', o.misses ?? '1')}${kpi('подсказок', '0')}</div>`;
   return `<div id="wf-${o.id}" class="wf-state"><div class="wf-simed">${head}<div class="wf-simed__body wf-simed__body--run"><section class="wf-simed__center">${player}</section><aside class="wf-simed__right">${right}</aside></div></div></div>`;
@@ -2908,6 +2912,280 @@ add('run-console-graph', 'К1', 'прогон: консоль, смена реж
     cmdRow('1:05', 'write memory', 'нет в режиме «Интерфейс»', 'error', '—'), cmdRow('1:18', 'end', 'Интерфейс → Привилегированный')],
 }));
 
+
+/* ───────────────────────── Step 10: scrolling (v2-design.md, subsection 1.4; decisions 108 and 111) ───────────────────────── */
+// The directory of correspondents on «Карточка · справочник» is the illustration: in the system it is a long list in a
+// dialog, so the element `dir-rows` scrolls inside the frame of the list, its panorama is 60 rows in two tiles, and the
+// rows the task needs are zones inside it. Every state is built inside `withScroll`, which puts the element into the
+// scene for the time of the build only (the accepted states drawing the same scene do not change).
+const SCN = 'form-dir';
+const SCROLL_HEAD = () => r2head();
+const scrollTree = (sel, o = {}) => markScrollRow(tree({ sel: { scene: SCN, ...sel }, stages: true, focus: true, owners: { 'dir-romashka': PANO.id, 'dir-trade': PANO.id }, collapsed: ['start', 'save'], scrollToSel: true, ...o }));
+const scrollLeft = (sel, o = {}) => left(scrollTree(sel, o));
+/** Position at which «ООО «Ромашка»» stands whole at the bottom of the frame. */
+const POS_ROM = rowY_(ROMASHKA) + ROW_H - PANO.frame[3];
+function rowY_(i) { return i * ROW_H; }
+const posText = (pos) => `${pos} из ${MAX_POS} px`;
+/** Caption of the canvas with the scroll state of the element: the editor scrolls the frame by the wheel, as the player. */
+const scrollCap = (pos, more = '') => row(`${ic(SCROLL_ICON, 14)}${txt(`Прокрутка «${PANO.id}»: ${posText(pos)}`, 'body-s tone-muted')}${ibtn('arrow-up-to-line', 'В начало панорамы', { s: 'xs' })}${btn('Развернуть панораму', { v: 'ghost', s: 's', icon: 'unfold-vertical', go: 'scroll-panorama' })}${more}`);
+const scrollCenter = (pos, o = {}, toolOpts = {}) => sceneCenter(SCN, { ...scrollCanvas(pos, o), ...(o.canvas ?? {}) }, toolOpts, scrollCap(pos));
+const tileRow = (t, i) => `<div class="ou-file"><div class="ou-file__thumb ou-file__thumb--img"><img class="tb-simed-thumb" src="${tileUrl(t)}" alt="" /></div><div class="ou-file__main"><div class="ou-file__name">${MEDIA_TITLES_SCROLL[t.id]}</div><div class="ou-file__meta">плитка ${i + 1} из ${PANO.tiles.length} · ${PANO.w} × ${t.h} · ${t.kb} КБ</div></div></div>`;
+const MEDIA_TITLES_SCROLL = Object.fromEntries(PANO.tiles.map((t, i) => [t.id, `${PANO.name} · ${i + 1}`]));
+
+/**
+ * Properties of the scrolling element: the panorama instead of one image, the axis, the frame (the window of the scroll),
+ * the position at the first show, the tiles, the zones inside.
+ * @param {object} [o]
+ * @param {number[]} [o.frame]
+ * @param {string} [o.frameMsg]
+ * @returns {string}
+ */
+function scrollElPanel(o = {}) {
+  const pano = `<div class="ou-file"><div class="ou-file__thumb ou-file__thumb--img"><img class="tb-simed-thumb" src="${tileUrl(PANO.tiles[0])}" alt="" /></div><div class="ou-file__main"><div class="ou-file__name">${PANO.name}</div><div class="ou-file__meta">панорама ${PANO.w} × ${PANO.h} · плиток ${PANO.tiles.length}</div></div></div>${row(`${btn('Заменить панораму', { v: 'secondary', s: 's', icon: 'replace' })}${btn('Собрать панораму…', { v: 'ghost', s: 's', icon: 'images', go: 'scroll-stitch-pick' })}`, 'ou-stack--wrap')}`;
+  const inside = SZONES.map((z) => row(`${ic('mouse-pointer-click', 14)}${txt(zt(z.id), 'body-s')}${grow}${txt(`y ${z.y}`, 'caption tone-muted')}${ibtn('arrow-right', 'Выделить зону', { s: 'xs', go: z.id === 'dir-romashka' ? 'scroll-zone' : undefined })}`)).join('');
+  return `${phead(`${SCENE_TITLE[SCN]} › Элемент`, PANO.id)}
+${ff('Изображение', pano)}
+${ff('Прокрутка', seg(['Нет', 'По вертикали', 'По горизонтали'], 1, { stretch: true, label: 'Прокрутка' }), { desc: 'Изображение прокручивается внутри рамки по одной оси. В прогоне прокрутка — действие участника: колесо, полоса и клавиши до паузы 0,5 с — одна серия' })}
+${ff('Рамка — окно прокрутки', xywh(o.frame ?? PANO.frame), { desc: 'Видимая часть панорамы на сцене. Маркеры рамки на холсте меняют её, не трогая панораму', msg: o.frameMsg, msgTone: 'warn' })}
+${ff('Положение при первом показе', row(`${inp('0', { affix: 'Y', label: 'Положение при первом показе', w: 'var(--wf-size-120)' })}${txt('px панорамы · в начале', 'body-s tone-muted')}`), { desc: 'Сколько панорамы прокручено, когда элемент впервые появляется в прогоне. Дальше положение помнится до конца прогона, как видимость, и на соседних сценах с тем же элементом' })}
+${ff('Плитки', col(PANO.tiles.map(tileRow).join(''), 1), { desc: 'Панорама хранится частями не длиннее 3840 px — лимит изображения. Плитки лежат в галерее, плеер подгружает их по мере прокрутки' })}
+${ff(`Зоны внутри прокрутки: ${SZONES.length}`, col(inside, 1), { desc: 'Координаты зон — в панораме. Зона задействуется, только когда видна в рамке' })}
+${sw('Скрыто', false, { desc: 'Скрытый элемент не виден участнику, пока его не покажет реакция' })}
+${sw('Тень', false, { desc: 'Окно или меню поверх скриншота отбрасывает тень. Какую — задаёт «Вид информационной системы › Тень элементов»' })}`;
+}
+
+/**
+ * Properties of a zone inside the scroll: the zone panel with the element it lies in and the positions it is seen at.
+ * @param {string} id
+ * @returns {string}
+ */
+function scrollZonePanel(id) {
+  const z = SZONES.find((x) => x.id === id);
+  const whole = [z.y + z.h - PANO.frame[3], z.y];
+  const base = zonePanel(SCN, id, { owner: PANO.id, r2: true });
+  return base
+    .replace(`Зона двигается, показывается и скрывается вместе с элементом «${PANO.id}». Если элемент удалить, зона удалится с ним`,
+      `Зона внутри прокрутки «${PANO.id}»: координаты — в панораме ${PANO.w} × ${PANO.h}, зона прокручивается с ней и задействуется, только когда видна в рамке. Целиком видна при положении ${whole[0]}–${whole[1]} px`)
+    .replace('<span class="ou-formfield__lbl">Принадлежит элементу</span>', '<span class="ou-formfield__lbl">Лежит в элементе</span>');
+}
+
+withScroll(() => {
+  // 18.1. A long image pasted onto the scene: the scroll is the first offer (decision 10 of the plan).
+  const PASTE_FRAME = [PANO.frame[0], PANO.frame[1], PANO.frame[2], 1200 - PANO.frame[1]];
+  const pasteView = canvas(SCN, { zones: false, ...scrollCanvas(0, { frame: PASTE_FRAME, beyond: true, zones: false, sel: true, tagText: 'Рамка: от точки вставки до края сцены' }) });
+  add('scroll-paste-long', 'Ш10', 'прокрутка: вставка длинного изображения', state({
+    id: 'scroll-paste-long', head: SCROLL_HEAD(), left: scrollLeft({ kind: 'scene' }),
+    center: sceneCenter(SCN, { ...scrollCanvas(0, { zones: false, bar: false }), elList: S[SCN].elements.filter((e) => e.id !== PANO.id), extra: '' }),
+    right: scenePanel(SCN),
+    overlay: dialog({
+      size: 'l', icon: 'arrow-down-up', tone: 'info', title: 'Изображение длиннее сцены', desc: `Строки справочника.png — ${PANO.w} × ${PANO.h}, сцена — 1920 × 1200`,
+      body: col(`${seg(['Прокручиваемый элемент', 'Вписать с полями', 'Растянуть с обрезкой'], 0, { stretch: true, label: 'Как вставить' })}
+${pasteView}
+${kv([['Прокрутка', 'по вертикали — изображение длиннее сцены по высоте'], ['Рамка', `${PASTE_FRAME[2]} × ${PASTE_FRAME[3]} от точки вставки до нижнего края сцены; подгоните её маркерами на холсте`], ['Плитки', `${PANO.tiles.length}: ${PANO.tiles.map((t) => `${PANO.w} × ${t.h}`).join(' и ')} — изображение длиннее 3840 px и ляжет в галерею частями`], ['Папка', 'Справочник']])}`, 4),
+      foot: `${btn('Отмена', { go: 'scene' })}${btn('Вставить', { v: 'primary', icon: 'clipboard-paste', go: 'scroll-element' })}`,
+    }),
+  }));
+
+  // 18.2. The scrolling element selected: the frame, the panorama faded past it, the bar of the player.
+  add('scroll-element', 'Ш10', 'прокрутка: элемент', state({
+    id: 'scroll-element', head: SCROLL_HEAD(), left: scrollLeft({ kind: 'el', id: PANO.id }),
+    center: scrollCenter(0, { sel: true, beyond: true, faded: new Set(SZONES.map((z) => z.id)) }),
+    right: scrollElPanel(),
+  }));
+
+  // 18.4. A zone inside: the frame scrolled to «ООО «Ромашка»», the zone selected, its coordinates in the panorama.
+  add('scroll-zone', 'Ш10', 'прокрутка: зона внутри', state({
+    id: 'scroll-zone', head: SCROLL_HEAD(), left: scrollLeft({ kind: 'zone', id: 'dir-romashka' }),
+    center: scrollCenter(POS_ROM, { selZone: 'dir-romashka' }),
+    right: scrollZonePanel('dir-romashka'),
+  }));
+
+  // 18.5. The panorama at full length: the editor shows it whole to mark many rows at once.
+  const panoCrumbs = `<nav class="ou-crumbs" aria-label="Хлебные крошки"><ol class="ou-crumbs__list"><li class="ou-crumbs__item"><a class="ou-crumbs__crumb" href="#" onclick="showState(null,'scroll-zone');return false"><span class="ou-crumbs__label">${SCENE_TITLE[SCN]}</span></a></li><li aria-hidden="true" class="ou-crumbs__sep">${ic('chevron-right', 12)}</li><li class="ou-crumbs__item is-current"><span class="ou-crumbs__crumb" aria-current="page"><span class="ou-crumbs__label">Панорама «${PANO.id}»</span></span></li></ol></nav>`;
+  add('scroll-panorama', 'Ш10', 'прокрутка: панорама целиком', state({
+    id: 'scroll-panorama', head: SCROLL_HEAD(), left: scrollLeft({ kind: 'zone', id: 'dir-romashka' }),
+    center: `${tools({ tool: 1 })}${row(`${panoCrumbs}${grow}${btn('Вернуться к сцене', { v: 'ghost', s: 's', icon: 'arrow-left', go: 'scroll-zone' })}`)}<div class="wf-simed__view tb-simed-panoview">${panoColumn({ pos: POS_ROM, selZone: 'dir-romashka' })}</div>${row(`${txt(`Панорама ${PANO.w} × ${PANO.h} · плиток ${PANO.tiles.length} · рамкой отмечено, что видно на холсте · зоны рисуются здесь в координатах панорамы`, 'body-s tone-muted')}`)}`,
+    right: scrollZonePanel('dir-romashka'),
+  }));
+
+  // 18.6. Screenshots of a stitching series: picked from files or the gallery, ordered by name.
+  const SHOTS = [...Array(11).keys()].map((k) => k * 360).concat([MAX_POS]);
+  const shotName = (i) => `Справочник ${String(i + 1).padStart(2, '0')}.png`;
+  const shotRow = (i, o = {}) => `<div class="ou-file${o.off ? ' tb-simed-file--off' : ''}"><div class="ou-file__thumb ou-file__thumb--img"><img class="tb-simed-thumb" src="/docs/specs/sim-scenario/example/media/dir-dialog.png" alt="" /></div><div class="ou-file__main"><div class="ou-file__name">${shotName(i)}</div><div class="ou-file__meta">1920 × 1200${o.meta ? ` · ${o.meta}` : ''}</div>${o.warn ? tag(o.warn, 'warning') : ''}</div><div class="ou-file__actions">${o.warn ? ibtn('replace', 'Переснять: заменить файл кадра', { s: 'xs' }) : ''}${o.check === undefined ? ibtn('x', 'Убрать из серии') : chk('', o.check)}</div></div>`;
+  add('scroll-stitch-pick', 'Ш10', 'прокрутка: скриншоты для склейки', state({
+    id: 'scroll-stitch-pick', head: SCROLL_HEAD(), left: scrollLeft({ kind: 'el', id: PANO.id }),
+    center: scrollCenter(0, { sel: true }), right: scrollElPanel(),
+    overlay: dialog({
+      size: 'l', icon: 'images', tone: 'info', title: 'Собрать панораму из скриншотов', desc: `Для элемента «${PANO.id}» на сцене «${SCENE_TITLE[SCN]}»`,
+      body: col(`${txt('Скриншоты одного экрана, снятые с прокруткой: каждый следующий — после прокрутки списка на часть, так, чтобы соседние кадры перекрывались. В сценарий попадёт только собранная панорама, сами скриншоты — нет', 'body-s')}
+<div class="ou-banner ou-banner--info ou-banner--sm" role="note"><span class="ou-banner__ico">${ic('info', 16)}</span><div class="ou-banner__body"><div class="ou-banner__desc">Перед съёмкой уведите указатель со списка и отключите уведомления: что попало на кадр внутри списка, попадёт в панораму</div></div></div>
+${row(`${btn('Добавить файлы', { v: 'secondary', s: 's', icon: 'upload' })}${btn('Из галереи', { v: 'ghost', s: 's', icon: 'images' })}${grow}${txt('по именам файлов · перетащите, чтобы изменить порядок', 'caption tone-muted')}`)}
+<div class="tb-simed-shotlist">${SHOTS.map((_, i) => shotRow(i)).join('')}</div>
+${kv([['Скриншотов', String(SHOTS.length)], ['Ось склейки', 'определится по кадрам: по вертикали или по горизонтали']])}`, 4),
+      foot: `${btn('Отмена', { go: 'scroll-element' })}${btn('Склеить', { v: 'primary', icon: 'arrow-right', go: 'scroll-stitch' })}`,
+    }),
+  }));
+
+  // 18.7–18.8. The stitching window: the frames, the panorama with its seams, the found area and the selected seam.
+  const seamsOf = (list, o = {}) => list.slice(1).map((p, i) => {
+    const prev = list[i];
+    const gap = p > prev + PANO.frame[3];
+    const y = prev + PANO.frame[3];
+    return { y: gap ? prev + PANO.frame[3] : y, label: `${o.names?.[i + 1] ?? `кадр ${i + 2}`}${gap ? ` · разрыв ${p - prev - PANO.frame[3]} px` : ` · сдвиг ${p - prev}`}`, tone: gap ? 'error' : o.warn === i + 1 ? 'warning' : undefined, sel: o.sel === i + 1 };
+  });
+  const stitchSide = (o) => col(`${ff('Имя панорамы', inp(PANO.name, { label: 'Имя панорамы' }))}
+${ff('Ось', seg(['По вертикали', 'По горизонтали'], 0, { label: 'Ось склейки' }), { desc: 'Найдена по кадрам; по двум осям сразу склейки нет' })}
+${ff('Прокручиваемая область', `${xywh(PANO.frame)}${o.noShot ? '' : `<div class="tb-simed-stitchshot">${shot(0, { marks: true })}</div>`}<div class="ou-stack ou-stack--row ou-stack--gap-1 ou-stack--wrap">${tag('полоса прокрутки · меняется', 'warning')}${tag('заголовок таблицы · закреплён', 'info')}</div>`, { desc: 'Найдена по сдвигу строк, станет рамкой элемента. Полоса, закреплённый заголовок и мелкие изменения вне списка в склейку не входят' })}
+${o.seam}`, 4);
+  const stitchBody = (o) => `<div class="ou-lgrid ou-lgrid--gap-6 tb-simed-stitch" style="grid-template-columns:var(--wf-size-240) minmax(0,1fr) var(--wf-size-280);align-items:start">
+${col(`${txt(`Кадры · ${o.count}`, 'body-s w-semibold')}<div class="tb-simed-shotlist tb-simed-shotlist--tall">${o.frames}</div>`, 2)}
+${col(`<div class="tb-simed-panoview tb-simed-panoview--dialog">${panoColumn({ seams: o.seams, zones: false, tilesCut: false, extra: o.extra })}</div>${row(`${zoomCtl('24 %', true)}${grow}${txt('швы тянут мышью', 'caption tone-muted')}`)}${txt(o.result, 'body-s w-semibold')}`, 2)}
+${stitchSide(o)}
+</div>`;
+  const allFrames = SHOTS.map((p, i) => shotRow(i, { check: true, meta: i === 0 ? 'первый' : `сдвиг ${p - SHOTS[i - 1]}` })).join('');
+  add('scroll-stitch', 'Ш10', 'прокрутка: склейка панорамы', state({
+    id: 'scroll-stitch', head: SCROLL_HEAD(), left: scrollLeft({ kind: 'el', id: PANO.id }),
+    center: scrollCenter(0, { sel: true }), right: scrollElPanel(),
+    overlay: dialog({
+      size: 'xl', title: 'Склейка панорамы', desc: `${SHOTS.length} скриншотов · ${SCENE_TITLE[SCN]} · элемент «${PANO.id}»`,
+      body: stitchBody({
+        count: SHOTS.length, frames: allFrames, seams: seamsOf(SHOTS, { sel: 6 }),
+        seam: ff('Шов кадров 6 и 7', col(`${row(`${inp('360', { affix: 'Сдвиг', label: 'Сдвиг шва', w: 'var(--wf-size-130)' })}${txt('px', 'body-s tone-muted')}${grow}${ibtn('rotate-ccw', 'Вернуть найденный сдвиг')}`)}${txt('перекрытие 72 px · совпадение строк 99 %', 'caption tone-muted')}`, 1)),
+        result: `Панорама ${PANO.w} × ${PANO.h} · плиток ${PANO.tiles.length} · около ${PANO.tiles.reduce((n, t) => n + t.kb, 0)} КБ`,
+      }),
+      foot: `${btn('Отмена', { go: 'scroll-element' })}${btn('Создать элемент', { v: 'primary', icon: 'check', go: 'scroll-element' })}`,
+    }),
+  }));
+  // The author skipped a position: frames 7 and 9 do not overlap; seam 3 → 4 matches two shifts equally.
+  const GAPPED = SHOTS.filter((_, i) => i !== 7);
+  const gapNames = GAPPED.map((p) => `кадр ${SHOTS.indexOf(p) + 1}`);
+  const SPOT = { frame: 4, x: 600, y: SHOTS[4] + 160, w: 24, h: 24 };
+  const gapFrames = GAPPED.map((p, i) => shotRow(SHOTS.indexOf(p), { check: true, warn: SHOTS.indexOf(p) === SPOT.frame ? `пятно ${SPOT.w} × ${SPOT.h} px` : undefined, meta: i === 0 ? 'первый' : p - GAPPED[i - 1] > PANO.frame[3] ? 'не перекрывается с предыдущим' : i === 3 ? 'сдвиг неоднозначен' : `сдвиг ${p - GAPPED[i - 1]}` })).join('');
+  const gapY = GAPPED[6] + PANO.frame[3];
+  const gapH = GAPPED[7] - gapY;
+  const gapMark = `<div class="tb-simed-pano__gap" style="top:${((gapY / PANO.h) * 100).toFixed(3)}%;height:${((gapH / PANO.h) * 100).toFixed(3)}%" title="Нет кадра: ${gapH} px списка не сняты"></div><div class="tb-simed-pano__spot" style="left:${((SPOT.x / PANO.w) * 100).toFixed(3)}%;top:${((SPOT.y / PANO.h) * 100).toFixed(3)}%;width:${((SPOT.w / PANO.w) * 100).toFixed(3)}%;height:${((SPOT.h / PANO.h) * 100).toFixed(3)}%" title="Кадр 5: пятно ${SPOT.w} × ${SPOT.h} px не совпадает с соседними кадрами"><span>${tag('кадр 5 · пятно', 'warning')}</span></div>`;
+  add('scroll-stitch-problem', 'Ш10', 'прокрутка: разрыв и неоднозначный шов', state({
+    id: 'scroll-stitch-problem', head: SCROLL_HEAD(), left: scrollLeft({ kind: 'el', id: PANO.id }),
+    center: scrollCenter(0, { sel: true }), right: scrollElPanel(),
+    overlay: dialog({
+      size: 'xl', title: 'Склейка панорамы', desc: `${GAPPED.length} скриншотов · ${SCENE_TITLE[SCN]} · элемент «${PANO.id}»`,
+      body: `<div class="ou-banner ou-banner--error ou-banner--sm" role="alert"><span class="ou-banner__ico">${ic('circle-x', 16)}</span><div class="ou-banner__body"><div class="ou-banner__title">Кадры 7 и 9 не перекрываются: ${gapH} px списка не сняты</div><div class="ou-banner__desc">Добавьте скриншот между ними. Шов 3 и 4 неоднозначен; на кадре 5 пятно вне перекрытия — курсор? Переснимите кадр</div></div><div class="ou-banner__actions">${btn('Добавить файлы', { v: 'ghost', s: 's', icon: 'upload' })}</div></div>
+${stitchBody({
+        count: GAPPED.length, frames: gapFrames, noShot: true, seams: seamsOf(GAPPED, { names: gapNames, warn: 3, sel: 3 }), extra: gapMark,
+        seam: ff('Шов кадров 3 и 4', seg(['360 px · 97 %', '432 px · 96 %', 'Вручную'], 0, { label: 'Сдвиг шва' }), { msg: 'Два сдвига совпадают почти одинаково (похожие строки или сжатие JPEG): выберите верный по панораме', msgTone: 'warn' }),
+        result: 'Панорама не собрана: разрыв между кадрами 7 и 9',
+      })}`,
+      foot: `${btn('Отмена', { go: 'scroll-element' })}<span title="Сначала устраните разрыв между кадрами 7 и 9">${btn('Создать элемент', { v: 'primary', icon: 'check', dis: true })}</span>`,
+    }),
+  }));
+
+  // 18.9. The tiles in the gallery: ordinary images of the folder, parts of one panorama.
+  const dir = FOLDERS.find((f) => f.id === 'dir');
+  const savedItems = dir.items;
+  dir.items = [...dir.items, ...PANO.tiles.map((t) => t.id)];
+  Object.assign(MEDIA_TITLES, MEDIA_TITLES_SCROLL);
+  try {
+    const t0 = PANO.tiles[0];
+    const tilePanel = `${phead('Изображения › Справочник', MEDIA_TITLES_SCROLL[t0.id])}
+${txt(`${PANO.w} × ${t0.h} · ${t0.kb} КБ · PNG`, 'body-s tone-muted')}
+${ff('Имя', inp(MEDIA_TITLES_SCROLL[t0.id], { label: 'Имя' }))}
+${ff('Папка', sel('Меню и окна › Справочник', ['Без папки', 'Экраны', 'Меню и окна', 'Меню и окна › Справочник'], { label: 'Папка' }))}
+${ff('Часть панорамы', col(`${row(`${ic(SCROLL_ICON, 14)}${txt(`Плитка 1 из ${PANO.tiles.length} элемента «${PANO.id}», сцена «${SCENE_TITLE[SCN]}»`, 'body-s')}`)}${btn('Открыть элемент', { v: 'ghost', s: 's', icon: 'arrow-right', go: 'scroll-element' })}`, 1), { desc: 'Плитки не вырезают и не заменяют по одной: панорама меняется целиком — «Заменить панораму» или «Собрать панораму…» в свойствах элемента' })}
+${row(`${btn('Вырезать фрагмент', { v: 'secondary', s: 's', icon: 'crop', dis: true })}${btn('Заменить файл', { v: 'ghost', s: 's', icon: 'replace', dis: true })}`)}
+<span title="Плитка удаляется вместе со своим элементом">${btn('Удалить', { v: 'ghost', s: 's', icon: 'trash-2', dis: true })}</span>`;
+    add('scroll-tiles', 'Ш10', 'прокрутка: плитки в галерее', state({
+      id: 'scroll-tiles', head: r2head({ mode: 'gallery' }),
+      left: left(scrollTree({ kind: 'scene' }), 'scenes', true, { images: imagesPane({ folder: 'dir', sel: t0.id, open: ['dialogs', 'dir'] }) }),
+      center: galleryTiles('dir', t0.id, { view: 'm' }), right: tilePanel,
+    }));
+  } finally {
+    dir.items = savedItems;
+    for (const k of Object.keys(MEDIA_TITLES_SCROLL)) delete MEDIA_TITLES[k];
+  }
+
+  // 18.10. A context menu on the scrolling list (decision 111): one place on the element for every row, an override at
+  // the row the task needs.
+  const zStage = (z, pos) => PANO.frame[1] + z.y - pos;
+  const romY = zStage(SZONES[0], POS_ROM);
+  const MENU_AT = [900, romY + 36];
+  const ctxPanel = `${phead(`${SCENE_TITLE[SCN]} › Место меню`, ROW_MENU.title)}
+${ff('Описание', row(`${txt(`${ROW_MENU.title} · пунктов ${ROW_MENU.items.length}`, 'body-s')}${grow}${btn('Открыть описание', { v: 'ghost', s: 's', icon: 'arrow-right' })}`))}
+${ff('Открывается на', `<div class="ou-stack ou-stack--row ou-stack--gap-1 ou-stack--wrap"><span class="ou-chip ou-chip--s ou-chip--removable"><span class="ou-chip__icon">${ic(SCROLL_ICON, 14)}</span><button type="button" class="ou-chip__action">${PANO.id} · все строки</button><button type="button" class="ou-chip__close" aria-label="Убрать объект">${ic('x', 10)}</button></span></div>${btn('Добавить объект', { v: 'ghost', s: 's', icon: 'plus' })}`, { desc: 'Меню на прокручиваемом элементе действует на все его строки. Открывается у указателя и ограничено краем сцены, а не рамкой' })}
+${ff('Реакции пунктов на всех строках', grid(['Пункт', 'Реакция'], ROW_MENU.items.map((it) => [txt(it.t, 'body-s'), txt(it.fx ?? 'по описанию: только закрывает меню', it.fx ? 'body-s' : 'body-s tone-muted')])))}
+${ff('Своё у строк', card(row(`${ic('mouse-pointer-click', 14)}${txt(zt('dir-romashka'), 'body-s w-semibold')}${grow}${ibtn('x', 'Убрать переопределение', { s: 'xs' })}`), col(`${row(`${txt('Выбрать', 'body-s w-semibold')}${grow}${ibtn('arrow-right', 'Открыть во вкладке «Реакции»', { s: 'xs' })}`)}${txt('Вписать значение: Корреспондент = ООО «Ромашка»', 'body-s')}${txt(`Перейти на сцену: ${SCENE_TITLE.form}`, 'body-s')}${txt('Остальные пункты — как на всех строках', 'caption tone-muted')}`, 1)) + btn('Переопределить у строки', { v: 'ghost', s: 's', icon: 'plus' }), { desc: 'Строка-зона внутри прокрутки переопределяет реакции пунктов; остальные строки ведут себя по месту на элементе' })}
+${ff('Выделение строки', txt('Правый клик выделяет строку её видом в фокусе — «Своё изображение» в свойствах зоны. Нет своего изображения — строка не выделяется', 'body-s'))}
+${ff('Открытие и закрытие', txt('Правый клик — 1; Shift+F10 на строке в фокусе — 0,5. Колесо и любая прокрутка при открытом меню закрывают его — лишний шаг, 0,5', 'body-s'))}`;
+  add('scroll-context', 'Ш10', 'прокрутка: контекстное меню строк', state({
+    id: 'scroll-context', head: SCROLL_HEAD(), left: scrollLeft({ kind: 'place' }, { menuPlaces: node({ label: `${ROW_MENU.title} · на «${PANO.id}»`, icon: 'square-mouse-pointer', sel: true }), menuPlacesCount: 1 }),
+    center: scrollCenter(POS_ROM, { faded: new Set(['dir-trade']), extra: `<div class="tb-simed-group" style="${box(...PANO.frame)}"><span class="tb-simed-group__tag">${tag(`Открывается на: ${PANO.id} · все строки`, 'info')}</span></div>${scrollRowMenu(...MENU_AT)}${pointer(...MENU_AT)}` }, { status: `Образец: правый клик по строке «ООО «Ромашка»» · в плеере меню открывается у указателя` }),
+    right: ctxPanel,
+  }));
+
+  // 18.11. Checks of scrolling.
+  const SCROLL_PROBLEMS = problems([
+    [ERR_I, `Зона «${zt('dir-trade')}» выходит за край панорамы «${PANO.id}»: панорама ${PANO.w} × ${PANO.h}, зона до y ${PANO.h + 48}`, btn(`${SCENE_TITLE[SCN]} › ${zt('dir-trade')}`, { v: 'ghost', s: 's', go: 'scroll-zone' })],
+    [ERR_I, `Элемент «${PANO.id}»: плитка 2 шириной 880 px — у всех плиток панорамы одна ширина, ${PANO.w} px`, btn(`${SCENE_TITLE[SCN]} › ${PANO.id}`, { v: 'ghost', s: 's', go: 'scroll-element' })],
+    [ERR_I, `Поле «Корреспондент» лежит в прокручиваемом элементе «${PANO.id}»: внутри прокрутки бывают только зоны`, btn(`${SCENE_TITLE[SCN]} › Корреспондент`, { v: 'ghost', s: 's' })],
+    [WARN_I, `Элемент «list» на сцене «${SCENE_TITLE['form-exec']}»: изображение не длиннее рамки — прокручивать нечего`, btn(`${SCENE_TITLE['form-exec']} › list`, { v: 'ghost', s: 's', go: 'scroll-element-short' })],
+    [WARN_I, `Зона «Выбрать строку» лежит на прокручиваемом элементе «${PANO.id}», но не внутри него: список под ней прокрутится, а зона останется на месте. Положите её в прокрутку: «Принадлежит элементу» в свойствах зоны`, btn(`${SCENE_TITLE[SCN]} › Выбрать строку`, { v: 'ghost', s: 's' })],
+  ]);
+  add('scroll-checks', 'Ш10', 'прокрутка: проверки', state({
+    id: 'scroll-checks', head: header({ sub: R2SUB, err: 3, warn: 2, save: 'dirty' }), left: scrollLeft({ kind: 'el', id: PANO.id }),
+    center: scrollCenter(0, { sel: true }), right: scrollElPanel(),
+    dock: dock({ open: true, err: 3, warn: 2, list: SCROLL_PROBLEMS }),
+  }));
+
+  // 18.12–18.13. The test run: the player scrolls the list; a series is one action with its length and cost.
+  const series = (t, dir, screens, via, cost) => [t, `Прокрутка «${PANO.name}» ${dir} · ${screens} экрана`, tag('прокрутка', 'neutral'), via, cost];
+  const RUN_ROWS = [
+    ['0:00', `Вход: ${SCENE_TITLE.home}`, '', '', ''],
+    ['0:03', '«Входящие»', tag('путь', 'accent'), 'мышь', '1'],
+    ['0:08', '«Файл»', tag('веха маршрута', 'accent'), 'мышь', '1'],
+    ['0:10', '«Создать входящий»', tag('веха маршрута', 'accent'), 'клавиатура', '0,5'],
+    ['0:15', '«… корреспондент»', tag('путь', 'accent'), 'мышь', '1'],
+    series('0:18', 'вниз', '3,3', 'колесо', '1,33'),
+    series('0:22', 'вверх', '0,6', 'колесо', '0,64'),
+    series('0:25', 'вниз', '1,6', 'полоса', '0,89'),
+  ];
+  add('run-scroll', 'Ш10', 'прогон: прокрутка списка', runState({
+    id: 'run-scroll', scene: SCN, vals: {}, clock: '0:27', protocolRows: RUN_ROWS, actions: 7, misses: '0',
+    canvasOpts: scrollCanvas(POS_ROM, { zones: false, barActive: true }),
+    result: `<div class="ou-banner ou-banner--info ou-banner--sm" role="note"><span class="ou-banner__ico">${ic(SCROLL_ICON, 16)}</span><div class="ou-banner__body"><div class="ou-banner__title">Серия прокрутки — одно действие</div><div class="ou-banner__desc">Колесо, полоса и клавиши до паузы 0,5 с или до другого действия. Цена — 0,5 за серию и 0,25 за экран пройденного пути</div></div></div>`,
+  }));
+  const hintBox = `<div class="tb-simed-runhint" style="${box(...PANO.frame)}" aria-hidden="true"></div><div class="tb-simed-runhint__bubble" style="${box(1430, PANO.frame[1], 460, 220)}"><b>Подсказка</b><span>${SZONES[0].hint}. Строка ниже — прокрутите список</span></div>`;
+  add('run-scroll-hint', 'Ш10', 'прогон: подсказка к строке за прокруткой', runState({
+    id: 'run-scroll-hint', scene: SCN, vals: {}, clock: '0:34', actions: 8, misses: '3',
+    protocolRows: [...RUN_ROWS.slice(0, 5), ['0:19', 'Мимо зон', tag('промах', 'error'), 'мышь', '1'], ['0:24', '«Поиск»', tag('лишний шаг', 'neutral'), 'мышь', '1'], ['0:30', 'Мимо зон', tag('промах', 'error'), 'мышь', '1'], ['0:30', 'Подсказка', tag('подсказка', 'warning'), '', '']],
+    canvasOpts: scrollCanvas(0, { zones: false }), extra: hintBox,
+  }));
+
+  // 18.14. The second level of the map: a milestone on a zone inside the scroll; the frame is scrolled to it.
+  const create = ROUTES.find((r) => r.id === 'create');
+  const flagAt = [PANO.frame[0] + PANO.frame[2] - 64, romY + 20];
+  const msFlag = `<span class="tb-simed-msflag is-selected" style="${box(flagAt[0], flagAt[1], 32, 32)};--rc:${create.color}" title="${create.title}: веха «${zt('dir-romashka')}»">${ic('flag', 14)}</span>`;
+  const msScrollPanel = `${phead(`Маршрут «${create.title}» › Веха`, `Клик «${zt('dir-romashka')}»`)}
+${ff('Засчитана, если', txt('Событие произошло', 'body-s'))}
+${ff('Способ', sel('Любой', ['Любой', 'Мышь', 'Клавиатура'], { label: 'Способ' }))}
+${ff('Где', col(`${row(`${ic(SCROLL_ICON, 14)}${txt(`Зона внутри прокрутки «${PANO.id}»`, 'body-s')}`)}${txt(`Рамка на холсте прокручена к вехе: ${posText(POS_ROM)}. Колесо над рамкой листает панораму, вехи других строк видны при прокрутке`, 'caption tone-muted')}`, 1))}
+${ff('Цена в оптимуме', txt('Оптимум считает прямую прокрутку до строки: 0,5 за серию и 0,25 за экран — с начала списка 4,3 экрана, 1,58', 'body-s'))}`;
+  add('scene-ms-scroll', 'Ш10', 'карта: веха внутри прокрутки', state({
+    id: 'scene-ms-scroll', head: r2head({ mode: 'map' }), left: left(tree({ sel: { kind: 'route', id: 'create' }, stages: true, focus: true })),
+    center: `${layersRow(['file', 'keys'], SCENE_TITLE[SCN])}${sceneCenter(SCN, { ...scrollCanvas(POS_ROM, { faded: new Set(['dir-trade']), extra: msFlag }) }, {}, scrollCap(POS_ROM))}`,
+    right: msScrollPanel,
+  }));
+});
+
+// 18.3. Scroll switched on at an element whose image is not longer than its frame: nothing to scroll.
+{
+  const ex = S['form-exec'].elements.find((e) => e.id === 'list');
+  const after = ff('Прокрутка', seg(['Нет', 'По вертикали', 'По горизонтали'], 1, { stretch: true, label: 'Прокрутка' }), { msg: `Изображение ${MEDIA[ex.media].w} × ${MEDIA[ex.media].h} не длиннее рамки — прокручивать нечего. Уменьшите рамку маркерами на холсте или замените изображение панорамой`, msgTone: 'warn' });
+  add('scroll-element-short', 'Ш10', 'прокрутка: прокручивать нечего', state({
+    id: 'scroll-element-short', head: r2head(), left: left(tree({ sel: { scene: 'form-exec', kind: 'el', id: 'list' }, stages: true, focus: true, collapsed: ['start', 'save'], scrollToSel: true })),
+    center: sceneCenter('form-exec', { selEl: 'list', faded: new Set(S['form-exec'].zones.map((z) => z.id)) }),
+    right: elementPanel('form-exec', 'list', { after: `${btn('Собрать панораму…', { v: 'ghost', s: 's', icon: 'images' })}${after}` }),
+  }));
+}
+
 const SECTIONS = [
   ['Начало', ['empty', 'empty-loaded']],
   ['Окно и дерево', ['panels-hidden', 'pane-collapsed', 'tree-add', 'tree-menu', 'tree-drag', 'menu-file', 'menu-edit', 'menu-view', 'menu-insert', 'insert-place-scene', 'insert-place-stage', 'menu-scenario', 'tree-menu-zone', 'tree-menu-element', 'tree-menu-field', 'tree-menu-route', 'menu-help', 'keys-help', 'tree-add-field', 'tree-menu-field-def', 'tree-menu-key', 'tree-menu-operation', 'tree-menu-check', 'tree-menu-menu', 'toolbar-narrow', 'toolbar-narrow-map', 'toolbar-narrow-1280', 'toolbar-more']],
@@ -2921,6 +3199,7 @@ const SECTIONS = [
   ['Прогон', ['run-device', 'run', 'run-done', 'run-axes', 'run-research', 'route-record', 'run-context']],
   ['Изображения', ['images-open', 'images-drag', 'library', 'upload-drop', 'upload', 'library-view', 'library-small', 'library-menu', 'library-preview', 'library-folder', 'replace-menu', 'replace-size', 'fragment', 'fragment-menu', 'fragment-mark', 'library-move', 'replace-done', 'replace-gallery', 'library-folder-off', 'library-folder-synced', 'library-rename', 'images-folder-new', 'images-folder-menu', 'library-replaced', 'images-folder-delete', 'library-folder-paused', 'fragment-polygon', 'fragment-mark-size']],
   ['Консоли', ['consoles', 'console-commands', 'console-command', 'console-subcommand', 'console-pattern', 'console-graph', 'console-dict', 'console-dict-scope', 'console-graph-edge', 'console-graph-here', 'console-attr', 'console-print', 'console-ask', 'console-graph-route', 'console-graph-route-ms', 'console-place', 'console-checks', 'run-console-graph', 'run-console', 'run-console-usage', 'run-console-ask', 'run-console-tab', 'run-console-busy']],
+  ['Прокрутка', ['scroll-paste-long', 'scroll-element', 'scroll-element-short', 'scroll-zone', 'scroll-panorama', 'scroll-stitch-pick', 'scroll-stitch', 'scroll-stitch-problem', 'scroll-tiles', 'scroll-context', 'scroll-checks', 'run-scroll', 'run-scroll-hint', 'scene-ms-scroll']],
   ['Проверки и сохранение', ['checks', 'checks-clean', 'save-dirty', 'save-unpublished', 'save-close', 'save-revert', 'restore', 'conflict', 'load-confirm', 'load-error']],
 ];
 const LABEL = {
@@ -2982,7 +3261,7 @@ for (const m of CARD_TEXT.matchAll(/^### (\d+\.\d+)\. (.*?) \(`([a-z0-9-]+)`\)(?
 /** The author's path from an empty scenario to a published one; a section of the sketch is a step of it. */
 const JOURNEY = [
   ['Загрузить скриншоты', ['Начало', 'Изображения'], 'Скриншоты системы становятся сценами; галерея хранит изображения сценария'],
-  ['Разметить сцены', ['Холст'], 'На скриншоте отмечают зоны — куда можно кликнуть — и элементы: окна, сообщения, раскрытые меню'],
+  ['Разметить сцены', ['Холст', 'Прокрутка'], 'На скриншоте отмечают зоны — куда можно кликнуть — и элементы: окна, сообщения, раскрытые меню, прокручиваемые списки'],
   ['Поставить поля', ['Поля', 'Консоли'], 'Поля, которые участник заполняет: текст, флажок, выбор; консоли, где он вводит команды; описание общее, место — на каждой сцене'],
   ['Задать реакции', ['Реакции', 'Клавиатура'], 'Что происходит на клик, клавиши, ввод и вход на сцену: переходы, показ и скрытие, отметка операции, конец прогона'],
   ['Задать цель', ['Сценарий и цель'], 'Задание, настройки, операции и проверки цели — по ним решается исход прогона'],
@@ -3131,6 +3410,51 @@ const html = `<!doctype html>
     .tb-simed-canvas:has(.tb-simed-ctxmenu) { container-type: inline-size; }
     .tb-simed-ctxmenu { display: flex; flex-direction: column; box-sizing: border-box; padding: calc(8 * 100cqw / 1920) calc(4 * 100cqw / 1920); border: 1px solid #c4c9d0; background: #fff; box-shadow: 0 3px 10px rgb(0 0 0 / 35%); }
     .tb-simed-ctxmenu > span { position: static !important; height: calc(44 * 100cqw / 1920); display: flex; align-items: center; padding-left: calc(20 * 100cqw / 1920); font-size: calc(22 * 100cqw / 1920); color: #1f2329; }
+    /* Step 10, scrolling: the frame of a scrolling element clips its panorama; scene pixels are 100cqw / 1920. */
+    .tb-simed-canvas:has(.tb-simed-scroll, .tb-simed-shotbar) { container-type: inline-size; }
+    .tb-simed-scroll { overflow: hidden; background: var(--ou-neutral-0); }
+    .tb-simed-scroll > * { position: absolute; box-sizing: border-box; }
+    .tb-simed-scroll.is-selected { outline: calc(var(--wf-border-w) * 2) solid var(--ou-accent-default); }
+    .tb-simed-scroll__tile { display: block; left: 0; width: 100%; user-select: none; }
+    .tb-simed-scroll__sel { pointer-events: none; z-index: 3; }
+    .tb-simed-scroll__beyond { opacity: .3; outline: calc(var(--wf-border-w) * 2) dashed var(--ou-fg-muted); }
+    .tb-simed-scroll__beyond > * { position: absolute; }
+    .tb-simed-scroll__bar { right: 0; top: 0; width: calc(14 * 100cqw / 1920); height: 100%; background: var(--ou-neutral-100); z-index: 2; }
+    .tb-simed-scroll__thumb { position: absolute; left: 20%; width: 60%; border-radius: var(--ou-radius-pill); background: var(--ou-neutral-400); }
+    .tb-simed-scroll__thumb.is-active { background: var(--ou-neutral-600); }
+    .tb-simed-thumb--icon { display: inline-flex; align-items: center; justify-content: center; color: var(--ou-fg-muted); }
+    .tb-simed-shotbar { background: var(--ou-neutral-100); }
+    .tb-simed-shotbar > span { position: absolute; left: 15%; width: 70%; border-radius: var(--ou-radius-pill); background: var(--ou-neutral-300); }
+    .tb-simed-stitch__area { border: calc(var(--wf-border-w) * 2) solid var(--ou-accent-default); }
+    .tb-simed-stitch__cut { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--ou-warning-default) 45%, transparent) 0 var(--ou-space-1), transparent var(--ou-space-1) var(--ou-space-2)); outline: var(--wf-border-w) dashed var(--ou-warning-default); }
+    .tb-simed-stitch__fixed { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--ou-info-default) 35%, transparent) 0 var(--ou-space-1), transparent var(--ou-space-1) var(--ou-space-2)); outline: var(--wf-border-w) dashed var(--ou-info-default); }
+    .tb-simed-stitchshot { margin-top: var(--ou-space-1); }
+    .tb-simed-shotlist { display: flex; flex-direction: column; gap: var(--ou-space-1); max-height: var(--wf-size-240); overflow: auto; }
+    .tb-simed-shotlist--tall { max-height: calc(var(--wf-size-120) * 4); }
+    .tb-simed-file--off { opacity: .5; }
+    .tb-simed-panoview { display: flex; justify-content: center; padding: var(--ou-space-4); max-height: calc(var(--wf-size-240) * 3); overflow: auto; background: var(--ou-bg-surface-2); border-radius: var(--ou-radius-s); }
+    .tb-simed-panoview > .tb-simed-pano { width: calc(var(--wf-size-240) * 2); flex: none; }
+    .tb-simed-panoview--dialog { max-height: calc(var(--wf-size-120) * 4); }
+    .tb-simed-panoview--dialog > .tb-simed-pano { width: calc(var(--wf-size-120) * 3); }
+    .tb-simed-pano { position: relative; overflow: hidden; background: var(--ou-neutral-0); border: var(--wf-border-w) solid var(--ou-border-soft); }
+    .tb-simed-pano > * { position: absolute; box-sizing: border-box; }
+    .tb-simed-pano > .tb-simed-zone { left: 0; }
+    .tb-simed-pano__cut { left: 0; right: 0; border-top: calc(var(--wf-border-w) * 2) dashed var(--ou-info-default); z-index: 3; }
+    .tb-simed-pano__cut > span { position: absolute; right: var(--ou-space-1); top: var(--ou-space-1); }
+    .tb-simed-pano__band { left: 0; right: 0; outline: calc(var(--wf-border-w) * 2) solid var(--ou-accent-default); background: color-mix(in srgb, var(--ou-accent-default) 6%, transparent); z-index: 1; }
+    .tb-simed-pano__seam { left: 0; right: 0; border-top: calc(var(--wf-border-w) * 2) solid var(--ou-fg-muted); z-index: 3; }
+    .tb-simed-pano__seam > span { position: absolute; left: var(--ou-space-1); top: var(--ou-space-1); }
+    .tb-simed-pano__seam.is-warning { border-top-color: var(--ou-warning-default); }
+    .tb-simed-pano__seam.is-error { border-top-color: var(--ou-error-default); }
+    .tb-simed-pano__seam.is-selected { border-top-width: calc(var(--wf-border-w) * 4); box-shadow: 0 0 0 var(--wf-border-w) var(--ou-bg-elevated); }
+    .tb-simed-pano__grip { position: absolute; left: 50%; top: 0; width: var(--ou-space-6); height: var(--ou-space-3); transform: translate(-50%, -50%); background: var(--ou-bg-elevated); border: calc(var(--wf-border-w) * 2) solid var(--ou-accent-default); border-radius: var(--ou-radius-pill); }
+    .tb-simed-pano__spot { outline: calc(var(--wf-border-w) * 2) solid var(--ou-warning-default); outline-offset: var(--ou-space-1); background: var(--ou-fg-default); z-index: 3; }
+    .tb-simed-pano__spot > span { position: absolute; left: calc(100% + var(--ou-space-2)); top: 50%; transform: translateY(-50%); white-space: nowrap; }
+    .tb-simed-pano__gap { left: 0; right: 0; background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--ou-error-default) 40%, transparent) 0 var(--ou-space-1), var(--ou-neutral-0) var(--ou-space-1) var(--ou-space-2)); outline: var(--wf-border-w) solid var(--ou-error-default); z-index: 2; }
+    /* The hint of the player (shared/sim/player.ts, .tbsim__hintbox and .tbsim__hint) over the scrolling frame. */
+    .tb-simed-runhint { border: calc(4 * 100cqw / 1920) solid var(--ou-warning-default); border-radius: calc(8 * 100cqw / 1920); background: color-mix(in srgb, var(--ou-warning-default) 18%, transparent); z-index: 4; }
+    .tb-simed-runhint__bubble { display: flex; flex-direction: column; gap: calc(6 * 100cqw / 1920); padding: calc(16 * 100cqw / 1920) calc(20 * 100cqw / 1920); border-radius: calc(12 * 100cqw / 1920); background: var(--ou-neutral-0); box-shadow: var(--ou-shadow-lg); font-size: calc(20 * 100cqw / 1920); color: var(--ou-neutral-800); z-index: 5; }
+    .tb-simed-canvas:has(.tb-simed-runhint) { container-type: inline-size; }
     .wf-runplayer { border: var(--wf-border-w) solid var(--ou-border-soft); border-radius: var(--ou-radius-m); overflow: hidden; background: var(--ou-bg-elevated); }
     .wf-runplayer__bar { display: flex; align-items: center; gap: var(--ou-space-4); padding: var(--ou-space-4) var(--ou-space-6); border-bottom: var(--wf-border-w) solid var(--ou-border-soft); }
     .wf-runplayer__bar > * { flex: none; }

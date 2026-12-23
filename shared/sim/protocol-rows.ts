@@ -28,11 +28,15 @@
  * that changed it — a write of the value the attribute already held gives no row; the format of the protocol does not
  * change.
  *
+ * Step 10 adds scrolling: one row per series, «Прокрутка «<element>» вниз: 2,5 экрана», the way «колесо», «полоса» or
+ * «клавиши», the cost `scroll` and half of it per screen of the path.
+ *
  * Pure and framework-free.
  */
 import type { ActionCosts, ConsoleError, FieldDef, FieldValue, KeyBinding, MenuDef, Scene, SimEvent, Zone } from "./contract";
 import { actionCost, fieldCost, kindCost, missCost } from "./costs";
 import { replayRun } from "./replay";
+import { frameLength, isScrolling, scrollCost } from "./scroll";
 import type { PlayableScenario } from "./variant";
 
 /** The tone of a row's tag: the colours of the editor's `Tag`. */
@@ -47,6 +51,30 @@ const CONSOLE_ERROR_WORDS: Record<Exclude<ConsoleError, "unavailable">, string> 
   badChoice: "не разобрана: недопустимое значение",
   conflict: "не разобрана: несовместимые флаги",
 };
+
+/** The way of a series of scrolling (card 18.8). */
+const SCROLL_VIA_WORDS: Record<string, string> = { wheel: "колесо", bar: "полоса", key: "клавиши" };
+
+/**
+ * A number of screens in words: «1 экран», «2 экрана», «5 экранов», «2,5 экрана».
+ *
+ * @param n - Screens, rounded to hundredths.
+ * @returns The words.
+ */
+export function screensWords(n: number): string {
+  const r = Math.round(n * 100) / 100;
+  if (!Number.isInteger(r)) return `${costText(r)} экрана`;
+  const d = r % 10, h = r % 100;
+  const word = d === 1 && h !== 11 ? "экран" : d >= 2 && d <= 4 && (h < 12 || h > 14) ? "экрана" : "экранов";
+  return `${r} ${word}`;
+}
+
+/** Where a series of scrolling went, as « вниз»; nowhere — back where it began. */
+function scrollDirection(axis: "y" | "x", from: number | undefined, to: number): string {
+  if (from === undefined || from === to) return "";
+  if (axis === "x") return to > from ? " вправо" : " влево";
+  return to > from ? " вниз" : " вверх";
+}
 
 /** Tags of the console keys (card 17.21): Tab completes, the arrows recall the history. */
 const CONSOLE_KEY_TAGS: Partial<Record<string, string>> = {
@@ -288,6 +316,17 @@ export function protocolRows(events: readonly SimEvent[], scenario: PlayableScen
           ...(tag ? { tag: { text: tag, tone: "neutral" as const } } : {}),
           via: "клавиатура",
           cost: free ? "—" : costText(kindCost("fieldKey", costs)),
+        };
+      }
+      case "scroll": {
+        const el = scenes.get(e.scene)?.elements?.find((x) => x.id === e.element);
+        const frame = el && isScrolling(el) ? frameLength(el) : 0;
+        const screens = frame > 0 ? e.length / frame : 0;
+        return {
+          ...base,
+          action: `Прокрутка «${e.element}»${scrollDirection(el?.scroll ?? "y", e.from, e.to)}${frame > 0 ? `: ${screensWords(screens)}` : ""}`,
+          via: SCROLL_VIA_WORDS[e.via] ?? "",
+          cost: frame > 0 ? costText(scrollCost(costs, screens)) : "—",
         };
       }
     }

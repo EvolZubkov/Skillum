@@ -12,6 +12,11 @@
  * The bottom element of a scene is its screenshot (card 4.15): no element goes below it, and it is neither raised
  * nor deleted from the menus — {@link isSceneShot} tells the menus so.
  *
+ * Step 10 brings scrolling elements (cards 18.2, 18.4): a zone with `in` lies in the panorama of its element, in
+ * panorama pixels. It is bound to that element as `element` binds a zone — deleted with it, listed among what goes with
+ * it — but it does NOT move when the element moves: the frame moves over the scene, the panorama with it, and the zone's
+ * coordinates in the panorama stay. The canvas shows such a zone where the frame puts it (`canvas/scroll-stage`).
+ *
  * Stage Э4 brings the places of fields onto the canvas (decision Э4-7): a place is an object of the scene like a zone,
  * named by its field — a field stands on a scene at most once (decision 100) — so a copy of a place is refused on a
  * scene that already has the field.
@@ -19,6 +24,7 @@
 import type { Box, FieldPlacement, Scenario, Scene, SceneElement, Zone } from "@shared/sim/contract";
 import type { Point } from "@shared/sim/geometry";
 import { boundsOf } from "@shared/sim/geometry";
+import { elementMediaIds } from "@shared/sim/scroll";
 import { placeFrame, placeHasOwnFrame, shiftPlace } from "./place-geometry";
 import { maxSerial, suffixedId } from "./ids";
 import { ID_PATTERN } from "./scene-id";
@@ -232,7 +238,7 @@ export function frameOf(s: Scenario, scene: Scene, ref: ObjectRef): Box | undefi
  * @param dy - Along y.
  * @returns The moved zone.
  */
-function shiftZone(z: Zone, dx: number, dy: number): Zone {
+export function shiftZone(z: Zone, dx: number, dy: number): Zone {
   if (z.shape === "polygon") return { ...z, points: z.points.map(([x, y]) => [Math.round(x + dx), Math.round(y + dy)] as Point) };
   return { ...z, x: Math.round(z.x + dx), y: Math.round(z.y + dy) };
 }
@@ -595,6 +601,10 @@ export function replaceElementMedia(s: Scenario, device: string, scene: string, 
     const next: SceneElement = { ...e, media };
     delete next.w;
     delete next.h;
+    // One image in place of a panorama makes the element a plain one again.
+    delete next.scroll;
+    delete next.tiles;
+    delete next.start;
     if (frame) Object.assign(next, { x: Math.round(frame.x), y: Math.round(frame.y), w: Math.round(frame.w), h: Math.round(frame.h) });
     return next;
   });
@@ -717,7 +727,7 @@ export function bindField(s: Scenario, device: string, scene: string, field: str
  */
 export function boundTo(scene: Scene, element: string): { zones: Zone[]; fields: FieldPlacement[] } {
   return {
-    zones: (scene.zones ?? []).filter((z) => z.element === element),
+    zones: (scene.zones ?? []).filter((z) => z.element === element || z.in === element),
     fields: (scene.fields ?? []).filter((p) => p.element === element),
   };
 }
@@ -738,7 +748,8 @@ export function deleteObjects(s: Scenario, device: string, scene: string, refs: 
     const els = new Set(refs.filter((r) => r.kind === "element").map((r) => r.id));
     const zs = new Set(refs.filter((r) => r.kind === "zone").map((r) => r.id));
     const fs = new Set(refs.filter((r) => r.kind === "field").map((r) => r.id));
-    const zones = (x.zones ?? []).filter((z) => !zs.has(z.id) && !(z.element !== undefined && els.has(z.element)));
+    const zones = (x.zones ?? []).filter((z) => !zs.has(z.id) && !(z.element !== undefined && els.has(z.element))
+      && !(z.in !== undefined && els.has(z.in)));
     const elements = (x.elements ?? []).filter((e) => !els.has(e.id));
     const fields = (x.fields ?? []).filter((p) => !fs.has(p.field) && !(p.element !== undefined && els.has(p.element)));
     // A console place leaves the scene; the console itself stays in the scenario (card 17.15).
@@ -759,11 +770,11 @@ export function deleteObjects(s: Scenario, device: string, scene: string, refs: 
 }
 
 /** Keys whose value names an element by its bare id. */
-const ELEMENT_KEYS = new Set(["show", "hide", "toggle", "visible", "hidden", "element"]);
+const ELEMENT_KEYS = new Set(["show", "hide", "toggle", "visible", "hidden", "element", "in"]);
 
 /**
  * Replaces references to zones and elements inside a part of a scene: `zone:<id>` anywhere, a bare zone id in
- * `drop`, a bare element id in `show`, `hide`, `toggle`, `visible`, `hidden` and `element`, `element:<id>` in the
+ * `drop`, a bare element id in `show`, `hide`, `toggle`, `visible`, `hidden`, `element` and `in`, `element:<id>` in the
  * targets of a context menu.
  *
  * @param value - The part.
@@ -833,6 +844,11 @@ export interface ObjectClipboard {
   elements: SceneElement[];
   /** Places of fields; absent in a clipboard without them. */
   fields?: FieldPlacement[];
+  /**
+   * Where the panorama of a scrolling element starts on the source scene, by element id (step 10): a zone copied with
+   * `in` but without its element is pasted there in scene pixels when the target scene has no such scrolling element.
+   */
+  hosts?: Record<string, [number, number]>;
 }
 
 /**
@@ -847,9 +863,12 @@ export function copyObjects(scene: Scene, refs: readonly ObjectRef[]): ObjectCli
   const els = new Set(refs.filter((r) => r.kind === "element").map((r) => r.id));
   const zs = new Set(refs.filter((r) => r.kind === "zone").map((r) => r.id));
   const elements = (scene.elements ?? []).filter((e) => els.has(e.id)).map((e) => structuredClone(e));
+  const hosts: Record<string, [number, number]> = {};
   const zones = (scene.zones ?? []).filter((z) => zs.has(z.id)).map((z) => {
     const copy = structuredClone(z);
     if (copy.element !== undefined && !els.has(copy.element)) delete copy.element;
+    const host = copy.in !== undefined && !els.has(copy.in) ? scene.elements?.find((e) => e.id === copy.in) : undefined;
+    if (host) hosts[host.id] = hostOrigin(host);
     return copy;
   });
   const fs = new Set(refs.filter((r) => r.kind === "field").map((r) => r.id));
@@ -859,7 +878,21 @@ export function copyObjects(scene: Scene, refs: readonly ObjectRef[]): ObjectCli
     return copy;
   });
   if (zones.length + elements.length + fields.length === 0) return null;
-  return fields.length ? { zones, elements, fields } : { zones, elements };
+  const clip: ObjectClipboard = fields.length ? { zones, elements, fields } : { zones, elements };
+  if (Object.keys(hosts).length) clip.hosts = hosts;
+  return clip;
+}
+
+/**
+ * Where the panorama of a scrolling element starts on the scene at its first position (`start`): the shift from
+ * panorama to scene pixels.
+ *
+ * @param e - The element.
+ * @returns The shift.
+ */
+function hostOrigin(e: SceneElement): [number, number] {
+  const start = e.start ?? 0;
+  return e.scroll === "x" ? [e.x - start, e.y] : [e.x, e.y - start];
 }
 
 /**
@@ -895,7 +928,8 @@ export function pasteObjects(s: Scenario, device: string, scene: string, clip: O
     const elIds = new Set((x.elements ?? []).map((e) => e.id));
     const elMap = new Map<string, string>();
     for (const e of clip.elements) {
-      if (!s.media.some((m) => m.id === e.media)) continue;
+      const ids = elementMediaIds(e);
+      if (!ids.length || !ids.every((m) => s.media.some((x) => x.id === m))) continue;
       const id = elIds.has(e.id) ? suffixedId(e.id, elIds) : e.id;
       elIds.add(id);
       elMap.set(e.id, id);
@@ -913,10 +947,19 @@ export function pasteObjects(s: Scenario, device: string, scene: string, clip: O
       return { ...copy, id: elMap.get(e.id)!, x: e.x + offset, y: e.y + offset };
     });
     const zones = clip.zones.map((z) => {
-      const copy = remapRefs(z, zMap, elMap).value as Zone;
+      let copy = remapRefs(z, zMap, elMap).value as Zone;
       if (copy.element !== undefined && !elMap.has(z.element!)) delete copy.element;
+      // A zone of a panorama goes into the same panorama of the target scene; without one it lands where the panorama
+      // stood on the source scene, a zone of the scene.
+      if (z.in !== undefined && !elMap.has(z.in) && !(x.elements ?? []).some((e) => e.id === z.in && e.scroll !== undefined)) {
+        const [hx, hy] = clip.hosts?.[z.in] ?? [0, 0];
+        copy = shiftZone(copy, hx, hy);
+        delete copy.in;
+      }
       created.push({ kind: "zone", id: zMap.get(z.id)! });
-      return { ...shiftZone(copy, offset, offset), id: zMap.get(z.id)! };
+      // A zone pasted with its panorama keeps its place in it: the copy of the element is what is shifted.
+      const along = z.in !== undefined && elMap.has(z.in) ? 0 : offset;
+      return { ...shiftZone(copy, along, along), id: zMap.get(z.id)! };
     });
     const known = new Set((s.fields ?? []).map((f) => f.id));
     const fields = (clip.fields ?? []).filter((p) => known.has(p.field) && !skipped.includes(p.field)).map((p) => {

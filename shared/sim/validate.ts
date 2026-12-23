@@ -21,6 +21,10 @@
  * of a run — is checked on every scene where the console stands, and a console's `goto` adds arrows from those
  * scenes to the scene graph of the device.
  *
+ * Scrolling (step 10, card 18.11): the tiles, the frame and the start of a scrolling element, the zones inside its
+ * panorama and nothing but zones there; a warning for a panorama no longer than its frame and for a still zone over
+ * the list — its centre in the frame, the zone neither inside the scroll nor of an element drawn over the list.
+ *
  * Two modes, one rule set:
  * - `archive` — read from an exchange archive: media and font paths are `media/…` and `fonts/…`
  *   and must be among `files` / `fonts`, which carry what the server read from the bytes;
@@ -51,12 +55,14 @@ import {
   type Route,
   type Scenario,
   type Scene,
+  type SceneElement,
   type Size,
   type Variant,
   type Zone,
 } from "./contract";
 import { focusOrder, keyboardZone } from "./focus";
 import { boundsOf, polygonProblem } from "./geometry";
+import { frameLength, isScrolling, maxScroll, panoramaLength, panoramaOf, type Panorama, type ScrollingElement } from "./scroll";
 import {
   MAX_FONT_BYTES,
   MAX_FONTS_BYTES,
@@ -277,6 +283,8 @@ function checkShape(input: Obj, mode: ValidateOptions["mode"]): string[] {
       "zone/allOf/0": "у многоугольника задаются только вершины points, у прямоугольника и эллипса — x, y, w, h",
       "zone/allOf/1": "скругление бывает только у прямоугольника",
       "zone/allOf/2": "у зоны с копируемым текстом не бывает реакций",
+      "zone/allOf/3": "у зоны либо in (зона в прокрутке), либо element — не оба",
+      "element/allOf/0": "у прокручиваемого элемента (scroll) — плитки tiles и рамка w, h вместо media; у обычного — media, без tiles и start",
       "milestone/allOf/0": "«не» и группы «и» внутри «или» бывают только в условии вехи команды консоли; у прочих вех — одно условие или «и» / «или» одного уровня",
     },
     patterns: {
@@ -313,6 +321,8 @@ interface SceneScope {
   scene: Scene;
   where: string;
   elements: Set<string>;
+  /** The scrolling elements of the scene (step 10): only zones lie inside them. */
+  scrolling: Set<string>;
   zones: Set<string>;
   fields: Set<string>;
   consoles: Set<string>;
@@ -697,8 +707,15 @@ class ModelCheck {
     const at = { device: v.id, scene: sc.id };
     const elements = new Map((sc.elements ?? []).map((e) => [e.id, e]));
     for (const id of repeated((sc.elements ?? []).map((e) => e.id))) this.err(`${where}: элемент ${id} повторяется`);
+    const panoramas = new Map<string, { el: ScrollingElement; pano: Panorama }>();
     for (const e of sc.elements ?? []) {
       const place: IssueWhere = { kind: "element", ...at, element: e.id };
+      if (isScrolling(e)) {
+        const pano = this.checkScrollElement(e, size, where, place);
+        if (pano) panoramas.set(e.id, { el: e, pano });
+        continue;
+      }
+      if (e.media === undefined) continue;
       if (!this.media.has(e.media)) { this.err(`${where}: элемент ${e.id} — изображения ${e.media} нет в библиотеке`, place); continue; }
       const m = this.s.media.find((x) => x.id === e.media)!;
       // A screenshot of another screen size — left by a new preset (decision Э4-19) or by scenes copied from another
@@ -714,6 +731,7 @@ class ModelCheck {
       scene: sc,
       where,
       elements: new Set(elements.keys()),
+      scrolling: new Set([...elements.values()].filter(isScrolling).map((e) => e.id)),
       zones: new Set((sc.zones ?? []).map((z) => z.id)),
       fields: new Set((sc.fields ?? []).map((p) => p.field)),
       consoles: new Set((sc.consoles ?? []).map((p) => p.console)),
@@ -721,7 +739,11 @@ class ModelCheck {
 
     for (const z of sc.zones ?? []) this.within({ kind: "zone", ...at, zone: z.id }, () => {
       const what = `${where}: зона ${z.id}`;
-      this.checkZoneShape(z, size, what);
+      if (z.in !== undefined) this.checkZoneIn(z, z.in, what, elements, panoramas);
+      else {
+        this.checkZoneShape(z, size, what);
+        this.checkZoneOverScroll(z, what, sc.elements ?? []);
+      }
       if (z.element !== undefined && !elements.has(z.element)) this.err(`${what}: элемента ${z.element} на этой сцене нет`);
       if (z.action === "drag") {
         if (z.drop === undefined) this.err(`${what}: перетаскивание без места, куда отпустить (drop)`);
@@ -753,7 +775,79 @@ class ModelCheck {
     this.checkConsolePlaces(v, sc, size, scope, scenes, graph);
   }
 
-  private checkZoneShape(z: Zone, size: Size, what: string): void {
+  /**
+   * A scrolling element (step 10): its tiles in the library, of one cross size equal to the frame's,
+   * the frame on the scene, the start within the panorama, and a panorama longer than the frame.
+   *
+   * @returns The panorama, or `null` when a tile is missing (the zones inside are then not checked).
+   */
+  private checkScrollElement(e: ScrollingElement, size: Size, where: string, place: IssueWhere): Panorama | null {
+    const what = `${where}: элемент ${e.id}`;
+    const missing = e.tiles.filter((t) => !this.media.has(t));
+    for (const t of new Set(missing)) this.err(`${what} — плитки ${t} нет в библиотеке`, place);
+    if (outside({ x: e.x, y: e.y, w: e.w, h: e.h }, size)) this.err(`${what} выходит за пределы сцены`, place);
+    if (missing.length) return null;
+    const pano = panoramaOf(e, new Map(this.s.media.map((m) => [m.id, m])))!;
+    const across = e.scroll === "y" ? "ширин" : "высот";
+    const cross = (t: { media: { w: number; h: number } }) => (e.scroll === "y" ? t.media.w : t.media.h);
+    const first = cross(pano.tiles[0]);
+    pano.tiles.forEach((t, i) => {
+      if (i > 0 && cross(t) !== first) {
+        this.err(`${what}: плитка ${i + 1} ${across}ой ${cross(t)} px — у всех плиток панорамы одна ${across}а, ${first} px`, place);
+      }
+    });
+    const frameCross = e.scroll === "y" ? e.w : e.h;
+    if (frameCross !== first) this.err(`${what}: рамка ${across}ой ${frameCross} px, панорама — ${first} px: поперёк прокрутки они совпадают`, place);
+    const max = maxScroll(e, pano);
+    if (e.start !== undefined && e.start > max) {
+      this.err(`${what}: положение при первом показе ${e.start} px за концом панорамы — не дальше ${max} px`, place);
+    }
+    if (panoramaLength(pano) <= frameLength(e)) this.warn(`${what}: изображение не длиннее рамки — прокручивать нечего`, place);
+    return pano;
+  }
+
+  /** A zone inside a scrolling element: the element exists and scrolls, the shape lies within its panorama. */
+  private checkZoneIn(
+    z: Zone, owner: string, what: string, elements: Map<string, SceneElement>,
+    panoramas: Map<string, { el: ScrollingElement; pano: Panorama }>,
+  ): void {
+    const el = elements.get(owner);
+    if (!el) { this.err(`${what}: элемента ${owner} на этой сцене нет`); return; }
+    if (!isScrolling(el)) { this.err(`${what}: элемент ${owner} не прокручивается — in бывает только у зоны в прокручиваемом элементе`); return; }
+    const pano = panoramas.get(owner)?.pano;
+    // A missing tile is reported on the element: the panorama's size is then unknown.
+    this.checkZoneShape(z, pano ?? null, what, (b) => {
+      const end = pano!.axis === "y" ? b.y + b.h : b.x + b.w;
+      return `${what} выходит за край панорамы ${owner}: панорама ${pano!.w} × ${pano!.h}, зона до ${end}`;
+    });
+  }
+
+  /**
+   * A still zone over a scrolling list (card 18.11): a zone without `in` whose centre lies in the frame of a scrolling
+   * element stays where it is while the rows under it move, and fires on whatever row comes under it. A zone of an
+   * element drawn after the list — a dialog, a popup over it — belongs to that element and says nothing; so does a zone
+   * that only touches the frame with its edge. A warning, not an error: a still button over a list happens on purpose.
+   */
+  private checkZoneOverScroll(z: Zone, what: string, elements: readonly SceneElement[]): void {
+    const b = boundsOf(z);
+    const cx = b.x + b.w / 2;
+    const cy = b.y + b.h / 2;
+    const owner = z.element !== undefined ? elements.findIndex((e) => e.id === z.element) : -1;
+    elements.forEach((e, i) => {
+      if (!isScrolling(e) || owner > i) return;
+      if (cx < e.x || cx >= e.x + e.w || cy < e.y || cy >= e.y + e.h) return;
+      this.warn(
+        `${what} лежит на прокручиваемом элементе ${e.id}, но не внутри него: список под ней прокрутится, а зона останется на месте. `
+        + "Положите её в прокрутку: «Принадлежит элементу» в свойствах зоны",
+      );
+    });
+  }
+
+  /**
+   * The shape of a zone: a sound polygon or corner radius, within its area — the scene, or the
+   * panorama of the scrolling element it lies in — and not too thin to hit.
+   */
+  private checkZoneShape(z: Zone, area: Size | null, what: string, outsideText?: (b: { x: number; y: number; w: number; h: number }) => string): void {
     if (z.shape === "polygon") {
       const problem = polygonProblem(z.points);
       if (problem) { this.err(`${what}: многоугольник — ${problem}`); return; }
@@ -761,20 +855,22 @@ class ModelCheck {
       this.err(`${what}: радиус скругления больше половины меньшей стороны`);
     }
     const b = boundsOf(z);
-    if (outside(b, size)) this.err(`${what} выходит за пределы сцены`);
+    if (area && outside(b, area)) this.err(outsideText ? outsideText(b) : `${what} выходит за пределы сцены`);
     if (Math.min(b.w, b.h) < MIN_ZONE_SIDE) {
       this.warn(`${what}: уже ${MIN_ZONE_SIDE} px — при масштабе 60 % в неё трудно попасть`);
     }
   }
 
   private checkFieldPlace(
-    p: FieldPlacement, size: Size, scope: SceneScope, elements: Map<string, unknown>,
+    p: FieldPlacement, size: Size, scope: SceneScope, elements: Map<string, SceneElement>,
     scenes: Map<string, Scene>, graph: SceneGraph,
   ): void {
     const what = `${scope.where}: место поля ${p.field}`;
     const f = this.fields.get(p.field);
     if (!f) { this.err(`${what}: поля ${p.field} нет в описаниях полей`); return; }
     if (p.element !== undefined && !elements.has(p.element)) this.err(`${what}: элемента ${p.element} на этой сцене нет`);
+    const owner = p.element !== undefined ? elements.get(p.element) : undefined;
+    if (owner && isScrolling(owner)) this.err(`${what}: лежит в прокручиваемом элементе ${p.element} — внутри прокрутки бывают только зоны`);
     const box = p.x !== undefined && p.y !== undefined && p.w !== undefined && p.h !== undefined ? { x: p.x, y: p.y, w: p.w, h: p.h } : null;
     const frames: number[][] = [];
     if (f.kind === "text") {
@@ -1599,6 +1695,9 @@ class ModelCheck {
     if (!def) { this.err(`${where}: консоли ${p.console} нет в описаниях консолей`); return; }
     const what = `${where}: консоль «${consoleName(def)}»`;
     if (p.element !== undefined && !scope.elements.has(p.element)) this.err(`${what}: элемента ${p.element} на этой сцене нет`);
+    if (p.element !== undefined && scope.scrolling.has(p.element)) {
+      this.err(`${what}: лежит в прокручиваемом элементе ${p.element} — внутри прокрутки бывают только зоны`);
+    }
     if (outside(p, size)) this.err(`${what} выходит за пределы сцены`);
     for (const e of consoleEffects(def)) {
       if ("goto" in e) {
@@ -1724,6 +1823,7 @@ function sceneScope(sc: Scene): SceneScope {
     scene: sc,
     where: sceneLabel(sc),
     elements: new Set((sc.elements ?? []).map((e) => e.id)),
+    scrolling: new Set((sc.elements ?? []).filter(isScrolling).map((e) => e.id)),
     zones: new Set((sc.zones ?? []).map((z) => z.id)),
     fields: new Set((sc.fields ?? []).map((p) => p.field)),
     consoles: new Set((sc.consoles ?? []).map((p) => p.console)),

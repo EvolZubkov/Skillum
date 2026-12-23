@@ -25,6 +25,7 @@ export const DEFAULT_ACTION_COSTS: Readonly<Record<ActionKind, number>> = Object
   field: 1,
   fieldKey: 0.5,
   command: 1,
+  scroll: 0.5,
 });
 
 const usable = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0;

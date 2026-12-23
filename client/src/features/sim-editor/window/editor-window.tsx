@@ -36,9 +36,13 @@ import {
 import { editorReducer, initEditorState, isDirty, selectedObjects, shownDocument, type EditorState } from "../document/editor-state";
 import {
   addElement, addZone, bindField, bindZone, boundTo, copyObjects, deleteObjects, duplicateObjects, fieldsAlreadyOn, isSceneShot, moveLayer, moveObjects,
-  moveZoneInList, pasteObjects as pasteObjects0, renameElement, sceneOf, setHidden, setShadow, setZonePoints, setZoneProps, type LayerMove,
+  moveZoneInList, pasteObjects as pasteObjects0, renameElement, sceneOf, setFrame, setHidden, setShadow, setZonePoints, setZoneProps, type LayerMove,
   type ObjectRef,
 } from "../document/objects";
+import { longAxis, scrollElementWithNew, setTiles, stitchedWithNew } from "../document/scroll-objects";
+import { ScrollPasteDialog, type LongPasteMode } from "../media/scroll-paste-dialog";
+import { loadImageFile, sliceImage, tileName, type LoadedImage } from "../media/slice";
+import { MAX_IMAGE_SIDE } from "@shared/sim/limits";
 import { ID_PATTERN, SCENE_ID_ERRORS, renameSceneId, sceneIdError } from "../document/scene-id";
 import { insertVertex, nudgeStep, removeVertex } from "../canvas/geometry";
 import { isPolygon, zoneOf, type CanvasTool, type Hit, type StatusFact } from "../canvas/gesture";
@@ -46,7 +50,7 @@ import {
   edgeMenu, elementDeleteText, elementRowMenu, emptyMenu, fieldPickMenu, fieldPlaceMenu, hiddenOf, objectMenu, ONCE_TIP, placeRefusalText, replaceItem, vertexMenu,
   zoneRowMenu,
 } from "../canvas/menus";
-import { SceneCanvas, canvasSelection, selectionOf, type SceneCanvasHandle } from "../canvas/scene-canvas";
+import { SceneCanvas, canvasSelection, sceneSize, selectionOf, type SceneCanvasHandle } from "../canvas/scene-canvas";
 import { redoLabel, undoLabel } from "../document/history";
 import { selectionKey, type Selection } from "../document/selection";
 import { KeysHelp } from "../help/keys-help";
@@ -67,12 +71,12 @@ import { orderProblems, problemTarget, stepProblem } from "../problems/where";
 import { readDraft, DraftRequestError, type DraftView } from "../save/api";
 import { RestoreBanner, SaveDialogs } from "../save/save-dialogs";
 import { useSave } from "../save/use-save";
-import { placeOf, runBatch } from "../start/batch";
+import { placeOf, runBatch, titleOf } from "../start/batch";
 import { DEFAULT_DEPS, FolderUploader, IMAGE_ACCEPT, StartUploader, UploadReport, useScreenshotUpload, type ShotPlace } from "../start/start-view";
 import { GalleryView } from "../gallery/gallery-view";
 import type { ImageActions } from "../gallery/image-panel";
 import {
-  addFolder, addMedia, deleteFolder, deleteMedia, FOLDER_NAME_ERRORS, folderContents, folderNameError, folderOf, imagesIn,
+  addFolder, addMedia, deleteFolder, deleteMedia, FOLDER_NAME_ERRORS, TILE_TIP, tileUses, folderContents, folderNameError, folderOf, imagesIn,
   mediaNameError, mediaUses,
   moveMedia, NAME_ERRORS, renameFolder, renameMedia, ROOT_TITLE, sceneFromMedia,
 } from "../gallery/media-model";
@@ -81,10 +85,12 @@ import { folderMenu, imageMenu, TILE_SIZES, type TileSize } from "../gallery/men
 import { MoveDialog } from "../gallery/move-dialog";
 import { PreviewModal } from "../gallery/preview-modal";
 import { FragmentDialog, type FragmentResult } from "../fragment/fragment-dialog";
-import { pngFile } from "../fragment/encode";
+import { pixelsCanvas, pngFile } from "../fragment/encode";
+import { StitchDialog, type StitchOutcome } from "../media/stitch-dialog";
 import { fragmentSource, placeFragment, setMarkImage, type FragmentTarget, type MarkState } from "../fragment/target";
 import { copyImageToClipboard, imageFileOf, PASTE_NONE, pasteRefusal, readClipboardImage } from "../media/clipboard";
 import { FitDialog, STAY_WARNING } from "../media/fit-dialog";
+import type { ScrollView } from "../canvas/scroll-stage";
 import { PickDialog } from "../media/pick-dialog";
 import { useLinkedFolder } from "../media/use-linked-folder";
 import {
@@ -658,6 +664,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const menubar = useRef<MenubarHandle>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const canvas = useRef<SceneCanvasHandle>(null);
+  // The scroll positions of the frames on the canvas (step 10, card 18.2): a view of the editor, not the document.
+  const [scrollView, setScrollView] = useState<ScrollView>({});
   /** The map of a device, while it is shown: the scale buttons of the toolbar drive it (finding 6 of the Э8 acceptance). */
   const mapView = useRef<MapViewHandle>(null);
   const [mapScale, setMapScale] = useState(1);
@@ -823,6 +831,10 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const menuHit = useRef<{ at: Point; edge: number | null; element?: ReplaceTarget } | null>(null);
   // Replacing and inserting images: the window of the way to fit, the gallery pick, the target of the file input.
   const [fit, setFit] = useState<FitAsk | null>(null);
+  // A long image waiting for the way to put it on the scene (step 10, card 18.1).
+  // «Собрать панораму…» of an element and «Вставка › Панорама из скриншотов…» (step 10, cards 18.6–18.8).
+  const [stitching, setStitching] = useState<{ device: string; scene: string; element: string | null; wantShot: boolean } | null>(null);
+  const [longPaste, setLongPaste] = useState<{ p: InsertPlace; file: File; title: string; image: LoadedImage; axis: "x" | "y"; at: Point } | null>(null);
   const [picking, setPicking] = useState<Exclude<PickFor, { kind: "media" }> | null>(null);
   const pickFor = useRef<PickFor | null>(null);
   const imageInput = useRef<HTMLInputElement>(null);
@@ -1142,7 +1154,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     const doc = stRef.current.history.present;
     const m = doc.media.find((x) => x.id === media);
     if (!m) return;
-    setMenu({ label: `Изображение «${m.title}»`, at, entries: imageMenu(mediaUses(doc, media).length) });
+    setMenu({ label: `Изображение «${m.title}»`, at, entries: imageMenu(mediaUses(doc, media).length, tileUses(doc, media).length ? TILE_TIP : undefined) });
   };
   /** The menu of a folder (card 12.23): the folder gets selected, so «Новая папка» and «Загрузить» act in it. */
   const folderMenuAt = (folder: string, at: { x: number; y: number }) => {
@@ -1180,6 +1192,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     fragment: (media) => setFragment({ kind: "media", media }),
     remove: deleteMediaNow,
     goScene: (d, x) => { dispatch({ type: "select", where: { kind: "scene", device: d, scene: x } }); setView("scene"); },
+    goElement: (d, x, element) => { dispatch({ type: "select", where: { kind: "element", device: d, scene: x, element } }); setView("scene"); },
     menu: mediaMenuAt,
   };
 
@@ -1279,10 +1292,19 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     if (sameSize(place, image)) done();
     else setFit({ place, image, sceneShot: isSceneShot(sc, t.element), done });
   };
+  /** The scrolling element a replacement goes to, if the target is one (step 10). */
+  const scrollTarget = (t: ReplaceTarget) => {
+    const e = sceneOf(stRef.current.history.present, t.device, t.scene)?.elements?.find((x) => x.id === t.element);
+    return e?.scroll !== undefined ? e : undefined;
+  };
   /** Replaces the image of an element with an image of the gallery. */
   const replaceByMedia = (t: ReplaceTarget, media: string) => {
     const m = stRef.current.history.present.media.find((x) => x.id === media);
     if (!m) return;
+    if (scrollTarget(t)) {
+      apply("Заменить панораму", (s) => setTiles(s, t.device, t.scene, t.element, [media]));
+      return;
+    }
     replaceBy(t, { w: m.w, h: m.h, name: m.title, src: m.file }, (mode) => {
       const next = replaceWith(stRef.current.history.present, t.device, t.scene, t.element, media, mode);
       return next ? { scenario: next, media } : null;
@@ -1290,6 +1312,29 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   };
   /** Replaces the image of an element with a file: it is stored and becomes an image of the gallery. */
   const replaceByFile = async (t: ReplaceTarget, file: File, title?: string) => {
+    const host = scrollTarget(t);
+    if (host?.scroll) {
+      // «Заменить панораму» (card 18.2): the file is cut along the axis of the element, the frame and the zones stay.
+      const image = await loadImageFile(file);
+      if (!image) { toast({ tone: "error", title: `Файл «${file.name}» не загружен`, description: "Браузер не прочитал изображение" }); return; }
+      const name = title ?? titleOf(file.name);
+      try {
+        const files = await sliceImage(image, host.scroll, MAX_IMAGE_SIDE, name);
+        if (!files) { toast({ tone: "error", title: "Изображение не нарезано", description: "Браузер не смог записать плитки" }); return; }
+        const shots: Screenshot[] = [];
+        for (const [i, f] of files.entries()) {
+          const shot = await storeImage(f, tileName(name, i));
+          if (!shot) return;
+          shots.push(shot);
+        }
+        const added = addMedia(stRef.current.history.present, openG, shots);
+        const next = setTiles(added.scenario, t.device, t.scene, t.element, added.created);
+        if (next) apply("Заменить панораму", () => next);
+      } finally {
+        URL.revokeObjectURL(image.src);
+      }
+      return;
+    }
     const shot = await storeImage(file, title);
     if (!shot) return;
     replaceBy(t, { w: shot.w, h: shot.h, name: shot.title, src: shot.file }, (mode) => replaceWithNew(stRef.current.history.present, t.device, t.scene, t.element, shot, mode));
@@ -1307,10 +1352,93 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   };
   /** A new element from a file: the file is stored, becomes an image of the gallery and an element of the scene. */
   const insertFile = async (p: InsertPlace, file: File, title?: string) => {
+    // An image longer than the scene asks how to put it: as a scrolling element first (card 18.1).
+    const image = await loadImageFile(file);
+    const axis = image ? longAxis(image, sceneSize(stRef.current.history.present, p.device)) : null;
+    if (image && axis) {
+      setLongPaste({ p, file, title: title ?? titleOf(file.name), image, axis, at: p.at ?? canvas.current?.center() ?? [0, 0] });
+      return;
+    }
+    if (image) URL.revokeObjectURL(image.src);
     const shot = await storeImage(file, title);
     if (!shot) return;
     const r = elementWithNew(stRef.current.history.present, p.device, p.scene, shot, p.at ?? centeredAt(shot.w, shot.h));
     if (r) apply("Добавить элемент", () => r.scenario, selectionOf(p.device, p.scene, r.created[0]));
+  };
+  /**
+   * «Вставить» of «Изображение длиннее сцены» (card 18.1): a scrolling element of tiles cut in the browser, stored and put
+   * into the open gallery folder, or the image fitted onto the scene; one edit either way. A tile refused by the upload
+   * stops the whole paste.
+   *
+   * @param mode - How the image goes.
+   * @param frame - The frame of the element.
+   */
+  const placeLong = async (mode: LongPasteMode, frame: Box) => {
+    const lp = longPaste;
+    setLongPaste(null);
+    if (!lp) return;
+    try {
+      if (mode !== "scroll") {
+        const shot = await storeImage(lp.file, lp.title);
+        if (!shot) return;
+        const r = elementWithNew(stRef.current.history.present, lp.p.device, lp.p.scene, shot, [frame.x, frame.y]);
+        const placed = r ? setFrame(r.scenario, lp.p.device, lp.p.scene, r.created[0], frame) ?? r.scenario : null;
+        if (r && placed) apply("Добавить элемент", () => placed, selectionOf(lp.p.device, lp.p.scene, r.created[0]));
+        return;
+      }
+      const files = await sliceImage(lp.image, lp.axis, MAX_IMAGE_SIDE, lp.title);
+      if (!files) { toast({ tone: "error", title: "Изображение не нарезано", description: "Браузер не смог записать плитки" }); return; }
+      const shots: Screenshot[] = [];
+      for (const [i, f] of files.entries()) {
+        const shot = await storeImage(f, tileName(lp.title, i));
+        if (!shot) return;
+        shots.push(shot);
+      }
+      const r = scrollElementWithNew(stRef.current.history.present, lp.p.device, lp.p.scene, shots, frame, lp.axis, openG);
+      if (r) apply("Вставить прокручиваемый элемент", () => r.scenario, selectionOf(lp.p.device, lp.p.scene, r.created[0]));
+    } finally {
+      URL.revokeObjectURL(lp.image.src);
+    }
+  };
+  /**
+   * «Создать элемент» of the stitching window (card 18.7): the panorama is cut into tiles in the browser, the tiles — and
+   * for «Вставка» on a scene without a screenshot, the still part of the screen — are stored as uploads are and go with
+   * the element into one edit. The tiles go to the folder of the element's image, else to the open gallery folder. A
+   * file the upload refuses stops it, and the window stays open.
+   *
+   * @param o - The panorama, its area, axis and name.
+   * @returns Whether the panorama was placed.
+   */
+  const placeStitched = async (o: StitchOutcome): Promise<boolean> => {
+    const t = stitching;
+    if (!t) return false;
+    const fail = (description: string) => { toast({ tone: "error", title: "Панорама не создана", description }); return false; };
+    const board = pixelsCanvas(o.panorama);
+    if (!board) return fail("Браузер не дал холст для панорамы");
+    const files = await sliceImage({ img: board, w: o.panorama.width, h: o.panorama.height }, o.axis, MAX_IMAGE_SIDE, o.name);
+    if (!files) return fail("Браузер не смог записать плитки");
+    const shots: Screenshot[] = [];
+    for (const [i, f] of files.entries()) {
+      const shot = await storeImage(f, tileName(o.name, i));
+      if (!shot) return false;
+      shots.push(shot);
+    }
+    let still: Screenshot | undefined;
+    if (o.sceneShot) {
+      const file = await pngFile(o.sceneShot, `${o.name} · экран`);
+      if (!file) return fail("Браузер не смог записать скриншот сцены");
+      const shot = await storeImage(file, `${o.name} · экран`);
+      if (!shot) return false;
+      still = shot;
+    }
+    const doc = stRef.current.history.present;
+    const el = t.element ? sceneOf(doc, t.device, t.scene)?.elements?.find((e) => e.id === t.element) : undefined;
+    const folder = doc.media.find((m) => m.id === (el?.tiles?.[0] ?? el?.media))?.folder ?? openG;
+    const r = stitchedWithNew(doc, t.device, t.scene, t.element, shots, o.area, o.axis, folder, still);
+    if (!r) return fail("Элемента или сцены больше нет");
+    apply(t.element ? "Собрать панораму" : "Вставить панораму", () => r.scenario, selectionOf(t.device, t.scene, r.created[0]));
+    setStitching(null);
+    return true;
   };
   /** A new element from an image of the gallery. */
   const insertMedia = (p: InsertPlace, media: string) => {
@@ -2215,6 +2343,11 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "insertZoneRect": setView("scene"); insertZoneAt("rect", hit?.at ?? null); return;
       case "insertZoneEllipse": setView("scene"); insertZoneAt("ellipse", hit?.at ?? null); return;
       case "insertZonePolygon": setView("scene"); setTool("polygon"); return;
+      case "insertPanorama": {
+        const p = insertPlace();
+        if (p) setStitching({ device: p.device, scene: p.scene, element: null, wantShot: !sceneOf(stRef.current.history.present, p.device, p.scene)?.elements?.length });
+        return;
+      }
       case "insertFieldPlace": setView("scene"); insertFieldPlaceAt(hit?.at ?? null); return;
       case "toolField": setTool("field"); return;
       case "showFields": setShowFields((v) => !v); return;
@@ -3287,6 +3420,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       <SceneCanvas
         ref={canvas}
         note={canvasNote?.text}
+        scrollView={scrollView}
+        onScrollView={setScrollView}
         shown={shown}
         present={present}
         device={device}
@@ -3574,6 +3709,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
               onSampleLook={() => { if (sel?.kind === "fieldPlace") void sampleLook(sel.device, sel.scene, sel.field, false); }}
               onFitMarks={() => { if (sel?.kind === "fieldPlace") void fitMarksOf(sel.device, sel.scene, sel.field, false); }}
               onFragment={setFragment}
+              onStitch={(device, scene, element) => setStitching({ device, scene, element, wantShot: false })}
               onPickMark={(state) => { if (sel?.kind === "fieldPlace") setMarkPick({ device: sel.device, scene: sel.scene, field: sel.field, state }); }}
               pendingPlace={pendingPlace}
               onPickPending={placePending}
@@ -3624,6 +3760,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
                 entries: items.map((i) => ({ kind: "item", command: "addToFocus", arg: i.target, label: i.title, meta: i.kind === "zone" ? "зона" : "поле" })),
               })}
               onPickFocus={() => { if (sel?.kind === "zone") setFocusPick({ device: sel.device, scene: sel.scene, zone: sel.zone }); }}
+              scrollView={scrollView}
               onUploadShots={() => shotsInput.current?.click()}
               onCopyFromDevice={(to, stage) => setDeviceCopy({ to, stage })}
               routesOptimum={routesOpt}
@@ -4023,6 +4160,32 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           />
         );
       })()}
+      {stitching && (
+        <StitchDialog
+          scenario={present}
+          element={stitching.element ?? undefined}
+          sceneTitle={sceneOf(present, stitching.device, stitching.scene)?.title ?? stitching.scene}
+          wantShot={stitching.wantShot}
+          mediaUrl={(f) => f}
+          onCreate={placeStitched}
+          onClose={() => setStitching(null)}
+        />
+      )}
+      {longPaste && (
+        <ScrollPasteDialog
+          image={{ name: longPaste.file.name, src: longPaste.image.src, w: longPaste.image.w, h: longPaste.image.h }}
+          scene={sceneSize(present, longPaste.p.device)}
+          sceneShot={(() => {
+            const first = sceneOf(present, longPaste.p.device, longPaste.p.scene)?.elements?.[0];
+            return first?.media !== undefined ? present.media.find((m) => m.id === first.media)?.file : undefined;
+          })()}
+          at={[Math.round(longPaste.at[0]), Math.round(longPaste.at[1])]}
+          axis={longPaste.axis}
+          folderTitle={folderOf(present, openG)?.title ?? ROOT_TITLE}
+          onInsert={(mode, frame) => { void placeLong(mode, frame); }}
+          onClose={() => { URL.revokeObjectURL(longPaste.image.src); setLongPaste(null); }}
+        />
+      )}
       {fit && (
         <FitDialog
           place={fit.place}

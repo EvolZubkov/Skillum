@@ -4,7 +4,8 @@
  * (пробел)» and «…», the size, weight and format of the file, «Имя» (a name taken in the folder or with forbidden
  * characters is a message under the field), «Папка», the scenes that use it — each a button that opens the scene —,
  * «Вырезать фрагмент» (card 12.13), «Заменить файл» and «Удалить», disabled while scenes use the image
- * (decision Э3-16). The picture itself is not repeated: the tile and the preview show it.
+ * (decision Э3-16). The picture itself is not repeated: the tile and the preview show it. A tile of a panorama (step 10,
+ * card 18.9) names the element it belongs to with «Открыть элемент»; it is not cut, replaced or deleted alone.
  */
 import { useEffect, useState } from "react";
 import { Button, FormField, IconButton, Select, Text } from "@skillum/ui-kit";
@@ -13,7 +14,7 @@ import { CommitInput } from "../inspector/fields";
 import { sizeLabel } from "../start/batch";
 import { Icon } from "../window/icons";
 import { plural } from "../window/save-status";
-import { folderLabel, folderOf, mediaUses } from "./media-model";
+import { folderLabel, folderOf, mediaUses, TILE_TIP, tileUses } from "./media-model";
 import { usedTip } from "./menus";
 
 /** What the image panel does. */
@@ -31,6 +32,8 @@ export interface ImageActions {
   goScene: (device: string, scene: string) => void;
   /** «…» of the heading. */
   menu: (media: string, at: { x: number; y: number }) => void;
+  /** «Открыть элемент» of a tile of a panorama (card 18.9). */
+  goElement?: (device: string, scene: string, element: string) => void;
 }
 
 /** The weight and format of a stored file, read from the server once. */
@@ -87,6 +90,8 @@ export function ImagePanel({ scenario: s, media: m, actions: a }: ImagePanelProp
   const folders = [{ value: "", label: "Без папки" }, ...(s.mediaFolders ?? []).map((f) => ({ value: f.id, label: folderLabel(s, f.id) }))];
   const line = [`${m.w} × ${m.h}`, facts?.size, facts?.format].filter(Boolean).join(" · ");
   const usedWord = plural(uses.length, ["сцена", "сцены", "сцен"]);
+  const tiles = tileUses(s, m.id);
+  const tileOff = tiles.length > 0;
   return (
     <div className="ou-formgroup ou-formgroup--one">
       <div className="ou-stack ou-stack--gap-1">
@@ -120,9 +125,26 @@ export function ImagePanel({ scenario: s, media: m, actions: a }: ImagePanelProp
           ))}
         </div>
       </FormField>
+      {tileOff && (
+        <FormField label="Часть панорамы" hint="Плитки не вырезают и не заменяют по одной: панорама меняется целиком — «Заменить панораму» или «Собрать панораму…» в свойствах элемента">
+          <div className="ou-stack ou-stack--gap-1 ou-stack--ai-start">
+            {tiles.map((t) => (
+              <div key={`${t.device}/${t.scene}/${t.element}`} className="ou-stack ou-stack--gap-1 ou-stack--ai-start">
+                <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
+                  <Icon name="arrow-down-up" size={14} />
+                  <Text variant="body-s">{`Плитка ${t.index + 1} из ${t.count} элемента «${t.element}», сцена «${t.title}»`}</Text>
+                </div>
+                <Button variant="ghost" size="s" leadingIcon={<Icon name="arrow-right" />} disabled={!a.goElement} onClick={() => a.goElement?.(t.device, t.scene, t.element)}>
+                  Открыть элемент
+                </Button>
+              </div>
+            ))}
+          </div>
+        </FormField>
+      )}
       <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
-        <Button variant="secondary" size="s" leadingIcon={<Icon name="crop" />} onClick={() => a.fragment(m.id)}>Вырезать фрагмент</Button>
-        <Button variant="ghost" size="s" leadingIcon={<Icon name="replace" />} onClick={() => a.replace(m.id)}>Заменить файл</Button>
+        <Button variant="secondary" size="s" leadingIcon={<Icon name="crop" />} disabled={tileOff} title={tileOff ? TILE_TIP : undefined} onClick={() => a.fragment(m.id)}>Вырезать фрагмент</Button>
+        <Button variant="ghost" size="s" leadingIcon={<Icon name="replace" />} disabled={tileOff} title={tileOff ? TILE_TIP : undefined} onClick={() => a.replace(m.id)}>Заменить файл</Button>
       </div>
       <div className="ou-stack ou-stack--row ou-stack--ai-center">
         <Button
@@ -130,7 +152,7 @@ export function ImagePanel({ scenario: s, media: m, actions: a }: ImagePanelProp
           size="s"
           leadingIcon={<Icon name="trash-2" />}
           disabled={uses.length > 0}
-          title={uses.length > 0 ? usedTip(uses.length) : undefined}
+          title={tileOff ? TILE_TIP : uses.length > 0 ? usedTip(uses.length) : undefined}
           onClick={() => a.remove(m.id)}
         >
           Удалить

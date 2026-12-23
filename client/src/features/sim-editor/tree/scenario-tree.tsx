@@ -371,7 +371,15 @@ export function ScenarioTree(p: ScenarioTreeProps) {
               <Icon name="chevron-right" size={12} />
             </button>
             {it.thumb && <img className="tb-simed-thumb" src={p.mediaUrl(it.thumb)} alt="" />}
-            {it.icon && <span className="ou-tree__ico" style={it.iconColor ? { color: it.iconColor } : undefined}><Icon name={it.icon} /></span>}
+            {it.icon && (
+              <span
+                className="ou-tree__ico"
+                style={it.iconColor ? { color: it.iconColor } : undefined}
+                {...(it.iconTip ? { role: "img", "aria-label": it.iconTip, title: it.iconTip } : {})}
+              >
+                <Icon name={it.icon} />
+              </span>
+            )}
             {it.rx ? (
               <span className="ou-tree__label tb-simed-rx">
                 {(it.rx.cond !== undefined || (it.rx.mark && it.rx.acts.length !== 1)) && (

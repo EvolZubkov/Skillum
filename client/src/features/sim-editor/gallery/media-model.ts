@@ -9,6 +9,7 @@
  * one edit — a whole upload batch included.
  */
 import type { MediaFolder, MediaItem, Scenario } from "@shared/sim/contract";
+import { elementUses } from "@shared/sim/scroll";
 import { addScene, BACKGROUND_ELEMENT_ID, type Created, type Screenshot } from "../document/commands";
 import { freeTitle, maxSerial, nextMediaId } from "../document/ids";
 import { withSceneOf } from "../document/objects";
@@ -136,7 +137,43 @@ export function mediaUses(s: Scenario, media: string): MediaUse[] {
   const out: MediaUse[] = [];
   for (const v of s.variants) {
     for (const sc of v.scenes) {
-      if ((sc.elements ?? []).some((e) => e.media === media)) out.push({ device: v.id, scene: sc.id, title: sc.title ?? sc.id });
+      if ((sc.elements ?? []).some((e) => elementUses(e, media))) out.push({ device: v.id, scene: sc.id, title: sc.title ?? sc.id });
+    }
+  }
+  return out;
+}
+
+/** Where an image is a tile of a panorama (step 10, card 18.9). */
+export interface TileUse {
+  device: string;
+  scene: string;
+  /** The title of the scene. */
+  title: string;
+  element: string;
+  /** The place of the tile in the panorama, from 0. */
+  index: number;
+  /** The number of tiles of the panorama. */
+  count: number;
+}
+
+/** Why a tile is not cut, replaced or deleted alone (card 18.9). */
+export const TILE_TIP = "Плитка панорамы: панорама меняется целиком в свойствах элемента, плитки удаляются вместе с элементом";
+
+/**
+ * The panoramas an image is a tile of, in the order of devices and scenes.
+ *
+ * @param s - The scenario.
+ * @param media - The image id.
+ * @returns The places.
+ */
+export function tileUses(s: Scenario, media: string): TileUse[] {
+  const out: TileUse[] = [];
+  for (const v of s.variants) {
+    for (const sc of v.scenes) {
+      for (const e of sc.elements ?? []) {
+        const index = e.tiles?.indexOf(media) ?? -1;
+        if (index >= 0) out.push({ device: v.id, scene: sc.id, title: sc.title ?? sc.id, element: e.id, index, count: e.tiles!.length });
+      }
     }
   }
   return out;
