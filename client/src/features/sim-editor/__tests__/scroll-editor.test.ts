@@ -11,13 +11,14 @@ import { loadScreenshots } from "../document/commands";
 import { addZone, boundTo, copyObjects, deleteObjects, duplicateObjects, moveObjects, pasteObjects, remapRefs } from "../document/objects";
 import {
   addScrollElement, axisChangeable, longAxis, longFrame, placeZoneIn, scrollElementWithNew, setScrollAxis, setScrollStart,
-  stitchedWithNew, tileSpans, wholeRange, zonesIn,
+  setTiles, stitchedWithNew, tileSpans, wholeRange, zonesIn,
 } from "../document/scroll-objects";
 import {
   dragThumb, positionText, revealIn, runStaged, scrollersOf, scrollView, stagedDoc, thumbOf, viewKey,
 } from "../canvas/scroll-stage";
 import { dragDocument } from "../canvas/gesture";
 import { isScrolling } from "@shared/sim/scroll";
+import { replacedPanoramaText } from "../media/replace";
 
 const D = "monitor-wuxga";
 const S1 = "scene-1";
@@ -110,6 +111,46 @@ describe("прокручиваемый элемент: команды (карт�
     expect(longFrame({ w: 884, h: 4320 }, { w: 1920, h: 1200 }, [518, 445], "y")).toEqual({ x: 518, y: 445, w: 884, h: 755 });
     expect(tileSpans(4320, 3840)).toEqual([{ from: 0, length: 3840 }, { from: 3840, length: 480 }]);
     expect(tileSpans(3840, 3840)).toEqual([{ from: 0, length: 3840 }]);
+  });
+});
+
+describe("рамка вставленного длинного изображения (карточка 18.1, сверка со стендом)", () => {
+  const scr = { w: 1920, h: 1200 };
+  it("поперёк оси — размер изображения: у правого края рамка сдвигается внутрь сцены", () => {
+    expect(longFrame({ w: 884, h: 4320 }, scr, [1500, 445], "y")).toEqual({ x: 1036, y: 445, w: 884, h: 755 });
+  });
+  it("вдоль оси не короче четверти сцены: брошенное ниже сцены начинается выше", () => {
+    expect(longFrame({ w: 884, h: 4320 }, scr, [518, 1400], "y")).toEqual({ x: 518, y: 900, w: 884, h: 300 });
+    expect(longFrame({ w: 884, h: 4320 }, scr, [-40, 1150], "y")).toEqual({ x: 0, y: 900, w: 884, h: 300 });
+  });
+  it("изображение шире сцены — рамка во всю ширину сцены", () => {
+    expect(longFrame({ w: 2400, h: 5000 }, scr, [300, 200], "y")).toEqual({ x: 0, y: 200, w: 1920, h: 1000 });
+  });
+  it("горизонтальная лента у правого нижнего угла", () => {
+    expect(longFrame({ w: 5000, h: 300 }, scr, [1800, 1100], "x")).toEqual({ x: 1440, y: 900, w: 480, h: 300 });
+  });
+});
+
+describe("«Заменить панораму»: рамка поперёк оси — по новой панораме (карточка 18.2, сверка со стендом)", () => {
+  it("рамка 884 px, новая панорама 883 px — рамка 883 px, длина, положение и зоны внутри прежние", () => {
+    let s = withList();
+    s = { ...s, media: [...s.media, { id: "n1", title: "Новые строки", file: "/f/n1", w: 883, h: 3840 }] };
+    s = setScrollStart(s, D, S1, "el-1", 1872)!;
+    const out = setTiles(s, D, S1, "el-1", ["n1"])!;
+    expect(scene(out).elements![1]).toMatchObject({ tiles: ["n1"], x: 518, y: 444, w: 883, h: 432, start: 1872 });
+    expect(zone(out, "zone-1")).toMatchObject({ x: 0, y: 2232, in: "el-1" });
+  });
+  it("шире прежней рамки у правого края — рамка сдвигается внутрь сцены", () => {
+    const s = addScrollElement(base(), D, S1, ["list"], { x: 1300, y: 100, w: 620, h: 600 }, "y")!.scenario;
+    const out = setTiles(s, D, S1, "el-1", ["t1", "t2"])!;
+    expect(scene(out).elements![1]).toMatchObject({ x: 1036, y: 100, w: 884, h: 600 });
+    expect(replacedPanoramaText(out, D, S1, "el-1")).toBe("Элемент «el-1» сцены «Карточка» — «Строки · 1», плиток 2; рамка 884 × 600");
+  });
+  it("горизонтальная панорама: подгоняется высота рамки", () => {
+    let s = addScrollElement(base(), D, S1, ["list"], { x: 100, y: 1000, w: 600, h: 288 }, "x")!.scenario;
+    s = { ...s, media: [...s.media, { id: "wide", title: "Лента", file: "/f/w", w: 3000, h: 320 }] };
+    const out = setTiles(s, D, S1, "el-1", ["wide"])!;
+    expect(scene(out).elements![1]).toMatchObject({ x: 100, y: 880, w: 600, h: 320 });
   });
 });
 

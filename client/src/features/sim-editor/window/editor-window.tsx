@@ -94,8 +94,8 @@ import type { ScrollView } from "../canvas/scroll-stage";
 import { PickDialog } from "../media/pick-dialog";
 import { useLinkedFolder } from "../media/use-linked-folder";
 import {
-  elementWithNew, pastedTitle, placeOfElement, replacedText, replaceMediaFile, replaceWith, replaceWithNew, sameSize,
-  type FitMode,
+  elementWithNew, pastedTitle, placeOfElement, replacedPanoramaText, replacedText, replaceMediaFile, replaceWith,
+  replaceWithNew, sameSize, type FitMode,
 } from "../media/replace";
 import {
   attributeAddMenu, deviceAddMenu, deviceRowMenu, eventRowMenu, fieldAddMenu, fieldRowMenu, goalCheckRowMenu, keyRowMenu, menuDefAddMenu, menuDefRowMenu,
@@ -1292,6 +1292,22 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     if (sameSize(place, image)) done();
     else setFit({ place, image, sceneShot: isSceneShot(sc, t.element), done });
   };
+  /**
+   * Applies «Заменить панораму» and says so with an undo, as a replaced image does (cards 18.2, 12.17): across the axis
+   * the frame may have changed with the panorama.
+   *
+   * @param t - The scrolling element.
+   * @param next - The scenario with the new panorama.
+   */
+  const panoramaReplaced = (t: ReplaceTarget, next: Scenario) => {
+    apply("Заменить панораму", () => next);
+    toast({
+      tone: "success",
+      title: "Панорама заменена",
+      description: replacedPanoramaText(next, t.device, t.scene, t.element),
+      action: { label: "Отменить", onClick: () => dispatch({ type: "undo" }) },
+    });
+  };
   /** The scrolling element a replacement goes to, if the target is one (step 10). */
   const scrollTarget = (t: ReplaceTarget) => {
     const e = sceneOf(stRef.current.history.present, t.device, t.scene)?.elements?.find((x) => x.id === t.element);
@@ -1302,7 +1318,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     const m = stRef.current.history.present.media.find((x) => x.id === media);
     if (!m) return;
     if (scrollTarget(t)) {
-      apply("Заменить панораму", (s) => setTiles(s, t.device, t.scene, t.element, [media]));
+      const next = setTiles(stRef.current.history.present, t.device, t.scene, t.element, [media]);
+      if (next) panoramaReplaced(t, next);
       return;
     }
     replaceBy(t, { w: m.w, h: m.h, name: m.title, src: m.file }, (mode) => {
@@ -1329,7 +1346,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         }
         const added = addMedia(stRef.current.history.present, openG, shots);
         const next = setTiles(added.scenario, t.device, t.scene, t.element, added.created);
-        if (next) apply("Заменить панораму", () => next);
+        if (next) panoramaReplaced(t, next);
       } finally {
         URL.revokeObjectURL(image.src);
       }

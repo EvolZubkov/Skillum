@@ -16,6 +16,7 @@ import { addMedia } from "../gallery/media-model";
 import type { Screenshot } from "./commands";
 import { maxSerial } from "./ids";
 import { sceneOf, shiftZone, withSceneOf, type CreatedObjects } from "./objects";
+import { shotSize } from "./scenario-props";
 
 /** The words of the axis choice of the element's properties (card 18.2). */
 export const SCROLL_AXIS_LABELS: readonly (readonly [ScrollAxis | "none", string])[] = [
@@ -305,23 +306,35 @@ export function longAxis(img: { w: number; h: number }, scene: { w: number; h: n
   return ey >= ex ? "y" : "x";
 }
 
+/** The shortest frame of a pasted long image along its axis, as a share of the scene (card 18.1). */
+export const MIN_LONG_FRAME_SHARE = 0.25;
+
 /**
- * The frame of a pasted long image (card 18.1): from the point of the paste to the edge of the scene along the axis,
- * the image's own size across it, cut by the scene.
+ * The frame of a pasted long image (card 18.1). Across the axis it is the image's own size — the checks hold the frame
+ * and the panorama equal there — moved back into the scene when it would stick out, and cut by the scene only for an
+ * image wider than the scene. Along the axis it runs from the point of the paste to the edge of the scene, but not
+ * shorter than a quarter of the scene ({@link MIN_LONG_FRAME_SHARE}): a point near the edge or beyond it moves the
+ * start back.
  *
  * @param img - The image size.
  * @param scene - The scene size.
- * @param at - The point of the paste.
+ * @param at - The point of the paste, in scene pixels; outside the scene it is pressed to it.
  * @param axis - The axis.
  * @returns The frame.
  */
 export function longFrame(img: { w: number; h: number }, scene: { w: number; h: number }, at: [number, number], axis: ScrollAxis): Box {
-  const x = Math.max(0, Math.min(Math.round(at[0]), scene.w - 1));
-  const y = Math.max(0, Math.min(Math.round(at[1]), scene.h - 1));
-  // Along the axis the frame reaches the edge of the scene (the image is longer); across it the image's own size fits.
-  const w = axis === "x" ? scene.w - x : Math.min(img.w, scene.w - x);
-  const h = axis === "y" ? scene.h - y : Math.min(img.h, scene.h - y);
-  return { x, y, w: Math.max(1, w), h: Math.max(1, h) };
+  const along = (size: number, point: number) => {
+    const min = Math.round(size * MIN_LONG_FRAME_SHARE);
+    const start = Math.max(0, Math.min(Math.round(point), size - min));
+    return [start, size - start] as const;
+  };
+  const across = (size: number, own: number, point: number) => {
+    const len = Math.min(own, size);
+    return [Math.max(0, Math.min(Math.round(point), size - len)), len] as const;
+  };
+  const [x, w] = axis === "x" ? along(scene.w, at[0]) : across(scene.w, img.w, at[0]);
+  const [y, h] = axis === "y" ? along(scene.h, at[1]) : across(scene.h, img.h, at[1]);
+  return { x, y, w, h };
 }
 
 /**
@@ -371,8 +384,10 @@ export function wholeRange(z: Zone, e: ScrollingElement, max: number): [number, 
 }
 
 /**
- * «Заменить панораму» (card 18.2): other tiles behind the same frame; the frame, the position at the first show and the
- * zones inside stay — the checks report a zone left beyond the new panorama.
+ * «Заменить панораму» (card 18.2): other tiles behind the same frame. Across the axis the frame takes the size of the
+ * new panorama — the checks hold the two equal — and moves back into the scene if it now sticks out; along the axis the
+ * frame, the position at the first show and the zones inside stay, and the checks report a zone left beyond the new
+ * panorama.
  *
  * @param s - The scenario.
  * @param device - The device id.
@@ -382,9 +397,20 @@ export function wholeRange(z: Zone, e: ScrollingElement, max: number): [number, 
  * @returns The new scenario or `null`.
  */
 export function setTiles(s: Scenario, device: string, scene: string, element: string, tiles: readonly string[]): Scenario | null {
-  if (!tiles.length || !tiles.every((t) => s.media.some((m) => m.id === t))) return null;
+  const first = s.media.find((m) => m.id === tiles[0]);
+  if (!first || !tiles.every((t) => s.media.some((m) => m.id === t))) return null;
+  const v = s.variants.find((x) => x.id === device);
   return withElementScene(s, device, scene, element, (e, x) => {
     if (e.scroll === undefined || (e.tiles?.length === tiles.length && e.tiles.every((t, i) => t === tiles[i]))) return null;
-    return putElement(x, { ...e, tiles: [...tiles] });
+    const next: SceneElement = { ...e, tiles: [...tiles] };
+    const size = v ? shotSize(v) : null;
+    if (e.scroll === "y") {
+      next.w = first.w;
+      if (size) next.x = Math.max(0, Math.min(e.x, size.w - first.w));
+    } else {
+      next.h = first.h;
+      if (size) next.y = Math.max(0, Math.min(e.y, size.h - first.h));
+    }
+    return putElement(x, next);
   });
 }
