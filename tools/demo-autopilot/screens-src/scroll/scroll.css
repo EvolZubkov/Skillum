@@ -1,0 +1,28 @@
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1280px;height:800px;font:14px/1.4 "Segoe UI",Arial,sans-serif;color:#1d2433;background:#eef1f6;overflow:hidden;position:relative}
+.top{position:absolute;left:0;top:0;width:1280px;height:48px;background:#3b3f8f;color:#fff;display:flex;align-items:center;padding:0 20px;font-size:17px;font-weight:600}
+.top .u{margin-left:auto;font-size:13px;font-weight:400;opacity:.85;margin-right:16px}
+.top .out{height:30px;line-height:28px;padding:0 14px;border:1px solid rgba(255,255,255,.55);border-radius:6px;font-size:13px;font-weight:600}
+h1{position:absolute;left:40px;top:68px;font-size:22px;font-weight:600}
+.sub{position:absolute;left:40px;top:104px;color:#5b6475;font-size:13px}
+.head,.row{display:flex;align-items:center;height:44px;padding:0 14px}
+.head{position:absolute;left:40px;top:132px;width:1200px;background:#f6f8fb;border:1px solid #d6dbe4;border-radius:8px 8px 0 0;color:#5b6475;font-weight:600;font-size:13px}
+.c1{width:420px}.c2{width:170px}.c3{width:210px}.c4{width:220px}.c5{flex:1}
+#rows{position:absolute;left:40px;top:176px;width:1200px;height:528px;overflow-y:scroll;scrollbar-width:none;background:#fff;border:1px solid #d6dbe4;border-top:0;border-radius:0 0 8px 8px}
+#rows::-webkit-scrollbar{display:none}
+.row{border-bottom:1px solid #e6e9ef}
+.row .c1{font-weight:600;color:#1d2433}
+.row .c2,.row .c4{font-variant-numeric:tabular-nums;color:#3b4456}
+.st{display:inline-block;padding:0 8px;border-radius:10px;font-size:12px;line-height:20px;background:#e7f4ea;color:#1e7a3c}
+.st.w{background:#fff4dc;color:#946200}
+.st.n{background:#eceef3;color:#5b6475}
+.foot{position:absolute;left:40px;top:716px;color:#5b6475;font-size:13px}
+.card{position:absolute;left:40px;top:132px;width:760px;background:#fff;border:1px solid #d6dbe4;border-radius:8px;padding:24px 28px}
+.card dl{display:grid;grid-template-columns:200px 1fr;row-gap:14px}
+.card dt{color:#5b6475;font-size:13px;font-weight:600}
+.card dd{color:#1d2433}
+.side{position:absolute;left:840px;top:132px;width:400px;background:#fff;border:1px solid #d6dbe4;border-radius:8px;padding:18px 20px;color:#3b4456;font-size:13px}
+.side b{display:block;font-size:15px;color:#1d2433;margin-bottom:10px}
+.side p{margin-bottom:8px}
+.btn{position:absolute;height:36px;line-height:36px;padding:0 18px;border-radius:6px;background:#3b3f8f;color:#fff;font-weight:600;text-align:center}
+.btn.sec{background:#fff;color:#3b3f8f;border:1px solid #b9c3d1;line-height:34px}

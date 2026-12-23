@@ -93,18 +93,19 @@ export function seriesName(names: readonly string[], fallback = "Панорам�
  * The meta of a frame in the list of the stitching window: its size and how it joins the previous one.
  *
  * @param f - The frame.
- * @param before - The seam before it: its shift now, whether it is a gap and whether it is ambiguous and not chosen;
- * absent for a frame out of the series.
+ * @param before - The seam before it: its shift now (absent while there are no seams — the series is not analysed or
+ * nothing was found), whether it is a gap and whether it is ambiguous and not chosen; absent for a frame out of the
+ * series.
  * @param first - It is the first frame of the series.
- * @returns The words: «1920 × 1200 · сдвиг 360».
+ * @returns The words: «1920 × 1200 · сдвиг 360»; only the size without a seam.
  */
-export function frameMeta(f: Pick<SeriesFrame, "w" | "h">, before: { shift: number; gap: boolean; ambiguous: boolean } | undefined, first: boolean): string {
+export function frameMeta(f: Pick<SeriesFrame, "w" | "h">, before: { shift: number | undefined; gap: boolean; ambiguous: boolean } | undefined, first: boolean): string {
   const size = `${f.w} × ${f.h}`;
   if (first) return `${size} · первый`;
   if (!before) return `${size} · не в склейке`;
   if (before.gap) return `${size} · не перекрывается с предыдущим`;
   if (before.ambiguous) return `${size} · сдвиг неоднозначен`;
-  return `${size} · сдвиг ${before.shift}`;
+  return before.shift === undefined ? size : `${size} · сдвиг ${before.shift}`;
 }
 
 /**

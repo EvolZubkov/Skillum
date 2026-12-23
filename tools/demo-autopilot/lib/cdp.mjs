@@ -277,7 +277,8 @@ export class Page {
   /**
    * Presses a key, optionally with modifiers.
    *
-   * @param {string} key - The key, as `KeyboardEvent.key`: "Enter", "Escape", "Tab", "Delete", the arrows, "r".
+   * @param {string} key - The key, as `KeyboardEvent.key`: "Enter", "Escape", "Tab", "Delete", the arrows,
+   * "PageUp", "PageDown", "Home", "End", "r".
    * @param {{ ctrl?: boolean, shift?: boolean, alt?: boolean }} [m] - Modifiers.
    */
   async press(key, m = {}) {
@@ -291,6 +292,10 @@ export class Page {
       ArrowUp: { code: "ArrowUp", windowsVirtualKeyCode: 38 },
       ArrowRight: { code: "ArrowRight", windowsVirtualKeyCode: 39 },
       ArrowDown: { code: "ArrowDown", windowsVirtualKeyCode: 40 },
+      PageUp: { code: "PageUp", windowsVirtualKeyCode: 33 },
+      PageDown: { code: "PageDown", windowsVirtualKeyCode: 34 },
+      End: { code: "End", windowsVirtualKeyCode: 35 },
+      Home: { code: "Home", windowsVirtualKeyCode: 36 },
     }[key];
     const upper = key.length === 1 ? key.toUpperCase() : key;
     const info = named ?? { code: `Key${upper}`, windowsVirtualKeyCode: upper.charCodeAt(0), text: modifiers & 2 ? undefined : key };

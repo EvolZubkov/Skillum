@@ -169,6 +169,52 @@ describe("analyseSeries", () => {
     expect(a.seams[0].candidates.map((c) => c.shift)).toContain(150);
   });
 
+  it("keeps the area whole when its edge row is half covered and the step is longer than half of it", () => {
+    // A screenshot at 150 %: the bottom edge of the list falls in the middle of a pixel row, so the last row of the area
+    // is the list blended with the window. With a step of 120 over 200 px the middle rows have no partner, and the row
+    // right at that gap is compared with the blended one — it must not cut the area in two.
+    const frames = seriesOf(LIST, [0, 120, 240, 360, 480]);
+    const y = AREA.y + AREA.h - 1;
+    for (const f of frames) {
+      for (let x = AREA.x; x < AREA.x + AREA.w; x += 1) {
+        const i = (y * f.width + x) * 4;
+        for (let c = 0; c < 3; c += 1) f.data[i + c] = Math.round((f.data[i + c] + 236) / 2);
+      }
+    }
+    const a = analyseSeries(frames);
+    expect(a.kind).toBe("ok");
+    if (a.kind !== "ok") return;
+    expect(Math.abs(a.area.y - AREA.y)).toBeLessThanOrEqual(8);
+    expect(Math.abs(a.area.y + a.area.h - (AREA.y + AREA.h))).toBeLessThanOrEqual(8);
+    expect(a.seams.map((s) => s.shift)).toEqual([120, 120, 120, 120]);
+  });
+
+  it("takes in the blank margin of the list up to its edge, when a short last column leaves it far from the box", () => {
+    // The rows carry text only in the left 290 px; the right 50 px of the list are its blank background up to the window,
+    // more than the old reach of 24 px.
+    const list = listOf(AREA.w, 1000, 11);
+    fill(list, { x: 290, y: 0, w: AREA.w - 290, h: 1000 }, 250);
+    const frames = seriesOf(list, POS);
+    // No scroll bar and no clock: the box of changes ends where the text ends, 50 px short of the list's edge.
+    for (const f of frames) { fill(f, { x: AREA.x + AREA.w, y: AREA.y, w: SCREEN.w - AREA.x - AREA.w, h: AREA.h }, 236); fill(f, { x: 380, y: 4, w: 14, h: 8 }, 236); }
+    const a = analyseSeries(frames);
+    expect(a.kind).toBe("ok");
+    if (a.kind !== "ok") return;
+    expect(Math.abs(a.area.x + a.area.w - (AREA.x + AREA.w))).toBeLessThanOrEqual(6);
+  });
+
+  it("keeps the old reach over a margin that runs into no edge: the list on a background of its own colour", () => {
+    const list = listOf(AREA.w, 1000, 11);
+    fill(list, { x: 290, y: 0, w: AREA.w - 290, h: 1000 }, 250);
+    const frames = seriesOf(list, POS);
+    // The window right of the list has the list's colour and no scroll bar: nothing tells where the list ends.
+    for (const f of frames) { fill(f, { x: AREA.x + AREA.w, y: AREA.y, w: SCREEN.w - AREA.x - AREA.w, h: AREA.h }, 250); fill(f, { x: 380, y: 4, w: 14, h: 8 }, 236); }
+    const a = analyseSeries(frames);
+    expect(a.kind).toBe("ok");
+    if (a.kind !== "ok") return;
+    expect(a.area.x + a.area.w).toBeLessThanOrEqual(AREA.x + 290 + 24 + 4);
+  });
+
   it("finds a horizontal series by its axis", () => {
     const frames = seriesOf(LIST, POS).map(transposePixels);
     const a = analyseSeries(frames);

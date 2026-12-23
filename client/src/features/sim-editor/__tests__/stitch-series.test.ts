@@ -41,6 +41,8 @@ describe("слова окна склейки (карточки 18.7, 18.8)", () 
     expect(frameMeta(f("x"), { shift: 720, gap: true, ambiguous: false }, false)).toBe("1920 × 1200 · не перекрывается с предыдущим");
     expect(frameMeta(f("x"), { shift: 360, gap: false, ambiguous: true }, false)).toBe("1920 × 1200 · сдвиг неоднозначен");
     expect(frameMeta(f("x"), undefined, false)).toBe("1920 × 1200 · не в склейке");
+    // The series is not stitched yet, or the analysis found nothing: no seam, no words about a shift.
+    expect(frameMeta(f("x"), { shift: undefined, gap: false, ambiguous: false }, false)).toBe("1920 × 1200");
     expect(seamLabel(7, 360)).toBe("кадр 7 · сдвиг 360");
     expect(seamLabel(9, 720, { after: 6, from: 2952, length: 288 })).toBe("кадр 9 · разрыв 288 px");
   });
