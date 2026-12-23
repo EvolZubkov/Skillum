@@ -24,7 +24,10 @@ the fixture only, and the bundles are removed after the checks unless ``--keep``
 
 Usage::
 
-    python acceptance/win_gui_walkthrough.py OUT_DIR [--keep]
+    python acceptance/win_gui_walkthrough.py OUT_DIR [--keep] [--dist FOLDER]
+
+``--dist`` runs the unpacked delivery ``skillum-recorder-win.zip`` (``pythonw.exe
+recorder.pyz``) with no installed Python in ``PATH``: the smoke run of stage R6.
 
 Module: acceptance.win_gui_walkthrough
 """
@@ -45,7 +48,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 sys.path.insert(0, HERE)
 
-from bundle_check import count_color, frame_pixels, load, report, wait_file  # noqa: E402
+from bundle_check import count_color, frame_pixels, load, recorder_command, report, wait_file  # noqa: E402
 from win_walkthrough import INPUT, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, Abort, Driver, user32  # noqa: E402
 
 from skillum_recorder import layout as L  # noqa: E402
@@ -191,10 +194,20 @@ class Gui(Driver):
         self._send(up)
 
 
+COMMAND, COMMAND_ENV = recorder_command(sys.argv)
+
+#: Recorder processes of this run, to show their output when a step times out.
+LAUNCHED: List[subprocess.Popen] = []
+
+
 def launch(out_dir: str, name: str) -> subprocess.Popen:
     env = dict(os.environ, PYTHONIOENCODING="utf-8", APPDATA=os.path.join(out_dir, "appdata"))
-    return subprocess.Popen([sys.executable, "-m", "skillum_recorder", "--out", out_dir, "--name", name],
+    env.update(COMMAND_ENV)
+    env = {k: v for k, v in env.items() if v != "" or k == "PATH"}
+    proc = subprocess.Popen(COMMAND + ["--out", out_dir, "--name", name],
                             cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
+    LAUNCHED.append(proc)
+    return proc
 
 
 def finish(proc: subprocess.Popen) -> str:
@@ -458,6 +471,11 @@ def main() -> int:
             problems += run(out_dir, v)
     except Abort as error:
         print("Прогон остановлен:", error)
+        return 3
+    except TimeoutError as error:
+        print("Прогон остановлен:", error)
+        for proc in LAUNCHED:
+            print("-- recorder output:\n" + finish(proc))
         return 3
     finally:
         if not keep:

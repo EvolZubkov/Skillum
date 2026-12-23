@@ -41,6 +41,8 @@
 | `backends/x11ui.py` | Окна X11: выбор цели, плавающая панель и полоска, рамка записи |
 | `backends/xlib.py` | Объявления `libX11`, `libXtst`, `libXrandr` |
 | `backends/fake.py` | Поддельный источник для тестов и демонстраций |
+| `__main__.py` | Точка входа; без консоли (`pythonw.exe`) пишет вывод в `recorder.log` рядом с настройками и показывает сбой окном сообщения |
+| `build.py` (рядом с пакетом) | Сборка поставки: `recorder.pyz`, ярлык Linux, урезанный embeddable Python для Windows |
 
 ## Запуск
 
@@ -73,6 +75,40 @@ Ctrl+Shift+Alt+D или Enter заканчивает запись. Перехв�
 
 Без библиотеки `libXtst` (XRecord) рекордер снимает кадры без мыши и клавиатуры и говорит об этом при запуске.
 В сеансе Wayland запись пока недоступна: урезанный режим через портал появится на этапе Р7.
+
+## Поставка
+
+```text
+npm run sim:recorder:build                            всё в out/sim-recorder/
+python tools/sim-recorder/build.py --no-win           только recorder.pyz и ярлык Linux
+python tools/sim-recorder/build.py --embed <папка>    embeddable уже распакован, без скачивания
+```
+
+| Файл | Для кого | Как запустить |
+| --- | --- | --- |
+| `recorder.pyz` | Linux, Windows с Python 3.9 и новее | `python3 recorder.pyz` |
+| `skillum-recorder.desktop` | Linux | Положить в одну папку с `recorder.pyz` и открыть; KDE спросит, доверять ли ярлыку |
+| `skillum-recorder-win.zip` | Windows без Python | Распаковать в любую папку, запустить `record.cmd` |
+
+Embeddable Python 3.15 (amd64) берётся через Python Install Manager (`py install --target`), который проверяет
+подпись индекса python.org, и кладётся в `out/sim-recorder/cache/`. Сборка для Windows поэтому идёт на Windows.
+
+Урезание выводится из импортов: сам embeddable импортирует все модули рекордера и все модули, названные в его
+операторах импорта, в том числе внутри функций, и отложенные импорты Python 3.15. Остаётся то, что попало в
+`sys.modules`, целыми пакетами верхнего уровня, плюс `encodings`. Модули, которые спецификация убирает, хотя
+стандартная библиотека подхватывает их при наличии (`_hashlib`, `_ssl`, `_sqlite3`, `_decimal`, `_lzma`, `_bz2`,
+`_zstd`), отбрасываются. DLL остаются, если их импортирует оставленный модуль. В конце урезанная среда ещё раз
+импортирует все модули рекордера, и сборка падает, если какой-то не загрузился.
+
+Дымовой прогон собранной поставки — те же приёмочные проходы с ключом `--dist`:
+
+```text
+python acceptance/win_gui_walkthrough.py <папка> --dist <распакованный skillum-recorder>
+docker exec simrec-kde python3 /w/tools/sim-recorder/acceptance/x11_gui_walkthrough.py /tmp/r6 --dist /w/out/sim-recorder/recorder.pyz
+```
+
+На Windows поставка запускается без Python в `PATH` и без переменных `PYTHON*`. Файл `python315._pth` и так
+отгораживает её от установленного Python и реестра.
 
 ## Приёмка на Windows
 

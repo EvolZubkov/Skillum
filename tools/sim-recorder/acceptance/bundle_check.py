@@ -22,6 +22,28 @@ from schema_check import errors, load_schema  # noqa: E402
 
 Rect = Tuple[int, int, int, int]
 
+#: ``--dist <path>`` of a walkthrough: the built delivery to run instead of the sources.
+DIST_FLAG = "--dist"
+
+
+def recorder_command(argv: List[str]) -> Tuple[List[str], Dict[str, str]]:
+    """Return the command prefix that starts the recorder and the environment changes.
+
+    Without ``--dist`` the sources run with this interpreter. ``--dist <folder>`` runs the
+    unpacked Windows delivery (``pythonw.exe recorder.pyz``) with no trace of an installed
+    Python in the environment; ``--dist <file>.pyz`` runs ``recorder.pyz`` with ``python3``.
+    """
+    if DIST_FLAG not in argv:
+        return [sys.executable, "-m", "skillum_recorder"], {}
+    dist = os.path.abspath(argv[argv.index(DIST_FLAG) + 1])
+    if dist.endswith(".pyz"):
+        return ["python3", dist], {}
+    path = os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep)
+                           if p and "python" not in p.lower())
+    env = {name: "" for name in os.environ if name.upper().startswith("PYTHON") and name.upper() != "PYTHONIOENCODING"}
+    env["PATH"] = path
+    return [os.path.join(dist, "pythonw.exe"), os.path.join(dist, "recorder.pyz")], env
+
 
 def wait_file(path: str, timeout: float = 15.0) -> dict:
     """Wait until a JSON file appears and parses; return its content."""

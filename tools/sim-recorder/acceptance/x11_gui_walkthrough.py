@@ -23,6 +23,9 @@ Usage, from the repository root on the host::
 
     docker exec simrec-kde python3 /w/tools/sim-recorder/acceptance/x11_gui_walkthrough.py /tmp/r5
 
+``--dist <path>/recorder.pyz`` runs the built ``recorder.pyz`` instead of the sources: the
+smoke run of stage R6.
+
 Module: acceptance.x11_gui_walkthrough
 """
 
@@ -41,7 +44,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 sys.path.insert(0, HERE)
 
-from bundle_check import count_color, frame_pixels, load, report, wait_file  # noqa: E402
+from bundle_check import count_color, frame_pixels, load, recorder_command, report, wait_file  # noqa: E402
 
 from skillum_recorder import layout as L  # noqa: E402
 from skillum_recorder import style as S  # noqa: E402
@@ -187,12 +190,22 @@ def fixture_rect(window: int) -> Rect:
     return conn.client_rect(window, attrs)
 
 
+COMMAND, COMMAND_ENV = recorder_command(sys.argv)
+
+#: Recorder processes of this run, to show their output when a step times out.
+LAUNCHED: List[subprocess.Popen] = []
+
+
 def launch(out_dir: str, name: str) -> subprocess.Popen:
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1",
                XDG_CONFIG_HOME=os.path.join(out_dir, "config"))
-    return subprocess.Popen([sys.executable, "-m", "skillum_recorder", "--out", out_dir, "--name", name],
+    env.update(COMMAND_ENV)
+    env = {k: v for k, v in env.items() if v != "" or k == "PATH"}
+    proc = subprocess.Popen(COMMAND + ["--out", out_dir, "--name", name],
                             cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                             encoding="utf-8")
+    LAUNCHED.append(proc)
+    return proc
 
 
 def finish(proc: subprocess.Popen) -> str:
@@ -466,6 +479,11 @@ def main() -> int:
         for run in (run_window, run_region, run_screen):
             print("==", run.__name__)
             problems += run(out_dir, v)
+    except TimeoutError as error:
+        print("Прогон остановлен:", error)
+        for proc in LAUNCHED:
+            print("-- recorder output:\n" + finish(proc))
+        return 3
     finally:
         if not keep:
             for name in os.listdir(out_dir):
