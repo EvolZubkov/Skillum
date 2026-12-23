@@ -16,7 +16,7 @@
 3. на холсте сцены — новый переход протягивается от зоны к выходу, существующий переносится или убирается.
 
 **Когда.** Сразу после согласования. Ветка `sim-transitions` от `main` (`2b0dcd59`), рабочее дерево
-`C:\Repositories\skill'ум\test-builder-sim-transitions`.
+`C:\Repositories\skillum\test-builder-sim-transitions`.
 
 **Карточки** ([editor-screens.md](../specs/sim-scenario/editor-screens.md)):
 

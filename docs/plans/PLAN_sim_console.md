@@ -18,7 +18,7 @@
 К1 и К2.
 
 **Когда.** После согласования этого плана. Ветка `sim-console-k0` от `main` (`201c9e10`), рабочее дерево
-`C:\Repositories\skill'ум\test-builder-sim-console`.
+`C:\Repositories\skillum\test-builder-sim-console`.
 
 **Основа.** Решения владельца К-1…К-12 (2026-12-14 и 2026-12-22, раздел 1). Контракт сценария версии 3
 ([exchange-format.md](../specs/sim-scenario/exchange-format.md)), контракт результата
