@@ -148,6 +148,10 @@ export function textCss(style: TextStyle, height: number, trailing = 0): CssReco
  * The CSS of one frame state: border colour and width, background. With a band at the right edge the background stops
  * short of it, so the screenshot shows through there; the border still goes round the whole place.
  *
+ * The background is painted inside the border only and never repeats: a transparent border then shows the border drawn
+ * on the screenshot, and the gradient of the band cannot tile into the border area (it used to cover the screenshot's
+ * border and leave a stroke over the band). Longhands, not the `background` shorthand, which would reset the clip.
+ *
  * @param frame - The state.
  * @param band - The band the background leaves open and the width of the place, stage pixels (decision 144).
  * @returns The properties.
@@ -158,10 +162,15 @@ export function frameCss(frame: FrameState, band?: { trailing: number; width: nu
   // The background fills the padding box, inside the border: the band is measured from its right edge. Pixel stops,
   // not `calc()`, so the value is the same in every engine that reads it.
   const stop = band && band.trailing > 0 ? Math.max(0, band.width - 2 * border - band.trailing) : null;
+  const banded = stop !== null && bg !== "transparent";
   return {
     borderColor: frame.borderColor ?? "transparent",
     borderWidth: `${border}px`,
-    background: stop !== null && bg !== "transparent" ? `linear-gradient(to right, ${bg} ${stop}px, transparent ${stop}px)` : bg,
+    backgroundColor: banded ? "transparent" : bg,
+    backgroundImage: banded ? `linear-gradient(to right, ${bg} ${stop}px, transparent ${stop}px)` : "none",
+    backgroundClip: "padding-box",
+    backgroundOrigin: "padding-box",
+    backgroundRepeat: "no-repeat",
   };
 }
 
