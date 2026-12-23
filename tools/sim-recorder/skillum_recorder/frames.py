@@ -4,7 +4,8 @@ The recorder polls the target every ``poll`` milliseconds. :class:`FrameSelector
 every polled frame and picks the ones that the signals of the specification select
 (section 5 of ``recorder.md``): the start frame, a frame after the screen settled, a timer
 frame. It also keeps a short ring buffer so that a click or a key can be paired with the
-last frame captured BEFORE it, which is what the user was looking at.
+last frame captured BEFORE it, which is what the user was looking at. Frames of a wheel
+scroll series (trigger ``scroll``) are saved by the session, not by the selector.
 
 "Screen settled" means that no NEW image appeared for ``settle_ms``. An image seen during
 the last :data:`REPEAT_MS` is not new: a blinking text cursor, a looping spinner or a
@@ -31,6 +32,7 @@ TRIGGER_TIMER = "timer"
 TRIGGER_CLICK = "click"
 TRIGGER_HOTKEY = "hotkey"
 TRIGGER_KEY = "key"
+TRIGGER_SCROLL = "scroll"
 
 Rect = Tuple[int, int, int, int]
 """A rectangle ``(x, y, w, h)`` in physical pixels."""

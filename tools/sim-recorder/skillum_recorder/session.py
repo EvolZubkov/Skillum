@@ -6,6 +6,12 @@ session turns coordinates into frame coordinates, pairs clicks and keys with the
 captured before them, honours pause, and reports the warnings the panel shows
 (``obscured``, ``overflow``, black frame).
 
+A wheel scroll inside the target is material for a panorama (step 10 of the scenario
+track), so its frames must overlap: every wheel event saves the frame before it, and while a
+series lasts (less than :data:`SCROLL_SERIES_MS` since the last notch) every polled frame
+with an image not saved yet is saved too, with the trigger ``scroll``. The "screen settled"
+signal still picks the frame after the series.
+
 All times are milliseconds on one monotonic clock that starts at the beginning of the
 recording; the caller owns the clock, which keeps the session testable.
 
@@ -21,6 +27,7 @@ from .frames import (
     TRIGGER_CLICK,
     TRIGGER_HOTKEY,
     TRIGGER_KEY,
+    TRIGGER_SCROLL,
     Frame,
     FrameSelector,
 )
@@ -29,6 +36,9 @@ from .keys import KeyClassifier
 
 #: Warning kinds the panel shows, in the order of the tooltip list.
 WARNING_KINDS = ("obscured", "overflow", "black")
+
+#: A wheel scroll series lasts while notches come closer than this; its frames are saved.
+SCROLL_SERIES_MS = 600
 
 
 @dataclass
@@ -70,6 +80,8 @@ class RecordingSession:
         self._active_ms = 0
         self._resumed_at: Optional[int] = start_t
         self._warnings: Dict[str, List[int]] = {}
+        #: Time of the last wheel notch inside the target while a scroll series lasts.
+        self._last_wheel: Optional[int] = None
 
     # -- frames ---------------------------------------------------------------------------
 
@@ -84,6 +96,12 @@ class RecordingSession:
         for pick in self.selector.observe(frame):
             frame_id = self.recording.save_frame(pick.frame, pick.trigger)
             self._note_warnings(pick.frame, frame_id)
+        if self._last_wheel is not None:
+            if frame.t - self._last_wheel < SCROLL_SERIES_MS:
+                # An image already saved keeps its frame: the journal drops repeats.
+                self._note_warnings(frame, self.recording.save_frame(frame, TRIGGER_SCROLL))
+            else:
+                self._last_wheel = None
         self._close_text(self.classifier.tick(frame.t))
         self._refresh_warnings(frame)
 
@@ -157,8 +175,10 @@ class RecordingSession:
     def wheel(self, t: int, sx: int, sy: int, dx: int, dy: int) -> None:
         """Record a scroll of the mouse wheel.
 
-        The event points at the saved frame showing the screen before the scroll, if any;
-        scrolling itself saves no frame, the "screen settled" signal does after it.
+        A scroll inside the target saves the frame before it, as a click does, and starts or
+        continues a scroll series: until :data:`SCROLL_SERIES_MS` pass without a notch,
+        :meth:`observe` saves every new image, so the frames of the series overlap. The event
+        points at the frame before it; a scroll outside the target has no frame.
 
         Args:
             t: Time of the scroll.
@@ -172,10 +192,13 @@ class RecordingSession:
         frame, x, y, inside = self._local(t, sx, sy)
         if frame is None:
             return
-        frame_id = self.recording.find(frame) or self.recording.last_frame_id()
+        frame_id = None
+        if inside:
+            frame_id = self._save_before(t, TRIGGER_SCROLL)
+            self._last_wheel = t
         self.recording.add_event({
             "t": t, "type": "wheel", "dx": dx, "dy": dy, "x": x, "y": y,
-            "inside": inside, "frame": frame_id if inside else None,
+            "inside": inside, "frame": frame_id,
         })
 
     def key_down(self, t: int, name: str, modifiers: FrozenSet[str] = frozenset(), char: Optional[str] = None) -> None:
@@ -241,6 +264,7 @@ class RecordingSession:
             return
         self._close_text(self.classifier.flush(t))
         self.paused = True
+        self._last_wheel = None
         if self._resumed_at is not None:
             self._active_ms += t - self._resumed_at
         self._resumed_at = None
@@ -269,6 +293,7 @@ class RecordingSession:
         """
         self._close_text(self.classifier.flush(t))
         self.selector.reset()
+        self._last_wheel = None
         self._warnings.clear()
         self.recording.add_event({"t": t, "type": "target", "target": target, "title": title})
 

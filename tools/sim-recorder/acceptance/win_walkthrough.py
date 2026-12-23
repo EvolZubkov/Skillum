@@ -4,7 +4,9 @@ The driver starts the fixture (``win_fixture.py``) and the recorder in the termi
 chooses the target with the "snap" hotkey, walks through the fixture with ``SendInput``
 (text, Tab, a drop-down list, the menu, the "Save as" dialog, a mark, a foreign
 notification over the window, a message box, the wheel), ends with the "done" hotkey and
-checks the bundle against the plan's acceptance list.
+checks the bundle against the plan's acceptance list. The wheel scrolls the list in three
+bursts: each notch must point at the frame before it, and the series must leave a frame for
+every position the list passed (trigger ``scroll``), while the text cursor blinks.
 
 It takes over the mouse and the keyboard for about half a minute. Every keystroke is
 sent only while the fixture is in the foreground; otherwise the run stops.
@@ -187,8 +189,8 @@ def walk(out_dir: str, extra: list) -> str:
         time.sleep(1.5)
         driver.press("Enter")
         time.sleep(1.0)
-        # The text cursor blinks in the field while the list scrolls: the screen never stays
-        # unchanged for 600 ms, yet the settled frame after the scroll must be saved.
+        # The text cursor blinks in the field while the list scrolls: the series must save every
+        # position of the list, and the screen after the last notch must be in the recording.
         driver.click(*ctl["entry"])
         time.sleep(0.8)
         for _ in range(3):
@@ -215,11 +217,14 @@ def check(bundle: str) -> list:
     enters = [e for e in events if e["type"] == "key" and e["keys"] == "Enter"]
     box = by_id.get(enters[-1].get("frame")) if enters else None
     wheels = [e for e in events if e["type"] == "wheel" and e.get("inside")]
-    after = [f for f in frames if wheels and f["trigger"] == "settle" and f["t"] > wheels[-1]["t"]]
+    series = [f for f in frames if f["trigger"] == "scroll"]
+    after = [f for f in frames if wheels and f["trigger"] in ("scroll", "settle") and f["t"] > wheels[-1]["t"]]
     checks = [("message box: in the frame or flagged overflow",
                box is not None and (box["overflow"] or any(w["kind"] == "dialog" for w in box["windows"]))),
               ("the wheel scrolled the list: %d events inside" % len(wheels), len(wheels) >= 3),
-              ("a settled frame after the scroll, with the text cursor blinking", bool(after))]
+              ("every notch points at the frame before it", bool(wheels) and all(e.get("frame") in by_id for e in wheels)),
+              ("the scroll series saved %d frames" % len(series), len(series) >= 3),
+              ("a frame of the list after the last notch, with the text cursor blinking", bool(after))]
     return report(data, checks + common(data, names, {"menu", "dialog", "popup"}))
 
 

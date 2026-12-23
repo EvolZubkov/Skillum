@@ -61,7 +61,7 @@
         "id": { "type": "integer", "minimum": 1 },
         "file": { "type": "string" },
         "t": { "type": "integer", "minimum": 0 },
-        "trigger": { "enum": ["start", "settle", "timer", "click", "key", "hotkey"] },
+        "trigger": { "enum": ["start", "settle", "timer", "click", "key", "scroll", "hotkey"] },
         "size": {
           "type": "object",
           "required": ["w", "h"],
