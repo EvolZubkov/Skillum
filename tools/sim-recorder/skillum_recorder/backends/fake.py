@@ -64,6 +64,7 @@ class FakeBackend(Backend):
         )
         self._painted: Dict[int, bytes] = {}
         self._end = script.get("end", self._screens[-1]["t"] + 1000 if self._screens else 0)
+        self.selected: Optional[str] = None
 
     @classmethod
     def from_file(cls, path: str, poll_ms: int = 200) -> "FakeBackend":
@@ -80,7 +81,17 @@ class FakeBackend(Backend):
     def capture(self) -> Dict[str, Any]:
         info = {"target": "window", "title": "Test", "dpr": 1, "mode": "full"}
         info.update(self.script.get("capture", {}))
+        if self.selected is not None:
+            info["target"] = self.selected
         return info
+
+    def select_target(self, kind: str, rect: Any, hwnd: Optional[int]) -> None:
+        """Take the target the picker chose (the interface tests); the script plays on."""
+        self.selected = kind
+
+    def frame_rect(self) -> Any:
+        """Return the rectangle of the frames: the script's origin and size."""
+        return (self.origin[0], self.origin[1], self.width, self.height)
 
     def busy_hotkeys(self) -> List[str]:
         return list(self.script.get("busy", []))

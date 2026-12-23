@@ -83,13 +83,27 @@ class Recorder:
     Args:
         backend: The platform layer.
         session: The session to feed.
-        on_hotkey: Called with the hotkey letter after the recorder handled it.
+        on_hotkey: Called with the hotkey letter and its time after the recorder handled it.
+        commands: Carry out the hotkeys here (the terminal mode). The interface passes
+            ``False`` and carries them out itself through ``on_hotkey``: there "change
+            target" opens the picker and "done" shows the saving state.
+        ignore: Tells whether a screen point lies on a window of the recorder itself;
+            clicks and scrolling there are not part of the walkthrough.
     """
 
-    def __init__(self, backend: Backend, session: RecordingSession, on_hotkey: Optional[Callable[[str], None]] = None) -> None:
+    def __init__(
+        self,
+        backend: Backend,
+        session: RecordingSession,
+        on_hotkey: Optional[Callable[[str, int], None]] = None,
+        commands: bool = True,
+        ignore: Optional[Callable[[int, int], bool]] = None,
+    ) -> None:
         self.backend = backend
         self.session = session
         self.on_hotkey = on_hotkey
+        self.commands = commands
+        self.ignore = ignore
         self.done = False
         self.target_closed = False
         #: Lines for the terminal mode about what just happened, oldest first.
@@ -106,6 +120,8 @@ class Recorder:
     def dispatch(self, event: Any) -> None:
         """Route one input event to the session or to a recorder command."""
         s = self.session
+        if event.kind in (CLICK, WHEEL) and self.ignore is not None and self.ignore(event.x, event.y):
+            return
         if event.kind == CLICK:
             s.click(event.t, event.x, event.y, event.button, event.double)
         elif event.kind == WHEEL:
@@ -118,6 +134,9 @@ class Recorder:
             s.pause(event.t)
             self.target_closed = True
             self.notices.append(TARGET_CLOSED_NOTICE)
+        elif event.kind == HOTKEY and not self.commands:
+            if self.on_hotkey:
+                self.on_hotkey(event.name, event.t)
         elif event.kind == HOTKEY:
             if event.name == "S":
                 s.mark(event.t)
@@ -128,7 +147,7 @@ class Recorder:
             elif event.name == "T":
                 self._retarget(event.t)
             if self.on_hotkey:
-                self.on_hotkey(event.name)
+                self.on_hotkey(event.name, event.t)
 
     def _retarget(self, t: int) -> None:
         info = self.backend.retarget()
@@ -140,6 +159,10 @@ class Recorder:
             self.target_closed = False
             self.session.resume(t)
         self.notices.append("Новая цель: %s" % (info.get("title") or "без заголовка"))
+
+    def bundle_path(self, out_dir: str) -> str:
+        """Return the path the bundle of this recording is built at."""
+        return os.path.join(out_dir, self.session.recording.meta["name"] + BUNDLE_SUFFIX)
 
     def finish(self, out_dir: str) -> BundleInfo:
         """End the session and build the bundle next to the working folder.
@@ -154,9 +177,7 @@ class Recorder:
             OSError: When the bundle cannot be written; the working folder stays.
         """
         self.session.finish(self.backend.now())
-        recording = self.session.recording
-        out_path = os.path.join(out_dir, recording.meta["name"] + BUNDLE_SUFFIX)
-        return build_bundle(recording.workdir.path, out_path)
+        return build_bundle(self.session.recording.workdir.path, self.bundle_path(out_dir))
 
 
 def _stdin_waiter() -> threading.Event:

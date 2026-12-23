@@ -1,10 +1,10 @@
 """Command line of the recorder (subsection 6.3 of ``recorder.md``).
 
-Windows (stage R2) and Linux X11 (stage R3) have platform layers; the floating panel comes
-in stage R4, so for now the interface is the terminal mode everywhere. The target window is chosen by pointing
-at it and pressing Enter in the terminal or the "snap" hotkey. On a system without a
-platform layer the command exits with code 2. ``--fake`` replays a script instead of the
-screen (tests and demos).
+On Windows the recorder opens its interface (stage R4): the picker over a frozen screen,
+then the floating panel. ``--no-gui`` and Linux X11 (until stage R5) use the terminal
+mode: the target window is chosen by pointing at it and pressing Enter in the terminal or
+the "snap" hotkey. On a system without a platform layer the command exits with code 2.
+``--fake`` replays a script instead of the screen (tests and demos).
 
 Module: skillum_recorder.cli
 """
@@ -79,8 +79,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         backend = FakeBackend.from_file(args.fake, poll_ms=args.poll)
         run_terminal(backend, options_from(args), out_dir, args.name, args.poll, stop=threading.Event())
         return 0
+    if sys.platform == "win32" and not args.no_gui:
+        return run_windows_gui(args, out_dir)
     if args.region:
-        print("Цель «Область» появится вместе с панелью записи (этап Р4). Сейчас: окно или --screen.", file=sys.stderr)
+        print(REGION_NEEDS_GUI, file=sys.stderr)
         return 2
     backend = open_backend(args)
     if backend is None:
@@ -93,6 +95,47 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 1
         backend.select(window)
         run_terminal(backend, options_from(args), out_dir, args.name, args.poll)
+    finally:
+        backend.close()
+    return 0
+
+
+#: ``--region`` in the terminal mode: a region is drawn with the mouse on the picker.
+REGION_NEEDS_GUI = "Область обводится мышью при выборе цели, в терминальном режиме её нет. Запустите без --no-gui."
+
+
+def run_windows_gui(args: argparse.Namespace, out_dir: str) -> int:
+    """Record with the interface on Windows.
+
+    The command-line switches only preset the picker: ``--region`` or ``--screen`` choose
+    the mode, ``--text`` and ``--every`` the parameters; the author can still change them.
+
+    Args:
+        args: Parsed arguments.
+        out_dir: Folder of recordings.
+
+    Returns:
+        The exit code.
+    """
+    from .backends import winui
+    from .backends.win32 import Win32Backend
+    from .gui import Controller
+
+    settings = config.load_settings()
+    if args.region:
+        settings.mode = "region"
+    elif args.screen:
+        settings.mode = "screen"
+    if args.text:
+        settings.text = True
+    if args.every:
+        settings.every_ms = int(args.every * 1000)
+    backend = Win32Backend(grow=args.grow)
+    try:
+        def factory(surface):
+            return Controller(backend, surface, options_from(args), out_dir, settings, config.save_settings, args.name)
+
+        winui.run(factory, settings, config.save_settings, args.poll)
     finally:
         backend.close()
     return 0

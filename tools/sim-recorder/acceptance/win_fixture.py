@@ -3,7 +3,8 @@
 It has what a walkthrough of a real system has, with content we control: a native menu
 bar (``#32768`` menus), the native "Save as" dialog (``#32770``), a drop-down list (a popup
 window of its own), a text field and a button. With ``--toast`` it is instead a foreign
-"notification" that lies over another window.
+"notification" that lies over another window; with ``--fullscreen`` it covers its monitor,
+so that a recording of the whole screen shows nothing but the fixture.
 
 The window reports the screen positions of its controls into a JSON file, in physical
 pixels, so the driver can click them at any display scale.
@@ -28,6 +29,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--report", required=True, help="JSON file for control positions")
     parser.add_argument("--toast", action="store_true", help="be a topmost notification instead")
+    parser.add_argument("--fullscreen", action="store_true", help="cover the whole monitor (the screen target)")
     parser.add_argument("--x", type=int, default=200)
     parser.add_argument("--y", type=int, default=200)
     args = parser.parse_args()
@@ -44,6 +46,8 @@ def main() -> None:
         return
     root.title(TITLE)
     root.geometry("+%d+%d" % (args.x, args.y))
+    if args.fullscreen:
+        root.attributes("-fullscreen", True)
     menubar = tk.Menu(root)
     file_menu = tk.Menu(menubar, tearoff=False)
     file_menu.add_command(label="Открыть…")

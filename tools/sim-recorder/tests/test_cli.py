@@ -37,9 +37,9 @@ class CliTest(unittest.TestCase):
         with mock.patch("sys.platform", "sunos5"):
             self.assertEqual(self.run_main("--out", self.dir), 2)
 
-    def test_region_waits_for_the_panel(self) -> None:
+    def test_region_needs_the_picker(self) -> None:
         with mock.patch("sys.platform", "win32"):
-            self.assertEqual(self.run_main("--region", "--out", self.dir), 2)
+            self.assertEqual(self.run_main("--region", "--no-gui", "--out", self.dir), 2)
 
     def test_recover(self) -> None:
         os.makedirs(os.path.join(self.dir, "старая.recording", "frames"))

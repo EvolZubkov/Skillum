@@ -10,7 +10,7 @@ Module: skillum_recorder.ui_model
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from . import texts
 from .texts import MODE_REGION, MODE_SCREEN, MODE_WINDOW
@@ -37,11 +37,14 @@ class Settings:
         mode: Last target mode.
         text: Record typed text.
         every_ms: Timer interval, ``0`` = off.
+        panel: Where the author dragged the panel: the centre of its card and its top
+            edge, in screen pixels; ``None`` = top centre of the target's screen.
     """
 
     mode: str = MODE_WINDOW
     text: bool = False
     every_ms: int = 0
+    panel: Optional[Tuple[int, int]] = None
 
 
 @dataclass

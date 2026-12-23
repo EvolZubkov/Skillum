@@ -48,7 +48,11 @@ def load_settings(path: Optional[str] = None) -> Settings:
     except (OSError, ValueError):
         return Settings()
     defaults = Settings()
+    panel = data.get("panel")
+    if not (isinstance(panel, list) and len(panel) == 2 and all(isinstance(v, int) for v in panel)):
+        panel = None
     return Settings(
+        panel=tuple(panel) if panel else None,
         mode=data.get("mode", defaults.mode) if data.get("mode") in ("window", "region", "screen") else defaults.mode,
         text=bool(data.get("text", defaults.text)),
         every_ms=int(data.get("every_ms", defaults.every_ms)) if isinstance(data.get("every_ms"), int) else defaults.every_ms,

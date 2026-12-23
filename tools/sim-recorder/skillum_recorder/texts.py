@@ -217,6 +217,11 @@ def no_access_reason(folder: str) -> str:
     return "Нет доступа к папке «%s»" % folder
 
 
+def write_failed_reason(detail: str) -> str:
+    """Return ``Не удалось записать файл: <причина системы>``."""
+    return "Не удалось записать файл: " + detail
+
+
 def kept_line(frames: int) -> str:
     """Return ``23 кадра остались в папке записи`` (``1 кадр остался``)."""
     verb = "остался" if plural(frames, "1", "2", "5") == "1" else "остались"

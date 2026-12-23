@@ -58,16 +58,17 @@ class RecordingSession:
     Args:
         recording: The journal to write to.
         options: Signals and options.
+        start_t: Backend time the recording starts at: the panel timer counts from it.
     """
 
-    def __init__(self, recording: Recording, options: SessionOptions) -> None:
+    def __init__(self, recording: Recording, options: SessionOptions, start_t: int = 0) -> None:
         self.recording = recording
         self.options = options
         self.selector = FrameSelector(options.settle_ms, options.every_ms, options.ring_ms)
         self.classifier = KeyClassifier(record_text=options.text)
         self.paused = False
         self._active_ms = 0
-        self._resumed_at: Optional[int] = 0
+        self._resumed_at: Optional[int] = start_t
         self._warnings: Dict[str, List[int]] = {}
 
     # -- frames ---------------------------------------------------------------------------

@@ -28,7 +28,7 @@ from ctypes import wintypes
 from typing import Any, Deque, Dict, List, Optional, Set, Tuple
 
 from ..frames import Frame, Rect
-from ..geometry import StackWindow, compose
+from ..geometry import Layout, StackWindow, compose, intersect
 from ..png import bgrx_to_rgb
 from . import win32api as w
 from .base import CLICK, HOTKEY, KEY_DOWN, KEY_UP, TARGET_CLOSED, WHEEL, Backend, InputEvent
@@ -131,9 +131,99 @@ def monitor_rect(hwnd: int) -> Rect:
     return (r.left, r.top, r.right - r.left, r.bottom - r.top)
 
 
+def _monitor_info(handle: Any) -> Any:
+    info = w.MONITORINFO()
+    info.cbSize = ctypes.sizeof(info)
+    w.user32.GetMonitorInfoW(handle, ctypes.byref(info))
+    return info
+
+
+def monitors() -> List[Rect]:
+    """Return the bounds of every monitor: the primary one first, then left to right."""
+    found: List[Tuple[bool, Rect]] = []
+
+    def visit(handle: Any, _dc: Any, _rect: Any, _data: int) -> bool:
+        info = _monitor_info(handle)
+        r = info.rcMonitor
+        found.append((bool(info.dwFlags & w.MONITORINFOF_PRIMARY), (r.left, r.top, r.right - r.left, r.bottom - r.top)))
+        return True
+
+    w.user32.EnumDisplayMonitors(None, None, w.MONITORENUMPROC(visit), 0)
+    found.sort(key=lambda item: (not item[0], item[1][0], item[1][1]))
+    return [rect for _, rect in found]
+
+
+def monitor_at(x: int, y: int) -> Rect:
+    """Return the bounds of the monitor at a point, or the nearest one."""
+    r = _monitor_info(w.user32.MonitorFromPoint(wintypes.POINT(x, y), w.MONITOR_DEFAULTTONEAREST)).rcMonitor
+    return (r.left, r.top, r.right - r.left, r.bottom - r.top)
+
+
+def work_area_at(x: int, y: int) -> Rect:
+    """Return the work area (the monitor without the taskbar) at a point."""
+    r = _monitor_info(w.user32.MonitorFromPoint(wintypes.POINT(x, y), w.MONITOR_DEFAULTTONEAREST)).rcWork
+    return (r.left, r.top, r.right - r.left, r.bottom - r.top)
+
+
+def rect_dpr(rect: Rect) -> float:
+    """Return the scale of the monitor showing most of a rectangle: its DPI / 96."""
+    r = wintypes.RECT(rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3])
+    handle = w.user32.MonitorFromRect(ctypes.byref(r), w.MONITOR_DEFAULTTONEAREST)
+    if w.shcore is not None:
+        dx, dy = wintypes.UINT(), wintypes.UINT()
+        if w.shcore.GetDpiForMonitor(handle, w.MDT_EFFECTIVE_DPI, ctypes.byref(dx), ctypes.byref(dy)) == 0 and dx.value:
+            return round(dx.value / 96.0, 4)
+    return window_dpr(0) or 1.0
+
+
+def cursor_pos() -> Tuple[int, int]:
+    """Return the pointer position on the screen."""
+    pt = wintypes.POINT()
+    w.user32.GetCursorPos(ctypes.byref(pt))
+    return pt.x, pt.y
+
+
+def pick_list(own_pid: int) -> List[Tuple[int, Rect, str, bool]]:
+    """Read the visible top-level windows for the picker, topmost first.
+
+    Args:
+        own_pid: The recorder's process id; its windows are left out.
+
+    Returns:
+        ``(window, rect, title, selectable)``: the taskbar and the desktop are in the list,
+        so that they cover what lies below them, but cannot be selected. A menu, a list
+        or a tooltip selects the window that owns it.
+    """
+    out: List[Tuple[int, Rect, str, bool]] = []
+
+    def visit(hwnd: int, _: int) -> bool:
+        if not w.user32.IsWindowVisible(hwnd) or w.user32.IsIconic(hwnd) or window_pid(hwnd) == own_pid:
+            return True
+        cls = _class_name(hwnd)
+        exstyle = w.user32.GetWindowLongW(hwnd, w.GWL_EXSTYLE) & 0xFFFFFFFF
+        if cls in IGNORED_CLASSES or _cloaked(hwnd) or _invisible_layer(hwnd, exstyle):
+            return True
+        rect = window_rect(hwnd)
+        if rect[2] <= 0 or rect[3] <= 0:
+            return True
+        if cls in SHELL_CLASSES:
+            out.append((hwnd, rect, "", False))
+            return True
+        style = w.user32.GetWindowLongW(hwnd, w.GWL_STYLE) & 0xFFFFFFFF
+        owner = w.user32.GetWindow(hwnd, w.GW_OWNER) or 0
+        chosen = hwnd
+        if window_kind(cls, style, bool(owner)) not in ("main", "dialog") and owner:
+            chosen = w.user32.GetAncestor(hwnd, w.GA_ROOTOWNER) or hwnd
+        out.append((chosen, rect, window_title(chosen), True))
+        return True
+
+    w.user32.EnumWindows(w.WNDENUMPROC(visit), 0)
+    return out
+
+
 def window_dpr(hwnd: int) -> Optional[float]:
     """Return the scale of the monitor a window is on: its DPI / 96."""
-    if w.HAS_DPI_FOR_WINDOW:
+    if hwnd and w.HAS_DPI_FOR_WINDOW:
         dpi = w.user32.GetDpiForWindow(hwnd)
         if dpi:
             return round(dpi / 96.0, 4)
@@ -432,7 +522,8 @@ class Win32Backend(Backend):
     """Capture and input on Windows.
 
     The input thread starts at once, so the hotkeys work while the target is being
-    chosen; a target is set with :meth:`select` before recording.
+    chosen; a target is set with :meth:`select` (terminal mode) or :meth:`select_target`
+    (the picker) before recording.
 
     Args:
         screen: The frame is the monitor of the target window (``--screen``).
@@ -445,6 +536,11 @@ class Win32Backend(Backend):
         self.grow = grow
         self.target: Optional[int] = None
         self.title: Optional[str] = None
+        #: ``window``, ``region`` or ``screen``.
+        self.kind = "screen" if screen else "window"
+        #: The fixed frame of a region or screen target.
+        self.area: Optional[Rect] = None
+        self._last_rect: Optional[Rect] = None
         self._target_pid = 0
         self._own_pid = os.getpid()
         self._closed_reported = False
@@ -472,6 +568,40 @@ class Win32Backend(Backend):
         self.title = window_title(hwnd)
         self._target_pid = window_pid(hwnd)
         self._closed_reported = False
+        self.kind = "screen" if self.screen else "window"
+        self.area = None
+        self._last_rect = None
+
+    def select_target(self, kind: str, rect: Rect, hwnd: Optional[int]) -> None:
+        """Make a target of the picker the target.
+
+        Args:
+            kind: ``window``, ``region`` or ``screen``.
+            rect: The region or the monitor; ignored for a window.
+            hwnd: The window; for a region or a screen, the window of the information
+                system it was chosen over (its family is tracked), or ``None``.
+        """
+        if kind == "window" and hwnd:
+            self.screen = False
+            self.select(hwnd)
+            return
+        self.target = hwnd or None
+        self.title = window_title(hwnd) if hwnd else None
+        self._target_pid = window_pid(hwnd) if hwnd else 0
+        self._closed_reported = True  # a region outlives its window: nothing to report
+        self.kind = kind
+        self.area = rect
+        self._last_rect = None
+
+    def frame_rect(self) -> Optional[Rect]:
+        """Return the rectangle of the last frame (the recording frame goes around it)."""
+        if self._last_rect is not None:
+            return self._last_rect
+        if self.area is not None:
+            return self.area
+        if self.target and w.user32.IsWindow(self.target):
+            return window_rect(self.target)
+        return None
 
     def window_title(self, hwnd: int) -> str:
         """Return the title of a window."""
@@ -502,12 +632,11 @@ class Win32Backend(Backend):
         return {"os": "windows", "session": "win32", "python": _platform.python_version()}
 
     def capture(self) -> Dict[str, Any]:
-        return {
-            "target": "screen" if self.screen else "window",
-            "title": self.title,
-            "dpr": window_dpr(self.target) if self.target else None,
-            "mode": "full",
-        }
+        if self.area is not None:
+            dpr: Optional[float] = rect_dpr(self.area)
+        else:
+            dpr = window_dpr(self.target) if self.target else None
+        return {"target": self.kind, "title": self.title, "dpr": dpr, "mode": "full"}
 
     def busy_hotkeys(self) -> List[str]:
         return list(self._input.busy)
@@ -516,6 +645,9 @@ class Win32Backend(Backend):
         return int((time.monotonic() - self._t0) * 1000)
 
     def grab(self) -> Optional[Frame]:
+        if self.area is not None:
+            layout = self._area_layout()
+            return self._frame(layout) if layout is not None else None
         target = self.target
         if not target:
             return None
@@ -528,8 +660,21 @@ class Win32Backend(Backend):
             return None
         frame_rect = monitor_rect(target) if self.screen else window_rect(target)
         layout = compose(window_stack(target, self._own_pid), target, frame_rect, self.grow, virtual_screen())
-        if layout is None:
-            return None
+        return self._frame(layout) if layout is not None else None
+
+    def _area_layout(self) -> Optional[Layout]:
+        """A region or a screen: the frame stays put; the family is tracked while its window lives."""
+        area = self.area
+        target = self.target
+        if target and w.user32.IsWindow(target) and w.user32.IsWindowVisible(target) and not w.user32.IsIconic(target):
+            layout = compose(window_stack(target, self._own_pid), target, area, False, virtual_screen())
+            if layout is not None:
+                return layout
+        rect = intersect(area, virtual_screen())
+        return Layout(rect, [], False, []) if rect is not None else None
+
+    def _frame(self, layout: Layout) -> Frame:
+        self._last_rect = layout.rect
         bgrx = self._grabber.grab(layout.rect)
         x, y, width, height = layout.rect
         return Frame(
