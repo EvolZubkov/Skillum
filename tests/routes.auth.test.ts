@@ -109,6 +109,11 @@ describe("POST /api/auth/login", () => {
     const res = await request(app).post("/api/auth/login").send({ email: "x@x.com", password: "pw" });
     expect(res.status).toBe(403);
   });
+  it("returns 403 when account is deleted", async () => {
+    storageMock.validatePassword.mockResolvedValue({ ...baseUser, status: "deleted" });
+    const res = await request(app).post("/api/auth/login").send({ email: "x@x.com", password: "pw" });
+    expect(res.status).toBe(403);
+  });
 
   it("returns user data on successful login", async () => {
     storageMock.validatePassword.mockResolvedValue(baseUser);
@@ -160,6 +165,11 @@ describe("GET /api/auth/me", () => {
 
   it("returns 403 when user is inactive", async () => {
     storageMock.getUser.mockResolvedValue({ ...baseUser, status: "inactive" });
+    const res = await request(app).get("/api/auth/me").set("x-test-user", "u1");
+    expect(res.status).toBe(403);
+  });
+  it("returns 403 when user is deleted", async () => {
+    storageMock.getUser.mockResolvedValue({ ...baseUser, status: "deleted" });
     const res = await request(app).get("/api/auth/me").set("x-test-user", "u1");
     expect(res.status).toBe(403);
   });

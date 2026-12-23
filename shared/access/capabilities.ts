@@ -67,6 +67,9 @@ export const CAPABILITIES = [
   "users.create",
   "users.manage",
   "users.role.assign",
+  // Deleting an account (anonymized in place, ownership handed to a successor) is
+  // superadmin-only: see SUPERADMIN_ONLY in permissions.ts.
+  "users.delete",
   "analytics.read",
   "analytics.export",
   // PRD-54: загрузка выгрузки отчёта LMS как источника аналитики. Отдельно от экспорта, потому что

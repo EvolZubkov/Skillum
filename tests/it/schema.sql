@@ -623,6 +623,7 @@ CREATE TABLE "users" (
 	"name" text,
 	"is_external" boolean DEFAULT false NOT NULL,
 	"status" text DEFAULT 'pending' NOT NULL,
+	"deleted_at" timestamp,
 	"must_change_password" boolean DEFAULT true NOT NULL,
 	"gdpr_consent" boolean DEFAULT false NOT NULL,
 	"gdpr_consent_at" timestamp,

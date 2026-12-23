@@ -26,6 +26,7 @@ import { FOREIGN_KEY_VIOLATION, isUniqueViolation, pgErrorCode } from "../utils/
 import type { MediaAsset } from "@shared/schema";
 import { MAX_FONT_BYTES } from "@shared/sim/limits";
 import { readFontInfo } from "../services/sim/font-info";
+import { isBlockedStatus } from "@shared/users/deleted-user";
 
 const router = Router();
 
@@ -224,7 +225,7 @@ function parseRange(
  */
 async function deliverAsset(req: Request, res: Response, asset: MediaAsset): Promise<void> {
   const user = await storage.getUser(req.session.userId as string);
-  if (!user || user.status === "inactive") {
+  if (!user || isBlockedStatus(user.status)) {
     res.status(403).json({ error: "Forbidden" });
     return;
   }
