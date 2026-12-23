@@ -152,7 +152,7 @@ export function RunLayer(p: RunLayerProps) {
   ];
 
   return (
-    <div className="ou tb-simed-run" role="region" aria-label="Тестовый прогон">
+    <div className="tb-simed-run" role="region" aria-label="Тестовый прогон">
       <header className="tb-simed-run__bar">
         {p.record ? (
           <>
