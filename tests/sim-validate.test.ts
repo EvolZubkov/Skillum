@@ -417,3 +417,26 @@ describe("файлы и лимиты", () => {
     expect(validateScenario(s, { mode: "stored" }).errors.join("\n")).toContain("не из медиатеки");
   });
 });
+
+describe("поле поверх скриншота (решение 144)", () => {
+  const place = (s: Scenario, field: string) => scene(s, "form").fields!.find((p) => p.field === field)!;
+  const fieldOf = (s: Scenario, id: string) => s.fields!.find((f) => f.id === id)!;
+
+  it("соблюдено: прозрачная рамка, полоса кнопки, рамка списка, текст в пустом поле и его цвет", () => {
+    expect(verdict((s) => {
+      place(s, "topic").frame = { normal: { borderColor: "transparent", background: "#F4F5F7" }, trailing: 40 };
+      place(s, "exec").frame = { cover: true };
+      place(s, "topic").style = { placeholderColor: "#9CA3AF" };
+      fieldOf(s, "topic").placeholder = "Кратко: о чём документ";
+      fieldOf(s, "exec").placeholder = "Выберите исполнителя";
+    })).toMatchObject({ errors: [], warnings: [] });
+  });
+
+  it.each<[string, Mutate, string]>([
+    ["текст в пустом поле у флажка", (s) => { fieldOf(s, "urgent").placeholder = "да"; }, "текст в пустом поле (placeholder) не бывает у флажка"],
+    ["полоса кнопки шире места", (s) => { place(s, "num").frame = { trailing: 481 }; }, "полоса «Кнопка справа» шире места поля"],
+    ["цвет рамки не #RRGGBB и не transparent", (s) => { place(s, "num").frame = { normal: { borderColor: "none" } }; }, "цвет рамки и фона задаётся как #RRGGBB или transparent"],
+  ])("%s", (_name, mutate, text) => {
+    expect(verdict(mutate).errors.join("\n")).toContain(text);
+  });
+});

@@ -115,6 +115,26 @@ function MaskProbe(p: { field: FieldDef; apply: FieldApply }) {
 }
 
 /**
+ * «Текст в пустом поле» of a field (decision 144): shared by every scene, as the mask, edited in the description of the
+ * field and in «Поле „…“» of a place.
+ *
+ * @param p - The field, what edits it and the hint under the input.
+ * @returns The field.
+ */
+export function PlaceholderField(p: { field: FieldDef; apply: FieldApply; hint?: string }) {
+  return (
+    <FormField label="Текст в пустом поле" hint={p.hint}>
+      <CommitInput
+        value={p.field.placeholder ?? ""}
+        label="Текст в пустом поле"
+        placeholder="нет"
+        onCommit={(v) => p.apply("Изменить текст в пустом поле", (s) => setFieldProps(s, p.field.id, { placeholder: v.trim().slice(0, 100) || undefined }))}
+      />
+    </FormField>
+  );
+}
+
+/**
  * «Поле „…“» of a place (decision 100): what every scene placing the field shares.
  *
  * @param p - The field and what edits it.
@@ -168,6 +188,7 @@ function SharedSection(p: { scenario: Scenario; field: FieldDef; apply: FieldApp
   const fault = f.correct === undefined ? "недоступен: нет верного значения" : f.inputFault ? "включён" : "выключен";
   return (
     <div className="ou-formgroup ou-formgroup--one">
+      {f.kind !== "check" && <PlaceholderField field={f} apply={apply} />}
       {edit}
       <div className="ou-stack ou-stack--gap-3">
         <Fact what="Верное значение" value={correctText(f)} />
@@ -204,6 +225,8 @@ export interface FieldPlacePanelProps {
   onOpenEvent?: (sel: Selection) => void;
   /** The pipette of the window, for the colours of «Текст в поле» and «Рамка и фон» (card 8.8). */
   pipette?: Pipette;
+  /** «Взять вид со скриншота» of «Рамка и фон» (decision 144, cards 5.13, 5.14). */
+  onSampleLook?: () => void;
 }
 
 /**
@@ -336,7 +359,7 @@ export function FieldPlacePanel(p: FieldPlacePanelProps) {
   const sharedSub = `Общее для всех сцен: ${scenesOf(s, f.id)}`;
 
   const pipette: Pipette = p.pipette ?? { key: null, toggle: () => {} };
-  const lookProps = { scenario: s, device: d, scene: sc, place, apply, pipette };
+  const lookProps = { scenario: s, device: d, scene: sc, place, apply, pipette, list, empty: f.kind === "text" || list, onSample: p.onSampleLook };
   const textItem = <AccordionItem key="text" value="text" title="Текст в поле"><PlaceTextFields {...lookProps} /></AccordionItem>;
 
   if (!choice && f.kind !== "check") {
@@ -415,6 +438,7 @@ export function FieldPlacePanel(p: FieldPlacePanelProps) {
       <Accordion key={`${sc}/${f.id}/list`} variant="plain" type="multiple" defaultValue={["basics", "closed", "list"]}>
         <AccordionItem value="basics" title="Основное">{basics}</AccordionItem>
         <AccordionItem value="closed" title="Закрытое поле">{closed}</AccordionItem>
+        <AccordionItem value="frame" title="Рамка и фон"><PlaceFrameFields {...lookProps} /></AccordionItem>
         <AccordionItem value="list" title="Раскрытый список">{listBody}</AccordionItem>
         {textItem}
         {tail}

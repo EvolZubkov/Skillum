@@ -24,6 +24,8 @@ export const SYSTEM_FONTS = ['Arial', 'Calibri', 'Cambria', 'Candara', 'Consolas
 /** The look of the example IS (the form screenshot): what the scenario root holds. */
 export const LOOK = {
   font: 'Golos Text', fallback: 'Arial', size: '24', color: '#111827', pad: '20',
+  // «Цвет текста в пустом поле» (track «Поле поверх скриншота», 2026-12-23): the text of an empty field.
+  phColor: '#9CA3AF',
   border: '#B8BDC6', bg: '#FFFFFF', borderFocus: '#7C3AED', bgFocus: '#FFFFFF', width: '2',
   caret: '#111827', selBg: '#EDE9FE', selFg: '#4C1D95', ring: '#7C3AED', ringW: '3', ringGap: '2',
   // Shadow of elements with «Тень» (decision 109): one for the scenario, as windows of one system cast alike.
@@ -56,9 +58,10 @@ export function textToggles() {
 
 /**
  * Inspector of the «Вид информационной системы» node: field text, frame and background, selection, the player's focus frame, fonts.
- * @param {{open?: string, picking?: string, rejected?: boolean, fontEdit?: number, fontFamily?: string}} [o] open: 'look' — the
- *   look sections, 'fonts' — only «Шрифты»; picking: label of the colour row whose pipette is on; rejected: «Шрифты» show
- *   the report of an upload with refused files; fontEdit, fontFamily — a font row open for correction (see fontsBody)
+ * @param {{open?: string, picking?: string, rejected?: boolean, fontEdit?: number, fontFamily?: string, ph?: boolean}} [o] open:
+ *   'look' — the look sections, 'fonts' — only «Шрифты»; picking: label of the colour row whose pipette is on; rejected:
+ *   «Шрифты» show the report of an upload with refused files; fontEdit, fontFamily — a font row open for correction (see
+ *   fontsBody); ph — the track «Поле поверх скриншота»: «Цвет текста в пустом поле» under the text colour
  * @returns {string}
  */
 export function lookPanel(o = {}) {
@@ -67,7 +70,8 @@ export function lookPanel(o = {}) {
   const text = col(`${two(ff('Шрифт', sel(LOOK.font, ['Как в плеере', ...FONTS.map((f) => f.family), ...SYSTEM_FONTS], { label: 'Шрифт' })), ff('Размер, px', inp(LOOK.size, { label: 'Размер', ph: 'по высоте поля' })))}
 ${ff('Запасной шрифт', sel(LOOK.fallback, SYSTEM_FONTS, { label: 'Запасной шрифт' }).replace('ou-field--s', 'ou-field--s ou-field--full'))}
 ${textToggles()}
-${two(c('Цвет текста', LOOK.color), ff('Отступ слева, px', inp(LOOK.pad, { label: 'Отступ слева' })))}`, 4);
+${two(c('Цвет текста', LOOK.color), ff('Отступ слева, px', inp(LOOK.pad, { label: 'Отступ слева' })))}
+${o.ph ? c('Цвет текста в пустом поле', LOOK.phColor) : ''}`, 4);
   const frame = col(`${two(c('Рамка', LOOK.border), c('Фон', LOOK.bg))}
 ${two(c('Рамка в фокусе', LOOK.borderFocus), c('Фон в фокусе', LOOK.bgFocus))}
 ${two(ff('Толщина рамки, px', inp(LOOK.width, { label: 'Толщина рамки' })), c('Курсор ввода', LOOK.caret))}`, 4);
@@ -136,13 +140,31 @@ export function fontMenu(current, o = {}) {
 <li role="presentation" class="ou-select__optgroup">Системные</li>${SYSTEM_FONTS.map((f) => opt(f)).join('')}</ul></div>`;
 }
 
+/** «Текст в пустом поле» of the example fields (track «Поле поверх скриншота», 2026-12-23). */
+export const PLACEHOLDER = { num: 'Номер из штампа', topic: 'Кратко: о чём документ', doctype: 'Выберите вид документа' };
+
 /**
- * Canvas overlay: the form's text fields drawn in the IS look — «рег. номер» focused with the caret, «тема» filled.
+ * One text field drawn in the IS look on the canvas.
+ * @param {number[]} f frame `[x, y, w, h]`
+ * @param {string} text the value, or the text of the empty field when `empty`
+ * @param {{focus?: boolean, empty?: boolean, border?: string, width?: string}} [o] focus — with the caret; empty — the
+ *   value is empty and the field shows its «Текст в пустом поле»; border, width — an own frame of the place
  * @returns {string}
  */
-export function lookOverlay() {
+export function lookField([x, y, w, h], text, o = {}) {
+  const border = o.border ?? (o.focus ? LOOK.borderFocus : LOOK.border);
+  return `<div class="tb-simed-lookfield${o.focus ? ' is-focus' : ''}" data-wf-demo style="${box(x, y, w, h)};--look-font:'${LOOK.font}';--look-fallback:'${LOOK.fallback}';--look-size:${LOOK.size};--look-color:${o.empty ? LOOK.phColor : LOOK.color};--look-pad:${LOOK.pad};--look-border:${border};--look-bg:${o.focus ? LOOK.bgFocus : LOOK.bg};--look-width:${o.width ?? LOOK.width};--look-caret:${LOOK.caret}">${o.focus ? '<span class="tb-simed-lookfield__caret"></span>' : ''}<span class="tb-simed-lookfield__text">${text}</span></div>`;
+}
+
+/**
+ * Canvas overlay: the form's text fields drawn in the IS look — «рег. номер» focused with the caret, «тема» filled.
+ * @param {{empty?: boolean}} [o] empty — «тема» is empty and shows its «Текст в пустом поле»
+ * @returns {string}
+ */
+export function lookOverlay(o = {}) {
+  // The caret stands after the text: the old markup put it last, and it keeps that order for a field with a value.
   const f = (x, y, w, h, text, focus) => `<div class="tb-simed-lookfield${focus ? ' is-focus' : ''}" data-wf-demo style="${box(x, y, w, h)};--look-font:'${LOOK.font}';--look-fallback:'${LOOK.fallback}';--look-size:${LOOK.size};--look-color:${LOOK.color};--look-pad:${LOOK.pad};--look-border:${focus ? LOOK.borderFocus : LOOK.border};--look-bg:${focus ? LOOK.bgFocus : LOOK.bg};--look-width:${LOOK.width};--look-caret:${LOOK.caret}"><span class="tb-simed-lookfield__text">${text}</span>${focus ? '<span class="tb-simed-lookfield__caret"></span>' : ''}</div>`;
-  return f(422, 348, 480, 72, 'ВХ-1183', true) + f(422, 564, 1056, 72, 'Запрос коммерческого предложения', false);
+  return f(422, 348, 480, 72, 'ВХ-1183', true) + (o.empty ? lookField([422, 564, 1056, 72], PLACEHOLDER.topic, { empty: true }) : f(422, 564, 1056, 72, 'Запрос коммерческого предложения', false));
 }
 
 /**

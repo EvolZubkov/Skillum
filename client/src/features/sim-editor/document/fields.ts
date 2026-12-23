@@ -43,7 +43,7 @@ export interface NewField {
 }
 
 /** The properties of a field description the inspector edits; `undefined` removes a property. */
-export type FieldPatch = Partial<Pick<FieldDef, "title" | "fill" | "initial" | "correct" | "inputFault" | "mask" | "allowPaste" | "hint">>;
+export type FieldPatch = Partial<Pick<FieldDef, "title" | "fill" | "initial" | "correct" | "inputFault" | "mask" | "allowPaste" | "hint" | "placeholder">>;
 
 /** The properties of a field place the inspector edits; `undefined` removes a property. */
 export type FieldPlacePatch = Partial<Omit<FieldPlacement, "field" | "onCommit">>;
@@ -58,16 +58,16 @@ export interface KindParts {
 export type KindStash = Readonly<Record<string, Partial<Record<FieldKind, KindParts>>>>;
 
 /** The parts of a description that belong to its kind. */
-const DEF_KIND_KEYS = ["options", "fill", "mask", "allowPaste", "initial", "correct", "inputFault"] as const;
+const DEF_KIND_KEYS = ["options", "fill", "mask", "allowPaste", "initial", "correct", "inputFault", "placeholder"] as const;
 
 /** The parts of a place that belong to the kind of its field. */
 const PLACE_KIND_KEYS = ["view", "options", "mark", "hit", "list", "marks"] as const;
 
 /** The parts of a description each kind may have. */
 const KIND_DEF_KEYS: Record<FieldKind, readonly string[]> = {
-  text: ["fill", "mask", "allowPaste", "initial", "correct", "inputFault"],
+  text: ["fill", "mask", "allowPaste", "initial", "correct", "inputFault", "placeholder"],
   check: ["initial", "correct", "inputFault"],
-  choice: ["options", "initial", "correct", "inputFault"],
+  choice: ["options", "initial", "correct", "inputFault", "placeholder"],
 };
 
 /** The prefix of the ids the editor gives new fields. */
@@ -194,6 +194,8 @@ export function setFieldProps(s: Scenario, id: string, patch: FieldPatch): Scena
   return withField(s, id, (f) => {
     if ("title" in patch && fieldTitleError(s, patch.title ?? "", id) !== null) return null;
     if (f.kind !== "text" && (patch.mask !== undefined || patch.fill !== undefined)) return null;
+    // «Текст в пустом поле» (decision 144): a check box has none.
+    if (f.kind === "check" && patch.placeholder !== undefined) return null;
     const next = patchObject<FieldDef>(f, "title" in patch ? { ...patch, title: patch.title!.trim() } : patch);
     if (next.correct === undefined) delete next.inputFault;
     if (patch.inputFault === true && next.correct === undefined) return null;

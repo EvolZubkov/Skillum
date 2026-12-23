@@ -7,10 +7,10 @@
  * 8.12, decision Э4-8): «Текст в поле» and «Рамка и фон» show the scenario's values with «как в сценарии»; a value of
  * the place's own gets «Вернуть как в сценарии». Every colour has the pipette (card 8.8).
  */
-import { Accordion, AccordionItem, FileItem, FileUploader, FormField, Input, Select, Text } from "@skillum/ui-kit";
+import { Accordion, AccordionItem, Button, FileItem, FileUploader, FormField, Input, Select, Switch, Text } from "@skillum/ui-kit";
 import { useEffect, useRef, useState } from "react";
 import type { FieldPlacement, FontDef, FrameState, Scenario, TextStyle } from "@shared/sim/contract";
-import { DEFAULT_FRAME, DEFAULT_SELECTION, DEFAULT_SHADOW, DEFAULT_TEXT, placeFrame, placeTextStyle } from "@shared/sim/field-look";
+import { DEFAULT_FRAME, DEFAULT_PLACEHOLDER_COLOR, DEFAULT_SELECTION, DEFAULT_SHADOW, DEFAULT_TEXT, placeFrame, placeholderColor, placeTextStyle } from "@shared/sim/field-look";
 import { MAX_FONTS_BYTES } from "@shared/sim/limits";
 import { addFonts, familyUsed, removeFont, setFont, setLook, setPlaceLook, type LookPatch, type PlaceLookPatch } from "../document/look";
 import { sizeLabel } from "../start/batch";
@@ -154,6 +154,8 @@ export function LookPanel(p: LookPanelProps) {
             {color("Цвет текста", "text", text.color ?? DEFAULT_TEXT.color!, (c) => ({ text: { color: c } }))}
             <OptNumberField label="Отступ слева, px" ariaLabel="Отступ слева" value={look.text?.indent ?? DEFAULT_TEXT.indent} min={0} max={200} onCommit={(indent) => set("Изменить отступ", { text: { indent } })} />
           </div>
+          {/* Card 8.22 (decision 144): the colour of «Текст в пустом поле» of every field. */}
+          {color("Цвет текста в пустом поле", "placeholder", look.text?.placeholderColor ?? DEFAULT_PLACEHOLDER_COLOR, (c) => ({ text: { placeholderColor: c } }))}
         </div>
       </AccordionItem>
       <AccordionItem value="frame" title="Рамка и фон поля">
@@ -342,6 +344,12 @@ export interface PlaceLookProps {
   place: FieldPlacement;
   apply: ApplyEdit;
   pipette: Pipette;
+  /** The place is the closed field of a list (decision 144): its frame is turned on, its button band is the height. */
+  list?: boolean;
+  /** The field shows «Текст в пустом поле»: a text field or a list. */
+  empty?: boolean;
+  /** «Взять вид со скриншота» (cards 5.13, 5.14). */
+  onSample?: () => void;
 }
 
 /**
@@ -385,6 +393,16 @@ export function PlaceTextFields(p: PlaceLookProps) {
         onChange={(color) => set("Изменить цвет текста поля", { color })}
         onReset={own.color !== undefined ? reset(["color"]) : undefined}
       />
+      {p.empty && (
+        <ColorField
+          label="Цвет текста в пустом поле"
+          value={placeholderColor(eff)}
+          pipetteKey={`place:${place.field}:placeholder`}
+          pipette={p.pipette}
+          onChange={(placeholderColor) => set("Изменить цвет текста в пустом поле", { placeholderColor })}
+          onReset={own.placeholderColor !== undefined ? reset(["placeholderColor"]) : undefined}
+        />
+      )}
       <OptNumberField
         label="Отступ слева, px"
         ariaLabel="Отступ слева"
@@ -399,7 +417,9 @@ export function PlaceTextFields(p: PlaceLookProps) {
 }
 
 /**
- * «Рамка и фон» of a field place (card 8.12).
+ * «Рамка и фон» of a field place (cards 8.12, 5.13, 5.14): the colours may be transparent; a list turns them on with
+ * «Закрывать скриншот под полем»; «Кнопка справа, px» — the band the background leaves to the screenshot; «Взять вид
+ * со скриншота».
  *
  * @param p - The place and what applies a change.
  * @returns The fields.
@@ -418,10 +438,20 @@ export function PlaceFrameFields(p: PlaceLookProps) {
       pipette={p.pipette}
       onChange={(c) => set("Изменить вид поля", { [state]: { [key]: c } })}
       onReset={place.frame?.[state]?.[key] !== undefined ? () => set("Вернуть как в сценарии", { [state]: { [key]: undefined } }) : undefined}
+      allowTransparent
     />
   );
   return (
     <div className="tb-simed-stack">
+      {p.list && (
+        <Switch
+          size="s"
+          label="Закрывать скриншот под полем"
+          description="Фон и рамка рисуются поверх того, что написано в поле на скриншоте"
+          checked={place.frame?.cover === true}
+          onChange={(e) => set("Изменить «Закрывать скриншот под полем»", { cover: e.target.checked ? true : undefined })}
+        />
+      )}
       <div className="tb-simed-pair">
         {color("Рамка", "normal", "borderColor", normal.borderColor!)}
         {color("Фон", "normal", "background", normal.background!)}
@@ -439,6 +469,24 @@ export function PlaceFrameFields(p: PlaceLookProps) {
         max={20}
         onCommit={(w) => set("Изменить толщину рамки поля", { normal: { borderWidth: w }, focus: { borderWidth: w } })}
       />
+      <OptNumberField
+        label="Кнопка справа, px"
+        ariaLabel="Кнопка справа"
+        value={place.frame?.trailing}
+        placeholder={p.list ? `${place.h ?? 0} · по высоте поля` : "0"}
+        min={0}
+        max={place.w ?? 2000}
+        onCommit={(trailing) => set("Изменить «Кнопка справа»", { trailing })}
+        onReset={place.frame?.trailing !== undefined ? () => set("Вернуть как в сценарии", { trailing: undefined }) : undefined}
+      />
+      <Text variant="caption" tone="muted">
+        {p.list ? "Фон не закрывает полосу у правого края: стрелка списка остаётся со скриншота" : "Полоса у правого края, которую фон не закрывает: кнопка поля остаётся со скриншота"}
+      </Text>
+      {p.onSample && (
+        <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
+          <Button variant="secondary" size="s" leadingIcon={<Icon name="scan-eye" />} onClick={p.onSample}>Взять вид со скриншота</Button>
+        </div>
+      )}
     </div>
   );
 }

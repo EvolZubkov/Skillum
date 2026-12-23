@@ -382,7 +382,14 @@ export class Page {
    * @param {{ button?: "left"|"right", count?: number, timeout?: number }} [o] - The click.
    */
   async click(spec, o = {}) {
-    const r = await this.find(spec, o.timeout);
+    let r = await this.find(spec, o.timeout);
+    // A notification may lie over the target (toasts stack in the corner, over the bottom of a side panel): a click
+    // there would hit the toast, so wait for it to go.
+    const covered = (q) => this.eval(([x, y]) => !!document.elementFromPoint(x, y)?.closest(".ou-toast"), [q.cx, q.cy]);
+    for (let i = 0; i < 40 && (await covered(r)); i += 1) {
+      await sleep(250);
+      r = await this.find(spec, o.timeout);
+    }
     await this.clickAt(r.cx, r.cy, o);
     return r;
   }

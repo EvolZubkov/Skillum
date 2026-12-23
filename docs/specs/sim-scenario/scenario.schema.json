@@ -125,7 +125,18 @@
         "italic": {"type": "boolean"},
         "color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
         "align": {"enum": ["left", "center", "right"]},
-        "indent": {"type": "number", "minimum": 0}
+        "indent": {"type": "number", "minimum": 0},
+        "placeholderColor": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "Цвет текста в пустом поле (решение 144)."}
+      },
+      "additionalProperties": false
+    },
+    "frameState": {
+      "type": "object",
+      "description": "Рамка и фон поля в одном состоянии; цвет — #RRGGBB или transparent.",
+      "properties": {
+        "borderColor": {"type": "string", "pattern": "^(#[0-9A-Fa-f]{6}|transparent)$"},
+        "borderWidth": {"type": "number", "minimum": 0},
+        "background": {"type": "string", "pattern": "^(#[0-9A-Fa-f]{6}|transparent)$"}
       },
       "additionalProperties": false
     },
@@ -133,24 +144,19 @@
       "type": "object",
       "description": "Рамка и фон поля обычные и в фокусе.",
       "properties": {
-        "normal": {
-          "type": "object",
-          "properties": {
-            "borderColor": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
-            "borderWidth": {"type": "number", "minimum": 0},
-            "background": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"}
-          },
-          "additionalProperties": false
-        },
-        "focus": {
-          "type": "object",
-          "properties": {
-            "borderColor": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
-            "borderWidth": {"type": "number", "minimum": 0},
-            "background": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"}
-          },
-          "additionalProperties": false
-        }
+        "normal": {"$ref": "#/$defs/frameState"},
+        "focus": {"$ref": "#/$defs/frameState"}
+      },
+      "additionalProperties": false
+    },
+    "placeFrame": {
+      "type": "object",
+      "description": "Рамка и фон места поля: те же, что frameStyle, и ещё cover и trailing (решение 144).",
+      "properties": {
+        "normal": {"$ref": "#/$defs/frameState"},
+        "focus": {"$ref": "#/$defs/frameState"},
+        "cover": {"type": "boolean", "description": "Только список: рисовать рамку и фон закрытого поля."},
+        "trailing": {"type": "number", "minimum": 0, "description": "Полоса у правого края в px сцены, которую фон не закрывает."}
       },
       "additionalProperties": false
     },
@@ -312,7 +318,8 @@
         "inputFault": {"type": "boolean"},
         "mask": {"type": "string"},
         "allowPaste": {"type": "boolean"},
-        "hint": {"type": "string"}
+        "hint": {"type": "string"},
+        "placeholder": {"type": "string", "minLength": 1, "maxLength": 100, "description": "Текст в пустом поле (решение 144): только text и choice."}
       },
       "additionalProperties": false,
       "allOf": [
@@ -325,7 +332,11 @@
           "if": {"properties": {"kind": {"not": {"const": "text"}}}},
           "then": {"not": {"anyOf": [{"required": ["fill"]}, {"required": ["mask"]}]}}
         },
-        {"if": {"required": ["inputFault"]}, "then": {"required": ["correct"]}}
+        {"if": {"required": ["inputFault"]}, "then": {"required": ["correct"]}},
+        {
+          "if": {"properties": {"kind": {"const": "check"}}},
+          "then": {"not": {"required": ["placeholder"]}}
+        }
       ]
     },
     "operation": {
@@ -886,7 +897,7 @@
           "additionalProperties": false
         },
         "style": {"$ref": "#/$defs/textStyle"},
-        "frame": {"$ref": "#/$defs/frameStyle"},
+        "frame": {"$ref": "#/$defs/placeFrame"},
         "onCommit": {"$ref": "#/$defs/reactions"}
       },
       "additionalProperties": false

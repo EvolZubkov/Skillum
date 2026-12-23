@@ -273,6 +273,7 @@ function checkShape(input: Obj, mode: ValidateOptions["mode"]): string[] {
       "field/allOf/0": "варианты (options) бывают только и обязательно у поля вида «Выбор»",
       "field/allOf/1": "fill и mask бывают только у текстового поля",
       "field/allOf/2": "«Неверный ввод — сбой» без верного значения недоступен",
+      "field/allOf/3": "текст в пустом поле (placeholder) не бывает у флажка",
       "zone/allOf/0": "у многоугольника задаются только вершины points, у прямоугольника и эллипса — x, y, w, h",
       "zone/allOf/1": "скругление бывает только у прямоугольника",
       "zone/allOf/2": "у зоны с копируемым текстом не бывает реакций",
@@ -285,7 +286,7 @@ function checkShape(input: Obj, mode: ValidateOptions["mode"]): string[] {
       font: "путь шрифта — fonts/<имя>.woff2, .woff, .ttf или .otf",
       meta: "язык — код вида ru или en-US",
       textStyle: "цвет задаётся как #RRGGBB",
-      frameStyle: "цвет задаётся как #RRGGBB",
+      frameState: "цвет рамки и фона задаётся как #RRGGBB или transparent",
       look: "цвет задаётся как #RRGGBB",
     },
   }));
@@ -811,6 +812,10 @@ class ModelCheck {
       if (p.mark || p.hit) this.err(`${what}: рамки mark и hit бывают только у флажка`);
     }
     if (p.view && f.kind !== "choice") this.err(`${what}: вид бывает только у поля «Выбор»`);
+    // «Рамка и фон» of a place (decision 144): the band at the right edge the background leaves open must fit in the
+    // place. `cover` means something to a list only and is ignored elsewhere: a place keeps it through a change of
+    // view or kind, as it keeps its other look.
+    if (p.frame?.trailing !== undefined && box && p.frame.trailing > box.w) this.err(`${what}: полоса «Кнопка справа» шире места поля`);
     for (const m of [p.marks?.checked, p.marks?.unchecked]) {
       if (m !== undefined && !this.media.has(m)) this.err(`${what}: изображения отметки ${m} нет в библиотеке`);
     }

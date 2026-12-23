@@ -49,6 +49,8 @@ export interface ColorFieldProps {
   pipette?: Pipette;
   /** A value of its own over the scenario's: «Вернуть как в сценарии». */
   onReset?: () => void;
+  /** «Без цвета» in the palette: a border or a background may be `transparent` (decision 144). */
+  allowTransparent?: boolean;
 }
 
 /**
@@ -63,7 +65,16 @@ export function ColorField(p: ColorFieldProps) {
   return (
     <FormField label={p.label}>
       <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
-        <ColorPicker value={p.value} aria-label={p.ariaLabel ?? p.label} onChange={(c) => { if (/^#[0-9A-Fa-f]{6}$/.test(c)) p.onChange(c.toUpperCase()); }} />
+        <ColorPicker
+          value={p.value}
+          aria-label={p.ariaLabel ?? p.label}
+          allowTransparent={p.allowTransparent}
+          valueLabel={p.value === "transparent" ? "нет" : undefined}
+          onChange={(c) => {
+            if (/^#[0-9A-Fa-f]{6}$/.test(c)) p.onChange(c.toUpperCase());
+            else if (p.allowTransparent && c === "transparent") p.onChange(c);
+          }}
+        />
         {key && p.pipette && (
           <IconButton
             icon={<Icon name="pipette" size={14} />}

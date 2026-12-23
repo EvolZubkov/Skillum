@@ -3431,6 +3431,10 @@
    (drawn by the sketch); a row is an option's hit area, the chosen one recoloured like a highlighted menu item. */
 .tb-simed-field--list { display: flex; align-items: center; }
 .tb-simed-field__value { display: flex; align-items: center; width: 100%; height: 100%; padding-left: 12px; font-size: 9px; color: #1f2329; background: #fff; }
+/* Track «Поле поверх скриншота» (2026-12-23): «Текст в пустом поле» muted over the fill; the band «Кнопка справа»
+   is not covered, the screenshot's own arrow shows through it — the hatch only marks the band in the sketch. */
+.tb-simed-field__value--ph { flex: none; color: #9ca3af; }
+.tb-simed-field__keep { flex: none; height: 100%; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ou-success-default) 35%, transparent) 0 2px, transparent 2px 6px); }
 .tb-simed-shotpatch__combo { padding-left: 12px; border: 1px solid #9aa1ab; border-radius: 3px; background: #fff linear-gradient(#fff, #fff); }
 .tb-simed-shotpatch__combo::after { content: "▾"; margin-left: auto; padding-right: 8px; color: #6b7280; }
 .tb-simed-listimg { display: flex; flex-direction: column; padding: 0; border: 1px solid #9aa1ab; background: #fff; box-shadow: 0 2px 6px rgb(0 0 0 / 0.2); z-index: 1; }

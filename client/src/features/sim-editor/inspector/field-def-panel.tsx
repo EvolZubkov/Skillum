@@ -22,6 +22,12 @@ import {
 import { Icon } from "../window/icons";
 import { FAULT_DESC, FAULT_NEEDS, KIND_NOTE, KIND_TITLE, readersText } from "./field-facts";
 import { CommitInput } from "./fields";
+import { PlaceholderField } from "./field-place-panel";
+
+/** Under «Текст в пустом поле» of a text field (card 5.15). */
+const PLACEHOLDER_DESC = "Виден, пока поле пустое. В фокусе поле с маской показывает вместо него шаблон маски";
+/** Under «Текст в пустом поле» of a choice: only a list shows it. */
+const PLACEHOLDER_LIST_DESC = "Виден в закрытом списке, пока ничего не выбрано";
 
 /** One named change of the document; `merge` joins edits in a row into one. */
 export type FieldApply = (label: string, run: (s: Scenario) => Scenario | null, merge?: string) => void;
@@ -262,6 +268,7 @@ export function FieldDefPanel(p: FieldDefPanelProps) {
             onCommit={(v) => set("Изменить начальное значение", { initial: v === "" ? undefined : v })}
           />
         </FormField>
+        <PlaceholderField field={f} apply={apply} hint={PLACEHOLDER_DESC} />
         <MaskSection field={f} apply={apply} />
         <Switch size="s" label="Разрешить вставку" checked={f.allowPaste === true} onChange={(e) => set("Изменить «Разрешить вставку»", { allowPaste: e.target.checked || undefined })} />
         {hint}
@@ -316,6 +323,7 @@ export function FieldDefPanel(p: FieldDefPanelProps) {
           onChange={(v) => set("Изменить начальное значение", { initial: v || undefined })}
         />
       </FormField>
+      <PlaceholderField field={f} apply={apply} hint={PLACEHOLDER_LIST_DESC} />
       <FormField label="Верное значение" hint={readers}>
         <Select
           size="s"

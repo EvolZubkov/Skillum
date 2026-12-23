@@ -185,6 +185,10 @@ export const ACCEPTED = Object.freeze({
   'tree-menu-menu': '2026-12-14', // 3.24
   'field-new-tree': '2026-12-14', // 5.11
   'field-delete': '2026-12-14', // 5.12
+  'field-list-frame': '2026-12-23', // 5.13
+  'field-new-look': '2026-12-23', // 5.14
+  'field-def-placeholder': '2026-12-23', // 5.15
+  'look-placeholder': '2026-12-23', // 8.22
   'reactions-event-menu': '2026-12-14', // 6.15
   'goal-empty': '2026-12-14', // 8.17
   'look-font-edit': '2026-12-14', // 8.18

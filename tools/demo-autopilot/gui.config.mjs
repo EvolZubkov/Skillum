@@ -49,6 +49,8 @@ export default {
     rows: Object.values(L.form.lvls["city-list"].items),
     options: ["Москва", "Казань", "Новосибирск", "Санкт-Петербург"],
     correct: "Казань",
+    /** «Текст в пустом поле»: the player draws it over the screenshot, where the list covers its own prompt. */
+    placeholder: "Выберите город",
   },
   /** The dates: text fields with a mask. */
   dates: [

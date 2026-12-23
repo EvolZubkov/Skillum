@@ -299,6 +299,11 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 .tb-simed-pair > * { min-width: 0; }
 .tb-simed-pair > .ou-formfield + .ou-formfield { margin-top: 0; }
 .tb-simed-pair .ou-select__trigger { min-width: 0; }
+/* A colour of a pair with the pipette and «Вернуть как в сценарии» (decision 144): the trigger gives way first, its value
+   cut with an ellipsis, so the buttons stay inside the column. */
+.tb-simed-pair .ou-color-trigger { min-width: 0; flex: 0 1 auto; gap: var(--ou-space-1); padding-right: 0; }
+.tb-simed-pair .ou-color-trigger__value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-simed-pair .ou-iconbtn { flex: none; }
 
 /* ---------- Pipette lens (card 8.8) ---------- */
 .tb-simed-lens { position: absolute; z-index: 5; pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: var(--ou-space-1); transform: translate(-50%, -55px); }
