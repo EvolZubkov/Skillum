@@ -514,7 +514,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const stRef = useRef(st);
   stRef.current = st;
   const { push: toast } = useToast();
-  const { theme, toggleTheme } = useTheme();
+  const { theme, toggleTheme, setTheme } = useTheme();
 
   const save = useSave({
     questionId,
@@ -2450,7 +2450,9 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "toggleLeft": setPrefs({ ...prefs, left: !prefs.left }); break;
       case "toggleRight": setPrefs({ ...prefs, right: !prefs.right }); break;
       case "toggleChecks": setPrefs({ ...prefs, checks: !prefs.checks }); break;
-      case "toggleTheme": toggleTheme(); break;
+      // The theme of this window only (card 3.8): it opens in the theme of the service and does not change it.
+      case "toggleTheme": toggleTheme({ remember: false }); break;
+      case "setTheme": if (arg === "dark" || arg === "light") setTheme(arg, { remember: false }); break;
       case "nextProblem": goProblem(stepProblem(issues, problem, 1)); break;
       case "prevProblem": goProblem(stepProblem(issues, problem, -1)); break;
       case "keysHelp": setKeysOpen(true); break;
