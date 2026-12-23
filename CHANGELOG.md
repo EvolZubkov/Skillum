@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.69.1](https://github.com/vvlad1973/Fullstack-MVP-testing/compare/v2.69.0...v2.69.1)
+
+### Features
+
+- **feat**(sim-console): строка атрибута в протоколе только при изменении значения (2026-12-23) [`5a511b8e067a28b3d89acf24aded610ff87b55f0`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/5a511b8e067a28b3d89acf24aded610ff87b55f0)
+
+- **feat**(sim-console): условие вехи на команде консоли как у ветки реакции, с «не» — формат, проверка, панель вехи (2026-12-23) [`8f4c2b23020f1f2a1bf02a3d52c85439547bafde`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/8f4c2b23020f1f2a1bf02a3d52c85439547bafde)
+
+### Fixes
+
+- **fix**(sim-console): номер вехи и команда на фишке графа — соседние кнопки, без кнопки в кнопке (2026-12-23) [`63b3c9d34affed6eb1ce328faa6e7de818e9731e`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/63b3c9d34affed6eb1ce328faa6e7de818e9731e)
+
+### Documentation
+
+- **docs**(sim-console): руководство автора и итоги доработки К2; пересобранный preview.html (2026-12-23) [`e72db97b9e25149703b3fb9359260a362ae76ff9`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/e72db97b9e25149703b3fb9359260a362ae76ff9)
+
+- **docs**(sim-console): эскизы протокола консоли и условия вехи по решениям владельца 2026-12-23 (2026-12-23) [`60157c32e3e5327538fd683d2bd3d3d88d31018d`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/60157c32e3e5327538fd683d2bd3d3d88d31018d)
+
 ## [2.69.0](https://github.com/vvlad1973/Fullstack-MVP-testing/compare/v2.68.0...v2.69.0)
 
 ### Features
