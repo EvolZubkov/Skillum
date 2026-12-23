@@ -63,8 +63,8 @@ const ALL = [su, admin, target, noEmail, author2, blocked, external, learner, go
 
 const zero = {
   ownership: { tests: 0, topics: 0, testFolders: 0, media: 0 },
-  access: { roles: 1, grants: 0, tokens: 0, savedFilters: 0 },
-  history: { attempts: 3, scormAttempts: 0, records: 0 },
+  access: { roles: 1, contentGrants: 0, topicGrants: 0, links: 0, resetTokens: 0, savedFilters: 0 },
+  history: { attempts: 3, scormAttempts: 0, groups: 1, assignments: 0, records: 0 },
 };
 const owning = { ...zero, ownership: { tests: 2, topics: 1, testFolders: 0, media: 0 } };
 

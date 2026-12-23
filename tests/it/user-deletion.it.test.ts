@@ -101,7 +101,8 @@ describe("deleteUserAnonymized", () => {
 
     const before = await storage.getUserDeletionCounts(author);
     expect(before.ownership).toEqual({ tests: 1, topics: 1, testFolders: 1, media: 1 });
-    expect(before.access).toEqual({ roles: 1, grants: 3, tokens: 2, savedFilters: 2 });
+    expect(before.access).toEqual({ roles: 1, contentGrants: 2, topicGrants: 1, links: 1, resetTokens: 1, savedFilters: 2 });
+    expect([before.history.groups, before.history.assignments]).toEqual([1, 1]);
     expect(before.history.attempts).toBe(1);
     expect(before.history.scormAttempts).toBe(1);
 

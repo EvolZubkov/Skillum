@@ -15,8 +15,17 @@ import { USER_REFERENCES, type UserReference } from "../services/user-deletion/r
 /** What a deletion touches, grouped the way the deletion dialog shows it. */
 export interface UserDeletionCounts {
   ownership: { tests: number; topics: number; testFolders: number; media: number };
-  access: { roles: number; grants: number; tokens: number; savedFilters: number };
-  history: { attempts: number; scormAttempts: number; records: number };
+  /** `links` — personal assignment links; `resetTokens` are internal and not shown in the dialog. */
+  access: {
+    roles: number;
+    contentGrants: number;
+    topicGrants: number;
+    links: number;
+    resetTokens: number;
+    savedFilters: number;
+  };
+  /** `records` — every other history reference: created, published, commented, granted... */
+  history: { attempts: number; scormAttempts: number; groups: number; assignments: number; records: number };
 }
 
 /** Options of {@link UserDeletionRepository.deleteUserAnonymized}. */
@@ -44,14 +53,22 @@ const OWNERSHIP_BUCKET: Record<string, keyof UserDeletionCounts["ownership"]> = 
   media_assets: "media",
 };
 
+/** Which history references get a line of their own in the dialog; the rest are `records`. */
+const HISTORY_BUCKET: Record<string, keyof UserDeletionCounts["history"]> = {
+  "attempts.user_id": "attempts",
+  "scorm_attempts.user_id": "scormAttempts",
+  "user_groups.user_id": "groups",
+  "test_assignments.user_id": "assignments",
+};
+
 /** `null`: cleared rather than removed and not shown in the dialog (the scenario autosave). */
 const ACCESS_BUCKET: Record<string, keyof UserDeletionCounts["access"] | null> = {
   user_roles: "roles",
-  test_access_grants: "grants",
-  test_folder_access_grants: "grants",
-  topic_access_grants: "grants",
-  assignment_access_tokens: "tokens",
-  password_reset_tokens: "tokens",
+  test_access_grants: "contentGrants",
+  test_folder_access_grants: "contentGrants",
+  topic_access_grants: "topicGrants",
+  assignment_access_tokens: "links",
+  password_reset_tokens: "resetTokens",
   saved_list_filters: "savedFilters",
   analytics_slices: "savedFilters",
   scenario_drafts: null,
@@ -85,8 +102,8 @@ async function countWhere(ex: Executor, table: string, column: string, userId: s
 async function countsOf(ex: Executor, userId: string): Promise<UserDeletionCounts> {
   const counts: UserDeletionCounts = {
     ownership: { tests: 0, topics: 0, testFolders: 0, media: 0 },
-    access: { roles: 0, grants: 0, tokens: 0, savedFilters: 0 },
-    history: { attempts: 0, scormAttempts: 0, records: 0 },
+    access: { roles: 0, contentGrants: 0, topicGrants: 0, links: 0, resetTokens: 0, savedFilters: 0 },
+    history: { attempts: 0, scormAttempts: 0, groups: 0, assignments: 0, records: 0 },
   };
   for (const r of referencesOf("ownership")) {
     const bucket = OWNERSHIP_BUCKET[r.table];
@@ -99,10 +116,7 @@ async function countsOf(ex: Executor, userId: string): Promise<UserDeletionCount
     if (bucket) counts.access[bucket] += await countWhere(ex, r.table, r.column, userId);
   }
   for (const r of referencesOf("history")) {
-    const n = await countWhere(ex, r.table, r.column, userId);
-    if (r.table === "attempts" && r.column === "user_id") counts.history.attempts += n;
-    else if (r.table === "scorm_attempts" && r.column === "user_id") counts.history.scormAttempts += n;
-    else counts.history.records += n;
+    counts.history[HISTORY_BUCKET[`${r.table}.${r.column}`] ?? "records"] += await countWhere(ex, r.table, r.column, userId);
   }
   return counts;
 }
