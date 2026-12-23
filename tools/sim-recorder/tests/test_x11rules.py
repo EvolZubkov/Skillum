@@ -8,7 +8,7 @@ from __future__ import annotations
 import unittest
 
 from skillum_recorder.backends.x11rules import (
-    first_name, group_of, key_name, keysym_char, level_for, resource_base, state_modifiers, window_kind,
+    first_name, group_of, key_name, keysym_char, layout_toggle, level_for, resource_base, state_modifiers, window_kind,
 )
 
 
@@ -68,6 +68,23 @@ class WindowTest(unittest.TestCase):
     def test_resource_base(self) -> None:
         self.assertEqual(resource_base(0x4000002), resource_base(0x4000123))
         self.assertNotEqual(resource_base(0x4000002), resource_base(0x4200002))
+
+
+class LayoutToggleTest(unittest.TestCase):
+    def test_pairs_of_hotkey_modifiers_break_the_hotkeys(self) -> None:
+        self.assertEqual(layout_toggle("grp:alt_shift_toggle,compose:menu"), "Alt+Shift")
+        self.assertEqual(layout_toggle("grp:ctrl_shift_toggle"), "Ctrl+Shift")
+        self.assertEqual(layout_toggle("grp:ctrl_alt_toggle"), "Ctrl+Alt")
+        self.assertEqual(layout_toggle("grp:lalt_lshift_toggle"), "Alt+Shift")
+        self.assertEqual(layout_toggle("grp:ctrl_shift_toggle_bidir"), "Ctrl+Shift")
+
+    def test_other_switches_leave_the_hotkeys_alone(self) -> None:
+        self.assertIsNone(layout_toggle(""))
+        self.assertIsNone(layout_toggle("compose:menu"))
+        self.assertIsNone(layout_toggle("grp:caps_toggle,grp_led:scroll"))
+        self.assertIsNone(layout_toggle("grp:win_space_toggle"))
+        self.assertIsNone(layout_toggle("grp:rctrl_rshift_toggle"))  # right-hand keys only
+        self.assertIsNone(layout_toggle("grp:shifts_toggle"))  # both Shift keys, not a pair of modifiers
 
 
 if __name__ == "__main__":

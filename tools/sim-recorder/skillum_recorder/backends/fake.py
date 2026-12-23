@@ -96,6 +96,9 @@ class FakeBackend(Backend):
     def busy_hotkeys(self) -> List[str]:
         return list(self.script.get("busy", []))
 
+    def hotkey_conflict(self) -> Optional[str]:
+        return self.script.get("toggle")
+
     def now(self) -> int:
         return self._t
 

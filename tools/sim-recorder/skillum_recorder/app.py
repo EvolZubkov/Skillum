@@ -223,7 +223,7 @@ def run_terminal(
     recorder = Recorder(backend, session)
     stop = stop or _stdin_waiter()
     busy = backend.busy_hotkeys()
-    if busy:
+    if busy and not backend.hotkey_conflict():
         banner = texts.busy_banner(busy)
         out.write(banner["title"] + ". " + banner["desc"] + "\n")
     out.write("Идёт запись. Enter — закончить.\n")

@@ -8,6 +8,8 @@
 - Modifier names from the core event state.
 - The kind of a window of the target's family from ``_NET_WM_WINDOW_TYPE``
   (subsection 4.1).
+- A keyboard-layout switch on a pair of the hotkey modifiers (``grp:alt_shift_toggle``),
+  which makes the Ctrl+Shift+Alt hotkeys impossible to press (subsection 6.3).
 
 Module: skillum_recorder.backends.x11rules
 """
@@ -134,6 +136,40 @@ def level_for(state: int, base_keysym: int) -> int:
     elif state & LOCK_MASK and is_alphabetic(base_keysym):
         shifted = not shifted
     return (2 if state & LEVEL3_MASK else 0) + (1 if shifted else 0)
+
+
+#: Modifier names in XKB ``grp:`` options and how the recorder writes them.
+_TOGGLE_KEYS = {"ctrl": "Ctrl", "lctrl": "Ctrl", "shift": "Shift", "lshift": "Shift", "alt": "Alt", "lalt": "Alt"}
+#: Words of a ``grp:`` option that are not keys.
+_TOGGLE_WORDS = {"toggle", "bidir", "switch"}
+
+
+def layout_toggle(options: str) -> Optional[str]:
+    """Return the modifier pair that switches the keyboard layout, if it breaks the hotkeys.
+
+    With ``grp:alt_shift_toggle`` the left Alt and Shift pressed together switch the layout
+    and the one pressed second is no modifier any more, so Ctrl+Shift+Alt+S reaches the
+    system as Ctrl+Shift+S or Ctrl+Alt+S. The same holds for a Ctrl+Shift or Ctrl+Alt
+    switch. Switches on right-hand keys only (``rctrl_rshift_toggle``) leave the left keys
+    alone and are not reported.
+
+    Args:
+        options: The XKB options, comma-separated (``grp:alt_shift_toggle,compose:menu``).
+
+    Returns:
+        ``Alt+Shift``, ``Ctrl+Shift`` or ``Ctrl+Alt``, or ``None``.
+    """
+    for option in options.split(","):
+        name, _, value = option.strip().partition(":")
+        if name != "grp" or not value:
+            continue
+        words = [w for w in value.split("_") if w not in _TOGGLE_WORDS]
+        if len(words) != 2 or not all(w in _TOGGLE_KEYS for w in words):
+            continue
+        pair = {_TOGGLE_KEYS[w] for w in words}
+        if len(pair) == 2:
+            return "+".join(k for k in ("Ctrl", "Alt", "Shift") if k in pair)
+    return None
 
 
 def group_of(state: int) -> int:

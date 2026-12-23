@@ -68,6 +68,15 @@ class Backend:
         """Return letters of recorder hotkeys the system refused to register."""
         raise NotImplementedError
 
+    def hotkey_conflict(self) -> Optional[str]:
+        """Return the layout switch that makes the hotkeys impossible to press, if any.
+
+        ``Alt+Shift``, ``Ctrl+Shift`` or ``Ctrl+Alt`` on X11 when the keyboard layout is
+        switched by that pair; ``None`` where the hotkeys can be pressed (Windows switches
+        the layout only after the keys are released).
+        """
+        return None
+
     def now(self) -> int:
         """Return the current time on the backend clock in milliseconds."""
         raise NotImplementedError

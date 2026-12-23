@@ -59,14 +59,18 @@ class UiModel:
     Args:
         settings: Remembered choices; the model changes them in place.
         busy_hotkeys: Letters of hotkeys the system refused (state 1a).
+        layout_toggle: The layout switch that makes every hotkey impossible to press
+            (state 1a with its own text), from :meth:`Backend.hotkey_conflict`.
         strip_for_screen: Collapse the panel into a strip when the target is a whole
             screen, or when no free place is left beside the target (Linux X11, where the
             panel cannot be hidden from capture).
     """
 
-    def __init__(self, settings: Settings, busy_hotkeys: Optional[List[str]] = None, strip_for_screen: bool = False) -> None:
+    def __init__(self, settings: Settings, busy_hotkeys: Optional[List[str]] = None, strip_for_screen: bool = False,
+                 layout_toggle: Optional[str] = None) -> None:
         self.settings = settings
         self.busy_hotkeys = list(busy_hotkeys or [])
+        self.layout_toggle = layout_toggle
         self.strip_for_screen = strip_for_screen
         self.state = PICK
         self.params_open = False
@@ -244,7 +248,9 @@ class UiModel:
                 "hint": texts.PICK_HINTS[self.settings.mode],
                 "params_open": self.params_open,
             }
-            if self.busy_hotkeys:
+            if self.layout_toggle:
+                view["banner"] = texts.layout_banner(self.layout_toggle)
+            elif self.busy_hotkeys:
                 view["banner"] = texts.busy_banner(self.busy_hotkeys)
             if self.params_open:
                 view["params"] = {

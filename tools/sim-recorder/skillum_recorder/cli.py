@@ -16,7 +16,7 @@ import sys
 import threading
 from typing import List, Optional, TextIO
 
-from . import __version__, config
+from . import __version__, config, texts
 from .app import _stdin_waiter, run_terminal
 from .backends.base import HOTKEY
 from .bundle import build_bundle, find_unfinished, BUNDLE_SUFFIX, WORKDIR_SUFFIX
@@ -92,6 +92,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         if not getattr(backend, "has_input", True):
             print(NO_INPUT_NOTICE)
+        toggle = backend.hotkey_conflict()
+        if toggle:
+            print(texts.layout_notice_terminal(toggle))
         window = choose_window(backend)
         if window is None:
             return 1
@@ -267,7 +270,6 @@ def choose_window(backend, out: Optional[TextIO] = None, poll_ms: int = 100) -> 
             if enter.is_set():
                 terminal = backend.foreground_root()
                 hwnd = backend.pick_under_cursor()
-                enter = _stdin_waiter()
             elif any(e.kind == HOTKEY and e.name == "S" for e in backend.poll_input()):
                 hwnd = backend.pick_under_cursor()
             else:
@@ -279,5 +281,9 @@ def choose_window(backend, out: Optional[TextIO] = None, poll_ms: int = 100) -> 
                 return hwnd
             out.write("Под указателем нет окна ИС: указатель над терминалом или рабочим столом.\n")
             out.flush()
+            if enter.is_set():
+                # Wait for the next Enter only after a failed pick: a waiter left behind after a
+                # good one would swallow the Enter that ends the recording.
+                enter = _stdin_waiter()
     except KeyboardInterrupt:
         return None

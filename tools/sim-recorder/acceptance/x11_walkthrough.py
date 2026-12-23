@@ -2,7 +2,7 @@
 
 Runs inside the test desktop (``test-desktop/``: ALT p10, KDE Plasma 5 on X11). The
 driver starts the fixture (``x11_fixture.py``) and the recorder in the terminal mode,
-chooses the target with the "snap" hotkey, walks through the fixture with ``xdotool``
+chooses the target with the "snap" hotkey, walks through the fixture through XTest (``xtest_driver.py``)
 (text, Tab, the drop-down list, the menu, the dialog, a mark, a foreign notification, the
 wheel), ends with the "done" hotkey and checks the bundle.
 
@@ -22,12 +22,19 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
 
 from bundle_check import Lines, common, load, report, wait_file  # noqa: E402
+import xtest_driver  # noqa: E402
+from skillum_recorder.backends.x11 import Connection  # noqa: E402
+from skillum_recorder.backends.x11rules import layout_toggle  # noqa: E402
+
+#: The layout switch that makes Ctrl+Shift+Alt impossible here: then Enter does the job.
+TOGGLE = layout_toggle(Connection().xkb_options())
 
 
 def xdo(*args: str) -> None:
-    subprocess.run(["xdotool"] + list(args), check=True)
+    xtest_driver.xdo(*args)
     time.sleep(0.15)
 
 
@@ -54,11 +61,38 @@ def walk(out_dir: str, extra: list) -> str:
     )
     lines = Lines(recorder.stdout)
     toast = None
+
+    def enter() -> None:
+        recorder.stdin.write("\n")
+        recorder.stdin.flush()
+
     try:
         lines.wait("Наведите указатель")
         click(ctl["field"])
         time.sleep(0.5)
-        xdo("key", "ctrl+shift+alt+s")
+        if TOGGLE:
+            # The hotkey cannot be pressed: Enter takes the window under the pointer, skipping
+            # the one in the foreground (the author's terminal). A second fixture window plays
+            # the terminal, so the focus is not on the information system.
+            lines.wait("переключает раскладку")
+            term_rep = os.path.join(out_dir, "terminal.json")
+            if os.path.exists(term_rep):
+                os.remove(term_rep)
+            terminal = subprocess.Popen([sys.executable, os.path.join(HERE, "x11_fixture.py"), "--report", term_rep,
+                                         "--x", "980", "--y", "560", "--place"])
+            try:
+                wait_file(term_rep)
+                time.sleep(1.0)
+                click(wait_file(term_rep)["controls"]["field"])
+                time.sleep(0.5)
+                xdo("mousemove", str(ctl["field"][0]), str(ctl["field"][1]))
+                time.sleep(0.3)
+                enter()
+                lines.wait("Цель:")
+            finally:
+                terminal.terminate()
+        else:
+            xdo("key", "ctrl+shift+alt+s")
         lines.wait("Цель:")
         time.sleep(1.0)
         click(ctl["field"])
@@ -80,7 +114,8 @@ def walk(out_dir: str, extra: list) -> str:
         time.sleep(1.5)
         xdo("key", "Escape")
         time.sleep(1.0)
-        xdo("key", "ctrl+shift+alt+s")
+        if not TOGGLE:
+            xdo("key", "ctrl+shift+alt+s")
         time.sleep(1.0)
         ox, oy = info["origin"]
         toast = subprocess.Popen([sys.executable, os.path.join(HERE, "x11_fixture.py"), "--toast", "--report", toast_rep,
@@ -97,7 +132,10 @@ def walk(out_dir: str, extra: list) -> str:
         time.sleep(1.0)
         xdo("mousemove", str(ctl["field"][0]), str(ctl["field"][1]), "click", "5")
         time.sleep(1.0)
-        xdo("key", "ctrl+shift+alt+d")
+        if TOGGLE:
+            enter()
+        else:
+            xdo("key", "ctrl+shift+alt+d")
         lines.wait("Сохранено:", timeout=30)
         recorder.wait(10)
     finally:
@@ -113,7 +151,9 @@ def walk(out_dir: str, extra: list) -> str:
 def main() -> int:
     bundle = walk(sys.argv[1], sys.argv[2:])
     data, names = load(bundle)
-    problems = report(data, common(data, names, {"menu", "dialog", "popup"}))
+    if TOGGLE:
+        print("%s switches the layout: the target and the end by Enter, no mark" % TOGGLE)
+    problems = report(data, common(data, names, {"menu", "dialog", "popup"}, mark=not TOGGLE))
     for problem in problems:
         print("PROBLEM:", problem)
     return 1 if problems else 0

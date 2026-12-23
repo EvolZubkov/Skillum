@@ -2,7 +2,7 @@
 
 Runs inside the test desktop (``test-desktop/``: ALT p10, KDE Plasma 5 on X11). Three
 recordings with the real command line and its interface over the fixture
-(``x11_fixture.py``), driven with ``xdotool``:
+(``x11_fixture.py``), driven through XTest (``xtest_driver.py``):
 
 1. **window**: the driver points at the fixture on the picker and clicks it, walks
    through it, clicks "Снять", "Пауза", "Продолжить" on the panel, drags the panel,
@@ -36,6 +36,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from typing import Dict, List, Optional, Tuple
 
@@ -51,8 +52,11 @@ from skillum_recorder import style as S  # noqa: E402
 from skillum_recorder.backends import xlib as X  # noqa: E402
 from skillum_recorder.backends.x11 import Connection  # noqa: E402
 from skillum_recorder.backends.x11ui import Display  # noqa: E402
+from skillum_recorder.backends.x11rules import layout_toggle  # noqa: E402
 from skillum_recorder.geometry import intersect  # noqa: E402
+from skillum_recorder.png import encode_png  # noqa: E402
 from skillum_recorder.ui_model import Settings, UiModel  # noqa: E402
+import xtest_driver  # noqa: E402
 
 Rect = Tuple[int, int, int, int]
 ACCENT = bytes(S.rgb(S.COLORS["accent"]))
@@ -64,7 +68,7 @@ SCALE = ui.scale
 
 
 def xdo(*args: str) -> None:
-    subprocess.run(["xdotool"] + list(args), check=True)
+    xtest_driver.xdo(*args)
 
 
 def click(x: int, y: int) -> None:
@@ -208,6 +212,25 @@ def launch(out_dir: str, name: str) -> subprocess.Popen:
     return proc
 
 
+#: The layout switch that makes Ctrl+Shift+Alt impossible here; then the panel buttons are used.
+TOGGLE = layout_toggle(conn.xkb_options())
+
+#: Hotkey letters and the panel buttons that do the same.
+BUTTONS = {"s": "snap", "p": "pause", "t": "target", "d": "done"}
+
+
+def hotkey(pid: int, v: Dict[str, dict], letter: str) -> None:
+    """Press a recorder hotkey, or click its panel button when the layout switch eats it."""
+    if not TOGGLE:
+        key("ctrl", "shift", "alt", letter)
+        return
+    panel = recorder_windows(pid)["panel"]
+    if panel[3] <= 24 * SCALE:  # the strip: a click expands it for 3 s
+        click(panel[0] + panel[2] // 2, panel[1] + panel[3] // 2)
+        time.sleep(0.6)
+    click(*panel_point(pid, v["recording"], BUTTONS[letter]))
+
+
 def finish(proc: subprocess.Popen) -> str:
     try:
         output, _ = proc.communicate(timeout=10)
@@ -277,7 +300,8 @@ def run_window(out_dir: str, v: Dict[str, dict]) -> List[str]:
         time.sleep(0.8)
         after = recorder_windows(proc.pid)["panel"]
         moved = (after[0] + after[2] / 2) - (before[0] + before[2] / 2)
-        print("panel dragged by %.0f px" % moved)
+        print("%s panel dragged by %.0f px" % (time.strftime("%H:%M:%S"), moved))
+        print("  before %s, after %s, all now %s" % (before, after, recorder_windows(proc.pid)))
         notes.append(("the panel is dragged by its empty space", abs(moved - 240) <= 2 and after[1] == before[1]))
         notes.append(("a drag keeps the focus in the IS", conn.active_window() == window))
         click(*ctl["combo"])
@@ -289,14 +313,14 @@ def run_window(out_dir: str, v: Dict[str, dict]) -> List[str]:
         time.sleep(1.0)
         click(*panel_point(proc.pid, v["paused"], "resume"))
         time.sleep(1.0)
-        key("ctrl", "shift", "alt", "t")
+        hotkey(proc.pid, v, "t")
         wait_window(proc.pid, "picker")
         time.sleep(0.8)
         key("Escape")
         wait_window(proc.pid, "panel")
         notes.append(("Esc on the picker returns to the recording", "picker" not in recorder_windows(proc.pid)))
         time.sleep(0.8)
-        key("ctrl", "shift", "alt", "t")
+        hotkey(proc.pid, v, "t")
         wait_window(proc.pid, "picker")
         time.sleep(0.8)
         click(*empty)
@@ -363,6 +387,7 @@ def run_region(out_dir: str, v: Dict[str, dict]) -> List[str]:
         found = recorder_windows(proc.pid)
         panel = found["panel"]
         region = (start[0], start[1], end_pt[0] - start[0], end_pt[1] - start[1])
+        print("remembered %s, panel %s, all %s" % (remembered, panel, found))
         notes.append(("the next run puts the panel at the remembered place",
                       bool(remembered) and abs(panel[0] + panel[2] / 2 - remembered[0]) <= 3))
         notes.append(("the panel stands outside the region", outside(panel, region)))
@@ -371,9 +396,9 @@ def run_region(out_dir: str, v: Dict[str, dict]) -> List[str]:
         time.sleep(0.5)
         xdo("type", "--delay", "100", "petrov")
         time.sleep(0.8)
-        key("ctrl", "shift", "alt", "s")
+        hotkey(proc.pid, v, "s")
         time.sleep(0.8)
-        key("ctrl", "shift", "alt", "d")
+        hotkey(proc.pid, v, "d")
         bundle = os.path.join(out_dir, "приёмка-р5-область.recording.zip")
         wait_bundle(bundle)
         click(*panel_point(proc.pid, v["saved"], "close"))
@@ -391,7 +416,7 @@ def run_region(out_dir: str, v: Dict[str, dict]) -> List[str]:
     checks = notes + [
         ("target region", data["capture"]["target"] == "region"),
         ("frame is the drawn region %dx%d" % size, all((f["size"]["w"], f["size"]["h"]) == size for f in frames)),
-        ("mark by the hotkey", any(e["type"] == "mark" for e in events)),
+        ("mark by the %s" % ("panel button" if TOGGLE else "hotkey"), any(e["type"] == "mark" for e in events)),
         ("neither the panel nor the frame in any frame", ok),
     ]
     return report(data, checks)
@@ -430,9 +455,9 @@ def run_screen(out_dir: str, v: Dict[str, dict]) -> List[str]:
         key("Escape")
         time.sleep(3.5)
         notes.append(("the panel collapses again after 3 s", recorder_windows(proc.pid)["panel"][3] <= 24 * SCALE))
-        key("ctrl", "shift", "alt", "s")
+        hotkey(proc.pid, v, "s")
         time.sleep(1.0)
-        key("ctrl", "shift", "alt", "d")
+        hotkey(proc.pid, v, "d")
         bundle = os.path.join(out_dir, "приёмка-р5-экран.recording.zip")
         wait_bundle(bundle, 30)
         key("Escape")
@@ -465,14 +490,85 @@ def run_screen(out_dir: str, v: Dict[str, dict]) -> List[str]:
     return report(data, checks)
 
 
+# -- the compositor ------------------------------------------------------------------------
+
+#: How long the compositor must keep its state before the run starts. After
+#: ``Compositing.suspend`` KWin keeps the compositor selection until the next input event,
+#: so a run started right after it begins with the compositor and loses it at the first
+#: move of the pointer. The run moves the pointer first and then waits this long.
+STABLE_S = 3.0
+
+#: The longest wait for a stable compositor.
+STABLE_MAX_S = 30.0
+
+
+class CompositorWatch:
+    """Watch the compositor selection on a connection of its own while the runs go on.
+
+    The recorder redraws its windows in the other look when the compositor comes or goes,
+    and the geometry checks of this run then compare windows of two looks. Such a run
+    tells nothing about the recorder, so it is reported as void rather than as failures.
+    """
+
+    def __init__(self) -> None:
+        self.changes: List[str] = []
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._watch, daemon=True)
+
+    @staticmethod
+    def wait_stable() -> bool:
+        """Wait until the compositor keeps its state for :data:`STABLE_S`; return the state."""
+        xdo("mousemove", "40", "40", "mousemove", "80", "80")
+        time.sleep(0.3)
+        state, since = ui.composited(), time.time()
+        end = since + STABLE_MAX_S
+        while time.time() < end and time.time() - since < STABLE_S:
+            time.sleep(0.1)
+            now = ui.composited()
+            if now != state:
+                print("%s compositor %s, waiting for it to settle" % (time.strftime("%H:%M:%S"), "on" if now else "off"))
+                state, since = now, time.time()
+        return state
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._thread.join(2.0)
+
+    def _watch(self) -> None:
+        own = Display()
+        last = own.composited()
+        while not self._stop.wait(0.05):
+            now = own.composited()
+            if now != last:
+                self.changes.append("%s %s" % (time.strftime("%H:%M:%S"), "on" if now else "off"))
+                last = now
+
+
+def save_screen(path: str) -> None:
+    """Save the whole screen as a PNG, to see where a stopped run stood."""
+    data = conn.grab_bgrx((0, 0, conn.width, conn.height))
+    rgb = bytearray(len(data) // 4 * 3)
+    rgb[0::3], rgb[1::3], rgb[2::3] = data[2::4], data[1::4], data[0::4]
+    with open(path, "wb") as fh:
+        fh.write(encode_png(conn.width, conn.height, bytes(rgb)))
+    print("screen saved:", path)
+
+
 def main() -> int:
     out_dir = os.path.abspath(sys.argv[1])
     keep = "--keep" in sys.argv[2:]
     if os.path.isdir(out_dir):
         shutil.rmtree(out_dir)
     os.makedirs(out_dir)
+    composited = CompositorWatch.wait_stable()
+    watch = CompositorWatch()
+    watch.start()
     print("text:", "TrueType " + os.path.basename(ui.text.regular.font.path) if ui.text else "core X fonts",
-          "| compositor:", ui.composited(), "| scale:", SCALE)
+          "| compositor:", composited, "| scale:", SCALE,
+          "| layout switch:", TOGGLE or "none, hotkeys are pressed")
     v = views()
     problems: List[str] = []
     try:
@@ -481,10 +577,17 @@ def main() -> int:
             problems += run(out_dir, v)
     except TimeoutError as error:
         print("Прогон остановлен:", error)
+        try:
+            save_screen(os.path.join(out_dir, "stopped.png"))
+        except Exception as shot_error:  # noqa: BLE001 - the stop itself is what matters
+            print("screen not saved:", shot_error)
         for proc in LAUNCHED:
             print("-- recorder output:\n" + finish(proc))
         return 3
     finally:
+        watch.stop()
+        if watch.changes:
+            print("VOID: the compositor changed during the run (%s); repeat the run" % ", ".join(watch.changes))
         if not keep:
             for name in os.listdir(out_dir):
                 if name.endswith((".recording.zip", ".recording")):
@@ -492,8 +595,8 @@ def main() -> int:
                     (shutil.rmtree if os.path.isdir(path) else os.remove)(path)
     for problem in problems:
         print("PROBLEM:", problem)
-    print(json.dumps({"problems": len(problems)}))
-    return 1 if problems else 0
+    print(json.dumps({"problems": len(problems), "void": bool(watch.changes)}))
+    return 4 if watch.changes else 1 if problems else 0
 
 
 if __name__ == "__main__":

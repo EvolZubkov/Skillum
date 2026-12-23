@@ -197,6 +197,27 @@ def busy_banner(letters: Sequence[str]) -> Dict[str, str]:
     return {"title": title, "desc": joined[0].upper() + joined[1:] + " можно кнопками панели записи."}
 
 
+def layout_banner(toggle: str) -> Dict[str, str]:
+    """Return the state 1a banner when the layout switch eats a hotkey modifier.
+
+    Args:
+        toggle: The switching pair, ``Alt+Shift``, ``Ctrl+Shift`` or ``Ctrl+Alt``.
+
+    Returns:
+        ``{"title": ..., "desc": ...}``.
+    """
+    return {
+        "title": "%s переключает раскладку, поэтому сочетания Ctrl+Shift+Alt не работают" % toggle,
+        "desc": "Снимать кадр, ставить на паузу, менять цель и заканчивать запись можно кнопками панели записи.",
+    }
+
+
+def layout_notice_terminal(toggle: str) -> str:
+    """Return the terminal-mode notice when the layout switch eats a hotkey modifier."""
+    return ("%s переключает раскладку, поэтому сочетания Ctrl+Shift+Alt не работают. "
+            "Цель выбирается и запись заканчивается клавишей Enter в терминале." % toggle)
+
+
 def saving_line(frames: int) -> str:
     """Return ``Сохраняю запись: 23 кадра``."""
     return "Сохраняю запись: " + frames_count(frames)

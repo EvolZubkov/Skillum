@@ -95,6 +95,14 @@ class UiModelTest(unittest.TestCase):
         self.assertEqual(single, {"title": "Сочетание Ctrl+Shift+Alt+P занято другой программой",
                                   "desc": "Поставить запись на паузу можно кнопками панели записи."})
 
+    def test_layout_switch_banner_wins_over_busy_hotkeys(self) -> None:
+        view = UiModel(Settings(), busy_hotkeys=["D"], layout_toggle="Alt+Shift").view(0)
+        self.assertEqual(view["banner"], {
+            "title": "Alt+Shift переключает раскладку, поэтому сочетания Ctrl+Shift+Alt не работают",
+            "desc": "Снимать кадр, ставить на паузу, менять цель и заканчивать запись можно кнопками панели записи.",
+        })
+        self.assertNotIn("banner", UiModel(Settings()).view(0))
+
     def test_pause_and_change_target(self) -> None:
         model = UiModel(Settings())
         model.target_chosen(0)

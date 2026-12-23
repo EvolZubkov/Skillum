@@ -124,13 +124,14 @@ def load(bundle: str) -> Tuple[Dict[str, Any], set]:
         return json.loads(archive.read("recording.json").decode("utf-8")), set(archive.namelist())
 
 
-def common(data: Dict[str, Any], names: set, kinds: set) -> List[Tuple[str, bool]]:
+def common(data: Dict[str, Any], names: set, kinds: set, mark: bool = True) -> List[Tuple[str, bool]]:
     """Return the checks every walkthrough must pass.
 
     Args:
         data: ``recording.json``.
         names: Files of the bundle.
         kinds: Window kinds the walkthrough must have produced.
+        mark: The walkthrough made a mark (no hotkeys in the terminal mode, no mark).
 
     Returns:
         ``(label, passed)`` pairs.
@@ -143,7 +144,8 @@ def common(data: Dict[str, Any], names: set, kinds: set) -> List[Tuple[str, bool
         ("an obscured frame", any(f["obscured"] for f in frames)),
         ("Tab, ArrowDown, Enter, Escape keys", {"Tab", "ArrowDown", "Enter", "Escape"} <= set(keys)),
         ("no recorder hotkey in the journal", not any("Ctrl+Alt+Shift" in k for k in keys)),
-        ("text, click, wheel, mark events", {"text", "click", "wheel", "mark"} <= types),
+        ("text, click, wheel%s events" % (", mark" if mark else ""),
+         {"text", "click", "wheel"} | ({"mark"} if mark else set()) <= types),
         ("every frame file present", all(f["file"] in names for f in frames)),
         ("clicks inside have a frame", all(e.get("frame") for e in events if e["type"] == "click" and e["inside"])),
         ("dpr known", isinstance(data["capture"]["dpr"], (int, float))),

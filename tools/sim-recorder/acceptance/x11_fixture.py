@@ -101,8 +101,13 @@ class Fixture:
     def atom(self, name: str) -> int:
         return x11.XInternAtom(self.d, name.encode(), 0)
 
-    def make(self, x, y, w, h, colour, title, kind, override=False, transient=0) -> int:
+    def make(self, x, y, w, h, colour, title, kind, override=False, transient=0, place=False) -> int:
         win = x11.XCreateSimpleWindow(self.d, self.root, x, y, w, h, 0, 0, colour)
+        if place:
+            # WM_NORMAL_HINTS with USPosition | PPosition: the window manager keeps x, y instead
+            # of placing the window itself (18 longs of XSizeHints, the rest zero).
+            hints = (ctypes.c_long * 18)(1 | 4, x, y, w, h)
+            x11.XChangeProperty(self.d, win, 40, 41, 32, 0, hints, 18)  # WM_NORMAL_HINTS, WM_SIZE_HINTS
         if override:
             attrs = XSetWindowAttributes(override_redirect=1)
             x11.XChangeWindowAttributes(self.d, win, CW_OVERRIDE_REDIRECT, ctypes.byref(attrs))
@@ -146,8 +151,8 @@ class Fixture:
         while True:
             x11.XNextEvent(self.d, ctypes.byref(event))
 
-    def run(self, x: int, y: int, report: str) -> None:
-        main = self.make(x, y, 600, 420, 0xDDDDDD, "Стенд рекордера", "NORMAL")
+    def run(self, x: int, y: int, report: str, place: bool = False) -> None:
+        main = self.make(x, y, 600, 420, 0xDDDDDD, "Стенд рекордера", "NORMAL", place=place)
         self.windows["main"] = main
         x11.XMapRaised(self.d, main)
         x11.XSync(self.d, 0)
@@ -233,12 +238,13 @@ def main() -> None:
     parser.add_argument("--toast", action="store_true")
     parser.add_argument("--x", type=int, default=200)
     parser.add_argument("--y", type=int, default=150)
+    parser.add_argument("--place", action="store_true", help="ask the window manager to keep --x and --y")
     args = parser.parse_args()
     fixture = Fixture()
     if args.toast:
         fixture.toast(args.x, args.y, args.report)
     else:
-        fixture.run(args.x, args.y, args.report)
+        fixture.run(args.x, args.y, args.report, args.place)
 
 
 if __name__ == "__main__":

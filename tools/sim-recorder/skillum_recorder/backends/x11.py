@@ -43,7 +43,7 @@ from ..png import bgrx_to_rgb
 from . import xlib as X
 from .base import CLICK, HOTKEY, KEY_DOWN, KEY_UP, TARGET_CLOSED, WHEEL, Backend, InputEvent
 from .x11rules import (
-    SHELL_TYPES, first_name, group_of, keysym_char, level_for, resource_base, state_modifiers, window_kind,
+    SHELL_TYPES, first_name, group_of, keysym_char, layout_toggle, level_for, resource_base, state_modifiers, window_kind,
 )
 
 X.x11.XInitThreads()
@@ -154,6 +154,14 @@ class Connection:
             return actual.value, fmt.value, value
         finally:
             X.x11.XFree(data)
+
+    def xkb_options(self) -> str:
+        """Return the XKB options of the server (``_XKB_RULES_NAMES`` of the root window)."""
+        _, fmt, value = self.prop(self.root, "_XKB_RULES_NAMES")
+        if fmt != 8 or not value:
+            return ""
+        fields = value.split(b"\0")  # rules, model, layout, variant, options
+        return fields[4].decode("ascii", "replace") if len(fields) > 4 else ""
 
     def cardinals(self, window: int, name: str) -> List[int]:
         """Read a list of 32-bit values (``CARDINAL``, ``WINDOW``, ``ATOM``)."""
@@ -783,6 +791,9 @@ class X11Backend(Backend):
 
     def busy_hotkeys(self) -> List[str]:
         return list(self._input.busy)
+
+    def hotkey_conflict(self) -> Optional[str]:
+        return layout_toggle(self.conn.xkb_options())
 
     def now(self) -> int:
         return int((time.monotonic() - self._t0) * 1000)

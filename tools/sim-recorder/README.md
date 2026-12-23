@@ -144,6 +144,10 @@ docker exec simrec-kde python3 /w/tools/sim-recorder/acceptance/x11_render_state
 ```
 
 Прогон `x11_gui_walkthrough.py` проходит интерфейс X11 так же, как Windows: окно, область, весь экран с полоской.
+Мышь и клавиатуру проходы ведут через XTest (`acceptance/xtest_driver.py`, `libXtst`), `xdotool` не нужен, поэтому
+те же проходы идут и на чистой машине. Если раскладка переключается парой модификаторов
+(`setxkbmap -layout us,ru -option grp:alt_shift_toggle`), сочетания Ctrl+Shift+Alt не нажать: проход с окнами
+нажимает кнопки панели, терминальный выбирает цель и заканчивает запись клавишей Enter.
 `x11_render_states.py` рисует 12 состояний кодом X11 рядом со снимками эскиза.
 
 Рабочий стол виден по VNC на порту 5901 контейнера, если его опубликовать (`-p 5901:5901`).
