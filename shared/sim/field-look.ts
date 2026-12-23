@@ -11,7 +11,7 @@
 import type { Color, FieldPlacement, FrameState, Look, TextStyle } from "./contract";
 
 /** Defaults of the text of a field place (exchange-format.md, section 3.2). */
-export const DEFAULT_TEXT: TextStyle = { color: "#16181D", align: "left", indent: 12 };
+export const DEFAULT_TEXT = { color: "#16181D", align: "left", indent: 12 } satisfies TextStyle;
 
 /** Defaults of the frame of a field, normal and focused. */
 export const DEFAULT_FRAME: { normal: FrameState; focus: FrameState } = {
