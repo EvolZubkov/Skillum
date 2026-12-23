@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="base.css"><style>
+body{background:#1d2433}
+.bar{position:absolute;left:0;top:0;width:1280px;height:36px;background:#141a26;color:#c9d1e3;display:flex;align-items:center;padding:0 16px;font-size:13px}
+.bar b{color:#fff;margin-right:24px;font-weight:600}.bar span{margin-right:20px;opacity:.8}.bar .r{margin-left:auto}
+.map{position:absolute;left:24px;top:60px;width:300px;height:716px;background:#232c3f;border:1px solid #33405a;border-radius:8px;padding:18px;color:#c9d1e3}
+.map h2{font-size:15px;font-weight:600;color:#fff;margin-bottom:14px}
+.node{border:1px solid #4b5d82;border-radius:6px;padding:10px 12px;margin-bottom:10px;background:#28334a;font-size:13px}
+.node b{display:block;color:#fff;font-size:14px}.node i{font-style:normal;color:#8fa3c8;font-size:12px}
+.node.hot{border-color:#f0b429;background:#3a3423}.node.hot b{color:#f7cf6b}
+.link{height:22px;border-left:2px dashed #4b5d82;margin:0 0 10px 22px}
+.task{margin-top:18px;border-top:1px solid #33405a;padding-top:14px;font-size:13px;line-height:1.5}
+.task b{color:#fff;display:block;margin-bottom:6px}
+.win{position:absolute;left:344px;top:60px;width:912px;height:716px;background:#0f172a;border:1px solid #33405a;border-radius:8px;overflow:hidden}
+.win .t{height:34px;background:#1b2436;color:#c9d1e3;display:flex;align-items:center;padding:0 14px;font-size:13px}
+.win .t .d{width:11px;height:11px;border-radius:50%;margin-right:7px;background:#ef6b6b}.win .t .d:nth-child(2){background:#f0b429}.win .t .d:nth-child(3){background:#4ad08a;margin-right:16px}
+</style><body>
+<div class="bar"><b>Рабочее место сетевого инженера</b><span>Узел связи № 3</span><span>Смена: дневная</span><span class="r">ssh admin@r1.lab</span></div>
+<div class="map"><h2>Схема сегмента</h2>
+<div class="node"><b>Провайдер</b><i>uplink · 203.0.113.0/30</i></div><div class="link"></div>
+<div class="node hot"><b>R1 · маршрутизатор</b><i>eth0 → ЛВС офиса · не настроен</i><br><i>eth1 → провайдер · работает</i></div><div class="link"></div>
+<div class="node"><b>SW1 · коммутатор</b><i>ЛВС офиса · 10.0.0.0/24</i></div><div class="link"></div>
+<div class="node"><b>Рабочие станции</b><i>шлюз по умолчанию 10.0.0.1</i></div>
+<div class="task"><b>Заявка № 4127</b>Офис без связи: на R1 не поднят интерфейс eth0 в сторону ЛВС. Назначить адрес 10.0.0.1/24, включить интерфейс.</div>
+</div>
+<div class="win"><div class="t"><span class="d"></span><span class="d"></span><span class="d"></span>Терминал — admin@r1.lab</div></div>
