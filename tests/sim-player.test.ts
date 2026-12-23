@@ -180,6 +180,23 @@ describe("флажок и выбор", () => {
     const dot = $$(".tbsim__mark").find((m) => m.querySelector("circle"))!;
     expect(dot.style.left).toBe("650px");
   });
+
+  it("выбор без вида на сцене — варианты, как у проверки и редактора: клик по варианту выбирает", () => {
+    const s = exampleE1();
+    const form = s.variants[0].scenes.find((x) => x.id === "form")!;
+    const place = form.fields!.find((f) => f.field === "exec")!;
+    delete place.list;
+    delete place.view;
+    place.options = [
+      { value: "ivanov", mark: [430, 690, 24, 24], hit: [422, 680, 200, 44] },
+      { value: "petrova", mark: [650, 690, 24, 24], hit: [642, 680, 200, 44] },
+    ];
+    const p = mount(s);
+    toCard(p);
+    expect($(`.tbsim__pick[aria-label="Исполнитель"]`)).toBeNull();
+    $(`.tbsim__hit[aria-label="Петрова А. В."]`)!.click();
+    expect(p.run!.fieldValue("exec")).toBe("petrova");
+  });
 });
 
 describe("элементы, шрифты, время", () => {
