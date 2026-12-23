@@ -19,7 +19,7 @@ lucide-react. Новых зависимостей нет.
 
 ## Общие ограничения
 
-- Право `users.delete` — только у роли «Суперпользователь» и у суперадминистратора из `SUPERADMIN_EMAILS`. Оно
+- Право `users.delete` — только у суперадминистратора из `SUPERADMIN_EMAILS`. Оно
   стоит в `SUPERADMIN_ONLY`, у администратора его нет.
 - Подпись на месте удалённого — ровно «Удалённый пользователь». Одна константа `DELETED_USER_LABEL` в `shared/`.
 - Подтверждение — почта пользователя, у учётки без почты — имя. Кнопка «Удалить навсегда», пункт меню
@@ -78,7 +78,7 @@ lucide-react. Новых зависимостей нет.
 2. Окно удаления, у удаляемого есть владение: четыре блока раздела 7 дизайна, «Кому передать» с вами по умолчанию,
    поле подтверждения, «Удалить навсегда» неактивна до совпадения.
 3. Окно удаления, владения нет: блока «Будет передано» нет.
-4. Окно, когда удалить нельзя: сам себя, суперадминистратор из настройки, роль «Суперпользователь». Причина текстом,
+4. Окно, когда удалить нельзя: сам себя, суперадминистратор из настройки. Причина текстом,
    кнопки удаления нет.
 5. Ошибка после нажатия: подтверждение не совпало или преемник стал недоступен.
 6. Места истории после удаления: строка таблицы попыток в аналитике и автор комментария рецензирования с подписью
@@ -220,7 +220,7 @@ deleteUserAnonymized(
 - Производит:
 
 ```ts
-type DeletionBlocker = "self" | "configSuperadmin" | "superuserRole";
+type DeletionBlocker = "self" | "configSuperadmin";
 type PersonRef = { id: string; name: string | null; email: string | null };
 buildDeletionPreview(actorId: string, targetId: string): Promise<{
   user: PersonRef;
@@ -232,8 +232,10 @@ buildDeletionPreview(actorId: string, targetId: string): Promise<{
 performUserDeletion(
   actorId: string,
   targetId: string,
-  body: { successorId?: string; confirm: string },
-): Promise<UserDeletionCounts>;
+  body: { successorId?: string | null; confirm?: string },
+  now?: Date,
+): Promise<{ counts: UserDeletionCounts; successorId: string | null }>;
+destroyUserSessions(store: Store, userId: string): Promise<number>;
 ```
 
   Ошибки — `UserDeletionError` с кодом: `not_found` -> 404, `blocked` -> 409, `confirm_mismatch` и
@@ -250,19 +252,28 @@ performUserDeletion(
 `change-password`, `complete-first-login`, `logs/client`, медиа, отчёт) продолжали бы обслуживать удалённого до
 истечения cookie. Найдено при выполнении задачи 2.
 
-- [ ] **Шаг 1. Тесты.**
+- [x] **Шаг 1. Тесты.**
   - администратор — 403 на оба адреса; суперадмин — 200;
-  - удалить себя, суперадмина из настройки, держателя роли `superadmin` — 409 с `blocker` в теле, хранилище не
-    вызвано;
+  - удалить себя и суперадмина из настройки — 409 с `blocker` в теле, хранилище не вызвано;
   - преемник отключён, внешний, только `learner`, сам удаляемый — 400 `bad_successor` (п. 4);
   - `confirm = "  USER@Example.com "` при почте `user@example.com` — 200; чужая почта — 400 (п. 5);
   - удаляемый без владения и без `successorId` — 200;
   - `GET /api/users/:id` удалённого — 404;
   - после 200 вызван `audit.userDelete` с идентификаторами и числами, без имени и почты;
   - после 200 сессия удалённого уничтожена: его следующий запрос под `requireAuth` — 401.
-- [ ] **Шаг 2.** Тесты падают: `npm test -- tests/routes.users-delete.test.ts`.
-- [ ] **Шаг 3.** Реализовать.
-- [ ] **Шаг 4.** Тесты проходят; `npm run check`.
+- [x] **Шаг 2.** Тесты падают: `npm test -- tests/routes.users-delete.test.ts`.
+- [x] **Шаг 3.** Реализовать.
+- [x] **Шаг 4.** Тесты проходят; `npm run check`.
+**Отклонения, найденные при выполнении (2026-12-23).**
+
+- Причины отказа — две: `self` и `configSuperadmin`. Хранимой роли «Суперпользователь» в продукте нет:
+  суперадминистратор берётся только из `SUPERADMIN_EMAILS` (`shared/access/roles.ts`, `isStoredRole` её
+  исключает), поэтому третья причина дизайна совпадает со второй. Владелец согласился: дизайн и эскиз исправлены.
+- `rejectDeletedTarget` стоит не только на `GET /:id`, а на всех маршрутах `/:id` после проверки права: иначе
+  `activate`, `PUT /:id` или `reset-password` вернули бы обезличенную строку к жизни.
+- `performUserDeletion` возвращает и фактического преемника: он нужен журналу, когда `successorId` не передан и
+  преемником стал удаляющий.
+
 - [ ] **Шаг 5.** Коммит по разрешению: `feat(users): предпросмотр и удаление пользователя через API`.
 
 ## Задача 6. Окно удаления в «Пользователях»
