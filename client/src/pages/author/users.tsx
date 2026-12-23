@@ -1129,8 +1129,11 @@ export default function UsersPage() {
         size="narrow"
         title={t.users.editUser}
         footer={
-          <Cluster justify={mayDelete && selectedUser && selectedUser.id !== currentUser?.id ? "between" : "end"} gap={2}>
+          // Deletion sits on its own row above «Отмена» / «Сохранить»: in a narrow drawer the three
+          // buttons of size m need 409 px and the footer offers 372, so one row would clip «Сохранить».
+          <Stack gap={3} grow>
             {mayDelete && selectedUser && selectedUser.id !== currentUser?.id && (
+              <Cluster>
               <Button
                 variant="ghost"
                 leadingIcon={<Trash2 size={16} />}
@@ -1142,8 +1145,9 @@ export default function UsersPage() {
               >
                 Удалить пользователя
               </Button>
+              </Cluster>
             )}
-            <Cluster gap={2}>
+            <Cluster justify="end" gap={2}>
             <Button variant="secondary" onClick={() => setIsEditOpen(false)}>{t.common.cancel}</Button>
             <Button
               onClick={() =>
@@ -1173,7 +1177,7 @@ export default function UsersPage() {
               {t.common.save}
             </Button>
             </Cluster>
-          </Cluster>
+          </Stack>
         }
       >
         <Stack gap={4}>
