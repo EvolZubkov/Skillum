@@ -791,7 +791,8 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
       let made: HTMLElement[];
       if (def.kind === "text") made = drawText(p, def, box);
       else if (def.kind === "check") made = drawCheck(p, def, box);
-      else if (p.view === "options") made = drawOptions(p, def);
+      // No view means options, as in the validator and the editor (exchange format, 5.3).
+      else if ((p.view ?? "options") === "options") made = drawOptions(p, def);
       else made = drawList(p, def, box);
       for (const n of made) stack(n, p);
       fieldNodes.set(p.field, made);
