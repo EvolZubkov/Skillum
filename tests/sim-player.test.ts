@@ -348,6 +348,20 @@ describe("тестовый прогон автора (PLAN_sim_e5_run.md, зад
     expect($$(".tbsim__zonebox")).toHaveLength(zones + places);
   });
 
+  it("showZones: открытый список закрывает контуры зон, как закрывает экран", () => {
+    const p = mount(exampleE1());
+    toCard(p);
+    p.setShowZones(true);
+    $(`.tbsim__pick[aria-label="Исполнитель"]`)!.click();
+    const list = $(".tbsim__list")!;
+    const box = $(".tbsim__zonebox")!;
+    const layer = box.parentElement!;
+    // Both lie in the canvas: their order is decided by z-index alone.
+    expect(layer.parentElement).toBe(list.parentElement);
+    expect(Number(layer.style.zIndex)).toBeLessThan(Number(getComputedStyle(list).zIndex));
+    expect($$(".tbsim__zonebox").every((n) => n.parentElement === layer)).toBe(true);
+  });
+
   it("без showZones контуров нет", () => {
     mount(exampleE1());
     expect($$(".tbsim__zonebox")).toHaveLength(0);

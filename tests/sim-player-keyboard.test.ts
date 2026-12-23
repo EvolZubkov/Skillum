@@ -163,6 +163,17 @@ describe("меню", () => {
     expect($("img.tbsim__menu")).toBeNull();
   });
 
+  it("раскрытое меню лежит над контурами зон", () => {
+    const p = mount(exampleFull());
+    clickZone(p, "home-inbox");
+    p.setShowZones(true);
+    press({ key: "ф", code: "KeyA", altKey: true });
+    const menu = $("img.tbsim__menu")!;
+    const layer = $(".tbsim__zonebox")!.parentElement!;
+    expect(layer.parentElement).toBe(menu.parentElement!.parentElement);
+    expect(Number(layer.style.zIndex)).toBeLessThan(Number(menu.parentElement!.style.zIndex));
+  });
+
   it("клик по пункту строки меню раскрывает уровень; перекраска рисуется на canvas", () => {
     const s = exampleFull();
     s.menus!.find((m) => m.id === "file")!.look = { recolor: [{ from: "#FFFFFF", to: "#2563EB" }] };

@@ -417,9 +417,13 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   shell.append(bar, wrap);
   root.append(shell);
 
+  // «Показать зоны»: the outlines lie over the screen but under what pops up over it — an open list (z-index 4) and
+  // the menu, the hint, the selection and the focus of the overlay (5) cover them as they cover the screenshot.
+  const zoneLayer = h(doc, "div");
+  zoneLayer.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:3";
   const overlay = h(doc, "div");
   overlay.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:5";
-  canvas.append(overlay);
+  canvas.append(zoneLayer, overlay);
 
   // ── Scale ──
   let scale = 1;
@@ -839,17 +843,18 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
 
   // ── Overlay: hint, selection ──
   function drawOverlay(): void {
-    overlay.querySelectorAll(".tbsim__hintbox,.tbsim__hint,.tbsim__sel,.tbsim__zonebox,.tbsim__menu,.tbsim__menusel").forEach((n) => n.remove());
+    overlay.querySelectorAll(".tbsim__hintbox,.tbsim__hint,.tbsim__sel,.tbsim__menu,.tbsim__menusel").forEach((n) => n.remove());
+    zoneLayer.replaceChildren();
     const view = run.menuView();
     if (view) drawMenu(view);
     if (zonesShown) {
-      for (const z of run.scene().zones ?? []) if (run.isActive(z)) overlay.append(outline(doc, "tbsim__zonebox", z));
+      for (const z of run.scene().zones ?? []) if (run.isActive(z)) zoneLayer.append(outline(doc, "tbsim__zonebox", z));
       for (const p of run.scene().fields ?? []) {
         const box = placeBox(p);
-        if (box && run.isVisible(`field:${p.field}`)) overlay.append(outline(doc, "tbsim__zonebox", box));
+        if (box && run.isVisible(`field:${p.field}`)) zoneLayer.append(outline(doc, "tbsim__zonebox", box));
       }
       for (const p of run.scene().consoles ?? []) {
-        if (run.isVisible(`console:${p.console}`)) overlay.append(outline(doc, "tbsim__zonebox", p));
+        if (run.isVisible(`console:${p.console}`)) zoneLayer.append(outline(doc, "tbsim__zonebox", p));
       }
     }
     const hint = run.hint();
