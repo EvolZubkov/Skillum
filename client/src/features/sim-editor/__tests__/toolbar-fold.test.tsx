@@ -87,10 +87,11 @@ describe("панель в узком окне", () => {
     expect(screen.getByRole("menu", { name: "Ещё" })).toBeTruthy();
   });
 
-  it("на карте: инструменты следующего шага в «Ещё» погашены, слои маршрутов — только цвета", () => {
+  it("на карте: «Миникарта» в «Ещё» — рабочий флажок, «Упорядочить автоматически» погашена, слои — только цвета", () => {
     const routes = [{ id: "r1", title: "Маршрут 1", color: "red" }, { id: "r2", title: "Маршрут 2", color: "blue" }];
     const map = { routes, route: null, off: ["r2"], onLayers: vi.fn(), scale: 1, onZoom: vi.fn() };
-    const props: ToolbarProps = { ...base, view: "map", sceneOpen: false, map };
+    const onCommand = vi.fn();
+    const props: ToolbarProps = { ...base, view: "map", sceneOpen: false, map, onCommand };
     render(<Toolbar {...props} fold={FOLD.next} />);
     expect(screen.queryByRole("button", { name: "Миникарта" })).toBeNull();
     const layers = screen.getByRole("button", { name: "Маршруты на карте: 1 из 2" });
@@ -98,7 +99,23 @@ describe("панель в узком окне", () => {
     expect(layers.querySelectorAll(".tb-simed-layer__swatch")).toHaveLength(1);
     const entries = moreEntries(props, FOLD.next);
     expect(entries.filter((e) => e.kind === "item").map((e) => (e.kind === "item" ? [e.label, !!e.disabled] : []))).toEqual([
-      ["Миникарта", true], ["Упорядочить автоматически", true], ["Панель «Структура»", false], ["Панель свойств", false],
+      ["Миникарта", false], ["Упорядочить автоматически", true], ["Панель «Структура»", false], ["Панель свойств", false],
     ]);
+    fireEvent.click(screen.getByRole("button", { name: "Ещё" }));
+    const mini = screen.getByRole("menuitemcheckbox", { name: /Миникарта/ });
+    expect(mini.getAttribute("aria-checked")).toBe("true");
+    // The menu opens with the keyboard on its first item (card 3.28): Enter and Space toggle it.
+    expect(document.activeElement?.textContent).toContain("Миникарта");
+    fireEvent.click(mini);
+    expect(onCommand).toHaveBeenCalledWith("showMinimap", undefined);
+    // A toggle keeps the menu open.
+    expect(screen.getByRole("menu", { name: "Ещё" })).toBeTruthy();
+  });
+
+  it("на карте с выключенной миникартой флажок в «Ещё» снят", () => {
+    const map = { routes: [], route: null, off: [], onLayers: vi.fn(), scale: 1, onZoom: vi.fn(), minimap: false };
+    const entries = moreEntries({ ...base, view: "map", sceneOpen: false, map }, FOLD.next);
+    const mini = entries.find((e) => e.kind === "item" && e.label === "Миникарта");
+    expect(mini && mini.kind === "item" ? [mini.checked, mini.command, !!mini.keepOpen] : null).toEqual([false, "showMinimap", true]);
   });
 });

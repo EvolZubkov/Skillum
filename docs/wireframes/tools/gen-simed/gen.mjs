@@ -1259,6 +1259,13 @@ add('toolbar-narrow-map', 'Р3', 'панель инструментов: кар�
   left: left(tree({ sel: { kind: 'routes' }, stages: true, focus: true })),
   center: `${mapTools({ compact: true, over: NARROW.map1366.over })}${mapView2()}`, right: routesPanel(),
 }));
+// The minimap in a narrow field (owner, 2026-12-23; card 10.38): 1280 px with both panels open, the «Переходы» legend
+// in two columns at the bottom, the minimap in the upper right corner of the field.
+add('map-mini-narrow', 'Р3', 'карта: миникарта в узком поле', state({
+  id: 'map-mini-narrow', fit: 1280, head: r2head({ mode: 'map', compact: true, over: NARROW.map1366.over }),
+  left: left(tree({ sel: { kind: 'device', id: 'wuxga' }, stages: true, focus: true })),
+  center: `${mapTools({ view: 'transitions', compact: true, over: NARROW.map1366.over })}${mapView2({ view: 'transitions', miniTop: true })}`, right: deviceProps(),
+}));
 add('toolbar-narrow-1280', 'Р2', 'панель инструментов: окно 1280 px', state({
   id: 'toolbar-narrow-1280', fit: 1280, head: r2head({ compact: true, over: NARROW.scene1280.over }),
   left: left(tree({ sel: { scene: 'form', kind: 'scene' }, stages: true, focus: true })),
@@ -2865,7 +2872,7 @@ const SECTIONS = [
   ['Клавиатура', ['key', 'focus-order', 'menu-bar', 'group', 'menu-pick', 'cost', 'menu-desc', 'menu-context', 'menu-frame-edit', 'key-record', 'focus-order-clicks', 'menu-context-object']],
   ['Сценарий и цель', ['scenario', 'scenario-settings', 'scenario-settings-research', 'goal-check', 'research', 'stage', 'look', 'look-pick', 'look-fonts', 'look-font-pick', 'look-font-custom', 'field-inherit', 'operation-def', 'goal-check-multi', 'goal', 'operation-delete', 'goal-empty', 'look-font-edit', 'stage-delete', 'research-finale-new', 'scenario-kind']],
   ['Устройства', ['device', 'devices', 'device-start', 'devices-two', 'device-copy', 'device-copied', 'scene-mirror', 'paste-recalc', 'paste-clear', 'device-preset', 'device-custom']],
-  ['Маршруты и карта', ['routes', 'routes-empty', 'route-new', 'route-first-link', 'route-first-path', 'route-edit', 'map', 'map-select', 'map-link-sel', 'map-link', 'map-link-menu', 'map-opt', 'map-zoom', 'map-routes-off', 'scene-ms', 'scene-ms-place', 'scene-ms-trap', 'scene-ms-draw', 'scene-ms-enter', 'scene-ms-link', 'scene-ms-fail', 'scene-ms-menu', 'scene-ms-menu-folded', 'map-link-action', 'scene-ms-all', 'scene-ms-final', 'scene-ms-key', 'scene-ms-final-event', 'map-transitions', 'map-transitions-scene', 'map-transitions-sel', 'scene-ms-transitions', 'map-transitions-filter', 'map-transitions-filtered', 'map-transitions-check']],
+  ['Маршруты и карта', ['routes', 'routes-empty', 'route-new', 'route-first-link', 'route-first-path', 'route-edit', 'map', 'map-select', 'map-link-sel', 'map-link', 'map-link-menu', 'map-opt', 'map-zoom', 'map-routes-off', 'scene-ms', 'scene-ms-place', 'scene-ms-trap', 'scene-ms-draw', 'scene-ms-enter', 'scene-ms-link', 'scene-ms-fail', 'scene-ms-menu', 'scene-ms-menu-folded', 'map-link-action', 'scene-ms-all', 'scene-ms-final', 'scene-ms-key', 'scene-ms-final-event', 'map-transitions', 'map-transitions-scene', 'map-transitions-sel', 'scene-ms-transitions', 'map-transitions-filter', 'map-transitions-filtered', 'map-transitions-check', 'map-mini-narrow']],
   ['Прогон', ['run-device', 'run', 'run-done', 'run-axes', 'run-research', 'route-record', 'run-context']],
   ['Изображения', ['images-open', 'images-drag', 'library', 'upload-drop', 'upload', 'library-view', 'library-small', 'library-menu', 'library-preview', 'library-folder', 'replace-menu', 'replace-size', 'fragment', 'fragment-menu', 'fragment-mark', 'library-move', 'replace-done', 'replace-gallery', 'library-folder-off', 'library-folder-synced', 'library-rename', 'images-folder-new', 'images-folder-menu', 'library-replaced', 'images-folder-delete', 'library-folder-paused', 'fragment-polygon', 'fragment-mark-size']],
   ['Консоли', ['consoles', 'console-commands', 'console-command', 'console-subcommand', 'console-pattern', 'console-graph', 'console-dict', 'console-dict-scope', 'console-graph-edge', 'console-graph-here', 'console-attr', 'console-print', 'console-ask', 'console-graph-route', 'console-graph-route-ms', 'console-place', 'console-checks', 'run-console-graph', 'run-console', 'run-console-usage', 'run-console-ask', 'run-console-tab', 'run-console-busy']],

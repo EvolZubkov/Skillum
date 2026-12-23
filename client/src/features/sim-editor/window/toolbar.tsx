@@ -9,12 +9,14 @@
  * the canvas tools nor the scale (decision Э3-17). Stage Э4 brings «Место поля» and «Показывать поля» (decision Э4-7).
  * Stage Э8: on the map the same place holds the tools of the map (finding 6 of the Э8 acceptance, owner decision
  * 2026-10-17; card 10.5): «Миникарта» and «Упорядочить автоматически», the views «Маршруты» and «Переходы», the route
- * shown, «Подсветить оптимум» and the scale; the routes shown are the check boxes of the layers menu (card 10.13). The tools of the next step of Э8 stand disabled (rule Э2-9). On the second
+ * shown, «Подсветить оптимум» and the scale; the routes shown are the check boxes of the layers menu (card 10.13).
+ * «Миникарта» is a toggle, pressed by default, in both views (card 10.11, PLAN_sim_minimap.md); «Упорядочить
+ * автоматически» stands disabled (rule Э2-9). On the second
  * level of the map (finding 7): «Редактировать сцену», the view toggles of the canvas (disabled), the route shown and the
  * scale of the level — it opens fitted, and «−», «+», the list and Ctrl+0 work as on the canvas (decision К9).
  * A narrow window (owner, 2026-12-22; cards 3.25–3.28): the bar never wraps nor scrolls. It first gets compact — the
  * scale without its list, the device of the run and the route layers as icons — then moves whole groups into «Ещё» at
- * its end, right to left: the panel toggles, the tools of the next step of the map, the view toggles of the canvas.
+ * its end, right to left: the panel toggles, the tools of the map, the view toggles of the canvas.
  * Saving, undo, the views, the drawing tools, «Проверки» and «Тестовый прогон» never leave. The width is tracked
  * continuously, so the groups come back when the window grows.
  */
@@ -48,6 +50,8 @@ export interface MapTools {
   onLayers: (off: string[]) => void;
   /** «Подсветить оптимум» (card 10.10): pressed, why it stands disabled (`null` — it is available), the toggle. */
   optimum?: { pressed: boolean; hint: string | null; onToggle: () => void };
+  /** The minimap is shown (card 10.11); absent — it is, the default. */
+  minimap?: boolean;
   /** The scale of the map. */
   scale: number;
   /** A scale picked in the list. */
@@ -149,7 +153,7 @@ export const FOLD = {
   compact: 1,
   /** The panel toggles go into «Ещё». */
   panels: 2,
-  /** «Миникарта» and «Упорядочить автоматически» go into «Ещё». */
+  /** The tools of the map, «Миникарта» and «Упорядочить автоматически», go into «Ещё». */
   next: 3,
   /** The view toggles of the canvas go into «Ещё». */
   view: 4,
@@ -386,7 +390,7 @@ export function moreEntries(p: ToolbarProps, fold: number): PopupEntry[] {
   });
   const off = (command: MenuCommand, icon: string, label: string): MenuEntry => ({ kind: "item", command, icon, label, disabled: later(label) });
   if (fold >= FOLD.next && p.map && !p.map.level) {
-    groups.push([off("viewMap", "map", "Миникарта"), off("viewMap", "layout-grid", "Упорядочить автоматически")]);
+    groups.push([toggle("showMinimap", "map", "Миникарта", p.map.minimap !== false), off("viewMap", "layout-grid", "Упорядочить автоматически")]);
   }
   if (fold >= FOLD.view && p.sceneOpen) {
     groups.push([
@@ -675,7 +679,7 @@ function MapToolbar(p: { map: MapTools; onCommand: (c: MenuCommand) => void; fol
       {p.fold < FOLD.next && (
         <>
           <Group>
-            <Tool icon="map" label="Миникарта" title={`Миникарта — ${LATER.toLowerCase()}`} disabled />
+            <Tool icon="map" label="Миникарта" active={map.minimap !== false} onClick={() => p.onCommand("showMinimap")} />
             <Tool icon="layout-grid" label="Упорядочить автоматически" title={`Упорядочить автоматически — ${LATER.toLowerCase()}`} disabled />
           </Group>
           <Sep />

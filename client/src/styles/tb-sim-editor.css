@@ -399,6 +399,13 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 .tb-simed-map { position: relative; flex: 1 1 0; min-height: 240px; overflow: hidden; border: 1px solid var(--ou-border-soft); border-radius: var(--ou-radius-m); background: var(--ou-bg-surface-2); touch-action: none; cursor: grab; }
 .tb-simed-map.is-linking { cursor: crosshair; }
 .tb-simed-map__layer { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+/* The map of a device has no frame (card 10.38): the scenes run up to the edges of the centre, the legend and the
+   minimap stand 16 px from the toolbar, the panels and the caption below. The field only measures the view; the
+   drawing is clipped by the centre around it. */
+.tb-simed-mapwrap .tb-simed-map--device { overflow: visible; border: 0; border-radius: 0; background: transparent; }
+.tb-simed-map__clip { position: absolute; inset: calc(var(--ou-space-6) * -1) calc(var(--ou-space-6) * -1) 0; overflow: hidden; }
+.tb-simed-map__clip > .tb-simed-map__layer { left: var(--ou-space-6); top: var(--ou-space-6); }
+.tb-simed-mapwrap .tb-simed-map--device .tb-simed-maplegend { left: calc(var(--ou-space-4) - var(--ou-space-6)); bottom: calc(var(--ou-space-4) - var(--ou-space-2)); max-width: calc(100% + (var(--ou-space-6) - var(--ou-space-4)) * 2); box-sizing: border-box; }
 .tb-simed-map__lines, .tb-simed-map__hits { position: absolute; left: 0; top: 0; overflow: visible; }
 .tb-simed-map__lines { pointer-events: none; }
 .tb-simed-map__hits { pointer-events: none; z-index: 2; }
@@ -422,6 +429,27 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 .tb-simed-mapcard.is-faded { opacity: 0.45; }
 .tb-simed-mapwrap .tb-simed-legend--opt { border-top-width: 5px; filter: drop-shadow(0 0 3px color-mix(in srgb, var(--ou-accent-default) 55%, transparent)); }
 .tb-simed-mapwrap .tb-simed-legend--faded { border-top-color: color-mix(in srgb, var(--ou-accent-default) 30%, transparent); }
+/* The minimap (card 10.11, PLAN_sim_minimap.md): a card over the map, bottom right — the scenes as blocks and the frame
+   of the visible area. Carried over from the wireframe as is, but the width in px, the shadow of the legend and the
+   strokes: in the wireframe they are map pixels (4 and 10), which a map ten times wider thins to nothing, so they are
+   screen pixels here — about what the wireframe map shows. A tall map keeps the drawing under 160 px and the card narrows (point 6). Scoped by the map, like
+   the legend: `.ou-card` would set its own position otherwise. */
+.tb-simed-mapwrap .tb-simed-minimap { position: absolute; right: var(--ou-space-4); bottom: var(--ou-space-4); width: 240px; padding: var(--ou-space-2); box-shadow: var(--ou-shadow-md); z-index: 3; box-sizing: border-box; cursor: default; }
+.tb-simed-mapwrap .tb-simed-minimap svg { display: block; width: 100%; height: auto; }
+.tb-simed-mapwrap .tb-simed-minimap.is-tall { width: auto; }
+.tb-simed-mapwrap .tb-simed-minimap.is-tall svg { margin: 0 auto; }
+.tb-simed-mapwrap .tb-simed-minimap__node { fill: var(--ou-bg-surface-2); stroke: var(--ou-border-default); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.tb-simed-mapwrap .tb-simed-minimap__node.is-hl { fill: var(--ou-accent-soft); stroke: var(--ou-accent-default); }
+.tb-simed-mapwrap .tb-simed-minimap__view { fill: color-mix(in srgb, var(--ou-accent-default) 10%, transparent); stroke: var(--ou-accent-default); stroke-width: 2px; vector-effect: non-scaling-stroke; cursor: grab; }
+.tb-simed-mapwrap .tb-simed-minimap__view.is-grabbing { cursor: grabbing; }
+/* While the minimap is shown the legend keeps clear of it (point 8). */
+/* Two columns of the legend of transitions keep one width beside the minimap, so its corner follows the field alone:
+   the two need 720 px side by side, a narrower field lifts the minimap (minimapOnTop, which reads the min-width). With
+   the minimap up the legend takes the whole width of the field (card 10.38). */
+.tb-simed-mapwrap .tb-simed-map--device .tb-simed-maplegend--cols { width: 480px; min-width: min(480px, 100% + (var(--ou-space-6) - var(--ou-space-4)) * 2); }
+.tb-simed-mapwrap .tb-simed-map--device.is-mini-top .tb-simed-maplegend--cols { width: auto; right: calc(var(--ou-space-4) - var(--ou-space-6)); }
+.tb-simed-mapwrap .tb-simed-map--device .tb-simed-minimap { right: calc(var(--ou-space-4) - var(--ou-space-6)); bottom: calc(var(--ou-space-4) - var(--ou-space-2)); }
+.tb-simed-mapwrap .tb-simed-map--device .tb-simed-minimap--top { top: calc(var(--ou-space-4) - var(--ou-space-6)); bottom: auto; }
 .tb-simed-mapcard__dot { position: absolute; right: -9px; top: calc(50% - 9px); width: 18px; height: 18px; border-radius: var(--ou-radius-pill); background: var(--ou-accent-default); border: 3px solid var(--ou-bg-elevated); cursor: crosshair; z-index: 3; }
 .tb-simed-level__stage { position: relative; flex: 1 1 0; min-height: 240px; overflow: hidden; display: flex; align-items: center; }
 .tb-simed-level__stage.is-centered { justify-content: center; }

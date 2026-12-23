@@ -533,7 +533,8 @@ export function moreItems(over, v = {}) {
     return `<button type="button" class="ou-menu__item${o.on ? ' is-selected' : ''}" role="${role}"${check ? ` aria-checked="${o.on}"` : ''}${o.dis ? ' aria-disabled="true"' : ''}${o.tip ? ` title="${o.tip}"` : ''}>${check ? `<span class="ou-menu__check">${ic('check', 14)}</span>` : ''}<span class="ou-menu__item-ico">${ic(icon, 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">${title}</span></span><span class="ou-menu__item-meta">${o.keys ?? ''}</span></button>`;
   };
   const parts = [];
-  if (over.includes('next') && v.map) parts.push(item('map', 'Миникарта', { on: true, dis: true, tip: 'Следующий этап' }) + item('layout-grid', 'Упорядочить автоматически', { dis: true, tip: 'Следующий этап' }));
+  // «Миникарта» works (card 10.11, PLAN_sim_minimap.md, point 2): a check box like the other toggles of the menu.
+  if (over.includes('next') && v.map) parts.push(item('map', 'Миникарта', { on: true }) + item('layout-grid', 'Упорядочить автоматически', { dis: true, tip: 'Следующий этап' }));
   if (over.includes('view') && !v.map) {
     parts.push(item('rectangle-ellipsis', 'Показывать поля', { on: !!v.fields }) + item('square-dashed', 'Показывать зоны действий', { on: true }) + item('log-out', 'Показывать выходы со сцены', { on: !!v.exits }));
     parts.push(item('list-ordered', 'Показывать порядок обхода', { on: !!v.order }) + item('focus', 'Показывать вид в фокусе', { on: !!v.focusPreview }));

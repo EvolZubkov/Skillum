@@ -13,7 +13,7 @@ import { insertObjectItems } from "../canvas/menus";
 export type MenuCommand =
   | KeyCommand
   | "revert" | "exportFile" | "loadFile" | "close"
-  | "layerAll" | "layerRoute" | "levelRoute" | "transFilter" | "showExits"
+  | "layerAll" | "layerRoute" | "levelRoute" | "transFilter" | "showExits" | "showMinimap"
   | "showFields" | "showZones" | "showOrder" | "showFocus" | "toggleChecks" | "addToFocus"
   | "newMenuBar" | "newMenuDrop" | "newMenuContext" | "placeMenu"
   | "insertElement" | "insertZone" | "insertFieldPlace" | "insertKey" | "insertMenu"

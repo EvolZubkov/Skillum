@@ -255,6 +255,27 @@ function writeShowExits(on: boolean): void {
   try { localStorage.setItem(EXITS_KEY, on ? "1" : "0"); } catch { /* kept for this session */ }
 }
 
+/** «Миникарта» on the map, kept in the browser for every scenario (card 10.11, point 10 of PLAN_sim_minimap.md). */
+const MINIMAP_KEY = "tb.simEditor.showMinimap";
+
+/**
+ * Reads whether the minimap is shown; it is unless the author switched it off.
+ *
+ * @returns Whether it is.
+ */
+export function readShowMinimap(): boolean {
+  try { return localStorage.getItem(MINIMAP_KEY) !== "0"; } catch { return true; }
+}
+
+/**
+ * Keeps whether the minimap is shown.
+ *
+ * @param on - Whether it is.
+ */
+export function writeShowMinimap(on: boolean): void {
+  try { localStorage.setItem(MINIMAP_KEY, on ? "1" : "0"); } catch { /* kept for this session */ }
+}
+
 /** Widths of the side panels, px: default, least, most. */
 const LEFT_W = { def: 360, min: 240, max: 640 };
 const RIGHT_W = { def: 400, min: 280, max: 640 };
@@ -662,6 +683,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const [showFocus, setShowFocus] = useState(false);
   // «Показывать выходы со сцены» (card 6.16): kept in the browser and shown on every scene.
   const [showExits, setShowExitsState] = useState(readShowExits);
+  const [showMinimap, setShowMinimap] = useState(readShowMinimap);
   const setShowExits = useCallback((v: boolean | ((was: boolean) => boolean)) => {
     setShowExitsState((was) => {
       const next = typeof v === "function" ? v(was) : v;
@@ -2124,6 +2146,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "showOrder": setShowOrder((v) => !v); return;
       case "showFocus": setShowFocus((v) => !v); return;
       case "showExits": setShowExits((v) => !v); return;
+      case "showMinimap": setShowMinimap((v) => { writeShowMinimap(!v); return !v; }); return;
       case "newMenuBar":
       case "newMenuDrop":
       case "newMenuContext": {
@@ -3009,11 +3032,13 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
             dispatch({ type: "select", where: { kind: "section", section: "routes", device: present.variants.length > 1 ? mapDev.id : undefined } });
           },
         },
+        minimap: showMinimap,
         scale: mapScale,
         onZoom: (z) => mapView.current?.zoomTo(z),
       };
       center = (
         <MapView
+          minimap={showMinimap}
           ref={mapView}
           onScale={setMapScale}
           scenario={present}

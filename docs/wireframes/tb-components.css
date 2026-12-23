@@ -3264,10 +3264,15 @@
 /* Sim scenario editor, map minimap and native-size map (proposal 2026-10-17). */
 .wf-simed__view--map { position: relative; }
 .tb-simed-mapscroll { position: absolute; inset: 0; overflow: auto; }
-.tb-simed-minimap { position: absolute; right: var(--ou-space-4); bottom: var(--ou-space-4); width: var(--wf-size-240); padding: var(--ou-space-2); box-shadow: var(--ou-shadow-m); z-index: 3; }
+/* 16 px from the toolbar, the right panel and the bottom of the centre (owner, 2026-12-23): the minimap reaches into
+   the padding of the centre (--ou-space-6) past the edge of the field. */
+.tb-simed-minimap { position: absolute; right: calc(var(--ou-space-4) - var(--ou-space-6)); bottom: calc(var(--ou-space-4) - var(--ou-space-6)); width: var(--wf-size-240); padding: var(--ou-space-2); box-shadow: var(--ou-shadow-m); z-index: 3; }
 .tb-simed-minimap svg { display: block; width: 100%; height: auto; }
 .tb-simed-minimap__node { fill: var(--ou-bg-surface-2); stroke: var(--ou-border-default); stroke-width: 4; }
 .tb-simed-minimap__node.is-hl { fill: var(--ou-accent-soft); stroke: var(--ou-accent-default); }
+/* A narrow field (card 10.38): the minimap in the upper right corner, 16 px from the toolbar and the right panel, as
+   at the bottom (owner, 2026-12-23); the legend keeps the bottom. */
+.tb-simed-minimap--top { top: calc(var(--ou-space-4) - var(--ou-space-6)); bottom: auto; }
 .tb-simed-minimap__view { fill: color-mix(in srgb, var(--ou-accent-default) 10%, transparent); stroke: var(--ou-accent-default); stroke-width: 10; cursor: grab; }
 .tb-simed-node--stack { box-shadow: var(--ou-space-1) var(--ou-space-1) 0 calc(var(--wf-border-w) * -1) var(--ou-bg-elevated), var(--ou-space-1) var(--ou-space-1) 0 0 var(--ou-border-soft), var(--ou-space-2) var(--ou-space-2) 0 calc(var(--wf-border-w) * -1) var(--ou-bg-elevated), var(--ou-space-2) var(--ou-space-2) 0 0 var(--ou-border-soft); }
 /* Sim scenario editor, map card anatomy (proposal 2026-10-17): fixed size, full-bleed preview, two-line title,
@@ -3282,7 +3287,8 @@
 .tb-simed-card--plate .tb-simed-card__meta, .tb-simed-card--plate .ou-tag { font-size: var(--wf-size-22); }
 .tb-simed-card.is-selected { box-shadow: 0 0 0 calc(var(--wf-border-w) * 3) var(--ou-accent-default); }
 .tb-simed-card__ico { display: inline-flex; } .tb-simed-card__ico svg { width: 1.25em; height: 1.25em; }
-.tb-simed-maplegend { position: absolute; left: var(--ou-space-4); bottom: var(--ou-space-4); display: flex; flex-direction: column; gap: var(--ou-space-1); padding: var(--ou-space-2) var(--ou-space-3); font: var(--ou-text-caption); color: var(--ou-fg-muted); box-shadow: var(--ou-shadow-m); z-index: 3; }
+/* 16 px from the tree and the bottom of the centre, as the minimap (owner, 2026-12-23). */
+.tb-simed-maplegend { position: absolute; left: calc(var(--ou-space-4) - var(--ou-space-6)); bottom: calc(var(--ou-space-4) - var(--ou-space-6)); display: flex; flex-direction: column; gap: var(--ou-space-1); padding: var(--ou-space-2) var(--ou-space-3); font: var(--ou-text-caption); color: var(--ou-fg-muted); box-shadow: var(--ou-shadow-m); z-index: 3; }
 .tb-simed-maplegend__item { display: flex; align-items: center; gap: var(--ou-space-2); white-space: nowrap; }
 /* The fitted map stays above the legend and the minimap. */
 .wf-simed__view--map > .tb-simed-mapfit--overlays { position: absolute; left: 0; top: 0; height: calc(100% - var(--wf-size-130)); }
@@ -3599,6 +3605,8 @@
 .tb-simed-maplegend--cols > .tb-simed-maplegend__item { break-inside: avoid; margin-bottom: var(--ou-space-1); }
 .tb-simed-maplegend--cols { max-width: calc(100% - var(--wf-size-240) - var(--ou-space-4) * 3); box-sizing: border-box; }
 .tb-simed-maplegend--cols > .tb-simed-maplegend__item { white-space: normal; }
+/* The minimap up (card 10.38): the legend takes the width of the field, the room of the minimap is free. */
+.tb-simed-maplegend--cols.tb-simed-maplegend--wide { right: calc(var(--ou-space-4) - var(--ou-space-6)); max-width: none; }
 .tb-simed-routescene { display: flex; align-items: center; gap: var(--ou-space-1); padding: var(--ou-space-1); border-radius: var(--ou-radius-s); }
 .tb-simed-routescene[role="button"] { cursor: pointer; }
 .tb-simed-routescene[role="button"]:hover { background: var(--ou-bg-hover); }
