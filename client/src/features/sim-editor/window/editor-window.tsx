@@ -56,9 +56,10 @@ import { ReferencesDialog } from "../inspector/references-dialog";
 import { PresetDialog } from "../inspector/device-panel";
 import { presetChange, setDevicePreset, type PresetChange } from "../document/scenario-props";
 import { referenceLines, referencesLead } from "../inspector/field-facts";
-import { addField, addFieldPlace, addFieldWithPlace, deleteField, removeOption, renameFieldId, setListImage, type FieldKind } from "../document/fields";
+import { addField, addFieldPlace, addFieldWithPlace, deleteField, nudgeMark, removeOption, renameFieldId, setListImage, setMarks, type FieldKind } from "../document/fields";
 import { setPlaceLook } from "../document/look";
 import { lookFromScreenshot, takesScreenshotLook } from "../canvas/screenshot-look";
+import { fitMarks, fitMessage } from "../canvas/mark-fit";
 import { referencesTo } from "../document/references";
 import { chordOf, isTextField, resolveKey } from "../keymap";
 import { ProblemsList } from "../problems/problems-panel";
@@ -697,6 +698,16 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   }, []);
   /** The current option of the selected choice place: its frames have the handles (card 5.5). */
   const [fieldOption, setFieldOption] = useState<string | null>(null);
+  // Read by the keyboard handler, which is bound once per a few dependencies, not per render.
+  const fieldOptionRef = useRef(fieldOption);
+  fieldOptionRef.current = fieldOption;
+  // The caption under the canvas after a look or marks were taken from the screenshot (cards 5.14, 5.16): it belongs
+  // to the edit that made it — `doc` is the document that edit produced, set on the first change after it — and goes
+  // with the next change.
+  const [canvasNote, setCanvasNote] = useState<{ text: string; doc: Scenario | null } | null>(null);
+  useEffect(() => {
+    setCanvasNote((n) => (!n ? n : n.doc === null ? { ...n, doc: present } : n.doc === present ? n : null));
+  }, [present]);
   /** A frame drawn for a new field place, waiting for its field (card 5.8). */
   const [pendingPlace, setPendingPlace] = useState<PendingPlace | null>(null);
   /** «Записать» of a key binding (card 7.10): the binding being recorded, or `null` for a new one not written yet. */
@@ -855,6 +866,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       : variant ? (variant.scenes.find((x) => x.id === variant.start) ?? variant.scenes[0])?.id : undefined;
   // A selected console shows a scene it stands on, with the line «стоит на N сценах» over it (card 17.1).
   const shownScene = sel?.kind === "console" && device ? consoleRunScene(present, device, sel.console, baseScene) : baseScene;
+  // The caption speaks of a place of the scene shown: another scene, and it goes.
+  useEffect(() => { setCanvasNote(null); }, [shownScene, device]);
   const consoleScenes: StatusFact | null = sel?.kind === "console" && variant ? {
     kind: "consoleScenes",
     console: consoleOf(present, sel.console)?.title ?? sel.console,
@@ -983,6 +996,36 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       return;
     }
     apply(auto ? "Вид поля со скриншота" : "Взять вид со скриншота", (d) => setPlaceLook(d, device, scene, field, { frame }));
+    setCanvasNote({ text: "Вид поля взят со скриншота · Ctrl+Z — вернуть как в сценарии", doc: null });
+  }, [apply, toast]);
+
+  /**
+   * «Подогнать отметки по скриншоту» (decision 145, card 5.16): the marks of a place put on the circles or boxes the
+   * screenshot draws, one edit. A new place does it by itself right after it is put: the first Ctrl+Z returns the
+   * guessed marks, the second removes the place. Nothing found — nothing changes; by the button it is said.
+   *
+   * @param device - The device id.
+   * @param scene - The scene id.
+   * @param field - The field id.
+   * @param auto - Done for a new place, not by the button.
+   * @param doc - The scenario the place is already in; the present one by default.
+   */
+  const fitMarksOf = useCallback(async (device: string, scene: string, field: string, auto: boolean, doc?: Scenario) => {
+    const from = doc ?? stRef.current.history.present;
+    const fit = await fitMarks(from, device, scene, field);
+    if (!fit) return;
+    const check = from.fields?.find((f) => f.id === field)?.kind === "check";
+    const msg = fitMessage(fit, check);
+    if (!msg.found) {
+      if (!auto) toast({ tone: "info", title: msg.text });
+      return;
+    }
+    if (!fit.moved.length) {
+      if (!auto) toast({ tone: "info", title: check ? "Отметка уже стоит по скриншоту" : "Отметки уже стоят по скриншоту" });
+      return;
+    }
+    apply(auto ? "Отметки по скриншоту" : "Подогнать отметки по скриншоту", (d) => setMarks(d, device, scene, field, fit.moved));
+    setCanvasNote({ text: msg.text, doc: null });
   }, [apply, toast]);
 
   /** Carries out an action over consoles (stage К2): applies it, asks first, or selects. */
@@ -1643,7 +1686,10 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     setTool("select");
     apply("Поставить поле на сцену", (d) => addFieldPlace(d, pp.device, pp.scene, field, pp.frame), { kind: "fieldPlace", device: pp.device, scene: pp.scene, field });
     const placed = addFieldPlace(stRef.current.history.present, pp.device, pp.scene, field, pp.frame);
-    if (placed) void sampleLook(pp.device, pp.scene, field, true, placed);
+    if (placed) {
+      void sampleLook(pp.device, pp.scene, field, true, placed);
+      void fitMarksOf(pp.device, pp.scene, field, true, placed);
+    }
   };
 
   /** Opens the menu of what lies under a right click on the canvas: a vertex, a side, objects, the empty place. */
@@ -2547,6 +2593,13 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       }
       const o = curObjects();
       if (!o) return false;
+      // One place of a check box or of options: the arrows move the mark in work, its hit area stays (decision 145).
+      const one = o.refs.length === 1 && o.refs[0].kind === "field" ? o.refs[0].id : null;
+      const opt = fieldOptionRef.current;
+      if (one && nudgeMark(s.history.present, o.device, o.scene, one, opt, step[0], step[1])) {
+        apply("Переместить отметку", (d) => nudgeMark(d, o.device, o.scene, one, opt, step[0], step[1]));
+        return true;
+      }
       apply("Переместить", (d) => moveObjects(d, o.device, o.scene, o.refs, step[0], step[1]));
       return true;
     }
@@ -3233,6 +3286,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     center = (
       <SceneCanvas
         ref={canvas}
+        note={canvasNote?.text}
         shown={shown}
         present={present}
         device={device}
@@ -3518,6 +3572,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
               onFieldOption={setFieldOption}
               onPickListImage={() => { if (sel?.kind === "fieldPlace") setListPick({ device: sel.device, scene: sel.scene, field: sel.field }); }}
               onSampleLook={() => { if (sel?.kind === "fieldPlace") void sampleLook(sel.device, sel.scene, sel.field, false); }}
+              onFitMarks={() => { if (sel?.kind === "fieldPlace") void fitMarksOf(sel.device, sel.scene, sel.field, false); }}
               onFragment={setFragment}
               onPickMark={(state) => { if (sel?.kind === "fieldPlace") setMarkPick({ device: sel.device, scene: sel.scene, field: sel.field, state }); }}
               pendingPlace={pendingPlace}
@@ -3806,6 +3861,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
               if (r) {
                 apply("Добавить поле", () => r.scenario, { kind: "fieldPlace", device: pp.device, scene: pp.scene, field: r.id });
                 void sampleLook(pp.device, pp.scene, r.id, true, r.scenario);
+                void fitMarksOf(pp.device, pp.scene, r.id, true, r.scenario);
               }
               return;
             }

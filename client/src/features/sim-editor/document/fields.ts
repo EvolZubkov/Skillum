@@ -10,11 +10,11 @@
  * editing session, and brings it back if the author returns to that kind (decision 95). Deleting an option clears the
  * references to it in the same edit (decision 96, `references`).
  */
-import type { Box, FieldDef, FieldPlacement, Scenario } from "@shared/sim/contract";
+import type { Box, FieldDef, FieldPlacement, Rect4, Scenario } from "@shared/sim/contract";
 import { maxSerial } from "./ids";
 import { withSceneOf, sceneOf } from "./objects";
 import {
-  alignedMark, fitPlace, layoutIn, optionsIn, placeFrame, rectOf, type MarkAlign, type PlacePart,
+  alignedMark, boxOf, fitPlace, layoutIn, optionsIn, placeFrame, rectOf, type MarkAlign, type PlacePart,
 } from "./place-geometry";
 import { clearReferences } from "./references";
 import { ID_PATTERN, SCENE_ID_ERRORS, type SceneIdError } from "./scene-id";
@@ -606,6 +606,50 @@ export function setPlacePart(s: Scenario, device: string, scene: string, field: 
     options[i] = { ...options[i], [part.which]: r };
     return { ...p, options };
   });
+}
+
+/**
+ * «Подогнать отметки по скриншоту» (decision 145, card 5.16): new frames of the marks of a place at once — of the
+ * options named, or of the check box (`option` absent). The hit areas stay.
+ *
+ * @param s - The scenario.
+ * @param device - The device id.
+ * @param scene - The scene id.
+ * @param field - The field id.
+ * @param marks - The marks and their frames.
+ * @returns The scenario, or `null` when nothing changes.
+ */
+export function setMarks(s: Scenario, device: string, scene: string, field: string, marks: readonly { option?: string; mark: Rect4 }[]): Scenario | null {
+  let next: Scenario | null = null;
+  for (const m of marks) {
+    const r = setPlacePart(next ?? s, device, scene, field, { which: "mark", ...(m.option !== undefined ? { option: m.option } : {}) }, boxOf(m.mark));
+    if (r) next = r;
+  }
+  return next;
+}
+
+/**
+ * The arrows over one selected place of a check box or of a choice shown as options (decision 145, cards 5.5, 5.16):
+ * the mark of the option in work — the one picked, the first by default, as the canvas shows its handles — or the
+ * mark of the check box moves; its hit area stays. A text field and a list have no mark: `null`, the caller moves the
+ * whole place.
+ *
+ * @param s - The scenario.
+ * @param device - The device id.
+ * @param scene - The scene id.
+ * @param field - The field id.
+ * @param option - The option picked on the canvas, `null` — none.
+ * @param dx - The shift right, scene pixels.
+ * @param dy - The shift down.
+ * @returns The scenario, or `null` when the place has no mark to move.
+ */
+export function nudgeMark(s: Scenario, device: string, scene: string, field: string, option: string | null, dx: number, dy: number): Scenario | null {
+  const place = sceneOf(s, device, scene)?.fields?.find((p) => p.field === field);
+  if (!place || place.view === "list") return null;
+  const o = place.options?.length ? place.options.find((x) => x.value === option) ?? place.options[0] : undefined;
+  const mark = o ? o.mark : place.mark && place.hit ? place.mark : undefined;
+  if (!mark) return null;
+  return setPlacePart(s, device, scene, field, { which: "mark", ...(o ? { option: o.value } : {}) }, { x: mark[0] + dx, y: mark[1] + dy, w: mark[2], h: mark[3] });
 }
 
 /**

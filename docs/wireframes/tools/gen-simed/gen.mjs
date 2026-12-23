@@ -873,6 +873,17 @@ add('field-def-placeholder', 'Р1', 'поле сценария: текст в п
   }, {}, txt('«рег. номер» в фокусе: шаблон маски · «тема»: текст в пустом поле', 'body-s tone-muted')),
   right: fieldDefPanel('num', { ph: true }),
 }));
+// Track «Отметка по скриншоту» (2026-12-23): «Подогнать отметки по скриншоту» found the circle drawn at the left of
+// each option and put the mark on it; dashed — where the guessed mark stood (a square of the row's height).
+const MARK_WAS = [[432, 792, 36, 36], [432, 840, 36, 36], [432, 888, 36, 36]];
+add('field-mark-fit', 'Р1', 'поле на сцене: отметки подогнаны по скриншоту', state({
+  id: 'field-mark-fit', left: left(tree({ sel: { scene: 'form', kind: 'field', id: 'delivery' } })),
+  center: sceneCenter('form', {
+    selField: 'delivery', fields: true, faded: FADED_FORM(),
+    extra: MARK_WAS.map((b) => `<span class="tb-simed-field__was" style="${box(...b)}" aria-hidden="true"></span>`).join(''),
+  }, { tool: 4, fields: true }, txt('Отметки подогнаны по скриншоту: 3 из 3 · Ctrl+Z — вернуть прежние рамки', 'body-s tone-muted')),
+  right: fieldPanel('form', 'delivery', { fit: true }),
+}));
 // The node «Цель» itself (decisions 86, 89): the outcome rule, the weights, where each device's finale is.
 add('goal', 'Р1', 'цель', state({
   id: 'goal', left: left(tree({ sel: { kind: 'goal' } })),
@@ -2901,7 +2912,7 @@ const SECTIONS = [
   ['Начало', ['empty', 'empty-loaded']],
   ['Окно и дерево', ['panels-hidden', 'pane-collapsed', 'tree-add', 'tree-menu', 'tree-drag', 'menu-file', 'menu-edit', 'menu-view', 'menu-insert', 'insert-place-scene', 'insert-place-stage', 'menu-scenario', 'tree-menu-zone', 'tree-menu-element', 'tree-menu-field', 'tree-menu-route', 'menu-help', 'keys-help', 'tree-add-field', 'tree-menu-field-def', 'tree-menu-key', 'tree-menu-operation', 'tree-menu-check', 'tree-menu-menu', 'toolbar-narrow', 'toolbar-narrow-map', 'toolbar-narrow-1280', 'toolbar-more']],
   ['Холст', ['scene', 'zone', 'polygon', 'element', 'element-affects', 'zone-element', 'polygon-edit', 'polygon-vertex-drag', 'polygon-vertex-min', 'polygon-vertex-menu', 'element-delete', 'canvas-menu-object', 'canvas-menu-empty', 'polygon-edge-menu', 'canvas-menu-element', 'canvas-marquee', 'canvas-menu-insert', 'insert-gallery', 'element-error', 'canvas-drop-file']],
-  ['Поля', ['field-def', 'field-def-choice', 'field-option-delete', 'field-def-check', 'field', 'field-choice', 'field-check', 'field-list', 'field-pick', 'field-new', 'field-new-tree', 'field-delete', 'field-list-frame', 'field-new-look', 'field-def-placeholder']],
+  ['Поля', ['field-def', 'field-def-choice', 'field-option-delete', 'field-def-check', 'field', 'field-choice', 'field-check', 'field-list', 'field-pick', 'field-new', 'field-new-tree', 'field-delete', 'field-list-frame', 'field-new-look', 'field-def-placeholder', 'field-mark-fit']],
   ['Реакции', ['reactions-add', 'zone-cond', 'reactions-kinds', 'reactions-add-case', 'reactions-edit-fx', 'reactions', 'field-commit', 'reactions-choice', 'reactions-hover', 'end-finish', 'end', 'end-cond', 'reactions-op', 'reactions-op-new', 'reactions-event-menu', 'scene-exits', 'scene-exit-sel', 'scene-exit-drag', 'scene-exit-pick', 'scene-exit-move', 'scene-exit-branch']],
   ['Клавиатура', ['key', 'focus-order', 'menu-bar', 'group', 'menu-pick', 'cost', 'menu-desc', 'menu-context', 'menu-frame-edit', 'key-record', 'focus-order-clicks', 'menu-context-object']],
   ['Сценарий и цель', ['scenario', 'scenario-settings', 'scenario-settings-research', 'goal-check', 'research', 'stage', 'look', 'look-pick', 'look-fonts', 'look-font-pick', 'look-font-custom', 'field-inherit', 'operation-def', 'goal-check-multi', 'goal', 'operation-delete', 'goal-empty', 'look-font-edit', 'stage-delete', 'research-finale-new', 'scenario-kind', 'look-placeholder']],
@@ -3053,7 +3064,7 @@ const html = `<!doctype html>
   <link rel="stylesheet" href="/docs/wireframes/prd7-shared.css?v=4" />
   <script defer src="/docs/wireframes/prd7-shared.js?v=2"></script>
   <link rel="stylesheet" href="/docs/wireframes/ds/wf-utils.css?v=4" />
-  <link rel="stylesheet" href="/docs/wireframes/tb-components.css?v=118" />
+  <link rel="stylesheet" href="/docs/wireframes/tb-components.css?v=119" />
   <style>
     /* ─── Эскизный фрейм ─── */
     body { --wf-nav-offset: var(--wf-size-52); }

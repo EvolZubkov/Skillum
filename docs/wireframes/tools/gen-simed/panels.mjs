@@ -1129,9 +1129,12 @@ ${o.ph
   // and offers a quick alignment of the mark to its hit area along either axis.
   const align = ff('Выровнять отметку по зоне нажатия', row(`${ibtn('align-start-vertical', 'По левому краю')}${ibtn('align-center-vertical', 'По центру')}${ibtn('align-end-vertical', 'По правому краю')}<span class="ou-separator ou-separator--vertical" aria-hidden="true"></span>${ibtn('align-start-horizontal', 'По верхнему краю')}${ibtn('align-center-horizontal', 'По середине')}${ibtn('align-end-horizontal', 'По нижнему краю')}`, 'ou-stack--gap-1'));
   const cur = o.selOption ?? 0;
+  // The track «Отметка по скриншоту» (2026-12-23): the editor finds the circle or the box drawn on the screenshot at
+  // the left of each option and puts the mark on it; laying options out by rows does the same by itself.
+  const fit = row(btn(p.options ? 'Подогнать отметки по скриншоту' : 'Подогнать отметку по скриншоту', { v: 'ghost', s: 's', icon: 'scan' }));
   const frames = p.options
-    ? col(p.options.map((op, i) => `<div class="tb-simed-optrow${i === cur ? ' is-selected' : ''}">${col(`${txt(def.options.find((x) => x.value === op.value).label, `body-s${i === cur ? ' w-semibold' : ''}`)}${ref('Отметка', [op.x, op.y, op.w, op.h])}${ref('Зона нажатия', op.hit)}${i === cur ? align : ''}`, 1)}</div>`).join(''), 1)
-    : col(`${ref('Отметка', [p.x, p.y, p.w, p.h])}${ref('Зона нажатия', p.hit)}${align}`, 1);
+    ? col(`${col(p.options.map((op, i) => `<div class="tb-simed-optrow${i === cur ? ' is-selected' : ''}">${col(`${txt(def.options.find((x) => x.value === op.value).label, `body-s${i === cur ? ' w-semibold' : ''}`)}${ref('Отметка', [op.x, op.y, op.w, op.h])}${ref('Зона нажатия', op.hit)}${i === cur ? align : ''}`, 1)}</div>`).join(''), 1)}${fit}`, 2)
+    : col(`${ref('Отметка', [p.x, p.y, p.w, p.h])}${ref('Зона нажатия', p.hit)}${align}${fit}`, 1);
   // A mark has any shape and size (owner, 2026-10-18): the main way is an image of the checked state cut from a
   // screenshot, one for all options; the player's icon is a fallback with its kind, size, colour and frame shape.
   const icon = o.markIcon;
@@ -1141,5 +1144,5 @@ ${icon
     ? `${two(ff('Значок', sel(p.options ? 'Точка' : 'Галочка', ['Точка', 'Галочка', 'Заливка рамки'], { label: 'Значок' })), ff('Размер, % рамки', inp('45', { label: 'Размер, % рамки' })))}${two(ff('Цвет', `<button class="ou-color-trigger" type="button" aria-label="Цвет значка"><span class="ou-color-trigger__swatch" style="--swatch: #2F6FED;"></span><span class="ou-color-trigger__value">#2F6FED</span></button>`), ff('Форма рамки', sel(p.options ? 'Круг' : 'Скругление', ['Круг', 'Прямоугольник', 'Скругление'], { label: 'Форма рамки' })))}`
     : ['on', 'off'].map((st) => ff(st === 'on' ? 'Изображение отмеченного' : 'Изображение неотмеченного', `<div class="ou-file"><div class="ou-file__thumb ou-file__thumb--img"><span class="tb-simed-markthumb${p.options ? '' : ' is-check'}${st === 'off' ? ' is-off' : ''}"></span></div><div class="ou-file__main"><div class="ou-file__name">${p.options ? 'radio' : 'check'}-${st}.png</div><div class="ou-file__meta">32 × 32</div></div></div>${row(`${btn('Выбрать', { v: 'secondary', s: 's', icon: 'image' })}${btn('Вырезать фрагмент', { v: 'ghost', s: 's', icon: 'crop', go: 'fragment-mark' })}`, 'ou-stack--wrap')}`)).join('')}`, 4);
   return `${phead(`${SCENE_TITLE[sceneId]} › Поле на сцене`, FT[fieldId])}
-${acc(`${accItem('Основное', basics, { open: true })}${accItem(p.options ? 'Варианты на сцене' : 'Рамки', frames, { open: true })}${accItem('Отметка', look, { open: true })}${tail}`)}`;
+${acc(`${accItem('Основное', basics, { open: !o.fit })}${accItem(p.options ? 'Варианты на сцене' : 'Рамки', frames, { open: true })}${accItem('Отметка', look, { open: true })}${tail}`)}`;
 }

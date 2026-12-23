@@ -234,6 +234,8 @@ export interface InspectorProps {
   onPickListImage?: () => void;
   /** «Взять вид со скриншота» of the selected place (decision 144). */
   onSampleLook?: () => void;
+  /** «Подогнать отметки по скриншоту» of the field place panel (decision 145). */
+  onFitMarks?: () => void;
   /** «Вырезать фрагмент» of a slot: an element, a menu level, a list image, a mark (cards 12.14, 12.15). */
   onFragment?: (t: FragmentTarget) => void;
   /** «Выбрать» an image of a mark state of the selected place (card 5.5). */
@@ -559,6 +561,7 @@ export function Inspector(p: InspectorProps) {
             onSelect={p.onSelect}
             onPickListImage={() => p.onPickListImage?.()}
             onSampleLook={p.onSampleLook}
+            onFitMarks={p.onFitMarks}
             onFragment={p.onFragment}
             onPickMark={p.onPickMark}
             onOpenEvent={p.onOpenEvent}
