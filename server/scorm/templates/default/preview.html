@@ -25099,8 +25099,9 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     }
     function write(field, value) {
       var _a2;
+      const before = values.get(field);
       values.set(field, value);
-      (_a2 = options.onWrite) == null ? void 0 : _a2.call(options, field, value);
+      (_a2 = options.onWrite) == null ? void 0 : _a2.call(options, field, value, before);
       if (isCorrect(fieldDefs.get(field), value) === false) wrong.add(field);
       else wrong.delete(field);
     }
