@@ -119,3 +119,19 @@ describe("панель в узком окне", () => {
     expect(mini && mini.kind === "item" ? [mini.checked, mini.command, !!mini.keepOpen] : null).toEqual([false, "showMinimap", true]);
   });
 });
+
+describe("переключатель темы (карточка 3.8)", () => {
+  it("стоит последним при любой свёртке и показывает, куда ведёт клик", () => {
+    for (const fold of [0, FOLD.compact, FOLD.panels, FOLD.view]) {
+      const onCommand = vi.fn();
+      const { container, unmount } = render(<Toolbar {...base} fold={fold} onCommand={onCommand} />);
+      const last = container.querySelector(".tb-simed-toolbar")?.lastElementChild;
+      expect(last?.getAttribute("aria-label")).toBe("Включить тёмную тему");
+      fireEvent.click(last as Element);
+      expect(onCommand).toHaveBeenCalledWith("toggleTheme");
+      unmount();
+    }
+    render(<Toolbar {...base} darkTheme />);
+    expect(screen.getByRole("button", { name: "Включить светлую тему" })).toBeTruthy();
+  });
+});

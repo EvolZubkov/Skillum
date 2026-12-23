@@ -96,10 +96,10 @@ export function header(o = {}) {
   const modeBtns = group(`${ibtn('square-mouse-pointer', 'Сцена (Alt+1)', { s: 'm', active: mode !== 'map' && mode !== 'gallery', go: 'scene' })}${ibtn('waypoints', 'Карта (Alt+2)', { s: 'm', active: mode === 'map', go: mode === 'map' || mode === 'gallery' ? 'map' : 'scene-ms-all' })}${ibtn('layout-grid', 'Галерея изображений (Alt+3)', { s: 'm', active: mode === 'gallery', go: 'library' })}`);
   // Only the menu bar on top (decision 90): the name goes to the window title, the window closes with its own × or
   // «Файл › Закрыть» — a header with a title and a × would repeat the window frame.
-  // The appearance switch of the other windows (theme-toggle) at the right end of the menu bar (2026-12-23): the
-  // toolbar moves its groups into «Ещё» when narrow, the menu bar has room. The sketch draws the light theme.
-  const theme = `${grow}${ibtn('moon', 'Включить тёмную тему', { s: 's' }).replace('<button ', '<button onclick="toggleTheme(null)" ')}`;
-  return `<nav class="tb-simed-menubar" aria-label="Меню редактора">${menus}${theme}</nav>
+  // The theme switch at the right edge of the toolbar (owner, 2026-12-23): apart from the groups, pushed by its margin,
+  // and it never moves into «Ещё». The sketch draws the light theme, so the button shows the moon.
+  const theme = ibtn('moon', 'Включить тёмную тему', { s: 'l' }).replace('<button ', '<button style="margin-left:auto" onclick="toggleTheme(null)" ');
+  return `<nav class="tb-simed-menubar" aria-label="Меню редактора">${menus}</nav>
 <!--wf-status:${encodeURIComponent(status)}-->
 <div class="tb-simed-toolbar" role="toolbar" aria-label="Панель инструментов">
   ${group(`${saveBtn}${publishBtn}`)}
@@ -119,6 +119,7 @@ export function header(o = {}) {
   ${over.includes('panels') ? '' : `${vsep}
   ${group(`${ibtn('panel-left', 'Панель «Структура» (Ctrl+B)', { s: 'l', active: true })}${ibtn('panel-right', 'Панель свойств (Ctrl+Alt+B)', { s: 'l', active: true })}`)}`}
   ${more}
+  ${theme}
 </div>`;
 }
 

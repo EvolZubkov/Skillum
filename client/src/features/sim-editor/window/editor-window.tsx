@@ -3287,6 +3287,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       <Menubar ref={menubar} menus={menus} onCommand={run} />
       <Toolbar
         save={status}
+        darkTheme={theme === "dark"}
         canUndo={st.history.past.length > 0}
         canRedo={st.history.future.length > 0}
         undoLabel={undoLabel(st.history)}
