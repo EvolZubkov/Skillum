@@ -318,3 +318,58 @@ describe("правила поиска", () => {
     expect(optimumOf(play).best).toMatchObject({ route: "high", cost: 1 });
   });
 });
+
+describe("прокрутка (шаг 10, решение 7 плана)", () => {
+  /** A list 100 × 100 over a panorama 100 × 1000; rows are zones in it. */
+  function listScene(rows: { id: string; y: number; effects: unknown[] }[], extra: { start?: number; focus?: Scene["focus"] } = {}): Scene {
+    return {
+      id: "list",
+      elements: [{ id: "rows", scroll: "y", tiles: ["tile"], x: 10, y: 20, w: 100, h: 100, ...(extra.start !== undefined ? { start: extra.start } : {}) }],
+      zones: rows.map((r) => ({ id: r.id, in: "rows", x: 0, y: r.y, w: 100, h: 50, branches: [{ effects: r.effects }] })),
+      ...(extra.focus ? { focus: extra.focus } : {}),
+    } as Scene;
+  }
+  function withList(scene: Scene, milestones: Route["milestones"]): PlayableScenario {
+    const play = mini([scene, finishScene()], { routes: [route("r", milestones)] });
+    play.media.push({ id: "tile", title: "Строки", file: "media/tile.png", w: 100, h: 1000 });
+    return play;
+  }
+
+  it("строка за рамкой: одна серия прямо до неё — 0,5 + 0,25 за экран, затем клик", () => {
+    const play = withList(listScene([{ id: "row", y: 800, effects: [{ goto: "end" }] }], { focus: { order: [] } }),
+      [{ id: "m", scene: "list", on: { zone: "row" } }]);
+    const r = found(routeCost(play, play.routes[0]));
+    expect(r.steps.map((s) => [s.action, s.to])).toEqual([["scroll:rows", 750], ["row", undefined]]);
+    expect(r.cost).toBeCloseTo(0.5 + 0.25 * 7.5 + 1);
+  });
+
+  it("положение `start` — начало счёта пути", () => {
+    const play = withList(listScene([{ id: "row", y: 800, effects: [{ goto: "end" }] }], { start: 700, focus: { order: [] } }),
+      [{ id: "m", scene: "list", on: { zone: "row" } }]);
+    expect(found(routeCost(play, play.routes[0])).cost).toBeCloseTo(0.5 + 0.25 * 0.5 + 1);
+  });
+
+  it("две строки по очереди: каждая — своя серия от того места, где список остался", () => {
+    const play = withList(listScene([
+      { id: "a", y: 300, effects: [] },
+      { id: "b", y: 900, effects: [{ goto: "end" }] },
+    ], { focus: { order: [] } }), [{ id: "m1", scene: "list", on: { zone: "a" } }, { id: "m2", scene: "list", on: { zone: "b" } }]);
+    const r = found(routeCost(play, play.routes[0]));
+    expect(r.steps.map((s) => s.action)).toEqual(["scroll:rows", "a", "scroll:rows", "b"]);
+    expect(r.cost).toBeCloseTo((0.5 + 0.25 * 2.5) + 1 + (0.5 + 0.25 * 6) + 1);
+  });
+
+  it("Tab до скрытой строки докручивает рамку без цены прокрутки: шаг фокуса и Enter дешевле серии", () => {
+    const play = withList(listScene([{ id: "row", y: 800, effects: [{ goto: "end" }] }]), [{ id: "m", scene: "list", on: { zone: "row" } }]);
+    const r = found(routeCost(play, play.routes[0]));
+    expect(r.steps.map((s) => s.action)).toEqual(["focus:Tab", "row"]);
+    expect(r.cost).toBeCloseTo(1);
+  });
+
+  it("строка в рамке — без прокрутки", () => {
+    const play = withList(listScene([{ id: "row", y: 40, effects: [{ goto: "end" }] }], { focus: { order: [] } }),
+      [{ id: "m", scene: "list", on: { zone: "row" } }]);
+    const r = found(routeCost(play, play.routes[0]));
+    expect(r.steps.map((s) => s.action)).toEqual(["row"]);
+  });
+});

@@ -41,6 +41,13 @@
  *   tied); a field written from the line — a capture, an answer, a `set` with `{{…}}` — is «typed». The mode and
  *   the open prompt of every console are part of the state; a line that does not parse or a command unavailable in
  *   the mode is never a move.
+ * - scrolling (step 10, decision 7 of PLAN_sim_scroll.md): the position of every scrolling element that has zones in
+ *   it is part of the state, as the engine keeps it — by element id for the whole run. A zone in a scrolling element
+ *   is active only while it is seen in the frame. A scroll is one move straight to a position that shows a zone not
+ *   seen now whole (`revealPos`, the nearest such position), at the cost of a series: `scroll` and half of it per
+ *   screen of the distance. So the positions the search tries are a few per state, not every pixel, and a jump through
+ *   a position on the way is never cheaper than the jump itself. Tab onto a hidden zone scrolls to it as part of the
+ *   focus step, free of its own, as in the engine.
  *
  * The search stops after {@link MAX_STATES} expanded states and says so: `C(r)` is then unknown,
  * not guessed, and the route takes no part in choosing the optimum.
@@ -57,7 +64,12 @@ import { actionCost, fieldCost, kindCost } from "./costs";
 import { focusOrder, keyboardZone, nextFocus, nextOption } from "./focus";
 import { isDouble, itemOf, itemReactions, levelOf, menuDefs, menuOnScene } from "./menus";
 import { routeStart, sameOn, stepRoute, type RouteState } from "./routes";
+import { shapeOf } from "./engine";
+import { frameLength, isScrolling, maxScroll, panoramaOf, revealPos, scrollCost, sideOf, clampScroll, type ScrollingElement } from "./scroll";
 import type { PlayableScenario } from "./variant";
+
+/** Prefix of a step that scrolls an element: `scroll:<element>`, the position in `to`. */
+export const SCROLL_STEP = "scroll:";
 
 /** Most states a search expands before giving up (subsection 2.2). */
 export const MAX_STATES = 100_000;
@@ -81,11 +93,13 @@ const TYPED = "\u0000typed";
  * One move of a walk: an action of a scene (a zone or key binding id), `field:<id>` — committing that
  * field, `menu:<menu>/<item>` — opening or doing a menu item, `focus:<key>` — a focus step,
  * `context:<menu>` — opening a context menu, `close:<menu>` — closing a scene-double, `console:<console>/<command>` —
- * a console line, `answer:<console>` — the answer to its open prompt.
+ * a console line, `answer:<console>` — the answer to its open prompt, `scroll:<element>` — a series of scrolling to `to`.
  */
 export interface PathStep {
   scene: string;
   action: string;
+  /** The position a scroll ends at, panorama pixels. */
+  to?: number;
   /** How: `pointer` / `keyboard` for actions, `type` / `paste` / `key` for fields. */
   via?: "pointer" | "keyboard" | "type" | "paste" | "key";
   /** The committed value of a check box or a choice; a text field is «typed» and has none. */
@@ -136,6 +150,8 @@ interface State {
   modes: Map<string, string>;
   /** The open prompt of a console, by console. */
   asks: Map<string, AskDef>;
+  /** Scroll positions of the scrolling elements zones lie in, by element id; absent — the element's `start`. */
+  scroll: Map<string, number>;
 }
 
 /** A stable number of a prompt description for state keys. */
@@ -226,7 +242,8 @@ function keyOf(s: State, ordering: Set<string>): string {
     const ask = s.asks.get(c);
     return `${c}=${m}${ask ? `?${askId(ask)}` : ""}`;
   }).join(",");
-  return `${s.scene}|${vis}|${val}|${[...s.typed].sort().join(",")}|${[...s.done].sort().join(",")}|${route}|${s.focus ?? ""}|${menu}|${consoles}`;
+  const scroll = byKey(s.scroll).map(([el, pos]) => `${el}=${pos}`).join(",");
+  return `${s.scene}|${vis}|${val}|${[...s.typed].sort().join(",")}|${[...s.done].sort().join(",")}|${route}|${s.focus ?? ""}|${menu}|${consoles}|${scroll}`;
 }
 
 const clone = (s: State): State => ({
@@ -240,6 +257,7 @@ const clone = (s: State): State => ({
   menu: s.menu ? { place: s.menu.place, levels: s.menu.levels.slice() } : null,
   modes: new Map(s.modes),
   asks: new Map(s.asks),
+  scroll: new Map(s.scroll),
 });
 
 /** What the device ever reads: only these parts of a run enter the search state. */
@@ -461,7 +479,37 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
     if (!reads.visibility.has(target)) return;
     s.visible.set(perScene(target) ? `${s.scene}/${target}` : target, on);
   };
-  const isActive = (s: State, z: Zone) => isVisible(s, `zone:${z.id}`) && (z.element === undefined || isVisible(s, z.element));
+  /** Scrolling elements by scene and id, with their last position; only those some zone lies in. */
+  const scrollers = new Map<string, { el: ScrollingElement; max: number }>();
+  const holders = new Set(play.scenes.flatMap((sc) => (sc.zones ?? []).flatMap((z) => (z.in !== undefined ? [z.in] : []))));
+  for (const sc of play.scenes) {
+    for (const el of sc.elements ?? []) {
+      if (!isScrolling(el) || !holders.has(el.id)) continue;
+      const pano = panoramaOf(el, new Map(play.media.map((m) => [m.id, m])));
+      if (pano) scrollers.set(`${sc.id}/${el.id}`, { el, max: maxScroll(el, pano) });
+    }
+  }
+  const scrollerOf = (s: State, id: string) => scrollers.get(`${s.scene}/${id}`);
+  const posOf = (s: State, id: string): number => {
+    const sc = scrollerOf(s, id);
+    return sc ? clampScroll(s.scroll.get(id) ?? sc.el.start ?? 0, sc.max) : 0;
+  };
+  /** Shown with its element, wherever the scrolling stands: the zones Tab may reach. */
+  const isLive = (s: State, z: Zone) =>
+    isVisible(s, `zone:${z.id}`) && (z.element === undefined || isVisible(s, z.element)) && (z.in === undefined || isVisible(s, z.in));
+  const seen = (s: State, z: Zone) => {
+    if (z.in === undefined) return true;
+    const sc = scrollerOf(s, z.in);
+    return !!sc && sideOf(shapeOf(z), sc.el, posOf(s, z.in)) === "seen";
+  };
+  const isActive = (s: State, z: Zone) => isLive(s, z) && seen(s, z);
+  /** Tab onto a zone hidden by scrolling scrolls its frame to it, as the engine does. */
+  const reveal = (s: State, target: string, scene: Scene): void => {
+    if (!target.startsWith("zone:")) return;
+    const z = (scene.zones ?? []).find((x) => x.id === target.slice(5));
+    const sc = z?.in !== undefined ? scrollerOf(s, z.in) : undefined;
+    if (z && sc) s.scroll.set(sc.el.id, revealPos(shapeOf(z), sc.el, posOf(s, sc.el.id), sc.max));
+  };
 
   const cond = (s: State, commit?: Commit, free?: ConditionState["free"]): ConditionState => ({
     value: (f) => s.values.get(f),
@@ -573,6 +621,7 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
     menu: null,
     modes: new Map([...consoles.values()].map((c) => [c.id, (c.modes.find((m) => m.start) ?? c.modes[0])?.id ?? ""])),
     asks: new Map(),
+    scroll: new Map(),
   };
   for (const f of play.fields) {
     if (f.initial !== undefined) initial.values.set(f.id, f.initial);
@@ -666,7 +715,7 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
     const usable = (target: string): boolean => {
       if (target.startsWith("zone:")) {
         const z = (scene.zones ?? []).find((x) => x.id === target.slice(5));
-        return !!z && keyboardZone(z) && isActive(state, z);
+        return !!z && keyboardZone(z) && isLive(state, z);
       }
       const p = (scene.fields ?? []).find((x) => x.field === target.slice(6));
       return !!p && p.editable !== false && isVisible(state, `field:${p.field}`) && (p.element === undefined || isVisible(state, p.element));
@@ -691,7 +740,7 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
     const tabs = (keys: string[], step: PathStep): PathStep[] => [...keys.map((k) => ({ scene: state.scene, action: `focus:${k}` })), step];
     const defaultZone = scene.focus?.default !== undefined ? (scene.zones ?? []).find((x) => x.id === scene.focus!.default) : undefined;
     for (const [target, keys] of reach) {
-      const to = (n: State): void => { n.focus = target; };
+      const to = (n: State): void => { n.focus = target; reveal(n, target, scene); };
       if (target.startsWith("zone:")) {
         const z = (scene.zones ?? []).find((x) => x.id === target.slice(5))!;
         react(z, { zone: z.id }, "keyboard", actionCost(z, costs, "keyboard") + keys.length * fc, tabs(keys, { scene: state.scene, action: z.id, via: "keyboard" }), to);
@@ -731,6 +780,28 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
         }
       }
     });
+
+    // Scrolling: one series straight to a position that shows a hidden zone whole (step 10).
+    const reveals = new Map<string, Set<number>>();
+    for (const z of scene.zones ?? []) {
+      if (z.in === undefined || z.copyText !== undefined || !isLive(state, z) || seen(state, z)) continue;
+      const sc = scrollerOf(state, z.in);
+      if (!sc) continue;
+      const at = reveals.get(z.in) ?? new Set<number>();
+      at.add(revealPos(shapeOf(z), sc.el, posOf(state, z.in), sc.max));
+      reveals.set(z.in, at);
+    }
+    for (const [id, positions] of reveals) {
+      const sc = scrollerOf(state, id)!;
+      const now = posOf(state, id);
+      for (const pos of positions) {
+        if (pos === now) continue;
+        quiet(scrollCost(costs, Math.abs(pos - now) / frameLength(sc.el)), { scene: state.scene, action: `${SCROLL_STEP}${id}`, to: pos }, (n) => {
+          n.scroll.set(id, pos);
+          return null;
+        });
+      }
+    }
 
     // Field commits.
     for (const p of scene.fields ?? []) {
