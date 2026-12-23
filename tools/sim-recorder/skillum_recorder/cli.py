@@ -1,8 +1,10 @@
 """Command line of the recorder (subsection 6.3 of ``recorder.md``).
 
-Stage R1 has no platform layers yet: the only source is a script (``--fake``), and the
-only interface is the terminal mode. Without ``--fake`` the command reports that capture
-on this system is not ready and exits with code 2.
+Windows has a platform layer (stage R2); the floating panel comes in stage R4, so for now
+the interface is the terminal mode everywhere. The target window is chosen by pointing
+at it and pressing Enter in the terminal or the "snap" hotkey. On a system without a
+platform layer the command exits with code 2. ``--fake`` replays a script instead of the
+screen (tests and demos).
 
 Module: skillum_recorder.cli
 """
@@ -11,10 +13,12 @@ from __future__ import annotations
 
 import argparse
 import sys
-from typing import List, Optional
+import threading
+from typing import List, Optional, TextIO
 
 from . import __version__, config
-from .app import run_terminal
+from .app import _stdin_waiter, run_terminal
+from .backends.base import HOTKEY
 from .bundle import build_bundle, find_unfinished, BUNDLE_SUFFIX, WORKDIR_SUFFIX
 from .session import SessionOptions
 
@@ -69,13 +73,79 @@ def main(argv: Optional[List[str]] = None) -> int:
             info = build_bundle(workdir, bundle)
             print("Собрано: %s" % info.path)
         return 0
-    if not args.fake:
-        print("Съёмка на этой системе появится на этапах Р2 и Р3. Сейчас доступен только сценарий: --fake.", file=sys.stderr)
+    if args.fake:
+        from .backends.fake import FakeBackend
+
+        backend = FakeBackend.from_file(args.fake, poll_ms=args.poll)
+        run_terminal(backend, options_from(args), out_dir, args.name, args.poll, stop=threading.Event())
+        return 0
+    if sys.platform != "win32":
+        print("Съёмка на этой системе появится на этапе Р3. Сейчас доступен только сценарий: --fake.", file=sys.stderr)
         return 2
-    from .backends.fake import FakeBackend
+    if args.region:
+        print("Цель «Область» появится вместе с панелью записи (этап Р4). Сейчас: окно или --screen.", file=sys.stderr)
+        return 2
+    from .backends.win32 import Win32Backend
 
-    backend = FakeBackend.from_file(args.fake, poll_ms=args.poll)
-    import threading
-
-    run_terminal(backend, options_from(args), out_dir, args.name, args.poll, stop=threading.Event())
+    backend = Win32Backend(screen=args.screen, grow=args.grow)
+    try:
+        hwnd = choose_window(backend)
+        if hwnd is None:
+            return 1
+        backend.select(hwnd)
+        run_terminal(backend, options_from(args), out_dir, args.name, args.poll)
+    finally:
+        backend.close()
     return 0
+
+
+#: Prompt of the target choice in the terminal mode.
+PICK_PROMPT = "Наведите указатель на окно ИС и нажмите Enter здесь или Ctrl+Shift+Alt+S. Ctrl+C — выйти."
+
+
+def choose_window(backend, out: Optional[TextIO] = None, poll_ms: int = 100) -> Optional[int]:
+    """Wait until the author points at the window of the information system.
+
+    Enter in the terminal takes the window under the pointer, except the terminal itself,
+    which is in the foreground at that moment; the "snap" hotkey takes it from anywhere.
+
+    Args:
+        backend: A backend with ``pick_under_cursor`` and ``foreground_root``.
+        out: Where the prompt goes; ``sys.stdout`` by default.
+        poll_ms: How often to look at the hotkeys.
+
+    Returns:
+        The chosen window, or ``None`` when the author pressed Ctrl+C.
+    """
+    out = out or sys.stdout
+    out.write(PICK_PROMPT + "\n")
+    out.flush()
+    enter = _stdin_waiter()
+    try:
+        while True:
+            hwnd = None
+            terminal = None
+            if enter.is_set():
+                terminal = backend.foreground_root()
+                hwnd = backend.pick_under_cursor()
+                enter = _stdin_waiter()
+            elif any(e.kind == HOTKEY and e.name == "S" for e in backend.poll_input()):
+                hwnd = backend.pick_under_cursor()
+            else:
+                backend.wait(poll_ms)
+                continue
+            if hwnd is not None and hwnd != terminal:
+                backend.poll_input()  # input of the choice itself is not part of the walkthrough
+                out.write("Цель: %s\n" % (window_title_of(backend, hwnd) or "окно без заголовка"))
+                return hwnd
+            out.write("Под указателем нет окна ИС: указатель над терминалом или рабочим столом.\n")
+            out.flush()
+    except KeyboardInterrupt:
+        return None
+
+
+def window_title_of(backend, hwnd: int) -> str:
+    """Return the title of a window through the backend's platform module."""
+    from .backends.win32 import window_title
+
+    return window_title(hwnd)

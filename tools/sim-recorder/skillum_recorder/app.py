@@ -23,6 +23,15 @@ from .journal import Recording
 from .session import RecordingSession, SessionOptions
 
 
+#: Terminal-mode line when the target window was closed.
+TARGET_CLOSED_NOTICE = (
+    "Окно ИС закрыто, запись на паузе. Наведите указатель на другое окно и нажмите Ctrl+Shift+Alt+T "
+    "или Enter — закончить."
+)
+#: Terminal-mode line when "change target" found no window under the pointer.
+NO_TARGET_NOTICE = "Под указателем нет окна, которое можно записывать."
+
+
 def signal_names(options: SessionOptions) -> List[str]:
     """Return ``signals`` of ``recording.json`` for the given options."""
     names = []
@@ -83,6 +92,8 @@ class Recorder:
         self.on_hotkey = on_hotkey
         self.done = False
         self.target_closed = False
+        #: Lines for the terminal mode about what just happened, oldest first.
+        self.notices: List[str] = []
 
     def step(self) -> None:
         """Capture one frame and dispatch the input that arrived meanwhile."""
@@ -106,6 +117,7 @@ class Recorder:
         elif event.kind == TARGET_CLOSED:
             s.pause(event.t)
             self.target_closed = True
+            self.notices.append(TARGET_CLOSED_NOTICE)
         elif event.kind == HOTKEY:
             if event.name == "S":
                 s.mark(event.t)
@@ -113,8 +125,21 @@ class Recorder:
                 (s.resume if s.paused else s.pause)(event.t)
             elif event.name == "D":
                 self.done = True
+            elif event.name == "T":
+                self._retarget(event.t)
             if self.on_hotkey:
                 self.on_hotkey(event.name)
+
+    def _retarget(self, t: int) -> None:
+        info = self.backend.retarget()
+        if info is None:
+            self.notices.append(NO_TARGET_NOTICE)
+            return
+        self.session.change_target(t, info["target"], info.get("title"))
+        if self.target_closed:
+            self.target_closed = False
+            self.session.resume(t)
+        self.notices.append("Новая цель: %s" % (info.get("title") or "без заголовка"))
 
     def finish(self, out_dir: str) -> BundleInfo:
         """End the session and build the bundle next to the working folder.
@@ -181,9 +206,30 @@ def run_terminal(
         banner = texts.busy_banner(busy)
         out.write(banner["title"] + ". " + banner["desc"] + "\n")
     out.write("Идёт запись. Enter — закончить.\n")
+    try:
+        _loop(backend, recorder, session, recording, stop, poll_ms, out)
+    except KeyboardInterrupt:
+        pass  # Ctrl+C ends the recording like Enter; the frames are kept.
+    out.write("\n" + texts.saving_line(recording.frame_count()) + "\n")
+    info = recorder.finish(out_dir)
+    out.write("Сохранено: %s\n" % info.path)
+    return info
+
+
+def _loop(backend: Backend, recorder: Recorder, session: RecordingSession, recording: Recording,
+          stop: threading.Event, poll_ms: int, out: TextIO) -> None:
     shown = ""
+    warned: List[str] = []
     while not (stop.is_set() or recorder.done or backend.finished()):
         recorder.step()
+        # A warning is printed when its kind becomes active, not on every new affected frame.
+        active = session.warnings()
+        fresh = texts.warning_lines({k: v for k, v in active.items() if k not in warned})
+        warned = list(active)
+        for line in recorder.notices + fresh:
+            out.write("\n" + line + "\n")
+            shown = ""
+        del recorder.notices[:]
         t = backend.now()
         status = "%s%s · %s" % (
             "Пауза " if session.paused else "Запись ",
@@ -195,7 +241,3 @@ def run_terminal(
             out.flush()
             shown = status
         backend.wait(poll_ms)
-    out.write("\n" + texts.saving_line(recording.frame_count()) + "\n")
-    info = recorder.finish(out_dir)
-    out.write("Сохранено: %s\n" % info.path)
-    return info

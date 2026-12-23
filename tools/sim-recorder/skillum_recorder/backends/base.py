@@ -84,6 +84,15 @@ class Backend:
         """Wait until the next poll."""
         raise NotImplementedError
 
+    def retarget(self) -> Optional[Dict[str, Any]]:
+        """Switch to the window under the pointer (the "change target" hotkey).
+
+        Returns:
+            ``{"target": ..., "title": ...}`` of the new target, or ``None`` when there is
+            no suitable window there or the backend cannot change targets.
+        """
+        return None
+
     def finished(self) -> bool:
         """Tell whether the source has nothing more to give (scripted sources only)."""
         return False

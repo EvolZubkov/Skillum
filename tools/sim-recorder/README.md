@@ -26,7 +26,10 @@
 | `config.py` | Настройки пользователя и папка записей |
 | `app.py` | Запись целиком и терминальный режим |
 | `cli.py` | Командная строка |
-| `backends/` | Слой работы с системой; на этапе Р1 — только поддельный источник `fake.py` |
+| `geometry.py` | Кадр по стеку окон: окна семьи, `overflow`, `obscured`, `--grow` |
+| `backends/win32.py` | Windows: съёмка GDI, семья окон, перехват ввода, горячие клавиши |
+| `backends/winrules.py` | Правила Windows без системы: имена клавиш, вид окна |
+| `backends/fake.py` | Поддельный источник для тестов и демонстраций |
 
 ## Запуск
 
@@ -36,9 +39,22 @@ py -V:3.9 tools/sim-recorder/run_tests.py             тесты на Python 3.9
 cd tools/sim-recorder
 python -m skillum_recorder --fake examples/fake-walkthrough.json --out <папка> --no-gui
 python -m skillum_recorder --recover --out <папка>    собрать бандлы из незавершённых записей
+python -m skillum_recorder --no-gui [--screen] [--grow]  запись на Windows
 ```
 
-Настоящая съёмка появляется на этапах Р2 (Windows) и Р3 (Linux X11).
+На Windows цель выбирается указателем: наведите его на окно ИС и нажмите Enter в терминале или Ctrl+Shift+Alt+S.
+Ctrl+Shift+Alt+D или Enter заканчивает запись. Перехват ввода не видит окна, запущенные от администратора, если
+рекордер запущен без прав администратора. Linux X11 появится на этапе Р3, панель записи — на этапе Р4.
+
+## Приёмка на Windows
+
+```text
+python acceptance/win_walkthrough.py <папка> [--grow | --screen]
+```
+
+Около 30 секунд драйвер управляет мышью и клавиатурой: проходит стенд `acceptance/win_fixture.py` (tkinter, только
+для приёмки, в поставку не входит) и проверяет бандл. Ввод идёт, только пока стенд в фокусе; иначе прогон
+останавливается.
 
 ## Тестовый рабочий стол Linux
 

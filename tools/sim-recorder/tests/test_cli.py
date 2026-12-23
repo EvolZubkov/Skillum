@@ -11,6 +11,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 from skillum_recorder.cli import main
 
@@ -33,7 +34,12 @@ class CliTest(unittest.TestCase):
         self.assertEqual(os.listdir(self.dir), ["демо.recording.zip"])
 
     def test_without_capture_layer(self) -> None:
-        self.assertEqual(self.run_main("--out", self.dir), 2)
+        with mock.patch("sys.platform", "sunos5"):
+            self.assertEqual(self.run_main("--out", self.dir), 2)
+
+    def test_region_waits_for_the_panel(self) -> None:
+        with mock.patch("sys.platform", "win32"):
+            self.assertEqual(self.run_main("--region", "--out", self.dir), 2)
 
     def test_recover(self) -> None:
         os.makedirs(os.path.join(self.dir, "старая.recording", "frames"))
