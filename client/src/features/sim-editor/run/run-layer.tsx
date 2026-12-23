@@ -25,6 +25,7 @@ import { Button, Card, DataGrid, IconButton, Select, Switch, Tag, Text, type Dat
 import type { Scenario, SimEvent, SimResult } from "@shared/sim/contract";
 import { mountPlayer, type MountedPlayer } from "@shared/sim/player";
 import { attributeWrites, protocolRows, protocolTime, withWriteRows } from "@shared/sim/protocol-rows";
+import { isRunAction } from "@shared/sim/run-protocol";
 import { playable } from "@shared/sim/variant";
 import { Icon } from "../window/icons";
 import { RunResult, type ShowOptimum } from "./run-result";
@@ -58,22 +59,8 @@ export interface RunLayerProps {
   optimum?: ShowOptimum;
 }
 
-/**
- * Events that count as actions in the heading «действий N»: accepted, refused and value commits, and the lines a
- * console takes — a command and an answer to its question, not a cancelled one (stage К2, task 12). The keys of a
- * console (Tab, Ctrl+C, the arrows) are not actions, as the opening of a menu is not.
- */
-const ACTION_TYPES = new Set<SimEvent["type"]>(["action", "blocked", "value", "command", "answer"]);
-
-/**
- * Whether an event counts in «действий N».
- *
- * @param e - The event.
- * @returns `true` for an action of the participant.
- */
-export function isRunAction(e: SimEvent): boolean {
-  return ACTION_TYPES.has(e.type) && !(e.type === "answer" && e.cancelled);
-}
+/** Whether an event counts in «действий N»: the rule is shared with the debug player of a test. */
+export { isRunAction };
 
 /**
  * The run layer.

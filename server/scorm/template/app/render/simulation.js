@@ -24,6 +24,10 @@
  * возвращает к экрану вопроса, а ответ фиксируется обычным «Далее», как у любого типа. Поэтому в
  * разделе прогон НЕ ставит статус «отвечен» и не шлёт телеметрию сам: это делает фиксация, а полный
  * результат с протоколом она берёт из `fullResultFor`.
+ *
+ * Отладчик теста (PRD-18) читает действия прогона через `protocolFor`: идущий прогон — прямо из
+ * плеера, завершённый — из полного результата этой сессии. В попытку и в отчёт LMS отсюда ничего
+ * нового не идёт: после перезагрузки окна действий нет, остаются исход и счётчики.
  */
 /**
  * Перерисовать экран пакета — ГЛОБАЛЬНЫЙ `render()` из `mainRender.js`. Вынесено из `TBSimRun`:
@@ -248,6 +252,7 @@ var TBSimRun = (function () {
       closeLabel: closeLabel,
       onFinish: function (result) {
         finished = result;
+        if (mounted && mounted.player === player) mounted.finished = true;
         record(fq, result, inSection);
       },
       onClose: function (result) {
@@ -261,7 +266,22 @@ var TBSimRun = (function () {
         continueAfter();
       },
     });
-    mounted = { host: host, player: player, questionId: q.id };
+    mounted = { host: host, player: player, questionId: q.id, finished: false };
+  }
+
+  /**
+   * Прогон вопроса для отладчика теста: идущий — из плеера (`running: true`), завершённый в этой
+   * сессии — полный результат. `null` — прогона в этой сессии не было (ответ восстановлен из
+   * `suspend_data` или вопрос ещё не играли).
+   */
+  function protocolFor(questionId) {
+    if (mounted && mounted.questionId === questionId && mounted.player && mounted.player.run) {
+      try {
+        return { running: !mounted.finished, result: mounted.player.run.result() };
+      } catch (e) { /* плеер разобран — ниже полный результат */ }
+    }
+    var full = fullRuns[questionId];
+    return full ? { running: false, result: full } : null;
   }
 
   /** Начало отрисовки экрана: пока экран не объявил себя сценарием, слой подлежит снятию. */
@@ -287,6 +307,7 @@ var TBSimRun = (function () {
     keep: keep,
     openRules: openRules,
     fullResultFor: function (questionId) { return fullRuns[questionId] || null; },
+    protocolFor: protocolFor,
   };
 }());
 

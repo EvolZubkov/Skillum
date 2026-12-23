@@ -96,7 +96,90 @@
   function typeLabel(t) {
     return t === "single" ? "Один ответ" : t === "multiple" ? "Несколько" :
       t === "matching" ? "Соответствие" : t === "ranking" ? "Ранжирование" :
-      t === "scale" ? "Шкала" : t === "allocation" ? "Распределение баллов" : (t || "?");
+      t === "scale" ? "Шкала" : t === "allocation" ? "Распределение баллов" :
+      t === "simulation" ? "Сценарий в ИС" : (t || "?");
+  }
+
+  // ── «Сценарий в ИС» (PRD-18): the run of a scenario question, its summary and its actions. ──
+  // The package keeps the actions of a run only in memory (`TBSimRun.protocolFor`): a running run
+  // comes straight from the player, a finished one from the full result of this SCO session. The
+  // rows are worded by the shared bundle (`TBTemplate.simRunProtocol`), the same words as the
+  // author's run in the scenario editor; this file only reads and arranges them.
+  var SIM_OUTCOME_WORDS = {
+    success: "цель достигнута", partial: "частично", fail: "цель не достигнута", finale: "финал",
+    declared: "завершил сам", exited: "выход досрочно", timeout: "время вышло",
+  };
+
+  function isSimType(t) { return t === "simulation"; }
+
+  /** The scenario document of a question, or null. */
+  function simScenarioOf(q) {
+    var d = (q && q.data) || {};
+    return d.scenario && typeof d.scenario === "object" ? d.scenario : null;
+  }
+
+  /** The run of a scenario question in this session: `{ running, result }`, or null. */
+  function simRunOf(pkg, qid) {
+    try {
+      var R = pkg && pkg.w && pkg.w.TBSimRun;
+      if (R && typeof R.protocolFor === "function") return R.protocolFor(qid) || null;
+    } catch (e) {}
+    return null;
+  }
+
+  /** A duration as «m:ss». */
+  function simTime(ms) {
+    var s = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+    var m = Math.floor(s / 60), r = s % 60;
+    return m + ":" + (r < 10 ? "0" : "") + r;
+  }
+
+  /** A share with a decimal comma, as the scenario's protocol writes numbers. */
+  function simShare(n) { return String(Math.round((Number(n) || 0) * 100) / 100).replace(".", ","); }
+
+  /**
+   * The scenario part of a protocol row: the summary line under the title and the actions, when
+   * this session still has them. `answer` is the compact run of the attempt; `run` — `simRunOf`.
+   */
+  function simRowInfo(pkg, q, answer, run, ratio, live) {
+    var running = !!(run && run.running);
+    var full = run ? run.result : null;
+    var src = full || answer || null;
+    var counts = (src && src.counts) || {};
+    var view = null;
+    if (full && Array.isArray(full.events)) {
+      try {
+        var T = pkg && pkg.w && pkg.w.TBTemplate;
+        var sc = simScenarioOf(q);
+        if (T && typeof T.simRunProtocol === "function" && sc) view = T.simRunProtocol(sc, full.events, full.device);
+      } catch (e) { view = null; }
+    }
+    var parts = [];
+    if (running) parts.push("идёт прогон");
+    else if (src && src.outcome) {
+      parts.push(SIM_OUTCOME_WORDS[src.outcome] || String(src.outcome));
+      parts.push("доля цены " + simShare(ratio));
+    }
+    if (src) {
+      parts.push("промахов " + (view ? view.misses : (counts.misses || 0)));
+      parts.push("подсказок " + (view ? view.hints : (counts.hints || 0)));
+      if (typeof src.durationMs === "number") parts.push(simTime(src.durationMs));
+      if (view) parts.push(view.actions + " действий");
+    }
+    var note = "";
+    if (!view && answer) {
+      note = live
+        ? "Действия этого прогона не сохранились: окно перезагружено, протокол живёт одну сессию"
+        : "Действия прошлой попытки не сохраняются: протокол живёт одну сессию";
+    }
+    return {
+      running: running,
+      summary: parts.join(" · "),
+      actions: view ? view.rows.map(function (r) {
+        return { time: r.time, action: r.action, via: r.via, cost: r.cost, tag: r.tag || null };
+      }) : null,
+      note: note,
+    };
   }
 
   // Human-readable answer using the package's own option/left/right/items text.
@@ -123,6 +206,14 @@
     if (q.type === "ranking") {
       var it = d.items || [], order = Array.isArray(ans) ? ans : [];
       return order.map(function (ix, pos) { return (pos + 1) + ". " + (it[ix] != null ? it[ix] : "#" + ix); }).join("   ");
+    }
+    // «Сценарий в ИС»: ответ — компактный прогон, читается исходом и счётчиками.
+    if (isSimType(q.type)) {
+      if (typeof ans !== "object" || !ans.outcome) return "(нет ответа)";
+      var c = ans.counts || {};
+      return (SIM_OUTCOME_WORDS[ans.outcome] || String(ans.outcome)) +
+        " · промахов " + (c.misses || 0) + " · подсказок " + (c.hints || 0) +
+        (typeof ans.durationMs === "number" ? " · " + simTime(ans.durationMs) : "");
     }
     // PRD-44: распределение показывается ЦЕЛИКОМ, вместе с нулями — инспектор нужен,
     // чтобы видеть вектор ответа, а не его непустую часть.
@@ -250,7 +341,10 @@
       var limit = (typeof st.currentIndex === "number") ? st.currentIndex : (st.flatQuestions || []).length;
       (st.flatQuestions || []).forEach(function (fq, i) {
         var stt = statuses[fq.question.id];
-        if (!(stt === "answered" || stt === "skipped" || i < limit)) return;
+        // A scenario played in this session is in the protocol before it is committed: while it
+        // runs its actions grow live, and in a section its run waits for «Далее» after the result.
+        var simRun = isSimType(fq.question.type) && simRunOf(pkg, fq.question.id);
+        if (!(stt === "answered" || stt === "skipped" || i < limit || simRun)) return;
         rows.push({ q: fq.question, topicName: fq.topicName, answer: st.answers[fq.question.id], levelName: null });
       });
     }
@@ -402,13 +496,21 @@
       var status = (liveStatuses && liveStatuses[q.id]) ? liveStatuses[q.id] : (answered ? "answered" : "unanswered");
       var points = measure ? 0 : (q.points || 1);
       var earned = (measure || !pr) ? 0 : points * pr.ratio;
+      var sim = null;
+      if (isSimType(q.type)) {
+        sim = simRowInfo(pkg, q, answered ? ans : null, mode === "live" ? simRunOf(pkg, q.id) : null, ratio, mode === "live");
+        if (sim.running) { verdict = "running"; earned = 0; }
+      }
       return {
-        idx: i + 1, topicName: row.topicName || "", prompt: q.prompt || "", type: q.type, typeLabel: typeLabel(q.type),
+        idx: i + 1, topicName: row.topicName || "",
+        prompt: (sim && simScenarioOf(q) && simScenarioOf(q).meta && simScenarioOf(q).meta.title) || q.prompt || "",
+        type: q.type, typeLabel: typeLabel(q.type),
         answerStr: humanAnswer(q, ans), answered: answered, status: status, verdict: verdict,
         measurement: measure,
         ratio: measure ? 0 : Math.round(ratio * 100) / 100, ratioPct: measure ? 0 : Math.round(ratio * 100),
         score: (measure || !pr) ? null : pr.score, sMax: (measure || !pr) ? null : pr.sMax,
-        priceNote: measure ? "цена: не начисляется — измерительный вопрос" : priceNote(pr),
+        priceNote: measure ? "цена: не начисляется — измерительный вопрос" : sim ? sim.summary : priceNote(pr),
+        sim: sim,
         earned: Math.round(earned * 100) / 100, points: points,
         difficulty: (showDiff && q.difficulty != null) ? q.difficulty : null,
         // Уровень: из самой лестницы, а если её в этом прогоне нет (полная выдача) —

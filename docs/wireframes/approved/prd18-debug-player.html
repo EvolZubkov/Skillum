@@ -14,7 +14,7 @@
     <link rel="stylesheet" href="/docs/wireframes/prd7-shared.css" />
     <script defer src="/docs/wireframes/prd7-shared.js"></script>
     <link rel="stylesheet" href="/docs/wireframes/ds/wf-utils.css" />
-    <link rel="stylesheet" href="/client/src/styles/tb-components.css" />
+    <link rel="stylesheet" href="/docs/wireframes/tb-components.css?v=3" />
     <style>
       /* wireframe-only faux-chrome (окно/статусбар/стейдж/инспектор): размеры каркаса
          и нейтральные цвета iframe-плейсхолдера, не продуктовый DS. */
@@ -182,6 +182,19 @@
          В «Протоколе» колонки «Вердикт»/«Балл» держим в одну строку. */
       .wf-ins-body .tb-table td { vertical-align: top; }
       .wf-ins-panel[data-panel="protocol"] .tb-table td:nth-child(n+2) { white-space: nowrap; }
+      /* «Сценарий в ИС» в Протоколе: действия прогона — вложенная таблица под строкой сценария. */
+      .wf-sim-actions { margin: var(--ou-space-1) 0 var(--ou-space-2); }
+      .wf-sim-actions td:nth-child(n+2) { white-space: nowrap; }
+      /* Заголовок колонки выровнен так же, как её значения: по левому краю. */
+      .wf-sim-actions th { text-align: left; }
+      .wf-sim-actions th, .wf-sim-actions td { padding: var(--ou-space-1) var(--ou-space-2); }
+      .wf-sim-actions td:first-child { color: var(--ou-fg-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .wf-sim-note { font: var(--ou-text-caption); color: var(--ou-fg-muted); }
+      /* Стейдж сценария: плеер на всё окно пакета — скриншот-заглушка и панель плеера. */
+      .wf-sim-stage { display: flex; flex-direction: column; height: 100%; }
+      .wf-sim-bar { display: flex; align-items: center; gap: var(--ou-space-3); padding: var(--ou-space-2) var(--ou-space-3); border-bottom: var(--wf-border-w) solid var(--ou-border-soft); font: var(--ou-text-body-s); }
+      .wf-sim-bar .spacer { flex: 1; }
+      .wf-sim-shot { flex: 1; margin: var(--ou-space-3); border: var(--wf-border-w) dashed var(--ou-border-default); border-radius: var(--ou-radius-s); display: grid; place-items: center; color: var(--ou-fg-muted); font: var(--ou-text-body-s); min-height: 240px; }
       .wf-stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ou-space-3); margin-bottom: var(--ou-space-3); }
       /* KPI-боксы заменены на DS-компонент ou-kpi (wf-stat-grid — только сетка-раскладка). */
       /* gate-skip-end */
@@ -248,12 +261,15 @@
       <symbol id="i-q-single" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="1" fill="currentColor" /></symbol>
       <symbol id="i-q-multiple" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="m9 12 2 2 4-4" /></symbol>
       <symbol id="i-q-matching" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 5 3-3" /><path d="m2 22 3-3" /><path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z" /><path d="m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z" /></symbol>
+      <symbol id="i-q-simulation" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 7.75a.75.75 0 0 1 1.142-.638l3.664 2.249a.75.75 0 0 1 0 1.278l-3.664 2.25a.75.75 0 0 1-1.142-.64z" /><path d="M12 17v4" /><path d="M8 21h8" /><rect x="2" y="3" width="20" height="14" rx="2" /></symbol>
       <symbol id="i-q-ranking" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6h11" /><path d="M10 12h11" /><path d="M10 18h11" /><path d="M4 6h1v4" /><path d="M4 10h2" /><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1" /></symbol>
     </svg>
 
     <nav class="wf-nav" aria-label="Wireframe state switcher">
       <span class="wf-nav-title">Отладка теста:</span>
       <button type="button" class="active" onclick="showState(this, 'run')">прогон · Протокол</button>
+      <button type="button" onclick="showState(this, 'sim')">сценарий · Протокол</button>
+      <button type="button" onclick="showState(this, 'simreload')">сценарий · после перезагрузки</button>
       <button type="button" onclick="showState(this, 'draw')">Выдача</button>
       <button type="button" onclick="showState(this, 'score')">Результаты</button>
       <button type="button" onclick="showState(this, 'lms')">LMS-журнал</button>
@@ -374,6 +390,19 @@
                   <label class="q-opt"><input type="radio"><span>Net Debt / EBITDA</span></label>
                   <div class="wf-faux-foot"><span>Прогресс 16/16</span><span>Завершить тест &rsaquo;</span></div>
                 </div>
+                <div data-stage="sim" hidden>
+                  <div class="wf-sim-stage">
+                    <div class="wf-sim-bar">
+                      <svg class="wf-qico" width="14" height="14"><use href="#i-q-simulation" /></svg>
+                      <span>Удаление документа</span>
+                      <span class="spacer"></span>
+                      <span class="wf-stat-sub">0:52</span>
+                      <button type="button" class="ou-btn ou-btn--ghost ou-btn--xs"><span>Подсказка</span></button>
+                      <button type="button" class="ou-btn ou-btn--secondary ou-btn--xs"><span>Выйти досрочно</span></button>
+                    </div>
+                    <div class="wf-sim-shot">Скриншот сцены «Карточка · справочник»: плеер сценария на всё окно пакета</div>
+                  </div>
+                </div>
                 <div data-stage="reference" hidden>
                   <div class="wf-ref-q">
                     <div class="wf-ref-type">Одиночный выбор</div>
@@ -448,6 +477,7 @@
               <div class="wf-ins-body">
                 <!-- ════ Протокол ════ -->
                 <div class="wf-ins-panel" data-panel="protocol">
+                  <div data-protocol="standard">
                   <div class="wf-ins-toolbar">
                     <span class="spacer"></span>
                     <button class="ou-btn ou-btn--ghost ou-btn--xs"><span class="ou-btn__ico"><svg width="13" height="13"><use href="#i-download" /></svg></span><span>Протокол в CSV</span></button>
@@ -463,6 +493,66 @@
                     </tbody>
                   </table>
                   <div class="wf-sum"><span>Показаны 5 из 16 · итог: <strong>9 из 16</strong> · 56%</span><span class="ou-tag ou-tag--error">Не пройден</span></div>
+                  </div>
+                  <div data-protocol="sim" hidden>
+                  <div class="wf-ins-toolbar">
+                    <span class="spacer"></span>
+                    <button class="ou-btn ou-btn--ghost ou-btn--xs"><span class="ou-btn__ico"><svg width="13" height="13"><use href="#i-download" /></svg></span><span>Протокол в CSV</span></button>
+                  </div>
+                  <table class="tb-table">
+                    <thead><tr><th>Вопрос</th><th>Вердикт</th><th>Балл</th></tr></thead>
+                    <tbody>
+                      <tr><td><svg class="wf-qico" width="14" height="14"><use href="#i-q-single" /></svg> Какой срок регистрации входящего документа установлен регламентом?<br><span class="wf-price">цена: веса опций · вес выбранного = 1.0</span></td><td><span class="ou-tag ou-tag--success">верно</span></td><td>1 / 1</td></tr>
+                      <tr><td><button type="button" class="wf-disclosure" aria-expanded="false" onclick="togglePayload(this)"><svg width="14" height="14" aria-hidden="true"><use href="#i-chevron" /></svg></button> <svg class="wf-qico" width="14" height="14"><use href="#i-q-simulation" /></svg> Регистрация входящего письма<br><span class="wf-price">частично · доля цены 0,8 · промахов 1 · подсказок 0 · 1:47 · 14 действий</span></td><td><span class="ou-tag ou-tag--warning">частично 80%</span></td><td>0.8 / 1</td></tr>
+                      <tr class="wf-payload-row" hidden><td colspan="3">
+                        <table class="tb-table wf-sim-actions">
+                          <thead><tr><th>Время</th><th>Действие</th><th>Способ</th><th>Цена</th></tr></thead>
+                          <tbody>
+                            <tr><td>0:00</td><td>Вход: «Рабочий стол»</td><td></td><td></td></tr>
+                            <tr><td>0:05</td><td>«Входящие»</td><td>мышь</td><td>1</td></tr>
+                            <tr><td>1:40</td><td>«Сохранить»</td><td>мышь</td><td>1</td></tr>
+                            <tr><td>1:47</td><td>Цель достигнута частично</td><td></td><td>—</td></tr>
+                          </tbody>
+                        </table>
+                      </td></tr>
+                      <tr><td><button type="button" class="wf-disclosure" aria-expanded="true" onclick="togglePayload(this)"><svg width="14" height="14" aria-hidden="true"><use href="#i-chevron" /></svg></button> <svg class="wf-qico" width="14" height="14"><use href="#i-q-simulation" /></svg> Удаление документа<br><span class="wf-price">идёт прогон · промахов 1 · подсказок 1 · 0:52 · 11 действий</span></td><td><span class="ou-tag ou-tag--accent">идёт прогон</span></td><td>—</td></tr>
+                      <tr class="wf-payload-row"><td colspan="3">
+                        <table class="tb-table wf-sim-actions">
+                          <thead><tr><th>Время</th><th>Действие</th><th>Способ</th><th>Цена</th></tr></thead>
+                          <tbody>
+                            <tr><td>0:00</td><td>Вход: «Рабочий стол»</td><td></td><td></td></tr>
+                            <tr><td>0:04</td><td>«Входящие»</td><td>мышь</td><td>1</td></tr>
+                            <tr><td>0:04</td><td>Вход: «Входящие»</td><td></td><td></td></tr>
+                            <tr><td>0:11</td><td>Мимо зон <span class="ou-tag ou-tag--error ou-tag--s">промах</span></td><td>мышь</td><td>1</td></tr>
+                            <tr><td>0:15</td><td>Строка «ВХ-1182»</td><td>мышь</td><td>1</td></tr>
+                            <tr><td>0:16</td><td>Вход: «Карточка документа»</td><td></td><td></td></tr>
+                            <tr><td>0:29</td><td>Рег. номер = ВХ-1182 <span class="ou-tag ou-tag--success ou-tag--s">верно</span></td><td>набор</td><td>1</td></tr>
+                            <tr><td>0:41</td><td>Меню «Файл» › «Удалить документ»</td><td>клавиатура</td><td>0,5</td></tr>
+                            <tr><td>0:47</td><td>«Справочник корреспондентов»</td><td>мышь</td><td>1</td></tr>
+                            <tr><td>0:48</td><td>Вход: «Карточка · справочник»</td><td></td><td></td></tr>
+                            <tr><td>0:52</td><td>Подсказка <span class="ou-tag ou-tag--warning ou-tag--s">подсказка</span></td><td></td><td>—</td></tr>
+                          </tbody>
+                        </table>
+                        <span class="wf-sim-note">Строки дописываются по ходу прогона</span>
+                      </td></tr>
+                    </tbody>
+                  </table>
+                  <div class="wf-sum"><span>Показаны 3 из 3 · итог: <strong>1.8 из 3</strong> · 60%</span><span class="ou-tag ou-tag--neutral">Не завершён</span></div>
+                  </div>
+                  <div data-protocol="simreload" hidden>
+                  <div class="wf-ins-toolbar">
+                    <span class="spacer"></span>
+                    <button class="ou-btn ou-btn--ghost ou-btn--xs"><span class="ou-btn__ico"><svg width="13" height="13"><use href="#i-download" /></svg></span><span>Протокол в CSV</span></button>
+                  </div>
+                  <table class="tb-table">
+                    <thead><tr><th>Вопрос</th><th>Вердикт</th><th>Балл</th></tr></thead>
+                    <tbody>
+                      <tr><td><svg class="wf-qico" width="14" height="14"><use href="#i-q-single" /></svg> Какой срок регистрации входящего документа установлен регламентом?<br><span class="wf-price">цена: веса опций · вес выбранного = 1.0</span></td><td><span class="ou-tag ou-tag--success">верно</span></td><td>1 / 1</td></tr>
+                      <tr><td><svg class="wf-qico" width="14" height="14"><use href="#i-q-simulation" /></svg> Регистрация входящего письма<br><span class="wf-price">частично · доля цены 0,8 · промахов 1 · подсказок 0</span><br><span class="wf-sim-note">Действия этого прогона не сохранились: окно перезагружено, протокол живёт одну сессию</span></td><td><span class="ou-tag ou-tag--warning">частично 80%</span></td><td>0.8 / 1</td></tr>
+                    </tbody>
+                  </table>
+                  <div class="wf-sum"><span>Показаны 2 из 3 · итог: <strong>1.8 из 3</strong> · 60%</span><span class="ou-tag ou-tag--neutral">Не завершён</span></div>
+                  </div>
                 </div>
 
                 <!-- ════ Выдача ════ -->
@@ -709,6 +799,17 @@ Commit("") → "true"</div></details>
                 <tr><td>Граница точности</td><td>FR-14 / NFR-18</td><td>Пометка «не учитывается; не заменяет WebTutor»: нет SN-секвенсирования, cross-attempt-стора, реального retake-gate. Приёмка в WebTutor обязательна для таких механик</td></tr>
                 <tr><td>Состояние «сборка»</td><td>loading</td><td>Индетерминированный прогресс над стейджем, действия недоступны</td></tr>
                 <tr><td>Состояние «ошибка сборки»</td><td>невалидный шаблон / неполный вариант</td><td>Понятный баннер вместо «500» + ссылка в редактор (FR-16)</td></tr>
+                <tr><td>Сценарий в «Протоколе»</td><td>ответ сценария + действия прогона (доработка 2026-12-23)</td><td>Строка вопроса-сценария (значок monitor-play, как у типа «сценарий» в редакторе) говорит исход, долю цены, промахи, подсказки, время и число действий. Вердикт — исход: «верно» (цель достигнута), «частично N%», «неверно» (цель не достигнута, время вышло, выход досрочно), «идёт прогон» — пока прогон не кончился. Шеврон раскрывает под строкой действия прогона: Время · Действие · Способ · Цена, в тех же словах, с теми же метками («промах», «отказ», «верно» / «неверно», «подсказка», «операция», «провал») и ценами, что протокол прогона в редакторе сценария (карточка 11.2 <code>editor-screens.md</code>) — строки даёт общий <code>shared/sim/protocol-rows</code>. Идущий прогон раскрыт и дописывается на лету; завершённый свёрнут. Действия попадают и в «Протокол в CSV» — строками под строкой сценария</td></tr>
+                <tr><td>Откуда действия</td><td>пакет: <code>TBSimRun.protocolFor(id)</code></td><td>Плеер пакета отдаёт протокол на каждом шаге (<code>onProtocol</code>), пакет держит его в памяти сессии SCO. В <code>cmi.suspend_data</code> и в отчёт LMS ничего нового не идёт; участнику на обычном прохождении ничего не меняется. Расчёт общий (<code>inspector-compute.js</code>), поэтому то же видит консольный <code>scorm:player</code></td></tr>
+                <tr><td>Состояние «сценарий · после перезагрузки»</td><td>прогон восстановлен из <code>suspend_data</code></td><td>Восстановленный ответ несёт исход и счётчики, но не действия: строка без шеврона, пометка «Действия этого прогона не сохранились: окно перезагружено, протокол живёт одну сессию». «Сброс» и новый прогон дают действия снова</td></tr>
+              </tbody>
+            </table>
+            <h3 class="wf-notes-title">Состояния эскиза: задача экрана и путь пользователя</h3>
+            <table>
+              <thead><tr><th>Состояние</th><th>Задача экрана</th><th>Откуда</th><th>Что делает здесь</th><th>Куда дальше</th></tr></thead>
+              <tbody>
+                <tr><td>сценарий · Протокол</td><td>Видеть, как пакет понимает каждое действие участника в сценарии, не выходя из отладки теста: то же, что автор видит в прогоне сценария в редакторе, но в собранном пакете на реальном шаблоне теста</td><td>«Тестовый прогон» в меню действий теста; тест содержит вопрос-сценарий, пункт роутера-сценарий или сам тест «Сценарий»; вкладка «Протокол» инспектора</td><td>Проходит сценарий на стейдже и следит, как дописываются строки действий; раскрывает завершённый прогон, чтобы сверить промахи, неверные значения, подсказки и цены; выгружает протокол в CSV</td><td>Дальше по тесту на стейдже; «Результаты» — как прогон лёг в балл; правка сценария — в редакторе сценария, затем «Пересобрать»</td></tr>
+                <tr><td>сценарий · после перезагрузки</td><td>Честно сказать, что действий прошлого прогона больше нет, вместо пустой таблицы или <code>[object Object]</code></td><td>Окно отладчика перезагружено или открыто заново, прогон восстановлен из <code>suspend_data</code></td><td>Читает исход и счётчики прогона; понимает, что действий нет</td><td>«Сброс» и новый прогон сценария — действия снова видны</td></tr>
               </tbody>
             </table>
           </div>
@@ -742,7 +843,7 @@ Commit("") → "true"</div></details>
       function navBtn(id) {
         return document.querySelector('.wf-nav button[onclick*="\'' + id + '\'"]');
       }
-      var TAB_STATES = { run: 'score', draw: 'draw', score: 'score', lms: 'lms' };
+      var TAB_STATES = { run: 'score', draw: 'draw', score: 'score', lms: 'lms', sim: 'protocol', simreload: 'protocol' };
       window.selectTab = function selectTab(name) {
         document.querySelectorAll('.wf-inspector .ou-tabs__tab[data-tab]').forEach(function (t) {
           var on = t.getAttribute('data-tab') === name;
@@ -861,7 +962,10 @@ Commit("") → "true"</div></details>
         document.querySelectorAll('[data-score]').forEach(function (el) { el.hidden = (el.getAttribute('data-score') !== dmode); });
         // Эталон: переключение контента стейджа (live ↔ демо типов) + состояние тоггла в риббоне.
         var refOn = (id === 'reference');
-        document.querySelectorAll('[data-stage]').forEach(function (el) { el.hidden = (el.getAttribute('data-stage') !== (refOn ? 'reference' : 'live')); });
+        var stage = refOn ? 'reference' : (id === 'sim') ? 'sim' : 'live';
+        document.querySelectorAll('[data-stage]').forEach(function (el) { el.hidden = (el.getAttribute('data-stage') !== stage); });
+        var proto = (id === 'sim' || id === 'simreload') ? id : 'standard';
+        document.querySelectorAll('[data-protocol]').forEach(function (el) { el.hidden = (el.getAttribute('data-protocol') !== proto); });
         var sw = document.querySelector('.wf-ref-toggle .ou-switch'); if (sw) sw.classList.toggle('is-on', refOn);
         var swIn = document.querySelector('.wf-ref-toggle .ou-switch__input'); if (swIn) swIn.checked = refOn;
         if (id === 'adaptive' || id === 'manytopics') selectTab('draw');
