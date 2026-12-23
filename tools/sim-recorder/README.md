@@ -29,6 +29,9 @@
 | `geometry.py` | Кадр по стеку окон: окна семьи, `overflow`, `obscured`, `--grow` |
 | `backends/win32.py` | Windows: съёмка GDI, семья окон, перехват ввода, горячие клавиши |
 | `backends/winrules.py` | Правила Windows без системы: имена клавиш, вид окна |
+| `backends/x11.py` | Linux X11: съёмка корневого окна, семья окон по EWMH, XRecord, горячие клавиши |
+| `backends/x11rules.py` | Правила X11 без системы: имена клавиш, знаки, уровни, вид окна |
+| `backends/xlib.py` | Объявления `libX11`, `libXtst`, `libXrandr` |
 | `backends/fake.py` | Поддельный источник для тестов и демонстраций |
 
 ## Запуск
@@ -39,12 +42,16 @@ py -V:3.9 tools/sim-recorder/run_tests.py             тесты на Python 3.9
 cd tools/sim-recorder
 python -m skillum_recorder --fake examples/fake-walkthrough.json --out <папка> --no-gui
 python -m skillum_recorder --recover --out <папка>    собрать бандлы из незавершённых записей
-python -m skillum_recorder --no-gui [--screen] [--grow]  запись на Windows
+python -m skillum_recorder --no-gui [--screen] [--grow]  запись на Windows и в Linux X11
 ```
 
 На Windows цель выбирается указателем: наведите его на окно ИС и нажмите Enter в терминале или Ctrl+Shift+Alt+S.
 Ctrl+Shift+Alt+D или Enter заканчивает запись. Перехват ввода не видит окна, запущенные от администратора, если
-рекордер запущен без прав администратора. Linux X11 появится на этапе Р3, панель записи — на этапе Р4.
+рекордер запущен без прав администратора.
+
+В Linux нужен сеанс X11 («Plasma» на экране входа Альт). Цель выбирается так же. Без библиотеки `libXtst` (XRecord)
+рекордер снимает кадры без мыши и клавиатуры и говорит об этом при запуске. В сеансе Wayland запись пока недоступна:
+урезанный режим через портал появится на этапе Р7. Панель записи появится на этапе Р4.
 
 ## Приёмка на Windows
 
@@ -63,4 +70,8 @@ python acceptance/win_walkthrough.py <папка> [--grow | --screen]
 ```text
 docker build -t sim-recorder-alt-kde:p10 tools/sim-recorder/test-desktop
 docker run --rm -v <репозиторий>:/w -w /w sim-recorder-alt-kde:p10 python3 tools/sim-recorder/run_tests.py
+docker run -d --name simrec-kde -v <репозиторий>:/w sim-recorder-alt-kde:p10          сеанс KWin на :1
+docker exec simrec-kde python3 /w/tools/sim-recorder/acceptance/x11_walkthrough.py /tmp/r3 [--grow | --screen]
 ```
+
+Рабочий стол виден по VNC на порту 5901 контейнера, если его опубликовать (`-p 5901:5901`).

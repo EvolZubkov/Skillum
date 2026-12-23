@@ -21,21 +21,17 @@ Module: acceptance.win_walkthrough
 from __future__ import annotations
 
 import ctypes
-import json
 import os
 import subprocess
 import sys
-import threading
 import time
-import zipfile
 from ctypes import wintypes
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.join(ROOT, "tests"))
 
-from schema_check import errors, load_schema  # noqa: E402
+from bundle_check import Lines, common, load, report, wait_file  # noqa: E402
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
@@ -127,45 +123,6 @@ class Driver:
         self._send(item)
 
 
-def wait_file(path: str, timeout: float = 15.0) -> dict:
-    end = time.time() + timeout
-    while time.time() < end:
-        if os.path.exists(path):
-            try:
-                with open(path, encoding="utf-8") as stream:
-                    return json.load(stream)
-            except ValueError:
-                pass
-        time.sleep(0.1)
-    raise TimeoutError(path)
-
-
-class Lines:
-    """Collect the recorder's output in the background and wait for a line."""
-
-    def __init__(self, stream) -> None:
-        self.text = ""
-        self._lock = threading.Lock()
-        threading.Thread(target=self._read, args=(stream,), daemon=True).start()
-
-    def _read(self, stream) -> None:
-        while True:
-            chunk = stream.read(1)
-            if not chunk:
-                return
-            with self._lock:
-                self.text += chunk
-
-    def wait(self, needle: str, timeout: float = 15.0) -> None:
-        end = time.time() + timeout
-        while time.time() < end:
-            with self._lock:
-                if needle in self.text:
-                    return
-            time.sleep(0.05)
-        raise TimeoutError("нет строки %r в выводе:\n%s" % (needle, self.text))
-
-
 def walk(out_dir: str, extra: list) -> str:
     os.makedirs(out_dir, exist_ok=True)
     report = os.path.join(out_dir, "fixture.json")
@@ -246,40 +203,14 @@ def walk(out_dir: str, extra: list) -> str:
 
 
 def check(bundle: str) -> list:
-    with zipfile.ZipFile(bundle) as archive:
-        data = json.loads(archive.read("recording.json").decode("utf-8"))
-        names = set(archive.namelist())
-    schema = load_schema()
-    problems = errors(data, schema, schema)
+    data, names = load(bundle)
     frames, events = data["frames"], data["events"]
-    kinds = {w["kind"] for f in frames for w in f["windows"]}
-    keys = [e["keys"] for e in events if e["type"] == "key"]
-    types = {e["type"] for e in events}
     by_id = {f["id"]: f for f in frames}
     enters = [e for e in events if e["type"] == "key" and e["keys"] == "Enter"]
     box = by_id.get(enters[-1].get("frame")) if enters else None
-    expect = [
-        ("message box: in the frame or flagged overflow",
-         box is not None and (box["overflow"] or any(w["kind"] == "dialog" for w in box["windows"]))),
-        ("menu among family windows", "menu" in kinds),
-        ("dialog among family windows", "dialog" in kinds),
-        ("popup among family windows", "popup" in kinds),
-        ("an obscured frame", any(f["obscured"] for f in frames)),
-        ("Tab, ArrowDown, Enter, Escape keys", {"Tab", "ArrowDown", "Enter", "Escape"} <= set(keys)),
-        ("no recorder hotkey in the journal", not any("Ctrl+Alt+Shift" in k for k in keys)),
-        ("text, click, wheel, mark events", {"text", "click", "wheel", "mark"} <= types),
-        ("every frame file present", all(f["file"] in names for f in frames)),
-        ("clicks inside have a frame", all(e.get("frame") for e in events if e["type"] == "click" and e["inside"])),
-        ("dpr known", isinstance(data["capture"]["dpr"], (int, float))),
-    ]
-    print("frames: %d, events: %d, dpr: %s" % (len(frames), len(events), data["capture"]["dpr"]))
-    print("keys:", keys)
-    print("window kinds:", sorted(kinds))
-    for label, ok in expect:
-        print("  [%s] %s" % ("ok" if ok else "FAIL", label))
-        if not ok:
-            problems.append(label)
-    return problems
+    checks = [("message box: in the frame or flagged overflow",
+               box is not None and (box["overflow"] or any(w["kind"] == "dialog" for w in box["windows"])))]
+    return report(data, checks + common(data, names, {"menu", "dialog", "popup"}))
 
 
 def main() -> int:

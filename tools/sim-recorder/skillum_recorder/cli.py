@@ -1,7 +1,7 @@
 """Command line of the recorder (subsection 6.3 of ``recorder.md``).
 
-Windows has a platform layer (stage R2); the floating panel comes in stage R4, so for now
-the interface is the terminal mode everywhere. The target window is chosen by pointing
+Windows (stage R2) and Linux X11 (stage R3) have platform layers; the floating panel comes
+in stage R4, so for now the interface is the terminal mode everywhere. The target window is chosen by pointing
 at it and pressing Enter in the terminal or the "snap" hotkey. On a system without a
 platform layer the command exits with code 2. ``--fake`` replays a script instead of the
 screen (tests and demos).
@@ -79,24 +79,71 @@ def main(argv: Optional[List[str]] = None) -> int:
         backend = FakeBackend.from_file(args.fake, poll_ms=args.poll)
         run_terminal(backend, options_from(args), out_dir, args.name, args.poll, stop=threading.Event())
         return 0
-    if sys.platform != "win32":
-        print("Съёмка на этой системе появится на этапе Р3. Сейчас доступен только сценарий: --fake.", file=sys.stderr)
-        return 2
     if args.region:
         print("Цель «Область» появится вместе с панелью записи (этап Р4). Сейчас: окно или --screen.", file=sys.stderr)
         return 2
-    from .backends.win32 import Win32Backend
-
-    backend = Win32Backend(screen=args.screen, grow=args.grow)
+    backend = open_backend(args)
+    if backend is None:
+        return 2
     try:
-        hwnd = choose_window(backend)
-        if hwnd is None:
+        if not getattr(backend, "has_input", True):
+            print(NO_INPUT_NOTICE)
+        window = choose_window(backend)
+        if window is None:
             return 1
-        backend.select(hwnd)
+        backend.select(window)
         run_terminal(backend, options_from(args), out_dir, args.name, args.poll)
     finally:
         backend.close()
     return 0
+
+
+#: Shown when the X server or the system has no XRecord: frames only.
+NO_INPUT_NOTICE = (
+    "Мышь и клавиатура не записываются: в системе нет расширения XRecord (библиотека libXtst). "
+    "Кадры снимаются по сигналам «Экран успокоился» и «Таймер»."
+)
+
+
+def open_backend(args: argparse.Namespace):
+    """Open the platform layer of this system, or report why there is none.
+
+    Args:
+        args: Parsed arguments (``--screen``, ``--grow``).
+
+    Returns:
+        The backend, or ``None`` after printing the reason.
+    """
+    if sys.platform == "win32":
+        from .backends.win32 import Win32Backend
+
+        return Win32Backend(screen=args.screen, grow=args.grow)
+    if sys.platform.startswith("linux"):
+        from .backends.x11 import session_type
+
+        session = session_type()
+        if session == "x11":
+            from .backends.x11 import X11Backend
+
+            try:
+                return X11Backend(screen=args.screen, grow=args.grow)
+            except (OSError, ImportError) as error:
+                print("Не удалось подключиться к X11: %s" % error, file=sys.stderr)
+                return None
+        if session == "wayland":
+            print(WAYLAND_NOTICE, file=sys.stderr)
+            return None
+        print("Не найден графический сеанс: нет переменной DISPLAY.", file=sys.stderr)
+        return None
+    print("Съёмка на этой системе не поддерживается. Доступен только сценарий: --fake.", file=sys.stderr)
+    return None
+
+
+#: Wayland until the reduced mode is ready.
+WAYLAND_NOTICE = (
+    "Сеанс Wayland: окна других программ и ввод недоступны. Выйдите из системы и выберите на экране входа "
+    "сеанс «Plasma» (X11)."
+)
 
 
 #: Prompt of the target choice in the terminal mode.
@@ -136,16 +183,9 @@ def choose_window(backend, out: Optional[TextIO] = None, poll_ms: int = 100) -> 
                 continue
             if hwnd is not None and hwnd != terminal:
                 backend.poll_input()  # input of the choice itself is not part of the walkthrough
-                out.write("Цель: %s\n" % (window_title_of(backend, hwnd) or "окно без заголовка"))
+                out.write("Цель: %s\n" % (backend.window_title(hwnd) or "окно без заголовка"))
                 return hwnd
             out.write("Под указателем нет окна ИС: указатель над терминалом или рабочим столом.\n")
             out.flush()
     except KeyboardInterrupt:
         return None
-
-
-def window_title_of(backend, hwnd: int) -> str:
-    """Return the title of a window through the backend's platform module."""
-    from .backends.win32 import window_title
-
-    return window_title(hwnd)

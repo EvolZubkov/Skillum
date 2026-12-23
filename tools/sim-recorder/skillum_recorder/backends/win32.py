@@ -473,6 +473,10 @@ class Win32Backend(Backend):
         self._target_pid = window_pid(hwnd)
         self._closed_reported = False
 
+    def window_title(self, hwnd: int) -> str:
+        """Return the title of a window."""
+        return window_title(hwnd)
+
     def pick_under_cursor(self) -> Optional[int]:
         """Return the window under the pointer if it can be a target, else ``None``."""
         hwnd = window_under_cursor()
