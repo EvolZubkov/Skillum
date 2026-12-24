@@ -28,6 +28,9 @@ Rect = Tuple[int, int, int, int]
 
 #: Windows error "the disk is full".
 _ERROR_DISK_FULL = (39, 112)
+#: Input this long after the picker closed is still the picker's: the input thread may
+#: stamp the Esc or the click that closed it a little later than the picker saw it.
+QUIET_GRACE_MS = 250
 
 
 class Surface:
@@ -332,10 +335,11 @@ class Controller:
 
         The keyboard and the mouse are read by a thread of their own, so the Esc or the click
         that closed the picker may reach the queue after the picker handled it, when the
-        recording is on again.
+        recording is on again, and with a stamp a little later than the moment the picker
+        handled it (:data:`QUIET_GRACE_MS`).
         """
         if self.recorder is not None:
-            self.recorder.quiet_until = self.backend.now()
+            self.recorder.quiet_until = self.backend.now() + QUIET_GRACE_MS
 
     # -- internals ----------------------------------------------------------------------------
 

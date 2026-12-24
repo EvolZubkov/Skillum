@@ -45,7 +45,7 @@ from .. import layout as L
 from .. import raster as R
 from .. import style as S
 from .. import ttf
-from ..geometry import free_place, grow as _grow, intersect, union
+from ..geometry import crop, free_place, grow as _grow, intersect, union, wait_for_image
 from ..gui import Controller, Surface
 from ..png import bgrx_to_rgb
 from ..ui_model import Settings
@@ -59,6 +59,8 @@ _Target = Tuple[Rect, str, Optional[int], bool, Tuple[float, float]]
 #: How long the compositor gets to repaint after a window of the recorder was hidden,
 #: before the screen is captured.
 SETTLE_S = 0.08
+#: How long the picker waits for KWin to fade it out before the first frame is captured.
+PICKER_GONE_S = 0.6
 #: How often the panel and the frame are raised over windows the user brought up.
 RAISE_MS = 1000
 #: The pointer over the panel expanded from the strip keeps it open; at most this often.
@@ -756,6 +758,7 @@ class Picker:
         """Hide the picker and let the compositor repaint before the next capture."""
         if not self.visible:
             return
+        bar = self._bar_rect()
         X.x11.XUngrabKeyboard(self.ui.dpy, X.CurrentTime)
         self.grabbed = False
         self.window.hide()
@@ -763,6 +766,29 @@ class Picker:
         self.back = None
         self.window.canvas = None
         self.ui.settle()
+        if bar is not None:
+            self._wait_gone(bar)
+
+    def _wait_gone(self, bar: Rect) -> None:
+        """Wait until the place of the bar shows the frozen screen again.
+
+        KWin fades a hidden window out, and on a slow machine the fade outlasts
+        :data:`SETTLE_S`: the first frame caught the bar and the dimming. The place of the
+        bar is the first to tell, as the whole picker is one window.
+        """
+        rect = intersect(bar, self.screen)
+        if rect is None or len(self.shot) != self.screen[2] * self.screen[3] * 4:
+            return
+        want = bgrx_to_rgb(crop(self.shot, self.screen[2], rect, 4))
+        conn = self.ui.conn
+
+        def grab() -> Optional[bytes]:
+            try:
+                return bgrx_to_rgb(conn.grab_bgrx(rect))
+            except OSError:
+                return None
+
+        wait_for_image(grab, want, PICKER_GONE_S, time.monotonic, time.sleep)
 
     # -- what is drawn ------------------------------------------------------------------------
 

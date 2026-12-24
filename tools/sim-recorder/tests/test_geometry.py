@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import unittest
 
-from skillum_recorder.geometry import StackWindow, compose, contains, intersect, union
+from skillum_recorder.geometry import StackWindow, compose, contains, crop, intersect, union, wait_for_image
 
 MAIN = StackWindow(1, (100, 100, 800, 600), True)
 
@@ -81,6 +81,29 @@ class ComposeTest(unittest.TestCase):
         self.assertTrue(clipped.overflow)
         self.assertIsNone(compose([MAIN], 1, MAIN.rect, bounds=(2000, 0, 10, 10)))
 
+
+
+class PickerGoneTest(unittest.TestCase):
+    def test_crop(self) -> None:
+        image = bytes(range(4 * 3 * 3))  # 4 x 3 pixels, RGB
+        self.assertEqual(crop(image, 4, (1, 1, 2, 2)), image[15:21] + image[27:33])
+        self.assertEqual(crop(image, 3, (0, 0, 1, 1), bpp=4), image[:4])
+
+    def test_waits_for_the_fade_to_end(self) -> None:
+        clock = [0.0]
+        shots = [b"bar", b"dim", b"clean", b"clean"]
+        got = wait_for_image(lambda: shots.pop(0), b"clean", 0.6, lambda: clock[0],
+                             lambda s: clock.__setitem__(0, clock[0] + s))
+        self.assertTrue(got)
+        self.assertEqual(shots, [b"clean"])
+
+    def test_gives_up_after_the_timeout(self) -> None:
+        clock = [0.0]
+        got = wait_for_image(lambda: b"changed", b"frozen", 0.1, lambda: clock[0],
+                             lambda s: clock.__setitem__(0, clock[0] + s))
+        self.assertFalse(got)
+        self.assertLessEqual(clock[0], 0.12)
+        self.assertFalse(wait_for_image(lambda: None, b"x", 1, lambda: 0.0, lambda s: None))
 
 if __name__ == "__main__":
     unittest.main()

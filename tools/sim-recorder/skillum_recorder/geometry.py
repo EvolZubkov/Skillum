@@ -8,6 +8,8 @@ metadata: the family windows visible in the frame, the ``overflow`` flag and the
 Two helpers serve X11, where the recorder's own windows cannot be hidden from capture:
 :func:`free_place` finds a place for the panel outside the target, and :func:`cover`
 paints the places of the recorder's windows in a frame with an earlier picture.
+:func:`crop` and :func:`wait_for_image` let the picker make sure the compositor took it
+off the screen before the first frame: KWin fades a hidden window out.
 
 All rectangles are ``(x, y, w, h)`` in physical screen pixels unless said otherwise.
 
@@ -18,7 +20,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import List, Optional, Sequence, Tuple
+from typing import Callable, List, Optional, Sequence, Tuple
 
 from .frames import FamilyWindow, Rect
 
@@ -262,3 +264,47 @@ def cover(pixels: bytes, rect: Rect, holes: List[Rect], sources: List[Tuple[Rect
             src = ((row - sy) * sw + hx - sx) * 3
             out[dst:dst + n] = data[src:src + n]
     return bytes(out) if out is not None else pixels
+
+
+def crop(pixels: bytes, width: int, rect: Rect, bpp: int = 3) -> bytes:
+    """Return the rows of a rectangle cut out of a packed image.
+
+    Args:
+        pixels: The image, ``bpp`` bytes per pixel, rows top to bottom.
+        width: Image width in pixels.
+        rect: The rectangle in image coordinates, inside the image.
+        bpp: Bytes per pixel.
+
+    Returns:
+        ``rect`` packed the same way.
+    """
+    x, y, w, h = rect
+    stride = width * bpp
+    return b"".join(pixels[(y + row) * stride + x * bpp:(y + row) * stride + (x + w) * bpp] for row in range(h))
+
+
+def wait_for_image(grab: Callable[[], Optional[bytes]], want: bytes, timeout_s: float,
+                   clock: Callable[[], float], sleep: Callable[[float], None], step_s: float = 0.02) -> bool:
+    """Capture a place of the screen until it shows the expected picture, at most ``timeout_s``.
+
+    Args:
+        grab: Captures the place; ``None`` when it cannot.
+        want: The picture the place must show.
+        timeout_s: The longest wait.
+        clock: Monotonic seconds.
+        sleep: Waits that many seconds.
+        step_s: Pause between captures.
+
+    Returns:
+        ``True`` when the picture appeared, ``False`` after the timeout or a failed capture.
+    """
+    end = clock() + timeout_s
+    while True:
+        got = grab()
+        if got is None:
+            return False
+        if got == want:
+            return True
+        if clock() >= end:
+            return False
+        sleep(step_s)

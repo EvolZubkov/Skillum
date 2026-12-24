@@ -259,6 +259,22 @@ class ControllerTest(unittest.TestCase):
         keys = [e["keys"] for e in self.journal_bundle(c)["events"] if e["type"] == "key"]
         self.assertEqual(keys, ["Tab"])
 
+    def test_an_esc_stamped_just_after_the_picker_closed_is_the_pickers(self) -> None:
+        # Seen on two monitors: the input thread stamped the Esc a moment after the picker
+        # had handled it. A key a human presses later is the walkthrough again.
+        c = self.make(input=[{"kind": "key_down", "t": 1180, "name": "Escape"},
+                             {"kind": "key_up", "t": 1230, "name": "Escape"},
+                             {"kind": "key_down", "t": 1500, "name": "Tab"}])
+        c.picked("window", (100, 50, 40, 20), 1)
+        self.run_for(c, 1000)
+        c.action("target")
+        self.backend.wait(100)
+        c.key("Escape")
+        self.run_for(c, 1000)
+        self.finish(c)
+        keys = [e["keys"] for e in self.journal_bundle(c)["events"] if e["type"] == "key"]
+        self.assertEqual(keys, ["Tab"])
+
     def test_target_closed_opens_the_picker_paused(self) -> None:
         c = self.make(input=[{"kind": "target_closed", "t": 1000}])
         c.picked("window", (100, 50, 40, 20), 1)

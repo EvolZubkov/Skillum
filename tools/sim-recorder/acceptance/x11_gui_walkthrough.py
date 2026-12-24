@@ -544,7 +544,10 @@ def run_pause_place(out_dir: str, v: Dict[str, dict]) -> List[str]:
         print("  panel: recording %s, paused %s, resumed %s" % (recording, paused, resumed))
         notes.append(("pause keeps the panel in its row", paused[1] == recording[1]))
         notes.append(("the paused panel does not cover the target", outside(paused, r)))
-        notes.append(("resume puts the panel back where it stood", resumed == recording))
+        # The timer on the card widens it as it grows: the place is the centre and the row.
+        centre = lambda r: r[0] + r[2] / 2.0  # noqa: E731
+        notes.append(("resume puts the panel back where it stood",
+                      abs(centre(resumed) - centre(recording)) <= 1 and resumed[1] == recording[1]))
         hotkey(proc.pid, v, "d")
         wait_bundle(os.path.join(out_dir, "приёмка-пауза.recording.zip"), 30)
         key("Escape")
