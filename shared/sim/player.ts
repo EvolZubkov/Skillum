@@ -53,6 +53,12 @@
  * scroll it through the run (`scroll`). A zone inside a scroll is drawn — outline, focus, hint — where it stands now
  * and clipped by the frame.
  *
+ * Narrow window (PLAN_sim_narrow_screen.md; player-screens.md, card 2.1): with 
+arrowScreen the player first checks
+ * the container width (shared/sim/devices, 
+arrowScreen); too narrow for every device — the stub learn-narrow`n * with «Пропустить задание» or «Вернуться к вопросу» as the host allows, and the run starts once the window grows
+ * wide enough. A window narrowed during a run keeps the run (Э6-11).
+ *
  * Fullscreen is the host's business: the host requests it on the element it mounts the player
  * into (it needs the participant's click), the player only fills its container.
  *
@@ -62,7 +68,7 @@
  * targets therefore go through the container's root node, never straight through `document`.
  */
 import { createRun, type MenuView, type Reaction, type SimRun } from "./engine";
-import { chooseDevice, deviceFit } from "./devices";
+import { chooseDevice, deviceFit, narrowScreen } from "./devices";
 import { recolorPixels } from "./recolor";
 import { diffScenes, elementBox, fieldStacking } from "./diff";
 import { boundsOf, contains, radiusOf, svgPoints, type ZoneShape } from "./geometry";
@@ -135,6 +141,20 @@ export interface PlayerOptions {
    * scenario as a question; a «Сценарий» test, where the test's results come next, says so.
    */
   closeLabel?: string;
+  /**
+   * A participant's run: check the window width first (PLAN_sim_narrow_screen.md; player-screens.md, card
+   * 2.1). When no device of the scenario fits the width even at its lower scale limit, the stub
+   * «Это задание выполняется на большом экране» is drawn instead of the run. Absent — no check (the author's
+   * test runs): below the limit the scene scrolls, as it always did.
+   */
+  narrowScreen?: {
+    /** Second line of the stub's head, e.g. «Вопрос 4 из 12». */
+    subtitle?: string;
+    /** The test lets the question be skipped: the button «Пропустить задание». */
+    onSkip?: () => void;
+    /** No skip, but the question screen is behind the player: the button «Вернуться к вопросу». */
+    onBack?: () => void;
+  };
 }
 
 /** A mounted player. */
@@ -232,6 +252,11 @@ const CSS = `
 .tbsim__kpi{padding:12px;border:1px solid #dfe3e8;border-radius:10px;display:flex;flex-direction:column;gap:4px;color:#5b6270;font-size:12px}
 .tbsim__kpi b{font-size:22px;color:#16181d;font-variant-numeric:tabular-nums}
 .tbsim__actions{display:flex;justify-content:flex-end;gap:8px}
+.tbsim--narrow{background:var(--ou-bg-elevated,#fff);color:var(--ou-fg-default,#16181d);user-select:text}
+.tbsim__narrowhead{flex:none;display:flex;flex-direction:column;gap:var(--ou-space-1,4px);padding:var(--ou-space-4,16px);border-bottom:1px solid var(--ou-border-soft,#dfe3e8)}
+.tbsim__narrowtitle{font:var(--ou-text-heading-s,600 16px/1.4 sans-serif);color:var(--ou-fg-default,#16181d)}
+.tbsim__narrowsub{font:var(--ou-text-body-s,13px/1.4 sans-serif);color:var(--ou-fg-muted,#5b6270)}
+.tbsim__narrowbody{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:var(--ou-space-6,24px) var(--ou-space-4,16px);overflow:auto}
 `;
 
 /** The root node a player lives in: the document itself or a shadow root inside it. */
@@ -393,13 +418,120 @@ const TITLES: Record<Outcome, string> = {
 };
 
 /**
- * Mount a player into a container and start the run.
+ * Mount a player into a container and start the run — or, with `narrowScreen` and a window too narrow for
+ * every device of the scenario, the stub `learn-narrow` instead, which starts the run once the window grows
+ * wide enough.
  *
  * @param root    Container to fill (position: relative or fixed); usually the fullscreen element.
  * @param options Scenario, media resolver and callbacks.
  * @returns The run and a destroy function.
  */
 export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
+  if (!options.narrowScreen || !narrowWindow(root, options)) return startPlayer(root, options);
+  return mountNarrow(root, options);
+}
+
+/** How narrow the container is for the scenario, or `null` when it is wide enough (Н-1 — Н-3). */
+function narrowWindow(root: HTMLElement, options: PlayerOptions): { need: number; have: number } | null {
+  if (isPlayable(options.scenario)) return null;
+  try {
+    const width = root.getBoundingClientRect().width;
+    const narrow = narrowScreen(asScenario(options.scenario), width - WRAP_PADDING);
+    return narrow ? { need: narrow.need + WRAP_PADDING, have: Math.round(width) } : null;
+  } catch {
+    // A scenario the player cannot read gets its own window from `startPlayer`.
+    return null;
+  }
+}
+
+/** Lucide `monitor`, 32 px: the art of the stub (sim-scenario-task.html, `learn-narrow`). */
+const ICON_MONITOR =
+  '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>';
+
+/**
+ * The stub of a window too narrow for the scenario (player-screens.md, card 2.1; PLAN_sim_narrow_screen.md,
+ * Н-4, Н-7 — Н-10, Н-14): the test title and the question number, the explanation with the width needed and
+ * the width now, and «Пропустить задание» or «Вернуться к вопросу» as the host allows. No run, no timer, no
+ * result. A resize that makes the window wide enough takes the stub down and starts the run.
+ */
+function mountNarrow(root: HTMLElement, options: PlayerOptions): MountedPlayer {
+  const doc = root.ownerDocument;
+  ensureStyle(scopeOf(root), doc);
+  const narrow = options.narrowScreen ?? {};
+  let inner: MountedPlayer | null = null;
+  let shell: HTMLElement | null = null;
+
+  function draw(need: number, have: number): void {
+    shell?.remove();
+    shell = h(doc, "div", "tbsim tbsim--narrow");
+    const head = h(doc, "div", "tbsim__narrowhead");
+    head.append(h(doc, "span", "tbsim__narrowtitle", options.caption ?? ""));
+    if (narrow.subtitle) head.append(h(doc, "span", "tbsim__narrowsub", narrow.subtitle));
+    const body = h(doc, "div", "tbsim__narrowbody");
+    const empty = h(doc, "div", "ou-empty");
+    const art = h(doc, "div", "ou-empty__art");
+    art.innerHTML = ICON_MONITOR;
+    const content = h(doc, "div", "ou-empty__content");
+    const advice = narrow.onSkip
+      ? "Откройте тест на компьютере или пропустите задание и вернитесь к нему позже."
+      : "Откройте тест на компьютере.";
+    content.append(
+      h(doc, "p", "ou-empty__title", "Это задание выполняется на большом экране"),
+      h(doc, "p", "ou-empty__desc", `Окну нужно не меньше ${need} px в ширину, сейчас ${have} px. ${advice}`),
+    );
+    empty.append(art, content);
+    const action = narrow.onSkip
+      ? { label: "Пропустить задание", fn: narrow.onSkip }
+      : narrow.onBack
+        ? { label: "Вернуться к вопросу", fn: narrow.onBack }
+        : null;
+    if (action) {
+      const actions = h(doc, "div", "ou-empty__actions");
+      const btn = h(doc, "button", "ou-btn ou-btn--secondary ou-btn--m", action.label);
+      btn.type = "button";
+      btn.addEventListener("click", () => action.fn());
+      actions.append(btn);
+      empty.append(actions);
+    }
+    body.append(empty);
+    shell.append(head, body);
+    root.append(shell);
+  }
+
+  const onResize = () => {
+    const now = narrowWindow(root, options);
+    if (now) {
+      draw(now.need, now.have);
+      return;
+    }
+    doc.defaultView?.removeEventListener("resize", onResize);
+    shell?.remove();
+    shell = null;
+    inner = startPlayer(root, options);
+  };
+
+  const first = narrowWindow(root, options)!;
+  draw(first.need, first.have);
+  doc.defaultView?.addEventListener("resize", onResize);
+
+  return {
+    get run() {
+      return inner?.run ?? null;
+    },
+    setShowZones(on) {
+      inner?.setShowZones(on);
+    },
+    destroy() {
+      doc.defaultView?.removeEventListener("resize", onResize);
+      shell?.remove();
+      shell = null;
+      inner?.destroy();
+    },
+  };
+}
+
+/** Mount the run itself (see {@link mountPlayer}). */
+function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
   const doc = root.ownerDocument;
   // Focus and stylesheet are per root node: inside a shadow root `document.activeElement` is the
   // shadow HOST, never the field being typed into.

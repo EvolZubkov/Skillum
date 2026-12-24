@@ -3688,6 +3688,9 @@ export default function TakeTestPage() {
           caption={testInfo?.title}
           showDetails={showCorrectAnswers}
           closeLabel={scenarioTest ? "Перейти к итогам" : "Вернуться к разделам"}
+          // Узкое окно (PLAN_sim_narrow_screen.md, Н-8): заглушка без кнопок — в тесте «Сценарий»
+          // следующего вопроса нет, а выход из пункта роутера замораживает его. Попытка остаётся открытой.
+          narrowScreen={{}}
           // Лимит прогона — остаток таймера раздела (у пункта-сценария свой лимит времени), если он
           // идёт, иначе теста (user-journey.md, 5.9) — как в обычном разделе ниже и как в пакете.
           remainingSeconds={sectionRemainingSeconds ?? remainingSeconds}
@@ -3862,6 +3865,18 @@ export default function TakeTestPage() {
           caption={testInfo?.title}
           showDetails={showCorrectAnswers}
           closeLabel="Вернуться к вопросу"
+          // Узкое окно (PLAN_sim_narrow_screen.md, Н-6, Н-7, Н-14): штатный «Пропустить» PRD-19, если тест
+          // его разрешает; иначе — назад к обложке вопроса, ничего не записав.
+          narrowScreen={{
+            subtitle: `Вопрос ${currentIndex + 1} из ${flatQuestions.length}`,
+            onSkip: canSkip
+              ? () => {
+                  setSimDialog(null);
+                  handleSkip();
+                }
+              : undefined,
+            onBack: () => setSimDialog(null),
+          }}
           remainingSeconds={sectionRemainingSeconds ?? remainingSeconds}
           onFinish={(result) => {
             // Техдолг №7: досрочный выход из «Пройти заново» не затирает завершённый прогон.

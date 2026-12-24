@@ -110,6 +110,12 @@ export interface ScenarioRunProps {
    * Esc, so the learner host leaves this off.
    */
   closeOnFullscreenExit?: boolean;
+  /**
+   * A participant's run: the stub of a window too narrow for the scenario (`PlayerOptions.narrowScreen`,
+   * PLAN_sim_narrow_screen.md). Which buttons it has is read once, at mount; a fresh callback on a later
+   * render is used without remounting. Absent — the author's test run, no check.
+   */
+  narrowScreen?: { subtitle?: string; onSkip?: () => void; onBack?: () => void };
   "data-testid"?: string;
 }
 
@@ -124,12 +130,13 @@ export function ScenarioRun({
   onFinish,
   onClose,
   closeOnFullscreenExit = false,
+  narrowScreen,
   "data-testid": testId,
 }: ScenarioRunProps) {
   const host = useRef<HTMLDivElement | null>(null);
   // The owner passes fresh callbacks on every render; the player must not remount for that.
-  const handlers = useRef({ onFinish, onClose });
-  handlers.current = { onFinish, onClose };
+  const handlers = useRef({ onFinish, onClose, narrowScreen });
+  handlers.current = { onFinish, onClose, narrowScreen };
   // The limit is fixed when the run starts; later ticks of the test timer must not remount it.
   const startRemaining = useRef(remainingSeconds);
   // Read at mount: the skin is fixed for the run, and a refetch must not restart the scenario.
@@ -157,7 +164,27 @@ export function ScenarioRun({
         ? ({ ...scenario, settings: { ...scenario.settings, limitSeconds: Math.floor(limit) } } as ScenarioInput)
         : scenario;
     let result: SimResult | null = null;
+    const narrow = handlers.current.narrowScreen;
     const player: MountedPlayer = mountPlayer(root, {
+      ...(narrow
+        ? {
+            narrowScreen: {
+              subtitle: narrow.subtitle,
+              onSkip: narrow.onSkip
+                ? () => {
+                    exitScenarioFullscreen();
+                    handlers.current.narrowScreen?.onSkip?.();
+                  }
+                : undefined,
+              onBack: narrow.onBack
+                ? () => {
+                    exitScenarioFullscreen();
+                    handlers.current.narrowScreen?.onBack?.();
+                  }
+                : undefined,
+            },
+          }
+        : {}),
       scenario: played,
       // Stored scenarios carry media-library addresses already.
       mediaUrl: (file) => file,

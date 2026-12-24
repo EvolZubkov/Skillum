@@ -7,7 +7,7 @@
  * хост делает с результатом прогона. Поэтому двойник:
  *
  * - записывает, С ЧЕМ хост его смонтировал (уровень L5: ограничение времени сценария, подпись
- *   кнопки, показ подробностей, подпись над заданием);
+ *   кнопки, показ подробностей, подпись над заданием, заглушка узкого окна и её кнопки);
  * - по команде теста отдаёт результат так же, как настоящий плеер: `onFinish` при конце прогона,
  *   `onClose` — когда участник закрыл окно результата.
  *
@@ -22,6 +22,10 @@ export interface PlayerMount {
   closeLabel: string | null;
   showDetails: boolean | null;
   caption: string | null;
+  /** The narrow-window stub (PLAN_sim_narrow_screen.md): 
+ull — no check; else its second line, or 
+ull. */
+  narrow: { subtitle: string | null; skip: boolean; back: boolean } | null;
 }
 
 interface Mounted {
@@ -32,6 +36,7 @@ interface Mounted {
     showDetails?: boolean;
     closeLabel?: string;
     caption?: string;
+    narrowScreen?: { subtitle?: string; onSkip?: () => void; onBack?: () => void };
   };
   destroyed: boolean;
 }
@@ -50,6 +55,13 @@ export class PlayerDouble {
       closeLabel: options.closeLabel ?? null,
       showDetails: typeof options.showDetails === "boolean" ? options.showDetails : null,
       caption: options.caption ?? null,
+      narrow: options.narrowScreen
+        ? {
+            subtitle: options.narrowScreen.subtitle ?? null,
+            skip: typeof options.narrowScreen.onSkip === "function",
+            back: typeof options.narrowScreen.onBack === "function",
+          }
+        : null,
     });
     return {
       run: null as never,
