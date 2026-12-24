@@ -16,6 +16,10 @@
  *   out of the overlap has no other version there and is reported, never painted over.
  * - The screenshot of the scene is the median of the frames outside the area — what most frames show — and the first
  *   frame inside it.
+ * - The order of a series is found by its content (card 18.15), not by the names of its files: the shift of a pair is
+ *   searched both ways, the frames stand by the position found, top to bottom. A frame without a place keeps the place
+ *   the author gave it. A frame taken while the list was repainting is told by its seams: the shift is measured apart in
+ *   vertical bands of the area, and bands that disagree beyond the tolerance of JPEG mean a torn frame.
  *
  * A horizontal series runs the same code on transposed pixels. No dependencies.
  */
@@ -72,9 +76,44 @@ export type SeriesAnalysis =
     fixed: Rect[];
     /** Small changes outside the area were left out (a clock, a cursor, a notification). */
     minor: boolean;
-    /** The seams between neighbouring frames, `frames.length − 1` of them. */
+    /** The seams between neighbouring frames in the order given, `frames.length − 1` of them. */
     seams: Seam[];
+    /** The order the content gives and the torn frames. */
+    order: SeriesOrder;
   };
+
+/** Where a frame lies along the axis: the run of frames joined by their overlaps, and the position within it. */
+export interface FramePlace {
+  run: number;
+  at: number;
+}
+
+/** A band of a torn frame: where it lies across the axis, screen pixels, and its shift from the reference frame. */
+export interface TornBand {
+  at: number;
+  size: number;
+  shift: number;
+}
+
+/** A frame taken while the list was repainting: its bands moved by different shifts. */
+export interface TornFrame {
+  /** The frame, by index. */
+  frame: number;
+  /** The frame the shifts are measured from. */
+  ref: number;
+  /** The bands that said something, across the axis in order. */
+  bands: TornBand[];
+}
+
+/** The order a series takes by its content (card 18.15). */
+export interface SeriesOrder {
+  /** The indices of the frames in the order of the panorama. */
+  order: number[];
+  /** The place of every frame, by index; `null` — none was found, the frame keeps the place the author gave it. */
+  places: (FramePlace | null)[];
+  /** The torn frames, by index. */
+  torn: TornFrame[];
+}
 
 /** A spot of one frame that reaches out of an overlap: there is no other version of those rows. */
 export interface StitchSpot {
@@ -132,6 +171,17 @@ const MARGIN_REACH = 24;
  * share of the area's width beyond the box: a short last column of a table leaves the list's edge far from its text.
  */
 const MARGIN_FAR = 0.25;
+/** The least width of a band the shift of a torn frame is measured in; an area has 2..4 of them. */
+const TORN_BAND = 48;
+/** Bands whose shifts differ by more than this disagree: the frame is torn. */
+const TORN_TOL = 3;
+/** Neighbours this far apart in the given order are compared at first; runs that stay apart are compared further. */
+const ORDER_REACH = 2;
+/**
+ * Frames that match at no shift by this share show the same rows: the list had not repainted yet, or the wheel moved
+ * nothing. Such a pair joins at the shift 0, before any other shift that fits a list of repeating rows.
+ */
+const SAME = 0.98;
 
 /** A luminance plane. */
 interface Lum {
@@ -231,6 +281,51 @@ interface Prints {
   mean: Float32Array;
   bg: Float32Array;
   inf: Uint8Array;
+  /** The rows that carry something and match no other row of the frame further than {@link UNIQ_GAP}; lazy. */
+  uniq?: Uint8Array;
+}
+
+/** Rows of a frame closer than this are parts of one line of text or one picture, not a repeat. */
+const UNIQ_GAP = 16;
+
+/** The rows of a frame no other row of it repeats: a grid of equal icons repeats its pictures, not its names. */
+function uniqOf(p: Prints): Uint8Array {
+  if (p.uniq) return p.uniq;
+  const u = p.inf.slice();
+  const rows = byMean(p, p.inf);
+  for (let i = 0; i < rows.length; i += 1) {
+    const y = rows[i];
+    for (let j = i + 1; j < rows.length && p.mean[rows[j]] - p.mean[y] <= BIN_TOL; j += 1) {
+      const z = rows[j];
+      if (Math.abs(z - y) >= UNIQ_GAP && rowsMatch(p, y, p, z)) { u[y] = 0; u[z] = 0; }
+    }
+  }
+  p.uniq = u;
+  return u;
+}
+
+/** The rows of a frame — all, or those a mask marks — sorted by their mean, for the search of rows that may match. */
+function byMean(p: Prints, mask?: Uint8Array): number[] {
+  const out: number[] = [];
+  for (let y = 0; y < p.mean.length; y += 1) if (!mask || mask[y]) out.push(y);
+  return out.sort((x, y) => p.mean[x] - p.mean[y]);
+}
+
+/**
+ * The rows that say something about a shift of two frames: those no other row of its frame repeats, when both frames
+ * have enough of them, else every row that carries something. On a grid of equal icons the pictures match at every
+ * shift by a whole row of the grid, and only the names tell the true one; a list with no repeats keeps all its rows.
+ */
+function telling(a: Prints, b: Prints): [Uint8Array, Uint8Array] {
+  const ua = uniqOf(a);
+  const ub = uniqOf(b);
+  const enough = (u: Uint8Array, inf: Uint8Array) => {
+    let n = 0;
+    let m = 0;
+    for (let i = 0; i < u.length; i += 1) { n += u[i]; m += inf[i]; }
+    return n >= Math.max(6, u.length / 20) && n < m;
+  };
+  return enough(ua, a.inf) && enough(ub, b.inf) ? [ua, ub] : [a.inf, b.inf];
 }
 
 function printsOf(l: Lum, r: Rect): Prints {
@@ -268,6 +363,8 @@ function printsOf(l: Lum, r: Rect): Prints {
 function rowsMatch(a: Prints, ya: number, b: Prints, yb: number): boolean {
   if (Math.abs(a.mean[ya] - b.mean[yb]) > BIN_TOL) return false;
   const n = a.bins;
+  // More bad bins than this fail the row whatever the rest: the search stops there.
+  const most = n * (1 - ROW_SHARE);
   let inked = 0;
   let bad = 0;
   for (let k = 0; k < n; k += 1) {
@@ -275,25 +372,72 @@ function rowsMatch(a: Prints, ya: number, b: Prints, yb: number): boolean {
     const vb = b.f[yb * n + k];
     if (Math.abs(va - a.bg[ya]) <= BIN_TOL && Math.abs(vb - b.bg[yb]) <= BIN_TOL) continue;
     inked += 1;
-    if (Math.abs(va - vb) > BIN_TOL) bad += 1;
+    if (Math.abs(va - vb) > BIN_TOL && (bad += 1) > most) return false;
   }
   return bad <= inked * (1 - ROW_SHARE);
 }
 
-/** The shifts that fit two vertical frames within a rectangle, best first, and whether any fits. */
-function fitPrints(a: Prints, b: Prints, h: number): ShiftFit[] {
+/**
+ * The matching rows of two frames at every shift both ways, index `d + h`: `ok` rows that match, `rows` rows that say
+ * something. A row matches only rows of the same mean, so the rows are paired through their means sorted, not at every
+ * shift: the search over all the pairs of a series stays quick.
+ */
+interface Scores {
+  ok: Uint32Array;
+  rows: Uint32Array;
+}
+
+const scoreCache = new WeakMap<Prints, WeakMap<Prints, Scores>>();
+
+function scoresOf(a: Prints, b: Prints, h: number): Scores {
+  const hit = scoreCache.get(a)?.get(b);
+  if (hit) return hit;
+  const [ra, rb] = telling(a, b);
+  const size = 2 * h + 1;
+  const ok = new Uint32Array(size);
+  const rows = new Uint32Array(size);
+  // Rows that say something at a shift d = ya − yb: those of a, those of b, less those counted twice.
+  const ta: number[] = [];
+  const tb: number[] = [];
+  for (let y = 0; y < h; y += 1) { if (ra[y]) ta.push(y); if (rb[y]) tb.push(y); }
+  const preA = new Uint32Array(h + 1);
+  const preB = new Uint32Array(h + 1);
+  for (let y = 0; y < h; y += 1) { preA[y + 1] = preA[y] + ra[y]; preB[y + 1] = preB[y] + rb[y]; }
+  for (let d = -(h - 1); d < h; d += 1) {
+    // The overlap: rows yb of b in [max(0, −d), min(h, h − d)), rows ya = yb + d of a.
+    const lo = Math.max(0, -d);
+    const hi = Math.min(h, h - d);
+    rows[d + h] = preB[hi] - preB[lo] + preA[hi + d] - preA[lo + d];
+  }
+  for (const ya of ta) for (const yb of tb) rows[ya - yb + h] -= 1;
+  const sortedB = byMean(b);
+  const tellingB = byMean(b, rb);
+  const scan = (list: number[], ya: number) => {
+    const m = a.mean[ya];
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (b.mean[list[mid]] < m - BIN_TOL) lo = mid + 1; else hi = mid; }
+    for (let i = lo; i < list.length && b.mean[list[i]] <= m + BIN_TOL; i += 1) {
+      const yb = list[i];
+      if (ra[ya] || rb[yb]) { if (rowsMatch(a, ya, b, yb)) ok[ya - yb + h] += 1; }
+    }
+  };
+  for (let ya = 0; ya < h; ya += 1) scan(ra[ya] ? sortedB : tellingB, ya);
+  const out = { ok, rows };
+  if (!scoreCache.has(a)) scoreCache.set(a, new WeakMap());
+  scoreCache.get(a)!.set(b, out);
+  return out;
+}
+
+/** The shifts of one way that fit, best first: `sign` 1 — the second frame further on, −1 — the other way. */
+function fitsOf(sc: Scores, h: number, sign: 1 | -1): ShiftFit[] {
   const rank = new Float32Array(h);
   const raw = new Float32Array(h);
   const rows = new Uint32Array(h);
   for (let d = 1; d <= h - MIN_OVERLAP; d += 1) {
-    let inf = 0;
-    let ok = 0;
-    for (let y = 0; y + d < h; y += 1) {
-      if (!a.inf[y + d] && !b.inf[y]) continue;
-      inf += 1;
-      if (rowsMatch(a, y + d, b, y)) ok += 1;
-    }
+    const inf = sc.rows[sign * d + h];
     if (inf < 3) continue;
+    const ok = sc.ok[sign * d + h];
     rows[d] = inf;
     raw[d] = ok / inf;
     rank[d] = ok / (inf + 2);
@@ -311,6 +455,39 @@ function fitPrints(a: Prints, b: Prints, h: number): ShiftFit[] {
   }
   if (!out.length) out.push({ shift: best, match: raw[best] });
   return out.sort((x, y) => rank[y.shift] - rank[x.shift]);
+}
+
+/** The shifts that fit two vertical frames within a rectangle, best first, and whether any fits. */
+function fitPrints(a: Prints, b: Prints, h: number): ShiftFit[] {
+  return fitsOf(scoresOf(a, b, h), h, 1);
+}
+
+/**
+ * The best shift of two frames searched both ways: positive — the second frame shows the list further on. Forward wins a
+ * tie: the order given is the first guess.
+ */
+function fitSigned(a: Prints, b: Prints, h: number): ShiftFit | null {
+  const sc = scoresOf(a, b, h);
+  const f = fitsOf(sc, h, 1)[0];
+  const r = fitsOf(sc, h, -1)[0];
+  if (!r) return f ?? null;
+  const back = { shift: -r.shift, match: r.match };
+  if (!f) return back;
+  return r.match > f.match + NEAR ? back : f;
+}
+
+/** The share of matching rows of two frames at a signed shift, and how many rows said something. */
+function shareAt(a: Prints, b: Prints, h: number, shift: number): { share: number; rows: number } {
+  const [p, q, d] = shift < 0 ? [b, a, -shift] : [a, b, shift];
+  const [rp, rq] = telling(p, q);
+  let inf = 0;
+  let ok = 0;
+  for (let y = 0; y + d < h; y += 1) {
+    if (!rp[y + d] && !rq[y]) continue;
+    inf += 1;
+    if (rowsMatch(p, y + d, q, y)) ok += 1;
+  }
+  return { share: inf ? ok / inf : 0, rows: inf };
 }
 
 /**
@@ -467,12 +644,12 @@ function widen(ls: Lum[], lo: number, hi: number, min: number, max: number, bg: 
 
 /** The area of a vertical series in luminance planes, from the box of changes. */
 function areaOf(ls: Lum[], box: Rect): { area: Rect; changing: Rect[]; fixed: Rect[] } | null {
-  const first = fitPrints(printsOf(ls[0], box), printsOf(ls[1], box), box.h)[0];
   const bg = backgroundOf(ls[0], box);
   const pairs: Pair[] = [];
   for (let k = 1; k < ls.length && pairs.length < 10; k += 1) {
-    const c = k === 1 ? first : fitPrints(printsOf(ls[k - 1], box), printsOf(ls[k], box), box.h)[0];
-    if (c && c.match >= FIT) pairs.push({ a: ls[k - 1], b: ls[k], d: c.shift });
+    // The files may stand in any order (card 18.15): a pair scrolled back is a pair the other way round.
+    const c = fitSigned(printsOf(ls[k - 1], box), printsOf(ls[k], box), box.h);
+    if (c && c.match >= FIT) pairs.push(c.shift > 0 ? { a: ls[k - 1], b: ls[k], d: c.shift } : { a: ls[k], b: ls[k - 1], d: -c.shift });
   }
   if (!pairs.length) return null;
   let area = { ...box };
@@ -549,9 +726,25 @@ function regularShift(seams: Seam[]): number | null {
   return s.length ? s[Math.floor((s.length - 1) / 2)] : null;
 }
 
-/** The seams of vertical luminance planes within an area; a gap gets the length the regular shift says is missing. */
-function seamsIn(ls: Lum[], area: Rect): Seam[] {
-  const seams = ls.slice(1).map((l, k) => seamOf(fitPrints(printsOf(ls[k], area), printsOf(l, area), area.h), area.h));
+/**
+ * The seams of vertical luminance planes within an area; a gap gets the length the regular shift says is missing. With
+ * the places of the frames, a seam that fits no shift but joins two frames of one run takes the difference of their
+ * places: a torn frame the author kept joins its neighbours by its place.
+ */
+function seamsIn(ls: Lum[], area: Rect, places?: readonly (FramePlace | null)[]): Seam[] {
+  const prints = ls.map((l) => printsOf(l, area));
+  const seams = ls.slice(1).map((_, k) => {
+    const same = shareAt(prints[k], prints[k + 1], area.h, 0).share;
+    if (same >= SAME) return { shift: 0, found: 0, match: same, candidates: [], ambiguous: false, gap: false, missing: 0 };
+    const s = seamOf(fitPrints(prints[k], prints[k + 1], area.h), area.h);
+    if (s.gap && same >= FIT) return { ...s, shift: 0, found: 0, match: same, gap: false };
+    const a = places?.[k];
+    const b = places?.[k + 1];
+    if (!s.gap || !a || !b || a.run !== b.run) return s;
+    const d = b.at - a.at;
+    if (d < 0 || d >= area.h) return s;
+    return { ...s, shift: d, found: d, match: shareAt(prints[k], prints[k + 1], area.h, d).share, candidates: [], gap: false };
+  });
   const regular = regularShift(seams);
   for (const s of seams) {
     if (!s.gap || regular === null) continue;
@@ -559,6 +752,151 @@ function seamsIn(ls: Lum[], area: Rect): Seam[] {
     s.shift = s.found = area.h + s.missing;
   }
   return seams;
+}
+
+/** How two frames relate: they overlap at a shift, or their bands disagree (one of them is torn). */
+type Relation = { kind: "fit"; shift: number } | { kind: "torn"; shift: number; bands: TornBand[] };
+
+/** The bands of an area across the axis the shift of a torn frame is measured in; none for a narrow area. */
+function bandsOf(area: Rect): Rect[] {
+  const n = Math.min(4, Math.floor(area.w / TORN_BAND));
+  if (n < 2) return [];
+  return [...Array(n).keys()].map((k) => {
+    const x0 = area.x + Math.round((k * area.w) / n);
+    return { x: x0, y: area.y, w: area.x + Math.round(((k + 1) * area.w) / n) - x0, h: area.h };
+  });
+}
+
+/**
+ * How much of a pair {@link relate} looks at: `fit` — only the shift, for far pairs that join runs; `near` — and the
+ * bands at that shift; `torn` — and, where no shift fits the whole rows, the own shift of every band.
+ */
+type Depth = "fit" | "near" | "torn";
+
+/**
+ * How frame `b` relates to frame `a`: the shift they overlap at, or the bands that moved differently. Where the whole
+ * rows fit, a band that does not fit at that shift but fits at its own makes the pair torn; where no shift fits the whole
+ * rows, bands that fit at different shifts do.
+ */
+function relate(pa: Prints, pb: Prints, ba: Prints[], bb: Prints[], bands: Rect[], h: number, depth: Depth): Relation | null {
+  const same = shareAt(pa, pb, h, 0).share;
+  const signed = same >= SAME ? null : fitSigned(pa, pb, h);
+  const best = signed && signed.match >= FIT ? signed : same >= FIT ? { shift: 0, match: same } : signed;
+  const band = (k: number, shift: number): TornBand => ({ at: bands[k].x, size: bands[k].w, shift });
+  if (depth === "fit") return best && best.match >= FIT ? { kind: "fit", shift: best.shift } : null;
+  if (best && best.match >= FIT) {
+    let ok = 0;
+    let off = 0;
+    const out: TornBand[] = [];
+    bands.forEach((_, k) => {
+      const m = shareAt(ba[k], bb[k], h, best.shift);
+      if (m.rows < 3) return;
+      if (m.share >= FIT) { ok += 1; out.push(band(k, best.shift)); return; }
+      if (m.share >= 0.5) return;
+      const own = fitSigned(ba[k], bb[k], h);
+      if (own && own.match >= FIT && Math.abs(own.shift - best.shift) > TORN_TOL) { off += 1; out.push(band(k, own.shift)); }
+    });
+    return ok && off ? { kind: "torn", shift: best.shift, bands: out } : { kind: "fit", shift: best.shift };
+  }
+  if (depth !== "torn") return null;
+  const own: TornBand[] = [];
+  bands.forEach((_, k) => {
+    const f = fitSigned(ba[k], bb[k], h);
+    if (f && f.match >= FIT) own.push(band(k, f.shift));
+  });
+  if (own.length < 2) return null;
+  const shifts = own.map((x) => x.shift);
+  if (Math.max(...shifts) - Math.min(...shifts) <= TORN_TOL) return null;
+  return { kind: "torn", shift: own[0].shift, bands: own };
+}
+
+/** The order of vertical luminance planes within an area, and whether any two frames were joined. */
+function arrangeIn(ls: Lum[], area: Rect): SeriesOrder & { linked: boolean } {
+  const n = ls.length;
+  const h = area.h;
+  const bands = bandsOf(area);
+  const prints = ls.map((l) => printsOf(l, area));
+  const bandPrints = ls.map((l) => bands.map((r) => printsOf(l, r)));
+  const rel = new Map<number, Relation | null>();
+  const get = (i: number, j: number, depth: Depth = "near"): Relation | null => {
+    const key = i * n + j;
+    if (!rel.has(key)) rel.set(key, relate(prints[i], prints[j], bandPrints[i], bandPrints[j], bands, h, depth));
+    return rel.get(key) ?? null;
+  };
+  const isFit = (i: number, j: number) => get(Math.min(i, j), Math.max(i, j))?.kind === "fit";
+  for (let i = 0; i + 1 < n; i += 1) get(i, i + 1);
+  for (let reach = 2; reach <= ORDER_REACH; reach += 1) {
+    for (let i = 0; i + reach < n; i += 1) {
+      if (!isFit(i, i + 1) || !isFit(i + reach - 1, i + reach)) get(i, i + reach);
+    }
+  }
+  const edgesOf = (i: number) => [...rel.entries()].flatMap(([key, r]) => {
+    const a = Math.floor(key / n);
+    const b = key % n;
+    if (!r || (a !== i && b !== i)) return [];
+    return [{ other: a === i ? b : a, r, sign: a === i ? 1 : -1 }];
+  });
+  const fits = (i: number) => edgesOf(i).filter((e) => e.r.kind === "fit");
+  // A frame its neighbours do not fit may be torn: only then its bands are searched each at its own shift.
+  for (let i = 0; i < n; i += 1) {
+    if (fits(i).length) continue;
+    for (let j = Math.max(0, i - ORDER_REACH); j <= Math.min(n - 1, i + ORDER_REACH); j += 1) {
+      if (j === i) continue;
+      const key = Math.min(i, j) * n + Math.max(i, j);
+      if (rel.get(key) === null) rel.delete(key);
+      get(Math.min(i, j), Math.max(i, j), "torn");
+    }
+  }
+  const tornSet = new Set<number>();
+  for (let i = 0; i < n; i += 1) if (!fits(i).length && edgesOf(i).some((e) => e.r.kind === "torn")) tornSet.add(i);
+  // Runs that stay apart are compared frame by frame, the nearest in the given order first: the wheel goes back and
+  // forth, and a frame overlaps one taken long before it. A pair joins two runs once.
+  const root = [...Array(n).keys()];
+  const find = (i: number): number => (root[i] === i ? i : (root[i] = find(root[i])));
+  for (let i = 0; i < n; i += 1) for (const e of fits(i)) root[find(e.other)] = find(i);
+  for (let dist = 2; dist < n; dist += 1) {
+    for (let i = 0; i + dist < n; i += 1) {
+      const j = i + dist;
+      if (tornSet.has(i) || tornSet.has(j) || find(i) === find(j) || rel.has(i * n + j)) continue;
+      // Far pairs only join runs: a torn frame is told by its neighbours.
+      if (get(i, j, "fit")?.kind === "fit") root[find(j)] = find(i);
+    }
+  }
+  const places: (FramePlace | null)[] = Array(n).fill(null);
+  let runs = 0;
+  let linked = false;
+  for (let i = 0; i < n; i += 1) {
+    if (places[i] || tornSet.has(i) || !fits(i).length) continue;
+    const run = runs;
+    runs += 1;
+    places[i] = { run, at: 0 };
+    const queue = [i];
+    while (queue.length) {
+      const c = queue.shift()!;
+      for (const e of fits(c)) {
+        if (places[e.other] || tornSet.has(e.other)) continue;
+        places[e.other] = { run, at: places[c]!.at + e.sign * e.r.shift };
+        linked = true;
+        queue.push(e.other);
+      }
+    }
+  }
+  const torn: TornFrame[] = [];
+  for (const i of tornSet) {
+    const edge = edgesOf(i)
+      .filter((e) => e.r.kind === "torn" && places[e.other] && !tornSet.has(e.other))
+      .sort((x, y) => Math.abs(x.other - i) - Math.abs(y.other - i) || x.other - y.other)[0];
+    if (!edge || edge.r.kind !== "torn") { torn.push({ frame: i, ref: -1, bands: [] }); continue; }
+    const from = places[edge.other]!;
+    places[i] = { run: from.run, at: from.at - edge.sign * edge.r.shift };
+    torn.push({ frame: i, ref: edge.other, bands: edge.r.bands.map((x) => ({ ...x, shift: -edge.sign * x.shift })) });
+  }
+  // A run stands where the earliest of its frames was given; within it the frames stand by their places.
+  const runKey = new Map<number, number>();
+  places.forEach((p, i) => { if (p && !runKey.has(p.run)) runKey.set(p.run, i); });
+  const key = (i: number) => (places[i] ? runKey.get(places[i]!.run)! : i);
+  const order = [...Array(n).keys()].sort((a, b) => key(a) - key(b) || (places[a]?.at ?? 0) - (places[b]?.at ?? 0) || a - b);
+  return { order, places, torn: torn.sort((a, b) => a.frame - b.frame), linked };
 }
 
 /** Luminance planes of frames, transposed for a horizontal series. */
@@ -586,15 +924,16 @@ export function analyseSeries(frames: readonly Pixels[], axis?: ScrollAxis): Ser
   const lx = ly.map((l) => lumOf(transposePixels({ width: l.w, height: l.h, data: grey(l) })));
   let along = axis;
   if (!along) {
-    const fy = fitPrints(printsOf(ly[0], change.box), printsOf(ly[1], change.box), change.box.h)[0];
-    const fx = fitPrints(printsOf(lx[0], flip(change.box)), printsOf(lx[1], flip(change.box)), change.box.w)[0];
+    const fy = fitSigned(printsOf(ly[0], change.box), printsOf(ly[1], change.box), change.box.h);
+    const fx = fitSigned(printsOf(lx[0], flip(change.box)), printsOf(lx[1], flip(change.box)), change.box.w);
     along = (fx?.match ?? 0) > (fy?.match ?? 0) ? "x" : "y";
   }
   const ls = along === "y" ? ly : lx;
   const found = areaOf(ls, along === "y" ? change.box : flip(change.box));
   if (!found) return { kind: "same" };
   const seams = seamsIn(ls, found.area);
-  if (seams.every((s) => s.gap)) return { kind: "same" };
+  const { linked, ...order } = arrangeIn(ls, found.area);
+  if (!linked) return { kind: "same" };
   const back = (r: Rect) => (along === "y" ? r : flip(r));
   return {
     kind: "ok",
@@ -604,19 +943,36 @@ export function analyseSeries(frames: readonly Pixels[], axis?: ScrollAxis): Ser
     fixed: found.fixed.map(back),
     minor: change.minor,
     seams,
+    order,
   };
 }
 
 /**
- * The seams of a series within an area the author set (card 18.7: the area is corrected on the first frame).
+ * The order of a series within an area the author set (card 18.15).
+ *
+ * @param frames - The screenshots, in the order given.
+ * @param area - The scrolled area, screen pixels.
+ * @param axis - The axis of the series.
+ * @returns The order of the panorama, the places of the frames and the torn frames; the bands of a torn frame lie
+ * across the axis, in screen pixels.
+ */
+export function arrangeSeries(frames: readonly Pixels[], area: Rect, axis: ScrollAxis): SeriesOrder {
+  const { linked: _linked, ...order } = arrangeIn(planesOf(frames, axis), axis === "y" ? area : flip(area));
+  return order;
+}
+
+/**
+ * The seams of a series within an area (card 18.7: the area is corrected on the first frame).
  *
  * @param frames - The screenshots in order.
  * @param area - The scrolled area, screen pixels.
  * @param axis - The axis of the series.
+ * @param places - The places of the frames, from {@link arrangeSeries} over these frames: a seam no shift fits joins
+ * two frames of one run by their places.
  * @returns The seams, `frames.length − 1` of them.
  */
-export function fitSeams(frames: readonly Pixels[], area: Rect, axis: ScrollAxis): Seam[] {
-  return seamsIn(planesOf(frames, axis), axis === "y" ? area : flip(area));
+export function fitSeams(frames: readonly Pixels[], area: Rect, axis: ScrollAxis, places?: readonly (FramePlace | null)[]): Seam[] {
+  return seamsIn(planesOf(frames, axis), axis === "y" ? area : flip(area), places);
 }
 
 /**
@@ -632,16 +988,7 @@ export function fitSeams(frames: readonly Pixels[], area: Rect, axis: ScrollAxis
 export function matchAt(a: Pixels, b: Pixels, area: Rect, axis: ScrollAxis, shift: number): number {
   const [la, lb] = planesOf([a, b], axis);
   const r = axis === "y" ? area : flip(area);
-  const pa = printsOf(la, r);
-  const pb = printsOf(lb, r);
-  let inf = 0;
-  let ok = 0;
-  for (let y = 0; y + shift < r.h; y += 1) {
-    if (shift < 0 || (!pa.inf[y + shift] && !pb.inf[y])) continue;
-    inf += 1;
-    if (rowsMatch(pa, y + shift, pb, y)) ok += 1;
-  }
-  return inf ? ok / inf : 0;
+  return shift < 0 ? 0 : shareAt(printsOf(la, r), printsOf(lb, r), r.h, shift).share;
 }
 
 /** A luminance plane as grey RGBA, to transpose it with {@link transposePixels}. */
