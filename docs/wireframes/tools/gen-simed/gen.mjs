@@ -3037,7 +3037,7 @@ ${kv([['Скриншотов', String(SHOTS.length)], ['Ось склейки', 
 ${ff('Ось', seg(['По вертикали', 'По горизонтали'], 0, { label: 'Ось склейки' }), { desc: 'Найдена по кадрам; по двум осям сразу склейки нет' })}
 ${ff('Прокручиваемая область', `${xywh(PANO.frame)}${o.noShot ? '' : `<div class="tb-simed-stitchshot">${shot(0, { marks: true })}</div>`}<div class="ou-stack ou-stack--row ou-stack--gap-1 ou-stack--wrap">${tag('полоса прокрутки · меняется', 'warning')}${tag('заголовок таблицы · закреплён', 'info')}</div>`, { desc: 'Найдена по сдвигу строк, станет рамкой элемента. Полоса, закреплённый заголовок и мелкие изменения вне списка в склейку не входят' })}
 ${o.seam}`, 4);
-  const stitchBody = (o) => `<div class="ou-lgrid ou-lgrid--gap-6 tb-simed-stitch" style="grid-template-columns:var(--wf-size-240) minmax(0,1fr) var(--wf-size-280);align-items:start">
+  const stitchBody = (o) => `<div class="ou-lgrid ou-lgrid--gap-6 tb-simed-stitch" style="grid-template-columns:var(--wf-size-264) minmax(0,1fr) var(--wf-size-280);align-items:start">
 ${col(`${txt(`Кадры · ${o.count}`, 'body-s w-semibold')}${txt('по положению в панораме · перетащите, чтобы изменить порядок', 'caption tone-muted')}<div class="tb-simed-shotlist tb-simed-shotlist--tall">${o.frames}</div>`, 2)}
 ${col(`<div class="tb-simed-panoview tb-simed-panoview--dialog">${panoColumn({ seams: o.seams, zones: false, tilesCut: false, extra: o.extra })}</div>${row(`${zoomCtl('24 %', true)}${grow}${txt('швы тянут мышью', 'caption tone-muted')}`)}${txt(o.result, 'body-s w-semibold')}`, 2)}
 ${stitchSide(o)}

@@ -22,11 +22,11 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Banner, Button, Checkbox, FileItem, FormField, IconButton, Input, ModalDialog, SegmentedControl, Select, Tag, Text,
+  Banner, Button, Checkbox, FileItem, FormField, IconButton, Input, ModalDialog, SegmentedControl, Tag, Text,
 } from "@skillum/ui-kit";
 import type { Scenario, ScrollAxis } from "@shared/sim/contract";
 import { aboutSize, loadPixels, pixelsCanvas } from "../fragment/encode";
-import { FRAGMENT_ZOOMS, fragmentZoomStep } from "../fragment/fragment-dialog";
+import { fragmentZoomStep } from "../fragment/fragment-dialog";
 import { moveFrame, resizeFrame, type FrameHandle } from "../fragment/frame";
 import { FrameFields, NumberField } from "../inspector/fields";
 import { Icon } from "../window/icons";
@@ -555,11 +555,6 @@ export function StitchDialog(p: StitchDialogProps) {
     </div>
   );
 
-  const zoomOptions = [
-    { value: "fit", label: zoom === "fit" ? `${zoomPct} %` : "Вписать в окно" },
-    ...FRAGMENT_ZOOMS.map((x) => ({ value: String(x), label: `${x} %` })),
-  ];
-
   return (
     <ModalDialog
       open
@@ -695,9 +690,10 @@ export function StitchDialog(p: StitchDialogProps) {
               )}
             </div>
             <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
-              <IconButton icon={<Icon name="minus" size={16} />} aria-label="Уменьшить" title="Уменьшить" size="s" onClick={() => setZoom(fragmentZoomStep(zoomPct, -1))} />
-              <Select size="s" aria-label="Масштаб" value={zoom === "fit" ? "fit" : String(zoom)} options={zoomOptions} onChange={(v) => setZoom(v === "fit" ? "fit" : Number(v))} />
-              <IconButton icon={<Icon name="plus" size={16} />} aria-label="Увеличить" title="Увеличить" size="s" onClick={() => setZoom(fragmentZoomStep(zoomPct, 1))} />
+              {/* A narrow column drops the select of the presets (as in the sketch): the scale is in the hints of the buttons. */}
+              <IconButton icon={<Icon name="minus" size={16} />} aria-label={`Уменьшить · ${zoomPct} %`} title={`Уменьшить · ${zoomPct} %`} size="s" onClick={() => setZoom(fragmentZoomStep(zoomPct, -1))} />
+              <IconButton icon={<Icon name="plus" size={16} />} aria-label={`Увеличить · ${zoomPct} %`} title={`Увеличить · ${zoomPct} %`} size="s" onClick={() => setZoom(fragmentZoomStep(zoomPct, 1))} />
+              <IconButton icon={<Icon name="maximize" size={16} />} aria-label="Вписать в окно" title="Вписать в окно" size="s" onClick={() => setZoom("fit")} />
               <span className="ou-grow" />
               <Text variant="caption" tone="muted">швы тянут мышью</Text>
             </div>
