@@ -2,8 +2,8 @@
  * @module features/sim-editor/media/stitch-dialog
  * @description The windows that stitch a panorama from a series of screenshots (step 10, cards 18.6–18.8).
  *
- * «Собрать панораму из скриншотов» (18.6) gathers the series: files from the disk and images of the gallery, ordered
- * by file names and reordered by dragging; a frame of another size is refused with the reason, under two frames
+ * «Собрать панораму из скриншотов» (18.6) gathers the series: files from the disk and images of the gallery, in the
+ * order they come and reordered by dragging; a frame of another size is refused with the reason, under two frames
  * «Склеить» stays unavailable. The files are only read in the browser — neither they nor the frames of the gallery go
  * into the scenario.
  *
@@ -12,8 +12,13 @@
  * ↑↓ move by 1 px (with Shift by 10 px), on the right the name, the axis, the scrolled area — found by the shift of the
  * rows, shown and corrected on the first frame or by numbers — with what is left out, and the selected seam: its shift,
  * «Вернуть найденный сдвиг», the overlap and the share of matching rows, or the shifts of an ambiguous seam to choose
- * from. A gap stops «Создать элемент»; an ambiguous seam and a spot of one frame only warn. The computations are the
- * pure functions of `media/stitch`; this window only shows them.
+ * from. A gap stops «Создать элемент»; an ambiguous seam and a spot of one frame only warn.
+ *
+ * The frames stand in the order their content gives (card 18.15), whatever their names: the analysis runs over the set
+ * of frames, not their order, and puts them by the places found. A frame the author dragged, in either window, or took
+ * out of the stitch keeps its place. A frame taken while the list was repainting is marked and left out once; the
+ * author may check it back, and then it joins its neighbours by its place. The computations are the pure functions of
+ * `media/stitch`; this window only shows them.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -27,9 +32,14 @@ import { FrameFields, NumberField } from "../inspector/fields";
 import { Icon } from "../window/icons";
 import { PickDialog } from "./pick-dialog";
 import { loadImageFile } from "./slice";
-import { analyseSeries, fitSeams, matchAt, sceneShot, stitchSeries, type Pixels, type Rect, type SeriesAnalysis } from "./stitch";
+import { naturalCompare } from "../document/ids";
 import {
-  frameMeta, insertByName, moveInSeries, resultLine, seamLabel, seriesName, seriesSize, stitchProblems, type SeriesFrame,
+  analyseSeries, arrangeSeries, fitSeams, matchAt, sceneShot, stitchSeries, type FramePlace, type Pixels, type Rect,
+  type SeriesAnalysis, type TornBand,
+} from "./stitch";
+import {
+  applyFoundOrder, frameMeta, insertByName, moveInSeries, orderNote, resultLine, seamLabel, seriesName, seriesSize,
+  stitchProblems, tornNote, type SeriesFrame,
 } from "./stitch-series";
 
 /** What «Создать элемент» hands over. */
@@ -113,6 +123,12 @@ export function StitchDialog(p: StitchDialogProps) {
   const [viewW, setViewW] = useState(0);
   const [size, setSize] = useState<string | undefined>(undefined);
   const [analysis, setAnalysis] = useState<SeriesAnalysis | null>(null);
+  // Card 18.15: frames the author dragged keep their places; frames the author checked or unchecked are not unchecked
+  // for him again; what the stitch says about a torn frame stays while the frame is out of the analysis.
+  const [pinned, setPinned] = useState<ReadonlySet<string>>(new Set());
+  const [offByHand, setOffByHand] = useState<ReadonlySet<string>>(new Set());
+  const [torn, setTorn] = useState<ReadonlyMap<string, { ref?: string; bands: TornBand[] }>>(new Map());
+  const [selTorn, setSelTorn] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const replaceInput = useRef<HTMLInputElement>(null);
@@ -153,11 +169,25 @@ export function StitchDialog(p: StitchDialogProps) {
     return f.key !== key;
   }));
 
+  // A dragged frame keeps the place it was dropped at, over the order the stitch finds (card 18.15).
+  const dropAt = (to: number) => {
+    if (dragFrom === null) return;
+    const key = frames[dragFrom]?.key;
+    if (key && dragFrom !== to) setPinned((now) => new Set(now).add(key));
+    setFrames((now) => moveInSeries(now, dragFrom, to));
+    setDragFrom(null);
+  };
+
   const sizes = seriesSize(frames);
   const incl = frames.filter((f) => !off.has(f.key));
   const inclKey = incl.map((f) => f.key).join("|");
   const ready = phase === "stitch" && incl.length >= 2 && incl.every((f) => px[f.key]);
   const pixels = useMemo(() => incl.map((f) => px[f.key]), [inclKey, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The analysis sees the set of frames by their names, not the order they stand in: putting them in order does not
+  // start it again.
+  const analysed = useMemo(() => incl.slice().sort((a, b) => naturalCompare(a.name, b.name) || naturalCompare(a.key, b.key)), [inclKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const setKey = analysed.map((f) => f.key).join("|");
+  const setPixels = useMemo(() => analysed.map((f) => px[f.key]), [setKey, ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The pixels of the frames are read when the stitch opens and when a frame comes in.
   useEffect(() => {
@@ -174,14 +204,43 @@ export function StitchDialog(p: StitchDialogProps) {
   useEffect(() => {
     setAnalysis(null);
     if (!ready) return undefined;
-    const t = setTimeout(() => setAnalysis(analyseSeries(pixels, axisPick ?? undefined)), 30);
+    const t = setTimeout(() => setAnalysis(analyseSeries(setPixels, axisPick ?? undefined)), 30);
     return () => clearTimeout(t);
-  }, [ready, pixels, axisPick]);
+  }, [ready, setPixels, axisPick]);
 
   const ok = analysis?.kind === "ok" ? analysis : null;
   const axis: ScrollAxis = ok?.axis ?? axisPick ?? "y";
   const area = areaPick ?? ok?.area ?? null;
-  const seams = useMemo(() => (ok && area ? (areaPick ? fitSeams(pixels, areaPick, axis) : ok.seams) : []), [ok, areaPick, axis, pixels]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The order the content gives, over the frames analysed; an area the author set is ordered again within it.
+  const arrangement = useMemo(
+    () => (ok ? (areaPick ? arrangeSeries(setPixels, areaPick, axis) : ok.order) : null),
+    [ok, areaPick, axis, setPixels], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const placeOf = useMemo(() => {
+    const m = new Map<string, FramePlace | null>();
+    arrangement?.places.forEach((pl, i) => { if (analysed[i]) m.set(analysed[i].key, pl); });
+    return m;
+  }, [arrangement]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!arrangement || arrangement.places.length !== analysed.length) return;
+    const tornHere = new Map(arrangement.torn.map((t) => [analysed[t.frame].key, { ref: analysed[t.ref]?.key, bands: t.bands }]));
+    setTorn((now) => {
+      const next = new Map(now);
+      for (const f of analysed) { const t = tornHere.get(f.key); if (t) next.set(f.key, t); else next.delete(f.key); }
+      return next;
+    });
+    const leave = [...tornHere.keys()].filter((k) => !offByHand.has(k) && !off.has(k));
+    const offNow = leave.length ? new Set([...off, ...leave]) : off;
+    if (leave.length) setOff(offNow);
+    // A frame the stitch takes out now still goes to the place found for it; only the author's choices stay put.
+    const keep = new Set([...pinned, ...off]);
+    setFrames((now) => applyFoundOrder(now, arrangement.order.map((i) => analysed[i].key), keep) as SeriesFrame[]);
+  }, [arrangement]); // eslint-disable-line react-hooks/exhaustive-deps
+  const placesKey = incl.map((f) => { const pl = placeOf.get(f.key); return pl ? `${pl.run}:${pl.at}` : "-"; }).join(",");
+  const seams = useMemo(
+    () => (ok && area ? fitSeams(pixels, area, axis, incl.map((f) => placeOf.get(f.key) ?? null)) : []),
+    [ok, area?.x, area?.y, area?.w, area?.h, axis, pixels, placesKey], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const len = area ? (axis === "y" ? area.h : area.w) : 0;
   const pairKey = (i: number) => `${incl[i]?.key}>${incl[i + 1]?.key}`;
   const shifts = seams.map((s, i) => manual[pairKey(i)] ?? s.shift);
@@ -319,7 +378,7 @@ export function StitchDialog(p: StitchDialogProps) {
             <Button variant="secondary" size="s" leadingIcon={<Icon name="upload" />} onClick={() => fileInput.current?.click()}>Добавить файлы</Button>
             <Button variant="ghost" size="s" leadingIcon={<Icon name="images" />} onClick={() => setPicking(true)}>Из галереи</Button>
             <span className="ou-grow" />
-            <Text variant="caption" tone="muted">по именам файлов · перетащите, чтобы изменить порядок</Text>
+            <Text variant="caption" tone="muted">порядок найдёт склейка по содержимому · перетащите, чтобы задать свой</Text>
           </div>
           <div className="tb-simed-shotlist" role="list" aria-label="Скриншоты серии">
             {frames.length === 0 && <Text variant="body-s" tone="muted">Скриншотов пока нет</Text>}
@@ -331,7 +390,7 @@ export function StitchDialog(p: StitchDialogProps) {
                 className={dragFrom === i ? "is-dragging" : undefined}
                 onDragStart={(e) => { setDragFrom(i); e.dataTransfer.effectAllowed = "move"; }}
                 onDragOver={(e) => { if (dragFrom !== null) e.preventDefault(); }}
-                onDrop={(e) => { e.preventDefault(); if (dragFrom !== null) setFrames((now) => moveInSeries(now, dragFrom, i)); setDragFrom(null); }}
+                onDrop={(e) => { e.preventDefault(); if (dragFrom !== null) dropAt(i); }}
                 onDragEnd={() => setDragFrom(null)}
               >
                 <FileItem
@@ -402,6 +461,7 @@ export function StitchDialog(p: StitchDialogProps) {
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     setSel(i);
+    setSelTorn(null);
     seamDrag.current = { i, key: pairKey(i), start: shifts[i], from: axis === "y" ? e.clientY : e.clientX };
   };
   const onSeamMove = (e: React.PointerEvent) => {
@@ -467,6 +527,22 @@ export function StitchDialog(p: StitchDialogProps) {
     </FormField>
   );
 
+  // Card 18.15: the words over the window and the panel of a torn frame.
+  const tornOff = frames.filter((f) => torn.has(f.key) && off.has(f.key)).map((f) => f.name);
+  const note = ok ? orderNote(incl.filter((f) => !pinned.has(f.key) && !torn.has(f.key)).map((f) => f.name), tornOff) : null;
+  const tornSel = selTorn ? torn.get(selTorn) : undefined;
+  const tornFrame = selTorn ? frames.find((f) => f.key === selTorn) : undefined;
+  const tornPanel = tornSel && tornFrame && (
+    <FormField label={`Кадр ${tornFrame.name.replace(/\.[^.]+$/, "")}`}>
+      <div className="ou-stack ou-stack--gap-1">
+        <Text variant="body-s">{tornNote(tornSel.bands, frames.find((f) => f.key === tornSel.ref)?.name, axis)}</Text>
+        <Text variant="caption" tone="muted">
+          {off.has(tornFrame.key) ? "Кадр не в склейке; отметка вернёт его, если он нужен" : "Кадр в склейке: он встал по своему месту, строки перекрытия взяты из соседнего кадра"}
+        </Text>
+      </div>
+    </FormField>
+  );
+
   const tags = ok && (
     <div className="ou-stack ou-stack--row ou-stack--gap-1 ou-stack--wrap">
       {ok.changing.length > 0 && area && ok.changing.map((r, i) => <Tag key={`c${i}`} tone="warning" size="s">{`${sideOf(r, area)} · меняется`}</Tag>)}
@@ -500,6 +576,7 @@ export function StitchDialog(p: StitchDialogProps) {
       <div className="ou-stack ou-stack--gap-4">
         {refusedBanner}
         {analysis?.kind === "same" && <Banner tone="error" size="sm" role="alert" title="Кадры не отличаются: снимайте с прокруткой" description="Прокручиваемая область ищется по сдвигу строк между кадрами" />}
+        {note && <Banner tone="info" size="sm" role="note" description={note} />}
         {problems && (
           <Banner
             tone={problems.tone}
@@ -512,24 +589,35 @@ export function StitchDialog(p: StitchDialogProps) {
         )}
         <div className="tb-simed-stitch">
           <div className="ou-stack ou-stack--gap-2">
-            <Text variant="body-s" weight="semibold">{`Кадры · ${frames.length}`}</Text>
+            <div className="ou-stack ou-stack--gap-1">
+              <Text variant="body-s" weight="semibold">{`Кадры · ${frames.length}`}</Text>
+              <Text variant="caption" tone="muted">по положению в панораме · перетащите, чтобы изменить порядок</Text>
+            </div>
             <div className="tb-simed-shotlist tb-simed-shotlist--tall" role="list" aria-label="Кадры серии">
-              {frames.map((f) => {
+              {frames.map((f, i) => {
                 const j = incl.indexOf(f);
                 const spot = stitched?.spots.find((s) => s.frame === j);
+                const tornHere = torn.get(f.key);
                 const before = j > 0 ? { shift: shifts[j - 1], gap: !!gapAfter(j - 1), ambiguous: unresolved.includes(j - 1) } : undefined;
+                const selected = selTorn ? selTorn === f.key : j > 0 && seamSel === j - 1;
                 return (
                   <div
                     key={f.key}
                     role="listitem"
-                    className={`ou-file${j < 0 ? " tb-simed-file--off" : ""}${j > 0 && seamSel === j - 1 ? " is-selected" : ""}`}
-                    onClick={() => { if (j > 0) setSel(j - 1); }}
+                    draggable
+                    className={`ou-file${j < 0 ? " tb-simed-file--off" : ""}${selected ? " is-selected" : ""}${dragFrom === i ? " is-dragging" : ""}`}
+                    onClick={() => { if (tornHere) { setSelTorn(f.key); return; } setSelTorn(null); if (j > 0) setSel(j - 1); }}
+                    onDragStart={(e) => { setDragFrom(i); e.dataTransfer.effectAllowed = "move"; }}
+                    onDragOver={(e) => { if (dragFrom !== null) e.preventDefault(); }}
+                    onDrop={(e) => { e.preventDefault(); dropAt(i); }}
+                    onDragEnd={() => setDragFrom(null)}
                   >
                     <div className="ou-file__thumb ou-file__thumb--img"><img className="tb-simed-thumb" src={f.src} alt="" draggable={false} /></div>
                     <div className="ou-file__main">
                       <div className="ou-file__name">{f.name}</div>
-                      <div className="ou-file__meta">{frameMeta(f, before, j === 0)}</div>
+                      <div className="ou-file__meta">{tornHere && j < 0 ? `${f.w} × ${f.h}` : frameMeta(f, before, j === 0)}</div>
                       {spot && <Tag tone="warning" size="s">{`пятно ${spot.rect.w} × ${spot.rect.h} px`}</Tag>}
+                      {tornHere && <Tag tone="warning" size="s">снят посреди перерисовки</Tag>}
                     </div>
                     <div className="ou-file__actions">
                       {spot && (
@@ -549,6 +637,7 @@ export function StitchDialog(p: StitchDialogProps) {
                         onClick={(e) => e.stopPropagation()}
                         onChange={(e) => {
                           const on = e.target.checked;
+                          setOffByHand((now) => new Set(now).add(f.key));
                           setOff((now) => { const n = new Set(now); if (on) n.delete(f.key); else n.add(f.key); return n; });
                         }}
                       />
@@ -644,7 +733,7 @@ export function StitchDialog(p: StitchDialogProps) {
                 </div>
               </FormField>
             )}
-            {seamPanel}
+            {tornPanel ?? seamPanel}
           </div>
         </div>
       </div>

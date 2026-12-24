@@ -1,11 +1,13 @@
 /**
  * @module features/sim-editor/__tests__/stitch-series.test
  * @description The model of the stitching windows (cards 18.6–18.8): the order of a series, the odd sizes, the name of
- * the panorama and the words of the window.
+ * the panorama and the words of the window; the order the content gives, a dragged frame keeping its place, and the
+ * words about a series reordered and a frame taken mid-repaint (card 18.15).
  */
 import { describe, expect, it } from "vitest";
 import {
-  frameMeta, insertByName, moveInSeries, resultLine, seamLabel, seriesName, seriesSize, stitchProblems, type SeriesFrame,
+  applyFoundOrder, frameMeta, insertByName, moveInSeries, orderNote, resultLine, seamLabel, seriesName, seriesSize,
+  stitchProblems, tornNote, type SeriesFrame,
 } from "../media/stitch-series";
 
 const f = (name: string, w = 1920, h = 1200): SeriesFrame => ({ key: name, name, src: `/f/${name}`, w, h });
@@ -61,5 +63,48 @@ describe("слова окна склейки (карточки 18.7, 18.8)", () 
     expect(w.tone).toBe("warning");
     expect(w.blocked).toBeNull();
     expect(stitchProblems(n, [], [], [])).toBeNull();
+  });
+});
+
+describe("порядок по содержимому (карточка 18.15)", () => {
+  const keys = (list: readonly SeriesFrame[]) => list.map((x) => x.key);
+  it("кадры встают в найденном порядке", () => {
+    const list = ["1", "2", "3", "4"].map((n) => f(n));
+    expect(keys(applyFoundOrder(list, ["1", "3", "2", "4"], new Set()))).toEqual(["1", "3", "2", "4"]);
+  });
+  it("перетащенный и снятый с отметки кадр остаются на своих местах", () => {
+    const list = ["1", "2", "3", "4", "5"].map((n) => f(n));
+    // «2» перетащен автором, «4» не в склейке: найденный порядок расставляет остальные по свободным местам.
+    expect(keys(applyFoundOrder(list, ["5", "3", "1"], new Set(["2", "4"])))).toEqual(["5", "2", "3", "4", "1"]);
+  });
+  it("тот же порядок — тот же список", () => {
+    const list = ["1", "2"].map((n) => f(n));
+    expect(applyFoundOrder(list, ["1", "2"], new Set())).toBe(list);
+  });
+  it("сводка называет пары, снятые не в том порядке, и рваный кадр", () => {
+    const names = ["0001.png", "0002.png", "0004.png", "0006.png", "0005.png", "0007.png", "0013.png", "0012.png"];
+    expect(orderNote(names, ["0003.png"])).toBe(
+      "Кадры расставлены по содержимому: 0005 и 0006, 0012 и 0013 названы не в том порядке, в каком снимался список. "
+      + "Кадр 0003 снят посреди перерисовки — в склейку не взят",
+    );
+  });
+  it("сводки нет, когда порядок совпал с именами и рваных кадров нет", () => {
+    expect(orderNote(["a 1.png", "a 2.png", "a 10.png"], [])).toBeNull();
+  });
+  it("серию, прокрученную туда и обратно, сводка не перечисляет, а считает", () => {
+    const names = ["01", "09", "02", "08", "03", "07", "04", "06", "05"].map((n) => `${n}.png`);
+    expect(orderNote(names, [])).toBe("Кадры расставлены по содержимому: порядок имён файлов не совпал с прокруткой у 8 кадров из 9");
+  });
+  it("несколько рваных кадров", () => {
+    expect(orderNote(["1.png", "2.png"], ["3.png", "5.png"])).toBe("Кадры 3 и 5 сняты посреди перерисовки — в склейку не взяты");
+  });
+  it("сведения о рваном кадре: части по сдвигам слева направо", () => {
+    const bands = [{ at: 0, size: 100, shift: 9 }, { at: 100, size: 100, shift: 9 }, { at: 200, size: 100, shift: 30 }];
+    expect(tornNote(bands, "0072.png", "y")).toBe(
+      "Части кадра сдвинуты по-разному: слева — на 9 px от кадра 0072, справа — на 30 px. "
+      + "Система перерисовывала список, пока снимался кадр, и в панораме строки разошлись бы",
+    );
+    expect(tornNote([...bands, { at: 300, size: 100, shift: 9 }], "0072.png", "x")).toContain("сверху — на 9 px от кадра 0072, посередине — на 30 px, снизу — на 9 px");
+    expect(tornNote([], undefined, "y")).toBe("Части кадра сдвинуты по-разному: система перерисовывала список, пока снимался кадр, и в панораме строки разошлись бы");
   });
 });

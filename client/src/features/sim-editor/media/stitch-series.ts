@@ -4,12 +4,15 @@
  * by file names, a frame added later goes where its name puts it, a dragged frame keeps the place it was dropped at —
  * the frames of another size, the name of the panorama, and the words of the window: the meta of a frame, the label of
  * a seam, the line of the result and the banner of the problems (a gap, an ambiguous seam, a spot of one frame).
+ * The stitch then puts the frames in the order their content gives (card 18.15): a frame the author dragged or took out
+ * of the stitch keeps its place, the others fill the rest; the words say which files were named out of the order of the
+ * scroll and which frames were taken while the list was repainting.
  */
 import type { ScrollAxis } from "@shared/sim/contract";
 import { MAX_IMAGE_SIDE } from "@shared/sim/limits";
 import { naturalCompare } from "../document/ids";
 import { tileSpans } from "../document/scroll-objects";
-import type { StitchGap, StitchSpot } from "./stitch";
+import type { StitchGap, StitchSpot, TornBand } from "./stitch";
 
 /** A screenshot of a series. */
 export interface SeriesFrame {
@@ -173,4 +176,84 @@ export function stitchProblems(
   if (!notes.length) return null;
   const [head, ...rest] = notes;
   return { tone: "warning", title: head, description: rest.join(". "), blocked: null };
+}
+
+/**
+ * Puts a series in the order the stitch found (card 18.15). The frames to keep — dragged by the author, out of the
+ * stitch, or not analysed yet — stay at their places; the others fill the free places in the order found.
+ *
+ * @param list - The series.
+ * @param found - The keys in the order found.
+ * @param keep - The keys that keep their places.
+ * @returns The new series, or the same one when nothing moves.
+ */
+export function applyFoundOrder(list: readonly SeriesFrame[], found: readonly string[], keep: ReadonlySet<string>): readonly SeriesFrame[] {
+  const known = new Set(found);
+  const stays = (f: SeriesFrame) => keep.has(f.key) || !known.has(f.key);
+  const byKey = new Map(list.map((f) => [f.key, f]));
+  const queue = found.filter((k) => byKey.has(k) && !stays(byKey.get(k)!)).map((k) => byKey.get(k)!);
+  const out = list.map((f) => (stays(f) ? f : queue.shift()!));
+  return out.every((f, i) => f === list[i]) ? list : out;
+}
+
+/** The most frames {@link orderNote} names one by one. */
+const NAMED_MOVES = 6;
+
+const bareName = (name: string) => name.replace(/\.[^.]+$/, "");
+
+/** Names joined as in a sentence: «A», «A и B», «A, B и C». */
+function joined(names: readonly string[]): string {
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} и ${names[names.length - 1]}`;
+}
+
+/**
+ * The note over the stitching window (card 18.15): which files were named out of the order the list was shot in, and
+ * which frames were taken while it was repainting and stay out of the stitch.
+ *
+ * @param names - The names of the frames the stitch put in order, as they stand.
+ * @param tornOff - The names of the torn frames out of the stitch.
+ * @returns The words, or `null` when the order is the order of the names and nothing was torn.
+ */
+export function orderNote(names: readonly string[], tornOff: readonly string[]): string | null {
+  const sorted = names.slice().sort(naturalCompare);
+  const blocks: string[][] = [];
+  let open = false;
+  names.forEach((n, i) => {
+    if (n === sorted[i]) { open = false; return; }
+    if (!open) blocks.push([]);
+    open = true;
+    blocks[blocks.length - 1].push(n);
+  });
+  const notes: string[] = [];
+  const moved = blocks.reduce((n, b) => n + b.length, 0);
+  if (moved > NAMED_MOVES) {
+    // The wheel went back and forth: a list of names would be longer than the window.
+    const word = moved % 10 === 1 && moved % 100 !== 11 ? "кадра" : "кадров";
+    notes.push(`Кадры расставлены по содержимому: порядок имён файлов не совпал с прокруткой у ${moved} ${word} из ${names.length}`);
+  } else if (blocks.length) {
+    notes.push(`Кадры расставлены по содержимому: ${blocks.map((b) => joined(b.sort(naturalCompare).map(bareName))).join(", ")} названы не в том порядке, в каком снимался список`);
+  }
+  if (tornOff.length) {
+    const list = joined(tornOff.slice().sort(naturalCompare).map(bareName));
+    notes.push(tornOff.length > 1 ? `Кадры ${list} сняты посреди перерисовки — в склейку не взяты` : `Кадр ${list} снят посреди перерисовки — в склейку не взят`);
+  }
+  return notes.length ? notes.join(". ") : null;
+}
+
+/**
+ * The words about a torn frame (card 18.15): the parts of it that moved by different shifts, from the reference frame.
+ *
+ * @param bands - The bands of the frame across the axis, in order.
+ * @param ref - The name of the frame the shifts are measured from.
+ * @param axis - The axis of the series: the parts lie left to right of a vertical one, top to bottom of a horizontal one.
+ * @returns The words.
+ */
+export function tornNote(bands: readonly TornBand[], ref: string | undefined, axis: ScrollAxis): string {
+  const why = "система перерисовывала список, пока снимался кадр, и в панораме строки разошлись бы";
+  const parts: number[] = [];
+  for (const b of bands) if (parts[parts.length - 1] !== Math.abs(b.shift)) parts.push(Math.abs(b.shift));
+  if (parts.length < 2 || !ref) return `Части кадра сдвинуты по-разному: ${why}`;
+  const [first, last] = axis === "y" ? ["слева", "справа"] : ["сверху", "снизу"];
+  const words = parts.map((d, i) => `${i === 0 ? first : i === parts.length - 1 ? last : "посередине"} — на ${d} px${i === 0 ? ` от кадра ${bareName(ref)}` : ""}`);
+  return `Части кадра сдвинуты по-разному: ${words.join(", ")}. ${why[0].toUpperCase()}${why.slice(1)}`;
 }
