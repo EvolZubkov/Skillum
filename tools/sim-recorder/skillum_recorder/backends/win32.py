@@ -660,7 +660,10 @@ class Win32Backend(Backend):
             return None
         frame_rect = monitor_rect(target) if self.screen else window_rect(target)
         layout = compose(window_stack(target, self._own_pid), target, frame_rect, self.grow, virtual_screen())
-        return self._frame(layout) if layout is not None else None
+        if layout is None:
+            return None
+        # The title names the screen of the system only when the target is the window itself.
+        return self._frame(layout, None if self.screen else window_title(target))
 
     def _area_layout(self) -> Optional[Layout]:
         """A region or a screen: the frame stays put; the family is tracked while its window lives."""
@@ -673,13 +676,13 @@ class Win32Backend(Backend):
         rect = intersect(area, virtual_screen())
         return Layout(rect, [], False, []) if rect is not None else None
 
-    def _frame(self, layout: Layout) -> Frame:
+    def _frame(self, layout: Layout, title: Optional[str] = None) -> Frame:
         self._last_rect = layout.rect
         bgrx = self._grabber.grab(layout.rect)
         x, y, width, height = layout.rect
         return Frame(
             t=self.now(), width=width, height=height, pixels=bgrx_to_rgb(bgrx), origin=(x, y),
-            windows=layout.windows, overflow=layout.overflow, obscured=layout.obscured,
+            windows=layout.windows, overflow=layout.overflow, obscured=layout.obscured, title=title or None,
         )
 
     def poll_input(self) -> List[InputEvent]:

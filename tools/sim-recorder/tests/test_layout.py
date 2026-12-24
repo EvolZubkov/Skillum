@@ -79,9 +79,9 @@ class PanelTest(unittest.TestCase):
     def test_saved_and_failed(self) -> None:
         m = recording()
         m.done()
-        m.saved("запись-2026-12-23-1405.recording.zip", 23, 192000, 6710886)
+        m.saved("запись-2026-12-23-1405.skrec", 23, 192000, 6710886)
         scene = L.panel(mono, m.view(0))
-        self.assertEqual(scene.texts(), ["Сохранено", "запись-2026-12-23-1405.recording.zip", "23 кадра · 3 мин 12 с · 6,4 МБ",
+        self.assertEqual(scene.texts(), ["Сохранено", "запись-2026-12-23-1405.skrec", "23 кадра · 3 мин 12 с · 6,4 МБ",
                                          "Показать в папке", "Новая запись", "Закрыть"])
         self.assertEqual(boxes(scene, S.COLORS["accent"])[0].rect, scene.find("folder").rect)
 

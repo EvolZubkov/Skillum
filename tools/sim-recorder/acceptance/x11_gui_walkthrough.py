@@ -170,7 +170,7 @@ def views() -> Dict[str, dict]:
     out["paused"] = m.view(0)
     m.resume()
     m.done()
-    m.saved("x.recording.zip", 3, 1000, 1000)
+    m.saved("x.skrec", 3, 1000, 1000)
     out["saved"] = m.view(0)
     return out
 
@@ -345,7 +345,7 @@ def run_window(out_dir: str, v: Dict[str, dict]) -> List[str]:
         time.sleep(1.0)
         panel = recorder_windows(proc.pid)["panel"]
         click(*panel_point(proc.pid, v["recording"], "done"))
-        bundle = os.path.join(out_dir, "приёмка-р5-окно.recording.zip")
+        bundle = os.path.join(out_dir, "приёмка-р5-окно.skrec")
         wait_bundle(bundle)
         key("Escape")
         notes.append(("Esc on the saved panel closes the recorder", proc.wait(10) == 0))
@@ -417,7 +417,7 @@ def run_region(out_dir: str, v: Dict[str, dict]) -> List[str]:
         hotkey(proc.pid, v, "s")
         time.sleep(0.8)
         hotkey(proc.pid, v, "d")
-        bundle = os.path.join(out_dir, "приёмка-р5-область.recording.zip")
+        bundle = os.path.join(out_dir, "приёмка-р5-область.skrec")
         wait_bundle(bundle)
         click(*panel_point(proc.pid, v["saved"], "close"))
         notes.append(("«Закрыть» closes the recorder", proc.wait(10) == 0))
@@ -476,7 +476,7 @@ def run_screen(out_dir: str, v: Dict[str, dict]) -> List[str]:
         hotkey(proc.pid, v, "s")
         time.sleep(1.0)
         hotkey(proc.pid, v, "d")
-        bundle = os.path.join(out_dir, "приёмка-р5-экран.recording.zip")
+        bundle = os.path.join(out_dir, "приёмка-р5-экран.skrec")
         wait_bundle(bundle, 30)
         key("Escape")
         proc.wait(10)
@@ -562,7 +562,7 @@ def run_pause_place(out_dir: str, v: Dict[str, dict]) -> List[str]:
         notes.append(("resume puts the panel back where it stood",
                       abs(centre(resumed) - centre(recording)) <= 1 and resumed[1] == recording[1]))
         hotkey(proc.pid, v, "d")
-        wait_bundle(os.path.join(out_dir, "приёмка-пауза.recording.zip"), 30)
+        wait_bundle(os.path.join(out_dir, "приёмка-пауза.skrec"), 30)
         key("Escape")
         proc.wait(10)
     finally:
@@ -726,7 +726,7 @@ def main() -> int:
             print("VOID: the compositor changed during the run (%s); repeat the run" % ", ".join(watch.changes))
         if not keep:
             for name in os.listdir(out_dir):
-                if name.endswith((".recording.zip", ".recording")):
+                if name.endswith((".skrec", ".recording")):
                     path = os.path.join(out_dir, name)
                     (shutil.rmtree if os.path.isdir(path) else os.remove)(path)
     for problem in problems:

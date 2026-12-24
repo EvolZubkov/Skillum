@@ -173,7 +173,7 @@ def walk(out_dir: str, extra: list) -> str:
             recorder.terminate()
         fixture.terminate()
     print(lines.text)
-    return os.path.join(out_dir, "приёмка-р3.recording.zip")
+    return os.path.join(out_dir, "приёмка-р3.skrec")
 
 
 def main() -> int:

@@ -1,7 +1,7 @@
 """Recorder of a walkthrough for the "Scenario in an information system" question type.
 
 The recorder runs on the author's machine, captures lossless frames of a target window,
-logs clicks, control keys and scrolling, and packs everything into ``<name>.recording.zip``
+logs clicks, control keys and scrolling, and packs everything into ``<name>.skrec``
 that the scenario editor imports. Specification: ``docs/specs/sim-scenario/recorder.md``.
 
 The package is split into a platform-free core (PNG encoder, frame selection, key
