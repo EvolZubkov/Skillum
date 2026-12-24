@@ -24,7 +24,7 @@
 
 | Система | Файл | Что ещё нужно |
 | --- | --- | --- |
-| Windows 10 версии 2004 и новее, Windows 11 | `skillum-recorder-win.zip` | Ничего: Python внутри архива |
+| Windows 10 версии 2004 и новее, Windows 11 | `skillum-recorder-win-X.Y.Z.zip`, где X.Y.Z — версия рекордера | Ничего: Python внутри архива |
 | Альт Рабочая станция К 10 и другие Linux с KDE | `recorder.pyz` и `skillum-recorder.desktop` | Python 3.9 и новее (на Альт он уже есть), сеанс «Plasma» (X11) |
 | Windows с установленным Python 3.9 и новее | `recorder.pyz` | Ничего |
 

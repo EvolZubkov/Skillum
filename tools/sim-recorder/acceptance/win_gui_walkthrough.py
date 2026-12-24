@@ -26,7 +26,7 @@ Usage::
 
     python acceptance/win_gui_walkthrough.py OUT_DIR [--keep] [--dist FOLDER]
 
-``--dist`` runs the unpacked delivery ``skillum-recorder-win.zip`` (``pythonw.exe
+``--dist`` runs the unpacked delivery ``skillum-recorder-win-X.Y.Z.zip`` (``pythonw.exe
 recorder.pyz``) with no installed Python in ``PATH``: the smoke run of stage R6.
 
 Module: acceptance.win_gui_walkthrough
