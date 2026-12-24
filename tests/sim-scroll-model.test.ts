@@ -19,6 +19,8 @@ const warningsOf = (mutate: (s: Scenario) => void) => check(withScrollList(mutat
 const has = (list: string[], part: string) => expect(list.some((e) => e.includes(part)), `${part}\n${list.join("\n")}`).toBe(true);
 const rows = (s: Scenario) => dirScene(s).elements!.find((e) => e.id === ROWS)!;
 const zone = (s: Scenario, id: string) => dirScene(s).zones!.find((z) => z.id === id)!;
+/** The scene of the list as the messages of scrolling name it (card 18.11). */
+const ON = `на сцене «${dirScene(withScrollList()).title?.trim() || dirScene(withScrollList()).id}»`;
 
 describe("прокрутка: геометрия панорамы", () => {
   it("плитки встают одна за другой по оси, поперёк — ширина первой", () => {
@@ -80,7 +82,7 @@ describe("прокрутка: форма в схеме", () => {
 
 describe("прокрутка: проверки модели (карточка 18.11)", () => {
   it("плитки нет в библиотеке", () => {
-    has(errorsOf((s) => { rows(s).tiles!.push("zzz"); }), `элемент ${ROWS} — плитки zzz нет в библиотеке`);
+    has(errorsOf((s) => { rows(s).tiles!.push("zzz"); }), `Элемент «${ROWS}» ${ON}: плитки «zzz» нет в библиотеке`);
   });
 
   it("плитка другой ширины и рамка не по ширине панорамы", () => {
@@ -89,7 +91,7 @@ describe("прокрутка: проверки модели (карточка 18
   });
 
   it("рамка за пределами сцены", () => {
-    has(errorsOf((s) => { rows(s).y = 900; }), `элемент ${ROWS} выходит за пределы сцены`);
+    has(errorsOf((s) => { rows(s).y = 900; }), `Элемент «${ROWS}» ${ON} выходит за пределы сцены`);
   });
 
   it("положение при первом показе за концом панорамы", () => {
@@ -98,13 +100,13 @@ describe("прокрутка: проверки модели (карточка 18
   });
 
   it("панорама не длиннее рамки — предупреждение", () => {
-    has(warningsOf((s) => { rows(s).tiles = ["dir-rows_02"]; rows(s).h = 480; }), `элемент ${ROWS}: изображение не длиннее рамки — прокручивать нечего`);
+    has(warningsOf((s) => { rows(s).tiles = ["dir-rows_02"]; rows(s).h = 480; }), `Элемент «${ROWS}» ${ON}: изображение не длиннее рамки — прокручивать нечего`);
   });
 
   it("зона с in: элемента нет, элемент не прокручивается, зона за краем панорамы", () => {
-    has(errorsOf((s) => { zone(s, "dir-trade").in = "nope"; }), "зона dir-trade: элемента nope на этой сцене нет");
-    has(errorsOf((s) => { zone(s, "dir-trade").in = "dialog"; }), "элемент dialog не прокручивается");
-    has(errorsOf((s) => { zone(s, "dir-trade").y = 4296; }), `зона dir-trade выходит за край панорамы ${ROWS}: панорама 883 × 4320, зона до 4368`);
+    has(errorsOf((s) => { zone(s, "dir-trade").in = "nope"; }), `Зона «ООО «Ромашка-Трейд»» ${ON}: элемента «nope» на этой сцене нет`);
+    has(errorsOf((s) => { zone(s, "dir-trade").in = "dialog"; }), "элемент «dialog» не прокручивается");
+    has(errorsOf((s) => { zone(s, "dir-trade").y = 4296; }), `Зона «ООО «Ромашка-Трейд»» ${ON} выходит за край панорамы «${ROWS}»: панорама 883 × 4320, зона до y 4368`);
   });
 
   it("зона в прокрутке может лежать за пределами сцены, но в пределах панорамы", () => {
@@ -113,18 +115,18 @@ describe("прокрутка: проверки модели (карточка 18
 
   it("неподвижная зона поверх списка — предупреждение: центр зоны в рамке, зона не в прокрутке", () => {
     const pick = { id: "dir-pick", title: "Выбрать строку", x: 518, y: 588, w: 883, h: 72 };
-    const text = `зона dir-pick лежит на прокручиваемом элементе ${ROWS}, но не внутри него: список под ней прокрутится, а зона останется на месте`;
+    const text = `Зона «Выбрать строку» ${ON} лежит на прокручиваемом элементе «${ROWS}», но не внутри него: список под ней прокрутится, а зона останется на месте`;
     has(warningsOf((s) => { dirScene(s).zones!.push({ ...pick }); }), text);
     // Bound to the list itself it still stands still.
     has(warningsOf((s) => { dirScene(s).zones!.push({ ...pick, element: ROWS }); }), text);
     // A zone that only touches the frame with its edge — a button of the panel beside the list — says nothing.
-    expect(warningsOf((s) => { dirScene(s).zones!.push({ ...pick, y: FRAME.y - 60 }); }).filter((w) => w.includes("dir-pick"))).toEqual([]);
+    expect(warningsOf((s) => { dirScene(s).zones!.push({ ...pick, y: FRAME.y - 60 }); }).filter((w) => w.includes("Выбрать строку"))).toEqual([]);
     // A zone of an element drawn over the list — a popup — belongs to the popup, not to the list.
     expect(warningsOf((s) => {
       const sc = dirScene(s);
       sc.elements!.push({ id: "popup", media: "save-error", x: 518, y: 560, w: 883, h: 120 });
       sc.zones!.push({ ...pick, element: "popup" });
-    }).filter((w) => w.includes("dir-pick"))).toEqual([]);
+    }).filter((w) => w.includes("Выбрать строку"))).toEqual([]);
     // A hidden list is still the list: it shows up later and the zone stays where it was.
     has(warningsOf((s) => { rows(s).hidden = true; dirScene(s).zones!.push({ ...pick }); }), text);
   });
@@ -138,11 +140,11 @@ describe("прокрутка: проверки модели (карточка 18
       const m = s.media.find((x) => x.id === d.media)!;
       sc.elements![i] = { id: "dialog", scroll: "y", tiles: [m.id], x: d.x, y: d.y, w: m.w, h: m.h };
     });
-    has(warnings, "элемент dialog: изображение не длиннее рамки — прокручивать нечего");
-    expect(warnings.filter((w) => w.includes("лежит на прокручиваемом элементе dialog"))).toEqual([]);
+    has(warnings, `Элемент «dialog» ${ON}: изображение не длиннее рамки — прокручивать нечего`);
+    expect(warnings.filter((w) => w.includes("лежит на прокручиваемом элементе «dialog»"))).toEqual([]);
   });
 
   it("внутри прокрутки бывают только зоны: место поля с элементом-прокруткой", () => {
-    has(errorsOf((s) => { dirScene(s).fields![0].element = ROWS; }), `лежит в прокручиваемом элементе ${ROWS} — внутри прокрутки бывают только зоны`);
+    has(errorsOf((s) => { dirScene(s).fields![0].element = ROWS; }), `${ON} лежит в прокручиваемом элементе «${ROWS}»: внутри прокрутки бывают только зоны`);
   });
 });
