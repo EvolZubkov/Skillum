@@ -112,10 +112,11 @@
 .tb-simed-scroll__thumb:hover { background: #5b6270; }
 .tb-simed-clip { overflow: hidden; pointer-events: none; }
 .tb-simed-clip > * { position: absolute; box-sizing: border-box; }
-.tb-simed-tileseam { border-top: 2px dashed var(--ou-fg-muted); pointer-events: none; }
-.tb-simed-tileseam--x { border-top: 0; border-left: 2px dashed var(--ou-fg-muted); }
+.tb-simed-tileseam { border-top: 2px dashed var(--ou-info-default); pointer-events: none; }
+.tb-simed-tileseam--x { border-top: 0; border-left: 2px dashed var(--ou-info-default); }
 .tb-simed-tileseam > span { position: absolute; left: var(--ou-space-2); top: var(--ou-space-1); white-space: nowrap; }
-.tb-simed-seen { border: 2px solid var(--ou-info-default); pointer-events: none; }
+/* What the frame shows on the canvas, in the panorama laid whole (card 18.5). */
+.tb-simed-seen { border: 2px solid var(--ou-accent-default); background: color-mix(in srgb, var(--ou-accent-default) 6%, transparent); pointer-events: none; }
 /* The stitching windows (step 10, cards 18.6-18.8): the series, the panorama with its seams, the area on the first frame.
    264px keeps «1920 × 1200 · сдвиг 1200» on one line in Roboto beside a classic scrollbar of the list. */
 .tb-simed-stitch { display: grid; grid-template-columns: 264px minmax(0, 1fr) 280px; gap: var(--ou-space-6); align-items: start; }
