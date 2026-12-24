@@ -9,6 +9,7 @@ import { describe, it, expect } from "vitest";
 import type { Scenario } from "@shared/sim/contract";
 import { exampleFull } from "../../../../../tests/helpers/sim-example";
 import { sceneOf } from "../document/objects";
+import { setScrollAxis } from "../document/scroll-objects";
 import { cropPixels, cutFragment, insidePolygon, keyOut, shapeMask, type Pixels } from "../fragment/cut";
 import {
   canClose, clampFrame, fitPolygon, initialFrame, insertVertex, moveFrame, moveVertex, nudgeFrame, polygonBox, rectPolygon, removeVertex,
@@ -222,6 +223,16 @@ describe("откуда и куда (решения Э9-2, Э9-7, вопрос 1)
     expect(el).toMatchObject({ media: r.media, x: 480, y: 168, w: 400, h: 300 });
     // The old image stays in the gallery.
     expect(r.scenario.media.some((m) => m.id === "dir-dialog")).toBe(true);
+  });
+
+  it("у элемента, которому нечего прокручивать: вырезка из единственной плитки, прокрутка остаётся (карточка 18.3)", () => {
+    const s = setScrollAxis(exampleFull(), D, "form-dir", "dialog", "y")!;
+    const t = { kind: "element", device: D, scene: "form-dir", element: "dialog" } as const;
+    expect(fragmentSource(s, t)!.media.id).toBe("dir-dialog");
+    const r = placeFragment(s, t, shot, { x: 480, y: 168, w: 400, h: 300 })!;
+    const el = sceneOf(r.scenario, D, "form-dir")!.elements!.find((e) => e.id === "dialog")!;
+    expect(el).toMatchObject({ scroll: "y", tiles: [r.media], x: 480, y: 168, w: 400, h: 300 });
+    expect(el.media).toBeUndefined();
   });
 
   it("у элемента в масштабе: смещение и размер — в пикселях сцены", () => {
