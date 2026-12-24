@@ -43,6 +43,7 @@
 | `backends/fake.py` | Поддельный источник для тестов и демонстраций |
 | `__main__.py` | Точка входа; без консоли (`pythonw.exe`) пишет вывод в `recorder.log` рядом с настройками и показывает сбой окном сообщения |
 | `build.py` (рядом с пакетом) | Сборка поставки: `recorder.pyz`, ярлык Linux, урезанный embeddable Python для Windows |
+| `changelog.py` (рядом с пакетом) | Журнал изменений рекордера `CHANGELOG.md` из `git log` между тегами `sim-recorder/vX.Y.Z` |
 
 ## Запуск
 
@@ -90,7 +91,7 @@ python tools/sim-recorder/build.py --embed <папка>    embeddable уже р�
 | --- | --- | --- |
 | `recorder.pyz` | Linux, Windows с Python 3.9 и новее | `python3 recorder.pyz` |
 | `skillum-recorder.desktop` | Linux | Положить в одну папку с `recorder.pyz` и открыть; KDE спросит, доверять ли ярлыку. После первого запуска ярлык помнит папку, копию можно положить на рабочий стол |
-| `skillum-recorder-win.zip` | Windows без Python | Распаковать в любую папку, запустить `record.cmd` |
+| `skillum-recorder-win-X.Y.Z.zip` | Windows без Python | Распаковать в любую папку, запустить `record.cmd` |
 
 Embeddable Python 3.15 (amd64) берётся через Python Install Manager (`py install --target`), который проверяет
 подпись индекса python.org, и кладётся в `out/sim-recorder/cache/`. Сборка для Windows поэтому идёт на Windows.
@@ -111,6 +112,33 @@ docker exec simrec-kde python3 /w/tools/sim-recorder/acceptance/x11_gui_walkthro
 
 На Windows поставка запускается без Python в `PATH` и без переменных `PYTHON*`. Файл `python315._pth` и так
 отгораживает её от установленного Python и реестра.
+
+## Выпуск
+
+У рекордера свой номер версии, свои теги и свой журнал, независимые от продукта (спецификация, раздел 3, «Версии
+и выпуск»). Ради рекордера продукт не выпускается. Версия рекордера — `__version__` в
+`skillum_recorder/__init__.py`: третья цифра растёт с исправлениями, вторая с новыми возможностями без смены
+формата, первая с новым форматом бандла. `FORMAT_VERSION` меняется только при несовместимой правке схемы и
+только вместе с первой цифрой.
+
+Порядок выпуска, на `main`:
+
+1. Поднять `__version__` в `skillum_recorder/__init__.py`.
+2. Закоммитить: `chore(sim-recorder): версия X.Y.Z`.
+3. Поставить тег `sim-recorder/vX.Y.Z` на этот коммит и отправить его: `git push origin sim-recorder/vX.Y.Z`.
+4. Записать журнал: `npm run sim:recorder:changelog` пишет `tools/sim-recorder/CHANGELOG.md`, закоммитить его как
+   `chore(sim-recorder): журнал X.Y.Z`. Коммиты типа `chore` в журнал не попадают.
+5. Собрать поставку: `npm run sim:recorder:build`, на Windows.
+6. Создать релиз на теге с текстом из журнала:
+
+```text
+python tools/sim-recorder/changelog.py --notes X.Y.Z > out/sim-recorder/notes.md
+gh release create sim-recorder/vX.Y.Z out/sim-recorder/recorder.pyz out/sim-recorder/skillum-recorder-win-X.Y.Z.zip out/sim-recorder/skillum-recorder.desktop --title "Рекордер прохода X.Y.Z" --notes-file out/sim-recorder/notes.md
+```
+
+Версия стоит только в имени архива для Windows. `recorder.pyz` не переименовывается: ярлык Linux ищет файл с этим
+именем. `changelog.py --next X.Y.Z --print` показывает будущий раздел журнала до тега. Генератор журнала продукта
+берёт только теги вида `vX.Y.Z`, теги рекордера он пропускает.
 
 ## Приёмка на Windows
 

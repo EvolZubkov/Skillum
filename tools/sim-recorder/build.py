@@ -4,8 +4,10 @@ What is built (spec ``docs/specs/sim-scenario/recorder.md``, section 3):
 
 - ``recorder.pyz`` — a ``zipapp`` of ``skillum_recorder`` sources, runs on any Python 3.9+;
 - ``skillum-recorder.desktop`` — the Linux launcher, put next to ``recorder.pyz``;
-- ``skillum-recorder-win.zip`` — the Windows delivery without an installed Python: the
-  official embeddable Python (amd64), trimmed, plus ``recorder.pyz`` and ``record.cmd``.
+- ``skillum-recorder-win-X.Y.Z.zip`` — the Windows delivery without an installed Python:
+  the official embeddable Python (amd64), trimmed, plus ``recorder.pyz`` and ``record.cmd``.
+  Only this file carries the recorder's version in its name: the Linux launcher looks for
+  ``recorder.pyz`` by that exact name.
 
 The embeddable runtime comes from the Python Install Manager (``py install --target``),
 which checks the signature of the python.org index; it is cached in
@@ -46,6 +48,7 @@ import zipapp
 import zipfile
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
+from skillum_recorder import __version__
 from skillum_recorder.shortcut import desktop_text
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -323,6 +326,11 @@ def kb(size: int) -> str:
 # -- main -------------------------------------------------------------------------------------
 
 
+def win_zip_name(version: str = __version__) -> str:
+    """The file name of the Windows delivery: ``skillum-recorder-win-X.Y.Z.zip``."""
+    return "skillum-recorder-win-%s.zip" % version
+
+
 def main(argv: Optional[Iterable[str]] = None) -> int:
     """Build the delivery and print what was built and how large it is."""
     parser = argparse.ArgumentParser(description="Сборка поставки рекордера прохода")
@@ -345,7 +353,10 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
     shutil.copyfile(pyz, os.path.join(runtime, "recorder.pyz"))
     with open(os.path.join(runtime, "record.cmd"), "w", encoding="ascii", newline="") as stream:
         stream.write(RECORD_CMD)
-    archive = os.path.join(args.out, "skillum-recorder-win.zip")
+    for old in os.listdir(args.out):  # an archive of another version must not be uploaded by mistake
+        if re.fullmatch(r"skillum-recorder-win(-\d+\.\d+\.\d+)?\.zip", old):
+            os.remove(os.path.join(args.out, old))
+    archive = os.path.join(args.out, win_zip_name())
     _, failed = probe(runtime, HERE, recorder_modules())
     if failed:
         raise SystemExit("Урезанная среда не импортирует модули рекордера:\n" + "\n".join(failed))

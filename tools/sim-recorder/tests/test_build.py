@@ -15,6 +15,12 @@ import zipfile
 import build
 
 
+class NameTest(unittest.TestCase):
+    def test_only_the_windows_archive_carries_the_version(self) -> None:
+        self.assertEqual(build.win_zip_name("0.2.0"), "skillum-recorder-win-0.2.0.zip")
+        self.assertRegex(build.win_zip_name(), r"^skillum-recorder-win-\d+\.\d+\.\d+\.zip$")
+
+
 class PyzTest(unittest.TestCase):
     def test_pyz_holds_sources_only_and_runs(self) -> None:
         with tempfile.TemporaryDirectory() as out:

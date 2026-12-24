@@ -111,6 +111,15 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(self.surface.picker["state"], PICK)
         self.assertIsNone(self.surface.panel)
 
+    def test_the_picker_warns_when_the_system_gives_no_input(self) -> None:
+        self.backend = FakeBackend(script())
+        self.backend.has_input = False
+        self.surface = Recorded()
+        Controller(self.backend, self.surface, SessionOptions(), self.dir, Settings(), self.saved.append, "тест").start()
+        self.assertEqual(self.surface.picker["banner"]["title"], "Мышь и клавиатура не записываются")
+        self.make()  # a system with input: no banner
+        self.assertNotIn("banner", self.surface.picker)
+
     def test_cancel_on_the_first_picker_quits(self) -> None:
         c = self.make()
         c.key("Escape")

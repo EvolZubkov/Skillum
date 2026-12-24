@@ -159,7 +159,8 @@ class Controller:
         self._save_settings = save_settings
         self.name = name
         self.model = UiModel(settings, busy_hotkeys=backend.busy_hotkeys(), strip_for_screen=strip,
-                             layout_toggle=backend.hotkey_conflict())
+                             layout_toggle=backend.hotkey_conflict(),
+                             no_input=not getattr(backend, "has_input", True))
         self.recorder: Optional[Recorder] = None
         self.bundle: Optional[BundleInfo] = None
         self._build: Optional[threading.Thread] = None
