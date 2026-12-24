@@ -3,7 +3,10 @@
 On Windows (stage R4) and in an X11 session (stage R5) the recorder opens its interface:
 the picker over a frozen screen, then the floating panel. ``--no-gui`` uses the terminal
 mode: the target window is chosen by pointing at it and pressing Enter in the terminal or
-the "snap" hotkey. On a system without a platform layer the command exits with code 2.
+the "snap" hotkey. In a Wayland session the recorder runs in the reduced mode from a
+terminal (whole screen through ``spectacle``, no input); launched from the menu there, it
+explains that in a system dialog. On a system without a platform layer the command exits
+with code 2.
 ``--fake`` replays a script instead of the screen (tests and demos).
 
 Module: skillum_recorder.cli
@@ -12,6 +15,7 @@ Module: skillum_recorder.cli
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import sys
 import threading
 from typing import List, Optional, TextIO
@@ -42,6 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-gui", action="store_true", help="терминальный режим")
     parser.add_argument("--recover", action="store_true", help="собрать бандлы из незавершённых записей и выйти")
     parser.add_argument("--fake", metavar="СЦЕНАРИЙ", help=argparse.SUPPRESS)
+    parser.add_argument("--shortcut", metavar="ЯРЛЫК", help=argparse.SUPPRESS)
     return parser
 
 
@@ -66,6 +71,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         The exit code.
     """
     args = build_parser().parse_args(argv)
+    if args.shortcut and sys.argv[0].endswith(".pyz"):
+        from .shortcut import remember_folder
+
+        # The launcher remembers where recorder.pyz is, so a copy on the desktop still works.
+        remember_folder(args.shortcut, sys.argv[0])
     out_dir = args.out or config.recordings_dir()
     if args.recover:
         for workdir in find_unfinished(out_dir):
@@ -83,6 +93,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return run_windows_gui(args, out_dir)
     if sys.platform.startswith("linux") and not args.no_gui and _x11_session():
         return run_x11_gui(args, out_dir)
+    if sys.platform.startswith("linux") and _wayland_session():
+        return run_wayland(args, out_dir)
     if args.region:
         print(REGION_NEEDS_GUI, file=sys.stderr)
         return 2
@@ -158,6 +170,67 @@ def _x11_session() -> bool:
     return session_type() == "x11"
 
 
+def _wayland_session() -> bool:
+    from .backends.x11 import session_type
+
+    return session_type() == "wayland"
+
+
+def _has_terminal() -> bool:
+    stdin = sys.stdin
+    try:
+        return bool(stdin is not None and stdin.isatty())
+    except (AttributeError, ValueError):
+        return False
+
+
+def _tell(text: str, terminal: bool) -> None:
+    """Print a refusal; without a terminal (a launch from the menu) show it in a dialog too."""
+    print(text, file=sys.stderr)
+    if not terminal:
+        from .backends.wayland import show_message
+
+        show_message(text)
+
+
+def run_wayland(args: argparse.Namespace, out_dir: str) -> int:
+    """Record the whole screen in the reduced mode of a Wayland session.
+
+    Only from a terminal: there is no interface and no hotkeys, Enter or Ctrl+C in the
+    terminal ends the recording. Launched from the menu, the recorder says so in a dialog.
+
+    Args:
+        args: Parsed arguments; ``--region`` and the input switches have no effect here.
+        out_dir: Folder of recordings.
+
+    Returns:
+        The exit code: 0 after a recording, 2 when it cannot be made here.
+    """
+    from .backends.wayland import WaylandBackend, find_spectacle
+
+    terminal = _has_terminal()
+    tool = find_spectacle()
+    if tool is None:
+        _tell(WAYLAND_NOTICE, terminal)
+        return 2
+    if not terminal:
+        _tell(WAYLAND_TERMINAL_NOTICE, terminal)
+        return 2
+    backend = WaylandBackend(tool)
+    try:
+        if backend.grab() is None:
+            print("Не удалось снять экран: %s. %s" % (backend.error, WAYLAND_NOTICE), file=sys.stderr)
+            return 2
+        print(WAYLAND_REDUCED_NOTICE)
+        if args.region:
+            print("На Wayland область не выбрать, записывается весь экран.")
+        options = dataclasses.replace(options_from(args), clicks=False, keys=False, text=False)
+        run_terminal(backend, options, out_dir, args.name, args.poll)
+    finally:
+        backend.close()
+    return 0
+
+
 def run_x11_gui(args: argparse.Namespace, out_dir: str) -> int:
     """Record with the interface in an X11 session; the switches preset the picker.
 
@@ -225,19 +298,29 @@ def open_backend(args: argparse.Namespace):
             except (OSError, ImportError) as error:
                 print("Не удалось подключиться к X11: %s" % error, file=sys.stderr)
                 return None
-        if session == "wayland":
-            print(WAYLAND_NOTICE, file=sys.stderr)
-            return None
         print("Не найден графический сеанс: нет переменной DISPLAY.", file=sys.stderr)
         return None
     print("Съёмка на этой системе не поддерживается. Доступен только сценарий: --fake.", file=sys.stderr)
     return None
 
 
-#: Wayland until the reduced mode is ready.
+#: Wayland without ``spectacle``: nothing to capture the screen with.
 WAYLAND_NOTICE = (
     "Сеанс Wayland: окна других программ и ввод недоступны. Выйдите из системы и выберите на экране входа "
     "сеанс «Plasma» (X11)."
+)
+#: Wayland, launched from the menu: the reduced mode needs a terminal to be ended from.
+WAYLAND_TERMINAL_NOTICE = (
+    "Сеанс Wayland: окна других программ и ввод недоступны. Для полной записи выйдите из системы и выберите "
+    "на экране входа сеанс «Plasma» (X11). Урезанная запись (весь экран, без мыши и клавиатуры) запускается "
+    "из терминала: python3 recorder.pyz"
+)
+#: Wayland, the reduced mode has started.
+WAYLAND_REDUCED_NOTICE = (
+    "Сеанс Wayland, урезанный режим: снимается весь экран примерно дважды в секунду, мышь и клавиатура "
+    "не записываются, кадры берутся по сигналам «Экран успокоился» и «Таймер». Терминал тоже попадает в кадры, "
+    "поэтому время и число кадров здесь не обновляются. Для полной записи выйдите из системы и выберите сеанс "
+    "«Plasma» (X11)."
 )
 
 
