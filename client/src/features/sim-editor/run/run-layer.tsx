@@ -10,6 +10,9 @@
  * «Показать зоны» and «Начать заново». When the run ends the player shows no dialog of its own: the result card
  * «Прогон завершён» stands over the protocol instead (Э5-6).
  *
+ * Step 10 (card 18.12): from the first series of scrolling in the protocol until the run ends, the note «Серия
+ * прокрутки — одно действие» stands over the protocol — what closes a series and what it costs.
+ *
  * Nothing of the run reaches the scenario, the database or the analytics: the protocol leaves the window only as
  * the Excel file of «Выгрузить протокол в Excel», built by the server from the same rows (Э5-8).
  *
@@ -21,10 +24,10 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FileSpreadsheet } from "lucide-react";
-import { Button, Card, DataGrid, IconButton, Select, Switch, Tag, Text, type DataGridColumn } from "@skillum/ui-kit";
+import { Banner, Button, Card, DataGrid, IconButton, Select, Switch, Tag, Text, type DataGridColumn } from "@skillum/ui-kit";
 import type { Scenario, SimEvent, SimResult } from "@shared/sim/contract";
 import { mountPlayer, type MountedPlayer } from "@shared/sim/player";
-import { attributeWrites, protocolRows, protocolTime, withWriteRows } from "@shared/sim/protocol-rows";
+import { attributeWrites, protocolRows, protocolTime, scrollSeriesNote, withWriteRows } from "@shared/sim/protocol-rows";
 import { isRunAction } from "@shared/sim/run-protocol";
 import { playable } from "@shared/sim/variant";
 import { Icon } from "../window/icons";
@@ -132,6 +135,9 @@ export function RunLayer(p: RunLayerProps) {
   const actions = events.filter(isRunAction).length;
   const misses = events.filter((e) => e.type === "miss").length;
   const hints = events.filter((e) => e.type === "hint").length;
+  // «Серия прокрутки — одно действие» (card 18.12): with the first series in the protocol, it explains the row just
+  // written; a scenario without scrolling never shows it. The result takes its place when the run ends.
+  const scrolled = !result && events.some((e) => e.type === "scroll");
   const elapsed = result ? result.durationMs : now - startedAt;
   const sceneTitle = p.scene ? view.scenes.find((s) => s.id === p.scene)?.title ?? p.scene : null;
 
@@ -224,6 +230,16 @@ export function RunLayer(p: RunLayerProps) {
                 </div>
               </div>
             </Card>
+          )}
+          {scrolled && (
+            <Banner
+              tone="info"
+              size="sm"
+              role="note"
+              icon={<Icon name="arrow-down-up" size={16} />}
+              title="Серия прокрутки — одно действие"
+              description={scrollSeriesNote(view.settings.costs)}
+            />
           )}
           <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
             <h2 className="ou-text ou-text--heading-s">Протокол</h2>
