@@ -18,7 +18,8 @@
  *
  * A zone in a scrolling element (step 10) is outlined where it stands on the stage now, clipped by the frame; a zone
  * hidden by the scrolling outlines the frame instead and says where to scroll. The hint scrolls nothing itself, and a
- * shown hint follows the scrolling (`refreshHint`).
+ * shown hint follows the scrolling (`refreshHint`). The bubble of such a hint stands beside the frame, not under it
+ * (`hintBubblePlace`, card 18.13): under a tall list it would cover the buttons of the window the list is in.
  *
  * Pure and framework-free.
  */
@@ -37,6 +38,8 @@ export interface HintMark {
   text: string;
   /** The frame that clips the outline: a zone seen in a scrolling element. */
   clip?: Box;
+  /** The zone is hidden by scrolling: the outline is the frame of its scrolling element (card 18.13). */
+  scrolled?: true;
 }
 
 /** What a hint draws of a zone now: where it stands on the stage and how it stands against a scrolling frame. */
@@ -124,9 +127,50 @@ function zoneMark(z: Zone, c?: HintContext): HintMark {
   if (v.side !== "seen" && v.frame) {
     const words = scrollWords(v.side, v.axis ?? "y");
     const hint = z.hint?.trim();
-    return { target, box: { ...v.frame }, shape: { ...v.frame }, text: hint ? `${hint.replace(/[.!?…]+$/, "")}. ${words}` : words };
+    return { target, box: { ...v.frame }, shape: { ...v.frame }, text: hint ? `${hint.replace(/[.!?…]+$/, "")}. ${words}` : words, scrolled: true };
   }
   return { target, box: boundsOf(v.shape), shape: v.shape, text: z.hint ?? "", ...(v.frame ? { clip: { ...v.frame } } : {}) };
+}
+
+/** Where the bubble of a hint stands on the stage, stage pixels: a `top` or a `bottom`, and its widest text. */
+export interface BubblePlace {
+  left: number;
+  top?: number;
+  bottom?: number;
+  /** The widest the text may be: the room beside a scrolling frame, else the bubble's own limit. */
+  maxWidth: number;
+}
+
+/** The bubble of a hint: the widest text, its horizontal padding, its usual height and its gap to the outline. */
+export const HINT_BUBBLE = { text: 520, padding: 40, height: 160, gap: 16, minText: 320 } as const;
+
+/**
+ * Where the bubble of a hint stands. Under its first outline, or over it when there is no room below; a hint in words
+ * only — at the top centre. A zone hidden by scrolling outlines the whole frame of its list (card 18.13): the bubble
+ * then stands beside the frame at its top — to the right when there is room, else to the left — and narrows to the
+ * room, but not below {@link HINT_BUBBLE}`.minText`; with no room on either side it falls back to the rule above.
+ *
+ * @param mark - The first outline of the hint, if any.
+ * @param stage - The size of the stage.
+ * @returns The place.
+ */
+export function hintBubblePlace(mark: HintMark | undefined, stage: { w: number; h: number }): BubblePlace {
+  const { text, padding, height, gap, minText } = HINT_BUBBLE;
+  if (!mark) return { left: Math.max(0, stage.w / 2 - text / 2), top: 24, maxWidth: text };
+  const b = mark.box;
+  if (mark.scrolled) {
+    const top = Math.max(0, Math.min(b.y, stage.h - height));
+    const right = stage.w - gap - (b.x + b.w + gap);
+    const left = b.x - gap - gap;
+    if (right - padding >= minText) return { left: b.x + b.w + gap, top, maxWidth: Math.min(text, right - padding) };
+    if (left - padding >= minText) {
+      const w = Math.min(text, left - padding);
+      return { left: b.x - gap - (w + padding), top, maxWidth: w };
+    }
+  }
+  const below = b.y + b.h + gap;
+  const left = Math.max(0, Math.min(b.x, stage.w - (text + 20)));
+  return below + height < stage.h ? { left, top: below, maxWidth: text } : { left, bottom: stage.h - b.y + gap, maxWidth: text };
 }
 
 /** Is a zone one the hint may point at: shown, and — a zone in a scrolling element — wherever it is scrolled. */
