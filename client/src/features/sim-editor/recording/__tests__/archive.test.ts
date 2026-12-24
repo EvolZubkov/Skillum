@@ -7,13 +7,21 @@
 import { describe, expect, it } from "vitest";
 import JSZip from "jszip";
 import { fileRefusal, isPng, openRecording, refusalText, type RecordingRefusal } from "../archive";
+import { sampleRecording } from "./sample";
 
 /** A minimal PNG: the signature and an IHDR chunk header are enough for {@link isPng}. */
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
 
-/** A description with the given frames; the other fields are irrelevant here (task Р3 checks them). */
+/**
+ * A valid description whose frames are the given files (ids 1, 2, …), without events; or with `frames` replaced as is
+ * when it is not a list of file names.
+ */
 function description(frames: unknown, extra: Record<string, unknown> = {}): Record<string, unknown> {
-  return { format: "skillum.sim-recording", version: 1, recorder: "0.3.0", frames, events: [], ...extra };
+  const base = sampleRecording();
+  const list = Array.isArray(frames)
+    ? frames.map((f, i) => ({ ...base.frames[0], id: i + 1, file: (f as { file: string }).file }))
+    : frames;
+  return { ...base, events: [], frames: list, ...extra };
 }
 
 /** Build a ZIP from a map of paths to contents and return its bytes. */
@@ -123,12 +131,23 @@ describe("openRecording", () => {
     });
   });
 
-  it("пустой список кадров — «В записи нет кадров»; не список — дело проверки схемы", async () => {
+  it("пустой список кадров — «В записи нет кадров»; не список — ошибка схемы", async () => {
     expect(await refusalOf(await zipOf({ "recording.json": JSON.stringify(description([])) }))).toEqual({
       kind: "no-frames",
     });
-    const r = await openRecording(await zipOf({ "recording.json": JSON.stringify(description("кадры")) }));
-    expect(r.ok && r.archive.missing).toEqual([]);
+    expect(await refusalOf(await zipOf({ "recording.json": JSON.stringify(description("кадры")) }))).toEqual({
+      kind: "invalid",
+      problem: "frames: ожидается список",
+    });
+  });
+
+  it("описание не по схеме — отказ с первым местом и причиной", async () => {
+    const d = sampleRecording() as unknown as { frames: { size: { w: unknown } }[] };
+    d.frames[1].size.w = 0;
+    expect(await refusalOf(await zipOf({ "recording.json": JSON.stringify(d) }))).toEqual({
+      kind: "invalid",
+      problem: "frames › [2] › size › w: 0 меньше 1",
+    });
   });
 });
 
@@ -162,6 +181,9 @@ describe("refusalText", () => {
     expect(refusalText({ kind: "no-description" }, "0.3.0").title).toBe("Файл записи повреждён: нет описания записи");
     expect(refusalText({ kind: "scenario-archive" }, "0.3.0").title).toBe(
       "Это архив сценария: загрузите его через „Файл › Загрузить…“",
+    );
+    expect(refusalText({ kind: "invalid", problem: "frames › [2] › size › w: 0 меньше 1" }, "0.3.0").title).toBe(
+      "Запись повреждена: recording.json не прошёл проверку — frames › [2] › size › w: 0 меньше 1",
     );
     expect(refusalText({ kind: "old-recorder" }, "0.3.0").detail).toBe(
       "Скачайте рекордер в справке и запишите проход заново",

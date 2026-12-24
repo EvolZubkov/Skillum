@@ -11,14 +11,15 @@
  * - {@link openRecording} looks at the CONTENT only and does not depend on the extension, so the recordings of the
  *   acceptance runs stay test samples whatever they are called. It refuses a file that is not a ZIP, a ZIP without a
  *   description of the recording, a description of another format version (card 19.56) and a description without
- *   frames (decision 10).
+ *   frames (decision 10). A description that does not fit the schema is refused with its first problem (card 19.56,
+ *   task Р3, `./schema`).
  *
- * The description comes back raw: its validation against the schema is task Р3. The frames are not unpacked up front:
- * {@link RecordingArchive.frame} reads one on demand. A frame named in the description but absent from the archive, or
+ * The frames are not unpacked up front: {@link RecordingArchive.frame} reads one on demand. A frame named in the description but absent from the archive, or
  * whose bytes are not a PNG, is not a refusal — the import takes the recording, the frame gets the role «Пропустить»
  * and a line in the report (decision 10, cards 19.56 and 19.57).
  */
 import JSZip from "jszip";
+import { checkDescription, type Recording } from "./schema";
 
 /** The format identifier a recording description carries in `format`. */
 export const RECORDING_FORMAT = "skillum.sim-recording";
@@ -45,7 +46,8 @@ const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
  * - `not-zip` — the bytes do not open as a ZIP;
  * - `no-description` — no `recording.json`, it is not JSON or its `format` is not {@link RECORDING_FORMAT};
  * - `other-version` — the format is ours, the version is not {@link RECORDING_VERSION};
- * - `no-frames` — the description reads, but its frame list is empty (the participant stopped at once).
+ * - `no-frames` — the description reads, but its frame list is empty (the participant stopped at once);
+ * - `invalid` — the description does not fit the schema.
  */
 export type RecordingRefusal =
   | { kind: "unknown-file" }
@@ -60,7 +62,12 @@ export type RecordingRefusal =
       /** The `recorder` of the description when it is a string, else null. */
       recorder: string | null;
     }
-  | { kind: "no-frames" };
+  | { kind: "no-frames" }
+  | {
+      kind: "invalid";
+      /** The first problem the schema check found: its place and reason. */
+      problem: string;
+    };
 
 /** Why a frame of the description cannot be used: the file is not in the archive, or it is not a PNG. */
 export type FrameProblem = "missing" | "not-png";
@@ -68,13 +75,10 @@ export type FrameProblem = "missing" | "not-png";
 /** One frame read from the archive. */
 export type FrameBytes = { ok: true; bytes: Uint8Array } | { ok: false; problem: FrameProblem };
 
-/** An opened recording: the raw description and access to the frames. */
+/** An opened recording: the checked description and access to the frames. */
 export interface RecordingArchive {
-  /**
-   * The parsed `recording.json`. Only `format`, `version` and a non-empty `frames` array are checked here; the rest is
-   * validated by the schema (task Р3).
-   */
-  description: Record<string, unknown>;
+  /** The parsed `recording.json`, checked against the schema. */
+  description: Recording;
   /**
    * The files named by `frames[].file` that the archive does not hold, in the order of the description. Known without
    * reading a single frame, so the report can count them at once.
@@ -162,18 +166,18 @@ export async function openRecording(data: Blob | ArrayBuffer | Uint8Array): Prom
       refusal: { kind: "other-version", version: d.version, recorder: typeof d.recorder === "string" ? d.recorder : null },
     };
   }
-  // A list that is not an array is a schema error (task Р3), not «no frames».
+  // A list that is not an array is a schema error, not «no frames».
   if (Array.isArray(d.frames) && d.frames.length === 0) return { ok: false, refusal: { kind: "no-frames" } };
+  const checked = checkDescription(d);
+  if (!checked.ok) return { ok: false, refusal: { kind: "invalid", problem: checked.problems[0] } };
+  const recording = checked.recording;
 
-  const files = Array.isArray(d.frames)
-    ? d.frames.map((f) => (f && typeof f === "object" ? (f as Record<string, unknown>).file : undefined))
-    : [];
-  const missing = files.filter((f): f is string => typeof f === "string" && !hasFile(zip, f));
+  const missing = recording.frames.map((f) => f.file).filter((f) => !hasFile(zip, f));
 
   return {
     ok: true,
     archive: {
-      description: d,
+      description: recording,
       missing,
       async frame(file: string): Promise<FrameBytes> {
         if (!hasFile(zip, file)) return { ok: false, problem: "missing" };
@@ -245,5 +249,7 @@ export function refusalText(refusal: RecordingRefusal, platformRecorder: string)
     }
     case "no-frames":
       return { title: "В записи нет кадров: запишите проход заново", detail: null };
+    case "invalid":
+      return { title: `Запись повреждена: recording.json не прошёл проверку — ${refusal.problem}`, detail: null };
   }
 }
