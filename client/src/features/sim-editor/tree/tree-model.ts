@@ -15,6 +15,7 @@
  */
 import type { ConsoleDef, FieldDef, FieldPlacement, Scenario, Scene, Variant } from "@shared/sim/contract";
 import { focusOrder } from "@shared/sim/focus";
+import { isShortScroll } from "@shared/sim/scroll";
 import { selectionKey, type Selection } from "../document/selection";
 import { goalCheckName } from "../document/goal";
 import { shotMismatch } from "../document/devices";
@@ -180,14 +181,18 @@ function sceneChildren(s: Scenario, v: Variant, sc: Scene): TreeItem[] {
     const sel: Selection = { kind: "zone", device: v.id, scene: sc.id, zone: z.id };
     return { key: selectionKey(sel), sel, label: z.title ?? z.id, icon: "mouse-pointer-click", hidden: z.hidden === true, menu: true };
   };
+  const lib = new Map(s.media.map((m) => [m.id, m]));
   const elRows = elements.map((e, i): TreeItem => {
     const sel: Selection = { kind: "element", device: v.id, scene: sc.id, element: e.id };
     // A scrolling element (step 10) carries the sign of its axis instead of a thumbnail; its zones inside lie under it.
+    // With nothing to scroll (card 18.3) it keeps the thumbnail of its only tile, as a plain element.
     const bound = zones.filter((z) => z.element === e.id || z.in === e.id).map(zoneRow);
-    const scroll = e.scroll !== undefined ? (e.scroll === "y" ? "прокрутка по вертикали" : "прокрутка по горизонтали") : undefined;
+    const short = isShortScroll(e, lib);
+    const scroll = e.scroll !== undefined && !short ? (e.scroll === "y" ? "прокрутка по вертикали" : "прокрутка по горизонтали") : undefined;
+    const picture = short ? e.tiles![0] : e.media;
     return {
       key: selectionKey(sel), sel, label: e.id, mono: true,
-      ...(scroll ? { icon: e.scroll === "y" ? "arrow-down-up" : "arrow-left-right", iconTip: `${e.id} · ${scroll}` } : { thumb: s.media.find((m) => m.id === e.media)?.file }),
+      ...(scroll ? { icon: e.scroll === "y" ? "arrow-down-up" : "arrow-left-right", iconTip: `${e.id} · ${scroll}` } : { thumb: picture !== undefined ? lib.get(picture)?.file : undefined }),
       meta: bound.length ? `зон ${bound.length}` : undefined, menu: true,
       ...(i === 0 ? { locked: true } : { hidden: e.hidden === true }),
       ...(bound.length ? { children: bound, open: true } : {}),

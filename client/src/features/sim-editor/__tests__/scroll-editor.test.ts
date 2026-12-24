@@ -8,7 +8,7 @@ import { describe, it, expect } from "vitest";
 import type { Scenario, Scene, Zone } from "@shared/sim/contract";
 import { emptyScenario } from "@shared/sim/presets";
 import { loadScreenshots } from "../document/commands";
-import { addZone, boundTo, copyObjects, deleteObjects, duplicateObjects, moveObjects, pasteObjects, remapRefs } from "../document/objects";
+import { addZone, boundTo, copyObjects, deleteObjects, duplicateObjects, moveObjects, pasteObjects, remapRefs, setFrame } from "../document/objects";
 import {
   addScrollElement, axisChangeable, longAxis, longFrame, placeZoneIn, scrollElementWithNew, setScrollAxis, setScrollStart,
   setTiles, stitchedWithNew, tileSpans, wholeRange, zonesIn,
@@ -17,7 +17,8 @@ import {
   dragThumb, positionText, revealIn, runStaged, scrollersOf, scrollView, stagedDoc, thumbOf, viewKey,
 } from "../canvas/scroll-stage";
 import { dragDocument } from "../canvas/gesture";
-import { isScrolling } from "@shared/sim/scroll";
+import { isScrolling, isShortScroll } from "@shared/sim/scroll";
+import { buildTree, rowOf } from "../tree/tree-model";
 import { replacedPanoramaText } from "../media/replace";
 
 const D = "monitor-wuxga";
@@ -82,6 +83,22 @@ describe("прокручиваемый элемент: команды (карт�
     expect(axisChangeable(scene(s).elements![1])).toBe(true);
     s = setScrollAxis(s, D, S1, "list", "x")!;
     expect(scene(s).elements![1].scroll).toBe("x");
+  });
+  it("прокручивать нечего: одна плитка не длиннее рамки — в дереве миниатюра, а не знак прокрутки (карточка 18.3)", () => {
+    let s = base();
+    scene(s).elements!.push({ id: "list", media: "list", x: 480, y: 300 });
+    s = setScrollAxis(s, D, S1, "list", "y")!;
+    const lib = new Map(s.media.map((m) => [m.id, m]));
+    expect(isShortScroll(scene(s).elements![1], lib)).toBe(true);
+    const row = (x: Scenario) => rowOf(buildTree(x), { kind: "element", device: D, scene: S1, element: "list" })!;
+    expect(row(s)).toMatchObject({ thumb: "/f/l" });
+    expect(row(s).icon).toBeUndefined();
+    // A frame shorter than the image: now there is something to scroll.
+    const longer = setFrame(s, D, S1, { kind: "element", id: "list" }, { x: 480, y: 300, w: 960, h: 144 })!;
+    expect(isShortScroll(scene(longer).elements![1], lib)).toBe(false);
+    expect(row(longer).icon).toBe("arrow-down-up");
+    // A panorama of several tiles is never shown as a plain element.
+    expect(isShortScroll(scene(withList()).elements![1], lib)).toBe(false);
   });
   it("ось панорамы из нескольких плиток не меняется", () => {
     const s = withList();

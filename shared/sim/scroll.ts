@@ -122,6 +122,20 @@ export function maxScroll(el: ScrollingElement, p: Panorama): number {
 }
 
 /**
+ * Is there nothing to scroll (card 18.3): a scrolling element of one tile whose panorama is not longer than the frame.
+ * The editor shows such an element as a plain one with a warning; the player shows it as it is.
+ *
+ * @param el - A scene element.
+ * @param media - The library by id.
+ * @returns `true` for a scrolling element with nothing to scroll.
+ */
+export function isShortScroll(el: SceneElement, media: ReadonlyMap<string, MediaItem>): boolean {
+  if (!isScrolling(el) || el.tiles.length !== 1) return false;
+  const p = panoramaOf(el, media);
+  return p !== null && maxScroll(el, p) === 0;
+}
+
+/**
  * A scroll position kept within the panorama.
  *
  * @param pos - The position asked for.

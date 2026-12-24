@@ -847,13 +847,14 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
     const own = selected && single?.kind === "element" && hasHandles(scene, single) ? <span style={boxStyle(f)}>{handles(f)}</span> : null;
     const host = scrollers.get(el.id);
     if (host) {
-      // The selected scrolling element carries its tag above the frame, outside the frame's clip (card 18.2).
-      const ownScroll = own ? (
+      // The selected scrolling element carries its tag above the frame, outside the frame's clip (card 18.2); with nothing
+      // to scroll it is drawn as a plain element: no tag, no pale panorama (card 18.3).
+      const ownScroll = own && host.max > 0 ? (
         <span style={boxStyle(f)}>
           <span className="tb-simed-zone__tag"><Tag tone="accent" size="s">{`${el.id} · прокрутка`}</Tag></span>
           {handles(f)}
         </span>
-      ) : null;
+      ) : own;
       return (
         <Fragment key={el.id}>
           <ScrollFrame
@@ -862,7 +863,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
             scale={scale}
             cls={marks.trim()}
             style={filter ? { filter } : undefined}
-            ghost={selected && !panoShown}
+            ghost={selected && !panoShown && host.max > 0}
             onScroll={panoShown ? undefined : (pos) => setSview((v) => scrollView(v, sceneId, host, pos))}
           />
           {ownScroll}
@@ -1043,7 +1044,9 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
   ) : null;
 
   // The scroll of the selected element, or of the element the selected zone lies in, under the canvas (card 18.2).
-  const capHost = panoShown ? undefined : single?.kind === "element" ? scrollers.get(single.id) : singleZone?.in !== undefined ? scrollers.get(singleZone.in) : undefined;
+  // Not shown when there is nothing to scroll (card 18.3).
+  const capFound = panoShown ? undefined : single?.kind === "element" ? scrollers.get(single.id) : singleZone?.in !== undefined ? scrollers.get(singleZone.in) : undefined;
+  const capHost = capFound && capFound.max > 0 ? capFound : undefined;
   const capY = capHost?.el.scroll === "y";
   // It stands in the row of the scene's summary, right after it, as in the sketch.
   const scrollCaption = capHost ? (

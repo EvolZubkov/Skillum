@@ -31,6 +31,9 @@ export interface FormFieldProps extends React.HTMLAttributes<HTMLDivElement> {
   children?: React.ReactNode;
 }
 
+/** The modifier of the message per tone: the stylesheet names the warning `--warn`, not `--warning`. */
+const MSG_MODIFIER: Record<Exclude<FormFieldTone, 'default'>, string> = { error: 'error', success: 'success', warning: 'warn' };
+
 export const FormField = forwardRef<HTMLDivElement, FormFieldProps>(
   ({
     label, description, required, optional, hint, error, success, tone,
@@ -64,7 +67,7 @@ export const FormField = forwardRef<HTMLDivElement, FormFieldProps>(
         <div className="ou-formfield__body">
           {children}
           {msg && (
-            <span className={cn('ou-formfield__msg', t !== 'default' && `ou-formfield__msg--${t}`)}>
+            <span className={cn('ou-formfield__msg', t !== 'default' && `ou-formfield__msg--${MSG_MODIFIER[t]}`)}>
               {msg}
             </span>
           )}
