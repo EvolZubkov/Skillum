@@ -3160,7 +3160,9 @@ ${ff('Открытие и закрытие', txt('Правый клик — 1; S
   }));
 
   // 18.12–18.13. The test run: the player scrolls the list; a series is one action with its length and cost.
-  const series = (t, dir, screens, via, cost) => [t, `Прокрутка «${PANO.name}» ${dir} · ${screens} экрана`, tag('прокрутка', 'neutral'), via, cost];
+  // The element is named by its id, as in the checks (card 18.11): an element has no title of its own, and the name
+  // of the panorama is only the prefix of its tiles' titles (card 18.12).
+  const series = (t, dir, screens, via, cost) => [t, `Прокрутка «${PANO.id}» ${dir} · ${screens} экрана`, tag('прокрутка', 'neutral'), via, cost];
   const RUN_ROWS = [
     ['0:00', `Вход: ${SCENE_TITLE.home}`, '', '', ''],
     ['0:03', '«Входящие»', tag('путь', 'accent'), 'мышь', '1'],
