@@ -3011,7 +3011,7 @@ ${kv([['Прокрутка', 'по вертикали — изображение
   // 18.6. Screenshots of a stitching series: picked from files or the gallery, ordered by name.
   const SHOTS = [...Array(11).keys()].map((k) => k * 360).concat([MAX_POS]);
   const shotName = (i) => `Справочник ${String(i + 1).padStart(2, '0')}.png`;
-  const shotRow = (i, o = {}) => `<div class="ou-file${o.off ? ' tb-simed-file--off' : ''}"><div class="ou-file__thumb ou-file__thumb--img"><img class="tb-simed-thumb" src="/docs/specs/sim-scenario/example/media/dir-dialog.png" alt="" /></div><div class="ou-file__main"><div class="ou-file__name">${shotName(i)}</div><div class="ou-file__meta">1920 × 1200${o.meta ? ` · ${o.meta}` : ''}</div>${o.warn ? tag(o.warn, 'warning') : ''}</div><div class="ou-file__actions">${o.warn ? ibtn('replace', 'Переснять: заменить файл кадра', { s: 'xs' }) : ''}${o.check === undefined ? ibtn('x', 'Убрать из серии') : chk('', o.check)}</div></div>`;
+  const shotRow = (i, o = {}) => `<div class="ou-file${o.off ? ' tb-simed-file--off' : ''}"><div class="ou-file__thumb ou-file__thumb--img"><img class="tb-simed-thumb" src="/docs/specs/sim-scenario/example/media/dir-dialog.png" alt="" /></div><div class="ou-file__main"><div class="ou-file__name">${o.name ?? shotName(i)}</div><div class="ou-file__meta">1920 × 1200${o.meta ? ` · ${o.meta}` : ''}</div>${o.warn ? tag(o.warn, 'warning') : ''}</div><div class="ou-file__actions">${o.warn ? ibtn('replace', 'Переснять: заменить файл кадра', { s: 'xs' }) : ''}${o.check === undefined ? ibtn('x', 'Убрать из серии') : chk('', o.check)}</div></div>`;
   add('scroll-stitch-pick', 'Ш10', 'прокрутка: скриншоты для склейки', state({
     id: 'scroll-stitch-pick', head: SCROLL_HEAD(), left: scrollLeft({ kind: 'el', id: PANO.id }),
     center: scrollCenter(0, { sel: true }), right: scrollElPanel(),
@@ -3019,7 +3019,7 @@ ${kv([['Прокрутка', 'по вертикали — изображение
       size: 'l', icon: 'images', tone: 'info', title: 'Собрать панораму из скриншотов', desc: `Для элемента «${PANO.id}» на сцене «${SCENE_TITLE[SCN]}»`,
       body: col(`${txt('Скриншоты одного экрана, снятые с прокруткой: каждый следующий — после прокрутки списка на часть, так, чтобы соседние кадры перекрывались. В сценарий попадёт только собранная панорама, сами скриншоты — нет', 'body-s')}
 <div class="ou-banner ou-banner--info ou-banner--sm" role="note"><span class="ou-banner__ico">${ic('info', 16)}</span><div class="ou-banner__body"><div class="ou-banner__desc">Перед съёмкой уведите указатель со списка и отключите уведомления: что попало на кадр внутри списка, попадёт в панораму</div></div></div>
-${row(`${btn('Добавить файлы', { v: 'secondary', s: 's', icon: 'upload' })}${btn('Из галереи', { v: 'ghost', s: 's', icon: 'images' })}${grow}${txt('по именам файлов · перетащите, чтобы изменить порядок', 'caption tone-muted')}`)}
+${row(`${btn('Добавить файлы', { v: 'secondary', s: 's', icon: 'upload' })}${btn('Из галереи', { v: 'ghost', s: 's', icon: 'images' })}${grow}${txt('порядок найдёт склейка по содержимому · перетащите, чтобы задать свой', 'caption tone-muted')}`)}
 <div class="tb-simed-shotlist">${SHOTS.map((_, i) => shotRow(i)).join('')}</div>
 ${kv([['Скриншотов', String(SHOTS.length)], ['Ось склейки', 'определится по кадрам: по вертикали или по горизонтали']])}`, 4),
       foot: `${btn('Отмена', { go: 'scroll-element' })}${btn('Склеить', { v: 'primary', icon: 'arrow-right', go: 'scroll-stitch' })}`,
@@ -3038,7 +3038,7 @@ ${ff('Ось', seg(['По вертикали', 'По горизонтали'], 0
 ${ff('Прокручиваемая область', `${xywh(PANO.frame)}${o.noShot ? '' : `<div class="tb-simed-stitchshot">${shot(0, { marks: true })}</div>`}<div class="ou-stack ou-stack--row ou-stack--gap-1 ou-stack--wrap">${tag('полоса прокрутки · меняется', 'warning')}${tag('заголовок таблицы · закреплён', 'info')}</div>`, { desc: 'Найдена по сдвигу строк, станет рамкой элемента. Полоса, закреплённый заголовок и мелкие изменения вне списка в склейку не входят' })}
 ${o.seam}`, 4);
   const stitchBody = (o) => `<div class="ou-lgrid ou-lgrid--gap-6 tb-simed-stitch" style="grid-template-columns:var(--wf-size-240) minmax(0,1fr) var(--wf-size-280);align-items:start">
-${col(`${txt(`Кадры · ${o.count}`, 'body-s w-semibold')}<div class="tb-simed-shotlist tb-simed-shotlist--tall">${o.frames}</div>`, 2)}
+${col(`${txt(`Кадры · ${o.count}`, 'body-s w-semibold')}${txt('по положению в панораме · перетащите, чтобы изменить порядок', 'caption tone-muted')}<div class="tb-simed-shotlist tb-simed-shotlist--tall">${o.frames}</div>`, 2)}
 ${col(`<div class="tb-simed-panoview tb-simed-panoview--dialog">${panoColumn({ seams: o.seams, zones: false, tilesCut: false, extra: o.extra })}</div>${row(`${zoomCtl('24 %', true)}${grow}${txt('швы тянут мышью', 'caption tone-muted')}`)}${txt(o.result, 'body-s w-semibold')}`, 2)}
 ${stitchSide(o)}
 </div>`;
@@ -3076,6 +3076,28 @@ ${stitchBody({
         result: 'Панорама не собрана: разрыв между кадрами 7 и 9',
       })}`,
       foot: `${btn('Отмена', { go: 'scroll-element' })}<span title="Сначала устраните разрыв между кадрами 7 и 9">${btn('Создать элемент', { v: 'primary', icon: 'check', dis: true })}</span>`,
+    }),
+  }));
+
+  // 18.15. A recorded series: file names do not follow the scroll, one frame was taken while the list was repainting.
+  // The list stands in the order the content gives; the torn frame keeps its found place but stays out of the stitch.
+  const REC = [1, 2, 4, 6, 5, 7, 8, 9, 10, 11, 13, 12];
+  const TORN = { after: 1, name: '0003.png' };
+  const recName = (n) => `${String(n).padStart(4, '0')}.png`;
+  const recFrames = SHOTS.map((p, i) => shotRow(i, { check: true, name: recName(REC[i]), meta: i === 0 ? 'первый' : `сдвиг ${p - SHOTS[i - 1]}` })
+    + (i === TORN.after ? shotRow(i, { off: true, check: false, name: TORN.name, warn: 'снят посреди перерисовки' }) : '')).join('');
+  add('scroll-stitch-order', 'Ш10', 'прокрутка: порядок по содержимому и рваный кадр', state({
+    id: 'scroll-stitch-order', head: SCROLL_HEAD(), left: scrollLeft({ kind: 'el', id: PANO.id }),
+    center: scrollCenter(0, { sel: true }), right: scrollElPanel(),
+    overlay: dialog({
+      size: 'xl', title: 'Склейка панорамы', desc: `${SHOTS.length + 1} скриншотов · ${SCENE_TITLE[SCN]} · элемент «${PANO.id}»`,
+      body: `<div class="ou-banner ou-banner--info ou-banner--sm" role="note"><span class="ou-banner__ico">${ic('info', 16)}</span><div class="ou-banner__body"><div class="ou-banner__desc">Кадры расставлены по содержимому: 0005 и 0006, 0012 и 0013 названы не в том порядке, в каком снимался список. Кадр 0003 снят посреди перерисовки — в склейку не взят</div></div></div>
+${stitchBody({
+        count: SHOTS.length + 1, frames: recFrames, seams: seamsOf(SHOTS, { names: REC.map((n) => `кадр ${recName(n).slice(0, 4)}`) }),
+        seam: ff(`Кадр ${TORN.name.slice(0, 4)}`, col(`${txt('Части кадра сдвинуты по-разному: левые колонки списка — на 360 px от кадра 0002, правая — на 324 px. Система перерисовывала список, пока снимался кадр, и в панораме строки разошлись бы', 'body-s')}${txt('Кадр не в склейке; отметка вернёт его, если он нужен', 'caption tone-muted')}`, 1)),
+        result: `Панорама ${PANO.w} × ${PANO.h} · плиток ${PANO.tiles.length} · около ${PANO.tiles.reduce((n, t) => n + t.kb, 0)} КБ`,
+      })}`,
+      foot: `${btn('Отмена', { go: 'scroll-element' })}${btn('Создать элемент', { v: 'primary', icon: 'check', go: 'scroll-element' })}`,
     }),
   }));
 
@@ -3199,7 +3221,7 @@ const SECTIONS = [
   ['Прогон', ['run-device', 'run', 'run-done', 'run-axes', 'run-research', 'route-record', 'run-context']],
   ['Изображения', ['images-open', 'images-drag', 'library', 'upload-drop', 'upload', 'library-view', 'library-small', 'library-menu', 'library-preview', 'library-folder', 'replace-menu', 'replace-size', 'fragment', 'fragment-menu', 'fragment-mark', 'library-move', 'replace-done', 'replace-gallery', 'library-folder-off', 'library-folder-synced', 'library-rename', 'images-folder-new', 'images-folder-menu', 'library-replaced', 'images-folder-delete', 'library-folder-paused', 'fragment-polygon', 'fragment-mark-size']],
   ['Консоли', ['consoles', 'console-commands', 'console-command', 'console-subcommand', 'console-pattern', 'console-graph', 'console-dict', 'console-dict-scope', 'console-graph-edge', 'console-graph-here', 'console-attr', 'console-print', 'console-ask', 'console-graph-route', 'console-graph-route-ms', 'console-place', 'console-checks', 'run-console-graph', 'run-console', 'run-console-usage', 'run-console-ask', 'run-console-tab', 'run-console-busy']],
-  ['Прокрутка', ['scroll-paste-long', 'scroll-element', 'scroll-element-short', 'scroll-zone', 'scroll-panorama', 'scroll-stitch-pick', 'scroll-stitch', 'scroll-stitch-problem', 'scroll-tiles', 'scroll-context', 'scroll-checks', 'run-scroll', 'run-scroll-hint', 'scene-ms-scroll']],
+  ['Прокрутка', ['scroll-paste-long', 'scroll-element', 'scroll-element-short', 'scroll-zone', 'scroll-panorama', 'scroll-stitch-pick', 'scroll-stitch', 'scroll-stitch-problem', 'scroll-stitch-order', 'scroll-tiles', 'scroll-context', 'scroll-checks', 'run-scroll', 'run-scroll-hint', 'scene-ms-scroll']],
   ['Проверки и сохранение', ['checks', 'checks-clean', 'save-dirty', 'save-unpublished', 'save-close', 'save-revert', 'restore', 'conflict', 'load-confirm', 'load-error']],
 ];
 const LABEL = {
