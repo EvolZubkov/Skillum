@@ -46,6 +46,8 @@ import zipapp
 import zipfile
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
+from skillum_recorder.shortcut import desktop_text
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 PACKAGE = "skillum_recorder"
@@ -103,18 +105,9 @@ sys.exit(run())
 #: ``start`` returns at once, so the console window of ``cmd`` closes before recording.
 RECORD_CMD = '@start "" "%~dp0pythonw.exe" "%~dp0recorder.pyz" %*\r\n'
 
-#: ``%k`` is the path of the launcher itself: ``recorder.pyz`` is looked up beside it.
-DESKTOP = """[Desktop Entry]
-Type=Application
-Name=Skillum Recorder
-Name[ru]=Рекордер прохода Skillum
-Comment=Record a pass through an information system for a Skillum scenario
-Comment[ru]=Записать проход задания в окне информационной системы
-Exec=sh -c "exec python3 \\\\"\\\\$(dirname \\\\"\\\\$1\\\\")/recorder.pyz\\\\"" sh %k
-Icon=camera-photo
-Terminal=false
-Categories=Utility;
-"""
+#: ``%k`` is the path of the launcher itself: ``recorder.pyz`` is looked up beside it, and
+#: the first run writes its absolute path into the launcher (``skillum_recorder.shortcut``).
+DESKTOP = desktop_text()
 
 
 # -- recorder.pyz ------------------------------------------------------------------------------

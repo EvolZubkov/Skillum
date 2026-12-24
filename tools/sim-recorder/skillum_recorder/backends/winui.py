@@ -30,13 +30,14 @@ import math
 import os
 import subprocess
 import sys
+import time
 import traceback
 from ctypes import wintypes
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .. import layout as L
 from .. import style as S
-from ..geometry import intersect, union
+from ..geometry import Trail, intersect, keep_on, union
 from ..gui import Controller, Surface
 from ..ui_model import Settings
 from . import gdiplus as G
@@ -242,6 +243,7 @@ class Panel(_Layered):
         self.origin = (0, 0)
         self._place: Optional[Tuple[int, int]] = None
         self._drag: Optional[Tuple[int, int, int, int]] = None
+        self.trail = Trail(time.monotonic)
         self._key: Any = None
         self._tracking = False
 
@@ -310,7 +312,11 @@ class Panel(_Layered):
         assert self._drag is not None
         sx, sy = W.cursor_pos()
         px, py, cx, top = self._drag
-        self._place = (cx + sx - px, top + sy - py)
+        place = (cx + sx - px, top + sy - py)
+        if self.scene is not None:
+            card = self.scene.card
+            place = keep_on(place[0], place[1], card[0] * self.scale, card[1] * self.scale, W.work_area_at(sx, sy))
+        self._place = place
         self.render()
 
     def on_message(self, msg: int, wparam: int, lparam: int) -> Optional[int]:
@@ -350,12 +356,15 @@ class Panel(_Layered):
                 x, y = _xy(lparam)
                 cx, top = self.place()
                 self._drag = (self.origin[0] + x, self.origin[1] + y, cx, top)
+                start = self.rect()
+                self.trail.start([start] if start is not None else [])
                 w.user32.SetCapture(self.hwnd)
             return 0
         if msg == w.WM_LBUTTONUP:
             if self._drag is not None:
                 self._follow()  # the last move may come after the release
                 self._drag = None
+                self.trail.end()
                 w.user32.ReleaseCapture()
                 self.settings.panel = self.place()
                 self._save(self.settings)
@@ -367,6 +376,7 @@ class Panel(_Layered):
             return 0
         if msg == w.WM_CAPTURECHANGED:
             self._drag = None
+            self.trail.end()
             return 0
         if msg == w.WM_KEYDOWN and wparam == w.VK_ESCAPE:
             self._keyed("Escape")
@@ -810,6 +820,8 @@ class WinSurface(Surface):
             r = window.rect() if window is not None else None
             if r is not None:
                 rects.append(r)
+        if self.panel is not None:
+            rects += self.panel.trail.rects()
         return rects
 
     def reveal(self, path: str, select: bool) -> None:

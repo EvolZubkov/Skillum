@@ -17,7 +17,9 @@ from typing import Any, Dict
 from schema_check import errors, load_schema
 from skillum_recorder.app import Recorder, run_terminal, start_recording
 from skillum_recorder.backends.fake import FakeBackend
-from skillum_recorder.bundle import build_bundle, find_unfinished, load_recording, unique_base
+from skillum_recorder.bundle import WorkDir, build_bundle, find_unfinished, load_recording, unique_base
+from skillum_recorder.frames import FamilyWindow, Frame
+from skillum_recorder.journal import Recording
 from skillum_recorder.session import RecordingSession, SessionOptions
 from test_png import decode_png
 
@@ -164,3 +166,33 @@ class RecordingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RepeatedImageTest(unittest.TestCase):
+    """A repeated image keeps one frame, and the frame learns the windows of every capture."""
+
+    def setUp(self) -> None:
+        self.dir = tempfile.mkdtemp()
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_windows_of_a_repeated_image_are_added(self) -> None:
+        # A dialog closes with a fade: the "settled" capture still shows it, but the window
+        # is gone by then; the capture before the click on its cross knew the dialog.
+        work = os.path.join(self.dir, "work")
+        recording = Recording(WorkDir(work), {"format": "skillum.sim-recording"})
+        pixels = bytes([200]) * (4 * 3 * 3)
+        main = FamilyWindow("main", (0, 0, 4, 3))
+        dialog = FamilyWindow("dialog", (1, 1, 2, 1))
+        first = recording.save_frame(Frame(t=100, width=4, height=3, pixels=pixels, windows=[main]), "settle")
+        again = recording.save_frame(Frame(t=60, width=4, height=3, pixels=pixels, windows=[main, dialog]), "click")
+        self.assertEqual(again, first)
+        kinds = [w["kind"] for w in recording.frames[0]["windows"]]
+        self.assertEqual(kinds, ["main", "dialog"])
+        recording.save_frame(Frame(t=200, width=4, height=3, pixels=pixels, windows=[main]), "settle")
+        self.assertEqual(len(recording.frames[0]["windows"]), 2)
+        assembled = load_recording(work)
+        self.assertEqual([f["id"] for f in assembled["frames"]], [first])
+        self.assertEqual([w["kind"] for w in assembled["frames"][0]["windows"]], ["main", "dialog"])
+        self.assertEqual(assembled["frames"][0]["trigger"], "settle")  # the first save names the frame

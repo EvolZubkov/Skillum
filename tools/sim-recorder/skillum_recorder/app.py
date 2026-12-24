@@ -32,8 +32,13 @@ TARGET_CLOSED_NOTICE = (
 NO_TARGET_NOTICE = "Под указателем нет окна, которое можно записывать."
 
 
-def signal_names(options: SessionOptions) -> List[str]:
-    """Return ``signals`` of ``recording.json`` for the given options."""
+def signal_names(options: SessionOptions, hotkeys: bool = True) -> List[str]:
+    """Return ``signals`` of ``recording.json`` for the given options.
+
+    Args:
+        options: Signals and options.
+        hotkeys: The backend has the recorder hotkeys (not on Wayland).
+    """
     names = []
     if options.settle_ms:
         names.append("settle")
@@ -43,7 +48,8 @@ def signal_names(options: SessionOptions) -> List[str]:
         names.append("click")
     if options.keys:
         names.append("key")
-    names.append("hotkey")
+    if hotkeys:
+        names.append("hotkey")
     return names
 
 
@@ -72,7 +78,7 @@ def start_recording(backend: Backend, options: SessionOptions, out_dir: str, nam
         "name": base,
         "platform": backend.platform(),
         "capture": capture,
-        "signals": signal_names(options),
+        "signals": signal_names(options, getattr(backend, "has_hotkeys", True)),
     }
     return Recording(WorkDir(os.path.join(out_dir, base + WORKDIR_SUFFIX)), meta)
 
@@ -106,6 +112,8 @@ class Recorder:
         self.ignore = ignore
         self.done = False
         self.target_closed = False
+        #: Input up to this time belongs to the recorder's picker, not to the walkthrough.
+        self.quiet_until = -1
         #: Lines for the terminal mode about what just happened, oldest first.
         self.notices: List[str] = []
 
@@ -121,6 +129,8 @@ class Recorder:
         """Route one input event to the session or to a recorder command."""
         s = self.session
         if event.kind in (CLICK, WHEEL) and self.ignore is not None and self.ignore(event.x, event.y):
+            return
+        if event.kind in (CLICK, WHEEL, KEY_DOWN, KEY_UP) and event.t <= self.quiet_until:
             return
         if event.kind == CLICK:
             s.click(event.t, event.x, event.y, event.button, event.double)
@@ -251,6 +261,11 @@ def _loop(backend: Backend, recorder: Recorder, session: RecordingSession, recor
             out.write("\n" + line + "\n")
             shown = ""
         del recorder.notices[:]
+        if getattr(backend, "films_terminal", False):
+            # The terminal is in the frames: a ticking status line would be a change of the
+            # screen, its frame a new count, and so on every couple of seconds.
+            backend.wait(poll_ms)
+            continue
         t = backend.now()
         status = "%s%s · %s" % (
             "Пауза " if session.paused else "Запись ",

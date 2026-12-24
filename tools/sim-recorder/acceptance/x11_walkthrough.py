@@ -42,6 +42,33 @@ def click(point) -> None:
     xdo("mousemove", str(point[0]), str(point[1]), "click", "1")
 
 
+def free_corner(origin, controls) -> tuple:
+    """A corner of the screen for the second fixture window, clear of the first one.
+
+    The window manager places the first window by its own rules (in the middle of the
+    screen), so a fixed position may cover it and the pointer would then rest on the
+    stand-in terminal instead of the information system. A corner clear of the whole first
+    window is taken when the screen has one; on a small screen, one clear of its controls.
+    """
+    conn = Connection()
+    w, h, gap = 610, 460, 10  # the 600 x 420 window with its decoration, and a little air
+    corners = ((gap, gap), (conn.width - w - gap, gap), (gap, conn.height - h - gap),
+               (conn.width - w - gap, conn.height - h - gap))
+
+    def clear(x: int, y: int, rect) -> bool:
+        return x + w <= rect[0] or rect[0] + rect[2] <= x or y + h <= rect[1] or rect[1] + rect[3] <= y
+
+    first = (origin[0] - gap, origin[1] - gap, w + 2 * gap, h + 2 * gap)
+    for x, y in corners:
+        if clear(x, y, first):
+            return x, y
+    pad = 40
+    for x, y in corners:
+        if all(clear(x, y, (cx - pad, cy - pad, 2 * pad, 2 * pad)) for cx, cy in controls.values()):
+            return x, y
+    raise RuntimeError("no room on the screen for a second fixture window")
+
+
 def walk(out_dir: str, extra: list) -> str:
     os.makedirs(out_dir, exist_ok=True)
     rep, toast_rep = os.path.join(out_dir, "fixture.json"), os.path.join(out_dir, "toast.json")
@@ -78,8 +105,9 @@ def walk(out_dir: str, extra: list) -> str:
             term_rep = os.path.join(out_dir, "terminal.json")
             if os.path.exists(term_rep):
                 os.remove(term_rep)
+            tx, ty = free_corner(info["origin"], ctl)
             terminal = subprocess.Popen([sys.executable, os.path.join(HERE, "x11_fixture.py"), "--report", term_rep,
-                                         "--x", "980", "--y", "560", "--place"])
+                                         "--x", str(tx), "--y", str(ty), "--place"])
             try:
                 wait_file(term_rep)
                 time.sleep(1.0)
@@ -153,7 +181,16 @@ def main() -> int:
     data, names = load(bundle)
     if TOGGLE:
         print("%s switches the layout: the target and the end by Enter, no mark" % TOGGLE)
-    problems = report(data, common(data, names, {"menu", "dialog", "popup"}, mark=not TOGGLE))
+    checks = common(data, names, {"menu", "dialog", "popup"}, mark=not TOGGLE)
+    # Enter closes the dialog of the stand (the last Enter of the run): the frame before it
+    # shows the dialog, and its description must name it even when a later capture of the
+    # same image, taken while the dialog faded out, was saved first.
+    by_id = {f["id"]: f for f in data["frames"]}
+    enters = [e for e in data["events"] if e["type"] == "key" and e["keys"] == "Enter" and e.get("frame")]
+    closing = by_id.get(enters[-1]["frame"]) if enters else None
+    checks.append(("the frame before closing the dialog names the dialog",
+                   closing is not None and any(w["kind"] == "dialog" for w in closing["windows"])))
+    problems = report(data, checks)
     for problem in problems:
         print("PROBLEM:", problem)
     return 1 if problems else 0
