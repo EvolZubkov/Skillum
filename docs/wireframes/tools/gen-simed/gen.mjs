@@ -2941,7 +2941,7 @@ const MEDIA_TITLES_SCROLL = Object.fromEntries(PANO.tiles.map((t, i) => [t.id, `
  * @returns {string}
  */
 function scrollElPanel(o = {}) {
-  const pano = `<div class="ou-file"><div class="ou-file__thumb ou-file__thumb--img"><img class="tb-simed-thumb" src="${tileUrl(PANO.tiles[0])}" alt="" /></div><div class="ou-file__main"><div class="ou-file__name">${PANO.name}</div><div class="ou-file__meta">панорама ${PANO.w} × ${PANO.h} · плиток ${PANO.tiles.length}</div></div></div>${row(`${btn('Заменить панораму', { v: 'secondary', s: 's', icon: 'replace' })}${btn('Собрать панораму…', { v: 'ghost', s: 's', icon: 'images', go: 'scroll-stitch-pick' })}`, 'ou-stack--wrap')}`;
+  const pano = `<div class="ou-file"><div class="ou-file__thumb ou-file__thumb--img"><img class="tb-simed-thumb" src="${tileUrl(PANO.tiles[0])}" alt="" /></div><div class="ou-file__main"><div class="ou-file__name">${PANO.name}</div><div class="ou-file__meta">панорама ${PANO.w} × ${PANO.h} · плиток ${PANO.tiles.length}</div></div></div><div class="ou-stack ou-stack--gap-1 ou-stack--ai-start">${btn('Заменить панораму', { v: 'secondary', s: 's', icon: 'replace' })}${btn('Собрать панораму…', { v: 'ghost', s: 's', icon: 'images', go: 'scroll-stitch-pick' })}</div>`;
   const inside = SZONES.map((z) => row(`${ic('mouse-pointer-click', 14)}${txt(zt(z.id), 'body-s')}${grow}${txt(`y ${z.y}`, 'caption tone-muted')}${ibtn('arrow-right', 'Выделить зону', { s: 'xs', go: z.id === 'dir-romashka' ? 'scroll-zone' : undefined })}`)).join('');
   return `${phead(`${SCENE_TITLE[SCN]} › Элемент`, PANO.id)}
 ${ff('Изображение', pano)}
