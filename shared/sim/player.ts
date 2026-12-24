@@ -73,7 +73,7 @@ import { recolorPixels } from "./recolor";
 import { diffScenes, elementBox, fieldStacking } from "./diff";
 import { boundsOf, contains, radiusOf, svgPoints, type ZoneShape } from "./geometry";
 import { frameLength, isScrolling, maxScroll, panoramaOf, type Panorama, type ScrollingElement } from "./scroll";
-import { placeBox } from "./hints";
+import { hintBubblePlace, placeBox } from "./hints";
 import { applyMask, maskTemplate } from "./mask";
 import { DEFAULT_RING, DEFAULT_TEXT, frameCss, placeCovers, placeFrame, placeholderColor, placeTextStyle, placeTrailing, shadowFilter, textCss } from "./field-look";
 import type {
@@ -1151,16 +1151,12 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
       bubble.append(h(doc, "b", "", "Подсказка"), h(doc, "span", "", hint.text), closeButton());
       const stage = run.stage();
       bubble.style.fontSize = `${Math.round(stage.h / 45)}px`;
-      const first = hint.marks[0]?.box;
-      if (first) {
-        const below = first.y + first.h + 16;
-        bubble.style.left = `${Math.max(0, Math.min(first.x, stage.w - 540))}px`;
-        if (below + 160 < stage.h) bubble.style.top = `${below}px`;
-        else bubble.style.bottom = `${stage.h - first.y + 16}px`;
-      } else {
-        bubble.style.left = `${Math.max(0, stage.w / 2 - 260)}px`;
-        bubble.style.top = "24px";
-      }
+      // Under the outline, or beside the frame of a list when the zone is hidden by scrolling (card 18.13).
+      const at = hintBubblePlace(hint.marks[0], stage);
+      bubble.style.left = `${at.left}px`;
+      if (at.top !== undefined) bubble.style.top = `${at.top}px`;
+      else bubble.style.bottom = `${at.bottom}px`;
+      bubble.style.maxWidth = `${at.maxWidth}px`;
       overlay.append(bubble);
     }
     const sel = run.selection();

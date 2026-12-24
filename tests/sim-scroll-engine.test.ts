@@ -10,6 +10,7 @@ import { createRun, type SimRun } from "@shared/sim/engine";
 import { decodeProtocol, encodeProtocol } from "@shared/sim/protocol-codec";
 import { protocolRows, screensWords, scrollSeriesNote } from "@shared/sim/protocol-rows";
 import { replayRun } from "@shared/sim/replay";
+import { hintBubblePlace } from "@shared/sim/hints";
 import { seenTiles, panoramaOf, isScrolling } from "@shared/sim/scroll";
 import { RESULT_VERSION_SCROLL, type Scenario, type SimEvent } from "@shared/sim/contract";
 import { playable } from "@shared/sim/variant";
@@ -148,6 +149,27 @@ describe("прокрутка в движке: Tab и подсказка", () => 
     run.scroll(ROWS, ROMASHKA_Y, "wheel");
     const seen = run.hint()!;
     expect(seen.marks[0]).toMatchObject({ box: { x: FRAME.x, y: FRAME.y, w: 883, h: ROW_H }, clip: FRAME, text: "Выберите «Ромашку»" });
+    expect(h.marks[0].scrolled).toBe(true);
+    expect(seen.marks[0].scrolled).toBeUndefined();
+  });
+
+  it("пузырь подсказки к скрытой строке — сбоку от рамки, а не под ней (карточка 18.13)", () => {
+    const stage = { w: 1920, h: 1200 };
+    const frame = { target: "zone:z", box: FRAME, shape: FRAME, text: "", scrolled: true as const };
+    // Room on the right: the bubble stands there at the frame's top and narrows to the room.
+    expect(hintBubblePlace(frame, stage)).toEqual({ left: FRAME.x + FRAME.w + 16, top: FRAME.y, maxWidth: 1920 - 16 - (FRAME.x + FRAME.w + 16) - 40 });
+    // No room on the right, room on the left.
+    const right = { ...FRAME, x: 1920 - FRAME.w - 10 };
+    const l = hintBubblePlace({ ...frame, box: right }, stage);
+    expect(l.top).toBe(FRAME.y);
+    expect(l.left + l.maxWidth + 40).toBe(right.x - 16);
+    // No room on either side: under the frame, as any outline.
+    const wide = { x: 100, y: 200, w: 1700, h: 400 };
+    expect(hintBubblePlace({ ...frame, box: wide }, stage)).toEqual({ left: 100, top: 616, maxWidth: 520 });
+    // A zone in view keeps the old place: under it.
+    expect(hintBubblePlace({ ...frame, scrolled: undefined }, stage)).toMatchObject({ left: FRAME.x, top: FRAME.y + FRAME.h + 16 });
+    // A hint in words only: at the top centre.
+    expect(hintBubblePlace(undefined, stage)).toEqual({ left: 700, top: 24, maxWidth: 520 });
   });
 });
 
