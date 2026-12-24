@@ -373,6 +373,27 @@ describe("arrangeSeries", () => {
     expect(seams[2].shift + seams[3].shift).toBe(100);
   });
 
+  it("bridges two runs by a torn frame the author kept, when only it overlaps both neighbours", () => {
+    // Steps of 120 over an area of 200: without frame 2 its neighbours do not overlap.
+    const pos = [0, 120, 240, 360, 480];
+    const frames = pos.map((p, i) => screenshot(LIST, p, { tick: i, tear: i === 2 ? { x: 220, pos: 220 } : undefined }));
+    const r = arrangeSeries(frames, AREA, "y");
+    expect(r.torn.map((t) => t.frame)).toEqual([2]);
+    expect(new Set(r.places.map((p) => p?.run)).size).toBe(1);
+    expect(r.order).toEqual([0, 1, 2, 3, 4]);
+    const seams = fitSeams(frames, AREA, "y", r.places);
+    expect(seams.every((x) => !x.gap)).toBe(true);
+    expect(seams[1].shift + seams[2].shift).toBe(240);
+    // The rows of a torn frame disagree with its neighbours by design: that is not a spot of a neighbour.
+    const torn = new Set(r.torn.map((t) => t.frame));
+    const st = stitchSeries(frames, AREA, "y", seams.map((x) => x.shift), torn);
+    expect(st.spots).toEqual([]);
+    expect(st.gaps).toEqual([]);
+    // Without it, the gap is real: the rows between are on the torn frame only.
+    const clean = frames.filter((_, i) => i !== 2);
+    expect(fitSeams(clean, AREA, "y").filter((x) => x.gap)).toHaveLength(1);
+  });
+
   it("leaves a frame without a place where the author put it", () => {
     const other = listOf(AREA.w, 1000, 99);
     const frames = [0, 50, 100, 150].map((pos, i) => screenshot(LIST, pos, { tick: i }));
