@@ -151,6 +151,12 @@ const BIN_TOL = 10;
 const ROW_SHARE = 0.95;
 /** A shift fits when this share of the overlap's rows matches. */
 const FIT = 0.85;
+/**
+ * A shift short of {@link FIT} still places a pair for the search of the area when it reaches this share and no other
+ * shift comes near it: the box of changes takes in the system's scroll bar next to the list, and the rows its thumb
+ * crosses fail the overlap, since the thumb moves a few pixels while the rows move a step.
+ */
+const LONE_FIT = 0.5;
 /** Shifts within this share of the best one make a seam ambiguous. */
 const NEAR = 0.03;
 /** The least overlap the search tries. */
@@ -476,6 +482,27 @@ function fitSigned(a: Prints, b: Prints, h: number): ShiftFit | null {
   return r.match > f.match + NEAR ? back : f;
 }
 
+/**
+ * The shift of two frames for the search of the area: the best one both ways when it fits, or when it reaches
+ * {@link LONE_FIT} and every other shift with an overlap that says something matches less than half as well — a shift
+ * by less than a line of text ({@link UNIQ_GAP}) is the same fit seen off by a few rows, not a rival. The seams
+ * are fitted afterwards inside the area found, at {@link FIT}: a shift taken here only places the pair for the votes.
+ */
+function pairShift(a: Prints, b: Prints, h: number): number | null {
+  const best = fitSigned(a, b, h);
+  if (!best) return null;
+  if (best.match >= FIT) return best.shift;
+  if (best.match < LONE_FIT) return null;
+  const sc = scoresOf(a, b, h);
+  const rowsAt = sc.rows[best.shift + h];
+  for (let d = -(h - MIN_OVERLAP); d <= h - MIN_OVERLAP; d += 1) {
+    const inf = sc.rows[d + h];
+    if (d === 0 || Math.abs(d - best.shift) < UNIQ_GAP || inf < Math.max(6, rowsAt / 4)) continue;
+    if (sc.ok[d + h] / inf > best.match / 2) return null;
+  }
+  return best.shift;
+}
+
 /** The share of matching rows of two frames at a signed shift, and how many rows said something. */
 function shareAt(a: Prints, b: Prints, h: number, shift: number): { share: number; rows: number } {
   const [p, q, d] = shift < 0 ? [b, a, -shift] : [a, b, shift];
@@ -648,8 +675,8 @@ function areaOf(ls: Lum[], box: Rect): { area: Rect; changing: Rect[]; fixed: Re
   const pairs: Pair[] = [];
   for (let k = 1; k < ls.length && pairs.length < 10; k += 1) {
     // The files may stand in any order (card 18.15): a pair scrolled back is a pair the other way round.
-    const c = fitSigned(printsOf(ls[k - 1], box), printsOf(ls[k], box), box.h);
-    if (c && c.match >= FIT) pairs.push(c.shift > 0 ? { a: ls[k - 1], b: ls[k], d: c.shift } : { a: ls[k], b: ls[k - 1], d: -c.shift });
+    const d = pairShift(printsOf(ls[k - 1], box), printsOf(ls[k], box), box.h);
+    if (d !== null) pairs.push(d > 0 ? { a: ls[k - 1], b: ls[k], d } : { a: ls[k], b: ls[k - 1], d: -d });
   }
   if (!pairs.length) return null;
   let area = { ...box };
