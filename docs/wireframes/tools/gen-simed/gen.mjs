@@ -3193,11 +3193,14 @@ ${ff('Открытие и закрытие', txt('Правый клик — 1; S
   const msScrollPanel = `${phead(`Маршрут «${create.title}» › Веха`, `Клик «${zt('dir-romashka')}»`)}
 ${ff('Засчитана, если', txt('Событие произошло', 'body-s'))}
 ${ff('Способ', sel('Любой', ['Любой', 'Мышь', 'Клавиатура'], { label: 'Способ' }))}
-${ff('Где', col(`${row(`${ic(SCROLL_ICON, 14)}${txt(`Зона внутри прокрутки «${PANO.id}»`, 'body-s')}`)}${txt(`Рамка на холсте прокручена к вехе: ${posText(POS_ROM)}. Колесо над рамкой листает панораму, вехи других строк видны при прокрутке`, 'caption tone-muted')}`, 1))}
-${ff('Цена в оптимуме', txt('Оптимум считает прямую прокрутку до строки: 0,5 за серию и 0,25 за экран — с начала списка 4,3 экрана, 1,58', 'body-s'))}`;
+${ff('Где', col(`${row(`${ic(SCROLL_ICON, 14)}${txt(`Зона внутри прокрутки «${PANO.id}»`, 'body-s')}`)}${txt('Рамка на карте прокручивается к вехе, когда её выделяют. Колесо над рамкой и полоса листают панораму, вехи других строк видны при прокрутке', 'caption tone-muted')}`, 1))}
+${ff('Цена в оптимуме', txt('Прямая прокрутка до строки: 0,5 за серию и 0,25 за экран — с начала списка 4,3 экрана, 1,58', 'body-s'))}`;
+  // The map has no panorama laid whole (card 18.5 is a mode of the scene canvas): its caption gives the position of the
+  // frame with «В начало панорамы», and the milestones the frame hides, when there are any (card 18.14).
+  const mapScrollCap = (pos, hidden = 0) => row(`${ic(SCROLL_ICON, 14)}${txt(`Прокрутка «${PANO.id}»: ${posText(pos)}${hidden ? ` · вех за краем рамки: ${hidden}` : ''}`, 'body-s tone-muted')}${ibtn('arrow-up-to-line', 'В начало панорамы', { s: 'xs' })}`);
   add('scene-ms-scroll', 'Ш10', 'карта: веха внутри прокрутки', state({
     id: 'scene-ms-scroll', head: r2head({ mode: 'map' }), left: left(tree({ sel: { kind: 'route', id: 'create' }, stages: true, focus: true })),
-    center: `${layersRow(['file', 'keys'], SCENE_TITLE[SCN])}${sceneCenter(SCN, { ...scrollCanvas(POS_ROM, { faded: new Set(['dir-trade']), extra: msFlag }) }, {}, scrollCap(POS_ROM))}`,
+    center: `${layersRow(['file', 'keys'], SCENE_TITLE[SCN])}${sceneCenter(SCN, { ...scrollCanvas(POS_ROM, { faded: new Set(['dir-trade']), extra: msFlag }) }, {}, mapScrollCap(POS_ROM))}`,
     right: msScrollPanel,
   }));
 });
