@@ -137,6 +137,30 @@ export function resultLine(w: number, h: number, axis: ScrollAxis, size?: string
   return `Панорама ${w} × ${h} · плиток ${tiles}${size ? ` · ${size}` : ""}`;
 }
 
+/**
+ * The line under a panorama that has a gap (card 18.8): it is not built, whatever its size would be.
+ *
+ * @param numbers - The labels of the frames of the stitch.
+ * @param gaps - The gaps of the stitch.
+ * @returns The words, or `null` without a gap.
+ */
+export function unbuiltLine(numbers: readonly (string | number)[], gaps: readonly StitchGap[]): string | null {
+  const g = gaps[0];
+  return g ? `Панорама не собрана: разрыв между кадрами ${numbers[g.after]} и ${numbers[g.after + 1]}` : null;
+}
+
+/**
+ * The seam to select once a series is stitched (card 18.8): the first ambiguous one waits for the author's choice, else
+ * the first gap, else the first seam.
+ *
+ * @param gaps - The gaps of the stitch.
+ * @param unresolved - The ambiguous seams without a choice, by index.
+ * @returns The index of the seam.
+ */
+export function problemSeam(gaps: readonly StitchGap[], unresolved: readonly number[]): number {
+  return unresolved[0] ?? gaps[0]?.after ?? 0;
+}
+
 /** The banner of a stitch with problems (card 18.8). */
 export interface StitchProblems {
   tone: "error" | "warning";

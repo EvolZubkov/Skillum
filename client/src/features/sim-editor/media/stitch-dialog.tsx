@@ -38,8 +38,8 @@ import {
   type SeriesAnalysis, type TornBand,
 } from "./stitch";
 import {
-  applyFoundOrder, frameLabels, frameMeta, insertByName, moveInSeries, orderNote, resultLine, seamLabel, seriesName, seriesSize,
-  stitchProblems, tornNote, type SeriesFrame,
+  applyFoundOrder, frameLabels, frameMeta, insertByName, moveInSeries, orderNote, problemSeam, resultLine, seamLabel, seriesName, seriesSize,
+  stitchProblems, tornNote, unbuiltLine, type SeriesFrame,
 } from "./stitch-series";
 
 /** What «Создать элемент» hands over. */
@@ -283,6 +283,24 @@ export function StitchDialog(p: StitchDialogProps) {
   const fitK = axis === "y" ? Math.min(1, Math.max(0.02, (viewW - 32) / pw)) : Math.min(1, 360 / ph);
   const k = zoom === "fit" ? fitK : zoom / 100;
   const zoomPct = Math.round(k * 100);
+
+  // Once a series is stitched, or stitched anew after a frame is added, taken out or moved (card 18.8): the seam to
+  // decide is selected, and the column shows the first gap, else that seam. Moving a seam afterwards keeps the view.
+  const focused = useRef("");
+  useEffect(() => {
+    const key = `${inclKey}#${axis}`;
+    if (!stitched || focused.current === key) return;
+    focused.current = key;
+    const at = problemSeam(stitched.gaps, unresolved);
+    setSel(at);
+    const el = view.current;
+    const g = stitched.gaps[0];
+    const pos = g ? g.from + g.length / 2 : unresolved.length ? stitched.seams[at] : undefined;
+    if (!el || pos === undefined) return;
+    const pad = 16;
+    if (axis === "y") el.scrollTop = Math.max(0, pos * k + pad - el.clientHeight / 2);
+    else el.scrollLeft = Math.max(0, pos * k + pad - el.clientWidth / 2);
+  }, [stitched, inclKey, axis]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setShift = useCallback((i: number, v: number) => {
     const key = `${incl[i]?.key}>${incl[i + 1]?.key}`;
@@ -697,7 +715,7 @@ export function StitchDialog(p: StitchDialogProps) {
               <span className="ou-grow" />
               <Text variant="caption" tone="muted">швы тянут мышью</Text>
             </div>
-            {stitched && <Text variant="body-s" weight="semibold">{resultLine(pw, ph, axis, size)}</Text>}
+            {stitched && <Text variant="body-s" weight="semibold">{unbuiltLine(numbers, stitched.gaps) ?? resultLine(pw, ph, axis, size)}</Text>}
           </div>
           <div className="ou-stack ou-stack--gap-4">
             <FormField label="Имя панорамы">
