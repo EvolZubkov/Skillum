@@ -65,6 +65,11 @@ export interface ExposureProfileView {
 export interface ExposureProfileProps {
   /** По профилю на раздел теста, в порядке разделов. */
   profiles: ExposureProfileView[];
+  /**
+   * The page filter has conditions. The profile does not obey them — delivery counters are kept
+   * per test and month — and the card has to say so, standing under the filter bar.
+   */
+  filtered?: boolean;
 }
 
 /**
@@ -169,13 +174,13 @@ function TopicBody({ profile }: { profile: ExposureProfileView }) {
 /** Ключ блока: тема может стоять в двух разделах, поэтому — с номером раздела. */
 const keyOf = (profile: ExposureProfileView, index: number) => `${profile.topicId}-${index}`;
 
-export function ExposureProfile({ profiles }: ExposureProfileProps) {
+export function ExposureProfile({ profiles, filtered = false }: ExposureProfileProps) {
   const fold = useSectionFold(profiles.map(keyOf));
   // Окно наблюдения общее для теста, поэтому число прохождений — одно, в шапке карточки.
   const attempts = profiles[0]?.attemptsInWindow ?? 0;
   const subtitle = profiles.length === 0
     ? "У теста нет разделов: банк показывать не по чему"
-    : `${attempts} ${pluralize(attempts, "прохождение", "прохождения", "прохождений")} за окно наблюдения`;
+    : `${attempts} ${pluralize(attempts, "прохождение", "прохождения", "прохождений")} за окно наблюдения${filtered ? " · по всему тесту, фильтр не действует" : ""}`;
 
   return (
     <Card>

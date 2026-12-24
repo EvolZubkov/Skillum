@@ -7,6 +7,7 @@
 **Связанные документы:** [PRD-20](../prd-20/timer-integrity-resume.md) (§4.4 политика хода таймера,
 §5.9 анти-абьюз), [PRD-4](../prd-4/course-flow-sections.md) (секционный таймер, маршрутизатор),
 [PRD-19](../prd-19/skip-return-navigation.md) (обзор раздела, возобновление),
+[PRD-74](../prd-74/attempt-return-term.md) (срок возврата к начатой попытке: тот же приём заморозки ответов),
 [Платформа SCORM-шаблонов](../spec-template-platform.md)
 **Эскиз:** [prd67-section-close-on-leave.html](../../wireframes/approved/prd67-section-close-on-leave.html)
 **Зависимости:** `shared/flow/section-budget.ts` (единая модель бюджета раздела обоих хостов),

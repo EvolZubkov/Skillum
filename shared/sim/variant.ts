@@ -1,81 +1,112 @@
 /**
  * @module shared/sim/variant
  *
- * The scenario as ONE device plays it: the common part merged with one variant into a flat view —
- * what the engine, the player, the cover and the analytics read.
+ * The scenario as ONE device plays it: the common part merged with one device (`variants[]`)
+ * into a flat view — what the engine, the player, the cover and the analytics read.
  *
- * The view keeps the names the single-graph version 1 had (`start`, `scenes`, `settings.stage`,
- * `settings.minViewportWidth`), so code that walks a graph does not care that a scenario has
- * several. The view is derived, never stored and never sent anywhere.
+ * A scenario may have several devices (stage Э6): which one a participant plays is chosen by
+ * `shared/sim/devices` when the run starts, and the view is of that one; without a choice — of the
+ * first. The view is derived, never stored and never sent anywhere.
  *
  * Pure and framework-free.
  */
 import type {
-  Device, FieldDef, Goal, MediaItem, Route, Scenario, ScenarioKind, ScenarioMeta, Scene, Settings, Size, StageDef,
+  ConsoleDef, Device, FieldDef, FontDef, Goal, Look, MediaItem, MenuDef, OperationDef, Route, Scenario, ScenarioKind, ScenarioMeta, Scene,
+  Settings, Size, StageDef, Variant,
 } from "./contract";
-import { asScenario, ScenarioUpgradeError, type ScenarioInput } from "./upgrade";
+import { asScenario, ScenarioReadError, type ScenarioInput } from "./upgrade";
 
-/** The device a scenario plays on when none is named. */
+/** The device type every scenario of this version is laid out for. */
 export const DEFAULT_DEVICE: Device = "desktop";
 
-/** Common settings plus what the variant sets for its device. */
-export interface PlayableSettings extends Settings {
-  stage?: Size;
-  minViewportWidth?: number;
-}
-
-/** One device's view of a scenario. */
+/** A scenario flattened to one device. */
 export interface PlayableScenario {
   kind: ScenarioKind;
+  /** The type of the device. */
   device: Device;
+  /** The id of the device (`variants[].id`). */
+  deviceId: string;
   meta: ScenarioMeta;
-  settings: PlayableSettings;
+  settings: Settings;
+  look: Look;
+  fonts: FontDef[];
   media: MediaItem[];
   fields: FieldDef[];
+  operations: OperationDef[];
+  /** Menu descriptions (stage Э6); placed on scenes by `scene.menus`. */
+  menus: MenuDef[];
+  /** Console descriptions (stage К1); placed on scenes by `scene.consoles`. */
+  consoles: ConsoleDef[];
   goal: Goal | null;
   stages: StageDef[];
+  /** The device screen in CSS pixels. */
+  screen: Size;
+  /** Its pixel density. */
+  dpr: number;
+  /** The scene size: the screen × DPR. */
+  stage: Size;
+  /** Scale limits; `null` — no limit. */
+  scale: { min: number | null; max: number | null };
   start: string;
   scenes: Scene[];
   routes: Route[];
 }
 
-const views = new WeakMap<Scenario, Map<Device, PlayableScenario>>();
+/** Default scale limits (exchange-format.md, section 4). */
+export const DEFAULT_SCALE = { min: 0.6, max: 1.5 };
 
-/** Is the value already a device view? A stored scenario never is: it has no `device`. */
+const views = new WeakMap<Scenario, Map<string, PlayableScenario>>();
+
+/** Is the value a flattened view already? */
 export function isPlayable(value: unknown): value is PlayableScenario {
   return typeof value === "object" && value !== null
-    && typeof (value as { device?: unknown }).device === "string"
+    && typeof (value as { deviceId?: unknown }).deviceId === "string"
     && Array.isArray((value as { scenes?: unknown }).scenes);
 }
 
+/** The scene size of a device: its screen × DPR. */
+export function stageOf(variant: Variant): Size {
+  const dpr = variant.dpr ?? 1;
+  return { w: Math.round(variant.screen.w * dpr), h: Math.round(variant.screen.h * dpr) };
+}
+
 /**
- * The view of a scenario for a device.
+ * The scenario as the given device plays it.
  *
- * @param input A scenario of any version, or a view already built (returned as it is).
- * @param device The device; desktop by default.
- * @throws ScenarioUpgradeError when the scenario cannot be read or has no variant for the device.
+ * @param input A scenario of version 3, or a view (returned as it is).
+ * @param deviceId The device; absent — the first one.
+ * @throws ScenarioReadError when the scenario is not of version 3 or has no such device.
  */
-export function playable(input: ScenarioInput | PlayableScenario, device: Device = DEFAULT_DEVICE): PlayableScenario {
+export function playable(input: ScenarioInput | PlayableScenario, deviceId?: string): PlayableScenario {
   if (isPlayable(input)) return input;
   const scenario = asScenario(input);
+  const variant = deviceId === undefined ? scenario.variants[0] : scenario.variants.find((v) => v.id === deviceId);
+  if (!variant) throw new ScenarioReadError(`В сценарии нет устройства ${deviceId ?? ""}`.trim());
   let byDevice = views.get(scenario);
-  const known = byDevice?.get(device);
+  const known = byDevice?.get(variant.id);
   if (known) return known;
-  const variant = scenario.variants.find((v) => v.device === device);
-  if (!variant) throw new ScenarioUpgradeError(`В сценарии нет варианта для устройства ${device}`);
   const view: PlayableScenario = {
     kind: scenario.kind,
-    device,
+    device: variant.type,
+    deviceId: variant.id,
     meta: scenario.meta,
-    settings: {
-      ...scenario.settings,
-      ...(variant.stage ? { stage: variant.stage } : {}),
-      ...(variant.minViewportWidth !== undefined ? { minViewportWidth: variant.minViewportWidth } : {}),
-    },
+    settings: scenario.settings ?? {},
+    look: scenario.look ?? {},
+    fonts: scenario.fonts ?? [],
     media: scenario.media,
     fields: scenario.fields ?? [],
+    operations: scenario.operations ?? [],
+    menus: scenario.menus ?? [],
+    consoles: scenario.consoles ?? [],
     goal: scenario.goal ?? null,
     stages: scenario.stages ?? [],
+    screen: { ...variant.screen },
+    dpr: variant.dpr ?? 1,
+    stage: stageOf(variant),
+    scale: {
+      min: variant.scale?.min === undefined ? DEFAULT_SCALE.min : variant.scale.min,
+      max: variant.scale?.max === undefined ? DEFAULT_SCALE.max : variant.scale.max,
+    },
     start: variant.start,
     scenes: variant.scenes,
     routes: variant.routes ?? [],
@@ -84,6 +115,6 @@ export function playable(input: ScenarioInput | PlayableScenario, device: Device
     byDevice = new Map();
     views.set(scenario, byDevice);
   }
-  byDevice.set(device, view);
+  byDevice.set(variant.id, view);
   return view;
 }

@@ -759,7 +759,7 @@
   gap: var(--ou-space-1);
   padding: var(--ou-space-1) var(--ou-space-2);
   border-bottom: var(--wf-border-w, 1px) solid var(--ou-border-soft);
-  background: var(--ou-bg-subtle);
+  background: var(--ou-bg-muted);
 }
 .tb-rte__sep {
   width: var(--wf-border-w, 1px);
@@ -918,7 +918,7 @@
 .tb-topic-row__header {
   display: flex; align-items: center; gap: var(--ou-space-2);
   padding: var(--ou-space-2) var(--ou-space-4);
-  background: var(--ou-bg-subtle);
+  background: var(--ou-bg-muted);
   border-bottom: var(--wf-border-w) solid var(--ou-border-default);
 }
 .tb-topic-row__name { font: var(--ou-text-heading-s); flex: 1; min-width: 0; }
@@ -1665,11 +1665,11 @@
 }
 
 /* Legacy tb-page-row aliases kept temporarily for delete-confirm UI. */
-.tb-page-row--system { background: var(--ou-bg-subtle); }
+.tb-page-row--system { background: var(--ou-bg-muted); }
 .tb-page-row--missing-template { border-color: var(--ou-warning-default); }
 .tb-page-row__badge {
   font: var(--ou-text-caption);
-  background: var(--ou-bg-subtle);
+  background: var(--ou-bg-muted);
   border: var(--wf-border-w) solid var(--ou-border-default);
   border-radius: var(--ou-radius-s);
   padding: 0 var(--ou-space-2);
@@ -3149,3 +3149,553 @@
 .ou-tbl.tb-tbl--menus thead th:last-child { border-top-right-radius: var(--ou-radius-l); }
 .ou-tbl.tb-tbl--menus tbody tr:last-child td:first-child { border-bottom-left-radius: var(--ou-radius-l); }
 .ou-tbl.tb-tbl--menus tbody tr:last-child td:last-child { border-bottom-right-radius: var(--ou-radius-l); }
+
+/* ─── Сценарий в ИС: редактор сценария (ПРЕДЛОЖЕНИЕ, эскиз sim-scenario-editor.html) ───
+   Проектные компоненты окна редактора: холст сцены с зонами, полями и номерами,
+   миниатюра сцены в дереве, узлы и рёбра карты, список ключевых действий маршрута,
+   пары перекраски. Готового в ДС нет. При согласовании эскиза переезжают в
+   client/src/styles/tb-components.css без изменений. */
+.tb-simed-canvas { position: relative; width: 100%; aspect-ratio: 16 / 10; background: var(--ou-bg-surface-2); border: var(--wf-border-w) solid var(--ou-border-soft); border-radius: var(--ou-radius-s); overflow: hidden; }
+.tb-simed-canvas > * { position: absolute; box-sizing: border-box; }
+.tb-simed-el { display: block; user-select: none; }
+.tb-simed-el.is-selected { outline: calc(var(--wf-border-w) * 2) solid var(--ou-accent-default); }
+.tb-simed-el.is-hidden-el { opacity: .45; outline: calc(var(--wf-border-w) * 2) dashed var(--ou-fg-muted); }
+.tb-simed-zone { --tb-zc: var(--ou-accent-default); border: calc(var(--wf-border-w) * 2) solid var(--tb-zc); background: color-mix(in srgb, var(--tb-zc) 12%, transparent); border-radius: var(--ou-radius-xs); }
+.tb-simed-zone--free { --tb-zc: var(--ou-info-default); }
+.tb-simed-zone.is-selected { box-shadow: 0 0 0 calc(var(--wf-border-w) * 2) var(--ou-bg-elevated), 0 0 0 calc(var(--wf-border-w) * 4) var(--tb-zc); z-index: 2; }
+.tb-simed-zone.is-error { --tb-zc: var(--ou-error-default); border-style: solid; }
+.tb-simed-zone.is-faded { opacity: .3; }
+.tb-simed-zone__tag { position: absolute; left: calc(-1 * var(--wf-border-w) * 2); bottom: calc(100% + var(--ou-space-1)); white-space: nowrap; }
+.tb-simed-handle { position: absolute; width: var(--ou-space-2); height: var(--ou-space-2); transform: translate(-50%, -50%); background: var(--ou-bg-elevated); border: calc(var(--wf-border-w) * 2) solid var(--ou-accent-default); border-radius: var(--ou-radius-xs); z-index: 3; }
+.tb-simed-num { position: absolute; z-index: 3; top: calc(-1 * var(--ou-space-3)); left: calc(-1 * var(--ou-space-3)); min-width: var(--ou-space-6); height: var(--ou-space-6); padding: 0 var(--ou-space-1); display: inline-flex; align-items: center; justify-content: center; gap: var(--ou-space-1); border-radius: var(--ou-radius-pill); background: var(--ou-accent-default); color: var(--ou-fg-on-accent); font: var(--ou-text-caption); font-weight: 700; box-shadow: var(--ou-shadow-xs); }
+.tb-simed-num--derived { background: var(--ou-bg-elevated); color: var(--ou-accent-default); border: var(--wf-border-w) solid var(--ou-accent-default); font-weight: 600; }
+.tb-simed-num--focus { background: var(--ou-fg-default); color: var(--ou-fg-inverted); }
+.tb-simed-field { border: calc(var(--wf-border-w) * 2) solid var(--ou-success-default); background: color-mix(in srgb, var(--ou-success-default) 10%, transparent); border-radius: var(--ou-radius-xs); }
+.tb-simed-field.is-selected { box-shadow: 0 0 0 calc(var(--wf-border-w) * 2) var(--ou-bg-elevated), 0 0 0 calc(var(--wf-border-w) * 4) var(--ou-success-default); z-index: 2; }
+.tb-simed-group { border: calc(var(--wf-border-w) * 2) dashed var(--ou-info-default); border-radius: var(--ou-radius-s); }
+.tb-simed-group__tag { position: absolute; right: 0; bottom: calc(100% + var(--ou-space-1)); white-space: nowrap; }
+.tb-simed-overlay { left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.tb-simed-line { fill: none; stroke: var(--ou-fg-default); stroke-width: 4; }
+.tb-simed-line--draft { stroke: var(--ou-accent-default); stroke-dasharray: 12 8; }
+/* Focus order: the path in the accent colour, an open circle at the start, an arrow at the end. */
+.tb-simed-line--focus { stroke: var(--ou-accent-default); }
+.tb-simed-line__start { fill: var(--ou-bg-elevated); stroke: var(--ou-accent-default); stroke-width: 4; }
+.tb-simed-line__end { fill: var(--ou-accent-default); }
+.tb-simed-poly { fill: color-mix(in srgb, var(--ou-accent-default) 12%, transparent); stroke: var(--ou-accent-default); stroke-width: 4; }
+.tb-simed-poly--open { stroke: none; }
+.tb-simed-line--set { stroke: var(--ou-accent-default); }
+/* Editing a closed polygon (decision 79): a smaller translucent marker on the middle of a side adds a vertex; the
+   selected or dragged vertex is filled; a pin holds a DS tooltip at a vertex. */
+.tb-simed-handle--mid { width: calc(var(--ou-space-2) * .75); height: calc(var(--ou-space-2) * .75); border-radius: var(--ou-radius-pill); opacity: .6; }
+.tb-simed-handle.is-active { background: var(--ou-accent-default); }
+.tb-simed-handle[onclick] { cursor: pointer; }
+.tb-simed-pin { position: absolute; width: 0; height: 0; z-index: 4; }
+.tb-simed-pin > .tb-simed-handle { left: 0; top: 0; }
+.tb-simed-crop { border: calc(var(--wf-border-w) * 2) dashed var(--ou-accent-default); box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--ou-fg-default) 45%, transparent); }
+.tb-simed-thumb { flex: none; width: var(--ou-space-7); aspect-ratio: 16 / 10; object-fit: cover; border-radius: var(--ou-radius-xs); border: var(--wf-border-w) solid var(--ou-border-soft); background: var(--ou-bg-surface-2); }
+
+/* Карта: узлы — ou-card, рёбра — SVG под ними; дорожки этапов — колонки. */
+.tb-simed-map { position: relative; flex: none; background: var(--ou-bg-elevated); border: var(--wf-border-w) solid var(--ou-border-soft); border-radius: var(--ou-radius-m); }
+.tb-simed-map__edges { position: absolute; left: 0; top: 0; overflow: visible; }
+.tb-simed-lane { position: absolute; top: 0; bottom: 0; border-right: var(--wf-border-w) dashed var(--ou-border-soft); padding: var(--ou-space-4); }
+.tb-simed-node { position: absolute; width: var(--wf-size-120); padding: var(--ou-space-1); gap: var(--ou-space-1); }
+.tb-simed-node.is-selected { box-shadow: 0 0 0 calc(var(--wf-border-w) * 2) var(--ou-accent-default); }
+.tb-simed-node.is-faded { opacity: .4; }
+.tb-simed-node__img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: var(--ou-radius-xs); }
+.tb-simed-edge { fill: none; stroke: var(--ou-accent-default); stroke-width: 2; }
+/* A route's fail arrow (a trap of the route), not a zone role. */
+.tb-simed-edge--trap { stroke: var(--ou-error-default); }
+.tb-simed-edge.is-hl { stroke-width: 3; filter: drop-shadow(0 0 calc(var(--wf-border-w) * 3) color-mix(in srgb, var(--ou-accent-default) 55%, transparent)); }
+.tb-simed-edge.is-faded { opacity: .2; }
+.tb-simed-edge__lbl { font: var(--ou-text-caption); fill: var(--ou-fg-muted); paint-order: stroke; stroke: var(--ou-bg-elevated); stroke-width: 4; }
+.tb-simed-legend { display: inline-block; width: var(--ou-space-6); height: 0; border-top: calc(var(--wf-border-w) * 2) solid var(--ou-accent-default); vertical-align: middle; }
+.tb-simed-legend--trap { border-top-color: var(--ou-error-default); }
+
+/* Ключевые действия маршрута, сгруппированные по сценам; между ключами — достроенное расчётом. */
+.tb-simed-route { display: flex; flex-direction: column; gap: var(--ou-space-1); }
+.tb-simed-route__scene { font: var(--ou-text-caption); font-weight: 600; color: var(--ou-fg-muted); }
+.tb-simed-route__scene:not(:first-child) { margin-top: calc(var(--ou-space-4) - var(--ou-space-1)); }
+.tb-simed-route__key { display: grid; grid-template-columns: auto auto minmax(0, 1fr) var(--wf-size-160) auto; align-items: center; gap: var(--ou-space-1); padding: var(--ou-space-1) var(--ou-space-1) var(--ou-space-1) var(--ou-space-2); border: var(--wf-border-w) solid var(--ou-border-soft); border-radius: var(--ou-radius-m); background: var(--ou-bg-elevated); }
+.tb-simed-route__key.is-selected { border-color: var(--ou-accent-default); }
+.tb-simed-route__key { --ou-select-min-width: 0; }
+.tb-simed-route__group { display: flex; flex-direction: column; gap: var(--ou-space-1); padding: var(--ou-space-1) 0 var(--ou-space-1) var(--ou-space-2); border-left: calc(var(--wf-border-w) * 2) solid var(--ou-accent-default); }
+.tb-simed-route__group-head { display: flex; align-items: center; gap: var(--ou-space-1); font: var(--ou-text-caption); color: var(--ou-fg-muted); }
+.tb-simed-route__derived { display: flex; align-items: center; gap: var(--ou-space-1); padding: 0 var(--ou-space-2); font: var(--ou-text-body-xs); color: var(--ou-fg-muted); }
+.tb-simed-route__n { min-width: var(--ou-space-5); height: var(--ou-space-5); display: inline-flex; align-items: center; justify-content: center; border-radius: var(--ou-radius-pill); background: var(--ou-accent-default); color: var(--ou-fg-on-accent); font: var(--ou-text-caption); font-weight: 700; }
+
+/* Образец масштаба устройства: фрагмент скриншота в том масштабе, в каком его увидит участник. */
+.tb-simed-sample { position: relative; overflow: hidden; height: var(--wf-size-72); border: var(--wf-border-w) solid var(--ou-border-soft); border-radius: var(--ou-radius-s); background: var(--ou-bg-surface-2); }
+.tb-simed-sample > img { position: absolute; max-width: none; }
+/* Поля при вписывании скриншота другого размера. */
+.tb-simed-margin { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--ou-warning-default) 30%, transparent) 0 var(--ou-space-1), transparent var(--ou-space-1) var(--ou-space-2)); outline: var(--wf-border-w) dashed var(--ou-warning-default); }
+
+/* Пара перекраски «было → стало». */
+.tb-simed-recolor { display: grid; grid-template-columns: auto auto auto minmax(0, 1fr) auto; align-items: center; gap: var(--ou-space-1); }
+/* Sim scenario editor, gallery as a file manager (proposal 2026-10-17). */
+.tb-simed-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--wf-size-180), 1fr)); gap: var(--ou-space-4); align-content: start; }
+.tb-simed-tile { cursor: default; width: auto; min-width: 0; }
+.tb-simed-tile.is-selected { outline: calc(var(--wf-border-w) * 2) solid var(--ou-accent-default); outline-offset: calc(var(--wf-border-w) * -1); }
+.tb-simed-tile .ou-file-tile__preview img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.tb-simed-tile__folder { display: flex; align-items: center; justify-content: center; color: var(--ou-fg-muted); }
+.tb-simed-preview__img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+/* Sim scenario editor, resizable side panels (proposal 2026-10-17): a splitter on the panel border, as in IDEs. */
+.tb-simed-splitter { position: absolute; top: 0; bottom: 0; width: var(--ou-space-2); z-index: 2; cursor: col-resize; }
+.tb-simed-splitter::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: calc(var(--wf-border-w) * 2); transform: translateX(-50%); background: transparent; transition: background var(--ou-motion-fast); }
+.tb-simed-splitter:hover::after, .tb-simed-splitter:focus-visible::after { background: var(--ou-accent-default); }
+.tb-simed-splitter--left { left: calc(var(--wf-size-360) - var(--ou-space-1)); }
+.tb-simed-splitter--right { right: calc(var(--wf-size-400) - var(--ou-space-1)); }
+/* Proposal (sim editor, 2026-10-18): the bottom panels (problems, reactions) change height by a splitter on their top edge. */
+.tb-simed-splitter--top { top: calc(-1 * var(--ou-space-1)); bottom: auto; left: 0; right: 0; width: auto; height: var(--ou-space-2); cursor: row-resize; }
+.tb-simed-splitter--top::after { top: 50%; bottom: auto; left: 0; right: 0; width: auto; height: calc(var(--wf-border-w) * 2); transform: translateY(-50%); }
+/* Sim scenario editor, crop handles as in PowerPoint (proposal 2026-10-17): thick L corners and edge bars. */
+.tb-simed-crop--ppt { --tb-crop-t: calc(var(--wf-border-w) * 4); border: var(--wf-border-w) solid var(--ou-fg-default); }
+.tb-simed-crop__h { position: absolute; box-sizing: border-box; border: 0 solid var(--ou-fg-default); filter: drop-shadow(0 0 var(--wf-border-w) var(--ou-bg-elevated)) drop-shadow(0 0 var(--wf-border-w) var(--ou-bg-elevated)); }
+.tb-simed-crop__h--tl, .tb-simed-crop__h--tr, .tb-simed-crop__h--bl, .tb-simed-crop__h--br { width: var(--wf-size-18); height: var(--wf-size-18); }
+.tb-simed-crop__h--tl { left: calc(-1 * var(--tb-crop-t)); top: calc(-1 * var(--tb-crop-t)); border-top-width: var(--tb-crop-t); border-left-width: var(--tb-crop-t); cursor: nwse-resize; }
+.tb-simed-crop__h--tr { right: calc(-1 * var(--tb-crop-t)); top: calc(-1 * var(--tb-crop-t)); border-top-width: var(--tb-crop-t); border-right-width: var(--tb-crop-t); cursor: nesw-resize; }
+.tb-simed-crop__h--bl { left: calc(-1 * var(--tb-crop-t)); bottom: calc(-1 * var(--tb-crop-t)); border-bottom-width: var(--tb-crop-t); border-left-width: var(--tb-crop-t); cursor: nesw-resize; }
+.tb-simed-crop__h--br { right: calc(-1 * var(--tb-crop-t)); bottom: calc(-1 * var(--tb-crop-t)); border-bottom-width: var(--tb-crop-t); border-right-width: var(--tb-crop-t); cursor: nwse-resize; }
+.tb-simed-crop__h--t, .tb-simed-crop__h--b { left: 50%; width: var(--wf-size-18); height: var(--tb-crop-t); transform: translateX(-50%); background: var(--ou-fg-default); cursor: ns-resize; }
+.tb-simed-crop__h--t { top: calc(-1 * var(--tb-crop-t)); }
+.tb-simed-crop__h--b { bottom: calc(-1 * var(--tb-crop-t)); }
+.tb-simed-crop__h--l, .tb-simed-crop__h--r { top: 50%; width: var(--tb-crop-t); height: var(--wf-size-18); transform: translateY(-50%); background: var(--ou-fg-default); cursor: ew-resize; }
+.tb-simed-crop__h--l { left: calc(-1 * var(--tb-crop-t)); }
+.tb-simed-crop__h--r { right: calc(-1 * var(--tb-crop-t)); }
+/* Sim scenario editor, map minimap and native-size map (proposal 2026-10-17). */
+.wf-simed__view--map { position: relative; }
+.tb-simed-mapscroll { position: absolute; inset: 0; overflow: auto; }
+/* 16 px from the toolbar, the right panel and the bottom of the centre (owner, 2026-12-23): the minimap reaches into
+   the padding of the centre (--ou-space-6) past the edge of the field. */
+.tb-simed-minimap { position: absolute; right: calc(var(--ou-space-4) - var(--ou-space-6)); bottom: calc(var(--ou-space-4) - var(--ou-space-6)); width: var(--wf-size-240); padding: var(--ou-space-2); box-shadow: var(--ou-shadow-m); z-index: 3; }
+.tb-simed-minimap svg { display: block; width: 100%; height: auto; }
+.tb-simed-minimap__node { fill: var(--ou-bg-surface-2); stroke: var(--ou-border-default); stroke-width: 4; }
+.tb-simed-minimap__node.is-hl { fill: var(--ou-accent-soft); stroke: var(--ou-accent-default); }
+/* A narrow field (card 10.38): the minimap in the upper right corner, 16 px from the toolbar and the right panel, as
+   at the bottom (owner, 2026-12-23); the legend keeps the bottom. */
+.tb-simed-minimap--top { top: calc(var(--ou-space-4) - var(--ou-space-6)); bottom: auto; }
+.tb-simed-minimap__view { fill: color-mix(in srgb, var(--ou-accent-default) 10%, transparent); stroke: var(--ou-accent-default); stroke-width: 10; cursor: grab; }
+.tb-simed-node--stack { box-shadow: var(--ou-space-1) var(--ou-space-1) 0 calc(var(--wf-border-w) * -1) var(--ou-bg-elevated), var(--ou-space-1) var(--ou-space-1) 0 0 var(--ou-border-soft), var(--ou-space-2) var(--ou-space-2) 0 calc(var(--wf-border-w) * -1) var(--ou-bg-elevated), var(--ou-space-2) var(--ou-space-2) 0 0 var(--ou-border-soft); }
+/* Sim scenario editor, map card anatomy (proposal 2026-10-17): fixed size, full-bleed preview, two-line title,
+   one meta row; below 75 % a plate with a readable title (level of detail, as in Miro). */
+.tb-simed-card { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; padding: 0; overflow: hidden; gap: 0; }
+.tb-simed-card__img { display: block; width: 100%; height: 60%; object-fit: cover; object-position: top left; border-bottom: var(--wf-border-w) solid var(--ou-border-soft); }
+.tb-simed-card__body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--ou-space-1); padding: var(--ou-space-2) var(--ou-space-3); }
+.tb-simed-card__title { font: var(--ou-text-body-s); font-weight: 600; color: var(--ou-fg-default); line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tb-simed-card__meta { display: flex; align-items: center; gap: var(--ou-space-1); font: var(--ou-text-caption); color: var(--ou-fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tb-simed-card--plate { justify-content: center; gap: var(--ou-space-3); padding: var(--ou-space-4); }
+.tb-simed-card--plate .tb-simed-card__title { line-height: 1.2; }
+.tb-simed-card--plate .tb-simed-card__meta, .tb-simed-card--plate .ou-tag { font-size: var(--wf-size-22); }
+.tb-simed-card.is-selected { box-shadow: 0 0 0 calc(var(--wf-border-w) * 3) var(--ou-accent-default); }
+.tb-simed-card__ico { display: inline-flex; } .tb-simed-card__ico svg { width: 1.25em; height: 1.25em; }
+/* 16 px from the tree and the bottom of the centre, as the minimap (owner, 2026-12-23). */
+.tb-simed-maplegend { position: absolute; left: calc(var(--ou-space-4) - var(--ou-space-6)); bottom: calc(var(--ou-space-4) - var(--ou-space-6)); display: flex; flex-direction: column; gap: var(--ou-space-1); padding: var(--ou-space-2) var(--ou-space-3); font: var(--ou-text-caption); color: var(--ou-fg-muted); box-shadow: var(--ou-shadow-m); z-index: 3; }
+.tb-simed-maplegend__item { display: flex; align-items: center; gap: var(--ou-space-2); white-space: nowrap; }
+/* The fitted map stays above the legend and the minimap. */
+.wf-simed__view--map > .tb-simed-mapfit--overlays { position: absolute; left: 0; top: 0; height: calc(100% - var(--wf-size-130)); }
+.tb-simed-card--plate .tb-simed-card__title { -webkit-line-clamp: 3; overflow-wrap: anywhere; hyphens: auto; }
+/* Map card, revised 2026-10-17: preview 2/3 of the height, status icon in its upper right corner; title, subtitle
+   and one line of details under it; the same card at every zoom. */
+.tb-simed-card__preview { position: relative; flex: 0 0 66.667%; overflow: hidden; border-bottom: var(--wf-border-w) solid var(--ou-border-soft); }
+.tb-simed-card__preview .tb-simed-card__img { height: 100%; border-bottom: 0; }
+.tb-simed-card__status { position: absolute; top: var(--ou-space-2); right: var(--ou-space-2); display: inline-flex; border-radius: var(--ou-radius-pill); background: var(--ou-bg-elevated); box-shadow: var(--ou-shadow-s); }
+.tb-simed-card__body { justify-content: center; gap: 0; padding: var(--ou-space-1) var(--ou-space-3); }
+.tb-simed-card__body .tb-simed-card__title { -webkit-line-clamp: 1; }
+.tb-simed-card__sub { display: flex; align-items: center; gap: var(--ou-space-1); font: var(--ou-text-caption); color: var(--ou-fg-default); white-space: nowrap; overflow: hidden; }
+.tb-simed-card__status svg { width: var(--wf-size-28); height: var(--wf-size-28); display: block; }
+/* Map links: drafting, dropping, selecting (proposal 2026-10-17). */
+.tb-simed-card { overflow: visible; }
+.tb-simed-card__preview { border-top-left-radius: inherit; border-top-right-radius: inherit; }
+.tb-simed-port { position: absolute; width: var(--wf-size-18); height: var(--wf-size-18); border-radius: 50%; background: var(--ou-bg-elevated); border: calc(var(--wf-border-w) * 3) solid var(--ou-accent-default); transform: translate(-50%, -50%); z-index: 2; cursor: crosshair; }
+.tb-simed-port--t { left: 50%; top: 0; }
+.tb-simed-port--r { left: 100%; top: 50%; }
+.tb-simed-port--b { left: 50%; top: 100%; }
+.tb-simed-port--l { left: 0; top: 50%; }
+.tb-simed-card.is-drop { box-shadow: 0 0 0 calc(var(--wf-border-w) * 4) color-mix(in srgb, var(--ou-accent-default) 45%, transparent); }
+.tb-simed-edge--draft { stroke-dasharray: 10 8; stroke-width: 3; }
+.tb-simed-edge.is-selected { stroke-width: 4; filter: drop-shadow(0 0 calc(var(--wf-border-w) * 3) color-mix(in srgb, var(--ou-accent-default) 55%, transparent)); }
+.tb-simed-edge__end { fill: var(--ou-bg-elevated); stroke: var(--ou-accent-default); stroke-width: 3; cursor: grab; }
+
+/* Proposal (sim editor, 2026-10-18): drag and drop in the structure tree.
+   The dragged row stays in place dimmed; a ghost row follows the pointer; an accent line with a dot shows where the
+   row will land; a branch the row cannot go into gets no line and the pointer shows `not-allowed`. */
+.ou-tree__node.is-dragging > .ou-tree__row { opacity: .4; }
+.tb-simed-dropline { position: relative; height: 2px; margin: -1px 0 -1px var(--ou-space-8); list-style: none; background: var(--ou-accent-default); }
+.tb-simed-dropline::before { content: ""; position: absolute; left: calc(-1 * var(--ou-space-2)); top: -3px; width: 8px; height: 8px; box-sizing: border-box; border: 2px solid var(--ou-accent-default); border-radius: 50%; background: var(--ou-bg-elevated); }
+.tb-simed-dragghost { position: absolute; left: var(--ou-space-4); top: var(--ou-space-1); z-index: 5; white-space: nowrap; display: flex; align-items: center; gap: var(--ou-space-2); padding: var(--ou-space-1) var(--ou-space-3); border-radius: var(--ou-radius-s); background: var(--ou-bg-elevated); box-shadow: var(--ou-shadow-md); pointer-events: none; opacity: .92; }
+
+/* Proposal (sim editor, 2026-10-18): a branch row of the «Реакции» tab is two lines — the condition, then «→» and
+   what happens; each line ends with an ellipsis on its own. */
+.tb-simed-rx { display: flex; flex-direction: column; min-width: 0; }
+.tb-simed-rx > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-simed-rx__act { color: var(--ou-fg-muted); }
+.tb-simed-rx__if { display: inline-flex; vertical-align: -2px; margin-right: var(--ou-space-1); color: var(--ou-fg-muted); }
+
+/* Proposal (sim editor, 2026-10-18): an event's reaction read like a switch. A condition is a line of labels joined by
+   «и» / «или» (a click toggles the word), «не» before a label; its reactions are one line each «→ …». Conditions are
+   separated by a thin rule; «иначе» comes last. */
+.tb-simed-sw { display: flex; flex-direction: column; }
+.tb-simed-sw__case { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ou-space-1); padding: var(--ou-space-3) 0; border-top: var(--wf-border-w) solid var(--ou-border-soft); }
+.tb-simed-sw__case:first-child { border-top: 0; padding-top: 0; }
+.tb-simed-sw__when { display: flex; align-items: flex-start; gap: var(--ou-space-2); width: 100%; }
+.tb-simed-sw__when > .tb-simed-rx__if { margin-top: var(--ou-space-1); }
+.tb-simed-sw__expr { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--ou-space-1); }
+.tb-simed-sw__term { display: inline-flex; align-items: center; gap: var(--ou-space-1); }
+.tb-simed-sw__not { font: var(--ou-text-body-s); font-weight: 600; color: var(--ou-fg-default); }
+.tb-simed-sw__op { border: 0; background: none; padding: 0 var(--ou-space-1); font: var(--ou-text-body-s); color: var(--ou-accent-default); cursor: pointer; border-radius: var(--ou-radius-s); }
+.tb-simed-sw__op:hover { background: var(--ou-bg-hover); }
+.tb-simed-sw__op--add { color: var(--ou-fg-muted); }
+.tb-simed-sw__fx { display: flex; align-items: center; gap: var(--ou-space-2); width: 100%; padding-left: var(--ou-space-6); }
+.tb-simed-sw__fx > .ou-text { flex: 1; min-width: 0; }
+.tb-simed-sw__case > .ou-btn { margin-left: var(--ou-space-5); }
+.tb-simed-sw__empty { border-style: dashed; color: var(--ou-fg-muted); }
+.tb-simed-sw__fx.is-editing { background: var(--ou-bg-hover); border-radius: var(--ou-radius-s); }
+/* What can be clicked looks like it: a label has a chevron, a reaction line lights up with a pencil on hover, the word
+   between labels shows the swap icon, the ⑂ of a condition turns into a grip. `.is-hover` draws hover in the sketch. */
+.tb-simed-sw__chip { gap: var(--ou-space-1); cursor: pointer; }
+.tb-simed-sw__chip > svg { color: var(--ou-fg-muted); flex-shrink: 0; }
+.tb-simed-sw__chip:hover, .tb-simed-sw__chip.is-hover { border-color: var(--ou-accent-default); background: var(--ou-accent-soft); }
+.tb-simed-sw__op { display: inline-flex; align-items: center; gap: 2px; }
+.tb-simed-sw__op > svg { opacity: 0; color: var(--ou-fg-muted); }
+.tb-simed-sw__op:hover > svg, .tb-simed-sw__op.is-hover > svg { opacity: 1; }
+.tb-simed-sw__op.is-hover { background: var(--ou-bg-hover); }
+.tb-simed-sw__fx { cursor: pointer; border-radius: var(--ou-radius-s); padding-top: 2px; padding-bottom: 2px; padding-right: var(--ou-space-1); }
+.tb-simed-sw__fx:hover, .tb-simed-sw__fx.is-hover { background: var(--ou-bg-hover); }
+.tb-simed-sw__edit { visibility: hidden; }
+.tb-simed-sw__fx:hover .tb-simed-sw__edit, .tb-simed-sw__fx.is-hover .tb-simed-sw__edit, .tb-simed-sw__fx.is-editing .tb-simed-sw__edit { visibility: visible; }
+.tb-simed-sw__handle { display: inline-flex; cursor: grab; }
+.tb-simed-sw__grip { display: none; }
+.tb-simed-sw__when:hover .tb-simed-sw__handle > .tb-simed-rx__if:first-child, .tb-simed-sw__case.is-hover .tb-simed-sw__handle > .tb-simed-rx__if:first-child { display: none; }
+.tb-simed-sw__when:hover .tb-simed-sw__grip, .tb-simed-sw__case.is-hover .tb-simed-sw__grip { display: inline-flex; }
+.tb-simed-sw__case.is-hover > .tb-simed-sw__when { background: var(--ou-bg-hover); border-radius: var(--ou-radius-s); }
+.tb-simed-sw__cursor { position: absolute; right: var(--ou-space-4); bottom: -10px; color: var(--ou-fg-default); pointer-events: none; }
+.tb-simed-sw__term > .tb-simed-sw__cursor { right: auto; left: 60%; bottom: -12px; }
+.tb-simed-sw__fx.is-hover { position: relative; }
+/* Variant «В» (2026-10-18): a condition is a bordered list of rows of DS fields; «и» / «или» is a narrow select between
+   rows; «не» is a small switch at the row's start. */
+.tb-simed-sw__terms { display: flex; flex-direction: column; width: 100%; border: var(--wf-border-w) solid var(--ou-border-soft); border-radius: var(--ou-radius-m); }
+.tb-simed-sw__row { display: flex; flex-direction: column; gap: var(--ou-space-1); padding: var(--ou-space-2); }
+.tb-simed-sw__rowhead { display: flex; align-items: center; gap: var(--ou-space-2); }
+.tb-simed-sw__neg { display: inline-flex; align-items: center; gap: var(--ou-space-1); flex-shrink: 0; }
+.tb-simed-sw__params { display: flex; flex-direction: column; gap: var(--ou-space-1); align-items: stretch; }
+.tb-simed-sw__params > .ou-btn { align-self: flex-start; }
+.tb-simed-sw__join { display: flex; align-items: center; gap: var(--ou-space-2); padding: 0 var(--ou-space-2); border-top: var(--wf-border-w) solid var(--ou-border-soft); border-bottom: var(--wf-border-w) solid var(--ou-border-soft); background: var(--ou-bg-surface-2); --ou-select-min-width: 0; }
+.tb-simed-sw__join .ou-select { width: var(--wf-size-100); }
+/* The content of «Если» / «иначе» is visibly nested: indented under the branch icon with a guide line on the left. */
+.tb-simed-sw__body { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ou-space-1); width: 100%; box-sizing: border-box; margin-left: 7px; padding-left: var(--ou-space-4); border-left: var(--wf-border-w) solid var(--ou-border-default); }
+.tb-simed-sw__body > .tb-simed-sw__fx { padding-left: 0; }
+.tb-simed-sw__body > .ou-btn { margin-left: 0; }
+/* A wrapped reaction line keeps its text column: the arrow is a column of its own, the buttons sit at the first line. */
+.tb-simed-sw__fx { align-items: flex-start; }
+.tb-simed-sw__arrow { flex-shrink: 0; font: var(--ou-text-body-s); color: var(--ou-fg-default); }
+.tb-simed-sw__fx > .ou-iconbtn, .tb-simed-sw__fx > .tb-simed-sw__edit { flex-shrink: 0; margin-top: -2px; }
+
+/* Proposal (sim editor, 2026-10-18): fields of the kinds «Выбор одного» and «Флажок». A frame per option; the chosen
+   option (or a checked box) carries the player's mark — a dot or a check in the theme colour. `.tb-simed-shotpatch` is
+   only the sketch's stand-in for a piece of the screenshot the example does not have. */
+.tb-simed-field--choice, .tb-simed-field--check { display: flex; align-items: center; justify-content: center; }
+.tb-simed-field--choice { border-radius: 50%; }
+.tb-simed-field--choice.is-on::after { content: ""; width: 45%; height: 45%; border-radius: 50%; background: var(--ou-accent-default); }
+.tb-simed-field--check.is-on::after { content: "✓"; font: 600 12px/1 var(--ou-font-sans, sans-serif); color: var(--ou-accent-default); }
+.tb-simed-shotpatch { position: absolute; inset: 0; pointer-events: none; }
+.tb-simed-shotpatch > span { position: absolute; display: flex; align-items: center; box-sizing: border-box; font-size: 9px; color: #3a3f47; }
+.tb-simed-shotpatch__lbl { justify-content: flex-end; padding-right: 6px; color: #6b7280 !important; }
+.tb-simed-shotpatch__radio { border: 1px solid #9aa1ab; border-radius: 50%; background: #fff; }
+.tb-simed-shotpatch__box { border: 1px solid #9aa1ab; border-radius: 3px; background: #fff; }
+/* A column caption over DS inputs starts where the value text starts: the field box border plus its inner padding. */
+.tb-simed-colhead { padding-left: calc(var(--ou-space-5) + var(--wf-border-w)); }
+/* The hit area of a «Выбор» option or a «Флажок»: the box with its label; dashed, the mark frame sits inside it. */
+.tb-simed-hit { position: absolute; box-sizing: border-box; border: 1px dashed color-mix(in srgb, var(--ou-success-default) 60%, transparent); border-radius: var(--ou-radius-s); pointer-events: none; }
+.tb-simed-hit.is-selected { border-color: var(--ou-accent-default); background: color-mix(in srgb, var(--ou-accent-default) 6%, transparent); }
+.tb-simed-markthumb { width: 16px; height: 16px; border: 1px solid #9aa1ab; border-radius: 50%; background: radial-gradient(circle, var(--ou-accent-default) 0 35%, #fff 38%); }
+.tb-simed-markthumb.is-check { border-radius: 3px; background: var(--ou-accent-default); }
+.tb-simed-hit.is-current { border-style: solid; border-color: var(--ou-accent-default); }
+.tb-simed-optrow { padding: var(--ou-space-2); border: var(--wf-border-w) solid transparent; border-radius: var(--ou-radius-s); }
+.tb-simed-optrow.is-selected { border-color: var(--ou-accent-default); }
+/* Fragment dialog (owner, 2026-10-18): an ellipse cut, a magnified view of a small mark, a checkerboard preview of
+   the transparent result; the screenshot stand-in carries the checked «Почта», as a real screenshot would. */
+.tb-simed-shotpatch__radio.is-on { background: radial-gradient(circle, #2f6fed 0 30%, #fff 34%); }
+.tb-simed-markthumb.is-off { background: #fff; }
+.tb-simed-markthumb.is-check.is-off { background: #fff; }
+.tb-simed-crop--ellipse { border-radius: 50%; }
+.tb-simed-crop__bounds { border: var(--wf-border-w) dashed var(--ou-accent-default); }
+.tb-simed-zoomview { aspect-ratio: 192 / 120; background: #fff; }
+.tb-simed-zoomview__radio { border: 2px solid #9aa1ab; border-radius: 50%; background: #fff; }
+.tb-simed-zoomview__radio.is-on { background: radial-gradient(circle, #2f6fed 0 30%, #fff 34%); }
+.tb-simed-zoomview__opt { display: flex; align-items: center; padding-left: 4%; font-size: 28px; color: #3a3f47; }
+.tb-simed-checker { display: inline-flex; align-items: center; justify-content: center; width: var(--wf-size-72); height: var(--wf-size-72); border: var(--wf-border-w) solid var(--ou-border-soft); border-radius: var(--ou-radius-s); background: repeating-conic-gradient(#d8dbe0 0 25%, #fff 0 50%) 0 0 / 12px 12px; }
+.tb-simed-cutview { position: relative; width: 100%; max-height: var(--wf-size-240); overflow: hidden; border: var(--wf-border-w) solid var(--ou-border-soft); border-radius: var(--ou-radius-s); background: repeating-conic-gradient(#d8dbe0 0 25%, #fff 0 50%) 0 0 / 12px 12px; }
+.tb-simed-cutview > * { position: absolute; box-sizing: border-box; }
+.tb-simed-checker .tb-simed-zoomview__radio { position: static; width: var(--wf-size-56); height: var(--wf-size-56); }
+.tb-simed-checker .tb-simed-zoomview__radio.is-cut { border-color: #9aa1ab; }
+/* «Список» field (owner, 2026-10-18): the closed frame shows the chosen variant as text; the open list is an image
+   (drawn by the sketch); a row is an option's hit area, the chosen one recoloured like a highlighted menu item. */
+.tb-simed-field--list { display: flex; align-items: center; }
+.tb-simed-field__value { display: flex; align-items: center; width: 100%; height: 100%; padding-left: 12px; font-size: 9px; color: #1f2329; background: #fff; }
+/* Track «Поле поверх скриншота» (2026-12-23): «Текст в пустом поле» muted over the fill; the band «Кнопка справа»
+   is not covered, the screenshot's own arrow shows through it — the hatch only marks the band in the sketch. */
+.tb-simed-field__value--ph { flex: none; color: #9ca3af; }
+.tb-simed-field__keep { flex: none; height: 100%; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ou-success-default) 35%, transparent) 0 2px, transparent 2px 6px); }
+/* «Отметка по скриншоту»: where the guessed mark stood before it was fitted to the circle of the screenshot. */
+.tb-simed-field__was { position: absolute; z-index: 3; box-sizing: border-box; border: 2px dashed var(--ou-warning-default); border-radius: 2px; pointer-events: none; }
+.tb-simed-shotpatch__combo { padding-left: 12px; border: 1px solid #9aa1ab; border-radius: 3px; background: #fff linear-gradient(#fff, #fff); }
+.tb-simed-shotpatch__combo::after { content: "▾"; margin-left: auto; padding-right: 8px; color: #6b7280; }
+.tb-simed-listimg { display: flex; flex-direction: column; padding: 0; border: 1px solid #9aa1ab; background: #fff; box-shadow: 0 2px 6px rgb(0 0 0 / 0.2); z-index: 1; }
+.tb-simed-listimg > span { position: static !important; flex: 1; display: flex; align-items: center; padding-left: 12px; font-size: 9px; color: #3a3f47; }
+.tb-simed-hit--row { z-index: 2; }
+.tb-simed-hit--row.is-on { background: color-mix(in srgb, #2f6fed 45%, transparent); }
+.tb-simed-colcenter { display: flex; justify-content: center; }
+/* Left panel in two collapsible parts (owner, 2026-10-18): the scenario on top, the images below; each part scrolls
+   by itself, the splitter on top of the images part sets its height; collapsed, only the header stays. */
+.tb-simed-pane { display: flex; flex-direction: column; min-height: 0; }
+.tb-simed-pane:first-child { flex: 1 1 0; }
+.tb-simed-pane__head { display: flex; align-items: center; gap: var(--ou-space-1); padding: var(--ou-space-2) var(--ou-space-4); }
+.tb-simed-pane__head > .ou-tabs { flex: 1; min-width: 0; }
+.tb-simed-pane__body { flex: 1 1 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--ou-space-4); padding: 0 var(--ou-space-6) var(--ou-space-4); }
+.tb-simed-pane__body > * { flex: none; }
+.tb-simed-pane--images { position: relative; flex: none; border-top: var(--wf-border-w) solid var(--ou-border-soft); }
+.tb-simed-pane--images.is-open { height: var(--tb-images-h, 45%); }
+.tb-simed-pane--images .tb-simed-pane__body { gap: var(--ou-space-2); }
+.tb-simed-dropghost { opacity: 0.7; outline: calc(var(--wf-border-w) * 2) dashed var(--ou-accent-default); outline-offset: calc(var(--wf-border-w) * 2); z-index: 5; }
+.tb-simed-dropghost > img { width: 100%; height: 100%; display: block; }
+/* Selection frame of a marquee drag (4.16) and an element a dragged file will replace (4.20). */
+.tb-simed-marquee { position: absolute; border: var(--wf-border-w) dashed var(--ou-accent-default); background: color-mix(in srgb, var(--ou-accent-default) 6%, transparent); pointer-events: none; z-index: 5; }
+.tb-simed-droptarget { position: absolute; outline: calc(var(--wf-border-w) * 2) dashed var(--ou-accent-default); outline-offset: calc(-1 * var(--wf-border-w)); pointer-events: none; z-index: 5; }
+/* A name edited in place: a tile of the gallery (12.21) or a new folder row (12.22). */
+.tb-simed-rename { flex: 1 1 auto; min-width: 0; }
+/* Gallery preview sizes (owner, 2026-10-18), as the «Вид» of Windows Explorer: huge, large, medium icons; small icons
+   are rows with a thumbnail in columns. */
+.tb-simed-tiles--xl { grid-template-columns: repeat(auto-fill, minmax(var(--wf-size-320), 1fr)); }
+.tb-simed-tiles--m { grid-template-columns: repeat(auto-fill, minmax(var(--wf-size-120), 1fr)); gap: var(--ou-space-2); }
+.tb-simed-tiles--m .ou-file-tile__meta { display: none; }
+.tb-simed-tiles--s { grid-template-columns: repeat(auto-fill, minmax(var(--wf-size-240), 1fr)); gap: var(--ou-space-1); }
+.tb-simed-tiles--s .tb-simed-tile { display: grid; grid-template-columns: var(--wf-size-56) minmax(0, 1fr); grid-template-rows: auto auto; column-gap: var(--ou-space-2); align-items: center; padding: var(--ou-space-1); }
+.tb-simed-tiles--s .ou-file-tile__preview { grid-row: 1 / 3; width: var(--wf-size-56); height: auto; aspect-ratio: 16 / 10; padding: 0; }
+.tb-simed-tiles--s .tb-simed-tile__folder svg { width: 24px; height: 24px; }
+.tb-simed-gallerybar .ou-crumbs { flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.tb-simed-gallerybar .ou-crumbs__list { flex-wrap: nowrap; }
+.tb-simed-gallerybar .ou-crumbs__item { min-width: 0; white-space: nowrap; }
+.tb-simed-nowrap { flex: none; white-space: nowrap; }
+.tb-simed-gallerybar .ou-crumbs__item.is-current { flex: none; }
+/* Upload into the library (owner, 2026-10-18): files become tiles of the open folder with progress; a refused one keeps
+   its tile with the reason; files dragged over the gallery light up the whole tiles area. */
+.tb-simed-tilesarea { position: relative; flex: 1 1 auto; min-height: var(--wf-size-220); }
+.tb-simed-tile--upload .ou-progress { margin-top: var(--ou-space-1); }
+.tb-simed-tile--upload.is-error .tb-simed-tile__folder { color: var(--ou-error-default); }
+.tb-simed-dropzone { position: absolute; inset: calc(-1 * var(--ou-space-2)); display: flex; align-items: center; justify-content: center; border: calc(var(--wf-border-w) * 2) dashed var(--ou-accent-default); border-radius: var(--ou-radius-m); background: color-mix(in srgb, var(--ou-accent-default) 8%, transparent); z-index: 5; }
+.tb-simed-dropzone__label { display: inline-flex; align-items: center; gap: var(--ou-space-2); padding: var(--ou-space-2) var(--ou-space-4); border-radius: var(--ou-radius-s); background: var(--ou-bg-elevated); box-shadow: var(--ou-shadow-xs); font: var(--ou-text-body-m); color: var(--ou-accent-default); }
+.tb-simed-pane.is-collapsed { flex: none; }
+.tb-simed-pane--images.is-full { flex: 1 1 0; height: auto; }
+/* The drop target is the whole stage zone — its row and every scene under it (owner, 2026-10-18). */
+.ou-tree__node.is-droptarget { background: color-mix(in srgb, var(--ou-accent-default) 10%, transparent); box-shadow: inset 0 0 0 var(--wf-border-w) var(--ou-accent-default); border-radius: var(--ou-radius-s); }
+.tb-simed-dragghost { padding: 2px; gap: 0; }
+.tb-simed-dragghost { left: 0; }
+/* Ends of a run on the map (owner, 2026-10-18): a marker next to the scene on a short line. */
+.tb-simed-endline { stroke-width: 2; fill: none; }
+.tb-simed-endline--fail { stroke: var(--ou-error-default); }
+.tb-simed-endline--finish { stroke: var(--ou-fg-muted); }
+.tb-simed-endline.is-cond { stroke-dasharray: 6 4; }
+.tb-simed-endmark { position: absolute; display: inline-flex; align-items: center; justify-content: center; width: var(--ou-space-8); height: var(--ou-space-8); transform: translate(-50%, -50%); border-radius: 50%; background: var(--ou-bg-elevated); border: calc(var(--wf-border-w) * 2) solid currentColor; z-index: 2; }
+.tb-simed-endmark--fail { color: var(--ou-error-default); }
+.tb-simed-endmark--finish { color: var(--ou-fg-muted); border-radius: var(--ou-radius-s); }
+.tb-simed-endmark.is-faded { opacity: .35; }
+.tb-simed-endmark.is-legend { position: static; transform: none; width: var(--ou-space-5); height: var(--ou-space-5); margin-right: var(--ou-space-1); vertical-align: middle; }
+.tb-simed-maplegend__ico { display: inline-flex; margin-right: var(--ou-space-1); vertical-align: middle; }
+.tb-simed-failout { position: absolute; display: inline-flex; transform: translate(-50%, -50%); color: var(--ou-error-default); background: var(--ou-bg-elevated); border-radius: 50%; z-index: 2; }
+.tb-simed-failout.is-faded { opacity: .35; }
+/* Legend samples share one column, so every label starts at the same line. */
+.tb-simed-maplegend__ico { width: var(--ou-space-6); justify-content: center; margin-right: 0; }
+.tb-simed-maplegend__sample { display: inline-flex; align-items: center; width: var(--ou-space-6); }
+.tb-simed-legend--short { width: var(--ou-space-2); }
+/* Route keys by scene (owner, 2026-10-18): a block per scene, steps in any order by default (bullets) or in order
+   (local numbers), the transition after «затем». */
+.tb-simed-route__block { display: flex; flex-direction: column; gap: var(--ou-space-1); }
+.tb-simed-route__block + .tb-simed-route__block { margin-top: var(--ou-space-3); }
+.tb-simed-route__blockhead { display: flex; align-items: center; gap: var(--ou-space-2); min-height: var(--ou-space-7); }
+.tb-simed-route__then { padding-left: var(--ou-space-2); }
+.tb-simed-route__n--sub { background: var(--ou-bg-surface-2); color: var(--ou-fg-default); }
+/* Route layers (owner, 2026-10-18): a colour per route; hollow dot — entering a scene, filled — leaving it. */
+.tb-simed-routeline { fill: none; stroke-width: 3; }
+.tb-simed-routedot { stroke-width: 2; }
+.tb-simed-routeline.is-hl { stroke-width: 5; }
+.tb-simed-routeline.is-selected { stroke-width: 10; }
+.tb-simed-routeline.is-faded, .tb-simed-routedot.is-faded { opacity: .2; }
+.tb-simed-routemarks { position: absolute; z-index: 2; display: inline-flex; align-items: center; gap: 2px; padding: 0 var(--ou-space-1); height: var(--ou-space-5); border-radius: var(--ou-radius-pill); color: #fff; font: var(--ou-text-caption); }
+.tb-simed-layer { align-items: center; gap: var(--ou-space-2); }
+.tb-simed-layer__swatch { width: var(--ou-space-4); height: var(--ou-space-1); border-radius: var(--ou-radius-xs); flex: none; }
+.tb-simed-layer__meta { margin-left: auto; padding-left: var(--ou-space-2); font: var(--ou-text-caption); color: var(--ou-fg-muted); }
+.tb-simed-routedot-sample { display: inline-block; width: 10px; height: 10px; margin: 0 7px; border-radius: 50%; border: 2px solid var(--ou-fg-muted); background: var(--ou-bg-elevated); }
+.tb-simed-routedot-sample.is-filled { background: var(--ou-fg-muted); }
+/* Milestones inside a scene: a flag in the route colour; order links are arrows of the same colour. */
+.tb-simed-msflag { display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--rc); color: #fff; box-shadow: 0 0 0 2px var(--ou-bg-elevated); z-index: 4; }
+.tb-simed-msflag.is-selected { box-shadow: 0 0 0 2px var(--ou-bg-elevated), 0 0 0 4px var(--rc); }
+.tb-simed-mslink { stroke-width: 6; }
+.tb-simed-mslink.is-selected { stroke-width: 10; }
+.tb-simed-mslink__lbl { font-size: 28px; fill: var(--ou-error-default); }
+.tb-simed-layer .ou-check__lbl { white-space: nowrap; }
+/* Entry and exit of a scene as milestones of a route: hollow — entry, filled — exit, in the route colour. */
+.tb-simed-msnode { border-radius: 50%; border: 3px solid var(--rc); background: var(--ou-bg-elevated); box-shadow: 0 0 0 2px var(--ou-bg-elevated); z-index: 4; }
+.tb-simed-msnode.is-out { background: var(--rc); }
+.tb-simed-msnode.is-selected { box-shadow: 0 0 0 2px var(--ou-bg-elevated), 0 0 0 4px var(--rc); }
+/* Entry and exit of a scene stand outside the screenshot frame: the view keeps a margin for them on both sides. */
+.wf-simed__view:has(.tb-simed-msnode) { padding: 0 var(--ou-space-8); }
+.wf-simed__view:has(.tb-simed-msnode) > .tb-simed-canvas { overflow: visible; }
+.tb-simed-canvas > .tb-simed-overlay { overflow: visible; }
+.tb-simed-msfail { display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--ou-bg-elevated); color: var(--ou-error-default); z-index: 5; }
+/* A key binding with an end on the second level of the map (decision 87): a plaque under the frame, the view leaves room for it. */
+.tb-simed-msplaque { display: flex; align-items: center; justify-content: center; z-index: 4; }
+.wf-simed__view:has(.tb-simed-msplaque) { padding-bottom: var(--ou-space-8); }
+/* Exits of a scene on the scene canvas (decision 126): a plaque per target beyond the right edge of the screenshot, a
+   link to it from the source of each event with «Перейти на сцену», «Завершить прогон» or «Провал». The view leaves a
+   gutter on the right for the plaques; a link under a condition, in «Иначе» or with a delay is dashed. */
+.wf-simed__view:has(.tb-simed-exit) { padding-right: var(--wf-size-220); padding-bottom: var(--ou-space-8); }
+/* Entries mirror the exits beyond the left edge: a plaque per scene the run comes from, the start of the run first. */
+.wf-simed__view:has(.tb-simed-entry) { padding-left: var(--wf-size-220); }
+.wf-simed__view:has(.tb-simed-entry) > .tb-simed-canvas { overflow: visible; }
+.tb-simed-entry { display: inline-flex; align-items: center; gap: var(--ou-space-1); max-width: var(--wf-size-200); padding: var(--ou-space-1) var(--ou-space-2); transform: translateY(-50%); border: var(--wf-border-w) solid var(--ou-border-default); border-radius: var(--ou-radius-s); background: var(--ou-bg-elevated); box-shadow: var(--ou-shadow-xs); color: var(--ou-fg-default); font: var(--ou-text-caption); white-space: nowrap; z-index: 5; }
+.tb-simed-entry[role="button"] { cursor: pointer; }
+.tb-simed-entry--start { color: var(--ou-accent-default); border-color: var(--ou-accent-default); }
+.wf-simed__view:has(.tb-simed-exit) > .tb-simed-canvas { overflow: visible; }
+.tb-simed-exit { display: inline-flex; align-items: center; gap: var(--ou-space-1); max-width: var(--wf-size-200); padding: var(--ou-space-1) var(--ou-space-2); transform: translateY(-50%); border: var(--wf-border-w) solid var(--ou-border-default); border-radius: var(--ou-radius-s); background: var(--ou-bg-elevated); box-shadow: var(--ou-shadow-xs); color: var(--ou-fg-default); font: var(--ou-text-caption); white-space: nowrap; z-index: 5; }
+.tb-simed-exit[role="button"] { cursor: pointer; }
+.tb-simed-exit__ico { display: inline-flex; flex: none; }
+.tb-simed-exit__text { overflow: hidden; text-overflow: ellipsis; }
+.tb-simed-exit__count { flex: none; min-width: var(--ou-space-4); padding: 0 var(--ou-space-1); border-radius: var(--ou-radius-pill); background: var(--ou-bg-surface-2); color: var(--ou-fg-muted); text-align: center; }
+.tb-simed-exit--finish { color: var(--ou-fg-muted); }
+.tb-simed-exit--fail { border-color: var(--ou-error-default); color: var(--ou-error-default); }
+.tb-simed-exit--new { border-style: dashed; color: var(--ou-fg-muted); box-shadow: none; }
+.tb-simed-exit.is-linked { border-color: var(--ou-accent-default); box-shadow: 0 0 0 var(--wf-border-w) var(--ou-accent-default); }
+.tb-simed-exit.is-drop { border-color: var(--ou-accent-default); border-style: solid; background: var(--ou-accent-soft); color: var(--ou-fg-default); box-shadow: 0 0 0 calc(var(--wf-border-w) * 2) var(--ou-accent-default); }
+.tb-simed-exitlink { stroke-width: 4; fill: none; }
+.tb-simed-exitlink__halo { stroke: var(--ou-neutral-0); stroke-width: 10; opacity: .85; }
+.tb-simed-exitlink.is-cond { stroke-dasharray: 14 10; }
+.tb-simed-exitlink.is-selected { stroke: var(--ou-accent-default) !important; stroke-width: 8; filter: drop-shadow(0 0 var(--ou-space-2) color-mix(in srgb, var(--ou-accent-default) 55%, transparent)); }
+.tb-simed-exitlink.is-drag { stroke: var(--ou-accent-default); stroke-dasharray: 14 10; }
+.tb-simed-exitmark { transform: translate(-50%, -50%); z-index: 5; }
+/* «Переходы» view of the map (decision 126, addendum): neutral lines of the moves the reactions make, never route colours. */
+.tb-simed-transline { fill: none; stroke: var(--ou-fg-muted); stroke-width: 2; }
+.tb-simed-transline.is-cond { stroke-dasharray: 12 8; }
+.tb-simed-transline.is-hl { stroke: var(--ou-fg-default); stroke-width: 3; }
+.tb-simed-transline.is-faded { opacity: .15; }
+.tb-simed-transline.is-selected { stroke: var(--ou-accent-default); stroke-width: 4; }
+.tb-simed-card.is-faded { opacity: .45; }
+/* Applied conditions of the «Переходы» filter: a strip above the map, only while something is hidden. */
+/* A dead end or an unreachable scene on the «Переходы» map: the counter in the warning colour. */
+.tb-simed-card__warn { display: inline-flex; align-items: center; gap: var(--ou-space-1); color: var(--ou-warning-on-soft); background: var(--ou-warning-soft); border-radius: var(--ou-radius-xs); padding: 0 var(--ou-space-1); }
+.tb-simed-filterstrip { padding: var(--ou-space-2) var(--ou-space-4); }
+.tb-simed-exitport { position: absolute; width: var(--ou-space-3); height: var(--ou-space-3); transform: translate(-50%, -50%); border-radius: 50%; border: calc(var(--wf-border-w) * 2) solid var(--ou-accent-default); background: var(--ou-bg-elevated); cursor: crosshair; z-index: 6; }
+/* The zone or field place a pulled start of a link would move to (card 6.20). */
+.tb-simed-exits__zonedrop { position: absolute; box-sizing: border-box; border: calc(var(--wf-border-w) * 2) solid var(--ou-accent-default); border-radius: var(--ou-radius-s); background: color-mix(in srgb, var(--ou-accent-default) 14%, transparent); pointer-events: none; z-index: 4; }
+/* The route's last arrow to the source of the end when that source is no declared milestone: an implicit milestone. */
+.tb-simed-mslink.is-implicit { stroke-dasharray: 16 12; }
+.tb-simed-card__marks { display: flex; align-items: center; gap: var(--ou-space-2); }
+.tb-simed-card__mark { display: inline-flex; align-items: center; gap: var(--ou-space-1); }
+.tb-simed-card__mark > span { width: 8px; height: 8px; border-radius: 50%; }
+/* A route's own trap inside a scene: the fail symbol in the route colour and its condition beside it. */
+.tb-simed-msfailnode { display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--rc); color: #fff; box-shadow: 0 0 0 2px var(--ou-bg-elevated); z-index: 4; }
+.tb-simed-msfailnode.is-selected { box-shadow: 0 0 0 2px var(--ou-bg-elevated), 0 0 0 4px var(--rc); }
+.tb-simed-mscond { position: absolute; z-index: 4; padding: 1px var(--ou-space-1); border-radius: var(--ou-radius-xs); background: var(--ou-bg-elevated); border: 1px solid var(--rc); color: var(--ou-fg-default); font: var(--ou-text-caption); white-space: nowrap; }
+/* A selected milestone link: as a selected link of the scene map — thicker, glowing, with end handles to re-base it. */
+.tb-simed-mslink.is-selected { stroke-width: 10; filter: drop-shadow(0 0 8px color-mix(in srgb, var(--rc) 55%, transparent)); }
+.tb-simed-mslink__end { fill: var(--ou-bg-elevated); stroke-width: 5; cursor: grab; }
+/* The glyph of a milestone grows with its disc: half of it, at any zoom. */
+.tb-simed-msflag > svg, .tb-simed-msfailnode > svg { width: 50%; height: 50%; }
+/* Legend samples added 2026-10-18: faded links, the optimum, an arrow; the second-level legend row. */
+.tb-simed-legend--faded { border-top-color: color-mix(in srgb, var(--ou-accent-default) 30%, transparent); }
+.tb-simed-legend--opt { border-top-width: 3px; filter: drop-shadow(0 0 3px color-mix(in srgb, var(--ou-accent-default) 55%, transparent)); }
+.tb-simed-legend--arrow { position: relative; border-top-color: var(--ou-fg-muted); }
+.tb-simed-legend--arrow::after { content: ""; position: absolute; right: -2px; top: -5px; border: 4px solid transparent; border-left: 6px solid var(--ou-fg-muted); }
+.tb-simed-scenelegend { display: flex; flex-wrap: wrap; gap: var(--ou-space-1) var(--ou-space-4); font: var(--ou-text-caption); color: var(--ou-fg-muted); }
+.tb-simed-scenelegend__disc { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin: 0 4px; border-radius: 50%; background: var(--ou-fg-muted); color: #fff; }
+/* Map legends in two columns (owner, 2026-10-18). */
+.tb-simed-maplegend--cols { display: block; columns: 2; column-gap: var(--ou-space-6); }
+.tb-simed-maplegend--cols > .tb-simed-maplegend__item { break-inside: avoid; margin-bottom: var(--ou-space-1); }
+.tb-simed-maplegend--cols { max-width: calc(100% - var(--wf-size-240) - var(--ou-space-4) * 3); box-sizing: border-box; }
+.tb-simed-maplegend--cols > .tb-simed-maplegend__item { white-space: normal; }
+/* The minimap up (card 10.38): the legend takes the width of the field, the room of the minimap is free. */
+.tb-simed-maplegend--cols.tb-simed-maplegend--wide { right: calc(var(--ou-space-4) - var(--ou-space-6)); max-width: none; }
+.tb-simed-routescene { display: flex; align-items: center; gap: var(--ou-space-1); padding: var(--ou-space-1); border-radius: var(--ou-radius-s); }
+.tb-simed-routescene[role="button"] { cursor: pointer; }
+.tb-simed-routescene[role="button"]:hover { background: var(--ou-bg-hover); }
+/* Creating a route and its milestones (wireframe-gaps plan, stage A). */
+.tb-simed-routescene__ico { display: inline-flex; flex: none; }
+.tb-simed-routecell { display: inline-flex; align-items: center; gap: var(--ou-space-1); }
+.tb-simed-msflag.is-ghost { opacity: 0.5; }
+.tb-simed-mshover { position: absolute; box-sizing: border-box; border-radius: var(--ou-radius-s); outline: var(--ou-space-1) solid var(--rc); background: color-mix(in srgb, var(--rc) 12%, transparent); pointer-events: none; z-index: 3; }
+.tb-simed-mslink.is-drag { stroke-dasharray: 16 12; }
+.tb-simed-msnode.is-ms { display: flex; align-items: center; justify-content: center; color: var(--rc); }
+.tb-simed-msnode.is-ms > svg { width: 50%; height: 50%; }
+.tb-simed-msnode-sample { display: inline-flex; align-items: center; justify-content: center; width: var(--ou-space-4); height: var(--ou-space-4); border-radius: 50%; outline: calc(var(--ou-space-1) / 2) solid var(--ou-fg-muted); outline-offset: calc(var(--ou-space-1) / -2); color: var(--ou-fg-muted); background: var(--ou-bg-elevated); }
+/* Empty state in the inspector: on the 4 px grid (picture and text 4x, title and description 1x), aligned with fields. */
+.wf-simed__right .ou-empty { gap: var(--ou-space-4); padding: 0; }
+.wf-simed__right .ou-empty__content { gap: var(--ou-space-1); }
+.wf-simed__right .ou-empty__title, .wf-simed__right .ou-empty__desc { margin: 0; }
+
+/* «Вид ИС» (decision 48): a text field of the information system drawn by the player in the scenario's look. The
+   values are the scenario's data, passed as custom properties in scene pixels; the canvas is the container, so a
+   scene pixel is 100cqw / 1920. */
+.tb-simed-canvas:has(.tb-simed-lookfield, .tb-simed-loupe) { container-type: inline-size; }
+.tb-simed-lookfield { position: absolute; display: flex; align-items: center; box-sizing: border-box; padding-left: calc(var(--look-pad) * 100cqw / 1920); border: calc(var(--look-width) * 100cqw / 1920) solid var(--look-border); border-radius: calc(8 * 100cqw / 1920); background: var(--look-bg); color: var(--look-color); font-family: var(--look-font), var(--look-fallback), sans-serif; font-size: calc(var(--look-size) * 100cqw / 1920); line-height: 1; white-space: nowrap; overflow: hidden; }
+.tb-simed-lookfield__caret { display: inline-block; width: calc(2 * 100cqw / 1920); height: 1.1em; margin-left: calc(2 * 100cqw / 1920); background: var(--look-caret); }
+/* Pipette: the picked pixel and a loupe with the screenshot magnified under it. */
+.tb-simed-pickpoint { position: absolute; z-index: 4; outline: var(--wf-border-w) solid var(--ou-fg-default); outline-offset: var(--wf-border-w); }
+.tb-simed-loupe { position: absolute; z-index: 4; border: calc(var(--wf-border-w) * 2) solid var(--ou-bg-elevated); border-radius: 50%; box-shadow: var(--ou-shadow-md); background-repeat: no-repeat; image-rendering: pixelated; }
+.tb-simed-loupe__cross { position: absolute; left: 50%; top: 50%; width: var(--ou-space-3); height: var(--ou-space-3); transform: translate(-50%, -50%); border: var(--wf-border-w) solid var(--ou-fg-default); box-shadow: 0 0 0 var(--wf-border-w) var(--ou-bg-elevated); }
+.tb-simed-loupe__hex { position: absolute; z-index: 4; }
+/* «Вставка» picks the place of a new scene or stage in the tree: a hint above it, branches that cannot take the object dimmed. */
+.ou-tree__node.is-noplace .ou-tree__row { opacity: .4; cursor: not-allowed; }
+.tb-simed-placehint { display: flex; align-items: center; gap: var(--ou-space-2); margin-bottom: var(--ou-space-2); padding: var(--ou-space-2) var(--ou-space-3); border-radius: var(--ou-radius-s); background: var(--ou-accent-soft); color: var(--ou-fg-default); }
+.tb-simed-placehint > svg { flex: none; color: var(--ou-accent-default); }
+
+/* Console (plan К0, decisions 127–139): the window the player draws over the screenshot. Its look is the scenario's
+   data, passed as custom properties in scene pixels; the canvas is the container, so a scene pixel is 100cqw / 1920. */
+.tb-simed-canvas:has(.tb-simed-console) { container-type: inline-size; }
+.tb-simed-console { position: absolute; z-index: 3; display: flex; flex-direction: column; box-sizing: border-box; padding: calc(12 * 100cqw / 1920) calc(16 * 100cqw / 1920); overflow: hidden; border-radius: calc(6 * 100cqw / 1920); background: var(--con-bg); color: var(--con-color); font-family: var(--con-font), var(--con-fallback), monospace; font-size: calc(var(--con-size) * 100cqw / 1920); line-height: 1.3; white-space: pre-wrap; text-align: left; }
+.tb-simed-console__line { min-height: 1.3em; }
+.tb-simed-console__prompt, .tb-simed-console__accent { color: var(--con-accent); }
+.tb-simed-console__ok { color: var(--con-ok); }
+.tb-simed-console__warn { color: var(--con-warn); }
+.tb-simed-console__err { color: var(--con-err); }
+.tb-simed-console__b { font-weight: 700; }
+.tb-simed-console__caret { display: inline-block; width: 0.6em; height: 1.1em; vertical-align: text-bottom; background: var(--con-caret); }
+.tb-simed-console__frame { position: absolute; z-index: 4; box-sizing: border-box; outline: var(--wf-border-w) solid var(--ou-accent-default); pointer-events: none; }
+/* Console text in the inspector: names of commands and flags, the usage and the output preview. */
+.tb-simed-mono { font-family: var(--ou-font-family-mono); }
+.tb-simed-conpre { margin: 0; padding: var(--ou-space-2) var(--ou-space-3); overflow-x: auto; border-radius: var(--ou-radius-s); background: var(--ou-neutral-900); color: var(--ou-neutral-100); font: var(--ou-text-mono-s); white-space: pre; }
+.tb-simed-conpre .tb-simed-console__ok { color: var(--ou-success-default); }
+.tb-simed-conpre .tb-simed-console__warn { color: var(--ou-warning-default); }
+.tb-simed-conpre .tb-simed-console__err { color: var(--ou-error-default); }
+.tb-simed-conpre .tb-simed-console__accent { color: var(--ou-info-default); }
+.tb-simed-conrow { display: flex; align-items: center; gap: var(--ou-space-2); min-width: 0; padding: var(--ou-space-1) var(--ou-space-2); border-radius: var(--ou-radius-s); cursor: pointer; }
+.tb-simed-conrow:hover, .tb-simed-conrow.is-hover { background: var(--ou-bg-hover); }
+.tb-simed-conrow > .ou-text--caption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-simed-conrow__grip { display: inline-flex; flex: none; color: var(--ou-fg-muted); cursor: grab; }
+.tb-simed-conrow__ico { display: inline-flex; flex: none; color: var(--ou-fg-muted); }
+
+/* Graph of a console session (owner, 2026-12-22): states as cards, commands as arrows; the plane keeps 1200 × 720. */
+.tb-simed-cgraph { position: relative; width: 100%; aspect-ratio: 5 / 3; container-type: inline-size; background-color: var(--ou-bg-muted); background-image: radial-gradient(var(--ou-border-default) var(--wf-border-w), transparent var(--wf-border-w)); background-size: var(--ou-space-5) var(--ou-space-5); border-radius: var(--ou-radius-m); }
+.tb-simed-cgraph__svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.tb-simed-cgraph__edge { fill: none; stroke: var(--ou-fg-muted); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.tb-simed-cgraph__edge.is-selected { stroke: var(--ou-accent-default); stroke-width: 3; }
+.tb-simed-cgraph__edge.is-route { stroke: var(--ou-info-default); stroke-width: 3; }
+.tb-simed-cgraph__edge.is-faded, .tb-simed-cgraph__label.is-faded, .tb-simed-cgraph__cmd.is-faded { opacity: .35; }
+.tb-simed-cgraph__head-mark { fill: var(--ou-fg-muted); }
+.tb-simed-cgraph__head-mark.is-selected { fill: var(--ou-accent-default); }
+.tb-simed-cgraph__node { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--ou-space-2); padding: var(--ou-space-3); overflow: hidden; border: var(--wf-border-w) solid var(--ou-border-default); border-radius: var(--ou-radius-m); background: var(--ou-bg-elevated); box-shadow: var(--ou-shadow-sm); }
+.tb-simed-cgraph__node.is-selected { border-color: var(--ou-accent-default); box-shadow: 0 0 0 var(--wf-border-w) var(--ou-accent-default), var(--ou-shadow-sm); }
+.tb-simed-cgraph__node--global { border-style: dashed; background: var(--ou-bg-muted); box-shadow: none; }
+.tb-simed-cgraph__head { display: flex; align-items: center; gap: var(--ou-space-1); min-width: 0; }
+.tb-simed-cgraph__start { display: inline-flex; color: var(--ou-accent-default); }
+.tb-simed-cgraph__prompt { align-self: flex-start; padding: 0 var(--ou-space-2); border-radius: var(--ou-radius-s); background: var(--ou-neutral-900); color: var(--ou-neutral-100); font: var(--ou-text-mono-s); }
+.tb-simed-cgraph__here { display: flex; flex-wrap: wrap; gap: var(--ou-space-1); }
+.tb-simed-cgraph__cmd { display: inline-flex; align-items: center; white-space: nowrap; gap: var(--ou-space-1); padding: 0 var(--ou-space-1); border: var(--wf-border-w) solid var(--ou-border-default); border-radius: var(--ou-radius-s); color: var(--ou-fg-muted); font: var(--ou-text-mono-s); }
+.tb-simed-cgraph__cmd > .tb-simed-mono { color: var(--ou-fg-default); }
+.tb-simed-cgraph__cmd.is-selected { border-color: var(--ou-accent-default); background: var(--ou-accent-soft); }
+.tb-simed-cgraph__label { position: absolute; z-index: 2; display: inline-flex; align-items: center; gap: var(--ou-space-1); padding: 0 var(--ou-space-2); transform: translate(-50%, -50%); border: var(--wf-border-w) solid var(--ou-border-default); border-radius: var(--ou-radius-pill); background: var(--ou-bg-elevated); font: var(--ou-text-mono-s); white-space: nowrap; }
+.tb-simed-cgraph__label.is-selected { border-color: var(--ou-accent-default); color: var(--ou-accent-default); }
+.tb-simed-cgraph__ms { display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--ou-space-4); height: var(--ou-space-4); border-radius: 50%; background: var(--rc, var(--ou-info-default)); color: var(--ou-bg-elevated); font: var(--ou-text-caption); }
+/* The dictionary view of a console: cells wrap, and the delete cross of a row sticks to the right edge, so it stays in sight in a narrow centre. */
+.tb-simed-cdict .ou-grid__table td { white-space: normal; }
+.tb-simed-cdict .ou-grid__table tr > :last-child { position: sticky; right: 0; z-index: 1; background: var(--ou-bg-elevated); }
+.tb-simed-cdict .ou-grid__table thead tr > :last-child { z-index: 3; background: var(--ou-bg-surface-2); }
+.tb-simed-cdict .ou-grid__table tbody tr:hover > :last-child { background: var(--ou-bg-hover); }
+.tb-simed-cdict .ou-grid__table tbody tr.is-selected > :last-child { background: var(--ou-accent-soft); }

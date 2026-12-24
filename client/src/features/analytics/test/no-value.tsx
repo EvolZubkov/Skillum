@@ -4,11 +4,13 @@
  *
  * В одной колонке встречалось до четырёх разных пустых значений: «—», «мало данных», пустая
  * ячейка и подставленный ноль. Читатель не мог отличить «величины у вопроса нет» от «пока не
- * набралось» и от «ноль». Остались три вида и больше никаких:
+ * набралось» и от «ноль». Остались четыре вида и больше никаких:
  *   - «не применимо» — величина у вопроса не определена (у развёрнутого ответа нет оценки),
  *     причина — в подсказке;
  *   - «мало данных» и под ним «ещё N» — сколько не хватает до порога; подсказка называет порог и
  *     сколько собрано;
+ *   - значение с причиной под ним — прочерк «в теме выдают меньше 3 вопросов» или «мало данных /
+ *     N = 22, нужно 30» (документ заказчика, 6.4): чего именно не хватает, видно без наведения;
  *   - ноль — обычным числом, этим компонентом не рисуется.
  */
 import { Stack, Text } from "@skillum/ui-kit";
@@ -19,6 +21,15 @@ import { FloatingHint } from "./floating-hint";
 /** Свойства пустого значения. */
 export type NoValueProps =
   | { kind: "notApplicable"; reason?: string; align?: "center" | "start" }
+  | {
+    kind: "reason";
+    /** What stands in place of the number: «—» or «мало данных». */
+    value: string;
+    /** The reason, printed under it. */
+    caption: string;
+    hint: string;
+    align?: "center" | "start";
+  }
   | {
     kind: "insufficient";
     /** Порог наблюдений, с которого величина появится. */
@@ -43,12 +54,16 @@ export function NoValue(props: NoValueProps) {
       </FloatingHint>
     );
   }
-  const missing = Math.max(0, props.need - props.have);
+  const { value, caption, hint } = props.kind === "reason" ? props : {
+    value: "мало данных",
+    caption: `ещё ${Math.max(0, props.need - props.have)}`,
+    hint: insufficientHint(props.need, props.have),
+  };
   return (
-    <FloatingHint content={insufficientHint(props.need, props.have)} className="tb-no-value">
+    <FloatingHint content={hint} className="tb-no-value">
       <Stack gap={1} align={align}>
-        <Text variant="body-s" tone="muted">мало данных</Text>
-        <Text variant="body-xs" tone="muted">{`ещё ${missing}`}</Text>
+        <Text variant="body-s" tone="muted">{value}</Text>
+        <Text variant="body-xs" tone="muted">{caption}</Text>
       </Stack>
     </FloatingHint>
   );

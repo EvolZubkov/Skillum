@@ -1,24 +1,30 @@
 import { Router, Request, Response } from "express";
 import { logger } from "../../logger";
 import { config } from "../../config";
+import { exposureWindowStart } from "../../utils/exposure-window";
 import { storage } from "../../storage";
 import { requirePermission } from "../../middleware/auth";
 import { requireTestScope } from "../../middleware/test-scope";
 import { renderBlanksText } from "@shared/questions/blanks-render";
 import { stripMarkdown } from "@shared/text";
-import { isOpenText, hasBlanks } from "@shared/questions/question-type";
+import { isMeasurementOnly, isOpenText, hasBlanks } from "@shared/questions/question-type";
 import { summariseAnswers } from "../../services/analytics/answers";
 import { questionSpread, textVolume, type AnswerSpread, type TextVolume } from "../../services/analytics/answer-spread";
-import { loadTestAnswerFacts, variantQuestionIds } from "../../services/analytics/test-answer-facts";
+import { loadTestAnswerFacts } from "../../services/analytics/test-answer-facts";
 import { scoreBuckets } from "../../services/analytics/score-buckets";
 import { loadObservations } from "../../services/analytics/observations";
 import { passTrendByMonth } from "../../services/analytics/pass-trend";
+import { countPresentations, deliveredOfWeb } from "../../services/analytics/question-presentation";
 import { reviewOf } from "../../services/analytics/review-inputs";
+import { loadTopicResults, type PassageTopics } from "../../services/analytics/topic-results";
 import { summariseTopics } from "../../services/analytics/topic-stats";
 import { summariseObservations } from "../../services/analytics/test-summary";
-import { declaresPassThreshold, thresholdPercentOfTest } from "./helpers";
+import { declaresPassThreshold } from "./helpers";
+import { drawnThreshold, passMarkOf } from "@shared/analytics/pass-mark";
+import { narrowsSelection, readTestFilterQuery } from "./observation-query";
 import { plainPromptOf } from "@shared/questions/prompt-format";
 import { questionLabel } from "@shared/questions/question-label";
+import { summariseTiming } from "@shared/psychometrics/timing";
 import { analyseUnits, type UnitAnalysis } from "@shared/psychometrics/units";
 
 const router = Router();
@@ -34,37 +40,13 @@ router.get("/:testId", requirePermission("analytics.read"), requireTestScope("an
     }
 
     /**
-     * PRD-56 FR-13: экран считается по отобранному — источнику, группе и периоду.
+     * PRD-56 FR-13: экран считается по отобранному — по ВСЕМ условиям фильтра страницы.
      *
-     * Условия те же, что у реестра, и разбираются так же: тест в них не входит, он задан
-     * страницей. Отсутствие условий значит «все прохождения», а не «никакие».
+     * Разбор адреса общий с остальными вкладками: собственный знал не все условия, и чип исхода,
+     * версии или варианта висел, а числа считались по всему тесту. Правило попыток — одно из
+     * этих условий (PRD-66 FR-51). Отсутствие условий значит «все прохождения», а не «никакие».
      */
-    const listOf = (value: unknown): string[] => {
-      const raw = Array.isArray(value) ? value : value === undefined ? [] : [value];
-      return raw.flatMap(item => String(item).split(",")).map(item => item.trim()).filter(Boolean);
-    };
-    const dateOf = (value: unknown, edge: "start" | "end"): Date | undefined => {
-      if (typeof value !== "string" || !value.trim()) return undefined;
-      const date = new Date(`${value}T${edge === "start" ? "00:00:00.000" : "23:59:59.999"}Z`);
-      return Number.isNaN(date.getTime()) ? undefined : date;
-    };
-    // Оргструктура (FR-06b) — повтором параметра, без деления по запятой: она бывает в имени.
-    const repeated = (value: unknown): string[] =>
-      (Array.isArray(value) ? value : value === undefined ? [] : [value])
-        .map(item => String(item).trim())
-        .filter(Boolean);
-    const filter = {
-      ...(listOf(req.query.source).length ? { sources: listOf(req.query.source) as never } : {}),
-      ...(listOf(req.query.groupId).length ? { groupIds: listOf(req.query.groupId) } : {}),
-      // Э3.1: «Прохождения с ошибкой» ставят условие на уровне теста — «Обзор» и шапка обязаны
-      // считать по тому же отбору, что показывает чип, иначе условие висит, а числа его не знают.
-      ...(listOf(req.query.wrongQuestionId).length ? { wrongQuestionIds: listOf(req.query.wrongQuestionId) } : {}),
-      ...(repeated(req.query.organization).length ? { organizations: repeated(req.query.organization) } : {}),
-      ...(repeated(req.query.unit).length ? { units: repeated(req.query.unit) } : {}),
-      ...(repeated(req.query.position).length ? { positions: repeated(req.query.position) } : {}),
-      ...(dateOf(req.query.from, "start") ? { from: dateOf(req.query.from, "start") } : {}),
-      ...(dateOf(req.query.to, "end") ? { to: dateOf(req.query.to, "end") } : {}),
-    };
+    const filter = readTestFilterQuery(req, testId);
 
     // PRD-70 FR-01: the test by query, not the whole table filtered in memory.
     const testAttempts = await storage.getAttemptsByTests([testId]);
@@ -83,7 +65,7 @@ router.get("/:testId", requirePermission("analytics.read"), requireTestScope("an
     // который проходят в LMS, её числа расходились с разделом «Аналитика» (FR-25).
     // Область видимости уже проверена `requireTestScope` выше, поэтому здесь она открыта.
     const observations = await loadObservations(
-      { testIds: [testId], ...filter },
+      filter,
       { all: true, ids: new Set([testId]) },
     );
     const stats = summariseObservations(observations.rows);
@@ -101,7 +83,7 @@ router.get("/:testId", requirePermission("analytics.read"), requireTestScope("an
      * названо (старые строки телеметрии). Резать такие следует только тогда, когда отбор
      * ДЕЙСТВИТЕЛЬНО что-то ограничивает, иначе экран молча теряет данные на ровном месте.
      */
-    const narrowed = Object.keys(filter).length > 0;
+    const narrowed = narrowsSelection(filter);
     const selects = (attemptId: string) => !narrowed || inScope.has(attemptId);
 
     const summary = {
@@ -134,14 +116,45 @@ router.get("/:testId", requirePermission("analytics.read"), requireTestScope("an
     /** Завершённые веб-попытки ВЫБОРКИ: всё, что считается по попыткам, считается по ним. */
     const selectedAttempts = completedAttempts.filter(attempt => selects(attempt.id));
 
+    const answerData = await loadTestAnswerFacts(testId, selectedAttempts);
     const {
-      facts: allFacts, questionById, topicNameById, topicRules, difficultyOf, pointsOf,
-    } = await loadTestAnswerFacts(testId, selectedAttempts);
+      facts: allFacts, questionById, topicNameById, topicRules, sectionTopicIds, difficultyOf, pointsOf,
+    } = answerData;
     // Ответы прохождений из LMS дочитываются по тесту целиком, поэтому отбор применяется и к
     // ним: иначе фильтр по группе резал бы веб, а телеметрию оставлял бы нетронутой (FR-25).
     const facts = allFacts.filter(fact => selects(fact.attemptId));
     const questionMap = questionById;
     const topicMap = topicNameById;
+
+    /**
+     * Customer feedback, block 4 (document, 6.1): presentations, answers and skips — from the
+     * finished passages of every source, by one rule (`question-presentation`).
+     */
+    const webById = new Map(selectedAttempts.map(attempt => [attempt.id, attempt]));
+    const finishedLms = observations.rows
+      .filter(row => row.source !== "web" && row.outcome !== "incomplete")
+      .map(row => row.id);
+    const deliveredByLms = finishedLms.length > 0
+      ? await storage.selectDeliveredQuestionIds(finishedLms)
+      : new Map<string, string[]>();
+    const presentation = countPresentations(
+      observations.rows.map(row => ({
+        id: row.id,
+        source: row.source,
+        // A web attempt without a computed result gives no answers either (`completedAttempts`).
+        finished: row.source === "web" ? webById.has(row.id) : row.outcome !== "incomplete",
+        adaptive: row.adaptive,
+        delivered: row.source === "web"
+          ? deliveredOfWeb(webById.get(row.id)?.variantJson)
+          : deliveredByLms.get(row.id) ?? null,
+      })),
+      facts,
+    );
+    // A question everybody skipped has no answer row; its text is read by the delivered set.
+    const unread = [...presentation.byQuestion.keys()].filter(id => !questionMap.has(id));
+    if (unread.length > 0) {
+      for (const question of await storage.getQuestionsByIds(unread)) questionMap.set(question.id, question);
+    }
 
     interface QuestionStatsEntry {
       questionId: string;
@@ -153,6 +166,10 @@ router.get("/:testId", requirePermission("analytics.read"), requireTestScope("an
       difficulty: number | null;
       /** Сколько раз ответили — включая ответы, которым нечего было оценивать. */
       totalAnswers: number;
+      /** Passages the question was delivered in; a lower bound when `unknownDelivery` is positive. */
+      presentations: number;
+      /** Share of unanswered presentations, 0-100; `null` — no passage with a known set. */
+      skipShare: number | null;
       /** Сколько из них оценивалось: только по ним законна доля верных. */
       gradedAnswers: number;
       correctAnswers: number;
@@ -179,7 +196,11 @@ router.get("/:testId", requirePermission("analytics.read"), requireTestScope("an
     const answersOfQuestion = new Map<string, unknown[]>();
     /** Те же ответы с прохождением — разбору по единицам нужен ответивший (Э4а). */
     const unitResponses = new Map<string, Array<{ respondentId: string; answer: unknown }>>();
+    const latencyOfQuestion = new Map<string, Array<number | null>>();
     for (const fact of facts) {
+      const times = latencyOfQuestion.get(fact.questionId);
+      if (times) times.push(fact.latencyMs);
+      else latencyOfQuestion.set(fact.questionId, [fact.latencyMs]);
       const list = answersOfQuestion.get(fact.questionId);
       if (list) list.push(fact.answer);
       else answersOfQuestion.set(fact.questionId, [fact.answer]);
@@ -189,9 +210,24 @@ router.get("/:testId", requirePermission("analytics.read"), requireTestScope("an
       else unitResponses.set(fact.questionId, [response]);
     }
 
-    for (const stats of summariseAnswers(facts)) {
+    const answered = summariseAnswers(facts);
+    const answeredIds = new Set(answered.map(stats => stats.questionId));
+    const statsList = [
+      ...answered,
+      // Delivered but never answered: a skip of a graded question is a zero (PRD-66 OQ-07).
+      ...[...presentation.byQuestion].filter(([id]) => !answeredIds.has(id)).map(([questionId, counts]) => {
+        const question = questionMap.get(questionId);
+        const graded = question && !isMeasurementOnly(question) ? counts.presentations : 0;
+        return {
+          questionId, answered: 0, graded, correct: 0, correctPercent: graded > 0 ? 0 : null,
+          bySource: { web: 0, telemetry: 0, import: 0 },
+        };
+      }),
+    ];
+    for (const stats of statsList) {
       const question = questionMap.get(stats.questionId);
       if (!question) continue;
+      const counts = presentation.byQuestion.get(stats.questionId);
 
       /**
        * FR-22: у измерительного задания эталона нет, и вместо доли верных экран показывает
@@ -249,7 +285,9 @@ router.get("/:testId", requirePermission("analytics.read"), requireTestScope("an
         topicName: topicMap.get(question.topicId) || "Unknown",
         // Э4а: незаданная сложность — `null`, а не 50: подставленная 50 неотличима от заданной.
         difficulty: difficultyOf(question),
-        totalAnswers: stats.answered,
+        totalAnswers: counts?.answers ?? stats.answered,
+        presentations: counts?.presentations ?? stats.answered,
+        skipShare: counts?.skipShare ?? null,
         gradedAnswers: stats.graded,
         correctAnswers: stats.correct,
         correctPercent: stats.correctPercent,
@@ -260,29 +298,36 @@ router.get("/:testId", requirePermission("analytics.read"), requireTestScope("an
     /**
      * PRD-56 FR-14, FR-14a: разрезы по темам и подтемам — из тех же ответов.
      *
-     * Пороги тем приехали вместе с фактами (`topicRules`): их разрешает правило теста, а исход
-     * считает движок PRD-50 — своего правила аналитика не заводит, иначе исход в отчёте
+     * Исход темы у прохождения берётся готовым из `topic-results` — того же источника, что у
+     * срезов и книги выгрузки: своего правила страница не заводит, иначе исход в отчёте
      * участника и исход на этом экране однажды разойдутся.
      */
+    const topicResultsOf = await loadTopicResults(
+      observations.rows,
+      new Map(selectedAttempts.map(attempt => [attempt.id, attempt])),
+      new Map([[testId, { data: answerData, facts }]]),
+    );
 
-    const topicStats = summariseTopics(
-      facts.flatMap(fact => {
+    const topicStats = summariseTopics({
+      facts: facts.flatMap(fact => {
         const question = questionMap.get(fact.questionId);
         if (!question) return [];
         return [{
           attemptId: fact.attemptId,
           topicId: question.topicId,
-          topicName: topicMap.get(question.topicId) || "Без темы",
           // Подтема — тег вопроса (PRD-11): ответ может попасть в несколько, и это правда
           // о данных, а не ошибка счёта.
           subtopics: question.tags ?? [],
           result: fact.result,
-          earnedPoints: fact.earnedPoints,
-          possiblePoints: fact.possiblePoints,
         }];
       }),
-      topicRules,
-    );
+      results: observations.rows
+        .map(topicResultsOf)
+        .filter((topics): topics is PassageTopics => topics !== null),
+      rules: topicRules,
+      order: sectionTopicIds,
+      topicNameOf: topicId => topicMap.get(topicId),
+    });
 
     // Знаменатель доли — попытки теста за окно, считая БРОШЕННЫЕ: счётчик выдач пополняется на
     // старте попытки (FR-02), потому что брошенная попытка показала задание так же, как
@@ -296,12 +341,11 @@ router.get("/:testId", requirePermission("analytics.read"), requireTestScope("an
     // (PRD-55 FR-07/FR-08). Считать только веб-попытки нельзя: с выдачами из выгрузок в числителе
     // тест, пройденный в LMS, показывал «23 500 %». Отбор страницы сюда не идёт — экспозиция
     // считается по тесту целиком, как на вкладке «Выдача».
-    const exposureWindowStart = new Date();
-    exposureWindowStart.setMonth(exposureWindowStart.getMonth() - config.delivery.exposureWindowMonths);
+    const windowStart = exposureWindowStart();
     const allPassages = narrowed
       ? (await loadObservations({ testIds: [testId] }, { all: true, ids: new Set([testId]) })).rows
       : observations.rows;
-    const attemptsInWindow = allPassages.filter((o) => o.startedAt >= exposureWindowStart).length;
+    const attemptsInWindow = allPassages.filter((o) => o.startedAt >= windowStart).length;
 
     // PRD-55 (FR-31/FR-31a/FR-32): экспозиция задания и время на него. Три запроса на ВЕСЬ тест,
     // а не по заданию: карточек на экране десятки, и запрос в цикле превратил бы страницу в
@@ -316,35 +360,13 @@ router.get("/:testId", requirePermission("analytics.read"), requireTestScope("an
     let latency = new Map<string, { medianMs: number; sampleSize: number }>();
     try {
       [exposureOwn, exposureGlobal, otherTests, latency] = await Promise.all([
-        storage.getDeliveryCountsForTest(questionIds, testId, exposureWindowStart),
-        storage.getDeliveryCounts(questionIds, exposureWindowStart),
-        storage.getOtherTestsCount(questionIds, testId, exposureWindowStart),
-        storage.getLatencyStats(questionIds, testId, exposureWindowStart),
+        storage.getDeliveryCountsForTest(questionIds, testId, windowStart),
+        storage.getDeliveryCounts(questionIds, windowStart),
+        storage.getOtherTestsCount(questionIds, testId, windowStart),
+        storage.getLatencyStats(questionIds, testId, windowStart),
       ]);
     } catch (error) {
       logger.warn("PRD-55: экспозиция и время заданий не прочитаны — " + (error as Error).message);
-    }
-
-
-    /**
-     * PRD-56 FR-15: доля ПРОПУСКОВ — выданных заданий, оставшихся без ответа.
-     *
-     * Считается по веб-попыткам: у них известен и состав выдачи (`variantJson`), и ответы.
-     * Пакет состава по попытке не сообщает — он шлёт выданный набор в счётчик экспозиции
-     * (PRD-55), а тот агрегирован по месяцам и с ответами построчно не сопоставляется.
-     * Поэтому у теста, который проходят только в LMS, доли пропусков нет, и это честнее
-     * числа, собранного из двух разных окон.
-     */
-    const deliveredWeb = new Map<string, number>();
-    const skippedWeb = new Map<string, number>();
-    for (const attempt of selectedAttempts) {
-      const answers = (attempt.answersJson ?? {}) as Record<string, unknown>;
-      for (const questionId of variantQuestionIds(attempt.variantJson)) {
-        deliveredWeb.set(questionId, (deliveredWeb.get(questionId) ?? 0) + 1);
-        if (!(questionId in answers)) {
-          skippedWeb.set(questionId, (skippedWeb.get(questionId) ?? 0) + 1);
-        }
-      }
     }
 
     /** PRD-56 FR-17a: задания, исключённые из выдачи этого теста — состояние видно в таблице. */
@@ -358,8 +380,9 @@ router.get("/:testId", requirePermission("analytics.read"), requireTestScope("an
     const delivery = { attemptsInWindow, exposureOwn, latency };
     const questionStats = Array.from(questionStatsMap.values()).map(qs => {
       const review = reviewOf(qs, delivery);
-      const delivered = deliveredWeb.get(qs.questionId) ?? 0;
-      const skipped = skippedWeb.get(qs.questionId) ?? 0;
+      // The column follows the page filter like its neighbours; the review heuristics keep their
+      // own observation window (`review-inputs`), shared with the background refresh.
+      const timing = summariseTiming(latencyOfQuestion.get(qs.questionId) ?? []);
 
       return {
         ...qs,
@@ -372,13 +395,10 @@ router.get("/:testId", requirePermission("analytics.read"), requireTestScope("an
           const question = questionMap.get(qs.questionId);
           return question ? pointsOf(question) : null;
         })(),
-        // Своя выборка: веб времени не измеряет, пакеты старше 2026-09-12 его не сообщают.
-        latencyMedianMs: review.latencyMedianMs,
-        latencySampleSize: review.latencySampleSize,
+        // Своя выборка: пакеты старше 2026-09-12 времени не сообщают.
+        latencyMedianMs: timing?.medianMs ?? null,
+        latencySampleSize: timing?.measured ?? 0,
         excludedFromDelivery: excludedFromDelivery.has(qs.questionId),
-        deliveredWeb: delivered,
-        skippedWeb: skipped,
-        skipShare: delivered > 0 ? (skipped / delivered) * 100 : null,
         // FR-16: признаки ревизии считает сервис — вид «требуют ревизии» это отбор по ним,
         // а не собственное правило экрана.
         reviewFlags: review.reviewFlags,
@@ -470,15 +490,16 @@ router.get("/:testId", requirePermission("analytics.read"), requireTestScope("an
      *
      * Считается по тем же наблюдениям, что и плитки: иначе экран противоречит сам себе —
      * «18 прохождений» сверху и гистограмма по пятнадцати веб-попыткам. Прохождения без
-     * результата в корзины не попадают: у них нет процента, а не ноль.
+     * результата в корзины не попадают: у них нет процента, а не ноль. Адаптивные — тоже: их
+     * результат — уровень, и из среднего результата над графиком они исключены так же.
      */
     const percents = observations.rows
+      .filter(observation => !observation.adaptive)
       .map(observation => observation.percent)
       .filter((percent): percent is number => percent !== null);
-    const scoreDistribution = scoreBuckets(
-      percents,
-      thresholdPercentOfTest(test),
-    );
+    const passMark = passMarkOf(test);
+    const thresholdPercent = drawnThreshold(passMark);
+    const scoreDistribution = scoreBuckets(percents, thresholdPercent);
 
     /**
      * PRD-56 FR-13: динамика сдаваемости ПО МЕСЯЦАМ.
@@ -519,12 +540,18 @@ router.get("/:testId", requirePermission("analytics.read"), requireTestScope("an
        *
        * Выводить его на клиенте из раскраски столбиков можно только при пороге, кратном их
        * ширине: при 75 % такой вывод давал «порог 70 %» и ставил вертикаль на границу,
-       * а не на её место. `null` — тест не оценивает либо порог задан в баллах.
+       * а не на её место. `null` — рисовать нечего, а почему — говорит `passMark`.
        */
-      thresholdPercent: thresholdPercentOfTest(test),
+      thresholdPercent,
+      // Names the pass mark where no line can be drawn: in points, or decided by the topics alone.
+      passMark,
       summary,
       topicStats,
       questionStats,
+      // Finished passages whose delivered set was not kept: presentations are then a lower bound.
+      unknownDelivery: presentation.unknownPassages,
+      // «Экспозиция — за 12 месяцев»: the window is a setting of the instance.
+      exposureWindowMonths: config.delivery.exposureWindowMonths,
       // PRD-55 (FR-31): знаменатель доли выдачи. Отдаётся явно, потому что он НЕ равен ни одному
       // числу сводки: это попытки за окно наблюдения, считая брошенные, — а сводка показывает
       // завершённые. Считая его на клиенте по сводке, экран подписал бы «выдано 3 из 2».

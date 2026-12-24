@@ -42,29 +42,43 @@ const baseSummary = () => ({
   avgPercent: 72.5, avgDuration: 615, medianDuration: 540, passRate: 60, avgScore: 14, maxScore: 20,
 });
 
+/** Result of a topic: passages, mean percent and the share of those who reached 70 %. */
+const topicSlice = (inSample: number, mean: number, passedShare: number | null) => {
+  const spread = {
+    n: inSample, min: 0, q1: mean - 10, median: mean, mean, q3: mean + 10, max: 100,
+    whiskerLow: 10, whiskerHigh: 100, outliers: [],
+  };
+  const threshold = passedShare === null ? null : { min: 70, max: 70 };
+  return {
+    inSample, passedShare, percents: spread, points: spread, maxPoints: { min: 100, max: 100 },
+    threshold, thresholdPoints: threshold,
+  };
+};
+
 const standardAnalytics = () => ({
   testId: "t1", testTitle: "Тест по финансам", testMode: "standard" as const,
   summary: baseSummary(),
   thresholdPercent: 70,
+  minObservations: 10,
   topicStats: [
     {
       topicId: "top1", topicName: "Бюджет",
-      passedShare: 80, correctShare: 75, thresholdPercent: 70, inSample: 20,
-      subtopics: [
-        { name: "Планирование", passedShare: 70, correctShare: 64, thresholdPercent: 70, inSample: 12 },
-      ],
+      ...topicSlice(20, 75, 80),
+      subtopics: [{ name: "Планирование", ...topicSlice(12, 64, 71) }],
     },
     {
       topicId: "top2", topicName: "Инвестиции",
-      passedShare: null, correctShare: 33, thresholdPercent: null, inSample: 18,
+      ...topicSlice(18, 33, null),
       subtopics: [],
     },
   ],
+  unknownDelivery: 3,
+  exposureWindowMonths: 6,
   questionStats: [
     {
       questionId: "q1", questionPrompt: "Что такое бюджет?", questionType: "single",
       topicId: "top1", topicName: "Бюджет", difficulty: 2,
-      totalAnswers: 10, gradedAnswers: 10, correctAnswers: 7, correctPercent: 70,
+      presentations: 12, totalAnswers: 10, gradedAnswers: 10, correctAnswers: 7, correctPercent: 70,
       skipShare: 0, exposurePercent: 80, latencyMedianMs: 42_000, latencySampleSize: 10,
       reviewFlags: [],
     },
@@ -76,8 +90,8 @@ const standardAnalytics = () => ({
     { label: "90–100", from: 90, to: 100, count: 2, share: 25, tone: "success", holdsThreshold: false },
   ],
   passTrend: [
-    { key: "2026-06", label: "июнь 2026", attempts: 5, judged: 5, passRate: 60 },
-    { key: "2026-07", label: "июль 2026", attempts: 3, judged: 3, passRate: 65 },
+    { key: "2026-06", label: "июнь 2026", attempts: 5, judged: 5, passed: 3, passRate: 60 },
+    { key: "2026-07", label: "июль 2026", attempts: 3, judged: 3, passed: 2, passRate: 66.7 },
   ],
 });
 
@@ -224,7 +238,7 @@ describe("<TestAnalyticsPage />", () => {
     expect(within(crumbs).getByText("Тест по финансам")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Все тесты" })).toBeNull();
     expect(screen.getByRole("heading", { level: 1, name: "Тест по финансам" })).toBeInTheDocument();
-    expect(screen.getByText("8 завершённых прохождений · веб, телеметрия LMS и импортированные выгрузки"))
+    expect(screen.getByText("10 прохождений, из них завершено 8 · веб, телеметрия LMS и импортированные выгрузки"))
       .toBeInTheDocument();
     // Э3.1: прохождения — вкладка, а не переход из шапки в общий реестр.
     expect(screen.queryByRole("button", { name: /Прохождения теста/ })).toBeNull();
@@ -234,11 +248,12 @@ describe("<TestAnalyticsPage />", () => {
     expect(screen.queryByRole("button", { name: /Загрузить выгрузку LMS/ })).toBeNull();
   });
 
-  it("четыре плитки сводки — на «Обзоре», время медианой", async () => {
+  it("пять плиток сводки — на «Обзоре», время медианой", async () => {
     await renderLoaded();
-    for (const label of ["Прохождений", "Сдали", "Средний результат", "Время, медиана"]) {
-      // «Сдали» и «Средний результат» есть и в заголовках «Результатов по группам» (Э3.2).
-      expect(screen.getAllByText(label).filter(el => !el.closest("th"))).toHaveLength(1);
+    for (const label of [
+      "Уникальных участников", "Доля успешных прохождений", "Средний результат прохождений", "Медианное время прохождения",
+    ]) {
+      expect(screen.getByText(label)).toBeInTheDocument();
     }
     expect(screen.getByText("60 %")).toBeInTheDocument();
     expect(screen.getByText("73 %")).toBeInTheDocument();
@@ -249,7 +264,7 @@ describe("<TestAnalyticsPage />", () => {
     await renderLoaded();
     fireEvent.click(screen.getByRole("tab", { name: "Вопросы" }));
 
-    await waitFor(() => expect(screen.queryByText("Средний результат")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Средний результат прохождений")).toBeNull());
     const filter = document.querySelector(".ou-filterbar")!;
     const tablist = screen.getByRole("tablist");
     // Фильтр идёт ПОСЛЕ списка вкладок в порядке документа.
@@ -259,27 +274,50 @@ describe("<TestAnalyticsPage />", () => {
   it("renders the overview: charts and per-topic stats", async () => {
     await renderLoaded();
     // PRD-56 FR-13, FR-14: три блока обзора — распределение, темы и помесячная динамика.
-    expect(screen.getByText("Распределение результатов")).toBeInTheDocument();
-    expect(screen.getByText("Динамика сдаваемости")).toBeInTheDocument();
+    // Название распределения есть и в заголовке колонки с графиками тем.
+    expect(screen.getAllByText("Распределение результатов")).toHaveLength(2);
+    expect(screen.getByText("Динамика")).toBeInTheDocument();
     expect(screen.getByText("Темы и подтемы")).toBeInTheDocument();
     expect(screen.getByText("Бюджет")).toBeInTheDocument();
     expect(screen.getByText("Инвестиции")).toBeInTheDocument();
     // Подтема — строкой под своей темой.
     expect(screen.getByText("Планирование")).toBeInTheDocument();
-    // Единицы счёта названы в заголовках: 80 % прохождений против 75 % ответов (FR-14a).
-    expect(screen.getByText("Прошли тему, % прохождений")).toBeInTheDocument();
-    expect(screen.getByText("Доля верных, % ответов")).toBeInTheDocument();
+    // Разбивка по группам — во вкладке «Срезы» (решение владельца 2026-12-11).
+    expect(screen.queryByText("Результаты по группам")).toBeNull();
+  });
+
+  it("опросник: карточки тем нет, прохождения по месяцам остаются", async () => {
+    state.analyticsBody = {
+      ...standardAnalytics(),
+      summary: { ...baseSummary(), gradedAttempts: 0, passRate: null, avgPercent: null },
+    };
+    await renderLoaded();
+
+    expect(screen.queryByText("Темы и подтемы")).toBeNull();
+    expect(screen.getByText("Прохождения по месяцам начала")).toBeInTheDocument();
+    expect(screen.getByText(/^10 прохождений, из них завершено 8 · измерительный тест · веб/)).toBeInTheDocument();
+  });
+
+  it("адаптивный тест без процентов — не измерительный: доля успешных есть, темы ведут на «Выдачу»", async () => {
+    state.analyticsBody = {
+      ...adaptiveAnalytics(),
+      summary: { ...baseSummary(), gradedAttempts: 0, avgPercent: null },
+    };
+    await renderLoaded();
+
+    expect(screen.queryByText(/измерительный тест/)).toBeNull();
+    expect(screen.getByText("результат — уровень, а не процент")).toBeInTheDocument();
+    expect(screen.getByText("доля успешных, шкала справа")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Открыть «Выдачу»" }));
+    expect(await screen.findByText("Базовый")).toBeInTheDocument();
   });
 
   it("falls back to empty states across the overview when there is no data", async () => {
-    state.analyticsBody = { ...emptyAnalytics(), summary: { ...baseSummary(), avgDuration: null, medianDuration: null, completedAttempts: 0 } };
+    state.analyticsBody = { ...emptyAnalytics(), summary: { ...baseSummary(), avgDuration: null, medianDuration: null, totalAttempts: 0, completedAttempts: 0 } };
     await renderLoaded();
-    // Пустые блоки говорят, ЧЕГО нет, а не «нет данных» вообще: по первому понятно, что
-    // прохождений не было, по второму — что читателю думать.
-    expect(screen.getAllByText(/Прохождений пока нет/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/Разрезов по темам пока нет/)).toBeInTheDocument();
-    expect(screen.getByText(/динамику строить не из чего/)).toBeInTheDocument();
-    // medianDuration null → «—» на плитке «Время, медиана».
+    // Распределение, темы и динамика говорят одними словами: причина у них одна.
+    expect(screen.getAllByText("Прохождений пока нет.")).toHaveLength(3);
+    // medianDuration null → «—» на плитке «Медианное время прохождения».
     expect(screen.getByText("—")).toBeInTheDocument();
   });
 
@@ -302,6 +340,10 @@ describe("<TestAnalyticsPage />", () => {
     const asked = fetchMock.mock.calls.map(call => String(call[0])).find(url => url.startsWith("/api/analytics/registry"));
     expect(asked).toContain("testId=t1");
     expect(screen.getByText("Прохождения теста")).toBeInTheDocument();
+    // FR-09: «Контроль прохождения по группам» stands above the passages.
+    const control = await screen.findByText("Контроль прохождения по группам");
+    expect(control.compareDocumentPosition(screen.getByText("Прохождения теста")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(fetchMock.mock.calls.some(call => String(call[0]).startsWith("/api/analytics/tests/t1/assignment-progress"))).toBe(true);
     expect(screen.queryByRole("columnheader", { name: /^Тест/ })).toBeNull();
     // Фильтр — один на уровень теста: второй панели внутри карточки нет, экспорт — в общей.
     expect(screen.getAllByRole("button", { name: /^Фильтр/ })).toHaveLength(1);
@@ -336,6 +378,9 @@ describe("<TestAnalyticsPage />", () => {
     // Э4б: экспозиция — в наборе колонок «Показы и пропуски».
     fireEvent.click(screen.getByRole("button", { name: "Показы и пропуски" }));
     expect(await screen.findByText("80 %")).toBeInTheDocument();
+    // Неизвестный состав выдачи и окно экспозиции сервер называет один раз на таблицу.
+    expect(screen.getByText(/^не меньше 12$/)).toBeInTheDocument();
+    expect(screen.getByText(/за 6 месяцев, от фильтра не зависят/)).toBeInTheDocument();
   });
 
   it("берёт трудность и дискриминативность из расчёта психометрики (PRD-66 FR-02, FR-03)", async () => {
@@ -346,21 +391,22 @@ describe("<TestAnalyticsPage />", () => {
         questionId: "q1", observations: 40, difficulty: 0.62, correctedDifficulty: null,
         itemRest: 0.31, discrimination: null, declaredDifficulty: null,
         difficultyConfidence: "reliable", coefficientConfidence: "reliable",
+        itemRestPassages: 40, itemRestGap: null, itemRestConfidence: "tentative",
         flags: { tooHard: false, tooEasy: false, negativeDiscrimination: false, atChanceLevel: false },
         timingFlags: { rushed: false, slow: false },
       }],
       reliability: "too-few-items", sem: null, cutBand: null,
       sample: { respondents: 40, responses: 40, bySource: { web: 40 }, unknownVersionShare: 0 },
-      attempts: "first",
+      attempts: "all",
     };
     await renderLoaded();
     fireEvent.click(screen.getByRole("tab", { name: "Вопросы" }));
 
     await waitFor(() => expect(screen.getByText("0,62")).toBeInTheDocument());
-    expect(screen.getByRole("button", { name: /Разбор вопроса/ })).toBeInTheDocument();
+    expect(screen.getByText("0,31 (N = 40)")).toBeInTheDocument();
 
     // Э2: разбор вопроса — свой адрес уровня, а не состояние страницы.
-    fireEvent.click(screen.getByRole("button", { name: /Разбор вопроса/ }));
+    fireEvent.click(screen.getByText("Что такое бюджет?"));
     expect(memory.history.at(-1)).toBe("/author/analytics/tests/t1/questions/q1");
   });
 
@@ -381,11 +427,12 @@ describe("<TestAnalyticsPage />", () => {
       questionId: "q1", prompt: "Какая мера относится к антикоррупционным?", questionType: "single",
       topicName: "Право и комплаенс",
       item: {
-        observations: 268, difficulty: 0.41, correctedDifficulty: 0.21, itemRest: 0.34, discrimination: 0.38,
+        observations: 268, difficulty: 0.41, correctedDifficulty: 0.21, itemRest: 0.34, itemRestPassages: 268, itemRestGap: null, discrimination: 0.38,
         declaredDifficulty: 60, timing: { medianMs: 48_000, q1Ms: 31_000, q3Ms: 82_000, measured: 244 },
       },
       groups: { size: 72, share: 0.27, topDifficulty: 0.68, bottomDifficulty: 0.19 },
       options: [],
+      presentation: { presentations: 268, answers: 262, skipShare: 2.2, unknownPassages: 0 },
     };
     fetchMock.mockImplementation(async (input: string) => {
       const u = String(input);
@@ -417,6 +464,7 @@ describe("<TestAnalyticsPage />", () => {
 
     // Э3.3: сам вопрос и его настройки в тесте, другие тесты, переходы и действия.
     expect(await screen.findByText("Вопрос в этом тесте")).toBeInTheDocument();
+    expect(screen.getByText("Право и комплаенс · 268 предъявлений, 262 ответа")).toBeInTheDocument();
     expect(screen.getByText("настроено в тесте")).toBeInTheDocument();
     expect(screen.getByText("выдаётся")).toBeInTheDocument();
     // PRD-70 FR-50: другие тесты и редакции — на странице вопроса банка; здесь — карточка с переходом.
@@ -468,12 +516,13 @@ describe("<TestAnalyticsPage />", () => {
           questionId: "q1", observations: 40, difficulty: 0.62, correctedDifficulty: null,
           itemRest: 0.31, discrimination: null, declaredDifficulty: null,
           difficultyConfidence: "reliable", coefficientConfidence: "reliable",
+        itemRestPassages: 40, itemRestGap: null, itemRestConfidence: "tentative",
           flags: { tooHard: false, tooEasy: false, negativeDiscrimination: false, atChanceLevel: false },
           timingFlags: { rushed: false, slow: false },
         }],
         reliability: "too-few-items", sem: null, cutBand: null,
         sample: { respondents: 40, responses: 40, bySource: { import: 40 }, unknownVersionShare: 0 },
-        attempts: "first",
+        attempts: "all",
       };
       // Ответы — по пути БЕЗ условий: сами условия проверяет каждый тест.
       fetchMock.mockImplementation(async (input: string) => {
@@ -522,12 +571,19 @@ describe("<TestAnalyticsPage />", () => {
         questionId: "q1", observations: 40, difficulty: 0.62, correctedDifficulty: null,
         itemRest: 0.31, discrimination: null, declaredDifficulty: null,
         difficultyConfidence: "reliable", coefficientConfidence: "reliable",
+        itemRestPassages: 40, itemRestGap: null, itemRestConfidence: "tentative",
         flags: { tooHard: false, tooEasy: false, negativeDiscrimination: false, atChanceLevel: false },
         timingFlags: { rushed: false, slow: false },
       }],
       reliability: "too-few-items", sem: null, cutBand: null,
       sample: { respondents: 40, responses: 40, bySource: { web: 40 }, unknownVersionShare: 0 },
-      attempts: new URLSearchParams(url.split("?")[1] ?? "").get("attempts") ?? "first",
+      ...(() => {
+        const attempts = new URLSearchParams(url.split("?")[1] ?? "").get("attempts") ?? "all";
+        return {
+          attempts,
+          repeated: attempts === "all" ? { participants: 4, passages: 9, total: 40 } : null,
+        };
+      })(),
     });
 
     beforeEach(() => {
@@ -544,110 +600,92 @@ describe("<TestAnalyticsPage />", () => {
     const removeChip = (label: string) =>
       screen.getByText(label).closest(".ou-chip")!.querySelector("button[aria-label]") as HTMLElement;
 
-    it("по умолчанию включено и стоит чипом в строке фильтра «Качества вопросов»", async () => {
-      await renderLoaded();
-      await openPsychometrics();
+    // The rule lives in the address, and the next test must not open with it.
+    afterEach(() => window.history.replaceState(null, "", "/"));
 
-      expect(await screen.findByText("Только первая попытка")).toBeInTheDocument();
-      expect(fetchMock).toHaveBeenCalledWith("/api/analytics/psychometrics/t1", expect.anything());
-    });
-
-    it("на «Обзоре» чипа нет: там считаются все попытки", async () => {
-      await renderLoaded();
-      expect(screen.queryByText("Только первая попытка")).toBeNull();
-    });
-
-    it("снятие чипа пересчитывает по всем попыткам и предупреждает о зависимости наблюдений", async () => {
-      await renderLoaded();
-      await openPsychometrics();
-      await screen.findByText("Только первая попытка");
-
-      fireEvent.click(removeChip("Только первая попытка"));
-
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
-        "/api/analytics/psychometrics/t1?attempts=all", expect.anything(),
-      ));
-      expect(await screen.findByText("Посчитано по всем попыткам")).toBeInTheDocument();
-      expect(screen.queryByText("Только первая попытка")).toBeNull();
-    });
-
-    it("кнопка в предупреждении возвращает первую попытку", async () => {
-      await renderLoaded();
-      await openPsychometrics();
-      await screen.findByText("Только первая попытка");
-      fireEvent.click(removeChip("Только первая попытка"));
-
-      fireEvent.click(await screen.findByRole("button", { name: "Вернуть: только первая попытка" }));
-
-      expect(await screen.findByText("Только первая попытка")).toBeInTheDocument();
-      await waitFor(() => expect(screen.queryByText("Посчитано по всем попыткам")).toBeNull());
-    });
-
-    it("«Сбросить фильтры» снимает и «Только первая попытка» (замечание владельца 2026-10-04)", async () => {
-      await renderLoaded();
-      await openPsychometrics();
-      await screen.findByText("Только первая попытка");
-
-      fireEvent.click(screen.getByRole("button", { name: "Сбросить фильтры" }));
-
-      await waitFor(() => expect(screen.queryByText("Только первая попытка")).toBeNull());
-    });
-
-    it("снятое условие возвращается в окне «Условия отбора»", async () => {
-      await renderLoaded();
-      await openPsychometrics();
-      await screen.findByText("Только первая попытка");
-      fireEvent.click(removeChip("Только первая попытка"));
-      await waitFor(() => expect(screen.queryByText("Только первая попытка")).toBeNull());
-
-      fireEvent.click(screen.getByRole("button", { name: /^Фильтр/ }));
-      fireEvent.click(await screen.findByLabelText("Только первая"));
+    /** Choose a rule in the filter panel and apply it. */
+    const applyPick = async (label: string) => {
+      // A new selection reloads the page level, so the bar may come back a moment later.
+      fireEvent.click(await screen.findByRole("button", { name: /^Фильтр/ }));
+      fireEvent.click(await screen.findByLabelText(label));
       fireEvent.click(screen.getByRole("button", { name: "Применить" }));
+    };
 
-      expect(await screen.findByText("Только первая попытка")).toBeInTheDocument();
-    });
-
-    it("«Попытки» — одно правило из четырёх, а не флажок (дельта 2026-10-07)", async () => {
+    it("по умолчанию — «Все»: чипа нет, параметра в адресе нет, группа есть на «Обзоре»", async () => {
       await renderLoaded();
-      await openPsychometrics();
-      fireEvent.click(screen.getByRole("button", { name: /^Фильтр/ }));
+      expect(screen.queryByText(/^Только .* попытка$/)).toBeNull();
 
-      const radios = await screen.findAllByRole("radio");
+      fireEvent.click(screen.getByRole("button", { name: /^Фильтр/ }));
+      const radios = await screen.findAllByRole("radio", { name: /^(Все|Только)/ });
       expect(radios.map(radio => radio.closest("label")?.textContent))
         .toEqual(["Все", "Только первая", "Только лучшая", "Только последняя"]);
-      expect(screen.getByLabelText("Только первая")).toBeChecked();
+      expect(screen.getByLabelText("Все")).toBeChecked();
     });
 
-    it("«Только лучшая» пересчитывает по лучшей попытке и предупреждает о смещении", async () => {
+    it("правило с «Обзора» действует на «Обзоре» и на «Вопросах»", async () => {
       await renderLoaded();
-      await openPsychometrics();
-      fireEvent.click(screen.getByRole("button", { name: /^Фильтр/ }));
-      fireEvent.click(await screen.findByLabelText("Только лучшая"));
-      fireEvent.click(screen.getByRole("button", { name: "Применить" }));
+      await applyPick("Только последняя");
 
       await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
-        "/api/analytics/psychometrics/t1?attempts=best", expect.anything(),
+        "/api/analytics/tests/t1?attempts=last", expect.anything(),
       ));
-      expect(await screen.findByText("Только лучшая попытка")).toBeInTheDocument();
-      expect(await screen.findByText("Посчитано по лучшей попытке")).toBeInTheDocument();
+      expect(await screen.findByText("Только последняя попытка")).toBeInTheDocument();
+      expect(window.location.search).toContain("attempts=last");
 
-      fireEvent.click(screen.getByRole("button", { name: "Вернуть: только первая попытка" }));
-      expect(await screen.findByText("Только первая попытка")).toBeInTheDocument();
-      await waitFor(() => expect(screen.queryByText("Посчитано по лучшей попытке")).toBeNull());
-    });
-
-    it("«Только последняя» стоит чипом и предупреждения не даёт", async () => {
-      await renderLoaded();
       await openPsychometrics();
-      fireEvent.click(screen.getByRole("button", { name: /^Фильтр/ }));
-      fireEvent.click(await screen.findByLabelText("Только последняя"));
-      fireEvent.click(screen.getByRole("button", { name: "Применить" }));
-
       await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
         "/api/analytics/psychometrics/t1?attempts=last", expect.anything(),
       ));
-      expect(await screen.findByText("Только последняя попытка")).toBeInTheDocument();
-      expect(screen.queryByText(/^Посчитано по/)).toBeNull();
+      expect(screen.getByText("Только последняя попытка")).toBeInTheDocument();
+      expect(screen.queryByText(/прош(ёл|ли) тест больше одного раза/)).toBeNull();
+    });
+
+    it("снятие чипа и «Сбросить фильтры» возвращают «Все»", async () => {
+      await renderLoaded();
+      await applyPick("Только последняя");
+      await screen.findByText("Только последняя попытка");
+      fireEvent.click(removeChip("Только последняя попытка"));
+      await waitFor(() => expect(screen.queryByText("Только последняя попытка")).toBeNull());
+      expect(window.location.search).not.toContain("attempts");
+
+      await applyPick("Только первая");
+      await screen.findByText("Только первая попытка");
+      fireEvent.click(screen.getByRole("button", { name: "Сбросить фильтры" }));
+      await waitFor(() => expect(screen.queryByText("Только первая попытка")).toBeNull());
+    });
+
+    it("«Сохранить как срез» доступно по одному правилу попытки", async () => {
+      await renderLoaded();
+      await applyPick("Только первая");
+      await screen.findByText("Только первая попытка");
+
+      expect(screen.getByRole("button", { name: "Сохранить как срез" })).toBeEnabled();
+    });
+
+    it("повторные попытки: кнопка предупреждения ставит первую попытку на всю страницу", async () => {
+      await renderLoaded();
+      await openPsychometrics();
+
+      expect(await screen.findByText("4 участника прошли тест больше одного раза")).toBeInTheDocument();
+      expect(screen.getByText(/^Учтены все 9 их прохождений из 40\./)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Оставить только первую попытку" }));
+
+      expect(await screen.findByText("Только первая попытка")).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByText(/прошли тест больше одного раза/)).toBeNull());
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+        "/api/analytics/tests/t1?attempts=first", expect.anything(),
+      ));
+    });
+
+    it("«Только лучшая» предупреждает о смещении и даёт ту же кнопку", async () => {
+      await renderLoaded();
+      await openPsychometrics();
+      await applyPick("Только лучшая");
+
+      expect(await screen.findByText("Посчитано по лучшей попытке")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Оставить только первую попытку" }));
+      expect(await screen.findByText("Только первая попытка")).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByText("Посчитано по лучшей попытке")).toBeNull());
     });
   });
 
@@ -673,7 +711,7 @@ describe("<TestAnalyticsPage />", () => {
           : path === "/api/analytics/psychometrics/t1" ? {
             items: [], reliability: "too-few-items", sem: null, cutBand: null,
             sample: { respondents: 40, responses: 40, bySource: { web: 40 }, unknownVersionShare: 0 },
-            attempts: "first",
+            attempts: "all",
           }
             : path === "/api/analytics/tests/t1" ? state.analyticsBody : [];
         return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) };
@@ -691,6 +729,26 @@ describe("<TestAnalyticsPage />", () => {
       // Прежнего входа в сравнение на «Качестве вопросов» нет: сравнение одно, во «Срезах».
       await openPsychometrics();
       expect(screen.queryByRole("button", { name: /Сравнить срезы/ })).toBeNull();
+    });
+
+    it("«Сравнить со срезом» открывает сравнение одним переходом, отбор — в первом слоте", async () => {
+      window.history.replaceState(null, "", "/?attempts=first");
+      await renderLoaded();
+      fireEvent.click(screen.getByRole("button", { name: "Сравнить со срезом" }));
+
+      expect(await screen.findByText("Сравнение срезов")).toBeInTheDocument();
+      await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
+        String(url).startsWith("/api/analytics/slices?") && String(url).includes("attempts"))).toBe(true));
+    });
+
+    it("«Результаты по группам» — вид вкладки «Срезы» под фильтром теста", async () => {
+      await renderLoaded();
+      fireEvent.click(screen.getByRole("tab", { name: "Срезы" }));
+      expect(document.querySelector(".ou-filterbar")).toBeNull();
+      fireEvent.click(await screen.findByRole("button", { name: "Результаты по группам" }));
+
+      expect(await screen.findByText(/строку можно сохранить срезом/)).toBeInTheDocument();
+      expect(document.querySelector(".ou-filterbar")).not.toBeNull();
     });
 
     it("вкладка «Срезы» стоит за «Вопросами» (Э4б); сравнение по качеству — вторая метрика", async () => {
@@ -736,19 +794,20 @@ describe("<TestAnalyticsPage />", () => {
               dead: false, againstScale: false, alphaIfMirrored: null,
             }],
           }],
-          attempts: "first",
+          attempts: "all",
         }
           : path === "/api/analytics/psychometrics/t1" ? {
             items: [{
               questionId: "s1", observations: 0, difficulty: null, correctedDifficulty: null,
               itemRest: null, discrimination: null, declaredDifficulty: null,
               difficultyConfidence: "insufficient", coefficientConfidence: "insufficient",
+              itemRestPassages: 0, itemRestGap: "fewPassages", itemRestConfidence: "insufficient",
               flags: { tooHard: false, tooEasy: false, negativeDiscrimination: false, atChanceLevel: false },
               timingFlags: { rushed: false, slow: false },
             }],
             reliability: "too-few-items", sem: null, cutBand: null,
             sample: { respondents: 312, responses: 312, bySource: { web: 312 }, unknownVersionShare: 0 },
-            attempts: "first",
+            attempts: "all",
             measurementOnly: true,
           }
             : path === "/api/analytics/tests/t1" ? state.analyticsBody : [];
@@ -770,7 +829,7 @@ describe("<TestAnalyticsPage />", () => {
       expect(screen.queryByText(/Надёжность \(/)).toBeNull();
       expect(screen.queryByRole("link", { name: /Психометрический отчёт/ })).toBeNull();
       // Почему так — говорит подзаголовок страницы, как в эскизе.
-      expect(screen.getByText(/измерительный тест, эталона у вопросов нет/)).toBeInTheDocument();
+      expect(screen.getByText(/· измерительный тест ·/)).toBeInTheDocument();
     });
   });
 

@@ -12,13 +12,21 @@ import { eq, and, or, isNull, desc, inArray, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { db } from "../db";
 import {
-  scormPackages, scormAttempts, scormAnswers, lmsImportBatches, lmsImportBatchUsers,
+  scormPackages, scormAttempts, scormAnswers, lmsImportBatches, lmsImportBatchUsers, lmsImportBatchAttempts,
   users, userRoles, userGroups, attempts, testAssignments,
   type ScormPackage, type InsertScormPackage,
   type ScormAttempt, type InsertScormAttempt,
   type ScormAnswer, type InsertScormAnswer,
   type LmsImportBatch, type InsertLmsImportBatch,
 } from "@shared/schema";
+
+/** What rolling a batch back does to the passages it holds (PRD-54 BR-54-47). */
+export interface LmsRollbackImpact {
+  /** Passages no other batch holds: the rollback deletes them. */
+  removed: number;
+  /** Passages another batch holds too: they stay. */
+  kept: number;
+}
 
 /**
  * Поля импортированного прохождения (PRD-54).
@@ -255,12 +263,23 @@ export class ScormRepository {
    * Обновляются не все поля подряд, а только те, что приносит новая загрузка. `participant_key`,
    * `test_id`, `started_at` и `attempt_key` в набор не входят — они и есть ключ.
    *
+   * Той же транзакцией пишется связь с партией (BR-54-47): `batch_id` строки называет только
+   * последнюю загрузку, а откату нужно знать все, где прохождение было.
+   *
    * @param data поля прохождения
    * @returns идентификатор строки и признак `created`: создана (true) или обновлена (false)
    */
   async upsertImportedAttempt(data: ImportedAttemptInput): Promise<{ id: string; created: boolean }> {
+    return db.transaction((tx) => this.writeImportedAttempt(tx, data));
+  }
+
+  /** Тело {@link upsertImportedAttempt} внутри транзакции. */
+  private async writeImportedAttempt(
+    tx: DbTx,
+    data: ImportedAttemptInput,
+  ): Promise<{ id: string; created: boolean }> {
     const id = randomUUID();
-    const [row] = await db
+    const [row] = await tx
       .insert(scormAttempts)
       .values({ id, ...data })
       .onConflictDoUpdate({
@@ -293,6 +312,11 @@ export class ScormRepository {
         },
       })
       .returning({ id: scormAttempts.id });
+    if (data.batchId) {
+      await tx.insert(lmsImportBatchAttempts)
+        .values({ batchId: data.batchId, attemptId: row.id })
+        .onConflictDoNothing();
+    }
     // Идентификатор генерируется ДО запроса, поэтому совпадение выданного и вернувшегося и есть
     // ответ «строку создали». Отдельный SELECT ради того же факта был бы вторым обращением к базе.
     return { id: row.id, created: row.id === id };
@@ -413,6 +437,33 @@ export class ScormRepository {
   }
 
   /**
+   * What the rollback of each batch of a test would do to its passages (BR-54-47) — the numbers
+   * the confirmation window names. Counted by the rule of the rollback itself: a passage goes
+   * when no other batch holds it.
+   *
+   * @param testId test whose batches are listed
+   * @returns batch id -> counts; a batch that holds nothing is absent
+   */
+  async getLmsRollbackImpact(testId: string): Promise<Map<string, LmsRollbackImpact>> {
+    const links = await db
+      .select({ batchId: lmsImportBatchAttempts.batchId, attemptId: lmsImportBatchAttempts.attemptId })
+      .from(lmsImportBatchAttempts)
+      .innerJoin(lmsImportBatches, eq(lmsImportBatches.id, lmsImportBatchAttempts.batchId))
+      .where(eq(lmsImportBatches.testId, testId));
+    const holders = new Map<string, number>();
+    for (const link of links) holders.set(link.attemptId, (holders.get(link.attemptId) ?? 0) + 1);
+
+    const impact = new Map<string, LmsRollbackImpact>();
+    for (const link of links) {
+      const counts = impact.get(link.batchId) ?? { removed: 0, kept: 0 };
+      if (holders.get(link.attemptId) === 1) counts.removed += 1;
+      else counts.kept += 1;
+      impact.set(link.batchId, counts);
+    }
+    return impact;
+  }
+
+  /**
    * Откатить партию (PRD-54 раздел 8.6, BR-54-43): прохождения с ответами, затем то, что партия
    * сделала с участниками, затем сама партия — одной транзакцией.
    *
@@ -421,6 +472,8 @@ export class ScormRepository {
    * чтобы её откат снял членство в свой черёд. Запись, заведённая партией, удаляется, только если
    * ничем больше не занята: ни прохождений, ни членства, ни назначений. Иначе её отметка «заведена
    * импортом» переходит к другой партии участника.
+   *
+   * Прохождение удаляется, только если его нет ни в одной другой партии (BR-54-47).
    */
   async deleteLmsImportBatch(id: string): Promise<void> {
     await db.transaction((tx) => rollbackLmsImportBatch(tx, id));
@@ -429,6 +482,40 @@ export class ScormRepository {
 
 /** A transaction handle of {@link db} — what the in-transaction helpers below run on. */
 export type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Hand the passages of a batch being rolled back over to the latest other batch that holds them
+ * (BR-54-47), together with that batch's group label.
+ *
+ * The values themselves are NOT restored: the earlier load kept no copy of what it had written,
+ * so the passage keeps the figures of the last file that carried it.
+ *
+ * @param tx transaction of the rollback; the links of the batch are already gone
+ * @param id batch being rolled back
+ */
+async function returnSharedAttempts(tx: DbTx, id: string): Promise<void> {
+  const heirs = await tx
+    .selectDistinctOn([lmsImportBatchAttempts.attemptId], {
+      attemptId: lmsImportBatchAttempts.attemptId,
+      batchId: lmsImportBatches.id,
+      groupId: lmsImportBatches.groupId,
+    })
+    .from(lmsImportBatchAttempts)
+    .innerJoin(scormAttempts, eq(scormAttempts.id, lmsImportBatchAttempts.attemptId))
+    .innerJoin(lmsImportBatches, eq(lmsImportBatches.id, lmsImportBatchAttempts.batchId))
+    .where(eq(scormAttempts.batchId, id))
+    .orderBy(lmsImportBatchAttempts.attemptId, desc(lmsImportBatches.importedAt), desc(lmsImportBatches.id));
+
+  const byHeir = new Map<string, { groupId: string | null; attemptIds: string[] }>();
+  for (const heir of heirs) {
+    const entry = byHeir.get(heir.batchId) ?? { groupId: heir.groupId, attemptIds: [] };
+    entry.attemptIds.push(heir.attemptId);
+    byHeir.set(heir.batchId, entry);
+  }
+  for (const [batchId, { groupId, attemptIds }] of byHeir) {
+    await tx.update(scormAttempts).set({ batchId, groupId }).where(inArray(scormAttempts.id, attemptIds));
+  }
+}
 
 /**
  * Откат партии внутри ЧУЖОЙ транзакции — тело {@link ScormRepository.deleteLmsImportBatch}.
@@ -442,6 +529,9 @@ export async function rollbackLmsImportBatch(tx: DbTx, id: string): Promise<void
   const [batch] = await tx.select().from(lmsImportBatches).where(eq(lmsImportBatches.id, id));
   const touched = await tx.select().from(lmsImportBatchUsers).where(eq(lmsImportBatchUsers.batchId, id));
 
+  await tx.delete(lmsImportBatchAttempts).where(eq(lmsImportBatchAttempts.batchId, id));
+  await returnSharedAttempts(tx, id);
+  // После передачи за партией остались только прохождения, которых больше ни в одной нет.
   const attemptRows = await tx.select({ id: scormAttempts.id }).from(scormAttempts)
     .where(eq(scormAttempts.batchId, id));
   const ids = attemptRows.map((a) => a.id);

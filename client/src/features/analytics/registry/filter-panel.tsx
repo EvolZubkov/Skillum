@@ -28,7 +28,6 @@ import {
   ATTEMPT_PICKS,
   ATTEMPT_PICK_OPTION_LABEL,
   DEFAULT_ATTEMPT_PICK,
-  type AttemptPick,
 } from "@shared/analytics/attempt-pick";
 import { useRegistryDictionaries, useTestDictionary } from "./use-dictionaries";
 import type { OrgField, OrgValueCount } from "@shared/org-fields";
@@ -53,15 +52,10 @@ export interface RegistryFilterPanelProps {
    */
   scopeTestId?: string | null;
   /**
-   * PRD-66 FR-51: правило попыток — условие психометрики уровня теста. Живёт не в общем фильтре
-   * (на «Обзоре» считаются все попытки), но в окне стоит рядом с остальными условиями: снятое
-   * чипом, оно иначе не возвращалось (замечание владельца 2026-10-04). Нет — раздела нет.
-   *
-   * Одно правило из четырёх, а не флажки (дельта 2026-10-07): каждое оставляет участнику одну
-   * попытку, и по «И» они противоречили бы друг другу. `bestUnavailable` — у теста нет общего
-   * балла (измерительный), и «лучшую» выбрать не по чему.
+   * The test has no total score (a measurement test), so there is nothing to choose the best attempt
+   * by: the option stays visible but disabled, with the reason beside it.
    */
-  attempts?: { value: AttemptPick; onApply: (value: AttemptPick) => void; bestUnavailable?: boolean };
+  bestAttemptUnavailable?: boolean;
 }
 
 const SOURCES: Array<{ value: RegistrySource; label: string }> = [
@@ -110,10 +104,9 @@ function orgOptions(values: readonly OrgValueCount[], selected: readonly string[
 }
 
 export function RegistryFilterPanel({
-  open, anchorRef, filter, onApply, onClose, hideTest, scopeTestId, attempts,
+  open, anchorRef, filter, onApply, onClose, hideTest, scopeTestId, bestAttemptUnavailable,
 }: RegistryFilterPanelProps) {
   const [draft, setDraft] = useState<RegistryFilter>(filter);
-  const [attemptsDraft, setAttemptsDraft] = useState<AttemptPick>(attempts?.value ?? DEFAULT_ATTEMPT_PICK);
   // Справочники спрашиваются только у открытого окна и тем же хуком, что зовут чипы: иначе
   // одно и то же условие называлось бы в двух местах по-разному.
   const { tests, groups, orgValues } = useRegistryDictionaries(open);
@@ -127,19 +120,16 @@ export function RegistryFilterPanel({
   // Открытие — момент, когда черновик берётся из применённых условий: панель, закрытая без
   // «Применить», не должна помнить набранное в прошлый раз.
   useEffect(() => {
-    if (open) {
-      setDraft(filter);
-      setAttemptsDraft(attempts?.value ?? DEFAULT_ATTEMPT_PICK);
-    }
-  }, [open, filter, attempts?.value]);
+    if (open) setDraft(filter);
+  }, [open, filter]);
 
   return (
     <FilterPanel
       open={open}
       onClose={onClose}
       anchorRef={anchorRef}
-      onReset={() => { setDraft(EMPTY_FILTER); setAttemptsDraft("all"); }}
-      onApply={() => { onApply(draft); attempts?.onApply(attemptsDraft); onClose(); }}
+      onReset={() => setDraft(EMPTY_FILTER)}
+      onApply={() => { onApply(draft); onClose(); }}
     >
       <FilterPanelGroup title="Источник" inline>
         {SOURCES.map(source => (
@@ -152,20 +142,26 @@ export function RegistryFilterPanel({
         ))}
       </FilterPanelGroup>
 
-      {attempts ? (
-        <FilterPanelGroup title="Попытки" inline>
-          {ATTEMPT_PICKS.map(pick => (
+      {/* PRD-66 FR-51: one rule of four, not checkboxes — each keeps a participant a single
+          attempt, and joined by «and» they would contradict each other. */}
+      <FilterPanelGroup title="Попытки" inline>
+        {ATTEMPT_PICKS.map(pick => {
+          const unavailable = pick === "best" && bestAttemptUnavailable;
+          return (
             <Radio
               key={pick}
               name="registry-filter-attempts"
               label={ATTEMPT_PICK_OPTION_LABEL[pick]}
-              checked={attemptsDraft === pick}
-              disabled={pick === "best" && attempts.bestUnavailable}
-              onChange={() => setAttemptsDraft(pick)}
+              description={unavailable ? "у теста нет общего балла" : undefined}
+              checked={(draft.attempts ?? DEFAULT_ATTEMPT_PICK) === pick}
+              disabled={unavailable}
+              onChange={() => setDraft(({ attempts: _previous, ...rest }) => (
+                pick === DEFAULT_ATTEMPT_PICK ? rest : { ...rest, attempts: pick }
+              ))}
             />
-          ))}
-        </FilterPanelGroup>
-      ) : null}
+          );
+        })}
+      </FilterPanelGroup>
 
       <FilterPanelGroup title="Исход" inline>
         {OUTCOMES.map(outcome => (

@@ -2,6 +2,7 @@ import { Router } from "express";
 import path from "node:path";
 import { logger } from "../logger";
 import { config } from "../config";
+import { exposureWindowStart } from "../utils/exposure-window";
 import { storage } from "../storage";
 import { requirePermission } from "../middleware/auth";
 import { checkAnswer } from "../utils/check-answer";
@@ -72,6 +73,7 @@ import type { QuestionType } from "@shared/scales/engine";
 import { resolveAnswerCommitScope } from "@shared/flow/answer-commit-scope";
 import { resolveFlowPolicy } from "@shared/flow/flow-policy";
 import { buildAfterZone, type FlowContentPage } from "@shared/flow/page-sequence";
+import { isReturnTermExpired, isReturnTermValid } from "@shared/attempt/return-term";
 import { isDeliverable, isMeasurementOnly, isSimulation } from "@shared/questions/question-type";
 import { replayRun } from "@shared/sim/replay";
 import { scenarioOf } from "@shared/sim/upgrade";
@@ -126,6 +128,11 @@ function prd19RuntimeSettings(test: Test) {
     skipReviewWhenComplete: test.skipReviewWhenComplete ?? false,
     // PRD-67: absence in an OLD publication snapshot = the pre-PRD-67 freeze-on-leave.
     closeSectionOnLeave: test.closeSectionOnLeave ?? false,
+    // PRD-73: the обзор's finish stays disabled while the scope has an unanswered question.
+    // An adaptive test has no skipping, so there is nothing to forbid (FR-09); absence in an
+    // OLD publication snapshot reads as «off», i.e. today's finish.
+    requireAllAnsweredToFinish:
+      test.mode === "adaptive" ? false : (test.requireAllAnsweredToFinish ?? false),
     // PRD-34 (FR-01, FR-05): настройки защиты. Отсутствие поля в СТАРОМ снимке
     // публикации читается как умолчание — тест, опубликованный до PRD-34, получает защиту.
     copyProtection: test.copyProtection ?? true,
@@ -221,6 +228,25 @@ function reconcileStamps(
     reconciled[questionId] = now === undefined || now === stamp ? stamp : null;
   }
   return reconciled;
+}
+
+/**
+ * PRD-74: the return term of a test in hours, `null` when it has none. A value that is not a
+ * legal term (an old snapshot, a hand-edited row) reads as «no term».
+ */
+function returnTermOf(test: { attemptReturnTermHours?: number | null }): number | null {
+  return isReturnTermValid(test.attemptReturnTermHours) ? test.attemptReturnTermHours : null;
+}
+
+/**
+ * PRD-74: whether the term ran out for an attempt — counted from its last activity, from the
+ * start for an attempt made before the column existed.
+ */
+function returnTermExpiredFor(
+  attempt: { lastActivityAt?: Date | null; startedAt: Date },
+  termHours: number,
+): boolean {
+  return isReturnTermExpired(attempt.lastActivityAt ?? attempt.startedAt, Date.now(), termHours);
 }
 
 /**
@@ -998,8 +1024,7 @@ router.post("/tests/:testId/attempts/start", requirePermission("attempts.take"),
     // счётчиков веса выходят равными, то есть выдача просто остаётся сегодняшней (FR-17).
     let exposureCounts = new Map<string, number>();
     try {
-      const windowStart = new Date();
-      windowStart.setMonth(windowStart.getMonth() - config.delivery.exposureWindowMonths);
+      const windowStart = exposureWindowStart();
       exposureCounts = await storage.getDeliveryCounts(
         sectionBanks.flat().map((q) => q.id),
         windowStart,
@@ -1276,8 +1301,7 @@ router.post("/tests/:testId/attempts/start-adaptive", requirePermission("attempt
 
     let exposureCounts = new Map<string, number>();
     try {
-      const windowStart = new Date();
-      windowStart.setMonth(windowStart.getMonth() - config.delivery.exposureWindowMonths);
+      const windowStart = exposureWindowStart();
       exposureCounts = await storage.getDeliveryCounts(
         [...questionsByTopic.values()].flat().map((question) => question.id),
         windowStart,
@@ -1928,6 +1952,8 @@ router.post("/attempts/:attemptId/save-progress", requirePermission("attempts.ta
     await storage.updateAttempt(attempt.id, {
       answersJson: frozenAnswers,
       variantJson: updatedVariant,
+      // PRD-74: the return term counts from the last save.
+      lastActivityAt: new Date(),
     });
 
     res.json({ success: true });
@@ -1955,6 +1981,21 @@ router.get("/tests/:testId/resume", requirePermission("attempts.take"), async (r
     // PRD-15 block B: resume the in-progress attempt from its pinned snapshot,
     // so the questions match exactly what was started.
     const src = await dataSourceForAttempt(inProgressAttempt.snapshotId);
+
+    // PRD-74: an attempt left longer than the test's return term is not resumed. The answer
+    // names the term; the client hands the attempt in through `/finish`, which grades the
+    // SAVED answers. Read BEFORE the activity stamp below moves.
+    const pinnedTest = (await src.getTest(test.id)) ?? test;
+    const termHours = returnTermOf(pinnedTest);
+    if (termHours !== null && returnTermExpiredFor(inProgressAttempt, termHours)) {
+      return res.json({
+        hasInProgress: true,
+        closedByTerm: { hours: termHours },
+        attempt: { id: inProgressAttempt.id, testId: test.id },
+      });
+    }
+    await storage.updateAttempt(inProgressAttempt.id, { lastActivityAt: new Date() });
+
     const variant = inProgressAttempt.variantJson as any;
     const allQuestionIds = variant.sections.flatMap((s: any) => s.questionIds);
     const allQuestions = await src.getQuestionsByIds(allQuestionIds);
@@ -2087,10 +2128,17 @@ router.post("/attempts/:attemptId/finish", requirePermission("attempts.take"), a
     }
 
     const variant = attempt.variantJson as TestVariant;
+    // PRD-74: an attempt past its return term is graded on the answers SAVED before the
+    // leave — the request body is ignored, the same freeze a locked section gets (FR-10 of
+    // PRD-67). Judged on the version the attempt plays; no term = never frozen.
+    const termSrc = await dataSourceForAttempt(attempt.snapshotId);
+    const termTest = await termSrc.getTest(attempt.testId);
+    const termHours = termTest ? returnTermOf(termTest) : null;
+    const closedByTerm = termHours !== null && returnTermExpiredFor(attempt, termHours);
     // PRD-67 FR-10: grade the answers a locked section had BEFORE its lock, whatever the
     // finishing request carries for it.
     const answers = freezeLockedAnswers<Answer>(
-      req.body?.answers,
+      closedByTerm ? (attempt.answersJson ?? {}) : req.body?.answers,
       attempt.answersJson as Record<string, Answer> | null,
       variant?.sections ?? [],
       attempt.sectionTimerJson,
@@ -2560,6 +2608,7 @@ router.get("/attempts/:attemptId/result", requirePermission("attempts.self.read"
           templateKey: typeof r.templateKey === "string" ? r.templateKey : null,
           valuesJson: (r.valuesJson ?? {}) as Record<string, unknown>,
           settingsJson: (r.settingsJson ?? {}) as Record<string, unknown>,
+          outcomeJson: r.outcomeJson,
         }))
         .filter((r) => r.block.length > 0);
       reportRender = readReportRenderPayload(

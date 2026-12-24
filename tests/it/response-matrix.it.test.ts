@@ -216,9 +216,23 @@ describe("loadResponseMatrix", () => {
     expect(responses.every(r => r.source === "web")).toBe(true);
   });
 
+  it("an unfinished passage gives neither a zero nor an answer (block 4, Д7)", async () => {
+    await webAttempt({ resultJson: null, finishedAt: null, answersJson: { q1: 0 } });
+    await lmsAttempt({ finishedAt: null, resultPassed: null }, [{}]);
+    const finished = await webAttempt({ answersJson: { q1: 0 } });
+
+    const { observations, responses } = await loadResponseMatrix({ testIds: [testId] }, ALL_TESTS, grade);
+
+    // The sample still knows all three: the registry counts them, the question numbers do not.
+    expect(observations).toHaveLength(3);
+    expect(new Set(responses.map(r => r.observationId))).toEqual(new Set([finished]));
+    // A skip inside a FINISHED passage stays a zero: the question was seen (OQ-07).
+    expect(responses.find(r => r.questionId === "q2")).toMatchObject({ outcome: "incorrect", scoreRatio: 0 });
+  });
+
   it("на пустой выборке не падает и не выдумывает строк", async () => {
     const matrix = await loadResponseMatrix({ testIds: [randomUUID()] }, ALL_TESTS, grade);
 
-    expect(matrix).toEqual({ observations: [], responses: [] });
+    expect(matrix).toEqual({ observations: [], responses: [], delivered: new Map() });
   });
 });

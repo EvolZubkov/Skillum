@@ -328,6 +328,8 @@ export const toResponses = {
 export interface ResponseMatrix {
   observations: Observation[];
   responses: ResponseFact[];
+  /** Delivered sets reported by telemetry, by passage; a passage without a set is absent. */
+  delivered: ReadonlyMap<string, readonly string[]>;
 }
 
 /**
@@ -336,6 +338,9 @@ export interface ResponseMatrix {
  * Отбор целиком делегирован слою PRD-56 (FR-06): здесь только разложение отобранного до уровня
  * ответа. Порции нет намеренно — метрику нельзя посчитать по половине выборки, и «страница»
  * наблюдений тут была бы не оптимизацией, а неверным числом.
+ *
+ * Answers are taken from FINISHED passages only (customer feedback, block 4); `observations` keeps
+ * the whole selection, unfinished passages included.
  *
  * @param filter условия отбора — те же, что у реестра и срезов
  * @param scope область видимости читателя
@@ -348,18 +353,21 @@ export async function loadResponseMatrix(
   grade: WebResponseContext["grade"],
 ): Promise<ResponseMatrix> {
   const { rows: observations } = await loadObservations({ ...filter, limit: undefined, offset: undefined }, scope);
-  if (observations.length === 0) return { observations, responses: [] };
+  if (observations.length === 0) return { observations, responses: [], delivered: new Map() };
 
-  const webIds = observations.filter(o => o.source === "web").map(o => o.id);
-  const lmsIds = observations.filter(o => o.source !== "web").map(o => o.id);
+  // Д7 (block 4): an abandoned passage says nothing about the questions the participant never
+  // reached, and the OQ-07 zero for a skip would turn every one of them into a wrong answer.
+  const finished = observations.filter(o => o.outcome !== "incomplete");
+  const webIds = finished.filter(o => o.source === "web").map(o => o.id);
+  const lmsIds = finished.filter(o => o.source !== "web").map(o => o.id);
 
-  const telemetryIds = observations.filter(o => o.source === "telemetry" && !o.adaptive).map(o => o.id);
+  const telemetryIds = finished.filter(o => o.source === "telemetry" && !o.adaptive).map(o => o.id);
 
   const [webRows, lmsAnswers, groupsByUser, deliveredByAttempt] = await Promise.all([
     webIds.length ? storage.getAttemptsByIds(webIds) : Promise.resolve([]),
     storage.selectAnswersForAttempts(lmsIds),
     storage.selectGroupsOfUsers(
-      [...new Set(observations.map(o => o.userId).filter((id): id is string => !!id))],
+      [...new Set(finished.map(o => o.userId).filter((id): id is string => !!id))],
     ),
     storage.selectDeliveredQuestionIds(telemetryIds),
   ]);
@@ -372,10 +380,10 @@ export async function loadResponseMatrix(
     else lmsByAttempt.set(row.attemptId, [row]);
   }
 
-  const snapshots = await snapshotFacts(observations);
+  const snapshots = await snapshotFacts(finished);
 
   const responses: ResponseFact[] = [];
-  for (const observation of observations) {
+  for (const observation of finished) {
     const groupKeys = groupKeysOf(observation, groupsByUser);
     if (observation.source === "web") {
       const attempt = webById.get(observation.id);
@@ -403,7 +411,7 @@ export async function loadResponseMatrix(
     }));
   }
 
-  return { observations, responses };
+  return { observations, responses, delivered: deliveredByAttempt };
 }
 
 /**
@@ -470,7 +478,7 @@ export function skippableOf(
  * Прохождение, версии не сообщившее, в карту не попадает — его наблюдения идут в серию «версия
  * неизвестна» (FR-09c), а пропуски по нему не достраиваются (PA-12f).
  */
-async function snapshotFacts(
+export async function snapshotFacts(
   observations: readonly Observation[],
 ): Promise<Map<string, SnapshotFacts>> {
   const ids = [...new Set(

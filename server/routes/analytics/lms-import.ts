@@ -18,7 +18,7 @@ import { readWorkbookFromBuffer } from "../../utils/excel";
 import { canReadTestAnalytics } from "../../services/test-access";
 import { detectLmsExport, IMPORT_DENIED_ERROR } from "../workbook";
 import { chooseTest, resolveTestByQuestionIds, type TestChoice } from "../../services/lms-test-resolver";
-import { runImport } from "../../services/lms-export-import";
+import { anonymizeOf, runImport } from "../../services/lms-export-import";
 
 const router = Router();
 
@@ -82,7 +82,8 @@ async function handleUpload(req: Request, res: Response, dryRun: boolean) {
     return runImport(
       book,
       // PRD-54 BR-54-38: связывание больше не выбирается — каждое прохождение получает учётную запись.
-      { anonymize: config.analytics.lmsImport.anonymizeParticipants },
+      // BR-54-46: обезличивание выбирается флажком формы; конфиг — лишь его начальное значение.
+      { anonymize: anonymizeOf(req.body?.anonymize, config.analytics.lmsImport.anonymizeParticipants) },
       {
         testId: choice.testId,
         groupId,
@@ -123,6 +124,15 @@ router.post(
   },
 );
 
+// GET /api/analytics/lms-import/settings — начальные значения формы (BR-54-46)
+router.get(
+  "/lms-import/settings",
+  requirePermission("analytics.import"),
+  (_req: Request, res: Response) => {
+    res.json({ anonymizeDefault: config.analytics.lmsImport.anonymizeParticipants });
+  },
+);
+
 // GET /api/analytics/lms-import/batches/:testId — партии теста
 router.get(
   "/lms-import/batches/:testId",
@@ -130,7 +140,16 @@ router.get(
   requireTestScope("analytics", "testId"),
   async (req: Request, res: Response) => {
     try {
-      res.json(await storage.getLmsImportBatches(req.params.testId));
+      const [batches, impact] = await Promise.all([
+        storage.getLmsImportBatches(req.params.testId),
+        storage.getLmsRollbackImpact(req.params.testId),
+      ]);
+      // BR-54-47: окно отката называет, сколько прохождений удалится, а сколько останется.
+      res.json(batches.map(batch => ({
+        ...batch,
+        attemptsRemoved: impact.get(batch.id)?.removed ?? 0,
+        attemptsKept: impact.get(batch.id)?.kept ?? 0,
+      })));
     } catch (error) {
       logger.error("LMS batches error: " + (error as Error).message, "analytics");
       res.status(500).json({ error: "Не удалось получить список загрузок" });

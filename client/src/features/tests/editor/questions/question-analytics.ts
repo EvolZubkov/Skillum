@@ -14,6 +14,7 @@ import {
   type ItemQualityRow,
   type ReviewHeuristic,
 } from "@/features/analytics/test/item-quality";
+import { sampleSize } from "@/features/analytics/test/item-rest";
 import { num } from "@/features/analytics/test/psychometrics-format";
 
 /** Что строка вопроса показывает из аналитики. */
@@ -48,8 +49,9 @@ export function questionAnalytics(
   if (item.difficulty !== null && item.difficultyConfidence !== "insufficient") {
     parts.push(`трудность ${num(item.difficulty)}`);
   }
-  if (item.itemRest !== null && item.coefficientConfidence !== "insufficient") {
-    parts.push(`дискриминативность ${num(item.itemRest)}`);
+  // The coefficient has its own sample: passages with at least three questions of the topic.
+  if (item.itemRest !== null) {
+    parts.push(`дискриминативность ${num(item.itemRest)} (${sampleSize(item.itemRestPassages)})`);
   }
   const n = item.observations;
   parts.push(`${n} ${pluralize(n, "наблюдение", "наблюдения", "наблюдений")}`);

@@ -13,12 +13,21 @@
  * — только по прогонам с протоколом: у выгрузки LMS его нет, и подпись блока называет, сколько
  * прогонов легло в основу.
  *
+ * Неверные строки консоли (этап К1, решения 133 и 136) сводятся в «Типичных ошибках» по консоли и нормализованной
+ * строке: её заново даёт разбор строки протокола против словаря консоли, в протоколе её нет. Раскрытие ряда —
+ * строки, как их набрали, с числом участников. Ответы на скрытые запросы не показываются: в протоколе их нет, а
+ * ответы на запросы вообще не ошибки строки.
+ *
  * Модуль чистый: на входе сценарий и факты, на выходе вид для страницы.
  */
 import type { Outcome, Scene, SimEvent } from "@shared/sim/contract";
 import type { ScenarioInput } from "@shared/sim/upgrade";
 import { playable, type PlayableScenario } from "@shared/sim/variant";
 import { replayRun } from "@shared/sim/replay";
+import { screensWords } from "@shared/sim/protocol-rows";
+import { clampScroll, frameLength, isScrolling, maxScroll, panoramaOf, seenTiles } from "@shared/sim/scroll";
+import { actionLabel, mainPathScenes } from "@shared/sim/analysis";
+import { normalizeUnparsed } from "@shared/sim/console/parse";
 
 /** Прогон в том виде, в каком его читает аналитика. */
 export interface SimRunView {
@@ -102,6 +111,11 @@ export interface SimFact {
   earnedPoints: number | null;
   possiblePoints: number | null;
   latencyMs: number | null;
+  /**
+   * Кто прошёл: по нему «участников N» у исходных строк неверной команды. Нет — каждый прогон считается
+   * отдельным участником.
+   */
+  participant?: string | null;
 }
 
 export interface SceneRow {
@@ -120,11 +134,14 @@ export interface SceneRow {
 }
 
 export interface ErrorRow {
-  kind: "trap" | "wrong" | "blocked" | "detour";
+  kind: "trap" | "wrong" | "blocked" | "detour" | "command";
+  /** У неверной команды — нормализованная строка. */
   text: string;
   where: string;
   /** Сколько прогонов с протоколом встретили ошибку хотя бы раз. */
   runs: number;
+  /** Неверная команда: строки, как их набрали, с числом участников, частые сначала. */
+  lines?: Array<{ line: string; participants: number }>;
 }
 
 /**
@@ -133,6 +150,15 @@ export interface ErrorRow {
  * У каждой сцены есть состояние «как при входе»; состояния с другими слоями — только где
  * промахивались.
  */
+/**
+ * Ключ состояния карты промахов: сцена, видимые слои и — шаг 10 — положения прокручиваемых элементов, ведь участник
+ * видел другие строки списка.
+ */
+function stateKeyOf(scene: string, visible: string[], scroll: Record<string, number>): string {
+  const pos = Object.entries(scroll).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([el, p]) => `${el}=${p}`);
+  return `${scene}|${visible.join(",")}${pos.length ? `|${pos.join(",")}` : ""}`;
+}
+
 export interface MissMapScene {
   sceneId: string;
   /** Ключ состояния: сцена и видимые слои. */
@@ -141,8 +167,11 @@ export interface MissMapScene {
   /** Чем состояние отличается от входа в сцену: «+ «Ошибка сохранения»»; нет — вид при входе. */
   stateLabel: string | null;
   stage: { w: number; h: number };
-  /** Видимые слои — изображения в координатах сцены, в порядке наложения. */
-  layers: Array<{ file: string; x: number; y: number; w: number; h: number }>;
+  /**
+   * Видимые слои — изображения в координатах сцены, в порядке наложения. У плитки прокручиваемого элемента
+   * `crop` — сколько пикселей изображения срезает рамка с каждой стороны (шаг 10).
+   */
+  layers: Array<{ file: string; x: number; y: number; w: number; h: number; crop?: { top: number; right: number; bottom: number; left: number } }>;
   points: Array<[number, number]>;
   runs: number;
 }
@@ -175,28 +204,6 @@ function median(values: number[]): number | null {
   return quantile([...values].sort((a, b) => a - b), 0.5);
 }
 
-/** Сцены основного пути по порядку: от старта по переходам действий роли `path`. */
-function mainPath(scenario: PlayableScenario): string[] {
-  const byId = new Map(scenario.scenes.map((s) => [s.id, s]));
-  const order: string[] = [];
-  const queue = [scenario.start];
-  while (queue.length > 0) {
-    const id = queue.shift()!;
-    if (order.includes(id) || !byId.has(id)) continue;
-    order.push(id);
-    const scene = byId.get(id)!;
-    for (const action of [...(scene.zones ?? []), ...(scene.keys ?? [])]) {
-      if (action.role !== "path") continue;
-      for (const effect of action.effects ?? []) if ("goto" in effect) queue.push(effect.goto);
-    }
-  }
-  return order;
-}
-
-function actionOf(scene: Scene | undefined, id: string) {
-  return [...(scene?.zones ?? []), ...(scene?.keys ?? [])].find((a) => a.id === id);
-}
-
 /** Нормализованное значение поля — чтобы «1183» и « 1183 » были одной ошибкой. */
 function normalizeValue(value: string): string {
   return value.trim().replace(/\s+/g, " ").toLowerCase();
@@ -204,6 +211,8 @@ function normalizeValue(value: string): string {
 
 const MISS_POINTS_MAX = 2000;
 const ERRORS_MAX = 12;
+/** Сколько исходных строк показывает раскрытие ряда неверной команды. */
+const LINES_MAX = 10;
 
 /**
  * Аналитика вопроса-сценария по фактам его ответов.
@@ -216,6 +225,9 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
   const scenes = new Map(scenario.scenes.map((s) => [s.id, s]));
   const titleOf = (id: string) => scenes.get(id)?.title ?? id;
   const fieldTitle = new Map((scenario.fields ?? []).map((f) => [f.id, f.title ?? f.id]));
+  const consoleDefs = new Map(scenario.consoles.map((c) => [c.id, c]));
+  /** Неверная команда → исходная строка → участники. */
+  const commandLines = new Map<string, Map<string, Set<string>>>();
 
   const runs = facts.map((fact) => ({ fact, run: readSimRun(fact.answer) })).filter((x): x is { fact: SimFact; run: SimRunView } => x.run !== null);
 
@@ -231,12 +243,12 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
   const sceneMisses = new Map<string, number>();
   const sceneHintRuns = new Map<string, number>();
   const exitScenes = new Map<string, number>();
-  const missStates = new Map<string, { scene: string; visible: string[]; points: Array<[number, number]>; runs: number }>();
+  const missStates = new Map<string, { scene: string; visible: string[]; scroll: Record<string, number>; points: Array<[number, number]>; runs: number }>();
   const errorRuns = new Map<string, ErrorRow>();
   let withProtocol = 0;
   let runsWithMisses = 0;
 
-  for (const { fact, run } of runs) {
+  for (const [runIndex, { fact, run }] of runs.entries()) {
     outcomeCount.set(run.outcome, (outcomeCount.get(run.outcome) ?? 0) + 1);
     if (fact.possiblePoints && fact.possiblePoints > 0 && fact.earnedPoints !== null) shares.push(fact.earnedPoints / fact.possiblePoints);
     const duration = run.durationMs ?? fact.latencyMs;
@@ -275,18 +287,30 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
       }
       if (event.type === "hint") { hinted.add(event.scene); continue; }
       if (event.type === "action" && (event.role === "trap" || event.role === "detour")) {
-        const action = actionOf(scenes.get(event.scene), event.id);
+        const action = actionLabel(scenario, event.scene, event.id);
         if (event.role === "trap") {
-          noteError(`trap:${event.id}`, { kind: "trap", text: event.error ?? action?.error ?? action?.title ?? event.id, where: titleOf(event.scene) });
+          noteError(`trap:${event.id}`, { kind: "trap", text: event.error ?? action?.title ?? event.id, where: titleOf(event.scene) });
         } else {
-          const target = action?.effects?.find((e): e is { goto: string } => "goto" in e)?.goto;
+          const target = action?.goto;
           noteError(`detour:${event.id}`, { kind: "detour", text: action?.title ?? (target ? `Ушли в «${titleOf(target)}»` : event.id), where: titleOf(event.scene) });
         }
         continue;
       }
       if (event.type === "blocked") {
-        const action = actionOf(scenes.get(event.scene), event.id);
+        const action = actionLabel(scenario, event.scene, event.id);
         noteError(`blocked:${event.id}`, { kind: "blocked", text: action?.title ?? event.id, where: titleOf(event.scene) });
+        continue;
+      }
+      if (event.type === "command" && event.error !== undefined) {
+        const def = consoleDefs.get(event.console);
+        const normalized = def ? normalizeUnparsed(def, event.line) : event.line.trim().split(/\s+/u).join(" ");
+        const key = `command:${event.console}:${normalized}`;
+        noteError(key, { kind: "command", text: normalized, where: `консоль «${def?.title ?? event.console}» · ${titleOf(event.scene)}` });
+        const lines = commandLines.get(key) ?? new Map<string, Set<string>>();
+        const who = lines.get(event.line) ?? new Set<string>();
+        who.add(fact.participant ?? `run:${runIndex}`);
+        lines.set(event.line, who);
+        commandLines.set(key, lines);
         continue;
       }
       if (event.type === "value" && event.correct === false) {
@@ -303,8 +327,9 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
     const statesHere = new Set<string>();
     replayRun(scenario, { outcome: run.outcome, counts: run.counts, events: run.events }, {
       onMiss: (miss) => {
-        const key = `${miss.scene}|${miss.visible.join(",")}`;
-        const state = missStates.get(key) ?? { scene: miss.scene, visible: miss.visible, points: [], runs: 0 };
+        const scroll = miss.scroll ?? {};
+        const key = stateKeyOf(miss.scene, miss.visible, scroll);
+        const state = missStates.get(key) ?? { scene: miss.scene, visible: miss.visible, scroll, points: [], runs: 0 };
         if (state.points.length < MISS_POINTS_MAX) state.points.push([miss.x, miss.y]);
         missStates.set(key, state);
         statesHere.add(key);
@@ -325,7 +350,7 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
   }
 
   // Порядок сцен: основной путь, затем побывавшие вне его.
-  const path = mainPath(scenario).filter((id) => reached.has(id));
+  const path = mainPathScenes(scenario).filter((id) => reached.has(id));
   const off = [...reached.keys()].filter((id) => !path.includes(id));
   const totalMisses = [...sceneMisses.values()].reduce((a, b) => a + b, 0);
   const bottleneck = [...sceneMisses.entries()].sort((a, b) => b[1] - a[1])[0];
@@ -354,36 +379,56 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
     };
   };
 
-  const stage = scenario.settings?.stage ?? { w: 1920, h: 1080 };
+  const stage = scenario.stage;
   const mediaById = new Map(scenario.media.map((m) => [m.id, m]));
+  /** Положения прокручиваемых элементов сцены при первом входе: `start` в пределах панорамы. */
+  const initialScroll = (scene: Scene | undefined): Record<string, number> => Object.fromEntries((scene?.elements ?? []).flatMap((el) => {
+    if (!isScrolling(el)) return [];
+    const pano = panoramaOf(el, mediaById);
+    return pano ? [[el.id, clampScroll(el.start ?? 0, maxScroll(el, pano))]] : [];
+  }));
   // Подложка — у КАЖДОЙ сцены разбора, в его порядке: вид при входе есть всегда (рейл
   // переключает и на сцену без промахов — она показывается чистой), за ним — состояния с другими
   // открытыми слоями, где промахивались. Открывать первым — состояние с наибольшим числом
   // промахов (клиент).
   const sceneOrder = [...path, ...off];
   const layerName = (scene: Scene | undefined, id: string) => {
-    const el = scene?.elements.find((e) => e.id === id);
-    return (el && mediaById.get(el.media)?.title) || id;
+    const el = (scene?.elements ?? []).find((e) => e.id === id);
+    return (el?.media !== undefined && mediaById.get(el.media)?.title) || id;
   };
-  const stateOf = (id: string, visible: string[], points: Array<[number, number]>, runsCount: number): MissMapScene => {
+  const stateOf = (id: string, visible: string[], scroll: Record<string, number>, points: Array<[number, number]>, runsCount: number): MissMapScene => {
     const scene = scenes.get(id);
     const initial = (scene?.elements ?? []).filter((el) => !el.hidden).map((el) => el.id);
     const opened = visible.filter((v) => !initial.includes(v));
     const closed = initial.filter((v) => !visible.includes(v));
+    const startAt = initialScroll(scene);
+    // A scrolled list: the participant saw other rows than at entry.
+    const scrolled = Object.entries(scroll).filter(([el, pos]) => pos !== (startAt[el] ?? 0)).map(([el, pos]) => {
+      const def = (scene?.elements ?? []).find((e) => e.id === el);
+      const len = def && isScrolling(def) ? frameLength(def) : 0;
+      return len > 0 ? `«${el}» прокручен на ${screensWords(pos / len)}` : `«${el}» прокручен`;
+    });
     const parts = [
       ...opened.map((v) => `+ «${layerName(scene, v)}»`),
       ...closed.map((v) => `без «${layerName(scene, v)}»`),
+      ...scrolled,
     ];
     return {
       sceneId: id,
-      stateKey: `${id}|${visible.join(",")}`,
+      stateKey: stateKeyOf(id, visible, scroll),
       title: titleOf(id),
       stateLabel: parts.length > 0 ? parts.join(" ") : null,
-      stage: scene?.size ?? stage,
+      stage,
       layers: (scene?.elements ?? [])
         .filter((el) => visible.includes(el.id))
         .flatMap((el) => {
-          const media = mediaById.get(el.media);
+          if (isScrolling(el)) {
+            const pano = panoramaOf(el, mediaById);
+            if (!pano) return [];
+            const pos = clampScroll(scroll[el.id] ?? startAt[el.id] ?? 0, maxScroll(el, pano));
+            return seenTiles(el, pano, pos).map((t) => ({ file: t.media.file, x: t.x, y: t.y, w: t.w, h: t.h, crop: t.crop }));
+          }
+          const media = el.media !== undefined ? mediaById.get(el.media) : undefined;
           return media ? [{ file: media.file, x: el.x, y: el.y, w: el.w ?? media.w, h: el.h ?? media.h }] : [];
         }),
       points,
@@ -393,13 +438,14 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
   const missMap: MissMapScene[] = sceneOrder.flatMap((id) => {
     const scene = scenes.get(id);
     const initial = (scene?.elements ?? []).filter((el) => !el.hidden).map((el) => el.id);
-    const initialKey = `${id}|${initial.join(",")}`;
+    const startAt = Object.fromEntries(Object.entries(initialScroll(scene)).filter(([el]) => initial.includes(el)));
+    const initialKey = stateKeyOf(id, initial, startAt);
     const own = [...missStates.entries()].filter(([, s]) => s.scene === id);
     const atEntry = missStates.get(initialKey);
     const others = own.filter(([key]) => key !== initialKey).sort((a, b) => b[1].points.length - a[1].points.length);
     return [
-      stateOf(id, initial, atEntry?.points ?? [], atEntry?.runs ?? 0),
-      ...others.map(([, s]) => stateOf(id, s.visible, s.points, s.runs)),
+      stateOf(id, initial, startAt, atEntry?.points ?? [], atEntry?.runs ?? 0),
+      ...others.map(([, s]) => stateOf(id, s.visible, s.scroll, s.points, s.runs)),
     ];
   });
 
@@ -425,7 +471,17 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
     },
     hints: { runs: hintRuns, topScene: sceneOf(sceneHintRuns) },
     scenes: [...path.map((id) => sceneRow(id, true)), ...off.map((id) => sceneRow(id, false))],
-    errors: [...errorRuns.values()].sort((a, b) => b.runs - a.runs).slice(0, ERRORS_MAX),
+    errors: [...errorRuns.entries()].sort((a, b) => b[1].runs - a[1].runs).slice(0, ERRORS_MAX).map(([key, row]) => {
+      const lines = commandLines.get(key);
+      if (!lines) return row;
+      return {
+        ...row,
+        lines: [...lines.entries()]
+          .map(([line, who]) => ({ line, participants: who.size }))
+          .sort((a, b) => b.participants - a.participants)
+          .slice(0, LINES_MAX),
+      };
+    }),
     missMap,
     missRuns: runsWithMisses,
   };
@@ -436,7 +492,7 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
  *
  * @returns разброс либо `null`, когда прогонов нет
  */
-export function simulationSpread(answers: readonly unknown[]): { options: Array<{ label: string; share: number; key: Outcome }>; answered: number } | null {
+export function simulationSpread(answers: readonly unknown[]): { options: Array<{ label: string; count: number; share: number; key: Outcome }>; answered: number } | null {
   const counts = new Map<Outcome, number>();
   let total = 0;
   for (const answer of answers) {
@@ -447,7 +503,7 @@ export function simulationSpread(answers: readonly unknown[]): { options: Array<
   }
   if (total === 0) return null;
   return {
-    options: OUTCOMES.map((outcome) => ({ label: OUTCOME_LABEL[outcome], share: ((counts.get(outcome) ?? 0) / total) * 100, key: outcome })),
+    options: OUTCOMES.map((outcome) => ({ label: OUTCOME_LABEL[outcome], count: counts.get(outcome) ?? 0, share: ((counts.get(outcome) ?? 0) / total) * 100, key: outcome })),
     answered: total,
   };
 }

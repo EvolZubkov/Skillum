@@ -20,9 +20,11 @@ vi.mock("../../../storage", () => ({ storage: mocks.storage }));
 vi.mock("../test-psychometrics", () => ({ testPsychometrics: mocks.testPsychometrics }));
 vi.mock("../../delivery-pool", () => ({ loadDeliveryPool: mocks.loadDeliveryPool }));
 vi.mock("../observations", () => ({ loadObservations: mocks.loadObservations }));
+vi.mock("../../../utils/exposure-window", () => ({
+  exposureWindowStart: () => new Date("2025-10-01T00:00:00Z"),
+}));
 vi.mock("../review-inputs", () => ({
   reviewHeuristicsOfTest: mocks.reviewHeuristicsOfTest,
-  exposureWindowStart: () => new Date("2025-10-01T00:00:00Z"),
 }));
 
 // eslint-disable-next-line import/first -- must import AFTER vi.mock

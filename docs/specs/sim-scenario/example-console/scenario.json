@@ -1,0 +1,977 @@
+{
+  "format": "skillum.sim-scenario",
+  "version": 3,
+  "kind": "control",
+  "meta": {
+    "title": "Настройка интерфейса маршрутизатора",
+    "task": "Настройте интерфейс eth0 маршрутизатора: адрес 10.0.0.1/24, включите его и сохраните конфигурацию.",
+    "language": "ru",
+    "system": "Маршрутизатор",
+    "createdAt": "2026-12-22T12:00:00Z",
+    "tool": {
+      "name": "Skill'Ум",
+      "version": "3.0.0"
+    }
+  },
+  "settings": {
+    "normSeconds": 180,
+    "limitSeconds": 600,
+    "hints": {
+      "enabled": true,
+      "afterStalls": 3
+    },
+    "counters": {
+      "actions": false,
+      "errors": false,
+      "idle": false
+    }
+  },
+  "look": {
+    "console": {
+      "font": "Consolas",
+      "size": 22,
+      "background": "#0F172A",
+      "color": "#E2E8F0",
+      "ok": "#4ADE80",
+      "warn": "#FACC15",
+      "err": "#F87171",
+      "accent": "#38BDF8",
+      "caret": "#E2E8F0"
+    }
+  },
+  "media": [
+    {
+      "id": "home",
+      "title": "Рабочий стол",
+      "file": "media/home.png",
+      "w": 1920,
+      "h": 1200
+    }
+  ],
+  "fields": [
+    {
+      "id": "hostname",
+      "title": "Имя устройства",
+      "kind": "text",
+      "fill": "effect",
+      "initial": "router"
+    },
+    {
+      "id": "cur",
+      "title": "Текущий интерфейс",
+      "kind": "text",
+      "fill": "effect"
+    },
+    {
+      "id": "ip0",
+      "title": "eth0: IP-адрес",
+      "kind": "text",
+      "fill": "effect"
+    },
+    {
+      "id": "mask0",
+      "title": "eth0: Маска",
+      "kind": "text",
+      "fill": "effect"
+    },
+    {
+      "id": "up0",
+      "title": "eth0: включён",
+      "kind": "check"
+    },
+    {
+      "id": "ip1",
+      "title": "eth1: IP-адрес",
+      "kind": "text",
+      "fill": "effect"
+    },
+    {
+      "id": "mask1",
+      "title": "eth1: Маска",
+      "kind": "text",
+      "fill": "effect"
+    },
+    {
+      "id": "up1",
+      "title": "eth1: включён",
+      "kind": "check"
+    },
+    {
+      "id": "saved",
+      "title": "Конфигурация сохранена",
+      "kind": "check"
+    }
+  ],
+  "operations": [],
+  "goal": {
+    "checks": [
+      {
+        "title": "Адрес eth0 — 10.0.0.1",
+        "when": {
+          "field": "ip0",
+          "check": {
+            "answerKind": "text",
+            "join": "any",
+            "rules": [
+              {
+                "kind": "text",
+                "match": "regex",
+                "value": "^10\\.0\\.0\\.1$"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "title": "Маска eth0 — /24",
+        "when": {
+          "field": "mask0",
+          "check": {
+            "answerKind": "text",
+            "join": "any",
+            "rules": [
+              {
+                "kind": "text",
+                "match": "regex",
+                "value": "^255\\.255\\.255\\.0$"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "title": "eth0 включён",
+        "when": {
+          "field": "up0",
+          "is": true
+        }
+      },
+      {
+        "title": "Конфигурация сохранена",
+        "when": {
+          "field": "saved",
+          "is": true
+        }
+      }
+    ]
+  },
+  "consoles": [
+    {
+      "id": "router",
+      "title": "Консоль маршрутизатора",
+      "prompt": "{{hostname}}>",
+      "banner": "User Access Verification",
+      "caseSensitive": false,
+      "parseFault": true,
+      "completion": "commands",
+      "unavailable": "% Invalid input detected at '^' marker.",
+      "commands": [
+        {
+          "id": "enable",
+          "name": "enable",
+          "summary": "Привилегированный режим"
+        },
+        {
+          "id": "disable",
+          "name": "disable",
+          "summary": "Выйти из привилегированного режима"
+        },
+        {
+          "id": "configure",
+          "name": "configure",
+          "summary": "Настройка",
+          "sub": [
+            {
+              "id": "terminal",
+              "name": "terminal",
+              "summary": "Настройка с терминала"
+            }
+          ]
+        },
+        {
+          "id": "interface",
+          "name": "interface",
+          "aliases": [
+            "int"
+          ],
+          "summary": "Настройка интерфейса",
+          "args": [
+            {
+              "id": "name",
+              "title": "<интерфейс>",
+              "required": true,
+              "rule": {
+                "answerKind": "text",
+                "join": "any",
+                "rules": [
+                  {
+                    "kind": "text",
+                    "match": "regex",
+                    "value": "^(eth0|eth1)$"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "ip",
+          "name": "ip",
+          "summary": "Настройка IP",
+          "sub": [
+            {
+              "id": "address",
+              "name": "address",
+              "summary": "Адрес интерфейса",
+              "args": [
+                {
+                  "id": "address",
+                  "title": "<адрес>",
+                  "required": true,
+                  "rule": {
+                    "answerKind": "text",
+                    "join": "any",
+                    "rules": [
+                      {
+                        "kind": "text",
+                        "match": "regex",
+                        "value": "^\\d{1,3}(\\.\\d{1,3}){3}$"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "id": "mask",
+                  "title": "<маска>",
+                  "required": true,
+                  "rule": {
+                    "answerKind": "text",
+                    "join": "any",
+                    "rules": [
+                      {
+                        "kind": "text",
+                        "match": "regex",
+                        "value": "^\\d{1,3}(\\.\\d{1,3}){3}$"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "no",
+          "name": "no",
+          "summary": "Отменить настройку",
+          "sub": [
+            {
+              "id": "shutdown",
+              "name": "shutdown",
+              "summary": "Включить интерфейс"
+            }
+          ]
+        },
+        {
+          "id": "shut",
+          "name": "shutdown",
+          "summary": "Выключить интерфейс"
+        },
+        {
+          "id": "hostname",
+          "name": "hostname",
+          "summary": "Имя устройства",
+          "args": [
+            {
+              "id": "name",
+              "title": "<имя>",
+              "required": true,
+              "rule": {
+                "answerKind": "text",
+                "join": "any",
+                "rules": [
+                  {
+                    "kind": "text",
+                    "match": "regex",
+                    "value": "^[A-Za-z][A-Za-z0-9-]*$"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "show",
+          "name": "show",
+          "summary": "Показать",
+          "sub": [
+            {
+              "id": "version",
+              "name": "version",
+              "summary": "Версия системы"
+            },
+            {
+              "id": "running-config",
+              "name": "running-config",
+              "summary": "Текущая конфигурация"
+            },
+            {
+              "id": "interfaces",
+              "name": "interfaces",
+              "summary": "Состояние интерфейсов"
+            }
+          ]
+        },
+        {
+          "id": "write",
+          "name": "write",
+          "summary": "Записать",
+          "sub": [
+            {
+              "id": "memory",
+              "name": "memory",
+              "summary": "Сохранить конфигурацию"
+            }
+          ]
+        },
+        {
+          "id": "ping",
+          "name": "ping",
+          "summary": "Проверить связь с узлом",
+          "pattern": "ping (?<host>\\S+)"
+        },
+        {
+          "id": "end",
+          "name": "end",
+          "summary": "Вернуться в привилегированный режим"
+        },
+        {
+          "id": "exit",
+          "name": "exit",
+          "summary": "Выйти на уровень выше"
+        },
+        {
+          "id": "clear",
+          "name": "clear",
+          "summary": "Очистить экран"
+        }
+      ],
+      "modes": [
+        {
+          "id": "user",
+          "title": "Пользователь",
+          "start": true,
+          "at": {
+            "x": 40,
+            "y": 60
+          },
+          "commands": [
+            {
+              "command": "enable",
+              "branches": [
+                {
+                  "effects": [
+                    {
+                      "ask": {
+                        "text": "Password:",
+                        "secret": true,
+                        "branches": [
+                          {
+                            "when": {
+                              "matches": {
+                                "answerKind": "text",
+                                "join": "any",
+                                "rules": [
+                                  {
+                                    "kind": "text",
+                                    "match": "regex",
+                                    "value": "^cisco$"
+                                  }
+                                ]
+                              }
+                            },
+                            "effects": [
+                              {
+                                "mode": "priv"
+                              }
+                            ]
+                          }
+                        ],
+                        "otherwise": [
+                          {
+                            "print": "% Bad secrets",
+                            "stream": "err"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "command": "show/version",
+              "branches": [
+                {
+                  "effects": [
+                    {
+                      "print": "Router OS 15.2, uptime 3 days"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "command": "ping",
+              "branches": [
+                {
+                  "effects": [
+                    {
+                      "print": "Sending 5 ICMP echos to {{arg.host}}:"
+                    },
+                    {
+                      "print": "[ok]!!!!![/]",
+                      "delayMs": 800
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "command": "exit",
+              "branches": [
+                {
+                  "effects": [
+                    {
+                      "print": "Connection closed."
+                    },
+                    {
+                      "finish": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "priv",
+          "title": "Привилегированный",
+          "prompt": "{{hostname}}#",
+          "at": {
+            "x": 470,
+            "y": 60
+          },
+          "commands": [
+            {
+              "command": "disable",
+              "branches": [
+                {
+                  "effects": [
+                    {
+                      "mode": "user"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "command": "configure/terminal",
+              "branches": [
+                {
+                  "effects": [
+                    {
+                      "print": "Enter configuration commands, one per line.  End with CNTL/Z."
+                    },
+                    {
+                      "mode": "conf"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "command": "show/running-config",
+              "branches": [
+                {
+                  "effects": [
+                    {
+                      "print": "hostname {{hostname}}\ninterface eth0\n ip address {{ip0}} {{mask0}}\ninterface eth1\n ip address {{ip1}} {{mask1}}"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "command": "show/interfaces",
+              "branches": [
+                {
+                  "when": {
+                    "all": [
+                      {
+                        "field": "up0",
+                        "is": true
+                      },
+                      {
+                        "field": "up1",
+                        "is": true
+                      }
+                    ]
+                  },
+                  "effects": [
+                    {
+                      "print": "eth0 is up\neth1 is up"
+                    }
+                  ]
+                },
+                {
+                  "when": {
+                    "field": "up0",
+                    "is": true
+                  },
+                  "effects": [
+                    {
+                      "print": "eth0 is up\neth1 is administratively down"
+                    }
+                  ]
+                },
+                {
+                  "when": {
+                    "field": "up1",
+                    "is": true
+                  },
+                  "effects": [
+                    {
+                      "print": "eth0 is administratively down\neth1 is up"
+                    }
+                  ]
+                },
+                {
+                  "effects": [
+                    {
+                      "print": "eth0 is administratively down\neth1 is administratively down"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "command": "write/memory",
+              "branches": [
+                {
+                  "effects": [
+                    {
+                      "print": "Building configuration..."
+                    },
+                    {
+                      "print": "[ok][OK][/]",
+                      "delayMs": 600
+                    },
+                    {
+                      "set": "saved",
+                      "value": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "command": "exit",
+              "branches": [
+                {
+                  "effects": [
+                    {
+                      "print": "Connection closed."
+                    },
+                    {
+                      "finish": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "conf",
+          "title": "Настройка",
+          "prompt": "{{hostname}}(config)#",
+          "at": {
+            "x": 470,
+            "y": 470
+          },
+          "commands": [
+            {
+              "command": "hostname",
+              "branches": [
+                {
+                  "effects": [
+                    {
+                      "set": "hostname",
+                      "value": "{{arg.name}}"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "command": "interface",
+              "branches": [
+                {
+                  "effects": [
+                    {
+                      "set": "cur",
+                      "value": "{{arg.name}}"
+                    },
+                    {
+                      "mode": "if"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "command": "end",
+              "branches": [
+                {
+                  "effects": [
+                    {
+                      "mode": "priv"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "command": "exit",
+              "branches": [
+                {
+                  "effects": [
+                    {
+                      "mode": "priv"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "if",
+          "title": "Интерфейс",
+          "prompt": "{{hostname}}(config-if)#",
+          "at": {
+            "x": 900,
+            "y": 470
+          },
+          "commands": [
+            {
+              "command": "ip/address",
+              "branches": [
+                {
+                  "when": {
+                    "field": "cur",
+                    "check": {
+                      "answerKind": "text",
+                      "join": "any",
+                      "rules": [
+                        {
+                          "kind": "text",
+                          "match": "regex",
+                          "value": "^eth0$"
+                        }
+                      ]
+                    }
+                  },
+                  "effects": [
+                    {
+                      "set": "ip0",
+                      "value": "{{arg.address}}"
+                    },
+                    {
+                      "set": "mask0",
+                      "value": "{{arg.mask}}"
+                    },
+                    {
+                      "set": "saved",
+                      "value": false
+                    }
+                  ]
+                },
+                {
+                  "effects": [
+                    {
+                      "set": "ip1",
+                      "value": "{{arg.address}}"
+                    },
+                    {
+                      "set": "mask1",
+                      "value": "{{arg.mask}}"
+                    },
+                    {
+                      "set": "saved",
+                      "value": false
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "command": "no/shutdown",
+              "branches": [
+                {
+                  "when": {
+                    "field": "cur",
+                    "check": {
+                      "answerKind": "text",
+                      "join": "any",
+                      "rules": [
+                        {
+                          "kind": "text",
+                          "match": "regex",
+                          "value": "^eth0$"
+                        }
+                      ]
+                    }
+                  },
+                  "effects": [
+                    {
+                      "set": "up0",
+                      "value": true
+                    },
+                    {
+                      "set": "saved",
+                      "value": false
+                    },
+                    {
+                      "print": "[ok]%LINK-5-CHANGED: Interface eth0, changed state to up[/]",
+                      "delayMs": 400
+                    }
+                  ]
+                },
+                {
+                  "effects": [
+                    {
+                      "set": "up1",
+                      "value": true
+                    },
+                    {
+                      "set": "saved",
+                      "value": false
+                    },
+                    {
+                      "print": "[ok]%LINK-5-CHANGED: Interface eth1, changed state to up[/]",
+                      "delayMs": 400
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "command": "shut",
+              "branches": [
+                {
+                  "when": {
+                    "field": "cur",
+                    "check": {
+                      "answerKind": "text",
+                      "join": "any",
+                      "rules": [
+                        {
+                          "kind": "text",
+                          "match": "regex",
+                          "value": "^eth0$"
+                        }
+                      ]
+                    }
+                  },
+                  "effects": [
+                    {
+                      "set": "up0",
+                      "value": false
+                    },
+                    {
+                      "set": "saved",
+                      "value": false
+                    }
+                  ]
+                },
+                {
+                  "effects": [
+                    {
+                      "set": "up1",
+                      "value": false
+                    },
+                    {
+                      "set": "saved",
+                      "value": false
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "command": "exit",
+              "branches": [
+                {
+                  "effects": [
+                    {
+                      "mode": "conf"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "command": "end",
+              "branches": [
+                {
+                  "effects": [
+                    {
+                      "mode": "priv"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "everywhere": [
+        {
+          "command": "clear",
+          "branches": [
+            {
+              "effects": [
+                {
+                  "clear": "console:router"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variants": [
+    {
+      "id": "monitor-wuxga",
+      "title": "Монитор WUXGA",
+      "preset": "monitor-wuxga",
+      "type": "desktop",
+      "screen": {
+        "w": 1920,
+        "h": 1200
+      },
+      "start": "home",
+      "scenes": [
+        {
+          "id": "home",
+          "title": "Рабочий стол",
+          "elements": [
+            {
+              "id": "bg",
+              "media": "home",
+              "x": 0,
+              "y": 0
+            }
+          ],
+          "consoles": [
+            {
+              "console": "router",
+              "x": 404,
+              "y": 553,
+              "w": 1477,
+              "h": 526
+            }
+          ],
+          "focus": {
+            "initial": "console:router"
+          }
+        }
+      ],
+      "routes": [
+        {
+          "id": "cli",
+          "title": "Настройка через консоль",
+          "rating": 1,
+          "milestones": [
+            {
+              "id": "m1",
+              "on": {
+                "console": "router",
+                "command": "enable"
+              }
+            },
+            {
+              "id": "m2",
+              "on": {
+                "console": "router",
+                "command": "configure/terminal"
+              }
+            },
+            {
+              "id": "m3",
+              "on": {
+                "console": "router",
+                "command": "interface"
+              },
+              "when": {
+                "arg": "name",
+                "check": {
+                  "answerKind": "text",
+                  "join": "any",
+                  "rules": [
+                    {
+                      "kind": "text",
+                      "match": "regex",
+                      "value": "^eth0$"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "id": "m4",
+              "on": {
+                "console": "router",
+                "command": "ip/address",
+                "mode": "if"
+              }
+            },
+            {
+              "id": "m5",
+              "on": {
+                "console": "router",
+                "command": "no/shutdown",
+                "mode": "if"
+              }
+            },
+            {
+              "id": "m6",
+              "on": {
+                "console": "router",
+                "command": "write/memory",
+                "mode": "priv"
+              }
+            }
+          ],
+          "links": [
+            {
+              "from": "m1",
+              "to": "m2"
+            },
+            {
+              "from": "m2",
+              "to": "m3"
+            },
+            {
+              "from": "m3",
+              "to": "m4"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

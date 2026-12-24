@@ -9,10 +9,12 @@
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { Stack, Text } from "@skillum/ui-kit";
+import { Card, CardBody, Stack } from "@skillum/ui-kit";
+import type { AttemptPick } from "@shared/analytics/attempt-pick";
 
 import { conditionsToFilter, describeConditions } from "../registry/filter-state";
 import { useRegistryDictionaries } from "../registry/use-dictionaries";
+import { CompareFrame } from "../slices/compare-frame";
 import { SliceSlots } from "../slices/slice-slots";
 import { AnswersCompare, type AnswersQuestionMeta, type AnswersSlice } from "./answers-compare";
 import { passagesLabel } from "./psychometrics-compare";
@@ -23,6 +25,8 @@ export interface AnswersCompareBodyProps {
   from?: string;
   /** Конец периода рамки (`ГГГГ-ММ-ДД`), включительно; пусто — без ограничения. */
   to?: string;
+  /** Common attempt rule of the compared slices (FR-07u). */
+  attempts: AttemptPick;
   /** Отбор, присланный кнопкой «Сравнить со срезом», — временный срез `adhoc`. */
   adhoc?: Record<string, unknown> | null;
   /** Имя присланного отбора. */
@@ -32,6 +36,10 @@ export interface AnswersCompareBodyProps {
   onSlotsChange: (slots: Array<string | null>) => void;
   /** Что стоит между слотами и таблицами — переключатель видов вкладки. */
   between?: ReactNode;
+  /** Шапка карточки выбора срезов. */
+  heading: ReactNode;
+  /** Measurement test: the conditions panel disables the best attempt. */
+  measurement?: boolean;
 }
 
 /** Ответ `GET /api/analytics/tests/:testId/answer-slices`. */
@@ -48,7 +56,7 @@ interface AnswerSlicesResponse {
  * @returns слоты, переключатель и таблицы сравнения
  */
 export function AnswersCompareBody({
-  testId, from, to, adhoc = null, adhocName = null, slots, onSlotsChange, between,
+  testId, from, to, attempts, adhoc = null, adhocName = null, slots, onSlotsChange, heading, between, measurement,
 }: AnswersCompareBodyProps) {
   const [data, setData] = useState<AnswerSlicesResponse | null>(null);
   const [failed, setFailed] = useState(false);
@@ -62,6 +70,7 @@ export function AnswersCompareBody({
     // Период рамки — тот же, что у двух других видов: одно сравнение считается по одним прохождениям.
     if (from) query.set("from", from);
     if (to) query.set("to", to);
+    query.set("attempts", attempts);
     if (adhoc && Object.keys(adhoc).length > 0) {
       query.set("conditions", JSON.stringify(adhoc));
       if (adhocName?.trim()) query.set("conditionsName", adhocName.trim());
@@ -90,7 +99,7 @@ export function AnswersCompareBody({
       }
     })();
     return () => { alive = false; };
-  }, [testId, from, to, adhoc, adhocName, reloads]);
+  }, [testId, from, to, attempts, adhoc, adhocName, reloads]);
 
   const available = data?.slices ?? [];
   const selected = useMemo(
@@ -108,23 +117,34 @@ export function AnswersCompareBody({
     [available, dictionaries],
   );
 
-  if (failed) return <Text tone="error">Не удалось загрузить срезы. Обновите страницу.</Text>;
-
   return (
-    <Stack gap={4}>
-      <SliceSlots
-        slots={slots}
-        onSlotsChange={onSlotsChange}
-        available={available}
-        conditionsOf={conditionsOf}
-        countLabel={slice => passagesLabel(slice.respondents)}
-        onConditionsSaved={() => setReloads(value => value + 1)}
-        minSlots={2}
-      />
-      {between}
-      {data && (
-        <AnswersCompare slices={selected} questions={data.questions} minObservations={data.minObservations} />
+    <CompareFrame
+      heading={heading}
+      between={between}
+      failed={failed}
+      slots={(
+        <SliceSlots
+          slots={slots}
+          onSlotsChange={onSlotsChange}
+          available={available}
+          conditionsOf={conditionsOf}
+          countLabel={slice => passagesLabel(slice.respondents)}
+          onConditionsSaved={() => setReloads(value => value + 1)}
+          measurement={measurement}
+          attempts={attempts}
+          minSlots={2}
+        />
       )}
-    </Stack>
+    >
+      {data && (
+        <Card>
+          <CardBody>
+            <Stack gap={4}>
+              <AnswersCompare slices={selected} questions={data.questions} minObservations={data.minObservations} />
+            </Stack>
+          </CardBody>
+        </Card>
+      )}
+    </CompareFrame>
   );
 }

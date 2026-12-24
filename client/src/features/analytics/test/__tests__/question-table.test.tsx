@@ -36,14 +36,14 @@ const QUESTIONS = [
   {
     questionId: "q1", questionPrompt: "Какая мера относится к антикоррупционным?",
     questionType: "single", topicName: "Право и комплаенс", difficulty: 60,
-    totalAnswers: 60, gradedAnswers: 60, correctAnswers: 25, correctPercent: 41,
+    presentations: 62, totalAnswers: 60, gradedAnswers: 60, correctAnswers: 25, correctPercent: 41,
     skipShare: 3, exposurePercent: 82, latencyMedianMs: 48_000, latencySampleSize: 60,
     reviewFlags: [],
   },
   {
     questionId: "q2", questionPrompt: "Быстрый и мимо",
     questionType: "multiple", topicName: "Охрана труда", difficulty: 40,
-    totalAnswers: 50, gradedAnswers: 50, correctAnswers: 10, correctPercent: 20,
+    presentations: 51, totalAnswers: 50, gradedAnswers: 50, correctAnswers: 10, correctPercent: 20,
     skipShare: 1, exposurePercent: 90, latencyMedianMs: 3_000, latencySampleSize: 50,
     reviewFlags: [
       { kind: "fast-and-wrong", reason: "Отвечают за 3 с и мимо (20 % верных): условие, похоже, не читают" },
@@ -52,7 +52,7 @@ const QUESTIONS = [
   {
     questionId: "q3", questionPrompt: "Насколько вы согласны?",
     questionType: "scale", topicName: "Опросник", difficulty: 50,
-    totalAnswers: 30, gradedAnswers: 0, correctAnswers: 0, correctPercent: null,
+    presentations: 30, totalAnswers: 30, gradedAnswers: 0, correctAnswers: 0, correctPercent: null,
     skipShare: null, exposurePercent: 40, latencyMedianMs: null, latencySampleSize: 0,
     reviewFlags: [],
   },
@@ -75,7 +75,8 @@ describe("QuestionTable", () => {
     // FR-22: у измерительного задания нет эталона — ноль здесь был бы ложью. Э4а: прочерк
     // заменён словами, причина — в подсказке.
     expect(within(row).getAllByText(termOrText("не применимо")).length).toBeGreaterThanOrEqual(1);
-    expect(within(row).queryByText(termOrText("—"))).toBeNull();
+    // Прочерк — только с причиной под ним (документ заказчика, 6.4).
+    expect(within(row).getAllByText("—")).toHaveLength(within(row).getAllByText("состав выдачи неизвестен").length);
   });
 
   it("отбирает задания с признаками ревизии и считает их", async () => {
@@ -118,8 +119,8 @@ describe("QuestionTable", () => {
 
   it("сортирует по столбцу", async () => {
     render(<QuestionTable questions={QUESTIONS} psychometrics={{
-      q1: { difficulty: 0.41, itemRest: 0.34, observations: 60, coefficientConfidence: "reliable" },
-      q2: { difficulty: 0.2, itemRest: 0.1, observations: 50, coefficientConfidence: "tentative" },
+      q1: { difficulty: 0.41, itemRest: 0.34, observations: 60, itemRestPassages: 60, itemRestGap: null },
+      q2: { difficulty: 0.2, itemRest: 0.1, observations: 50, itemRestPassages: 50, itemRestGap: null },
     }} />);
 
     // Заголовок сортируемой колонки в ДС — не кнопка, а кликабельная ячейка: доступность
@@ -128,10 +129,9 @@ describe("QuestionTable", () => {
     await userEvent.click(screen.getByText(termOrText("Трудность")));
 
     const rows = screen.getAllByRole("row").slice(1);
-    // Убывание: задание без трудности всегда первое (его «нет значения» уезжает в конец
-    // при возрастании и в начало при убывании), затем 0,41, затем 0,20.
-    expect(within(rows[0]).getByText(termOrText("Насколько вы согласны?"))).toBeTruthy();
-    expect(within(rows[2]).getByText(termOrText("Быстрый и мимо"))).toBeTruthy();
+    // Убывание: 0,41, затем 0,20; вопрос без трудности — последним в обоих направлениях.
+    expect(within(rows[0]).getByText(termOrText("Какая мера относится к антикоррупционным?"))).toBeTruthy();
+    expect(within(rows[2]).getByText(termOrText("Насколько вы согласны?"))).toBeTruthy();
   });
 });
 
@@ -194,8 +194,8 @@ describe("QuestionTable — термины вкладки «Вопросы»", (
 
 describe("QuestionTable — психометрика в строке (PRD-66)", () => {
   const PSYCHO = {
-    q1: { difficulty: 0.41, itemRest: 0.34, observations: 60, coefficientConfidence: "reliable" as const },
-    q2: { difficulty: 0.79, itemRest: -0.21, observations: 50, coefficientConfidence: "tentative" as const },
+    q1: { difficulty: 0.41, itemRest: 0.34, observations: 60, itemRestPassages: 60, itemRestGap: null },
+    q2: { difficulty: 0.79, itemRest: -0.21, observations: 50, itemRestPassages: 50, itemRestGap: null },
   };
 
   it("вместо доли верных показывает трудность по доле балла", () => {
@@ -223,17 +223,6 @@ describe("QuestionTable — психометрика в строке (PRD-66)", 
     expect(screen.getAllByText(termOrText("Трудность"))).toHaveLength(1);
   });
 
-  it("дискриминативность ведёт в разбор задания", async () => {
-    const onOpenQuality = vi.fn();
-    render(<QuestionTable questions={QUESTIONS} psychometrics={PSYCHO} onOpenQuality={onOpenQuality} />);
-
-    // FR-03: без перехода новая вкладка осталась бы складом, куда никто не заходит.
-    await userEvent.click(screen.getByRole("button", { name: /Разбор вопроса: Какая мера/ }));
-
-    // Э3.3: вместе с вопросом уходит порядок таблицы — для «Предыдущий / Следующий».
-    expect(onOpenQuality).toHaveBeenCalledWith("q1", expect.arrayContaining(["q1"]));
-  });
-
   it("щелчок по строке открывает вопрос — с порядком таблицы, как она отсортирована (Э3.3)", async () => {
     const onOpenQuality = vi.fn();
     render(<QuestionTable questions={QUESTIONS} psychometrics={PSYCHO} onOpenQuality={onOpenQuality} />);
@@ -251,13 +240,13 @@ describe("QuestionTable — психометрика в строке (PRD-66)", 
     // FR-38a: у двух величин РАЗНЫЕ пороги, и это не сбой — коэффициент на выборке меньше
     // тридцати меняется от одного нового участника, среднее — нет.
     render(<QuestionTable questions={QUESTIONS} psychometrics={{
-      q1: { difficulty: 0.33, itemRest: null, observations: 12, coefficientConfidence: "insufficient" },
+      q1: { difficulty: 0.33, itemRest: null, observations: 12, itemRestPassages: 12, itemRestGap: "fewPassages" },
     }} />);
 
     const row = screen.getByText(termOrText("Какая мера относится к антикоррупционным?")).closest("tr")!;
     expect(within(row).getByText(termOrText("0,33"))).toBeTruthy();
-    // Э4а: «мало данных» говорит, сколько не хватает до порога коэффициента (30).
-    expect(within(row).getByText(termOrText("ещё 18"))).toBeTruthy();
+    // «Мало данных» говорит, сколько прохождений вошло и сколько нужно (документ заказчика, 6.4).
+    expect(within(row).getByText(termOrText("N = 12, нужно 30"))).toBeTruthy();
   });
 
   it("разовое пояснение о смене числа закрывается навсегда", async () => {
@@ -430,8 +419,8 @@ describe("QuestionTable — измерительный тест", () => {
       spread: {
         answered: 412,
         options: [
-          { label: "1", share: 6 }, { label: "2", share: 14 }, { label: "3", share: 44 },
-          { label: "4", share: 26 }, { label: "5", share: 10 },
+          { label: "1", count: 6, share: 6 }, { label: "2", count: 14, share: 14 }, { label: "3", count: 44, share: 44 },
+          { label: "4", count: 26, share: 26 }, { label: "5", count: 10, share: 10 },
         ],
       },
     },
@@ -447,7 +436,7 @@ describe("QuestionTable — измерительный тест", () => {
 
     expect(screen.getByText(termOrText("Разброс ответов"))).toBeTruthy();
     expect(screen.queryByText(termOrText("Доля верных"))).toBeNull();
-    // Э4а, решение владельца 2026-10-04: горизонтальные полосы, до пяти, по убыванию доли.
+    // Э4а, решение владельца 2026-10-04: горизонтальные полосы по убыванию доли.
     const cell = screen.getByRole("img", { name: /3 — 44/ });
     const labels = [...cell.querySelectorAll(".tb-hbar__label")].map(node => node.textContent);
     expect(labels).toEqual(["3", "4", "2", "5", "1"]);
@@ -488,7 +477,7 @@ describe("QuestionTable — написанные ответы (PRD-57)", () => {
       ...QUESTIONS[0],
       questionId: "w1", questionPrompt: "Как называется служба?",
       questionType: "short", totalAnswers: 40, correctPercent: 62,
-      spread: { answered: 40, options: [{ label: "Ростехнадзор", share: 55 }, { label: "РТН", share: 30 }] },
+      spread: { answered: 40, options: [{ label: "Ростехнадзор", count: 55, share: 55 }, { label: "РТН", count: 30, share: 30 }] },
     },
     {
       ...QUESTIONS[0],
@@ -522,9 +511,9 @@ describe("QuestionTable — написанные ответы (PRD-57)", () => {
       spread: {
         answered: 60,
         options: [
-          { label: "Проверка контрагента", share: 40, correct: true },
-          { label: "Подарок партнёру", share: 45, correct: false },
-          { label: "Скидка", share: 15, correct: false },
+          { label: "Проверка контрагента", count: 40, share: 40, correct: true },
+          { label: "Подарок партнёру", count: 45, share: 45, correct: false },
+          { label: "Скидка", count: 15, share: 15, correct: false },
         ],
       },
     };
@@ -544,9 +533,9 @@ describe("QuestionTable — написанные ответы (PRD-57)", () => {
       spread: {
         answered: 60,
         options: [
-          { label: "Проверка контрагента", share: 40, correct: true },
-          { label: "Подарок партнёру", share: 45, correct: false },
-          { label: "Скидка", share: 15, correct: false },
+          { label: "Проверка контрагента", count: 40, share: 40, correct: true },
+          { label: "Подарок партнёру", count: 45, share: 45, correct: false },
+          { label: "Скидка", count: 15, share: 15, correct: false },
         ],
       },
     };
@@ -574,10 +563,12 @@ describe("QuestionTable — написанные ответы (PRD-57)", () => {
  */
 describe("QuestionTable — подсказки терминов (FR-14b)", () => {
   const HINTS: Array<[string, string]> = [
+    ["Предъявлений", "Сколько раз вопрос был выдан в отобранных завершённых прохождениях. Считаются прохождения, а не люди."],
+    ["Ответов", "Сколько раз на вопрос ответили. Разница с «Предъявлений» — пропуски."],
     ["Трудность", "Средняя доля набранного балла: 0 — не решил никто, 1 — решили все. Приемлемо 0,20 — 0,80; выше 0,90 вопрос ничего не отсеивает."],
-    ["Дискриминативность", "Отделяет ли вопрос сильных от слабых: корреляция балла за него с баллом за остальные вопросы формы. Хорошо от 0,30, отрицательная — почти всегда ошибка в ключе."],
-    ["Пропуски", "Доля показов, в которых на вопрос не ответили. Считается по веб-прохождениям: состав выданной формы пакет SCORM не сообщает."],
-    ["Экспозиция", "Доля прохождений, в которые попал вопрос. Высокая экспозиция при малом банке — ответ быстро становится известен."],
+    ["Дискриминативность", "Корреляция балла за вопрос с баллом за остальные вопросы этой же темы. N — число прохождений в расчёте: в них участнику выдали не меньше трёх вопросов темы. Хорошо от 0,30, отрицательная — почти всегда ошибка в ключе."],
+    ["Пропуски", "Доля предъявлений, в которых на вопрос не ответили."],
+    ["Экспозиция", "Доля прохождений, в которые попал вопрос, за окно наблюдения. От фильтра не зависит. Высокая экспозиция при малом банке — ответ быстро становится известен."],
     ["Время, медиана", "Типичное время на вопрос: половина участников отвечает быстрее, половина — дольше. Медиана не зависит от брошенных и забытых открытыми вкладок."],
     ["Сложность: задана → по ответам", "Слева — сложность, которую автор задал вопросу; справа — какой она получилась по ответам участников. Обе в шкале редактора: 0 — легко, 100 — сложно; по ответам — (1 − трудность) × 100. Расхождение больше 10 пунктов: вопрос оказался легче или труднее заданного."],
   ];
@@ -660,8 +651,8 @@ describe("QuestionTable — сложность: задана → по ответ
 
   it("обе величины в шкале редактора и вывод о расхождении", () => {
     render(<QuestionTable questions={QUESTIONS} psychometrics={{
-      q1: { difficulty: 0.41, itemRest: 0.3, observations: 60, coefficientConfidence: "tentative" },
-      q2: { difficulty: 0.62, itemRest: 0.3, observations: 50, coefficientConfidence: "tentative" },
+      q1: { difficulty: 0.41, itemRest: 0.3, observations: 60, itemRestPassages: 60, itemRestGap: null },
+      q2: { difficulty: 0.62, itemRest: 0.3, observations: 50, itemRestPassages: 50, itemRestGap: null },
     }} />);
 
     expect(cellOf("Какая мера относится к антикоррупционным?").textContent).toBe("60 → 59расхождения нет");
@@ -671,14 +662,14 @@ describe("QuestionTable — сложность: задана → по ответ
 
   it("расхождение больше 10 пунктов — тег «легче / труднее заданной»", () => {
     render(<QuestionTable questions={[{ ...QUESTIONS[0], difficulty: 50 }]} psychometrics={{
-      q1: { difficulty: 0.62, itemRest: 0.3, observations: 60, coefficientConfidence: "tentative" },
+      q1: { difficulty: 0.62, itemRest: 0.3, observations: 60, itemRestPassages: 60, itemRestGap: null },
     }} />);
     expect(cellOf("Какая мера относится к антикоррупционным?").textContent).toBe("50 → 38легче заданной на 12");
   });
 
   it("незаданная — «не задана», расхождение не считается", () => {
     render(<QuestionTable questions={[{ ...QUESTIONS[0], difficulty: null }]} psychometrics={{
-      q1: { difficulty: 0.58, itemRest: 0.3, observations: 60, coefficientConfidence: "tentative" },
+      q1: { difficulty: 0.58, itemRest: 0.3, observations: 60, itemRestPassages: 60, itemRestGap: null },
     }} />);
     expect(cellOf("Какая мера относится к антикоррупционным?").textContent).toBe("не задана → 42расхождение не считается");
   });
@@ -686,5 +677,95 @@ describe("QuestionTable — сложность: задана → по ответ
   it("без наблюдаемой — заданная и причина", () => {
     render(<QuestionTable questions={[QUESTIONS[0], QUESTIONS[2]]} />);
     expect(cellOf("Какая мера относится к антикоррупционным?").textContent).toBe("60по ответам — мало данных");
+  });
+});
+
+/**
+ * Customer feedback, block 4 (sketch approved/analytics-questions.html): the columns of every set,
+ * presentations with an unknown delivered set, and gaps at the end of the sorting.
+ */
+describe("QuestionTable — наборы колонок", () => {
+  const PSYCHO = {
+    q1: { difficulty: 0.41, itemRest: 0.34, observations: 62, itemRestPassages: 62, itemRestGap: null },
+    q2: { difficulty: 0.79, itemRest: null, observations: 51, itemRestPassages: 0, itemRestGap: "shortTopic" as const },
+  };
+  const headers = () => screen.getAllByRole("columnheader").map(cell =>
+    (cell.querySelector(".tb-term-hint__term") ?? cell).textContent!.replace(/\u00ad/g, ""));
+  const rowOf = (prompt: string) => screen.getByText(termOrText(prompt)).closest("tr")!;
+  const plain = (node: Element) => node.textContent!.replace(/\u00a0/g, " ");
+
+  it("«Основное»: предъявления и ответы рядом, времени и цены нет", () => {
+    render(<QuestionTable bare columnSet="main" questions={QUESTIONS} psychometrics={PSYCHO} />);
+    expect(headers()).toEqual([
+      "Вопрос", "Что отвечали", "Предъявлений", "Ответов", "Трудность", "Дискриминативность",
+      "Сложность: задана → по ответам", "",
+    ]);
+    const cells = within(rowOf("Какая мера относится к антикоррупционным?")).getAllByRole("cell");
+    expect(cells[2].textContent).toBe("62");
+    expect(cells[3].textContent).toBe("60");
+    expect(screen.getByText("Трудность, доли ответов и время — от 10 наблюдений, дискриминативность — от 30 прохождений, в которых выдано не меньше трёх вопросов темы")).toBeTruthy();
+  });
+
+  it("«Показы и пропуски»: выдача, время и цена", () => {
+    render(<QuestionTable bare columnSet="delivery" questions={QUESTIONS} exposureWindowMonths={6} />);
+    expect(headers()).toEqual([
+      "Вопрос", "Предъявлений", "Ответов", "Пропуски", "Экспозиция", "Другие тесты", "Время, медиана", "Цена", "",
+    ]);
+    expect(screen.getByText("Экспозиция и другие тесты — за 6 месяцев, от фильтра не зависят")).toBeTruthy();
+  });
+
+  it("опросник: время остаётся в «Основном»", () => {
+    const { unmount } = render(<QuestionTable bare columnSet="main" measurement questions={[QUESTIONS[2]]} />);
+    expect(headers()).toEqual(["Вопрос", "Разброс ответов", "Предъявлений", "Ответов", "Время, медиана", ""]);
+    expect(screen.getByText("Доли ответов и время — от 10 наблюдений")).toBeTruthy();
+    unmount();
+    render(<QuestionTable bare columnSet="delivery" measurement questions={[QUESTIONS[2]]} />);
+    expect(headers()).toEqual(["Вопрос", "Предъявлений", "Ответов", "Пропуски", "Время, медиана", ""]);
+  });
+
+  it("состав выдачи неизвестен у части прохождений: «не меньше N» с объяснением", () => {
+    render(<QuestionTable bare columnSet="delivery" questions={QUESTIONS} unknownDelivery={48} />);
+    const cells = within(rowOf("Какая мера относится к антикоррупционным?")).getAllByRole("cell");
+    expect(plain(cells[1])).toContain("не меньше 62");
+    expect(plain(cells[1])).toContain("В 48 прохождениях из LMS не сохранился список выданных вопросов. В них учтены только вопросы с ответом, поэтому предъявлений могло быть больше.");
+    expect(screen.getByText(/ · пропуски — по прохождениям, где список выданных вопросов известен$/)).toBeTruthy();
+  });
+
+  it("состав неизвестен у всех: «Пропуски» — прочерк с причиной", () => {
+    render(<QuestionTable bare columnSet="delivery" questions={[{ ...QUESTIONS[0], skipShare: null }]} unknownDelivery={62} />);
+    const cells = within(rowOf("Какая мера относится к антикоррупционным?")).getAllByRole("cell");
+    expect(plain(cells[3])).toContain("—");
+    expect(plain(cells[3])).toContain("состав выдачи неизвестен");
+  });
+
+  it("ни разу не выданный вопрос: 0 и 0, «не меньше» не пишется", () => {
+    const pool = {
+      ...QUESTIONS[0], presentations: 0, totalAnswers: 0, gradedAnswers: 0, correctAnswers: 0,
+      correctPercent: null, skipShare: null, exposurePercent: null, latencyMedianMs: null, latencySampleSize: 0,
+    };
+    render(<QuestionTable bare columnSet="main" questions={[pool]} unknownDelivery={5} psychometrics={{
+      q1: { difficulty: null, itemRest: null, observations: 0, itemRestPassages: 0, itemRestGap: "fewPassages" },
+    }} />);
+    const cells = within(rowOf("Какая мера относится к антикоррупционным?")).getAllByRole("cell");
+    expect(cells[2].textContent).toBe("0");
+    expect(cells[3].textContent).toBe("0");
+    // Верный ответ у вопроса есть — не хватает данных, а не оценивания.
+    expect(plain(cells[4])).toContain("мало данных");
+    expect(plain(cells[5])).toContain("N = 0, нужно 30");
+  });
+
+  it("время на выборке меньше порога — «мало данных»", () => {
+    render(<QuestionTable bare columnSet="delivery" questions={[{ ...QUESTIONS[0], latencySampleSize: 4 }]} />);
+    const cells = within(rowOf("Какая мера относится к антикоррупционным?")).getAllByRole("cell");
+    expect(plain(cells[6])).toContain("ещё 6");
+  });
+
+  it("сортировка: прочерки в конце и по возрастанию, и по убыванию", async () => {
+    render(<QuestionTable bare columnSet="main" questions={QUESTIONS} psychometrics={PSYCHO} />);
+    const first = () => within(screen.getAllByRole("row")[1]).queryByText(termOrText("Какая мера относится к антикоррупционным?"));
+    await userEvent.click(screen.getByText(termOrText("Дискриминативность")));
+    expect(first()).toBeTruthy();
+    await userEvent.click(screen.getByText(termOrText("Дискриминативность")));
+    expect(first()).toBeTruthy();
   });
 });

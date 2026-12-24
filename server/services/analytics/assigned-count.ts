@@ -54,6 +54,96 @@ export interface AssignedReader {
   countByOrg(field: OrgField, value: string | null): number | null;
 }
 
+/** One person the test is assigned to, whichever way: personally, through a group or both. */
+export interface AssignedPerson {
+  userId: string;
+  /** Display name; the account may have none before the first login. */
+  name: string;
+  external: boolean;
+  /** Org fields of the PROFILE: a person who has not started has no passage to take them from. */
+  org: Partial<Record<OrgField, string | null>>;
+  /** The LAST assignment of the person and its due date. */
+  assignedAt: Date | null;
+  dueDate: Date | null;
+}
+
+/** Everybody the test is assigned to, and the groups that were read on the way. */
+export interface AssignedPeople {
+  people: ReadonlyMap<string, AssignedPerson>;
+  /** Groups the test is assigned to, including those without members. */
+  assignedGroupIds: readonly string[];
+  /** Member ids of every group read: the assigned ones and the requested extra ones. */
+  membersOfGroup: ReadonlyMap<string, readonly string[]>;
+}
+
+/**
+ * Read who the test is assigned to — the ONE list behind «Назначено» of the slices and of the
+ * table «Контроль прохождения по группам» (PRD-56 FR-06, FR-09): two readings would drift apart.
+ *
+ * An assignment of a group is an assignment of each of its members, so a person called both
+ * personally and through a group is one person.
+ *
+ * @param testId the test
+ * @param extraGroupIds groups whose members are needed although the test is not assigned to them
+ * @returns people by id and the members of the groups read
+ * @throws when the assignments cannot be read; the caller decides whether it can do without them
+ */
+export async function readAssignedPeople(
+  testId: string,
+  extraGroupIds: readonly string[] = [],
+): Promise<AssignedPeople> {
+  const assignments = await storage.getTestAssignments(testId);
+  const assignedGroupIds = [...new Set(assignments.flatMap(a => (a.groupId ? [a.groupId] : [])))];
+
+  /** Accounts already read with the members of a group: the rest are few and read one by one. */
+  const accounts = new Map<string, Awaited<ReturnType<typeof storage.getGroupUsers>>[number]>();
+  const membersOfGroup = new Map<string, string[]>(
+    await Promise.all([...new Set([...extraGroupIds, ...assignedGroupIds])].map(async id => {
+      const members = await storage.getGroupUsers(id);
+      for (const member of members) accounts.set(member.id, member);
+      return [id, members.map(member => member.id)] as const;
+    })),
+  );
+
+  /** The last assignment of every assigned person. */
+  const last = new Map<string, (typeof assignments)[number]>();
+  for (const assignment of assignments) {
+    const called = [
+      ...(assignment.userId ? [assignment.userId] : []),
+      ...(assignment.groupId ? membersOfGroup.get(assignment.groupId) ?? [] : []),
+    ];
+    for (const userId of called) {
+      const known = last.get(userId);
+      if (!known || (assignment.assignedAt?.getTime() ?? 0) > (known.assignedAt?.getTime() ?? 0)) {
+        last.set(userId, assignment);
+      }
+    }
+  }
+
+  await Promise.all([...last.keys()].filter(id => !accounts.has(id)).map(async id => {
+    const user = await storage.getUser(id);
+    if (user) accounts.set(id, user);
+  }));
+
+  return {
+    people: new Map([...last].map(([userId, assignment]) => {
+      const account = accounts.get(userId);
+      return [userId, {
+        userId,
+        name: account?.name || account?.email || "Участник",
+        external: account?.isExternal === true,
+        org: {
+          organization: account?.organization, unit: account?.unit, position: account?.position,
+        },
+        assignedAt: assignment.assignedAt ?? null,
+        dueDate: assignment.dueDate ?? null,
+      }];
+    })),
+    assignedGroupIds,
+    membersOfGroup,
+  };
+}
+
 /**
  * Прочитать назначения теста и членство всех групп, которые в них участвуют.
  *
@@ -72,88 +162,30 @@ export async function readAssigned(
    * независимо от того, прочиталось ли, кого звали. Сбой чтения уходит в лог, а величина
    * отвечает «неизвестно» прочерком — экран срезов от этого не перестаёт работать.
    */
-  let assignments: Awaited<ReturnType<typeof storage.getTestAssignments>>;
+  let assigned: AssignedPeople;
   try {
-    assignments = await storage.getTestAssignments(testId);
+    assigned = await readAssignedPeople(testId, sliceGroupIds);
   } catch (error) {
     logger.warn("Назначения теста не прочитаны — " + (error as Error).message);
     return { countFor: () => null, countByKind: () => 0, countByOrg: () => null };
   }
-
-  const needed = new Set<string>(sliceGroupIds);
-  for (const assignment of assignments) {
-    if (assignment.groupId) needed.add(assignment.groupId);
-  }
-
-  // Признак внешнего участника читается вместе с составом групп: список членов его уже несёт,
-  // а поимённо назначенных дочитываем ниже — их единицы.
-  const external = new Set<string>();
-  /** Про кого признак уже известен: все, кто попался в составе прочитанных групп. */
-  const knownKind = new Set<string>();
-  /** Оргполя профиля — читаются вместе с признаком, тем же проходом (Р-7). */
-  const profiles = new Map<string, Partial<Record<OrgField, string | null>>>();
-  const membersOfGroup = new Map<string, string[]>(
-    await Promise.all([...needed].map(async id => {
-      const members = await storage.getGroupUsers(id);
-      for (const member of members) {
-        knownKind.add(member.id);
-        if ((member as { isExternal?: boolean }).isExternal) external.add(member.id);
-        profiles.set(member.id, member as Partial<Record<OrgField, string | null>>);
-      }
-      return [id, members.map(user => user.id)] as const;
-    })),
-  );
-
-  // Назначение группе — это назначение каждому её участнику: человек, попавший в срез, должен
-  // считаться назначенным независимо от того, позвали его поимённо или списком.
-  const assignedUsers = new Set<string>();
-  for (const assignment of assignments) {
-    if (assignment.userId) assignedUsers.add(assignment.userId);
-    if (assignment.groupId) {
-      for (const userId of membersOfGroup.get(assignment.groupId) ?? []) assignedUsers.add(userId);
-    }
-  }
-
-  // Поимённо назначенный мог не состоять ни в одной группе — тогда его признак неизвестен и
-  // дочитывается по одному. Иначе внешний участник, позванный ссылкой, считался бы
-  // сотрудником. Дочитываются ТОЛЬКО такие: про членов групп всё уже прочитано выше.
-  await Promise.all([...assignedUsers]
-    .filter(id => !knownKind.has(id))
-    .map(async id => {
-      const user = await storage.getUser(id);
-      if (user && (user as { isExternal?: boolean }).isExternal) external.add(id);
-      if (user) profiles.set(id, user as Partial<Record<OrgField, string | null>>);
-    }));
+  const { people, membersOfGroup } = assigned;
 
   return {
     countByOrg(field, value) {
       const wanted = orgValueKey(value);
-      let count = 0;
-      for (const userId of assignedUsers) {
-        if (orgValueKey(profiles.get(userId)?.[field]) === wanted) count += 1;
-      }
-      return count;
+      return [...people.values()].filter(person => orgValueKey(person.org[field]) === wanted).length;
     },
 
     countByKind(wantExternal) {
-      let count = 0;
-      for (const userId of assignedUsers) {
-        if (external.has(userId) === wantExternal) count += 1;
-      }
-      return count;
+      return [...people.values()].filter(person => person.external === wantExternal).length;
     },
 
     countFor(groupIds) {
       if (groupIds === null) return null;
-      if (groupIds.length === 0) return assignedUsers.size;
-
-      const inSlice = new Set<string>();
-      for (const groupId of groupIds) {
-        for (const userId of membersOfGroup.get(groupId) ?? []) inSlice.add(userId);
-      }
-      let count = 0;
-      for (const userId of inSlice) if (assignedUsers.has(userId)) count += 1;
-      return count;
+      if (groupIds.length === 0) return people.size;
+      const inSlice = new Set(groupIds.flatMap(groupId => membersOfGroup.get(groupId) ?? []));
+      return [...inSlice].filter(userId => people.has(userId)).length;
     },
   };
 }

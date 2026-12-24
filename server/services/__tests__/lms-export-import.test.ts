@@ -2,9 +2,11 @@
  * @module server/services/__tests__/lms-export-import
  * @description PRD-54 разделы 4 и 8: план импорта, источники `external_id`, связывание и запись.
  */
+import { createHash } from "node:crypto";
 import { describe, it, expect } from "vitest";
-import { buildImportPlan, runImport } from "../lms-export-import";
-import { asScenario } from "@shared/sim/upgrade";
+import { anonymizeOf, buildImportPlan, runImport } from "../lms-export-import";
+import { encodeProtocol } from "@shared/sim/protocol-codec";
+import { playRun, REFERENCE_SCENARIO } from "../../../tests/helpers/sim-runs";
 
 /** Разобранная книга из одной строки — форма ровно та, что отдаёт `parseLmsExport`. */
 const book = {
@@ -84,13 +86,23 @@ describe("buildImportPlan", () => {
     const noDate = { ...book, rows: [{ ...book.rows[0], moduleActivatedAt: "" }] };
     const plan = buildImportPlan(noDate as never, ON);
     expect(plan.rows).toHaveLength(0);
-    expect(plan.warnings.some((w) => w.includes("без даты активации модуля"))).toBe(true);
+    expect(plan.warnings.some((w) => w.includes("нет даты активации модуля"))).toBe(true);
   });
 
-  it("в предупреждении о пропуске ФИО не раскрывается, когда обезличивание включено", () => {
+  it("пропущенные строки сводятся в ОДНО предупреждение с числом, а не по строке на участника", () => {
+    const noDate = { ...book.rows[0], moduleActivatedAt: "" };
+    const plan = buildImportPlan({ ...book, rows: [noDate, { ...noDate }, { ...noDate }, book.rows[0]] } as never, OFF);
+    expect(plan.rows).toHaveLength(1);
+    const warned = plan.warnings.filter((w) => w.includes("даты активации модуля"));
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain(": 3.");
+    expect(warned[0]).not.toContain("Иванов");
+  });
+
+  it("в предупреждении о пропуске ФИО не раскрывается ни при каком режиме обезличивания", () => {
     const noDate = { ...book, rows: [{ ...book.rows[0], moduleActivatedAt: "" }] };
     expect(buildImportPlan(noDate as never, ON).warnings.join()).not.toContain("Иванов");
-    expect(buildImportPlan(noDate as never, OFF).warnings.join()).toContain("Иванов");
+    expect(buildImportPlan(noDate as never, OFF).warnings.join()).not.toContain("Иванов");
   });
 
   it("неопознанные колонки попадают в протокол", () => {
@@ -125,6 +137,7 @@ function storageStub(
   externalKeys: Record<string, string> = {},
   learnerIds: Record<string, string> = {},
   existing: Array<{ id: string; participantKey: string; startedAt: Date; attemptKey: string | null }> = [],
+  earlierBatches: Array<{ id: string; fileName: string; fileHash: string; importedAt: Date }> = [],
 ) {
   /** Переданные ключи (BR-54-37): какая запись какой ключ переняла. */
   const keyTransfers: Array<{ id: string; attemptKey: string }> = [];
@@ -182,6 +195,7 @@ function storageStub(
     },
     getQuestionsByIds: async (ids: string[]) =>
       [{ id: "q1", type: "allocation", prompt: "Вопрос", topicId: "t1" }].filter((q) => ids.includes(q.id)),
+    getLmsImportBatches: async () => earlierBatches,
     createLmsImportBatch: async (b: unknown) => { batches.push(b); return { id: "batch-1" }; },
     updateLmsImportBatch: async (_id: string, patch: Record<string, unknown>) => { batchPatches.push(patch); return undefined; },
     upsertImportedAttempt: async (a: unknown) => { attempts.push(a); return { id: "a1", created: true }; },
@@ -225,6 +239,27 @@ describe("buildImportPlan — процент прохождения", () => {
     const row = buildImportPlan(graded(null) as never, ON).rows[0];
     expect(row.resultPercent).toBeNull();
     expect(row.maxPoints).toBeNull();
+  });
+
+  it("«Баллы» дробью `N / M (P)`: процент — из скобок, баллы — набранные", () => {
+    const book2 = { ...book, rows: [{ ...book.rows[0], points: 49, scorePercent: 98, results: { q1: "correct" } }] };
+    const row = buildImportPlan(book2 as never, ON).rows[0];
+    expect(row.resultPercent).toBe(98);
+    expect(row.maxPoints).toBe(100);
+    expect(row.totalPoints).toBe(49);
+  });
+
+  it("дробные баллы в целочисленную колонку идут округлёнными", () => {
+    expect(buildImportPlan(graded(72.5) as never, ON).rows[0].totalPoints).toBe(73);
+  });
+
+  it("нечитаемые «Баллы» не доходят до базы `NaN`: пусто и одно предупреждение на файл", () => {
+    const bad = { ...book.rows[0], points: Number.NaN, pointsUnreadable: true, results: { q1: "correct" } };
+    const plan = buildImportPlan({ ...book, rows: [bad, { ...bad }] } as never, ON);
+    expect(plan.rows.map((r) => [r.totalPoints, r.resultPercent])).toEqual([[null, null], [null, null]]);
+    const warned = plan.warnings.filter((w) => w.includes("«Баллы»"));
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain(": 2.");
   });
 
   it("измерительное прохождение со старым «0 баллов» оцененным не становится (PRD-54 §14 п.1)", () => {
@@ -835,45 +870,35 @@ describe("PRD-54 раздел 8.1: попытки одного участник�
 });
 
 describe("runImport — «Сценарий в ИС» (Э5б)", () => {
-  /** Шаги `performance` и доля цены числом — как их пишет пакет (Э4). */
-  const steps = "outcome[.]exited[,]goal[.]0[,]misses[.]0[,]blocked[.]0[,]wrong[.]0[,]detours[.]1[,]traps[.]0[,]hints[.]0";
-  const simBook = (result: string, protocol?: string) => ({
-    ...book,
-    rows: [{ ...book.rows[0], answers: { q1: steps }, results: { q1: result }, simProtocols: protocol ? { q1: protocol } : {} }],
-  });
   /**
-   * Сценарий из одной сцены с одним шагом в сторону: щелчок по нему и выход. Версия 1 — так лежат вопросы,
-   * сохранённые до версии 2, и импорт обязан читать их через перевод (`shared/sim/upgrade`).
+   * Прогон эталонного сценария версии 3: переход во «Входящие» и выход. Протокол и шаги `performance`
+   * собраны из этого прогона так же, как их пишет пакет (Э4), поэтому повтор обязан с ними совпасть.
    */
-  const scenario = {
-    format: "skillum.sim-scenario",
-    version: 1,
-    meta: { title: "Мини", task: "Задание" },
-    settings: {},
-    media: [{ id: "bg", file: "media/bg.png", w: 100, h: 100 }],
-    fields: [],
-    start: "home",
-    scenes: [
-      { id: "home", title: "Стол", elements: [{ id: "bg", media: "bg", x: 0, y: 0 }], zones: [
-        { id: "side", x: 0, y: 0, w: 10, h: 10, role: "detour", effects: [{ goto: "away" }] },
-      ] },
-      { id: "away", title: "В стороне", elements: [{ id: "bg", media: "bg", x: 0, y: 0 }], zones: [] },
-    ],
-  };
-  const withSim = () => ({
-    ...storageStub(),
-    getQuestionsByIds: async () => [{ id: "q1", type: "simulation", prompt: "Задание", topicId: "t1", dataJson: { scenario } }],
+  const scenario = REFERENCE_SCENARIO;
+  const played = playRun("exited");
+  const protocol = encodeProtocol(played.events, played.durationMs);
+  const c = played.counts;
+  const steps = `outcome[.]exited[,]goal[.]0[,]misses[.]${c.misses}[,]blocked[.]${c.blocked}[,]wrong[.]${c.wrongValues}[,]detours[.]${c.detours}[,]traps[.]${c.traps}[,]hints[.]${c.hints}`;
+  const simBook = (result: string, proto?: string) => ({
+    ...book,
+    rows: [{ ...book.rows[0], answers: { q1: steps }, results: { q1: result }, simProtocols: proto ? { q1: proto } : {} }],
   });
+  const withScenario = (stored: unknown) => ({
+    ...storageStub(),
+    getQuestionsByIds: async () => [{ id: "q1", type: "simulation", prompt: "Задание", topicId: "t1", dataJson: { scenario: stored } }],
+  });
+  const withSim = () => withScenario(scenario);
+  const firstAnswer = (s: unknown) => (s as { answers: Array<Array<Record<string, unknown>>> }).answers[0][0];
 
   it("доля цены — в баллы, прогон — повтором протокола", async () => {
     const s = withSim();
-    const res = await runImport(simBook("0.75", "1;aside@3e8;x@3e8;z@0") as never, ON, ctx, s as never);
-    const row = (s as unknown as { answers: Array<Array<Record<string, unknown>>> }).answers[0][0];
+    const res = await runImport(simBook("0.75", protocol) as never, ON, ctx, s as never);
+    const row = firstAnswer(s);
     expect(row).toMatchObject({ questionType: "simulation", result: "incorrect", isCorrect: false, points: 0.75, maxPoints: 1 });
     const run = row.userAnswerJson as { outcome: string; durationMs: number; events: Array<{ type: string }> };
     expect(run.outcome).toBe("exited");
     // Конец прогона — по маркеру `z`: повтор сам знает лишь время последнего ввода.
-    expect(run.durationMs).toBe(2 * parseInt("3e8", 36));
+    expect(run.durationMs).toBe(played.durationMs);
     expect(run.events.map((e) => e.type)).toContain("enter");
     expect(res.warnings.join(" ")).not.toContain("Протоколов сценариев");
   });
@@ -881,12 +906,12 @@ describe("runImport — «Сценарий в ИС» (Э5б)", () => {
   it("без протокола остаются шаги; несовпавший протокол — шаги и предупреждение", async () => {
     const plain = withSim();
     await runImport(simBook("1") as never, ON, ctx, plain as never);
-    const first = (plain as unknown as { answers: Array<Array<Record<string, unknown>>> }).answers[0][0];
-    expect(first).toMatchObject({ userAnswerJson: steps, result: "correct", points: 1 });
+    expect(firstAnswer(plain)).toMatchObject({ userAnswerJson: steps, result: "correct", points: 1 });
 
+    // Чужой протокол: в нём промах, а шаги пакета промахов не знают.
     const foreign = withSim();
-    const res = await runImport(simBook("0", "1;anope@0") as never, ON, ctx, foreign as never);
-    expect((foreign as unknown as { answers: Array<Array<Record<string, unknown>>> }).answers[0][0]).toMatchObject({ userAnswerJson: steps });
+    const res = await runImport(simBook("0", "1;m5,5@0;x@0;z@0") as never, ON, ctx, foreign as never);
+    expect(firstAnswer(foreign)).toMatchObject({ userAnswerJson: steps });
     expect(res.warnings.join(" ")).toContain("Протоколов сценариев, не совпавших со сценарием вопроса: 1");
   });
 
@@ -896,25 +921,20 @@ describe("runImport — «Сценарий в ИС» (Э5б)", () => {
     expect((s as unknown as { answers: unknown[][] }).answers[0]).toEqual([]);
   });
 
-  it("вопрос, сохранённый версией 2, повторяется так же, как версии 1", async () => {
-    const s = {
-      ...storageStub(),
-      getQuestionsByIds: async () => [{ id: "q1", type: "simulation", prompt: "Задание", topicId: "t1", dataJson: { scenario: asScenario(scenario as never) } }],
-    };
-    await runImport(simBook("0.75", "1;aside@3e8;x@3e8;z@0") as never, ON, ctx, s as never);
-    const run = (s as unknown as { answers: Array<Array<Record<string, unknown>>> }).answers[0][0].userAnswerJson as { outcome: string; durationMs: number };
-    expect(run.outcome).toBe("exited");
-    expect(run.durationMs).toBe(2 * parseInt("3e8", 36));
+  it("сценарий старого формата не повторяется: остаются шаги и предупреждение", async () => {
+    // Совместимость прежних форматов не сохраняется (решение владельца 2026-12-12): сценарий версии 2
+    // не читается, а прохождение всё равно загружается — с исходом и счётчиками из шагов.
+    const s = withScenario({ ...scenario, version: 2 });
+    const res = await runImport(simBook("0.75", protocol) as never, ON, ctx, s as never);
+    expect(firstAnswer(s)).toMatchObject({ userAnswerJson: steps, points: 0.75 });
+    expect(res.warnings.join(" ")).toContain("Протоколов сценариев, не совпавших со сценарием вопроса: 1");
   });
 
   it("сценарий не по контракту (без format) не читается: остаются шаги и предупреждение", async () => {
     const { format: _format, version: _version, ...broken } = scenario;
-    const s = {
-      ...storageStub(),
-      getQuestionsByIds: async () => [{ id: "q1", type: "simulation", prompt: "Задание", topicId: "t1", dataJson: { scenario: broken } }],
-    };
-    const res = await runImport(simBook("0.75", "1;aside@3e8;x@3e8;z@0") as never, ON, ctx, s as never);
-    expect((s as unknown as { answers: Array<Array<Record<string, unknown>>> }).answers[0][0]).toMatchObject({ userAnswerJson: steps });
+    const s = withScenario(broken);
+    const res = await runImport(simBook("0.75", protocol) as never, ON, ctx, s as never);
+    expect(firstAnswer(s)).toMatchObject({ userAnswerJson: steps });
     expect(res.warnings.join(" ")).toContain("Протоколов сценариев, не совпавших со сценарием вопроса: 1");
   });
 });
@@ -975,5 +995,38 @@ describe("номер и длительность попытки (PRD-54, реш�
     const s = storageStub();
     await runImport(withMeta(2, 60) as never, ON, ctx, s as never);
     expect((s as unknown as { attempts: Array<Record<string, unknown>> }).attempts[0]).toMatchObject({ attemptNumber: 2 });
+  });
+});
+
+describe("anonymizeOf — флажок формы против параметра инстанса (BR-54-46)", () => {
+  it("явное значение формы главнее параметра", () => {
+    expect(anonymizeOf("false", true)).toBe(false);
+    expect(anonymizeOf("true", false)).toBe(true);
+    expect(anonymizeOf(" TRUE ", false)).toBe(true);
+  });
+
+  it("нет поля или оно непонятное — действует параметр инстанса", () => {
+    expect(anonymizeOf(undefined, true)).toBe(true);
+    expect(anonymizeOf(undefined, false)).toBe(false);
+    expect(anonymizeOf("да", false)).toBe(false);
+  });
+});
+
+describe("runImport — тот же файл второй раз (BR-54-48)", () => {
+  const hash = createHash("sha256").update(ctx.fileBuffer).digest("hex");
+  const earlier = (fileHash: string) => [
+    { id: "b-old", fileName: "сентябрь.xlsx", fileHash, importedAt: new Date("2026-09-11T20:40:00Z") },
+  ];
+
+  it.each([true, false])("предупреждает и называет прежнюю загрузку (сухой прогон: %s)", async (dryRun) => {
+    const res = await runImport(book as never, ON, { ...ctx, dryRun }, storageStub({}, {}, [], earlier(hash)) as never);
+
+    expect(res.warnings.filter(w => w.includes("«сентябрь.xlsx»"))).toHaveLength(1);
+  });
+
+  it("другой файл предупреждения не даёт", async () => {
+    const res = await runImport(book as never, ON, ctx, storageStub({}, {}, [], earlier("f".repeat(64))) as never);
+
+    expect(res.warnings.join()).not.toContain("сентябрь.xlsx");
   });
 });

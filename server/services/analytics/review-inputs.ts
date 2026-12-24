@@ -11,6 +11,7 @@
  * копии сборки, которая однажды разошлась бы с первой, нет.
  */
 import { config } from "../../config";
+import { exposureWindowStart } from "../../utils/exposure-window";
 import { logger } from "../../logger";
 import { storage } from "../../storage";
 import type { ReviewHeuristic } from "@shared/psychometrics/question-flag";
@@ -44,13 +45,6 @@ export interface ReviewOutcome {
   latencyMedianMs: number | null;
   latencySampleSize: number;
   reviewFlags: ReviewFlag[];
-}
-
-/** Начало окна счётчика выдач — от сегодняшнего дня назад на `exposureWindowMonths`. */
-export function exposureWindowStart(): Date {
-  const start = new Date();
-  start.setMonth(start.getMonth() - config.delivery.exposureWindowMonths);
-  return start;
 }
 
 /**

@@ -18,7 +18,7 @@
  */
 import { and, eq, gte, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "../db";
-import { config } from "../config";
+import { exposureWindowStart } from "../utils/exposure-window";
 import { questionExposure, scormAnswers, scormAttempts } from "@shared/schema";
 
 /**
@@ -73,8 +73,7 @@ export class ExposureRepository {
    * @param testId тест, срез импорта которого пересчитывается
    */
   async rebuildImportExposure(testId: string): Promise<void> {
-    const since = new Date();
-    since.setMonth(since.getMonth() - config.delivery.exposureWindowMonths);
+    const since = exposureWindowStart();
     const from = bucketOf(since);
     await db.transaction(async (tx) => {
       await tx.delete(questionExposure).where(and(

@@ -16,7 +16,9 @@ import { hasPronouncedVerdict, nothingToGrade } from "@shared/scoring/pass-rule"
 import { ORG_FIELDS, normalizeOrgValue, orgValueKey, type OrgField } from "@shared/org-fields";
 
 import { storage } from "../../storage";
-import type { ObservationSort } from "../../storage/analytics-repository";
+import type { AttemptPick } from "@shared/analytics/attempt-pick";
+import type { ObservationQuery, ObservationSort } from "../../storage/analytics-repository";
+import { pickedIdsOf } from "./attempt-selection";
 import { attemptParticipant, attemptTestId } from "./attempt-row";
 import { loadTestAnswerFacts } from "./test-answer-facts";
 
@@ -47,11 +49,16 @@ export interface Observation {
    * выглядела бы как ноль людей.
    */
   participantId: string | null;
+  /**
+   * The participant's identifiers as the customer knows them — the columns a file leaving the
+   * system is signed with (the answer matrix). Absent when the profiles were not read.
+   */
+  identity?: ParticipantIdentity;
   /** Группа, проставленная импортом. Членство пользователя в группах разрешается отдельно. */
   groupId: string | null;
   startedAt: Date;
   finishedAt: Date | null;
-  /** Длительность прохождения; `null`, пока попытка не завершена. */
+  /** Длительность прохождения; `null` — попытка не завершена либо длительность не измерялась. */
   durationMs: number | null;
   /** Результат в процентах; `null`, когда оценивать было нечего. */
   percent: number | null;
@@ -97,6 +104,10 @@ export interface Observation {
 /** Что аналитика берёт из профиля участника. */
 export interface ObservationUser {
   name: string | null;
+  /** `users.external_key`: the key an LMS import matches this person against (PRD-54). */
+  externalKey?: string | null;
+  /** `users.lms_learner_id`: the learner id of this person in the LMS (PRD-54 BR-54-31). */
+  lmsLearnerId?: string | null;
   organization?: string | null;
   unit?: string | null;
   position?: string | null;
@@ -110,6 +121,11 @@ export interface ObservationContext {
 }
 
 export interface LmsObservationContext extends ObservationContext {
+  /**
+   * The test is adaptive (PRD-16). The package does not report the mode of a passage, while a web
+   * attempt stores it in its own result; so for the LMS the mode of the test stands in.
+   */
+  adaptiveTest?: boolean;
   /** Пакеты — запасной путь к тесту у старых строк телеметрии. */
   packages: ReadonlyMap<string, { testId: string | null }>;
 }
@@ -229,6 +245,64 @@ function durationOf(startedAt: Date, finishedAt: Date | null): number | null {
   return finishedAt ? finishedAt.getTime() - startedAt.getTime() : null;
 }
 
+/**
+ * Duration of a passage that came from the LMS.
+ *
+ * An export without `meta_duration` names no duration at all, and the import stores the end
+ * equal to the start so that the passage still reads as finished (PRD-54, decision 13). Zero
+ * there means «not measured», and it must not drag the average and the median down.
+ *
+ * @param row row of `scorm_attempts`
+ * @returns milliseconds, or `null` when the duration is unknown
+ */
+export function lmsDurationOf(row: {
+  origin: string;
+  startedAt: Date;
+  finishedAt: Date | null;
+}): number | null {
+  const duration = durationOf(row.startedAt, row.finishedAt);
+  return row.origin === "import" && duration === 0 ? null : duration;
+}
+
+/**
+ * How the customer can recognise a participant: every identifier the system knows, side by side.
+ *
+ * None of them is the internal account id — outside the system that id means nothing.
+ */
+export interface ParticipantIdentity {
+  /** Learner id in the LMS: `cmi.learner_id` of telemetry, else `users.lms_learner_id`. */
+  lmsId: string | null;
+  /**
+   * The name as the registry shows it. For an LMS export imported without anonymisation it is the
+   * name column of the file — which is where customers put the LMS identifier (`185543`).
+   */
+  name: string | null;
+  /** `external_id` of the export (`participant_key`), else `users.external_key`. */
+  externalId: string | null;
+}
+
+/** The registry label of a participant nobody could identify: not a name, so not printed. */
+const UNKNOWN_PARTICIPANT = "Неизвестный участник";
+
+/**
+ * Identifiers of a passage.
+ *
+ * @param own what the passage itself carries
+ * @param profile the linked account, if read
+ * @param participant the registry label
+ */
+function identityOf(
+  own: { lmsId?: string | null; externalId?: string | null },
+  profile: ObservationUser | undefined,
+  participant: string,
+): ParticipantIdentity {
+  return {
+    lmsId: own.lmsId?.trim() || profile?.lmsLearnerId?.trim() || null,
+    name: participant === UNKNOWN_PARTICIPANT ? null : participant,
+    externalId: own.externalId || profile?.externalKey || null,
+  };
+}
+
 export const toObservation = {
   /** Веб-попытка (`attempts`). */
   web(row: WebAttemptRow, ctx: ObservationContext): Observation {
@@ -254,17 +328,20 @@ export const toObservation = {
     const pronounced = finished && (adaptive || hasPronouncedVerdict(ctx.gradedTest, gradedPoints));
     const passed = pronounced ? result?.overallPassed ?? null : null;
 
+    const participant = attemptParticipant(
+      { userId: row.userId, participantKey: null, lmsUserName: null },
+      ctx.users,
+    );
+
     return {
       id: row.id,
       source: "web",
       testId: row.testId,
       userId: row.userId,
-      participant: attemptParticipant(
-        { userId: row.userId, participantKey: null, lmsUserName: null },
-        ctx.users,
-      ),
+      participant,
       participantKey: null,
       participantId: row.userId,
+      identity: identityOf({}, ctx.users.get(row.userId), participant),
       groupId: null,
       startedAt: row.startedAt,
       finishedAt: row.finishedAt,
@@ -289,29 +366,36 @@ export const toObservation = {
     // То же правило, что у веба: телеметрия не всегда сообщает `max_points`, и процент
     // остаётся признаком того, что оценивание было.
     const possiblePoints = gradedUnits(row.maxPoints, row.resultPercent, ctx.gradedTest);
-    const scored = finished && !nothingToGrade(possiblePoints);
-    const pronounced = finished && hasPronouncedVerdict(ctx.gradedTest, possiblePoints);
+    // The same rule as for a web attempt: the confirmed levels judge an adaptive passage.
+    const adaptive = ctx.adaptiveTest === true;
+    const scored = finished && (adaptive || !nothingToGrade(possiblePoints));
+    const pronounced = finished && (adaptive || hasPronouncedVerdict(ctx.gradedTest, possiblePoints));
     const passed = pronounced ? row.resultPassed ?? null : null;
+    const participant = attemptParticipant(row, ctx.users);
 
     return {
       id: row.id,
       source: row.origin,
       testId: attemptTestId(row, ctx.packages),
       userId: row.userId,
-      participant: attemptParticipant(row, ctx.users),
+      participant,
       participantKey: row.participantKey,
       participantId: row.userId ?? row.participantKey ?? row.lmsUserId ?? null,
+      identity: identityOf(
+        { lmsId: row.lmsUserId, externalId: row.participantKey },
+        row.userId ? ctx.users.get(row.userId) : undefined,
+        participant,
+      ),
       groupId: row.groupId,
       startedAt: row.startedAt,
       finishedAt: row.finishedAt,
-      durationMs: durationOf(row.startedAt, row.finishedAt),
+      durationMs: lmsDurationOf(row),
       percent: scored ? row.resultPercent ?? null : null,
       passed,
       earnedPoints: scored ? row.totalPoints ?? null : null,
       possiblePoints: scored ? possiblePoints : null,
       outcome: outcomeOf(finished, passed),
-      // Режим прохождения телеметрия не сообщает: адаптивные разрезы считаются по вебу.
-      adaptive: false,
+      adaptive,
       // PRD-56 FR-19a: версия и варианты приезжают из пакета — телеметрией со стартом попытки
       // и служебными блоками выгрузки. Пусто у пакетов, собранных до этой работы: такое
       // прохождение идёт в разрез «версия не указана», а не приписывается текущей версии.
@@ -353,6 +437,14 @@ export interface ObservationFilter {
    * считается — у него нет верного варианта.
    */
   wrongQuestionIds?: string[];
+  /**
+   * PRD-66 FR-51: which attempt of a participant is kept; absent means every attempt.
+   *
+   * The choice is made inside a test, after the conditions that name WHICH passages are looked
+   * at and before the conditions on the result (outcome, «ошиблись на вопросе») — see
+   * `attempt-selection`.
+   */
+  attempts?: AttemptPick;
   /** Период по дате НАЧАЛА прохождения. */
   from?: Date;
   to?: Date;
@@ -406,22 +498,29 @@ export async function loadObservations(
     ? await attemptsWrongOn(allowed ?? [], filter.wrongQuestionIds)
     : undefined;
 
-  const { web, lms, order, total } = await storage.selectObservations({
+  /** Conditions that name WHICH passages are looked at — the attempt is chosen among them. */
+  const pool: ObservationQuery = {
     testIds: allowed,
     groupIds: filter.groupIds,
     sources: filter.sources,
-    outcomes: filter.outcomes,
     formIds: filter.formIds,
     snapshotIds: filter.snapshotIds,
     ...(orgValues ? { orgValues } : {}),
-    ...(attemptIds ? { attemptIds } : {}),
     from: filter.from,
     to: filter.to,
+    impossible: !scope.all && (allowed?.length ?? 0) === 0,
+  };
+  const picked = await pickedIds(pool, filter.attempts ?? "all");
+  const named = intersect(attemptIds, picked);
+
+  const { web, lms, order, total } = await storage.selectObservations({
+    ...pool,
+    outcomes: filter.outcomes,
+    ...(named ? { attemptIds: named } : {}),
     limit: filter.limit,
     offset: filter.offset,
     sort: filter.sort,
     dir: filter.dir,
-    impossible: !scope.all && (allowed?.length ?? 0) === 0,
   });
 
   const rows = await normalise(web, lms);
@@ -430,6 +529,35 @@ export async function loadObservations(
     rows: order.map(k => byId.get(k.id)).filter((o): o is Observation => !!o),
     total,
   };
+}
+
+/**
+ * Passages the attempt rule keeps among those of the pool.
+ *
+ * Participants' profiles are not read: the choice needs the date, the percent and the key of the
+ * participant only, while the pool may be the whole registry.
+ *
+ * @param pool conditions without the result, the paging and the sorting
+ * @param attempts the rule
+ * @returns identifiers of both sources, or `undefined` when every attempt is kept
+ */
+async function pickedIds(pool: ObservationQuery, attempts: AttemptPick): Promise<string[] | undefined> {
+  if (attempts === "all") return undefined;
+  const { web, lms } = await storage.selectObservations(pool);
+  const kept = pickedIdsOf(await normalise(web, lms, { profiles: false }), attempts);
+  return kept ? [...kept] : undefined;
+}
+
+/**
+ * Two lists of names joined by «and»; an absent list is no condition at all.
+ *
+ * @param a first list
+ * @param b second list
+ */
+function intersect(a: string[] | undefined, b: string[] | undefined): string[] | undefined {
+  if (!a || !b) return a ?? b;
+  const kept = new Set(b);
+  return a.filter(id => kept.has(id));
 }
 
 /**
@@ -495,10 +623,18 @@ async function orgSpellingsOf(
   return out;
 }
 
-/** Привести выбранные строки к наблюдениям, дочитав справочники теста и участников. */
+/**
+ * Привести выбранные строки к наблюдениям, дочитав справочники теста и участников.
+ *
+ * @param web rows of web attempts
+ * @param lms rows of LMS passages
+ * @param options.profiles read the participants' profiles; without them the passages carry no
+ *   names and no profile org values — enough to choose an attempt
+ */
 async function normalise(
   web: Array<Parameters<typeof toObservation.web>[0] & { testId: string }>,
   lms: Array<Parameters<typeof toObservation.lms>[0]>,
+  { profiles = true }: { profiles?: boolean } = {},
 ): Promise<Observation[]> {
   if (web.length === 0 && lms.length === 0) return [];
 
@@ -509,21 +645,20 @@ async function normalise(
   // Тесты спрашиваются поимённо: выборка редко шире нескольких тестов, а чтение всего
   // справочника ради двух строк — то самое «загрузить таблицу целиком», от которого уходим.
   const testRows = await Promise.all([...testIds].map(id => storage.getTest(id)));
-  const graded = new Map(
-    testRows
-      .filter((t): t is NonNullable<typeof t> => !!t)
-      .map(t => [t.id, declaresThreshold(t.overallPassRuleJson)]),
-  );
+  const tests = testRows.filter((t): t is NonNullable<typeof t> => !!t);
+  const graded = new Map(tests.map(t => [t.id, declaresThreshold(t.overallPassRuleJson)]));
+  const adaptiveTests = new Set(tests.filter(t => t.mode === "adaptive").map(t => t.id));
 
   const userIds = new Set<string>([
     ...web.map(r => r.userId),
     ...lms.map(r => r.userId).filter((id): id is string => !!id),
   ]);
-  const userRows = await Promise.all([...userIds].map(id => storage.getUser(id)));
+  const userRows = profiles ? await Promise.all([...userIds].map(id => storage.getUser(id))) : [];
   // Профиль несёт и оргполя: у веба они единственный источник, у LMS — запасной (OQ-04).
   const users = new Map<string, ObservationUser>(
     userRows.filter((u): u is NonNullable<typeof u> => !!u).map(u => [u.id, {
-      name: u.name, organization: u.organization, unit: u.unit, position: u.position,
+      name: u.name, externalKey: u.externalKey, lmsLearnerId: u.lmsLearnerId,
+      organization: u.organization, unit: u.unit, position: u.position,
     }]),
   );
 
@@ -539,6 +674,7 @@ async function normalise(
       users,
       packages,
       gradedTest: row.testId ? graded.get(row.testId) : undefined,
+      adaptiveTest: !!row.testId && adaptiveTests.has(row.testId),
     })),
   ];
 }

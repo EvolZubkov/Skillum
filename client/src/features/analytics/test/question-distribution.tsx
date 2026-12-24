@@ -22,7 +22,7 @@ import {
 
 import { pluralize } from "@/lib/i18n";
 
-import { percentOfShare } from "../format";
+import { countShare, percentOfShare } from "../format";
 import { colorize, type SpreadView, type UnitsView, type UnitView, type VolumeView } from "./answer-distribution";
 import { Tile, IntentTile } from "./item-breakdown";
 import { num } from "./psychometrics-format";
@@ -34,12 +34,17 @@ function observations(n: number): string {
   return `${n} ${pluralize(n, "наблюдение", "наблюдения", "наблюдений")}`;
 }
 
-/** Доля со шкалой; цвет — у ответа, без цвета — акцент. */
-export function Scale({ share, color }: { share: number | null; color?: string }) {
+/** «302 ответа». */
+function answers(n: number): string {
+  return `${n} ${pluralize(n, "ответ", "ответа", "ответов")}`;
+}
+
+/** Доля со шкалой; цвет — у ответа, без цвета — акцент. `text` — запись вместо одного процента. */
+export function Scale({ share, color, text }: { share: number | null; color?: string; text?: string }) {
   if (share === null) return <Text variant="body-s" tone="muted">—</Text>;
   return (
-    <span className="tb-psy-scale">
-      <span className="tb-psy-scale__value ou-text ou-text--body-s">{percentOfShare(share)}</span>
+    <span className={text ? "tb-psy-scale tb-psy-scale--count" : "tb-psy-scale"}>
+      <span className="tb-psy-scale__value ou-text ou-text--body-s">{text ?? percentOfShare(share)}</span>
       <span className="tb-psy-scale__track">
         <span className="tb-psy-scale__fill" style={{ width: `${Math.round(share * 100)}%`, ...(color ? { background: color } : {}) }} />
       </span>
@@ -94,7 +99,7 @@ export function UnitsCard({ units }: UnitsCardProps) {
     align: "center" as const,
     numeric: true,
     header: <TermHint entry={entry} />,
-    render: (row: UnitView) => <Text variant="body-s">{percentOfShare(row.share)}</Text>,
+    render: (row: UnitView) => <Text variant="body-s">{countShare(row.count, row.share * 100)}</Text>,
   });
   const mistake = (entry: "pairMix" | "blankWrong") => ({
     key: "mistake",
@@ -109,7 +114,7 @@ export function UnitsCard({ units }: UnitsCardProps) {
   if (units.type === "matching") {
     return (
       <Card variant="outlined">
-        <CardHeader title="Пары" subtitle={`Доля участников, сопоставивших каждую пару верно · ${observations(units.observations)}`} />
+        <CardHeader title="Пары" subtitle={`Сколько раз каждую пару сопоставили верно · ${answers(units.observations)}`} />
         <CardBody>
           <DataGrid
             className="tb-psy-grid"
@@ -128,7 +133,7 @@ export function UnitsCard({ units }: UnitsCardProps) {
   if (units.type === "ranking") {
     return (
       <Card variant="outlined">
-        <CardHeader title="Порядок" subtitle={`Где участники ставили каждый элемент · ${observations(units.observations)}`} />
+        <CardHeader title="Порядок" subtitle={`Сколько раз каждый элемент поставили на своё место · ${answers(units.observations)}`} />
         <CardBody>
           <DataGrid
             className="tb-psy-grid"
@@ -156,7 +161,7 @@ export function UnitsCard({ units }: UnitsCardProps) {
   }
   return (
     <Card variant="outlined">
-      <CardHeader title="Пропуски" subtitle={`Доля верно заполнивших каждый пропуск · ${observations(units.observations)}`} />
+      <CardHeader title="Пропуски" subtitle={`Сколько раз каждый пропуск заполнили верно · ${answers(units.observations)}`} />
       <CardBody>
         <DataGrid
           className="tb-psy-grid"
@@ -232,14 +237,14 @@ export interface SpreadCardProps {
  * @returns карточка с таблицей
  */
 export function SpreadCard({ questionType, spread, testId, questionId, search, conditionLabels }: SpreadCardProps) {
-  const rows = colorize(spread.options.map(option => ({ ...option })));
+  const rows = colorize(spread.options).map((row, index) => ({ ...row, count: spread.options[index].count }));
   const accepted = spread.options.some(option => option.correct !== undefined);
   const numeric = questionType === "short" && rows.some(row => /^от .* до /.test(row.label));
-  const answered = `${spread.answered} ${pluralize(spread.answered, "ответ", "ответа", "ответов")}`;
+  const answered = answers(spread.answered);
   const head = questionType === "scale"
-    ? { title: "Разброс ответов", subtitle: `Доля выбравших каждую градацию; верного ответа у опросника нет · ${answered}`, label: "Градация", entry: "gradation" as const }
+    ? { title: "Разброс ответов", subtitle: `Сколько раз выбрали каждую градацию; верного ответа у опросника нет · ${answered}`, label: "Градация", entry: "gradation" as const }
     : questionType === "allocation"
-      ? { title: "Разброс ответов", subtitle: `Доля розданных баллов, отданная каждому утверждению · ${answered}`, label: "Утверждение", entry: "allocationShare" as const }
+      ? { title: "Разброс ответов", subtitle: `Сколько баллов отдали каждому утверждению и какая это доля от всех розданных · ${answered}`, label: "Утверждение", entry: "allocationShare" as const }
       : numeric
         ? { title: "Какие числа вводили", subtitle: `Значения по интервалам${accepted ? " и засчитали ли их правила" : ""} · ${answered}`, label: "Значение", entry: "numberBucket" as const }
         : { title: "Что писали", subtitle: `Частые написания${accepted ? " и засчитали ли их правила" : ""} · ${rows.length} ${pluralize(rows.length, "написание", "написания", "написаний")} · ${answered}`, label: "Написание", entry: "written" as const };
@@ -258,7 +263,13 @@ export function SpreadCard({ questionType, spread, testId, questionId, search, c
             {
               key: "share", width: accepted ? "30%" : "50%", align: "center" as const,
               header: <TermHint entry={head.entry} />,
-              render: (row: typeof rows[number]) => <Scale share={row.share / 100} color={row.color} />,
+              render: (row: typeof rows[number]) => (
+                <Scale
+                  share={row.share / 100}
+                  color={row.color}
+                  text={countShare(row.count, row.share, questionType === "allocation" ? "б." : undefined)}
+                />
+              ),
             },
             ...(accepted ? [{
               key: "accepted", width: "20%", align: "center" as const,

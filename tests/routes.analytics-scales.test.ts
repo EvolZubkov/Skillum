@@ -99,6 +99,15 @@ describe("GET /analytics/tests/:testId/scales", () => {
     expect(res.body.observations).toBe(2);
   });
 
+  it("the outcome and «ошиблись на вопросе» narrow the tab too", async () => {
+    await ask("?outcome=failed&wrongQuestionId=q1");
+
+    expect(loadObservations).toHaveBeenCalledWith(
+      expect.objectContaining({ outcomes: ["failed"], wrongQuestionIds: ["q1"] }),
+      expect.anything(),
+    );
+  });
+
   it("answers 404 for an unknown test", async () => {
     storageMock.getTest.mockResolvedValue(undefined);
 

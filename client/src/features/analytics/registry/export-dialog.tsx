@@ -12,10 +12,13 @@ import { useEffect, useState } from "react";
 
 import { Banner, Button, Checkbox, ModalDialog, Select, Stack, Text } from "@skillum/ui-kit";
 
+import { pluralize } from "@/lib/i18n";
 import {
   countConditions,
   describeConditions,
+  exportConditionsOf,
   filterToSearch,
+  EMPTY_FILTER,
   type RegistryFilter,
 } from "./filter-state";
 import { useRegistryDictionaries } from "./use-dictionaries";
@@ -57,7 +60,14 @@ export function ExportDialog({ open, onClose, filter }: ExportDialogProps) {
    * переехало сюда из снятой вкладки «Экспорт», иначе отчёт «по лучшему результату каждого»
    * собрать было бы нечем.
    */
-  const [bestOnly, setBestOnly] = useState(false);
+  const [bestChecked, setBestOnly] = useState(false);
+  /**
+   * The checkbox adds criteria for adaptive tests the filter does not have, so it stays — but only
+   * while the filter keeps every attempt (owner's decision 2026-12-11). Once the rule is set there,
+   * a second rule would fight the first: the box is hidden, and a tick left in it does not count.
+   */
+  const pickedByFilter = countConditions({ ...EMPTY_FILTER, attempts: filter.attempts }) > 0;
+  const bestOnly = bestChecked && !pickedByFilter;
   const [bestCriteria, setBestCriteria] = useState<BestAttemptCriteria>("percent");
   const [total, setTotal] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -101,19 +111,7 @@ export function ExportDialog({ open, onClose, filter }: ExportDialogProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           // Состав строк — условия реестра, слово в слово (FR-04).
-          testIds: filter.testIds,
-          groupIds: filter.groupIds,
-          sources: filter.sources,
-          outcomes: filter.outcomes,
-          formIds: filter.formIds,
-          snapshotIds: filter.snapshotIds,
-          organizations: filter.organizations,
-          units: filter.units,
-          positions: filter.positions,
-          // «Ошиблись на вопросе» — тоже условие отбора: без него книга шире названного числа.
-          wrongQuestionIds: filter.wrongQuestionIds ?? [],
-          dateFrom: filter.from ?? "",
-          dateTo: filter.to ?? "",
+          ...exportConditionsOf(filter),
           includeSheets: sheets,
           bestAttemptOnly: bestOnly,
           bestAttemptCriteria: bestCriteria,
@@ -165,7 +163,7 @@ export function ExportDialog({ open, onClose, filter }: ExportDialogProps) {
           size="sm"
           title={total === null
             ? "Считаем объём выборки…"
-            : `${total} ${total === 1 ? "прохождение" : "прохождений"} в выборке`}
+            : `${total} ${pluralize(total, "прохождение", "прохождения", "прохождений")} в выборке`}
           description={countConditions(filter) === 0
             ? "Условий не задано — выгрузятся все прохождения, доступные вам."
             : conditions.map(condition => condition.label).join(" · ")}
@@ -186,25 +184,27 @@ export function ExportDialog({ open, onClose, filter }: ExportDialogProps) {
         </Stack>
 
         {/* Отдельной группой после листов: это не лист, а правило отбора строк. */}
-        <Stack gap={1}>
-          <Checkbox
-            size="s"
-            checked={bestOnly}
-            onChange={event => setBestOnly(event.target.checked)}
-            label="Только лучшая попытка участника"
-            description="Из нескольких попыток одного человека по тесту в книгу идёт одна — лучшая"
-          />
-          {bestOnly ? (
-            <Select<BestAttemptCriteria>
+        {pickedByFilter ? null : (
+          <Stack gap={1}>
+            <Checkbox
               size="s"
-              label="Лучшая — по"
-              hint="Сумма и число уровней — для адаптивных тестов"
-              value={bestCriteria}
-              onChange={setBestCriteria}
-              options={BEST_CRITERIA}
+              checked={bestOnly}
+              onChange={event => setBestOnly(event.target.checked)}
+              label="Только лучшая попытка участника"
+              description="Из нескольких попыток одного человека по тесту в книгу идёт одна — лучшая"
             />
-          ) : null}
-        </Stack>
+            {bestOnly ? (
+              <Select<BestAttemptCriteria>
+                size="s"
+                label="Лучшая — по"
+                hint="Сумма и число уровней — для адаптивных тестов"
+                value={bestCriteria}
+                onChange={setBestCriteria}
+                options={BEST_CRITERIA}
+              />
+            ) : null}
+          </Stack>
+        )}
 
         {failed && <Text tone="error">{failed}</Text>}
       </Stack>

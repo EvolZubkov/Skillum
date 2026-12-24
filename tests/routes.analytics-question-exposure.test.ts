@@ -21,6 +21,7 @@ const { storageMock } = vi.hoisted(() => ({
     selectObservations: vi.fn(),
     // PRD-56 FR-25: ответы прохождений из LMS — часть выборки страницы теста.
     selectAnswersForTest: vi.fn().mockResolvedValue([]),
+    selectDeliveredQuestionIds: vi.fn().mockResolvedValue(new Map()),
     getTestSections: vi.fn().mockResolvedValue([]),
     getTopics: vi.fn().mockResolvedValue([{ id: "t1", name: "Финансы" }]),
     getQuestionsByIds: vi.fn(),
@@ -75,7 +76,7 @@ const question = (id: string) => ({
 /** Одна завершённая попытка с ответами на оба задания. */
 const attempt = (id: string) => ({
   id, userId: `u-${id}`, testId: "test1", snapshotId: null,
-  variantJson: { sections: [{ topicId: "t1", questionIds: ["q1", "q2"] }] },
+  variantJson: { sections: [{ topicId: "t1", questionIds: ["q1", "q2"] }], latencyMs: { q1: 84000 } },
   answersJson: { q1: { index: 0 }, q2: { index: 1 } },
   resultJson: { totalCorrect: 1, totalQuestions: 2, overallPercent: 50, overallPassed: false, topicResults: [] },
   startedAt: new Date("2026-09-01T10:00:00"),
@@ -118,7 +119,8 @@ describe("аналитика теста: экспозиция и время за
       globalExposureCount: 318,
       otherTestsCount: 2,
       latencyMedianMs: 84000,
-      latencySampleSize: 31,
+      // Block 4: the time of the selected answers, not of the telemetry window (31 there).
+      latencySampleSize: 2,
     });
   });
 
@@ -165,6 +167,21 @@ describe("аналитика теста: экспозиция и время за
     const q1 = await statsFor("q1");
 
     expect(q1.exposurePercent).toBe(100); // 2 выдачи из 2 попыток окна, а не из трёх
+  });
+
+  it("прохождения начала первого месяца окна входят в знаменатель: счётчик берёт этот месяц целиком", async () => {
+    // Today is 11 December: the counter reads the whole December of the last year, so a passage
+    // of 3 December must be in the denominator too. Without it the share was 200 %.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 11, 12) });
+    try {
+      const early = { ...attempt("a0"), startedAt: new Date(2025, 11, 3), finishedAt: new Date(2025, 11, 3, 1) };
+      storageMock.getAllAttempts.mockResolvedValue([attempt("a1"), early]);
+      storageMock.getDeliveryCountsForTest.mockResolvedValue(new Map([["q1", 2]]));
+
+      expect((await statsFor("q1")).exposurePercent).toBe(100);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("знаменатель доли отдаётся явно: он не равен ни одному числу сводки", async () => {

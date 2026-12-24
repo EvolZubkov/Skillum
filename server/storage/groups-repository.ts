@@ -7,7 +7,7 @@
  * read. Exposed through the `IStorage` facade, never imported by routes.
  */
 import { randomUUID } from "crypto";
-import { eq, and, desc, sql } from "drizzle-orm";
+import { eq, and, desc, inArray, ne, sql } from "drizzle-orm";
 import { db } from "../db";
 import {
   groups, userGroups, users, scormAttempts, lmsImportBatches,
@@ -72,6 +72,24 @@ export class GroupsRepository {
   }
 
   /**
+   * Groups of many people at once (PRD-56 FR-09): the table «Контроль прохождения по группам» puts
+   * every assigned person into their groups, and a query per person would be a query per row.
+   *
+   * @param userIds people whose groups are asked for
+   * @returns one row per membership; a person without groups gives none
+   */
+  async getGroupMemberships(
+    userIds: readonly string[],
+  ): Promise<Array<{ userId: string; groupId: string; groupName: string }>> {
+    if (userIds.length === 0) return [];
+    return db
+      .select({ userId: userGroups.userId, groupId: groups.id, groupName: groups.name })
+      .from(userGroups)
+      .innerJoin(groups, eq(userGroups.groupId, groups.id))
+      .where(inArray(userGroups.userId, [...userIds]));
+  }
+
+  /**
    * Add a user to a group unless they are already in it (PRD-54 BR-54-41).
    *
    * @returns `true` when the membership was created by this call — the import records it so that a
@@ -106,7 +124,8 @@ export class GroupsRepository {
       .select({ user: users })
       .from(userGroups)
       .innerJoin(users, eq(userGroups.userId, users.id))
-      .where(eq(userGroups.groupId, groupId));
+      // The membership of a deleted user is kept as history, but the member is not listed.
+      .where(and(eq(userGroups.groupId, groupId), ne(users.status, "deleted")));
     // PRD-54 BR-54-42: an imported external participant has no email — keep it `null`.
     return Promise.all(result.map(async r => ({
       ...r.user,

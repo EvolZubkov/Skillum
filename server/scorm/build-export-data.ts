@@ -8,7 +8,7 @@
  * returns data only.
  */
 
-import { config } from "../config";
+import { exposureWindowStart } from "../utils/exposure-window";
 import { logger } from "../logger";
 import { storage } from "../storage";
 import { drawnScaleKeys, isTestIpsative } from "../services/scale-composition";
@@ -264,8 +264,7 @@ export async function buildScormExportData(
   // сорвать экспорт: без счётчиков веса равны, и пакет собирается как до PRD-55.
   let exposureCounts = new Map<string, number>();
   try {
-    const windowStart = new Date();
-    windowStart.setMonth(windowStart.getMonth() - config.delivery.exposureWindowMonths);
+    const windowStart = exposureWindowStart();
     exposureCounts = await storage.getDeliveryCounts(
       exportSections.flatMap((s) => s.questions.map((q) => q.id)),
       windowStart,

@@ -392,6 +392,77 @@ describe("<LimitsPane /> — «Ограничения»", () => {
     });
   });
 
+  // PRD-74: срок возврата к начатой попытке (эскиз prd74-attempt-return-term.html).
+  describe("«Срок возврата к начатой попытке» (PRD-74)", () => {
+    const withTerm = (hours: number | null) =>
+      baseModel({ runtime: { ...baseModel().runtime, attemptReturnTermHours: hours } });
+
+    it("виден всегда, даже когда лимитов нет, и выключен по умолчанию", () => {
+      render(<LimitsPane model={baseModel()} updateModel={vi.fn()} />);
+      expect(screen.getByTestId("settings-attempt-return-term-switch")).toBeInTheDocument();
+      expect(
+        screen.getByText("Выключено — начатая попытка ждёт ученика, пока действует назначение."),
+      ).toBeInTheDocument();
+      expect(screen.queryByTestId("settings-attempt-return-term-input")).toBeNull();
+    });
+
+    it("включение подставляет 72 часа", () => {
+      const updateModel = vi.fn();
+      const model = withTerm(null);
+      render(<LimitsPane model={model} updateModel={updateModel} />);
+      fireEvent.click(screen.getByTestId("settings-attempt-return-term-switch"));
+      expect(runUpdater(updateModel, model).runtime.attemptReturnTermHours).toBe(72);
+    });
+
+    it("выключение снимает срок: значение становится null", () => {
+      const updateModel = vi.fn();
+      const model = withTerm(72);
+      render(<LimitsPane model={model} updateModel={updateModel} />);
+      fireEvent.click(screen.getByTestId("settings-attempt-return-term-switch"));
+      expect(runUpdater(updateModel, model).runtime.attemptReturnTermHours).toBeNull();
+    });
+
+    it("включённый срок показывает поле, описание и расшифровку в сутках", () => {
+      render(<LimitsPane model={withTerm(72)} updateModel={vi.fn()} />);
+      const input = screen.getByTestId("settings-attempt-return-term-input") as HTMLInputElement;
+      expect(input.value).toBe("72");
+      expect(screen.getByText("Срок возврата, часов")).toBeInTheDocument();
+      expect(
+        screen.getByText(/Если ученик не вернулся к начатой попытке за этот срок, она завершается/),
+      ).toBeInTheDocument();
+      expect(screen.getByText("От 1 до 8760 часов (до года). Сейчас это 3 суток.")).toBeInTheDocument();
+    });
+
+    it("короткий срок не расшифровывается", () => {
+      render(<LimitsPane model={withTerm(12)} updateModel={vi.fn()} />);
+      expect(screen.getByText("От 1 до 8760 часов (до года).")).toBeInTheDocument();
+    });
+
+    it("значение вне диапазона НЕ зажимается: поле держит набранное, ошибку показывает проверка", () => {
+      const updateModel = vi.fn();
+      const model = withTerm(72);
+      render(<LimitsPane model={model} updateModel={updateModel} />);
+      fireEvent.change(screen.getByTestId("settings-attempt-return-term-input"), {
+        target: { value: "9000" },
+      });
+      expect(runUpdater(updateModel, model).runtime.attemptReturnTermHours).toBe(9000);
+    });
+
+    it("ошибка проверки подставляется под поле вместо подсказки и красит его", () => {
+      const fieldErrors = buildFieldErrorIndex([
+        {
+          field: "runtime.attemptReturnTermHours",
+          code: "range",
+          message: "Допустимо от 1 до 8760 часов.",
+          severity: "error",
+        },
+      ]);
+      render(<LimitsPane model={withTerm(9000)} updateModel={vi.fn()} fieldErrors={fieldErrors} />);
+      expect(screen.getByText("Допустимо от 1 до 8760 часов.")).toBeInTheDocument();
+      expect(screen.getByTestId("settings-attempt-return-term-input")).toHaveAttribute("aria-invalid", "true");
+    });
+  });
+
   it("переключает результат для LMS на последнюю попытку", () => {
     const updateModel = vi.fn();
     const model = baseModel();
@@ -723,6 +794,60 @@ describe("<VerdictPane /> — вердикт теста и тем", () => {
     render(<NavigationPane model={model} updateModel={vi.fn()} />);
     const toggle = screen.getByTestId("settings-quick-advance-checkbox");
     expect(toggle).toBeDisabled();
+  });
+
+  // ─── PRD-73: требовать ответ на все вопросы перед завершением ─────────────
+
+  describe("«Требовать ответ на все вопросы перед завершением» (PRD-73)", () => {
+    const DESC =
+      "Кнопка «Завершить раздел» или «Завершить тест» станет активной, когда ответ дан на каждый вопрос. Когда истекает время, раздел или тест завершается как обычно.";
+
+    it("включается автором", () => {
+      const updateModel = vi.fn();
+      const model = baseModel();
+      render(<NavigationPane model={model} updateModel={updateModel} />);
+      const toggle = screen.getByTestId("settings-require-all-answered-switch");
+      expect(toggle).not.toBeChecked();
+      fireEvent.click(toggle);
+      expect(runUpdater(updateModel, model).runtime.requireAllAnsweredToFinish).toBe(true);
+    });
+
+    it("показывает подпись и описание дословно", () => {
+      render(<NavigationPane model={baseModel()} updateModel={vi.fn()} />);
+      expect(screen.getByText("Требовать ответ на все вопросы перед завершением")).toBeInTheDocument();
+      expect(screen.getByText(DESC)).toBeInTheDocument();
+    });
+
+    it("стоит сразу под «Разрешить возврат к неотвеченным вопросам»", () => {
+      render(<NavigationPane model={baseModel()} updateModel={vi.fn()} />);
+      const fields = Array.from(document.querySelectorAll(".ou-formfield"));
+      const at = (id: string) => fields.findIndex((f) => f.querySelector(`[data-testid="${id}"]`));
+      expect(at("settings-require-all-answered-switch")).toBe(at("settings-allow-return-checkbox") + 1);
+    });
+
+    it("без возврата гаснет, не показывается включённым и называет причину", () => {
+      const model = baseModel({
+        runtime: { ...baseModel().runtime, allowReturnToUnanswered: false, requireAllAnsweredToFinish: true },
+      });
+      render(<NavigationPane model={model} updateModel={vi.fn()} />);
+      const toggle = screen.getByTestId("settings-require-all-answered-switch");
+      expect(toggle).toBeDisabled();
+      expect(toggle).not.toBeChecked();
+      expect(screen.queryByText(DESC)).toBeNull();
+      expect(
+        screen.getAllByText("Доступно только при включённом возврате к неотвеченным.").length,
+      ).toBeGreaterThan(0);
+    });
+
+    it("выключение возврата сбрасывает и запрет", () => {
+      const updateModel = vi.fn();
+      const model = baseModel({ runtime: { ...baseModel().runtime, requireAllAnsweredToFinish: true } });
+      render(<NavigationPane model={model} updateModel={updateModel} />);
+      fireEvent.click(screen.getByTestId("settings-allow-return-checkbox"));
+      const updated = runUpdater(updateModel, model);
+      expect(updated.runtime.allowReturnToUnanswered).toBe(false);
+      expect(updated.runtime.requireAllAnsweredToFinish).toBe(false);
+    });
   });
 
   // ─── PRD-19 FR-11a - FR-11c: свободная навигация внутри раздела ───────────

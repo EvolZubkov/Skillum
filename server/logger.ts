@@ -311,6 +311,12 @@ export const audit = {
   userActivate:   (targetUserId: string) =>
     writeAudit("user.activate", { targetUserId }),
   /**
+   * A user was deleted (anonymized in place, design 2026-12-23). Ids and counts only: the
+   * name and the email are exactly what the deletion erased, so the trail must not keep them.
+   */
+  userDelete:     (targetUserId: string, successorId: string | null, counts: unknown) =>
+    writeAudit("user.delete", { targetUserId, successorId, counts }),
+  /**
    * PRD-28: an external participant became an ordinary account. Recorded on its
    * own because the change is one-way — there is no endpoint back — so the audit
    * trail is the only place the previous kind of the account survives.

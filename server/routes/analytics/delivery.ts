@@ -13,6 +13,7 @@
 import { Router, type Request, type Response } from "express";
 
 import { config } from "../../config";
+import { exposureWindowStart } from "../../utils/exposure-window";
 import { logger } from "../../logger";
 import { requirePermission } from "../../middleware/auth";
 import { requireTestScope } from "../../middleware/test-scope";
@@ -20,6 +21,7 @@ import { storage } from "../../storage";
 import { renderBlanksText } from "@shared/questions/blanks-render";
 import { plainPromptOf } from "@shared/questions/prompt-format";
 import { loadObservations } from "../../services/analytics/observations";
+import { readTestFilterQuery } from "./observation-query";
 import { loadDeliveryPool } from "../../services/delivery-pool";
 import {
   exposureProfile,
@@ -93,10 +95,16 @@ router.get(
       const test = await storage.getTest(testId);
       if (!test) return res.status(404).json({ error: "Test not found" });
 
-      const [{ rows: observations }, sections, snapshots, topics] = await Promise.all([
+      // Варианты и версии подчиняются фильтру страницы, как остальные вкладки. Профиль банка —
+      // нет: счётчики выдач (PRD-55) агрегированы по тесту и месяцу, и делить их на отобранные
+      // прохождения значило бы сравнивать две разные совокупности.
+      const filter = readTestFilterQuery(req, testId);
+      const scope = { all: true, ids: new Set([testId]) };
+      const [{ rows: selected }, { rows: observations }, sections, snapshots, topics] = await Promise.all([
         // Область видимости уже проверена `requireTestScope`, поэтому здесь она открыта —
         // тот же порядок, что на остальных ручках теста.
-        loadObservations({ testIds: [testId] }, { all: true, ids: new Set([testId]) }),
+        loadObservations(filter, scope),
+        loadObservations({ testIds: [testId] }, scope),
         storage.getTestSections(testId),
         storage.getSnapshotsForTest(testId),
         storage.getTopics(),
@@ -116,8 +124,7 @@ router.get(
       // Профиль — по КАЖДОМУ разделу (замечание владельца 2026-10-04: выбор темы прятал
       // остальные). Темы не складываются в один список — у них разные квоты, — а идут блоками.
       // Окно, пул выдачи и исключения общие, поэтому читаются один раз.
-      const windowStart = new Date();
-      windowStart.setMonth(windowStart.getMonth() - config.delivery.exposureWindowMonths);
+      const windowStart = exposureWindowStart();
       // Доля считается от попыток за окно счётчика выдач (PRD-55), СЧИТАЯ брошенные — они
       // показали задание так же, как доведённые до конца.
       const attemptsInWindow = observations.filter(o => o.startedAt >= windowStart).length;
@@ -173,9 +180,9 @@ router.get(
       res.json({
         testId,
         testMode: test.mode,
-        variants: variantStats(observations, sectionForms, opts),
+        variants: variantStats(selected, sectionForms, opts),
         versions: versionStats(
-          observations,
+          selected,
           snapshots.map(s => ({ id: s.id, version: s.version, publishedAt: s.publishedAt })),
           opts,
         ),

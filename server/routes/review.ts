@@ -26,7 +26,9 @@ import { respondWorkbookReadError, workbookUploadSingle } from "../middleware/up
 import { requireReviewScope } from "../middleware/review-scope";
 import { requireTestScope } from "../middleware/test-scope";
 import { storage } from "../storage";
-import { describeAnchor, isAnchorStale, isAnchorOrphaned } from "../services/review-anchor";
+import {
+  anchorChangedAt, changedAfter, describeAnchor, isAnchorStale, isAnchorOrphaned,
+} from "../services/review-anchor";
 import { openRunSession, servePackageFile, closeRunSession } from "../scorm/debug-player/run-session";
 import { inviteReviewers } from "../services/review-invite";
 import {
@@ -39,9 +41,9 @@ import {
   readGivenRows,
   recipientRefusalMessage,
 } from "../services/recipient-list";
-import { canGrantAccess } from "../services/test-access";
+import { canEditTest } from "../services/test-access";
 import { readShimJs, readInspectorComputeJs } from "../scorm/debug-player/assets";
-import type { ReviewAnchor, ReviewAnchorKind } from "@shared/review/anchor";
+import { anchorKeyOf, resolveAnchorTarget, type ReviewAnchor, type ReviewAnchorKind } from "@shared/review/anchor";
 import { audit, logger } from "../logger";
 
 const router = Router();
@@ -84,9 +86,34 @@ function anchorOf(row: {
   };
 }
 
+/** Имена людей по идентификаторам одним проходом. */
+async function nameMap(ids: Iterable<string>): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  await Promise.all(
+    [...new Set(ids)].map(async (id) => {
+      const user = await storage.getUser(id);
+      if (user) names.set(id, user.name || user.email || "Участник");
+    }),
+  );
+  return names;
+}
+
+/**
+ * Первое обращение держателя гранта `review` к окну рецензирования - это и есть «принял приглашение» (спека
+ * 2026-11-23, решение 9). Сбой записи не роняет чтение: потеряется только знаменатель счётчика автора.
+ */
+async function noteReviewerAccepted(testId: string, userId: string): Promise<void> {
+  try {
+    await storage.markReviewGrantAccepted(testId, userId);
+  } catch (error) {
+    logger.warn("Review acceptance not recorded: " + (error as Error).message, "review");
+  }
+}
+
 // GET /api/tests/:id/review/comments — ветки теста с пометками состояния якоря.
 router.get("/:id/review/comments", ...reviewGate, async (req: Request, res: Response) => {
   try {
+    await noteReviewerAccepted(req.params.id, req.currentUser!.id);
     const threads = await storage.listReviewThreads(req.params.id);
 
     // Имена авторов: комментарий подписан ЧЕЛОВЕКОМ, а не идентификатором. Читаются
@@ -274,6 +301,132 @@ router.post("/:id/review/comments/:commentId/reopen", ...resolveGate, async (req
   }
 });
 
+// ─── Отметки «Согласовано» ───────────────────────────────────────────────────
+// Отметка принадлежит паре «рецензент - объект». Рецензент видит ТОЛЬКО свои (решение владельца 2026-11-23):
+// фильтр выполняется здесь, а не на клиенте. Ставит и снимает отметку только держатель гранта `review`:
+// автор и владелец теста согласование принимают, а не дают.
+
+/**
+ * Кто смотрит отметки: автор (все отметки и рецензенты) или рецензент (только свои, с правом ставить).
+ *
+ * Рецензентом человека делает грант `review`, а не отсутствие права правки. Право правки бывает у приглашённого
+ * и без авторства: у администратора по роли, у соавтора по гранту или по папке. Окно рецензирования поэтому
+ * просит вид рецензента (`as=reviewer`), и держатель гранта его получает. Сессия по ссылке рецензента получает
+ * его всегда: из неё в редактор не попасть, и вид автора ей не нужен. Без гранта остаётся вид автора, как
+ * прежде; вкладка редактора параметра не передаёт и сводку автора не теряет.
+ */
+async function approvalsViewer(req: Request): Promise<"author" | "reviewer"> {
+  const userId = req.currentUser!.id;
+  const asReviewer = req.query.as === "reviewer" || req.session?.magic?.purpose === "review";
+  if (asReviewer && (await storage.getTestReviewGrant(req.params.id, userId))) return "reviewer";
+  const test = await storage.getTest(req.params.id);
+  const canEdit = Boolean(test) && (await canEditTest(req.effectiveRoles ?? [], userId, test!));
+  return canEdit ? "author" : "reviewer";
+}
+
+// GET /api/tests/:id/review/approvals — отметки теста с пометками состояния якоря.
+router.get("/:id/review/approvals", ...reviewGate, async (req: Request, res: Response) => {
+  try {
+    const userId = req.currentUser!.id;
+    const viewer = await approvalsViewer(req);
+    const isAuthor = viewer === "author";
+    await noteReviewerAccepted(req.params.id, userId);
+
+    const rows = await storage.listReviewApprovals(
+      req.params.id,
+      isAuthor ? undefined : { reviewerId: userId },
+    );
+    const names = await nameMap(rows.map((row) => row.reviewerId));
+    const approvals = await Promise.all(
+      rows.map(async (row) => {
+        const anchor = anchorOf(row);
+        const [stale, orphaned] = await Promise.all([
+          isAnchorStale(anchor, row.pinnedContentHash),
+          isAnchorOrphaned(anchor),
+        ]);
+        // `stale` и `orphaned` НЕ хранятся: это состояние теста на момент чтения, как у комментариев.
+        // `changedAt` (issue 61) - когда объект менялся; только у устаревшей отметки и только если время известно.
+        const changedAt = stale ? changedAfter(await anchorChangedAt(anchor), row.approvedAt) : null;
+        return { ...row, reviewerName: names.get(row.reviewerId) ?? null, stale, orphaned, changedAt };
+      }),
+    );
+    if (!isAuthor) return res.json({ viewer, approvals });
+
+    // Рецензенты автора: ВСЕ приглашённые и все, кто ставил отметки. Флаг `accepted` отделяет круг, по которому
+    // считается «согласовали N из M» (принявшие приглашение и поставившие отметку), от тех, кто ещё не открыл окно:
+    // таблица рецензентов показывает и их, но в знаменатель они не входят (спека 2026-11-23, решение 9).
+    const grants = (await storage.getTestAccessGrants(req.params.id))
+      .filter((grant) => grant.accessLevel === "review");
+    const approvers = new Set(rows.map((row) => row.reviewerId));
+    const ids = [...new Set([...grants.map((grant) => grant.userId), ...approvers])];
+    const reviewerNames = await nameMap(ids);
+    res.json({
+      viewer,
+      approvals,
+      reviewers: ids.map((id) => ({
+        userId: id,
+        name: reviewerNames.get(id) ?? null,
+        accepted: approvers.has(id) || grants.some((grant) => grant.userId === id && Boolean(grant.acceptedAt)),
+      })),
+    });
+  } catch (error) {
+    logger.error("Review approvals read failed: " + (error as Error).message, "review");
+    res.status(500).json({ error: "Не удалось прочитать отметки" });
+  }
+});
+
+// PUT /api/tests/:id/review/approvals — поставить свою отметку.
+router.put("/:id/review/approvals", ...reviewGate, async (req: Request, res: Response) => {
+  const userId = req.currentUser!.id;
+  try {
+    if (!(await storage.getTestReviewGrant(req.params.id, userId))) {
+      return res.status(403).json({ error: "Согласовывать может только рецензент теста" });
+    }
+    const anchor = parseAnchor(req.body?.anchor);
+    if (!anchor || resolveAnchorTarget(anchor) === null) {
+      return res.status(400).json({ error: "Не указано место отметки" });
+    }
+    if (await isAnchorOrphaned(anchor)) {
+      return res.status(422).json({ error: "Объект удалён из теста" });
+    }
+    const snapshot = await describeAnchor(anchor);
+    const row = await storage.upsertReviewApproval({
+      testId: req.params.id,
+      reviewerId: userId,
+      anchorKind: anchor.kind,
+      anchorKey: anchorKeyOf(anchor),
+      questionId: anchor.questionId ?? null,
+      topicId: anchor.topicId ?? null,
+      contentPageId: anchor.contentPageId ?? null,
+      contextLabel: snapshot.contextLabel,
+      pinnedContentHash: snapshot.pinnedContentHash,
+    });
+    await noteReviewerAccepted(req.params.id, userId);
+    res.json(row);
+  } catch (error) {
+    logger.error("Review approval put failed: " + (error as Error).message, "review");
+    res.status(500).json({ error: "Не удалось сохранить отметку" });
+  }
+});
+
+// DELETE /api/tests/:id/review/approvals/:approvalId — снять свою отметку.
+router.delete("/:id/review/approvals/:approvalId", ...reviewGate, async (req: Request, res: Response) => {
+  try {
+    const row = await storage.getReviewApproval(req.params.approvalId);
+    if (!row || row.testId !== req.params.id) {
+      return res.status(404).json({ error: "Отметка не найдена" });
+    }
+    if (row.reviewerId !== req.currentUser!.id) {
+      // Чужую отметку не снимает никто, включая владельца теста: согласование - оценка самого рецензента.
+      return res.status(403).json({ error: "Чужая отметка" });
+    }
+    res.json({ deleted: await storage.deleteReviewApproval(row.id) });
+  } catch (error) {
+    logger.error("Review approval delete failed: " + (error as Error).message, "review");
+    res.status(500).json({ error: "Не удалось снять отметку" });
+  }
+});
+
 // ─── Прогон рецензирования ───────────────────────────────────────────────────
 // Тот же движок, что у отладчика автора (PRD-18): живая сборка, телеметрия
 // выключена, попытка не создаётся. Отличается только гейт — грант `review`.
@@ -310,12 +463,15 @@ const REVIEW_LINK_DAYS = 30;
 const reviewerListUpload = workbookUploadSingle("file");
 
 /**
- * Гейт списка рецензентов: право `tests.review.invite` даёт действие в принципе,
- * `canGrantAccess` — на ЭТОТ тест (владелец; администратор — на любой).
+ * Гейт рецензентов теста: право `tests.review.invite` даёт действие в принципе,
+ * `canEditTest` — на ЭТОТ тест. Рецензирование инициирует тот, кто правит тест:
+ * владелец, держатель гранта `edit`, обладатель правки, унаследованной от папки,
+ * администратор. Выдача рабочего доступа («Общий доступ») сюда не входит и остаётся
+ * за `canGrantAccess`.
  *
- * Одна пара на все четыре маршрута списка. Предпросмотр, шаблон и отметка о
- * выгрузке показывают и обслуживают ровно то, что делает приглашение, и прятать
- * их за другой дверью — значит однажды разойтись с ним в правах (PRD-52, 14).
+ * Одна проверка на все маршруты рецензентов: приглашение, предпросмотр, кандидаты,
+ * шаблон, отметка о выгрузке, список приглашённых и отзыв. Прятать часть из них за
+ * другой дверью значит однажды разойтись с приглашением в правах (PRD-52, 14).
  *
  * @returns `true`, если можно продолжать; иначе ответ уже отправлен.
  */
@@ -325,7 +481,7 @@ async function ensureInviteScope(req: Request, res: Response): Promise<boolean> 
     res.status(404).json({ error: "Тест не найден" });
     return false;
   }
-  if (!canGrantAccess(req.effectiveRoles ?? [], req.currentUser!.id, test)) {
+  if (!(await canEditTest(req.effectiveRoles ?? [], req.currentUser!.id, test))) {
     res.status(403).json({ error: "Forbidden" });
     return false;
   }
@@ -421,18 +577,14 @@ router.post(
 );
 
 // POST /api/tests/:id/review/invite — выдать грант `review` и разослать ссылки.
-// Гейт — своё право звать рецензентов на ЭТОТ тест. Раньше здесь стояло
-// `tests.access.grant`: выдать доступ руками и позвать рецензировать — разные
-// действия, и второе не должно тянуть за собой первое (PRD-52 раздел 14).
+// Гейт — своё право звать рецензентов на ЭТОТ тест (см. `ensureInviteScope`). Раньше
+// здесь стояло `tests.access.grant`: выдать доступ руками и позвать рецензировать —
+// разные действия, и второе не должно тянуть за собой первое (PRD-52 раздел 14).
 router.post("/:id/review/invite", requirePermission("tests.review.invite"), async (req: Request, res: Response) => {
   const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
   if (!rows.length) return res.status(400).json({ error: "Некого приглашать" });
   try {
-    const test = await storage.getTest(req.params.id);
-    if (!test) return res.status(404).json({ error: "Тест не найден" });
-    if (!canGrantAccess(req.effectiveRoles ?? [], req.currentUser!.id, test)) {
-      return res.status(403).json({ error: "Forbidden" });
-    }
+    if (!(await ensureInviteScope(req, res))) return;
 
     const expiresAt = typeof req.body?.linkExpiresAt === "string"
       ? new Date(req.body.linkExpiresAt)
@@ -485,13 +637,10 @@ router.post("/:id/review/invite", requirePermission("tests.review.invite"), asyn
 
 // GET /api/tests/:id/review/reviewers — кто приглашён рецензировать этот тест.
 // Показывается на первой вкладке диалога: приглашённые, а не участники прохождения.
-router.get("/:id/review/reviewers", requirePermission("tests.access.grant"), async (req: Request, res: Response) => {
+// Кто может позвать, тот видит приглашённых.
+router.get("/:id/review/reviewers", requirePermission("tests.review.invite"), async (req: Request, res: Response) => {
   try {
-    const test = await storage.getTest(req.params.id);
-    if (!test) return res.status(404).json({ error: "Тест не найден" });
-    if (!canGrantAccess(req.effectiveRoles ?? [], req.currentUser!.id, test)) {
-      return res.status(403).json({ error: "Forbidden" });
-    }
+    if (!(await ensureInviteScope(req, res))) return;
 
     const grants = (await storage.getTestAccessGrants(req.params.id))
       .filter((grant) => grant.accessLevel === "review");
@@ -523,13 +672,10 @@ router.get("/:id/review/reviewers", requirePermission("tests.access.grant"), asy
 // DELETE /api/tests/:id/review/reviewers/:userId — отозвать доступ рецензента.
 // Снимается и грант, и все живые ссылки: оставить ссылку значило бы оставить дверь
 // открытой после отзыва. Комментарии человека остаются — это история приёмки.
-router.delete("/:id/review/reviewers/:userId", requirePermission("tests.access.grant"), async (req: Request, res: Response) => {
+// Кто может позвать, тот может и отозвать.
+router.delete("/:id/review/reviewers/:userId", requirePermission("tests.review.invite"), async (req: Request, res: Response) => {
   try {
-    const test = await storage.getTest(req.params.id);
-    if (!test) return res.status(404).json({ error: "Тест не найден" });
-    if (!canGrantAccess(req.effectiveRoles ?? [], req.currentUser!.id, test)) {
-      return res.status(403).json({ error: "Forbidden" });
-    }
+    if (!(await ensureInviteScope(req, res))) return;
     // Снимается только слот рецензирования: рабочий грант (`edit`/`assign`) рядом с
     // ним отзывают в панели доступа, а не здесь.
     await storage.removeTestAccessGrant(req.params.id, req.params.userId, "review");

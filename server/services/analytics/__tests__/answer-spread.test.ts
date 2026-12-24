@@ -37,6 +37,20 @@ describe("answerSpread — шкала", () => {
   });
 });
 
+describe("answerSpread — пропуск не выбор", () => {
+  // `Number(null)` и `Number("")` — ноль, и пропуск из выгрузки LMS читался выбором ПЕРВОГО варианта.
+  it.each(["single", "multiple", "scale"] as const)("%s: пустой ответ не становится первым вариантом", (type) => {
+    const spread = answerSpread({ type, options: GRADES, answers: [1, 1, null, null, "", undefined] });
+
+    expect(spread?.answered).toBe(2);
+    expect(spread?.options.map(o => o.share)).toEqual([0, 100, 0, 0]);
+  });
+
+  it("одни пропуски — разброса нет", () => {
+    expect(answerSpread({ type: "single", options: GRADES, answers: [null, ""] })).toBeNull();
+  });
+});
+
 describe("answerSpread — распределение баллов", () => {
   it("считает долю ОТДАННЫХ баллов, а не долю людей", () => {
     // Человек делит бюджет между несколькими утверждениями сразу, поэтому доли считаются от
@@ -90,8 +104,8 @@ describe("answerSpread — короткий ответ (PRD-57 FR-28x)", () => {
 
     expect(spread?.answered).toBe(4);
     expect(spread?.options).toEqual([
-      { label: "Ростехнадзор", share: 75 },
-      { label: "РТН", share: 25 },
+      { label: "Ростехнадзор", count: 3, share: 75 },
+      { label: "РТН", count: 1, share: 25 },
     ]);
   });
 
@@ -120,6 +134,20 @@ describe("answerSpread — короткий ответ (PRD-57 FR-28x)", () => {
   });
 });
 
+describe("answerSpread — число рядом с долей (блок 4, документ 6.2)", () => {
+  it("шкала: сколько человек выбрали градацию; невыбранная остаётся с нулём", () => {
+    const spread = answerSpread({ type: "scale", options: ["нет", "скорее", "да"], answers: [2, "2", 1, null] });
+    expect(spread?.options.map(o => o.count)).toEqual([0, 1, 2]);
+    expect(spread?.answered).toBe(3);
+  });
+
+  it("распределение: число — сумма баллов утверждения, а не ответивших", () => {
+    const spread = answerSpread({ type: "allocation", options: ["а", "б"], answers: [{ 0: 7, 1: 3 }, { 0: 4, 1: 6 }] });
+    expect(spread?.options).toMatchObject([{ label: "а", count: 11 }, { label: "б", count: 9 }]);
+    expect(spread?.answered).toBe(2);
+  });
+});
+
 describe("answerSpread — выбор", () => {
   const OPTIONS = ["Владелец ресурса", "Сам сотрудник", "Любой коллега"];
 
@@ -127,14 +155,15 @@ describe("answerSpread — выбор", () => {
     const spread = answerSpread({ type: "single", options: OPTIONS, answers: [0, 0, 2, "1"], correctIndices: [0] });
     expect(spread?.answered).toBe(4);
     expect(spread?.options).toEqual([
-      { label: "Владелец ресурса", share: 50, correct: true },
-      { label: "Сам сотрудник", share: 25, correct: false },
-      { label: "Любой коллега", share: 25, correct: false },
+      { label: "Владелец ресурса", count: 2, share: 50, correct: true },
+      { label: "Сам сотрудник", count: 1, share: 25, correct: false },
+      { label: "Любой коллега", count: 1, share: 25, correct: false },
     ]);
   });
 
   it("множественный выбор: доля людей, отметивших вариант, — в сумме больше ста", () => {
     const spread = answerSpread({ type: "multiple", options: OPTIONS, answers: [[0, 1], [0], [0, 2]], correctIndices: [0, 1] });
+    expect(spread?.options.map((option) => option.count)).toEqual([3, 1, 1]);
     expect(spread?.options.map((option) => option.share)).toEqual([100, 33.3, 33.3]);
     expect(spread?.options.map((option) => option.correct)).toEqual([true, true, false]);
   });
@@ -197,6 +226,8 @@ describe("answerSpread — числовое задание (PRD-57 FR-28ag)", ()
     const nan = spread?.options.find((o) => o.label === "не число");
     expect(nan).toBeTruthy();
     expect(nan?.share).toBeCloseTo(33.3, 0);
+    expect(nan?.count).toBe(1);
+    expect(spread?.options.reduce((sum, option) => sum + option.count, 0)).toBe(3);
     expect(spread?.answered).toBe(3);
   });
 
@@ -212,7 +243,7 @@ describe("answerSpread — числовое задание (PRD-57 FR-28ag)", ()
 
   it("текстовый набор по-прежнему сворачивается по написаниям", () => {
     const spread = answerSpread({ type: "short", options: [], answers: ["РТН", "ртн"] });
-    expect(spread?.options).toEqual([{ label: "РТН", share: 100 }]);
+    expect(spread?.options).toEqual([{ label: "РТН", count: 2, share: 100 }]);
   });
 });
 
@@ -254,8 +285,8 @@ describe("answerSpread — пометка «засчитано» (Э4а)", () =>
   it("строка текста помечается правилами задания", () => {
     const spread = answerSpread({ type: "short", options: [], answers: ["декларация", "уведомление", "Декларация"], rules });
     expect(spread?.options).toEqual([
-      { label: "декларация", share: 66.7, correct: true },
-      { label: "уведомление", share: 33.3, correct: false },
+      { label: "декларация", count: 2, share: 66.7, correct: true },
+      { label: "уведомление", count: 1, share: 33.3, correct: false },
     ]);
   });
 
@@ -267,7 +298,7 @@ describe("answerSpread — пометка «засчитано» (Э4а)", () =>
   it("у числа засчитанные значения — отдельной строкой, первой", () => {
     const numeric = { answerKind: "number" as const, join: "any" as const, rules: [{ kind: "number" as const, op: "eq" as const, value: 3 }] };
     const spread = answerSpread({ type: "short", options: [], answers: ["3", "3", "5", "10"], answerKind: "number", rules: numeric });
-    expect(spread?.options[0]).toEqual({ label: "3", share: 50, correct: true });
+    expect(spread?.options[0]).toEqual({ label: "3", count: 2, share: 50, correct: true });
     expect(spread?.options.slice(1).every(option => option.correct === false)).toBe(true);
   });
 });

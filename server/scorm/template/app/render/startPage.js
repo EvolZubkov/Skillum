@@ -135,7 +135,7 @@ function buildScormStartContext() {
     !TEST_DATA.timeLimitMinutes &&
     TEST_DATA.mode !== 'adaptive' &&
     pendingCount > 0 &&
-    !isSessionStale(pendingSession)
+    !isReturnTermExpired(pendingSession)
   );
 
   return window.TBTemplate.buildStartState({

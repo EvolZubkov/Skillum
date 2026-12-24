@@ -11,6 +11,7 @@ import type { BreakdownItem } from "@shared/breakdown/types";
 import type { AttemptDetailOutcome } from "./attempts";
 import { sendAttemptProtocol } from "../../services/analytics/attempt-protocol";
 import { indicatorValuesOf } from "../../services/analytics/indicator-values";
+import { lmsDurationOf } from "../../services/analytics/observations";
 
 const router = Router();
 
@@ -164,9 +165,14 @@ export async function loadScormAttemptDetail(req: Request, attemptId: string): P
     const topics = (await storage.getTopics()) as Array<{ id: string; name: string; code?: string | null }>;
     const topicNameById = new Map(topics.map((t) => [t.id, t.name] as const));
 
-    const duration = attempt.startedAt && attempt.finishedAt
-      ? (new Date(attempt.finishedAt).getTime() - new Date(attempt.startedAt).getTime()) / 1000
+    const durationMs = attempt.startedAt && attempt.finishedAt
+      ? lmsDurationOf({
+        origin: attempt.origin,
+        startedAt: new Date(attempt.startedAt),
+        finishedAt: new Date(attempt.finishedAt),
+      })
       : null;
+    const duration = durationMs === null ? null : durationMs / 1000;
 
     const topicResultsMap = new Map<string, {
       topicId: string;

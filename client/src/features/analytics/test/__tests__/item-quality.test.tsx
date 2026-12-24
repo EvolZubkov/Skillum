@@ -14,15 +14,21 @@ import { ItemQualityPanel, type ItemQualityRow, type ItemQualityView } from "../
 import { termOrText } from "./term-text";
 
 function row(over: Partial<ItemQualityRow> & Pick<ItemQualityRow, "questionId">): ItemQualityRow {
+  const observations = over.observations ?? 150;
+  const coefficientConfidence = over.coefficientConfidence ?? "reliable";
   return {
-    observations: 150,
+    observations,
+    // Same sample for both coefficients unless a test says otherwise.
+    itemRestPassages: observations,
+    itemRestGap: coefficientConfidence === "insufficient" ? "fewPassages" : over.itemRest === null ? "flatScore" : null,
+    itemRestConfidence: coefficientConfidence,
     difficulty: 0.55,
     correctedDifficulty: 0.4,
     itemRest: 0.35,
     discrimination: 0.42,
     declaredDifficulty: null,
     difficultyConfidence: "reliable",
-    coefficientConfidence: "reliable",
+    coefficientConfidence,
     flags: { tooHard: false, tooEasy: false, negativeDiscrimination: false, atChanceLevel: false },
     timingFlags: { rushed: false, slow: false },
     prompt: "Вопрос",
@@ -88,11 +94,11 @@ describe("ItemQualityPanel — прогноз длины (FR-22)", () => {
   });
 
   // План сверки 5.7: статьи эскиза, которых не хватало.
-  it("в «Терминах» есть корреляция с остатком, обратный пункт и дистрактор", async () => {
+  it("в «Терминах» есть корреляция с баллом теста, обратный пункт и дистрактор", async () => {
     render(<ItemQualityPanel view={view()} />);
     await userEvent.click(screen.getByRole("button", { name: "Термины" }));
 
-    for (const term of ["Корреляция с остатком", "Обратный пункт", "Дистрактор"]) {
+    for (const term of ["Корреляция с баллом теста", "Обратный пункт", "Дистрактор"]) {
       expect(screen.getByText(termOrText(term))).toBeTruthy();
     }
     expect(screen.getByText(termOrText(/называют реверсированием/))).toBeTruthy();
@@ -127,7 +133,7 @@ describe("ItemQualityPanel", () => {
 
     expect(screen.getByText(termOrText("Сильные ошибаются чаще"))).toBeTruthy();
     // Числа под заголовком — основание признака: сам он причины не называет.
-    expect(screen.getByText(termOrText(/вероятна ошибка в ключе: r = .?0,21, D = .?0,14/))).toBeTruthy();
+    expect(screen.getByText(termOrText(/вероятна ошибка в ключе: r = .?0,21 по теме, D = .?0,14 по всему тесту/))).toBeTruthy();
   });
 
   it("у задания с малой выборкой трудность видна, а коэффициент — нет", () => {
@@ -154,7 +160,8 @@ describe("ItemQualityPanel", () => {
       items: [row({ questionId: "q1", itemRest: null, discrimination: null })],
     })} />);
 
-    expect(screen.getAllByText(termOrText("—")).length).toBeGreaterThan(0);
+    // Причина стоит под прочерком (документ заказчика, 6.4).
+    expect(screen.getByText("балл у всех одинаковый")).toBeTruthy();
   });
 
   it("причину отсутствия надёжности называет словами", () => {
@@ -173,9 +180,18 @@ describe("ItemQualityPanel", () => {
     expect(screen.queryByText(termOrText("только первая попытка"))).toBeNull();
   });
 
-  it("по всем попыткам предупреждает тегом «все попытки»", () => {
-    render(<ItemQualityPanel view={view({ attempts: "all" })} />);
-    expect(screen.getAllByText(termOrText("все попытки")).length).toBeGreaterThan(0);
+  it("повторные попытки: баннер с числами выборки; без повторных — ничего", () => {
+    const { rerender } = render(<ItemQualityPanel view={view({
+      attempts: "all", repeated: { participants: 64, passages: 142, total: 486 },
+    })} onRestoreFirstAttempt={() => {}} />);
+
+    expect(screen.getByText("64 участника прошли тест больше одного раза")).toBeTruthy();
+    expect(screen.getByText(/^Учтены все 142 их прохождения из 486\./)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Оставить только первую попытку" })).toBeTruthy();
+
+    rerender(<ItemQualityPanel view={view({ attempts: "all", repeated: null })} onRestoreFirstAttempt={() => {}} />);
+    expect(screen.queryByText(/больше одного раза/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Оставить только первую попытку" })).toBeNull();
   });
 
   // План сверки 5.4: единица строки — прохождения, как в эскизе и в подписи надёжности.
@@ -494,9 +510,26 @@ describe("ItemQualityPanel — сортировка колонок (FR-48a)", ()
     expect(order()).toEqual(["Вопрос В", "Вопрос Б", "Вопрос А", "Вопрос Г"]);
   });
 
-  it("все пять колонок помечены сортируемыми", () => {
+  it("все колонки с величинами помечены сортируемыми", () => {
     render(<ItemQualityPanel view={view({ items })} />);
-    expect(document.querySelectorAll(".ou-grid__th.is-sortable")).toHaveLength(5);
+    expect(document.querySelectorAll(".ou-grid__th.is-sortable")).toHaveLength(4);
+  });
+
+  it("N стоит под трудностью и рядом с дискриминативностью, отдельной колонки «n» нет", () => {
+    render(<ItemQualityPanel view={view({ items: [row({ questionId: "q", prompt: "Вопрос А", observations: 268, itemRestPassages: 190 })] })} />);
+    expect(screen.queryByText(termOrText("n"))).toBeNull();
+    expect(screen.getByText("N = 268")).toBeTruthy();
+    expect(screen.getByText("0,35 (N = 190)")).toBeTruthy();
+  });
+
+  it("плитка считает вопросы по N дискриминативности, а не по предъявлениям", () => {
+    render(<ItemQualityPanel view={view({ items: [
+      row({ questionId: "a" }),
+      row({ questionId: "b", itemRestPassages: 64, itemRestConfidence: "tentative" }),
+    ] })} />);
+    const tile = screen.getByText(termOrText("Вопросов с надёжной оценкой")).closest(".ou-card") as HTMLElement;
+    expect(within(tile).getByText("1")).toBeTruthy();
+    expect(within(tile).getByText("N не меньше 100")).toBeTruthy();
   });
 
   it("трудность сортируется по значению, пустое — последним в обоих направлениях", async () => {
@@ -508,16 +541,9 @@ describe("ItemQualityPanel — сортировка колонок (FR-48a)", ()
     expect(order()).toEqual(["Вопрос А", "Вопрос В", "Вопрос Б", "Вопрос Г"]);
   });
 
-  it("n сортируется по числу наблюдений", async () => {
-    render(<ItemQualityPanel view={view({ items })} />);
-
-    await clickHeader("n");
-    expect(order()).toEqual(["Вопрос Г", "Вопрос Б", "Вопрос В", "Вопрос А"]);
-  });
-
   it("«Что не так» возвращает порядок подозрения, обратное направление — от спокойных к тревожным", async () => {
     render(<ItemQualityPanel view={view({ items })} />);
-    await clickHeader("n");
+    await clickHeader("Трудность");
 
     await clickHeader("Что не так");
     expect(order()).toEqual(["Вопрос В", "Вопрос Б", "Вопрос А", "Вопрос Г"]);
@@ -536,13 +562,13 @@ describe("ItemQualityPanel — сортировка колонок (FR-48a)", ()
 describe("ItemQualityPanel — ориентировочные коэффициенты (FR-38)", () => {
   const NEG = { tooHard: false, tooEasy: false, negativeDiscrimination: true, atChanceLevel: false };
 
-  it("задание без признака помечено «Ориентировочно» с числом наблюдений, как в эскизе", () => {
+  it("задание без признака помечено «Ориентировочно» рядом с коэффициентом, как в эскизе", () => {
     render(<ItemQualityPanel view={view({
       items: [row({ questionId: "q1", prompt: "Вопрос 1", observations: 44, coefficientConfidence: "tentative" })],
     })} />);
 
-    expect(screen.getByText(termOrText("Ориентировочно"))).toBeTruthy();
-    expect(screen.getByText(termOrText("44 наблюдения"))).toBeTruthy();
+    expect(screen.getAllByText(termOrText("Ориентировочно"))).toHaveLength(1);
+    expect(screen.getByText("0,35 (N = 44)")).toBeTruthy();
   });
 
   it("у задания с признаком признак главный, а оговорка — в числах под ним", () => {
@@ -624,7 +650,7 @@ describe("ItemQualityPanel — данных мало на уровне тест�
     render(<ItemQualityPanel view={thinView()} />);
 
     expect(screen.getByText(termOrText("Данных пока мало: собрано 18 прохождений"))).toBeTruthy();
-    expect(screen.getByText(termOrText(/Дискриминативность считается с 30 наблюдений на вопрос, надёжность теста — с 30 прохождений\. Трудность показывается с 10 наблюдений\./))).toBeTruthy();
+    expect(screen.getByText(termOrText(/Дискриминативность считается с 30 прохождений на вопрос, надёжность теста — с 30 прохождений\. Трудность показывается с 10 наблюдений\./))).toBeTruthy();
   });
 
   it("плиток нет: считать их не из чего", () => {
@@ -715,7 +741,7 @@ describe("ItemQualityPanel — отрицательная дискриминат
 
     expect(screen.getByText(termOrText("Сильные ошибаются чаще"))).toBeTruthy();
     // Формулировка — дословно из спеки: причина-догадка и числа, на которых она стоит.
-    expect(screen.getByText(termOrText(/^вероятна ошибка в ключе: r = .?0,21, D = .?0,14$/))).toBeTruthy();
+    expect(screen.getByText(termOrText(/^вероятна ошибка в ключе: r = .?0,21 по теме, D = .?0,14 по всему тесту$/))).toBeTruthy();
   });
 });
 
@@ -736,7 +762,7 @@ describe("ItemQualityPanel — «Сильные и слабые отвечают
     })} />);
 
     expect(screen.getByText(termOrText("Сильные и слабые отвечают одинаково"))).toBeTruthy();
-    expect(screen.getByText(termOrText("r = 0,11, D = 0,08"))).toBeTruthy();
+    expect(screen.getByText(termOrText("r = 0,11 по теме, D = 0,08 по всему тесту"))).toBeTruthy();
   });
 
   it("без индекса крайних групп подпись называет только r, без прочерка", () => {
@@ -744,7 +770,7 @@ describe("ItemQualityPanel — «Сильные и слабые отвечают
       items: [row({ questionId: "q1", itemRest: 0.11, discrimination: null, flags: WEAK })],
     })} />);
 
-    expect(screen.getByText(termOrText("r = 0,11"))).toBeTruthy();
+    expect(screen.getByText(termOrText("r = 0,11 по теме"))).toBeTruthy();
   });
 
   it("порядок FR-48: дефекты, эвристика, слабая дискриминативность, время и трудность", () => {
@@ -801,7 +827,7 @@ describe("ItemQualityPanel — «Сильные и слабые отвечают
       row({ questionId: "q1", observations: 44, coefficientConfidence: "tentative", itemRest: 0.11, discrimination: 0.08, flags: WEAK }),
     ] })} />);
 
-    expect(screen.getByText(termOrText(/r = 0,11, D = 0,08 · ориентировочно, 44 наблюдения/))).toBeTruthy();
+    expect(screen.getByText(termOrText(/r = 0,11 по теме, D = 0,08 по всему тесту · ориентировочно, 44 наблюдения/))).toBeTruthy();
   });
 });
 
@@ -825,12 +851,11 @@ describe("ItemQualityPanel — подсказки терминов (FR-14b)", ()
 
     expectHint("Что не так", "Что не так с вопросом — по числам этой же строки; пусто, если по ним всё в порядке. Сортировка — по силе подозрения, от прямых дефектов к спокойным вопросам.");
     expectHint("Трудность", "Средняя доля набранного балла: 0 — не решил никто, 1 — решили все. Приемлемо 0,20 — 0,80; выше 0,90 вопрос ничего не отсеивает.");
-    expectHint("Дискриминативность", "Отделяет ли вопрос сильных от слабых: корреляция балла за него с баллом за остальные вопросы формы. Хорошо от 0,30, отрицательная — почти всегда ошибка в ключе.");
-    expectHint("n", "Сколько участников выборки видели этот вопрос. Коэффициенты считаются с 30 наблюдений, надёжными становятся со 100.");
+    expectHint("Дискриминативность", "Корреляция балла за вопрос с баллом за остальные вопросы этой же темы. N — число прохождений в расчёте: в них участнику выдали не меньше трёх вопросов темы. Хорошо от 0,30, отрицательная — почти всегда ошибка в ключе.");
     expectHint("Надёжность (альфа)", "Насколько согласованно вопросы теста меряют одно и то же. От 0,70 — приемлемо, от 0,80 — хорошо; ниже итоговый балл заметно зависит от случая.");
     expectHint("Ошибка измерения", "На сколько процентных пунктов балл участника может отклониться от его истинного уровня. Интервал вокруг балла — ±1,96 ошибки: в нём с вероятностью 95 % лежит истинный уровень.");
     expectHint("Под подозрением", "Сколько вопросов получили отметку в колонке «Что не так». Их стоит проверить первыми.");
-    expectHint("Вопросов с надёжной оценкой", "Сколько вопросов набрали 100 наблюдений и больше: их коэффициенты устойчивы. У остальных числа ориентировочные или ещё не считаются.");
+    expectHint("Вопросов с надёжной оценкой", "У скольких вопросов дискриминативность посчитана по 100 прохождениям и больше: она устойчива.");
   });
 
   it("при малой выборке у «Состояния» своё толкование", () => {
@@ -845,7 +870,7 @@ describe("ItemQualityPanel — подсказки терминов (FR-14b)", ()
   it("заголовки числовых колонок стоят по центру — как и их значения (правило 2026-10-03)", () => {
     render(<ItemQualityPanel view={view()} />);
 
-    for (const term of ["Трудность", "Дискриминативность", "n"]) {
+    for (const term of ["Трудность", "Дискриминативность"]) {
       const header = screen.getAllByText(termOrText(term)).find(el => el.closest(".ou-grid__th"))!;
       expect(header.closest(".ou-grid__th--center"), term).toBeTruthy();
     }
@@ -873,11 +898,11 @@ describe("ItemQualityPanel — таблица", () => {
     expect(document.querySelector(".ou-grid__footer")).toBeNull();
   });
 
-  it("раскладка фиксированная: таблица помечена и колонок шесть, с меню", () => {
+  it("раскладка фиксированная: таблица помечена и колонок пять, с меню", () => {
     render(<ItemQualityPanel view={view()} />);
 
     expect(document.querySelector(".ou-grid.tb-psy-grid")).toBeTruthy();
-    expect(screen.getAllByRole("columnheader")).toHaveLength(6);
+    expect(screen.getAllByRole("columnheader")).toHaveLength(5);
   });
 });
 
@@ -1000,13 +1025,12 @@ describe("ItemQualityPanel — вопрос ещё не выдавался", () 
   };
   const rowOf = (prompt: string) => screen.getByText(termOrText(prompt)).closest("tr") as HTMLElement;
 
-  it("строка говорит «Вопрос ещё не выдавался», числа — «нет наблюдений», n = 0", () => {
+  it("строка говорит «Вопрос ещё не выдавался», числа — «нет наблюдений»", () => {
     render(<ItemQualityPanel view={view({ items })} />);
     const tr = rowOf("Вопрос Я");
 
     expect(within(tr).getByText(termOrText("Вопрос ещё не выдавался"))).toBeTruthy();
     expect(within(tr).getAllByText(termOrText("нет наблюдений"))).toHaveLength(2);
-    expect(within(tr).getByText(termOrText("0"))).toBeTruthy();
     expect(within(tr).queryByText(termOrText("Мало данных"))).toBeNull();
   });
 
@@ -1014,7 +1038,7 @@ describe("ItemQualityPanel — вопрос ещё не выдавался", () 
     render(<ItemQualityPanel view={view({ items })} />);
     expect(order().at(-1)).toBe("Вопрос Я");
 
-    for (const column of ["Вопрос", "Что не так", "Трудность", "Дискриминативность", "n"]) {
+    for (const column of ["Вопрос", "Что не так", "Трудность", "Дискриминативность"]) {
       await clickHeader(column);
       expect(order().at(-1), `${column}, первое нажатие`).toBe("Вопрос Я");
       await clickHeader(column);
@@ -1065,5 +1089,26 @@ describe("ItemQualityPanel — вопрос ещё не выдавался", () 
     expect(screen.getAllByRole("menuitem").map(item => item.textContent)).toEqual([
       "Открыть вопрос в теме", "Исключить из выдачи…",
     ]);
+  });
+});
+
+describe("ItemQualityPanel — a question nobody grades", () => {
+  const essay = row({
+    questionId: "essay", prompt: "Развёрнутый ответ", observations: 0, difficulty: null, itemRest: null,
+    discrimination: null, difficultyConfidence: "insufficient", coefficientConfidence: "insufficient", notGraded: true,
+  });
+
+  it("says «не применимо» in both columns and promises no number", () => {
+    render(<ItemQualityPanel view={view({ items: [row({ questionId: "q1" }), essay] })} />);
+    const line = screen.getByText("Развёрнутый ответ").closest("tr") as HTMLElement;
+    expect(within(line).getAllByText("не применимо")).toHaveLength(2);
+    expect(within(line).queryByText(/мало данных/i)).toBeNull();
+    expect(within(line).queryByText(/нужно/i)).toBeNull();
+  });
+
+  it("with few passages the state column does not ask for more either", () => {
+    const sample = { respondents: 12, responses: 24, bySource: { web: 12 }, unknownVersionShare: 0 };
+    render(<ItemQualityPanel view={view({ items: [essay], sample })} />);
+    expect(within(screen.getByText("Развёрнутый ответ").closest("tr") as HTMLElement).queryByText(/Нужно ещё/)).toBeNull();
   });
 });

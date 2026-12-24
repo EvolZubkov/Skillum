@@ -16,11 +16,10 @@
  * поднимается выше импортов), а сюда приходит уже подменённое хранилище.
  */
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { topics, questions, users, testAssignments } from "@shared/schema";
 import type { Scenario } from "@shared/sim/contract";
 import type { Harness } from "../it/db-harness";
+import { SCROLL_SCENARIO } from "../helpers/sim-runs";
 import { storage } from "../../server/storage";
 import { testSettingsService } from "../../server/services/test-settings";
 
@@ -37,10 +36,12 @@ export const KEY_SC1 = `scenario:${SC_1}`;
 export const KEY_SC2 = `scenario:${SC_2}`;
 export const LEARNER_ID = "learner-parity";
 
-/** The reference quest of the contract — a real scenario, so `/finish` can replay its protocol. */
-export const EXAMPLE_SCENARIO = JSON.parse(
-  readFileSync(resolve(process.cwd(), "tests/fixtures/sim/scenario-v1.json"), "utf8"),
-) as Scenario;
+/**
+ * The reference scenario of the contract, the full one with menus and focus (stage Э6) — a real one,
+ * so `/finish` can replay its protocol, keyboard and menu steps included. Since step 10 it carries the scrolling
+ * directory list (`withScrollList`): a run that scrolls is replayed by both hosts, and every other run plays as before.
+ */
+export const EXAMPLE_SCENARIO: Scenario = SCROLL_SCENARIO;
 
 /** What a passage varies. Everything else is the same fixture for every passage. */
 export interface FixtureOptions {

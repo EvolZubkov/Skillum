@@ -7,6 +7,7 @@ import { sendPasswordResetEmail } from "../email";
 import { maskEmail } from "../utils/mask-email";
 import { logger, audit, requestContext } from "../logger";
 import { config, appBaseUrl } from "../config";
+import { isBlockedStatus } from "@shared/users/deleted-user";
 import "../middleware/magic-scope";
 
 const router = Router();
@@ -49,7 +50,7 @@ router.post("/login", async (req, res) => {
       return res.status(401).json({ error: "Invalid credentials" });
     }
 
-    if (user.status === "inactive") {
+    if (isBlockedStatus(user.status)) {
       logger.warn(`Login blocked - account inactive: ${email} from ${ip}`, "auth");
       return res.status(403).json({ error: "Account is deactivated. Please contact administrator." });
     }
@@ -159,7 +160,7 @@ router.get("/me", async (req, res) => {
       return res.status(401).json({ error: "User not found" });
     }
 
-    if (user.status === "inactive") {
+    if (isBlockedStatus(user.status)) {
       req.session.destroy(() => {});
       return res.status(403).json({ error: "Account is deactivated" });
     }

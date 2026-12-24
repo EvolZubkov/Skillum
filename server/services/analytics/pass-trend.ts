@@ -6,8 +6,9 @@
  * частокол из единиц и нулей. Месяц — та единица, в которой об обучении и говорят: «после
  * мартовской правки стали сдавать хуже».
  *
- * Месяц без прохождений в линии не рисуется: ноль сдавших там, где никто не проходил, читается
- * как провал, которого не было. Пропуск в линии честнее выдуманной точки.
+ * Месяц без прохождений между первым и последним НАЗВАН, но доли у него нет: прохождений ноль —
+ * это правда, а ноль сдавших там, где никто не проходил, читался бы как провал. Пропусти такой
+ * месяц — и ось выглядит сплошной там, где был перерыв.
  */
 
 import type { Observation } from "./observations";
@@ -25,6 +26,8 @@ export interface PassTrendPoint {
   attempts: number;
   /** Сколько из них получили вердикт: только они в знаменателе доли сдавших. */
   judged: number;
+  /** Сколько из судимых сдали. */
+  passed: number;
   /** Доля сдавших среди судимых; `null` — судить было нечего. */
   passRate: number | null;
 }
@@ -43,6 +46,12 @@ function monthOf(date: Date): string {
 function labelOf(key: string): string {
   const [year, month] = key.split("-");
   return `${MONTHS[Number(month) - 1] ?? month} ${year}`;
+}
+
+/** Следующий месяц после `ГГГГ-ММ`. */
+function nextMonth(key: string): string {
+  const [year, month] = key.split("-").map(Number);
+  return monthOf(new Date(Date.UTC(year, month, 1)));
 }
 
 /**
@@ -69,13 +78,19 @@ export function passTrendByMonth(
     months.set(key, point);
   }
 
-  return [...months.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([key, point]) => ({
+  const keys = [...months.keys()].sort();
+  const last = keys[keys.length - 1];
+  const out: PassTrendPoint[] = [];
+  for (let key = keys[0]; key !== undefined && key <= last; key = nextMonth(key)) {
+    const { attempts, judged, passed } = months.get(key) ?? { attempts: 0, judged: 0, passed: 0 };
+    out.push({
       key,
       label: labelOf(key),
-      attempts: point.attempts,
-      judged: point.judged,
-      passRate: point.judged > 0 ? (point.passed / point.judged) * 100 : null,
-    }));
+      attempts,
+      judged,
+      passed,
+      passRate: judged > 0 ? (passed / judged) * 100 : null,
+    });
+  }
+  return out;
 }

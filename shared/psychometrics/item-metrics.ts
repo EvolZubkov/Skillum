@@ -132,6 +132,63 @@ export function itemRestCorrelation(
   return pearson(itemValues, restValues);
 }
 
+/** An answer with the points the question could bring in that passage. */
+export interface PricedResponse extends ItemResponse {
+  /** Maximum points; zero — the question is worth nothing and measures nothing. */
+  possible: number;
+}
+
+/** Discrimination of a question inside its topic. */
+export interface TopicRest {
+  /** The correlation; `null` — fewer than two passages, or one of the two sides has no spread. */
+  r: number | null;
+  /** Passages the correlation stands on: N of the document. */
+  passages: number;
+}
+
+/** Graded questions of the topic a passage must contain, the question itself included. */
+export const TOPIC_QUESTIONS_MIN = 3;
+
+/**
+ * Discrimination of a question inside its topic (customer document, 6.3).
+ *
+ * The share of points for the question against the share of points the same passage earned for the
+ * OTHER questions of the topic. Two things differ from {@link itemRestCorrelation}, which scales
+ * still use. The rest is earned points over possible points, so an expensive question weighs more.
+ * And a passage counts only when it contains {@link TOPIC_QUESTIONS_MIN} graded questions of the
+ * topic: against a single neighbour the «rest» is one answer, not a knowledge of the topic.
+ *
+ * @param itemId the question
+ * @param responses answers to the questions of ONE topic — the caller has already chosen them
+ * @returns the coefficient and the number of passages it stands on
+ */
+export function topicRestCorrelation(itemId: string, responses: readonly PricedResponse[]): TopicRest {
+  const byPassage = new Map<string, { item: number | null; questions: number; earned: number; possible: number }>();
+  for (const response of responses) {
+    if (response.ratio === null || !(response.possible > 0)) continue;
+    let row = byPassage.get(response.respondentId);
+    if (!row) {
+      row = { item: null, questions: 0, earned: 0, possible: 0 };
+      byPassage.set(response.respondentId, row);
+    }
+    row.questions += 1;
+    if (response.itemId === itemId) row.item = response.ratio;
+    else {
+      row.earned += response.ratio * response.possible;
+      row.possible += response.possible;
+    }
+  }
+
+  const items: number[] = [];
+  const rests: number[] = [];
+  for (const row of byPassage.values()) {
+    if (row.item === null || row.questions < TOPIC_QUESTIONS_MIN) continue;
+    items.push(row.item);
+    rests.push(row.earned / row.possible);
+  }
+  return { r: pearson(items, rests), passages: items.length };
+}
+
 /** Крайние группы задания: сколько человек в каждой и какая в них трудность. */
 export interface ExtremeGroups {
   /** Доля выборки в каждой группе — 27 % по Келли. */

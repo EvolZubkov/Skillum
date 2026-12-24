@@ -77,6 +77,39 @@ describe("POST /api/media/upload", () => {
     expect(storageMock.createMediaAsset).not.toHaveBeenCalled();
   });
 
+  it("a font of a scenario: recognised by its bytes, stored under the type they name (plan Э4, Э4-10)", async () => {
+    storageMock.findMediaAssetByOwnerChecksum.mockResolvedValue(undefined);
+    storageMock.createMediaAsset.mockResolvedValue({ id: "font-1", mimeType: "font/woff2", byteSize: 8 });
+
+    const res = await request(makeApp("author-1"))
+      .post("/api/media/upload")
+      .attach("file", Buffer.from("wOF2rest", "latin1"), { filename: "Golos-Text-Bold.woff2", contentType: "application/octet-stream" });
+
+    expect(res.status).toBe(200);
+    expect(res.body.url).toBe("/api/media/font-1");
+    expect(storageMock.createMediaAsset).toHaveBeenCalledWith(expect.objectContaining({ mimeType: "font/woff2", kind: "document" }));
+  });
+
+  it("a file named as a font but not one is refused, and nothing is stored", async () => {
+    const res = await request(makeApp("author-1"))
+      .post("/api/media/upload")
+      .attach("file", Buffer.from("<svg/>"), { filename: "fake.ttf", contentType: "font/ttf" });
+
+    expect(res.status).toBe(415);
+    expect(storeMock.putFile).not.toHaveBeenCalled();
+    expect(storageMock.createMediaAsset).not.toHaveBeenCalled();
+  });
+
+  it("a font over 1 MB is refused", async () => {
+    const big = Buffer.concat([Buffer.from("wOF2", "latin1"), Buffer.alloc(1024 * 1024)]);
+    const res = await request(makeApp("author-1"))
+      .post("/api/media/upload")
+      .attach("file", big, { filename: "big.woff2", contentType: "font/woff2" });
+
+    expect(res.status).toBe(413);
+    expect(storeMock.putFile).not.toHaveBeenCalled();
+  });
+
   it("accepts a PDF as a document", async () => {
     storageMock.findMediaAssetByOwnerChecksum.mockResolvedValue(undefined);
     storageMock.createMediaAsset.mockResolvedValue({ id: "asset-2", mimeType: "application/pdf", byteSize: 5 });

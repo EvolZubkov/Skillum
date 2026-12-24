@@ -1,0 +1,677 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+    Wireframe: удаление пользователя суперадминистратором.
+    Дизайн docs/specs/2026-12-23-user-deletion-design.md, план docs/plans/PLAN_user_deletion.md, задача 1.
+
+    Основа — client/src/pages/author/users.tsx как есть и утверждённые эскизы
+    approved/org-users-profile.html (список, окно правки) и approved/test-delete-lms-impact.html
+    (окно удаления с подтверждением вводом). Дельта:
+      1. меню строки — пункт «Удалить пользователя…» последним, только у суперадмина;
+      2. окно правки — кнопка «Удалить пользователя» слева в подвале;
+      3. новое окно удаления: передача владения, что снимется, что останется, подтверждение почтой;
+      4. места истории — подпись «Удалённый пользователь».
+    Преамбулы состояний, пояснения и DS Mapping — ПОД холстом, в блоке .wf-doc.
+    -->
+    <title>Удаление пользователя — Пользователи</title>
+    <link rel="stylesheet" href="/docs/wireframes/prd7-shared.css" />
+    <link rel="stylesheet" href="/docs/wireframes/ds/wf-utils.css" />
+    <link rel="stylesheet" href="/client/src/styles/vendor/skillum-ds.css" />
+    <link rel="stylesheet" href="/client/src/styles/tb-components.css" />
+    <script defer src="/docs/wireframes/prd7-shared.js"></script>
+    <style>
+      .wf-sprite { display: none; }
+
+      /* Раскладка существующего экрана — из approved/org-users-profile.html без изменений. */
+      .tb-page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--ou-space-4); }
+      .tb-page-head__act { display: flex; gap: var(--ou-space-2); flex-shrink: 0; }
+      .tb-filters { display: flex; gap: var(--ou-space-4); align-items: flex-end; flex-wrap: wrap; }
+      .tb-filters__search { flex: 1; min-width: var(--wf-size-240); }
+      .tb-cell-stack { display: flex; align-items: center; gap: var(--ou-space-2); }
+
+      /* Каркас эскиза: окна и панели заперты внутри своего состояния. */
+      .wf-state[data-overlay] { position: relative; min-height: var(--wf-size-1200); }
+      .wf-state > .ou-drawer-root { position: absolute; top: var(--wf-nav-offset); bottom: 0; }
+      .wf-state > .ou-drawer-root > .ou-drawer { height: 100%; max-height: none; }
+      .wf-state > .ou-modal-root { position: absolute; top: var(--wf-nav-offset); bottom: 0; }
+
+      /* Каркас эскиза: открытое меню строки в потоке таблицы. В коде — MenuTrigger. */
+      .wf-kebab { position: relative; display: flex; justify-content: flex-end; }
+      .wf-rowmenu { position: absolute; top: 100%; right: 0; z-index: 60; min-width: var(--wf-size-240); }
+
+      /* Каркас эскиза: первая кнопка подвала прижата влево. В коде — Cluster justify="between". */
+      .wf-foot-start { margin-right: auto; }
+
+      /* Блок подтверждения вводом — дословно из approved/test-delete-lms-impact.html. */
+      .wf-typed-confirm__label { font: var(--ou-text-body-s); font-weight: 500; display: block; margin-bottom: var(--ou-space-2); color: var(--ou-fg-default); }
+      .wf-typed-confirm__name-block { background: var(--ou-bg-muted); padding: var(--ou-space-2) var(--ou-space-3); border-radius: var(--ou-radius-s); margin-bottom: var(--ou-space-2); font: var(--ou-text-body-s); font-weight: 600; word-break: break-all; color: var(--ou-fg-default); user-select: all; }
+      .wf-typed-confirm__hint { font: var(--ou-text-caption); color: var(--ou-fg-muted); margin-top: var(--ou-space-1); }
+
+      /* Колонки чисел и исхода — по центру и заголовок, и значения (из approved/analytics-attempts-filter.html). */
+      .ou-grid__table th.wf-c .ou-grid__th { justify-content: center; text-align: center; }
+      .ou-grid__table tbody td.wf-c, .ou-grid__table tbody td.is-numeric.wf-c { text-align: center; }
+
+      .wf-doc { padding: var(--ou-space-6) var(--ou-space-4) var(--ou-space-10); max-width: var(--wf-size-960); margin: 0 auto; }
+    </style>
+  </head>
+  <body class="ou ou--light ou--normal">
+    <svg class="wf-sprite" xmlns="http://www.w3.org/2000/svg">
+      <!-- lucide: search, chevron-down, ellipsis, plus, upload, x, pencil, key-round, rotate-ccw, user-x, trash-2, triangle-alert, circle-alert -->
+      <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></symbol>
+      <symbol id="i-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9" /></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" /></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /><path d="M12 5v14" /></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></symbol>
+      <symbol id="i-pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z" /><path d="m15 5 4 4" /></symbol>
+      <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.59 18.41A2 2 0 0 0 2 19.83V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.17a2 2 0 0 0 1.42-.59l.81-.81a6.5 6.5 0 1 0-4.24-4.24z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></symbol>
+      <symbol id="i-rotate" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></symbol>
+      <symbol id="i-user-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="17" x2="22" y1="8" y2="13" /><line x1="22" x2="17" y1="8" y2="13" /></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /><line x1="10" x2="10" y1="11" y2="17" /><line x1="14" x2="14" y1="11" y2="17" /></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.46 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4" /><path d="M12 17h.01" /></symbol>
+      <symbol id="i-circle-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" /></symbol>
+    </svg>
+
+    <nav class="wf-nav" aria-label="Переключатель состояний эскиза">
+      <span class="wf-nav-title">Удаление пользователя:</span>
+      <button type="button" class="active" onclick="showState(this, 'menu')">1. меню строки</button>
+      <button type="button" onclick="showState(this, 'menu-blocked')">2. удалять нельзя</button>
+      <button type="button" onclick="showState(this, 'edit')">3. окно правки</button>
+      <button type="button" onclick="showState(this, 'dlg-owner')">4. окно: есть владение</button>
+      <button type="button" onclick="showState(this, 'dlg-plain')">5. окно: владения нет</button>
+      <button type="button" onclick="showState(this, 'dlg-error')">6. окно: отказ сервера</button>
+      <button type="button" onclick="showState(this, 'history')">7. после удаления</button>
+      <span class="wf-nav-sep"></span>
+      <button type="button" onclick="toggleTheme(this)">Dark</button>
+      <button type="button" onclick="toggleDensity(this)">Compact</button>
+    </nav>
+
+    <!-- ░░░ 1. СПИСОК: меню строки у суперадмина ░░░ -->
+    <div class="wf-state active" data-state="menu">
+      <div class="wf-page">
+        <div class="ou-stack ou-stack--gap-6">
+          <div class="tb-page-head">
+            <div class="ou-stack ou-stack--gap-1">
+              <h1 class="ou-text ou-text--display-s ou-text--w-bold">Пользователи</h1>
+              <p class="ou-text ou-text--body-m ou-text--tone-muted">Управление пользователями системы</p>
+            </div>
+            <div class="tb-page-head__act">
+              <button type="button" class="ou-btn ou-btn--secondary ou-btn--m"><span class="ou-btn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-upload" /></svg></span>Загрузить CSV</button>
+              <button type="button" class="ou-btn ou-btn--primary ou-btn--m"><span class="ou-btn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-plus" /></svg></span>Создать пользователя</button>
+            </div>
+          </div>
+
+          <div class="tb-filters">
+            <div class="ou-field ou-field--m ou-field--full tb-filters__search">
+              <div class="ou-field__box">
+                <span class="ou-field__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-search" /></svg></span>
+                <input class="ou-field__input" type="text" placeholder="Поиск по email или имени..." aria-label="Поиск по email или имени" />
+              </div>
+            </div>
+            <div class="ou-select ou-field--m">
+              <button type="button" class="ou-select__trigger" aria-label="Роль"><span class="ou-select__value">Все роли</span><svg class="ou-select__chev" width="14" height="14" aria-hidden="true"><use href="#i-chevron-down" /></svg></button>
+            </div>
+            <div class="ou-select ou-field--m">
+              <button type="button" class="ou-select__trigger" aria-label="Статус"><span class="ou-select__value">Все статусы</span><svg class="ou-select__chev" width="14" height="14" aria-hidden="true"><use href="#i-chevron-down" /></svg></button>
+            </div>
+            <div class="ou-select ou-field--m">
+              <button type="button" class="ou-select__trigger" aria-label="Вид учётной записи"><span class="ou-select__value">Все виды</span><svg class="ou-select__chev" width="14" height="14" aria-hidden="true"><use href="#i-chevron-down" /></svg></button>
+            </div>
+          </div>
+
+          <div class="ou-tbl ou-tbl--normal">
+            <table>
+              <thead>
+                <tr>
+                  <th><span class="ou-tbl__th-inner">Email</span></th>
+                  <th><span class="ou-tbl__th-inner">Имя</span></th>
+                  <th><span class="ou-tbl__th-inner">Роль</span></th>
+                  <th><span class="ou-tbl__th-inner">Статус</span></th>
+                  <th><span class="ou-tbl__th-inner">Последний вход</span></th>
+                  <th><span class="ou-tbl__th-inner">Создан</span></th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><span class="tb-cell-stack"><span class="ou-text ou-text--body-s ou-text--w-medium">i.petrov@severstal-service.ru</span></span></td>
+                  <td>
+                    <div class="ou-stack ou-stack--gap-1">
+                      <span class="ou-text ou-text--body-s">Петров Иван</span>
+                      <span class="ou-text ou-text--body-xs ou-text--tone-muted">Учебный центр · Методист</span>
+                    </div>
+                  </td>
+                  <td><span class="ou-tag ou-tag--neutral ou-tag--outline">Автор</span></td>
+                  <td><span class="ou-tag ou-tag--success">Активен</span></td>
+                  <td><span class="ou-text ou-text--body-s ou-text--tone-muted">12.12.2026, 09:41</span></td>
+                  <td><span class="ou-text ou-text--body-s ou-text--tone-muted">03.02.2026, 11:02</span></td>
+                  <td>
+                    <div class="wf-kebab">
+                      <button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Действия" aria-haspopup="menu" aria-expanded="true"><span class="ou-iconbtn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-more" /></svg></span></button>
+                      <div class="ou-menu ou-menu--sm wf-rowmenu" role="menu">
+                        <button type="button" class="ou-menu__item" role="menuitem" onclick="showState(null, 'edit')"><span class="ou-menu__item-ico"><svg width="16" height="16"><use href="#i-pencil" /></svg></span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Редактировать</span></span></button>
+                        <button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-ico"><svg width="16" height="16"><use href="#i-key" /></svg></span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Сбросить пароль</span></span></button>
+                        <div class="ou-menu__divider" role="separator"></div>
+                        <button type="button" class="ou-menu__item ou-menu__item--danger" role="menuitem"><span class="ou-menu__item-ico"><svg width="16" height="16"><use href="#i-user-x" /></svg></span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Заблокировать</span></span></button>
+                        <div class="ou-menu__divider" role="separator"></div>
+                        <button type="button" class="ou-menu__item ou-menu__item--danger" role="menuitem" onclick="showState(null, 'dlg-owner')"><span class="ou-menu__item-ico"><svg width="16" height="16"><use href="#i-trash" /></svg></span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Удалить пользователя…</span></span></button>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+                <tr>
+                  <td><span class="tb-cell-stack"><span class="ou-text ou-text--body-s ou-text--w-medium">m.kovaleva@severstal-service.ru</span></span></td>
+                  <td>
+                    <div class="ou-stack ou-stack--gap-1">
+                      <span class="ou-text ou-text--body-s">Ковалёва Мария</span>
+                      <span class="ou-text ou-text--body-xs ou-text--tone-muted">Отдел продаж · Руководитель отдела</span>
+                    </div>
+                  </td>
+                  <td><span class="ou-tag ou-tag--neutral ou-tag--outline">Менеджер по обучению</span></td>
+                  <td><span class="ou-tag ou-tag--success">Активен</span></td>
+                  <td><span class="ou-text ou-text--body-s ou-text--tone-muted">11.12.2026, 17:05</span></td>
+                  <td><span class="ou-text ou-text--body-s ou-text--tone-muted">14.01.2026, 09:30</span></td>
+                  <td><button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Действия"><span class="ou-iconbtn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-more" /></svg></span></button></td>
+                </tr>
+                <tr>
+                  <td><span class="tb-cell-stack"><span class="ou-text ou-text--body-s ou-text--w-medium">a.frolova@partner-log.ru</span><span class="ou-tag ou-tag--info ou-tag--s">Внешний</span></span></td>
+                  <td>
+                    <div class="ou-stack ou-stack--gap-1">
+                      <span class="ou-text ou-text--body-s">Фролова Анна</span>
+                      <span class="ou-text ou-text--body-xs ou-text--tone-muted">Отдел продаж</span>
+                    </div>
+                  </td>
+                  <td><span class="ou-tag ou-tag--neutral ou-tag--outline">Обычный пользователь</span></td>
+                  <td><span class="ou-tag ou-tag--neutral">Заблокирован</span></td>
+                  <td><span class="ou-text ou-text--body-s ou-text--tone-muted">—</span></td>
+                  <td><span class="ou-text ou-text--body-s ou-text--tone-muted">10.09.2026, 10:15</span></td>
+                  <td><button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Действия"><span class="ou-iconbtn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-more" /></svg></span></button></td>
+                </tr>
+                <tr>
+                  <td><span class="tb-cell-stack"><span class="ou-text ou-text--body-s ou-text--w-medium">s.gavrilov@severstal-service.ru</span></span></td>
+                  <td><span class="ou-text ou-text--body-s">Гаврилов Сергей</span></td>
+                  <td><span class="ou-tag ou-tag--neutral ou-tag--outline">Обычный пользователь</span></td>
+                  <td><span class="ou-tag ou-tag--success">Активен</span></td>
+                  <td><span class="ou-text ou-text--body-s ou-text--tone-muted">08.12.2026, 13:31</span></td>
+                  <td><span class="ou-text ou-text--body-s ou-text--tone-muted">15.03.2026, 10:00</span></td>
+                  <td><button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Действия"><span class="ou-iconbtn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-more" /></svg></span></button></td>
+                </tr>
+                <tr>
+                  <td><span class="tb-cell-stack"><span class="ou-text ou-text--body-s ou-text--w-medium">e.orlova@severstal-service.ru</span></span></td>
+                  <td><span class="ou-text ou-text--body-s">Орлова Елена</span></td>
+                  <td><span class="ou-tag ou-tag--neutral ou-tag--outline">Обычный пользователь</span></td>
+                  <td><span class="ou-tag ou-tag--success">Активен</span></td>
+                  <td><span class="ou-text ou-text--body-s ou-text--tone-muted">07.12.2026, 08:15</span></td>
+                  <td><span class="ou-text ou-text--body-s ou-text--tone-muted">15.03.2026, 10:00</span></td>
+                  <td><button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Действия"><span class="ou-iconbtn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-more" /></svg></span></button></td>
+                </tr>
+                <tr>
+                  <td><span class="tb-cell-stack"><span class="ou-text ou-text--body-s ou-text--w-medium">d.belov@severstal-service.ru</span></span></td>
+                  <td><span class="ou-text ou-text--body-s">Белов Дмитрий</span></td>
+                  <td><span class="ou-tag ou-tag--neutral ou-tag--outline">Обычный пользователь</span></td>
+                  <td><span class="ou-tag ou-tag--success">Активен</span></td>
+                  <td><span class="ou-text ou-text--body-s ou-text--tone-muted">01.12.2026, 16:40</span></td>
+                  <td><span class="ou-text ou-text--body-s ou-text--tone-muted">20.04.2026, 12:20</span></td>
+                  <td><button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Действия"><span class="ou-iconbtn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-more" /></svg></span></button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ░░░ 2. СПИСОК: строка, которую удалить нельзя ░░░ -->
+    <div class="wf-state" data-state="menu-blocked">
+      <div class="wf-page">
+        <div class="ou-stack ou-stack--gap-6">
+          <div class="tb-page-head">
+            <div class="ou-stack ou-stack--gap-1">
+              <h1 class="ou-text ou-text--display-s ou-text--w-bold">Пользователи</h1>
+              <p class="ou-text ou-text--body-m ou-text--tone-muted">Управление пользователями системы</p>
+            </div>
+          </div>
+          <div class="ou-tbl ou-tbl--normal">
+            <table>
+              <thead>
+                <tr>
+                  <th><span class="ou-tbl__th-inner">Email</span></th>
+                  <th><span class="ou-tbl__th-inner">Имя</span></th>
+                  <th><span class="ou-tbl__th-inner">Роль</span></th>
+                  <th><span class="ou-tbl__th-inner">Статус</span></th>
+                  <th><span class="ou-tbl__th-inner">Последний вход</span></th>
+                  <th><span class="ou-tbl__th-inner">Создан</span></th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><span class="tb-cell-stack"><span class="ou-text ou-text--body-s ou-text--w-medium">a.smirnov@severstal-service.ru</span></span></td>
+                  <td><span class="ou-text ou-text--body-s">Смирнов Алексей (вы)</span></td>
+                  <td><span class="ou-tag ou-tag--neutral ou-tag--outline">Администратор</span></td>
+                  <td><span class="ou-tag ou-tag--success">Активен</span></td>
+                  <td><span class="ou-text ou-text--body-s ou-text--tone-muted">20.12.2026, 14:12</span></td>
+                  <td><span class="ou-text ou-text--body-s ou-text--tone-muted">01.03.2026, 08:00</span></td>
+                  <td>
+                    <div class="wf-kebab">
+                      <button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Действия" aria-haspopup="menu" aria-expanded="true"><span class="ou-iconbtn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-more" /></svg></span></button>
+                      <div class="ou-menu ou-menu--sm wf-rowmenu" role="menu">
+                        <button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-ico"><svg width="16" height="16"><use href="#i-pencil" /></svg></span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Редактировать</span></span></button>
+                        <button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-ico"><svg width="16" height="16"><use href="#i-key" /></svg></span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Сбросить пароль</span></span></button>
+                        <div class="ou-menu__divider" role="separator"></div>
+                        <button type="button" class="ou-menu__item ou-menu__item--danger" role="menuitem"><span class="ou-menu__item-ico"><svg width="16" height="16"><use href="#i-user-x" /></svg></span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Заблокировать</span></span></button>
+                        <div class="ou-menu__divider" role="separator"></div>
+                        <button type="button" class="ou-menu__item ou-menu__item--danger" role="menuitem" disabled aria-disabled="true"><span class="ou-menu__item-ico"><svg width="16" height="16"><use href="#i-trash" /></svg></span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Удалить пользователя…</span><span class="ou-menu__item-meta">Себя удалить нельзя</span></span></button>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+                <tr>
+                  <td><span class="tb-cell-stack"><span class="ou-text ou-text--body-s ou-text--w-medium">i.petrov@severstal-service.ru</span></span></td>
+                  <td><span class="ou-text ou-text--body-s">Петров Иван</span></td>
+                  <td><span class="ou-tag ou-tag--neutral ou-tag--outline">Автор</span></td>
+                  <td><span class="ou-tag ou-tag--success">Активен</span></td>
+                  <td><span class="ou-text ou-text--body-s ou-text--tone-muted">12.12.2026, 09:41</span></td>
+                  <td><span class="ou-text ou-text--body-s ou-text--tone-muted">03.02.2026, 11:02</span></td>
+                  <td><button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Действия"><span class="ou-iconbtn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-more" /></svg></span></button></td>
+                </tr>
+                <tr>
+                  <td><span class="tb-cell-stack"><span class="ou-text ou-text--body-s ou-text--w-medium">s.gavrilov@severstal-service.ru</span></span></td>
+                  <td><span class="ou-text ou-text--body-s">Гаврилов Сергей</span></td>
+                  <td><span class="ou-tag ou-tag--neutral ou-tag--outline">Обычный пользователь</span></td>
+                  <td><span class="ou-tag ou-tag--success">Активен</span></td>
+                  <td><span class="ou-text ou-text--body-s ou-text--tone-muted">08.12.2026, 13:31</span></td>
+                  <td><span class="ou-text ou-text--body-s ou-text--tone-muted">15.03.2026, 10:00</span></td>
+                  <td><button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Действия"><span class="ou-iconbtn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-more" /></svg></span></button></td>
+                </tr>
+                <tr>
+                  <td><span class="tb-cell-stack"><span class="ou-text ou-text--body-s ou-text--w-medium">e.orlova@severstal-service.ru</span></span></td>
+                  <td><span class="ou-text ou-text--body-s">Орлова Елена</span></td>
+                  <td><span class="ou-tag ou-tag--neutral ou-tag--outline">Обычный пользователь</span></td>
+                  <td><span class="ou-tag ou-tag--success">Активен</span></td>
+                  <td><span class="ou-text ou-text--body-s ou-text--tone-muted">07.12.2026, 08:15</span></td>
+                  <td><span class="ou-text ou-text--body-s ou-text--tone-muted">15.03.2026, 10:00</span></td>
+                  <td><button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Действия"><span class="ou-iconbtn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-more" /></svg></span></button></td>
+                </tr>
+                <tr>
+                  <td><span class="tb-cell-stack"><span class="ou-text ou-text--body-s ou-text--w-medium">d.belov@severstal-service.ru</span></span></td>
+                  <td><span class="ou-text ou-text--body-s">Белов Дмитрий</span></td>
+                  <td><span class="ou-tag ou-tag--neutral ou-tag--outline">Обычный пользователь</span></td>
+                  <td><span class="ou-tag ou-tag--success">Активен</span></td>
+                  <td><span class="ou-text ou-text--body-s ou-text--tone-muted">01.12.2026, 16:40</span></td>
+                  <td><span class="ou-text ou-text--body-s ou-text--tone-muted">20.04.2026, 12:20</span></td>
+                  <td><button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Действия"><span class="ou-iconbtn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-more" /></svg></span></button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ░░░ 3. ОКНО ПРАВКИ: кнопка удаления в подвале ░░░ -->
+    <div class="wf-state" data-state="edit" data-overlay>
+      <div class="wf-page">
+        <div class="tb-page-head">
+          <div class="ou-stack ou-stack--gap-1">
+            <h1 class="ou-text ou-text--display-s ou-text--w-bold">Пользователи</h1>
+            <p class="ou-text ou-text--body-m ou-text--tone-muted">Управление пользователями системы</p>
+          </div>
+        </div>
+      </div>
+      <div class="ou-drawer-root">
+        <div class="ou-drawer__backdrop"></div>
+        <aside class="ou-drawer ou-drawer--narrow ou-drawer--right">
+          <header class="ou-drawer__head">
+            <div class="ou-drawer__head-text">
+              <h2 class="ou-drawer__title">Редактировать пользователя</h2>
+            </div>
+            <button type="button" class="ou-drawer__close" aria-label="Закрыть"><svg width="16" height="16" aria-hidden="true"><use href="#i-x" /></svg></button>
+          </header>
+          <div class="ou-drawer__body">
+            <div class="ou-stack ou-stack--gap-4">
+              <div class="ou-field ou-field--m ou-field--full">
+                <label class="ou-field__lbl" for="e-email">Email<span class="ou-field__lbl-req"> *</span></label>
+                <div class="ou-field__box"><input class="ou-field__input" id="e-email" type="text" value="i.petrov@severstal-service.ru" /></div>
+              </div>
+              <div class="ou-field ou-field--m ou-field--full">
+                <label class="ou-field__lbl" for="e-name">Имя</label>
+                <div class="ou-field__box"><input class="ou-field__input" id="e-name" type="text" value="Петров Иван" /></div>
+              </div>
+              <div class="ou-field ou-field--m ou-field--full">
+                <label class="ou-field__lbl" for="e-unit">Подразделение</label>
+                <div class="ou-field__box"><input class="ou-field__input" id="e-unit" type="text" value="Учебный центр" /></div>
+              </div>
+            </div>
+          </div>
+          <footer class="ou-drawer__foot">
+            <button type="button" class="ou-btn ou-btn--ghost ou-btn--m wf-foot-start" onclick="showState(null, 'dlg-owner')"><span class="ou-btn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-trash" /></svg></span>Удалить пользователя</button>
+            <button type="button" class="ou-btn ou-btn--secondary ou-btn--m">Отмена</button>
+            <button type="button" class="ou-btn ou-btn--primary ou-btn--m">Сохранить</button>
+          </footer>
+        </aside>
+      </div>
+    </div>
+
+    <!-- ░░░ 4. ОКНО УДАЛЕНИЯ: есть владение ░░░ -->
+    <div class="wf-state" data-state="dlg-owner" data-overlay>
+      <div class="wf-page">
+        <div class="tb-page-head">
+          <div class="ou-stack ou-stack--gap-1">
+            <h1 class="ou-text ou-text--display-s ou-text--w-bold">Пользователи</h1>
+            <p class="ou-text ou-text--body-m ou-text--tone-muted">Управление пользователями системы</p>
+          </div>
+        </div>
+      </div>
+      <div class="ou-modal-root" role="dialog" aria-modal="true" aria-labelledby="dlg-owner-title">
+        <div class="ou-modal__backdrop"></div>
+        <div class="ou-modal ou-modal--m">
+          <header class="ou-modal__head">
+            <div class="ou-modal__head-text">
+              <h2 class="ou-modal__title" id="dlg-owner-title">Удалить пользователя навсегда?</h2>
+              <p class="ou-modal__desc">Петров Иван · i.petrov@severstal-service.ru</p>
+            </div>
+            <button type="button" class="ou-modal__close" aria-label="Закрыть"><svg width="16" height="16" aria-hidden="true"><use href="#i-x" /></svg></button>
+          </header>
+          <div class="ou-modal__body">
+            <div class="ou-stack ou-stack--gap-5">
+              <div class="ou-stack ou-stack--gap-2">
+                <span class="ou-text ou-text--body-s ou-text--w-semibold">Будет передано</span>
+                <span class="ou-text ou-text--body-s">4 теста, 2 темы, 1 папка тестов, 28 изображений</span>
+                <div class="ou-field ou-field--m ou-field--full">
+                  <label class="ou-field__lbl">Кому передать</label>
+                  <div class="ou-select ou-field--m ou-field--full">
+                    <button type="button" class="ou-select__trigger" aria-label="Кому передать"><span class="ou-select__value">Смирнов Алексей (вы)</span><svg class="ou-select__chev" width="14" height="14" aria-hidden="true"><use href="#i-chevron-down" /></svg></button>
+                  </div>
+                </div>
+              </div>
+              <div class="ou-stack ou-stack--gap-2">
+                <span class="ou-text ou-text--body-s ou-text--w-semibold">Будет снято</span>
+                <ul class="ou-list ou-list--bulleted ou-text ou-text--body-s">
+                  <li>Роль «Автор»</li>
+                  <li>3 доступа к чужим тестам и папкам, 1 доступ к теме</li>
+                  <li>2 личные ссылки на прохождение</li>
+                  <li>5 сохранённых срезов и фильтров</li>
+                </ul>
+              </div>
+              <div class="ou-stack ou-stack--gap-2">
+                <span class="ou-text ou-text--body-s ou-text--w-semibold">Останется обезличенным</span>
+                <ul class="ou-list ou-list--bulleted ou-text ou-text--body-s">
+                  <li>37 прохождений — в статистике под именем «Удалённый пользователь»</li>
+                  <li>Членство в 2 группах и 3 назначения</li>
+                  <li>112 записей истории: создал, опубликовал, прокомментировал</li>
+                </ul>
+              </div>
+              <div>
+                <label class="wf-typed-confirm__label" for="del-owner-input">Введите почту пользователя для подтверждения:</label>
+                <div class="wf-typed-confirm__name-block" aria-hidden="true">i.petrov@severstal-service.ru</div>
+                <div class="ou-field ou-field--m ou-field--full"><div class="ou-field__box"><input class="ou-field__input" type="text" id="del-owner-input" placeholder="Введите почту…" autocomplete="off" /></div></div>
+                <p class="wf-typed-confirm__hint">Регистр не учитывается. Удаление нельзя отменить.</p>
+              </div>
+            </div>
+          </div>
+          <footer class="ou-modal__foot">
+            <button type="button" class="ou-btn ou-btn--ghost ou-btn--m">Отмена</button>
+            <button type="button" class="ou-btn ou-btn--destructive ou-btn--m" disabled aria-disabled="true">Удалить навсегда</button>
+          </footer>
+        </div>
+      </div>
+    </div>
+
+    <!-- ░░░ 5. ОКНО УДАЛЕНИЯ: владения нет, подтверждение введено ░░░ -->
+    <div class="wf-state" data-state="dlg-plain" data-overlay>
+      <div class="wf-page">
+        <div class="tb-page-head">
+          <div class="ou-stack ou-stack--gap-1">
+            <h1 class="ou-text ou-text--display-s ou-text--w-bold">Пользователи</h1>
+            <p class="ou-text ou-text--body-m ou-text--tone-muted">Управление пользователями системы</p>
+          </div>
+        </div>
+      </div>
+      <div class="ou-modal-root" role="dialog" aria-modal="true" aria-labelledby="dlg-plain-title">
+        <div class="ou-modal__backdrop"></div>
+        <div class="ou-modal ou-modal--m">
+          <header class="ou-modal__head">
+            <div class="ou-modal__head-text">
+              <h2 class="ou-modal__title" id="dlg-plain-title">Удалить пользователя навсегда?</h2>
+              <p class="ou-modal__desc">Фролова Анна · a.frolova@partner-log.ru</p>
+            </div>
+            <button type="button" class="ou-modal__close" aria-label="Закрыть"><svg width="16" height="16" aria-hidden="true"><use href="#i-x" /></svg></button>
+          </header>
+          <div class="ou-modal__body">
+            <div class="ou-stack ou-stack--gap-5">
+              <div class="ou-stack ou-stack--gap-2">
+                <span class="ou-text ou-text--body-s ou-text--w-semibold">Будет снято</span>
+                <ul class="ou-list ou-list--bulleted ou-text ou-text--body-s">
+                  <li>Роль «Обычный пользователь»</li>
+                  <li>1 личная ссылка на прохождение</li>
+                </ul>
+              </div>
+              <div class="ou-stack ou-stack--gap-2">
+                <span class="ou-text ou-text--body-s ou-text--w-semibold">Останется обезличенным</span>
+                <ul class="ou-list ou-list--bulleted ou-text ou-text--body-s">
+                  <li>6 прохождений — в статистике под именем «Удалённый пользователь»</li>
+                  <li>Членство в 1 группе и 2 назначения</li>
+                </ul>
+              </div>
+              <div>
+                <label class="wf-typed-confirm__label" for="del-plain-input">Введите почту пользователя для подтверждения:</label>
+                <div class="wf-typed-confirm__name-block" aria-hidden="true">a.frolova@partner-log.ru</div>
+                <div class="ou-field ou-field--m ou-field--full"><div class="ou-field__box"><input class="ou-field__input" type="text" id="del-plain-input" value="A.Frolova@partner-log.ru" autocomplete="off" /></div></div>
+                <p class="wf-typed-confirm__hint">Регистр не учитывается. Удаление нельзя отменить.</p>
+              </div>
+            </div>
+          </div>
+          <footer class="ou-modal__foot">
+            <button type="button" class="ou-btn ou-btn--ghost ou-btn--m">Отмена</button>
+            <button type="button" class="ou-btn ou-btn--destructive ou-btn--m" onclick="showState(null, 'history')">Удалить навсегда</button>
+          </footer>
+        </div>
+      </div>
+    </div>
+
+    <!-- ░░░ 6. ОКНО УДАЛЕНИЯ: сервер отказал ░░░ -->
+    <div class="wf-state" data-state="dlg-error" data-overlay>
+      <div class="wf-page">
+        <div class="tb-page-head">
+          <div class="ou-stack ou-stack--gap-1">
+            <h1 class="ou-text ou-text--display-s ou-text--w-bold">Пользователи</h1>
+            <p class="ou-text ou-text--body-m ou-text--tone-muted">Управление пользователями системы</p>
+          </div>
+        </div>
+      </div>
+      <div class="ou-modal-root" role="dialog" aria-modal="true" aria-labelledby="dlg-error-title">
+        <div class="ou-modal__backdrop"></div>
+        <div class="ou-modal ou-modal--m">
+          <header class="ou-modal__head">
+            <div class="ou-modal__head-text">
+              <h2 class="ou-modal__title" id="dlg-error-title">Удалить пользователя навсегда?</h2>
+              <p class="ou-modal__desc">Петров Иван · i.petrov@severstal-service.ru</p>
+            </div>
+            <button type="button" class="ou-modal__close" aria-label="Закрыть"><svg width="16" height="16" aria-hidden="true"><use href="#i-x" /></svg></button>
+          </header>
+          <div class="ou-modal__body">
+            <div class="ou-stack ou-stack--gap-5">
+              <div class="ou-banner ou-banner--error ou-banner--subtle">
+                <span class="ou-banner__ico"><svg width="18" height="18" aria-hidden="true"><use href="#i-circle-alert" /></svg></span>
+                <div class="ou-banner__body">
+                  <p class="ou-banner__title">Пользователь не удалён</p>
+                  <p class="ou-banner__desc">Ковалёва Мария больше не может владеть тестами: учётка заблокирована. Выберите другого преемника.</p>
+                </div>
+              </div>
+              <div class="ou-stack ou-stack--gap-2">
+                <span class="ou-text ou-text--body-s ou-text--w-semibold">Будет передано</span>
+                <span class="ou-text ou-text--body-s">4 теста, 2 темы, 1 папка тестов, 28 изображений</span>
+                <div class="ou-field ou-field--m ou-field--full ou-field--error">
+                  <label class="ou-field__lbl">Кому передать</label>
+                  <div class="ou-select ou-field--m ou-field--full">
+                    <button type="button" class="ou-select__trigger" aria-label="Кому передать" aria-invalid="true"><span class="ou-select__value">Ковалёва Мария</span><svg class="ou-select__chev" width="14" height="14" aria-hidden="true"><use href="#i-chevron-down" /></svg></button>
+                  </div>
+                  <div class="ou-field__msg ou-field__msg--error">Учётка заблокирована</div>
+                </div>
+              </div>
+              <div class="ou-stack ou-stack--gap-2">
+                <span class="ou-text ou-text--body-s ou-text--w-semibold">Будет снято</span>
+                <ul class="ou-list ou-list--bulleted ou-text ou-text--body-s">
+                  <li>Роль «Автор»</li>
+                  <li>3 доступа к чужим тестам и папкам, 1 доступ к теме</li>
+                </ul>
+              </div>
+              <div>
+                <label class="wf-typed-confirm__label" for="del-error-input">Введите почту пользователя для подтверждения:</label>
+                <div class="wf-typed-confirm__name-block" aria-hidden="true">i.petrov@severstal-service.ru</div>
+                <div class="ou-field ou-field--m ou-field--full"><div class="ou-field__box"><input class="ou-field__input" type="text" id="del-error-input" value="i.petrov@severstal-service.ru" autocomplete="off" /></div></div>
+                <p class="wf-typed-confirm__hint">Регистр не учитывается. Удаление нельзя отменить.</p>
+              </div>
+            </div>
+          </div>
+          <footer class="ou-modal__foot">
+            <button type="button" class="ou-btn ou-btn--ghost ou-btn--m">Отмена</button>
+            <button type="button" class="ou-btn ou-btn--destructive ou-btn--m">Удалить навсегда</button>
+          </footer>
+        </div>
+      </div>
+    </div>
+
+    <!-- ░░░ 7. ПОСЛЕ УДАЛЕНИЯ: места истории ░░░ -->
+    <div class="wf-state" data-state="history">
+      <div class="wf-page">
+        <div class="ou-stack ou-stack--gap-6">
+          <div class="ou-stack ou-stack--gap-1">
+            <h1 class="ou-text ou-text--display-s ou-text--w-bold">Аналитика · Сертификация руководителей</h1>
+            <p class="ou-text ou-text--body-m ou-text--tone-muted">Прохождения</p>
+          </div>
+          <div class="ou-card">
+            <div class="ou-card__body ou-stack ou-stack--gap-4">
+              <div class="ou-grid">
+                <div class="ou-grid__scroll">
+                  <table class="ou-grid__table">
+                    <thead>
+                      <tr>
+                        <th><div class="ou-grid__th">Участник</div></th>
+                        <th><div class="ou-grid__th">Дата</div></th>
+                        <th class="wf-c"><div class="ou-grid__th">Попытка</div></th>
+                        <th class="wf-c"><div class="ou-grid__th">Результат</div></th>
+                        <th class="wf-c"><div class="ou-grid__th">Исход</div></th>
+                        <th><div class="ou-grid__th">Группа</div></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr><td class="ou-grid__cell-strong">Гаврилов Сергей</td><td>08.09.2026 13:31</td><td class="is-numeric wf-c">3</td><td class="is-numeric wf-c">58 %</td><td class="wf-c"><span class="ou-tag ou-tag--error ou-tag--s">Не сдал</span></td><td>Отдел продаж</td></tr>
+                      <tr><td class="ou-grid__cell-strong">Удалённый пользователь</td><td>07.09.2026 10:02</td><td class="is-numeric wf-c">1</td><td class="is-numeric wf-c">84 %</td><td class="wf-c"><span class="ou-tag ou-tag--success ou-tag--s">Сдал</span></td><td>Отдел продаж</td></tr>
+                      <tr><td class="ou-grid__cell-strong">Удалённый пользователь</td><td>05.09.2026 16:45</td><td class="is-numeric wf-c">2</td><td class="is-numeric wf-c">71 %</td><td class="wf-c"><span class="ou-tag ou-tag--success ou-tag--s">Сдал</span></td><td>Логистика</td></tr>
+                      <tr><td class="ou-grid__cell-strong">Ковалёва Мария</td><td>04.09.2026 09:12</td><td class="is-numeric wf-c">1</td><td class="is-numeric wf-c">92 %</td><td class="wf-c"><span class="ou-tag ou-tag--success ou-tag--s">Сдал</span></td><td>Отдел продаж</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="ou-stack ou-stack--gap-1">
+            <h2 class="ou-text ou-text--heading-s ou-text--w-semibold">Рецензирование · комментарий к вопросу 7</h2>
+          </div>
+          <div class="ou-card">
+            <div class="ou-card__body ou-stack ou-stack--gap-2">
+              <div class="tb-cell-stack">
+                <span class="ou-text ou-text--body-s ou-text--w-semibold">Удалённый пользователь</span>
+                <span class="ou-text ou-text--body-xs ou-text--tone-muted">02.12.2026, 15:20</span>
+              </div>
+              <p class="ou-text ou-text--body-s">В варианте «Б» опечатка: «прецедент», а не «прецендент».</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ░░░ ВНЕ ХОЛСТА: преамбулы, пояснения, DS Mapping ░░░ -->
+    <div class="wf-doc">
+      <div class="wf-notes">
+        <h3 class="wf-notes-title">Состояния — задача экрана и путь</h3>
+        <table>
+          <thead><tr><th>Состояние</th><th>Задача и откуда пришёл</th><th>Что делает и куда дальше</th></tr></thead>
+          <tbody>
+            <tr><td><a href="?state=menu"><code>menu</code></a> — меню строки</td><td><b>Задача экрана.</b> Найти действие удаления там, где уже лежат «Заблокировать» и правка учётки.<br><b>Откуда пришёл.</b> Суперадминистратор открыл «Пользователи», нашёл человека поиском или фильтром и открыл меню строки.</td><td><b>Что делает.</b> Кликает «Удалить пользователя…». Пункт последний, отделён чертой от «Заблокировать»: блокировка обратима, удаление — нет. У администратора и менеджера пункта нет вовсе.<br><b>Куда дальше.</b> В окно удаления — <code>dlg-owner</code> или <code>dlg-plain</code>, по тому, владеет ли человек контентом.</td></tr>
+            <tr><td><a href="?state=menu-blocked"><code>menu-blocked</code></a> — удалять нельзя</td><td><b>Задача экрана.</b> Сразу сказать, почему эту учётку удалить нельзя, не открывая пустое окно.<br><b>Откуда пришёл.</b> Суперадминистратор открыл меню строки своей учётки.</td><td><b>Что делает.</b> Читает причину под неактивным пунктом: «Себя удалить нельзя». Так же сделан пункт «Сбросить пароль» у внешнего участника. Вторую причину — учётка суперадминистратора из настроек сервера — клиент по списку не знает (список отдаёт только хранимые роли, а роли суперадминистратора в базе нет): пункт активен, а окно открывается с баннером «Учётка из настроек сервера» без блоков и кнопки удаления, как отказ 409 в <code>dlg-error</code>.<br><b>Куда дальше.</b> Никуда: учётка остаётся.</td></tr>
+            <tr><td><a href="?state=edit"><code>edit</code></a> — окно правки</td><td><b>Задача экрана.</b> Дать удалить учётку из её карточки — второе место, которое назвал дизайн.<br><b>Откуда пришёл.</b> Суперадминистратор открыл «Редактировать» из меню строки.</td><td><b>Что делает.</b> Кликает «Удалить пользователя» слева в подвале, отдельно от «Сохранить». Несохранённые правки формы теряются: окно правки закрывается.<br><b>Куда дальше.</b> В окно удаления. При запрете из <code>menu-blocked</code> кнопки нет.</td></tr>
+            <tr><td><a href="?state=dlg-owner"><code>dlg-owner</code></a> — есть владение</td><td><b>Задача экрана.</b> До необратимого шага показать, что уйдёт к преемнику, что снимется и что останется, и выбрать преемника.<br><b>Откуда пришёл.</b> Из меню строки или окна правки, удаляемый — автор с тестами, темами, папками или изображениями.</td><td><b>Что делает.</b> Проверяет числа; оставляет себя преемником или выбирает другого; вводит почту пользователя. «Удалить навсегда» активна только при совпадении. Пока предпросмотр грузится — вместо блоков индикатор загрузки, кнопка неактивна.<br><b>Куда дальше.</b> Успех — окно закрывается, строка исчезает из списка, уведомление «Пользователь удалён». Отказ сервера — <code>dlg-error</code>. «Отмена», крестик, Esc — обратно в список без изменений.</td></tr>
+            <tr><td><a href="?state=dlg-plain"><code>dlg-plain</code></a> — владения нет</td><td><b>Задача экрана.</b> То же для участника или служебной учётки, которой нечего передавать.<br><b>Откуда пришёл.</b> Из меню строки; у человека нет тестов, тем, папок и изображений.</td><td><b>Что делает.</b> Блока «Будет передано» и выбора преемника нет. Ввёл почту в другом регистре — совпадение засчитано, кнопка активна. У учётки без почты вводится имя, регистр учитывается.<br><b>Куда дальше.</b> «Удалить навсегда» — в список без этой строки (в эскизе клик ведёт в <code>history</code>, чтобы показать следствие).</td></tr>
+            <tr><td><a href="?state=dlg-error"><code>dlg-error</code></a> — отказ сервера</td><td><b>Задача экрана.</b> Не потерять введённое, если между открытием окна и кликом что-то изменилось.<br><b>Откуда пришёл.</b> Из <code>dlg-owner</code>: суперадминистратор выбрал преемника, а того за это время заблокировали.</td><td><b>Что делает.</b> Читает баннер; при отказе по преемнику поле «Кому передать» подсвечено, выбирает другого и жмёт снова. Ничего не удалено: транзакция не началась. При отказе 409 (удалять нельзя) баннер называет причину, а блоков и кнопки удаления нет.<br><b>Куда дальше.</b> Повтор — как в <code>dlg-owner</code>; «Отмена» — в список.</td></tr>
+            <tr><td><a href="?state=history"><code>history</code></a> — после удаления</td><td><b>Задача экрана.</b> Показать, как удалённый выглядит там, где он остался в истории.<br><b>Откуда пришёл.</b> Автор или аналитик открыл прохождения теста или окно рецензирования после того, как участник или рецензент удалён.</td><td><b>Что делает.</b> Видит «Удалённый пользователь» на месте имени. Два удалённых — две разные строки, со своими группами и попытками: прохождения не сливаются.<br><b>Куда дальше.</b> Как обычно с этих экранов; клик по имени удалённого никуда не ведёт.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="wf-notes">
+        <h3 class="wf-notes-title">Пояснения — Wireframe</h3>
+        <table>
+          <thead><tr><th>Элемент</th><th>Поле API / условие</th><th>Примечание</th></tr></thead>
+          <tbody>
+            <tr><td>Пункт меню и кнопка в окне правки</td><td><code>can("users.delete")</code></td><td>Только суперадминистратор. Запрет по своей учётке клиент знает сам (<code>user.id</code>); учётку из настроек сервера сервер называет в предпросмотре полем <code>blocker</code>, и окно показывает его баннером, как в <code>dlg-error</code></td></tr>
+            <tr><td>Числа в блоках</td><td><code>GET /api/users/:id/deletion-preview</code> → <code>counts</code></td><td>Строка с нулём не выводится. Блок, в котором все строки нулевые, не выводится. «Будет снято» есть всегда, если у человека есть хотя бы роль</td></tr>
+            <tr><td>«Кому передать»</td><td><code>successors</code>, <code>defaultSuccessorId</code></td><td>Активные штатные учётки с ролью, которой можно владеть контентом, кроме удаляемого. Первой стоит своя учётка с пометкой «(вы)»; список с поиском. Отправляется как <code>successorId</code></td></tr>
+            <tr><td>«Будет снято»</td><td><code>counts.access</code></td><td>Роли, гранты к тестам, папкам тестов и темам, личные ссылки на прохождение, сохранённые срезы и фильтры</td></tr>
+            <tr><td>«Останется обезличенным»</td><td><code>counts.history</code></td><td>Членство в группах и назначения не снимаются: иначе задним числом поменялись бы срезы по группам и «прошли N из M» (дизайн, раздел 5). В списках членов группы и назначенных удалённый не показывается</td></tr>
+            <tr><td>Подтверждение</td><td><code>confirm</code></td><td>Почта без учёта регистра и пробелов по краям; у учётки без почты — имя с учётом регистра. Поле не очищается при отказе сервера</td></tr>
+            <tr><td>После удаления</td><td><code>DELETE /api/users/:id</code> → 200</td><td>Список пользователей перечитывается, удалённого в нём нет ни при каком фильтре. Отдельной карточки по адресу в продукте нет (правка — окном в списке), поэтому «Пользователь не найден» отвечает API: <code>GET /api/users/:id</code> → 404</td></tr>
+            <tr><td>«Удалённый пользователь»</td><td><code>users.name</code></td><td>Подпись хранится в имени (план, решение строителя 1), поэтому выглядит как обычное имя, без отдельного оформления. Ссылки на карточку человека из истории в продукте нет — менять нечего</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="wf-mapping">
+        <h2 class="wf-mapping-title">DS Mapping</h2>
+        <table>
+          <thead><tr><th>Элемент</th><th>DS-компонент</th><th>Токены</th><th>Примечания</th></tr></thead>
+          <tbody>
+            <tr><td>Пункт меню</td><td><code>MenuItem danger</code>, <code>icon</code> lucide <code>Trash2</code>, <code>disabled</code> + <code>meta</code></td><td>—</td><td>Тот же приём, что у «Сбросить пароль» внешнего участника</td></tr>
+            <tr><td>Кнопка в окне правки</td><td><code>Button variant="ghost"</code> с <code>Trash2</code></td><td>—</td><td>Подвал — <code>Cluster justify="between"</code>; <code>wf-foot-start</code> — каркас эскиза</td></tr>
+            <tr><td>Окно</td><td><code>ModalDialog size="m"</code>, <code>title</code> + <code>description</code></td><td>—</td><td>Как окно удаления теста</td></tr>
+            <tr><td>Заголовки блоков и строки чисел</td><td><code>Stack gap</code>, <code>Text weight="semibold"</code>, список <code>ou-list--bulleted</code></td><td><code>--ou-space-5</code> между блоками</td><td>—</td></tr>
+            <tr><td>«Кому передать»</td><td><code>Select searchable</code> с <code>label</code> и <code>error</code></td><td>—</td><td>—</td></tr>
+            <tr><td>Подтверждение вводом</td><td><code>Input</code> + блок с образцом</td><td>—</td><td>Разметка блока — из утверждённого окна удаления теста</td></tr>
+            <tr><td>Ошибка сервера</td><td><code>Banner tone="error" variant="subtle"</code></td><td>—</td><td>lucide <code>CircleAlert</code></td></tr>
+            <tr><td><code>wf-kebab</code>, <code>wf-rowmenu</code>, <code>tb-page-head</code>, <code>tb-filters</code>, <code>tb-cell-stack</code></td><td>—</td><td>—</td><td>Каркас эскиза: в коде <code>MenuTrigger</code>, <code>Cluster</code>, <code>Stack</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <script>
+      /**
+       * @fileoverview Wireframe state switcher with `?state=` / `?theme=` start parameters.
+       * @module user-deletion-wireframe
+       */
+      window.showState = function showState(btn, id) {
+        document.querySelectorAll('.wf-state').forEach(function (el) {
+          el.classList.toggle('active', el.getAttribute('data-state') === id);
+        });
+        var target = btn || Array.prototype.find.call(document.querySelectorAll('.wf-nav button'), function (b) {
+          return (b.getAttribute('onclick') || '').indexOf("'" + id + "'") !== -1;
+        });
+        document.querySelectorAll('.wf-nav button[onclick*="showState"]').forEach(function (b) {
+          b.classList.toggle('active', b === target);
+        });
+      };
+      window.toggleTheme = function toggleTheme(btn) {
+        var dark = document.body.classList.toggle('ou--dark');
+        document.body.classList.toggle('ou--light', !dark);
+        if (btn) { btn.textContent = dark ? 'Light' : 'Dark'; btn.classList.toggle('active', dark); }
+      };
+      window.toggleDensity = function toggleDensity(btn) {
+        var compact = document.body.classList.toggle('ou--compact');
+        document.body.classList.toggle('ou--normal', !compact);
+        btn.textContent = compact ? 'Normal' : 'Compact';
+        btn.classList.toggle('active', compact);
+      };
+      window.addEventListener('DOMContentLoaded', function () {
+        var params = new URLSearchParams(location.search);
+        if (params.get('state')) showState(null, params.get('state'));
+        if (params.get('theme') === 'dark') toggleTheme(null);
+      });
+    </script>
+  </body>
+</html>

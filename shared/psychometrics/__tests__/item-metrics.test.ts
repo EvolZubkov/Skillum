@@ -24,7 +24,9 @@ import {
   discriminationIndex,
   guessingCorrectedDifficulty,
   itemRestCorrelation,
+  topicRestCorrelation,
   type ItemResponse,
+  type PricedResponse,
 } from "../item-metrics";
 
 /** Матрица эталонного набора. */
@@ -190,5 +192,52 @@ describe("discriminationIndex", () => {
     // floor(3 × 0,27) = 0: сравнивать не с кем, и выдать ноль значило бы соврать.
     const tiny = SET.filter(r => r.respondentId !== "D");
     expect(discriminationIndex("q1", tiny, abilities(tiny))).toBeNull();
+  });
+});
+
+/**
+ * Customer feedback, block 4 (document, 6.3 and 6.4). The caller passes the answers of ONE topic:
+ * which questions belong to it is not the engine's business.
+ */
+describe("topicRestCorrelation", () => {
+  const priced = (respondentId: string, itemId: string, ratio: number | null, possible = 1): PricedResponse =>
+    ({ respondentId, itemId, ratio, possible });
+
+  it("the rest is weighted by price: earned points over possible points", () => {
+    // Rest of q1 by hand. A: (1*1 + 1*3)/4 = 1; B: (1*1 + 0*3)/4 = 0.25; C: (0*1 + 1*3)/4 = 0.75.
+    // Unweighted it would be 1; 0.5; 0.5. Item: 1, 0, 1.
+    // means 2/3 and 2/3; cov = 1/3*1/3 + 2/3*5/12 + 1/3*1/12 = 0.4166..; sx = sqrt(2/3); sy = sqrt(0.2916..)
+    const set = [
+      priced("A", "q1", 1), priced("A", "q2", 1), priced("A", "q3", 1, 3),
+      priced("B", "q1", 0), priced("B", "q2", 1), priced("B", "q3", 0, 3),
+      priced("C", "q1", 1), priced("C", "q2", 0), priced("C", "q3", 1, 3),
+    ];
+    const result = topicRestCorrelation("q1", set);
+    expect(result.passages).toBe(3);
+    expect(result.r).toBeCloseTo((5 / 12) / Math.sqrt((2 / 3) * (7 / 24)), 12);
+  });
+
+  it("a passage enters only with three graded questions of the topic, this one included", () => {
+    const two = [priced("A", "q1", 1), priced("A", "q2", 1), priced("B", "q1", 0), priced("B", "q2", 0)];
+    expect(topicRestCorrelation("q1", two)).toEqual({ r: null, passages: 0 });
+
+    // B got a third question, A got one that is not graded: only B enters.
+    const mixed = [...two, priced("B", "q3", 1), priced("A", "q4", null)];
+    expect(topicRestCorrelation("q1", mixed).passages).toBe(1);
+  });
+
+  it("a question worth nothing is not graded either", () => {
+    const set = [priced("A", "q1", 1), priced("A", "q2", 1), priced("A", "q3", 1, 0)];
+    expect(topicRestCorrelation("q1", set).passages).toBe(0);
+  });
+
+  it("passages without this question are not counted", () => {
+    const set = ["A", "B"].flatMap(id => ["q2", "q3", "q4"].map(q => priced(id, q, 1)));
+    expect(topicRestCorrelation("q1", [...set, priced("A", "q1", 1)]).passages).toBe(1);
+  });
+
+  it("the same score for everybody leaves no coefficient, but the passages are counted", () => {
+    const set = ["A", "B", "C"].flatMap((id, i) => [priced(id, "q1", 1), priced(id, "q2", i % 2), priced(id, "q3", 1)]);
+    expect(topicRestCorrelation("q1", set)).toEqual({ r: null, passages: 3 });
   });
 });

@@ -19,6 +19,7 @@ import {
   Banner,
   Box,
   Button,
+  Checkbox,
   Cluster,
   EmptyState,
   FileItem,
@@ -31,6 +32,8 @@ import {
   Text,
   useToast,
 } from "@skillum/ui-kit";
+import { ConfirmDialog } from "@/features/templates/confirm-dialog";
+import { pluralize } from "@/lib/i18n";
 import { queryClient } from "@/lib/queryClient";
 import { invalidateAnalytics } from "../invalidate-analytics";
 
@@ -103,6 +106,19 @@ interface Batch {
   rowsCreated: number;
   rowsUpdated: number;
   rowsLinked: number;
+  /** PRD-54 BR-54-47: прохождений, которые откат удалит, — ни в одной другой загрузке их нет. */
+  attemptsRemoved: number;
+  /** Прохождений, которые останутся: они есть и в другой загрузке. */
+  attemptsKept: number;
+}
+
+/** Что сделает откат — словами для окна подтверждения (BR-54-47). */
+function rollbackText(batch: Batch): string {
+  const passages = (n: number) => `${n} ${pluralize(n, "прохождение", "прохождения", "прохождений")}`;
+  const removed = `Будет удалено: ${passages(batch.attemptsRemoved)}.`;
+  return batch.attemptsKept > 0
+    ? `${removed} Останется: ${passages(batch.attemptsKept)} — есть и в другой загрузке.`
+    : removed;
 }
 
 export interface LmsImportFormProps {
@@ -210,6 +226,13 @@ export function LmsImportForm({ file: hostFile, inspect: hostInspect, presetTest
   const batchesTestId = testId ?? presetTestId ?? null;
 
   const groups = useQuery<Array<{ id: string; name: string }>>({ queryKey: ["/api/groups"] });
+  const settings = useQuery<{ anonymizeDefault: boolean }>({ queryKey: ["/api/analytics/lms-import/settings"] });
+  /**
+   * Обезличивание этой загрузки (BR-54-46). Пока человек флажок не трогал, действует параметр
+   * инстанса; до ответа сервера — обезличивание, как у параметра по умолчанию.
+   */
+  const [anonymizeChoice, setAnonymize] = useState<boolean | null>(null);
+  const anonymize = anonymizeChoice ?? settings.data?.anonymizeDefault ?? true;
   const batches = useQuery<Batch[]>({
     queryKey: [`/api/analytics/lms-import/batches/${batchesTestId}`],
     enabled: !!batchesTestId,
@@ -223,6 +246,7 @@ export function LmsImportForm({ file: hostFile, inspect: hostInspect, presetTest
     if (ambiguous && testId) fd.append("testId", testId);
     if (group !== NO_GROUP && group !== NEW_GROUP) fd.append("groupId", group);
     if (group === NEW_GROUP) fd.append("newGroupName", newGroupName);
+    fd.append("anonymize", String(anonymize));
     return fd;
   }
 
@@ -266,12 +290,15 @@ export function LmsImportForm({ file: hostFile, inspect: hostInspect, presetTest
       onDone?.();
     },
   });
+  /** Загрузка, откат которой ждёт подтверждения. */
+  const [rollbackTarget, setRollbackTarget] = useState<Batch | null>(null);
   const rollbackMut = useMutation({
     mutationFn: async (id: string) => {
       const res = await fetch(`/api/analytics/lms-import/batches/${id}`, { method: "DELETE", credentials: "include" });
       if (!res.ok) throw new Error("Не удалось откатить загрузку");
     },
     onSuccess: () => {
+      setRollbackTarget(null);
       toast({ tone: "success", title: "Загрузка откачена" });
       invalidateAnalytics(queryClient);
       batches.refetch();
@@ -522,9 +549,23 @@ export function LmsImportForm({ file: hostFile, inspect: hostInspect, presetTest
         />
       )}
 
-      {/* Флажков нет. «Данные уже обезличены» узнаётся по колонке `external_id`, а связывание с
-          пользователями с 2026-10-06 идёт всегда: участник, которого в системе нет, получает
-          внешнюю учётную запись (PRD-54 BR-54-38). */}
+      {/* Флажок один — обезличивание (BR-54-46). «Данные уже обезличены» узнаётся по колонке
+          `external_id`, а связывание с пользователями с 2026-10-06 идёт всегда: участник, которого
+          в системе нет, получает внешнюю учётную запись (PRD-54 BR-54-38). */}
+      <div className="ou-check-group">
+        <Checkbox
+          size="s"
+          label="Обезличить участников"
+          description="ФИО и организация не сохраняются: участник получает подпись «Участник» и код."
+          checked={anonymize}
+          onChange={(e) => {
+            setAnonymize(e.target.checked);
+            // План посчитан в другом режиме — его надо проверить заново.
+            setPlan(null);
+          }}
+          disabled={runMut.isPending}
+        />
+      </div>
 
       {plan && (
         <Stack gap={2}>
@@ -584,8 +625,7 @@ export function LmsImportForm({ file: hostFile, inspect: hostInspect, presetTest
                 variant="ghost"
                 size="s"
                 leadingIcon={<Trash2 size={14} />}
-                onClick={() => rollbackMut.mutate(b.id)}
-                loading={rollbackMut.isPending}
+                onClick={() => setRollbackTarget(b)}
               >
                 Откатить
               </Button>
@@ -593,6 +633,17 @@ export function LmsImportForm({ file: hostFile, inspect: hostInspect, presetTest
           ))}
         </Stack>
       )}
+      <ConfirmDialog
+        open={rollbackTarget !== null}
+        onClose={() => setRollbackTarget(null)}
+        title="Откатить загрузку?"
+        description={rollbackTarget ? `«${rollbackTarget.fileName}». ${rollbackText(rollbackTarget)}` : undefined}
+        confirmLabel="Откатить"
+        confirmVariant="destructive"
+        confirmIcon={<Trash2 size={14} />}
+        pending={rollbackMut.isPending}
+        onConfirm={() => { if (rollbackTarget) rollbackMut.mutate(rollbackTarget.id); }}
+      />
     </Stack>
   );
 

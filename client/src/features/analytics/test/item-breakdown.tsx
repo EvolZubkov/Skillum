@@ -28,7 +28,8 @@ import { TermHint } from "./term-hint";
 // Общий формат чисел: типографский минус (U+2212). Своя копия без него печатала «-0,33» на
 // плитке поправки — дефис в колонке чисел читается как прочерк (приёмка 5.5).
 import { COEFFICIENT_MIN, num } from "./psychometrics-format";
-import { percentOfShare } from "../format";
+import { countShare, percentOfShare } from "../format";
+import { itemRestCaption, sampleSize, type ItemRestView } from "./item-rest";
 
 import { QuestionTypeIcon } from "@/features/tests/editor/sections/question-type-icon";
 import type { QuestionType } from "@shared/questions/question-type";
@@ -39,9 +40,13 @@ export interface OptionRow {
   index: number;
   label: string;
   correct: boolean;
+  /** How many answers chose the option. */
+  count: number;
+  /** Share of the received answers, 0-1. */
   share: number;
   bottomShare: number | null;
   topShare: number | null;
+  /** Correlation of choosing the option with the score of the whole test. */
   restCorrelation: number | null;
   dead: boolean;
   inverted: boolean;
@@ -54,19 +59,25 @@ export interface ItemBreakdownView {
   questionId: string;
   prompt: string;
   questionType: string;
-  item: {
-    observations: number;
+  /**
+   * The coefficient inside the topic comes with its own sample (`ItemRestView`): the tile names the
+   * topic and N, or the reason there is no number.
+   */
+  item: ItemRestView & {
     difficulty: number | null;
     /** `insufficient` — наблюдений меньше порога трудности: число случайно, плитка его не печатает (Э4а). */
     difficultyConfidence?: "insufficient" | "tentative" | "reliable";
     /** `insufficient` — наблюдений меньше порога коэффициентов (30): r и D случайны (Э4а). */
     coefficientConfidence?: "insufficient" | "tentative" | "reliable";
     correctedDifficulty: number | null;
-    itemRest: number | null;
     discrimination: number | null;
     declaredDifficulty: number | null;
     timing: { medianMs: number; q1Ms: number; q3Ms: number; measured: number } | null;
   };
+  /** Presentations and answers of the question — the rule of the table columns. */
+  presentation?: { presentations: number; answers: number; skipShare: number | null; unknownPassages: number };
+  /** Answers the option shares are taken of; `null` — the question has no options. */
+  optionAnswers?: number | null;
   groups: { size: number; share: number; topDifficulty: number; bottomDifficulty: number } | null;
   options: OptionRow[] | null;
   /** Э4а: сопоставление, ранжирование, пропуски — разбор по единицам со слабыми и сильными. */
@@ -91,7 +102,7 @@ export interface VersionRow {
   psychoHash: string | null;
   observations: number;
   difficulty: number | null;
-  /** Корреляция вопрос-остаток по этой редакции; `null` — наблюдений меньше порога коэффициентов. */
+  /** Discrimination inside the topic over this edition; `null` — `itemRestGap` says why. */
   itemRest?: number | null;
   firstAt: string;
   lastAt: string;
@@ -241,6 +252,29 @@ export function IntentTile({ declared, observed, missing }: {
   );
 }
 
+/**
+ * Tile of the discrimination inside the topic: the number with the topic and N, or «мало данных» / a
+ * dash with the reason. Shared with the page of a scenario question.
+ *
+ * @param props - dictionary entry, the coefficient and the topic
+ */
+export function ItemRestTile({ entry, view, topicName }: {
+  entry: "itemRest" | "simItemRest";
+  view: ItemRestView;
+  topicName?: string;
+}) {
+  const few = view.itemRestGap === "fewPassages";
+  return (
+    <Tile
+      entry={entry}
+      term="Дискриминативность (r)"
+      value={few ? "мало данных" : num(view.itemRest)}
+      empty={few || view.itemRest === null}
+      caption={itemRestCaption(view, topicName)}
+    />
+  );
+}
+
 /** Ориентир трудности из FR-13 — стоит под числом всегда, чтобы было с чем сравнить. */
 const DIFFICULTY_RANGE = "приемлемо: 0,20 — 0,80";
 
@@ -283,6 +317,35 @@ function optionsCount(count: number): string {
   return `${word} ${pluralize(count, "вариант", "варианта", "вариантов")}`;
 }
 
+/** «268 предъявлений». */
+function presentationsOf({ presentations: n, unknownPassages }: { presentations: number; unknownPassages: number }): string {
+  // «Не меньше 268 предъявлений» — родительный падеж и у 1, 2, 3, 4.
+  return `${n} ${unknownPassages > 0
+    ? pluralize(n, "предъявления", "предъявлений", "предъявлений")
+    : pluralize(n, "предъявление", "предъявления", "предъявлений")}`;
+}
+
+/**
+ * «268 предъявлений, 262 ответа»; «не меньше 268…» when some delivered sets are unknown.
+ *
+ * @param counts presentations and answers by the rule of the table columns
+ */
+export function presentationCaption(counts: { presentations: number; answers: number; unknownPassages: number }): string {
+  return `${counts.unknownPassages > 0 ? "не меньше " : ""}${presentationsOf(counts)}, ${answersOf(counts.answers)}`;
+}
+
+/** «262 ответа». */
+function answersOf(n: number): string {
+  return `${n} ${pluralize(n, "ответ", "ответа", "ответов")}`;
+}
+
+/** Подпись карточки вариантов: база долей и, когда известен состав выдачи, сколько раз выдан. */
+function optionsBase(answered: number, presentation: ItemBreakdownView["presentation"]): string {
+  if (!presentation || presentation.unknownPassages > 0) return answersOf(answered);
+  const n = presentation.presentations;
+  return `${answersOf(answered)} из ${n} ${pluralize(n, "предъявления", "предъявлений", "предъявлений")}`;
+}
+
 /** Дата редакции — «04.09.2026». */
 function day(iso: string): string {
   return new Date(iso).toLocaleDateString("ru-RU");
@@ -319,14 +382,18 @@ export function versionLabel(
  */
 /** Карточка разбора задания. */
 /**
- * Подзаголовок разбора — «Тема · подтема · N наблюдений» (эскиз); пустые части не печатаются.
+ * Подзаголовок разбора — «Тема · подтема · 268 предъявлений, 262 ответа» (эскиз); пустые части не
+ * печатаются. Состав выдачи неизвестен у части прохождений — «не меньше 268», как в таблице.
  * Общий у панели и шапки уровня вопроса.
  */
 export function breakdownSubtitle(view: ItemBreakdownView): string {
+  const { presentation, item } = view;
   return [
     view.topicName,
     view.tags?.length ? view.tags.join(", ") : "",
-    `${view.item.observations} ${pluralize(view.item.observations, "наблюдение", "наблюдения", "наблюдений")}`,
+    presentation
+      ? presentationCaption(presentation)
+      : `${item.observations} ${pluralize(item.observations, "наблюдение", "наблюдения", "наблюдений")}`,
   ].filter(Boolean).join(" · ");
 }
 
@@ -349,7 +416,9 @@ export function ItemBreakdownPanel({
   const { item, groups, options } = view;
   // Э4а: у множественного выбора человек отмечает несколько вариантов — доли в сумме больше 100 %.
   const multiple = view.questionType === "multiple";
-  const fewForOptions = item.observations < minObservations;
+  // Доли вариантов — от полученных ответов, и порог у них по ответам же.
+  const optionAnswers = view.optionAnswers ?? item.observations;
+  const fewForOptions = optionAnswers < minObservations;
   // FR-18a: наблюдение — в шкале автора (0 — легко, 100 — сложно). Трудность p растёт в
   // обратную сторону (1 — решили все), и сравнивать их напрямую значило бы читать лёгкое
   // задание как трудное.
@@ -378,32 +447,31 @@ export function ItemBreakdownPanel({
     },
     {
       key: "share",
-      width: "9%",
+      width: "13%",
       header: <TermHint entry={multiple ? "optionMarked" : "optionShare"} />,
       align: "center" as const,
       numeric: true,
-      render: (row: OptionRow) => <Text variant="body-s">{percent(row.share)}</Text>,
+      render: (row: OptionRow) => <Text variant="body-s">{countShare(row.count, row.share * 100)}</Text>,
     },
     {
       key: "bottom",
       align: "center" as const,
-      width: "17%",
+      width: "16%",
       header: <TermHint entry="optionBottom" term={`Слабые ${groupPercent}`} />,
       render: (row: OptionRow) => <ShareScale value={row.bottomShare} />,
     },
     {
       key: "top",
       align: "center" as const,
-      width: "17%",
+      width: "16%",
       header: <TermHint entry="optionTop" term={`Сильные ${groupPercent}`} />,
       render: (row: OptionRow) => <ShareScale value={row.topShare} />,
     },
     {
       key: "rest",
       width: "12%",
-      // Неразрывный пробел держит предлог при слове: в колонке 10 % заголовок иначе ломался в три
-      // строки с одиноким «с» посередине, а так — не больше двух.
-      header: <TermHint entry="optionRest" term="Корреляция с остатком" />,
+      // Неразрывный пробел словаря держит предлог при слове: в узкой колонке «с» не остаётся один.
+      header: <TermHint entry="optionRest" />,
       align: "center" as const,
       numeric: true,
       render: (row: OptionRow) => <Text variant="body-s">{num(row.restCorrelation)}</Text>,
@@ -411,7 +479,7 @@ export function ItemBreakdownPanel({
     {
       key: "flag",
       align: "center" as const,
-      width: "17%",
+      width: "15%",
       header: <TermHint entry="optionQuality" />,
       render: (row: OptionRow) => {
         const flag = optionFlag(row);
@@ -437,7 +505,7 @@ export function ItemBreakdownPanel({
       <Grid cols={3} gap={1}>
         {fewForDifficulty || item.difficulty === null
           ? <Tile entry="difficulty" value="мало данных" empty caption={missingCaption(minObservations, item.observations)} />
-          : <Tile entry="difficulty" value={num(item.difficulty)} caption={difficultyCaption(item.difficulty)} />}
+          : <Tile entry="difficulty" value={num(item.difficulty)} caption={`${difficultyCaption(item.difficulty)} · ${sampleSize(item.observations)}`} />}
         {item.correctedDifficulty !== null && fewForDifficulty ? (
           <Tile entry="corrected" value="мало данных" empty caption={missingCaption(minObservations, item.observations)} />
         ) : item.correctedDifficulty !== null ? (
@@ -458,19 +526,17 @@ export function ItemBreakdownPanel({
             </CardBody>
           </Card>
         ) : null}
-        {item.itemRest === null || fewForCoefficients
-          ? <Tile entry="itemRest" term="Дискриминативность (r)" value="мало данных" empty caption={missingCaption(COEFFICIENT_MIN, item.observations)} />
-          : <Tile entry="itemRest" term="Дискриминативность (r)" value={num(item.itemRest)} caption="корреляция вопрос-остаток · хорошо от 0,30" />}
+        <ItemRestTile entry="itemRest" view={item} topicName={view.topicName} />
         {item.discrimination === null || fewForCoefficients
           ? <Tile entry="discrimination" value="мало данных" empty caption={missingCaption(COEFFICIENT_MIN, item.observations)} />
           : (
             <Tile
               entry="discrimination"
               value={num(item.discrimination)}
-              // Эскиз: «крайние четверти, 27 % · хорошо 0,30 — 0,39» — расшифровка из FR-14a и
-              // полоса FR-14, в которую попало число.
+              // База названа (решение владельца 2026-12-11): соседняя дискриминативность — внутри
+              // темы, а D — по баллу всего теста. За ней — полоса FR-14, в которую попало число.
               caption={groups && item.discrimination !== null
-                ? `крайние четверти, ${percentOfShare(groups.share)} · ${discriminationBand(item.discrimination)}`
+                ? `по баллу всего теста · ${discriminationBand(item.discrimination)}`
                 : "крайние группы не сложились"}
             />
           )}
@@ -499,16 +565,14 @@ export function ItemBreakdownPanel({
         <Card variant="outlined">
           <CardHeader
             title="Варианты ответа"
-            subtitle={`${multiple
-              ? "Доля отметивших каждый вариант: человек отмечает несколько, поэтому в сумме больше 100 %"
-              : "Частота выбора и связь с остальным баллом"} · ${item.observations} ${pluralize(item.observations, "наблюдение", "наблюдения", "наблюдений")}`}
+            subtitle={`Сколько раз ${multiple ? "отметили" : "выбрали"} каждый вариант и как выбор связан с баллом · ${optionsBase(optionAnswers, view.presentation)}`}
           />
           <CardBody>
             {fewForOptions ? (
               <EmptyState
                 layout="inline"
                 title="Мало данных"
-                description={`Доли вариантов появятся с ${minObservations} ответов: на меньшей выборке они случайны. Собрано ${item.observations} — нужно ещё ${minObservations - item.observations}.`}
+                description={`Доли вариантов появятся с ${minObservations} ответов: на меньшей выборке они случайны. Собрано ${optionAnswers} — нужно ещё ${minObservations - optionAnswers}.`}
               />
             ) : (
             <DataGrid

@@ -33,11 +33,22 @@ const CHOICES: ChoiceResponse[] = [
 ];
 
 describe("analyseOptions", () => {
-  it("считает долю выбора каждого варианта от ВСЕХ наблюдений", () => {
+  it("считает, сколько раз выбрали каждый вариант, и его долю", () => {
     const { options, observations } = analyseOptions(CHOICES, [0], 4, ABILITY);
 
     expect(observations).toBe(8);
     expect(options.map(o => o.share)).toEqual([3 / 8, 3 / 8, 0, 2 / 8]);
+    expect(options.map(o => o.count)).toEqual([3, 3, 0, 2]);
+  });
+
+  it("доля — от полученных ответов: пропуск в знаменатель не входит (блок 4)", () => {
+    // W4 and W3 are the weak group; W4 skipped, so the group column still sums to one.
+    const skipped = CHOICES.map(c => (c.respondentId === "W4" || c.respondentId === "S4" ? { ...c, chosen: [] } : c));
+    const { options, observations, answered } = analyseOptions(skipped, [0], 4, ABILITY);
+
+    expect({ observations, answered }).toEqual({ observations: 8, answered: 6 });
+    expect(options.map(o => o.share)).toEqual([2 / 6, 3 / 6, 0, 1 / 6]);
+    expect(options.reduce((sum, o) => sum + o.bottomShare!, 0)).toBe(1);
   });
 
   it("невыбранный вариант в разборе присутствует — иначе мёртвого не увидеть", () => {
@@ -63,7 +74,7 @@ describe("analyseOptions", () => {
   });
 
   it("на пустой выборке ничего не выдумывает", () => {
-    expect(analyseOptions([], [0], 4, ABILITY)).toEqual({ options: [], observations: 0 });
+    expect(analyseOptions([], [0], 4, ABILITY)).toEqual({ options: [], observations: 0, answered: 0 });
   });
 });
 

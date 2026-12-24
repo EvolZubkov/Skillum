@@ -1072,6 +1072,65 @@ describe("свободная навигация внутри раздела (PRD
   });
 });
 
+// ─── Требовать ответ на все вопросы перед завершением (PRD-73) ───────────────
+
+describe("запрет завершения при неотвеченных (PRD-73)", () => {
+  it("новый тест заводится с выключенным запретом", () => {
+    expect(emptyEditorModel({ folderId: null }).runtime.requireAllAnsweredToFinish).toBe(false);
+  });
+
+  it("тест без колонки читается как ВЫКЛ", () => {
+    expect(apiToEditorModel({}).runtime.requireAllAnsweredToFinish).toBe(false);
+  });
+
+  it("явное значение читается дословно и уезжает в полезную нагрузку", () => {
+    expect(
+      apiToEditorModel({ requireAllAnsweredToFinish: true, allowReturnToUnanswered: true }).runtime
+        .requireAllAnsweredToFinish,
+    ).toBe(true);
+    const model = emptyEditorModel({ folderId: null });
+    model.runtime.allowReturnToUnanswered = true;
+    model.runtime.requireAllAnsweredToFinish = true;
+    expect(editorModelToPayload(model).requireAllAnsweredToFinish).toBe(true);
+  });
+
+  it("без возврата к неотвеченным уезжает выключенным — запрещать нечего", () => {
+    const model = emptyEditorModel({ folderId: null });
+    model.runtime.allowReturnToUnanswered = false;
+    model.runtime.requireAllAnsweredToFinish = true;
+    expect(editorModelToPayload(model).requireAllAnsweredToFinish).toBe(false);
+  });
+});
+
+// ─── Срок возврата к начатой попытке (PRD-74) ────────────────────────────────
+
+describe("срок возврата к начатой попытке (PRD-74)", () => {
+  it("новый тест заводится без срока", () => {
+    expect(emptyEditorModel({ folderId: null }).runtime.attemptReturnTermHours).toBeNull();
+  });
+
+  it("тест без колонки и с мусорным значением читается как «без срока»", () => {
+    expect(apiToEditorModel({}).runtime.attemptReturnTermHours).toBeNull();
+    expect(apiToEditorModel({ attemptReturnTermHours: null }).runtime.attemptReturnTermHours).toBeNull();
+    expect(apiToEditorModel({ attemptReturnTermHours: "72" as never }).runtime.attemptReturnTermHours).toBeNull();
+  });
+
+  it("срок читается дословно и уезжает в полезную нагрузку", () => {
+    expect(apiToEditorModel({ attemptReturnTermHours: 72 }).runtime.attemptReturnTermHours).toBe(72);
+    const model = emptyEditorModel({ folderId: null });
+    model.runtime.attemptReturnTermHours = 72;
+    expect(editorModelToPayload(model).attemptReturnTermHours).toBe(72);
+  });
+
+  it("снятый срок уезжает явным null: PUT очищает колонку, а не оставляет прежнее значение", () => {
+    const model = emptyEditorModel({ folderId: null });
+    model.runtime.attemptReturnTermHours = null;
+    const payload = editorModelToPayload(model);
+    expect("attemptReturnTermHours" in payload).toBe(true);
+    expect(payload.attemptReturnTermHours).toBeNull();
+  });
+});
+
 // ─── PRD-50 FR-11/FR-12: section-group (block) round-trip ────────────────────
 
 describe("PRD-50 FR-44 положение показа разреза (Э4)", () => {

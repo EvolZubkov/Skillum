@@ -1,6 +1,6 @@
 /**
  * @module features/analytics/slices/__tests__/results-by-axis
- * @description Э3.2: «Результаты по группам» на «Обзоре» теста — разбивка по полю участника.
+ * @description Э3.2: «Результаты по группам» во вкладке «Срезы» теста — разбивка по полю участника.
  *
  * Это не срез: заголовок и первая колонка следуют оси, выборку задаёт фильтр уровня теста, а из
  * строки открываются её прохождения — с условиями фильтра и строки вместе.
@@ -46,7 +46,7 @@ describe("ResultsByAxis", () => {
 
     expect(await screen.findByText("Розница")).toBeTruthy();
     expect(screen.getByText("Результаты по группам")).toBeTruthy();
-    expect(screen.getByText("486 завершённых прохождений теста · строку можно сохранить срезом")).toBeTruthy();
+    expect(screen.getByText("486 завершённых прохождений · строку можно сохранить срезом")).toBeTruthy();
     expect(lastSlicesQuery().get("axis")).toBe("group");
     expect(lastSlicesQuery().get("testId")).toBe("t1");
     expect(JSON.parse(lastSlicesQuery().get("conditions") ?? "null")).toEqual({ sources: ["web"] });

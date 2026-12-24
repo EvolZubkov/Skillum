@@ -11,6 +11,9 @@
 /** Наблюдений, начиная с которых коэффициент вообще выводится (движок: COEFFICIENT_MIN). */
 export const COEFFICIENT_MIN = 30;
 
+/** Passages from which a coefficient is stable; below it is marked «Ориентировочно». */
+export const COEFFICIENT_RELIABLE = 100;
+
 /**
  * Число с запятой и двумя знаками; прочерк там, где величины нет.
  *

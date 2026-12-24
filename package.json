@@ -1,6 +1,6 @@
 {
   "name": "skillum",
-  "version": "2.53.2",
+  "version": "2.71.0",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
   "contributors": [
@@ -40,6 +40,8 @@
     "scorm:probe": "tsx scripts/scorm/generate-probe-scorm.ts",
     "scorm:probe:fullscreen": "tsx scripts/scorm/generate-fullscreen-probe-scorm.ts",
     "sim:play": "tsx scripts/sim/play.ts",
+    "sim:recorder:test": "python tools/sim-recorder/run_tests.py",
+    "sim:recorder:build": "python tools/sim-recorder/build.py",
     "scorm:player": "node scripts/scorm/scorm-player.mjs",
     "scorm:previews": "node scripts/docs/generate-prd1-template-previews.mjs",
     "icons:gen": "tsx scripts/build/gen-lucide-icons.ts",
@@ -52,6 +54,8 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@hookform/resolvers": "^5.9.1",
+    "@mathjax/mathjax-mhchem-font-extension": "^4.1.3",
+    "@mathjax/src": "^4.1.3",
     "@tanstack/react-query": "^5.104.0",
     "@vvlad1973/crypto": "^2.4.0",
     "@vvlad1973/pino-logger-tree": "^1.1.0",
@@ -68,7 +72,6 @@
     "jsonc-parser": "^3.3.1",
     "jszip": "^3.10.2",
     "lucide-react": "^1.48.0",
-    "mathjax-full": "^3.2.2",
     "memorystore": "^1.6.8",
     "multer": "^2.4.0",
     "nodemailer": "^10.0.12",

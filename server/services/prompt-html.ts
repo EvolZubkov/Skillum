@@ -153,16 +153,29 @@ export function promptHtmlOf(
  * §4.2 прямо велит возить SVG вместе с вопросом при переносе между установками, тогда как
  * подсветка такого требования не несёт и считается на выдаче.
  *
+ * A formula already stored for the SAME notation is kept as it is, not drawn again. Otherwise a
+ * mere re-save would redraw it with whatever MathJax version is installed now, the content of the
+ * question would change byte for byte, and its content hash with it — a reviewer's approval would
+ * read «changed after approval» although the author changed nothing.
+ *
  * @param prompt Текст задания.
+ * @param stored Formulas the question already holds (`dataJson.formulas` as SAVED, never as sent
+ *   by a client: an SVG is inserted into the page as is).
  * @returns Словарь «запись → SVG»; пустой объект, когда формул нет.
  */
-export function formulasFor(prompt: unknown): Record<string, string> {
+export function formulasFor(prompt: unknown, stored?: unknown): Record<string, string> {
   if (typeof prompt !== "string" || prompt.indexOf("$$") === -1) return {};
+  const kept = storedFormulasOf(stored);
   const out: Record<string, string> = {};
   const found = prompt.match(/\$\$([^$]+)\$\$/g) ?? [];
   for (const whole of found) {
     const latex = whole.slice(2, -2).trim();
     if (latex === "" || out[latex]) continue;
+    const ready = kept[latex];
+    if (typeof ready === "string" && ready !== "") {
+      out[latex] = ready;
+      continue;
+    }
     const rendered = renderFormula(latex);
     if (rendered.svg !== "") out[latex] = rendered.svg;
   }
@@ -181,11 +194,28 @@ export function formulasFor(prompt: unknown): Record<string, string> {
  *
  * @param dataJson Содержимое задания.
  * @param prompt Текст задания.
+ * @param storedDataJson The SAVED content of the question being updated, whose formulas are kept
+ *   for unchanged notations; absent for a new question.
  * @returns Содержимое с запасом формул или исходное значение, когда формул нет.
  */
-export function withFormulas(dataJson: unknown, prompt: string): unknown {
-  const formulas = formulasFor(prompt);
+export function withFormulas(dataJson: unknown, prompt: string, storedDataJson?: unknown): unknown {
+  const formulas = formulasFor(prompt, (storedDataJson as { formulas?: unknown } | null | undefined)?.formulas);
   if (Object.keys(formulas).length === 0) return dataJson;
   const base = (dataJson ?? {}) as Record<string, unknown>;
   return { ...base, formulas };
+}
+
+/**
+ * The stored formulas of a question as a dictionary of strings.
+ *
+ * @param stored `dataJson.formulas` as saved
+ * @returns notation → SVG; empty when there is nothing usable
+ */
+function storedFormulasOf(stored: unknown): Record<string, string> {
+  if (!stored || typeof stored !== "object" || Array.isArray(stored)) return {};
+  const out: Record<string, string> = {};
+  for (const [latex, svg] of Object.entries(stored as Record<string, unknown>)) {
+    if (typeof svg === "string") out[latex] = svg;
+  }
+  return out;
 }

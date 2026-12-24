@@ -28,7 +28,7 @@ describe("TermHint", () => {
   });
 
   it("wraps a non-text term together with the icon", () => {
-    const { container } = render(<TermHint entry="observations" term={<b>n</b>} />);
+    const { container } = render(<TermHint entry="scaleRespondents" term={<b>n</b>} />);
     const tail = container.querySelector(".tb-term-hint__tail")!;
     expect(tail.querySelector("b")?.textContent).toBe("n");
     expect(tail.querySelector("svg.lucide-info")).not.toBeNull();

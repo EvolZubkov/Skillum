@@ -18,8 +18,11 @@ import {
   Accordion, AccordionItem, Box, Button, Select, Stack, Text,
 } from "@skillum/ui-kit";
 
+import { ATTEMPT_PICK_OPTION_LABEL, isAttemptPick, type AttemptPick } from "@shared/analytics/attempt-pick";
+
 import { RegistryFilterPanel } from "../registry/filter-panel";
-import { conditionsToFilter } from "../registry/filter-state";
+import { conditionsToFilter, sliceConditionsOf } from "../registry/filter-state";
+import { SliceDot, type SliceTones } from "./comparison-names";
 
 /** Срез в слоте: то, что про него знает любой из экранов сравнения. */
 export interface SlotSlice {
@@ -45,6 +48,12 @@ export interface SliceSlotsProps<T extends SlotSlice> {
    * умолчанию больше одного, снятие последнего оставляет пустой слот, а не ноль слотов.
    */
   minSlots?: number;
+  /** Measurement test: there is no total score, so the best attempt cannot be chosen. */
+  measurement?: boolean;
+  /** Common attempt rule of the comparison: the own rule of a slice gives way to it (FR-07u). */
+  attempts?: AttemptPick;
+  /** Colours of the slices — where the comparison below draws them. */
+  tones?: SliceTones;
 }
 
 /**
@@ -55,9 +64,26 @@ export interface SliceSlotsProps<T extends SlotSlice> {
  */
 export const MAX_SLICES = 4;
 
+/**
+ * Says that the saved attempt rule of a slice does not act in the comparison.
+ *
+ * Without the words the numbers would silently differ from the ones the list of slices shows.
+ *
+ * @param conditions saved conditions of the slice
+ * @param attempts common rule of the comparison
+ * @returns the hint; `undefined` — the slice has no rule of its own or the rules agree
+ */
+function replacedRule(conditions: Record<string, unknown>, attempts: AttemptPick | undefined): string | undefined {
+  const own = conditions.attempts;
+  return attempts && isAttemptPick(own) && own !== attempts
+    ? `В срезе задано «${ATTEMPT_PICK_OPTION_LABEL[own]}». В сравнении действует «${ATTEMPT_PICK_OPTION_LABEL[attempts]}».`
+    : undefined;
+}
+
 /** Слоты сравниваемых срезов с правкой условий. */
 export function SliceSlots<T extends SlotSlice>({
-  slots, onSlotsChange, available, conditionsOf, countLabel, onConditionsSaved, minSlots = 1,
+  slots, onSlotsChange, available, conditionsOf, countLabel, onConditionsSaved, minSlots = 1, measurement = false,
+  attempts, tones,
 }: SliceSlotsProps<T>) {
   /** Срез, у которого открыта правка условий (FR-07b). */
   const [editing, setEditing] = useState<T | null>(null);
@@ -66,7 +92,8 @@ export function SliceSlots<T extends SlotSlice>({
 
   return (
     <>
-      <Stack direction="row" gap={4} wrap align="start">
+      {/* One grid for the slices and for «Добавить срез»: all the cards are of one size. */}
+      <div className="tb-slice-slots">
         {slots.map((id, index) => {
           const slice = id === null ? undefined : available.find(item => item.id === id);
           const conditions = id === null ? [] : conditionsOf.get(id) ?? [];
@@ -81,6 +108,7 @@ export function SliceSlots<T extends SlotSlice>({
             <Box key={index} pad={6} border radius="l">
               <Stack gap={4}>
                 <Stack direction="row" gap={1} align="center">
+                  {slice && <SliceDot tone={tones?.get(slice.id)} />}
                   <Text variant="body-s" weight="medium">{`Срез ${index + 1}`}</Text>
                   {slice && <Text variant="body-xs" tone="muted">{countLabel(slice)}</Text>}
                 </Stack>
@@ -88,7 +116,10 @@ export function SliceSlots<T extends SlotSlice>({
                 <Select
                   size="s"
                   label="Сохранённый срез"
-                  value={id ?? ""}
+                  hint={slice && replacedRule(slice.conditions, attempts)}
+                  // A slice deleted on the list (FR-07v) may still sit in the slot: it reads as
+                  // empty, the comparison already skips an id it cannot find.
+                  value={slice ? slice.id : ""}
                   onChange={value => onSlotsChange(slots.map((item, at) =>
                     (at === index ? (String(value) === "" ? null : String(value)) : item)))}
                   options={[
@@ -149,8 +180,8 @@ export function SliceSlots<T extends SlotSlice>({
 
         {/* FR-07g: на четвёртом срезе плитка ВЫКЛЮЧАЕТСЯ, а не исчезает. Исчезнувшая читается
             как «больше срезов нет», выключенная с подписью объясняет, почему пятого не будет. */}
-        <Box pad={6} border="dashed" radius="l">
-          <Stack gap={1}>
+        <Box pad={6} border="dashed" radius="l" className="tb-slice-slots__add">
+          <Stack gap={1} align="center">
             <Button
               variant="secondary"
               size="s"
@@ -166,7 +197,7 @@ export function SliceSlots<T extends SlotSlice>({
             </Text>
           </Stack>
         </Box>
-      </Stack>
+      </div>
 
       {/* Правка условий среза — той же формой отбора, что в реестре (FR-07b): двух языков
           условий в продукте нет, и заводить второй ради правки было бы худшим из решений. */}
@@ -175,6 +206,7 @@ export function SliceSlots<T extends SlotSlice>({
         anchorRef={editAnchorRef}
         filter={conditionsToFilter(editing?.conditions ?? {})}
         hideTest
+        bestAttemptUnavailable={measurement}
         onClose={() => setEditing(null)}
         onApply={async next => {
           const target = editing;
@@ -188,19 +220,7 @@ export function SliceSlots<T extends SlotSlice>({
             credentials: "include",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              conditions: {
-                ...(testIds.length > 0 ? { testIds } : {}),
-                groupIds: next.groupIds,
-                sources: next.sources,
-                outcomes: next.outcomes,
-                formIds: next.formIds,
-                snapshotIds: next.snapshotIds,
-                organizations: next.organizations,
-                units: next.units,
-                positions: next.positions,
-                ...(next.from ? { from: next.from } : {}),
-                ...(next.to ? { to: next.to } : {}),
-              },
+              conditions: sliceConditionsOf(next, testIds),
             }),
           });
           // Срез хранит УСЛОВИЯ и пересчитывается при открытии (FR-07d): после правки числа

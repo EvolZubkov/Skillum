@@ -107,6 +107,7 @@
     listEl.innerHTML = rows.map(function (r) {
       // Измерительный вопрос не проверяется — вердикта у него нет (PRD-26 FR-08).
       var vlabel = r.verdict === "measure" ? '<span class="tag">не оценивается</span>'
+        : r.verdict === "running" ? '<span class="tag part">идёт прогон</span>'
         : r.verdict === "none" ? '<span class="tag">— нет ответа</span>'
         : r.verdict === "correct" ? '<span class="tag ok">верно</span>'
         : r.verdict === "partial" ? '<span class="tag part">частично ' + r.ratioPct + "%</span>"
@@ -133,8 +134,20 @@
         (r.topicName ? ' <span class="muted">· ' + esc(r.topicName) + "</span>" : "") + "</div>" +
         '<div class="pcard-row"><b>Ответ:</b> ' + esc(r.answerStr) + "</div>" +
         (contribStr ? '<div class="pcard-row"><b>Вклад в шкалы:</b> ' + contribStr + "</div>" : "") +
+        simActionsHtml(r.sim) +
         "</div>";
     }).join("");
+  }
+
+  // «Сценарий в ИС»: the actions of the run, one line each (time, action, tag, way, cost).
+  function simActionsHtml(sim) {
+    if (!sim) return "";
+    if (!sim.actions) return sim.note ? '<div class="pcard-row muted">' + esc(sim.note) + "</div>" : "";
+    return '<div class="pcard-row"><b>Действия:</b>' + sim.actions.map(function (a) {
+      return '<div class="muted">' + esc(a.time) + " · " + esc(a.action) +
+        (a.tag ? ' <span class="tag">' + esc(a.tag.text) + "</span>" : "") +
+        (a.via ? " · " + esc(a.via) : "") + (a.cost ? " · " + esc(a.cost) : "") + "</div>";
+    }).join("") + "</div>";
   }
 
   function updateAttemptSelector(cmi) {

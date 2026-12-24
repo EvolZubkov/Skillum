@@ -5,25 +5,22 @@
  * full-frame dictionary dialog showed the form's values through itself, and an editable field under
  * the dialog swallowed the clicks meant for the dialog's rows.
  */
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { describe, it, expect } from "vitest";
 import { fieldStacking } from "@shared/sim/diff";
-import type { MediaItem, Scenario, Scene } from "@shared/sim/contract";
+import type { MediaItem, Scene } from "@shared/sim/contract";
+import { exampleE1 } from "./helpers/sim-example";
 
-const example = JSON.parse(
-  readFileSync(resolve(process.cwd(), "tests/fixtures/sim/scenario-v1.json"), "utf8"),
-) as Scenario;
+const example = exampleE1();
 const media = new Map<string, MediaItem>(example.media.map((m) => [m.id, m]));
-const sceneOf = (id: string) => example.scenes.find((s) => s.id === id) as Scene;
-const shownUnlessHidden = (scene: Scene) => (id: string) => !scene.elements.find((e) => e.id === id)?.hidden;
+const sceneOf = (id: string) => example.variants[0].scenes.find((s) => s.id === id) as Scene;
+const shownUnlessHidden = (scene: Scene) => (id: string) => !(scene.elements ?? []).find((e) => e.id === id)?.hidden;
 
 describe("fieldStacking", () => {
   it("a full-frame dictionary dialog covers the form's fields instead of adopting them", () => {
     const scene = sceneOf("form-dir");
     for (const field of scene.fields ?? []) {
       const st = fieldStacking(scene, field, media, shownUnlessHidden(scene));
-      expect(scene.elements[st.host].id).toBe("bg");
+      expect(scene.elements![st.host].id).toBe("bg");
       expect(st.covered).toBe(true);
       expect(st.shown).toBe(true);
     }
@@ -33,7 +30,7 @@ describe("fieldStacking", () => {
     const scene = sceneOf("form");
     for (const field of scene.fields ?? []) {
       const st = fieldStacking(scene, field, media, shownUnlessHidden(scene));
-      expect(scene.elements[st.host].id).toBe("bg");
+      expect(scene.elements![st.host].id).toBe("bg");
       expect(st.covered).toBe(false);
     }
   });
@@ -48,7 +45,7 @@ describe("fieldStacking", () => {
       fields: [{ field: "q", x: 540, y: 380, w: 400, h: 60, editable: true }],
     } as Scene;
     const st = fieldStacking(scene, scene.fields![0], new Map(), () => true);
-    expect(scene.elements[st.host].id).toBe("box");
+    expect(scene.elements![st.host].id).toBe("box");
     expect(st.covered).toBe(false);
   });
 

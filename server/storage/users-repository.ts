@@ -16,7 +16,7 @@
  * app through the `IStorage` facade, never imported directly by routes.
  */
 import { randomUUID } from "crypto";
-import { eq, and, desc, sql } from "drizzle-orm";
+import { eq, and, desc, ne, sql } from "drizzle-orm";
 import { db } from "../db";
 import {
   users, userRoles, passwordResetTokens, scormAttempts,
@@ -247,7 +247,9 @@ export class UsersRepository {
   }
 
   async getUsers(): Promise<User[]> {
-    const allUsers = await db.select().from(users).orderBy(desc(users.createdAt));
+    // A deleted user is never listed (design 2026-12-23, section 7): the filter lives in the
+    // query, so the API does not hand the row out either.
+    const allUsers = await db.select().from(users).where(ne(users.status, "deleted")).orderBy(desc(users.createdAt));
     return Promise.all(allUsers.map(withPlainEmail));
   }
 

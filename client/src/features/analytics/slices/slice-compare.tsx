@@ -1,32 +1,42 @@
 /**
  * @module features/analytics/slices/slice-compare
- * @description PRD-56 FR-07, FR-07a, FR-07f, FR-07g: режим сравнения срезов.
+ * @description PRD-56 FR-07, FR-07a, FR-07f, FR-07g: comparison of slices, «Результат и темы»
+ * (wireframe approved/analytics-slices-compare.html).
  *
- * Сравниваемые срезы названы явно — имя стоит в заголовке столбца, а под ним условия, по
- * которым срез отобран. Это и есть причина, по которой «база» из продукта убрана: невидимая
- * величина, с которой всё молча сравнивалось, порождала числа, необъяснимые на месте.
+ * The choice of slices stands in the first card; below it four cards answer in turn: how many people
+ * passed, how the results are spread, what the numbers are and how far the slices are from each
+ * other. The compared slices are named everywhere and carry the same colour in every card: there is
+ * no invisible «base» everything is measured against.
  *
- * Эскиз: docs/wireframes/prd56-analytics-section.html, состояния `compare` и `compare-many`.
- * Оттуда же порядок: сначала слоты срезов, затем «Прохождения и результат», затем «Доля
- * верных ответов» — объёмы отвечают на «кого сравниваем», доли по темам на «где расходятся».
+ * The numbers come from `GET /api/analytics/slices/compare`; only the differences are taken here,
+ * because the measure and the units are chosen on the screen.
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { Button, EmptyState, Stack, Text } from "@skillum/ui-kit";
+import { Button, Card, CardBody, EmptyState, Text } from "@skillum/ui-kit";
+import type { AttemptPick } from "@shared/analytics/attempt-pick";
 
 import { conditionsToFilter, describeConditions } from "../registry/filter-state";
 import { useRegistryDictionaries } from "../registry/use-dictionaries";
 
-import { percent } from "../format";
-
-import type { SliceRow, SliceTopic } from "./slice-list";
+import { CompareFrame } from "./compare-frame";
+import { CompareMatrix } from "./compare-matrix";
+import { CompareSpread } from "./compare-spread";
+import { CompareSummary } from "./compare-summary";
+import { CompareTotals } from "./compare-totals";
+import type { ComparisonView, Unit } from "./comparison";
+import type { SliceTones } from "./comparison-names";
+import type { SliceRow } from "./slice-list";
 import { SliceSlots } from "./slice-slots";
 
+/** Свойства сравнения. */
 export interface SliceCompareProps {
   /** Тест — общее условие сравнения (FR-07e): он один для всех сравниваемых срезов. */
   testId: string;
   from?: string;
   to?: string;
+  /** Common attempt rule of the compared slices (FR-07u). */
+  attempts: AttemptPick;
   /**
    * Отбор, набранный в реестре, — сравнивается НАРАВНЕ с сохранёнными срезами и сохранения
    * не требует (FR-07b). Без этого «сравни то, что я отобрал, с Розницей» стоило бы похода в
@@ -39,187 +49,116 @@ export interface SliceCompareProps {
    */
   adhocName?: string | null;
   /**
-   * Э3.2: выбранные срезы — снаружи, общие с «Качеством вопросов» вкладки «Срезы»: смена метрик
-   * не должна сбрасывать выбор. Без них компонент держит выбор сам.
+   * Э3.2: выбранные срезы — снаружи, общие с другими видами сравнения вкладки «Срезы»: смена
+   * вида не должна сбрасывать выбор.
    */
-  slots?: Array<string | null>;
-  onSlotsChange?: (slots: Array<string | null>) => void;
-  /** Что стоит между слотами и таблицами — переключатель метрик вкладки (эскиз). */
+  slots: Array<string | null>;
+  onSlotsChange: (slots: Array<string | null>) => void;
+  /** Цвета выбранных срезов — живут вместе с выбором. */
+  tones: SliceTones;
+  /** Шапка карточки выбора срезов. */
+  heading: ReactNode;
+  /** Переключатель видов сравнения — между выбором срезов и результатом. */
   between?: ReactNode;
+  /** У теста нет общего балла: условие «только лучшая попытка» недоступно. */
+  measurement?: boolean;
+  /** Опросник: оценивания в тесте нет, и сравнивать здесь нечего. */
+  notGraded?: boolean;
+  /** Открыть вкладку «Выдача» — там уровни адаптивного теста. */
+  onOpenDelivery: () => void;
 }
 
-/** Сколько условий видно в подписи столбца до свёртки в «ещё N» (FR-07f). */
-const VISIBLE_CONDITIONS = 2;
-
-/** Показатели сравнения: что именно сопоставляется построчно. */
-const ROWS: Array<{
-  key: keyof SliceRow;
-  label: string;
-  /** Доля — у неё разницу считать можно; объём — нельзя. */
-  share: boolean;
-}> = [
-  { key: "assigned", label: "Назначено", share: false },
-  { key: "started", label: "Начато", share: false },
-  { key: "completed", label: "Завершено", share: false },
-  { key: "participants", label: "Участников", share: false },
-  { key: "passRate", label: "Сдали", share: true },
-  { key: "avgPercent", label: "Средний результат", share: true },
-];
-
-/** Значение показателя в ячейке. */
-function cell(slice: SliceRow, key: keyof SliceRow, share: boolean): string {
-  if (share && !slice.enoughData) return "мало данных";
-  const value = slice[key];
-  if (value === null || value === undefined) return "—";
-  return share ? percent(Number(value)) : String(value);
-}
-
-/** Разница в процентных пунктах словами, со знаком. */
-function deltaLabel(delta: number): string {
-  return `${delta > 0 ? "+" : delta < 0 ? "−" : ""}${Math.abs(delta)} п.п.`;
-}
-
-/**
- * Тон разницы: тревога у падения, внимание у заметного, обычный у остального.
- *
- * Цветом отмечается ТОЛЬКО разница, и только у долей: она сравнивает сопоставимые величины.
- * Само значение доли тона не получает — «68 % сдали» не хорошо и не плохо без того, с чем
- * сравнивают (FR-29).
- */
-function deltaTone(delta: number): "error" | "warning" | "muted" {
-  if (delta <= -20) return "error";
-  if (delta <= -5) return "warning";
-  return "muted";
-}
-
-/**
- * Разница между двумя срезами — только у долей и только когда обе доли есть.
- *
- * Разница ОБЪЁМОВ говорит о размере группы, а не о качестве обучения: «в рознице на двоих
- * больше» — не вывод, а состав штата, и ставить это число рядом с разницей долей значит
- * приглашать читателя сложить их в одну мысль.
- */
-function difference(a: SliceRow, b: SliceRow, key: keyof SliceRow): number | null {
-  if (!a.enoughData || !b.enoughData) return null;
-  const first = a[key];
-  const second = b[key];
-  if (typeof first !== "number" || typeof second !== "number") return null;
-  return Math.round(first - second);
-}
-
-/**
- * Темы, которые есть хотя бы у одного сравниваемого среза (FR-07).
- *
- * Объединение, а не пересечение: тема, не попавшая в выдачу одной из групп, — это факт о
- * сравнении, и прятать её значило бы молча укоротить разговор. У такого среза в ячейке
- * прочерк, и он честно говорит «этих вопросов здесь не было».
- */
-function topicsOfAll(slices: readonly SliceRow[]): Array<{ id: string; name: string }> {
-  const names = new Map<string, string>();
-  for (const slice of slices) {
-    for (const topic of slice.topics ?? []) names.set(topic.topicId, topic.topicName);
-  }
-  return [...names.entries()]
-    .map(([id, name]) => ({ id, name }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-}
-
-/** Доля верных ответов среза по одной теме. */
-function topicOf(slice: SliceRow, topicId: string): SliceTopic | undefined {
-  return (slice.topics ?? []).find(topic => topic.topicId === topicId);
-}
-
-/**
- * Шапка столбца: имя среза и условия, по которым он отобран (FR-07f).
- *
- * Условия стоят под именем, потому что имя даёт срезу автор и оно может обещать не то, что
- * срез считает. Видны первые, остальные свёрнуты в «ещё N», а полный перечень — подсказкой:
- * у среза их бывает пять, и пять строк в шапке съели бы таблицу.
- */
-function ColumnHead(props: { name: string; conditions: Array<{ id: string; label: string }> }) {
-  const visible = props.conditions.slice(0, VISIBLE_CONDITIONS);
-  const hidden = props.conditions.slice(VISIBLE_CONDITIONS);
-  const summary = visible.map(condition => condition.label).join(" · ");
-
+/** Карточка со словами вместо сравнения. */
+function Message({ title, description, actions }: { title: string; description: string; actions?: ReactNode }) {
   return (
-    <Stack gap={1}>
-      <span>{props.name}</span>
-      <Text variant="body-xs" tone="muted" weight="regular">
-        {props.conditions.length === 0 ? "без условий — тест целиком" : summary}
-        {hidden.length > 0 && (
-          <span title={hidden.map(condition => condition.label).join("; ")}>
-            {` · ещё ${hidden.length}`}
-          </span>
-        )}
-      </Text>
-    </Stack>
+    <Card>
+      <CardBody>
+        <EmptyState layout="inline" title={title} description={description} actions={actions} />
+      </CardBody>
+    </Card>
   );
 }
 
+/**
+ * Сравнение срезов «Результат и темы».
+ *
+ * @param props - тест, период, выбранные срезы и их цвета
+ * @returns карточка выбора и карточки сравнения либо объяснение, почему их нет
+ */
 export function SliceCompare({
-  testId, from, to, adhoc, adhocName, slots: outerSlots, onSlotsChange, between,
+  testId, from, to, attempts, adhoc, adhocName, slots, onSlotsChange, tones, heading, between,
+  measurement, notGraded = false, onOpenDelivery,
 }: SliceCompareProps) {
-  const [available, setAvailable] = useState<SliceRow[]>([]);
-  /** Слоты сравнения: по одному на срез, пустой слот — «не выбран» (эскиз, состояние compare). */
-  const [ownSlots, setOwnSlots] = useState<Array<string | null>>([null]);
-  const slots = outerSlots ?? ownSlots;
-  const setSlots = onSlotsChange ?? setOwnSlots;
-  const [failed, setFailed] = useState(false);
+  const [available, setAvailable] = useState<SliceRow[] | null>(null);
+  const [comparison, setComparison] = useState<ComparisonView | null>(null);
+  const [failed, setFailed] = useState<"list" | "comparison" | null>(null);
   /** Счётчик перезагрузок: правка условий меняет числа, и список надо пересчитать. */
   const [reloads, setReloads] = useState(0);
+  /** Темы с раскрытыми подтемами — общие у графика и сводки. */
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  /** Единицы сводки и матриц. */
+  const [unit, setUnit] = useState<Unit>("percent");
   /** Названия тестов и групп — чтобы условие читалось, а не значилось кодом. */
   const dictionaries = useRegistryDictionaries();
 
-  useEffect(() => {
-    let alive = true;
-    const query = new URLSearchParams({ testId, withWhole: "1" });
+  /** Рамка и временный срез — одни и те же у списка и у сравнения. */
+  const frame = useMemo(() => {
+    const query = new URLSearchParams({ testId });
     if (from) query.set("from", from);
     if (to) query.set("to", to);
+    query.set("attempts", attempts);
     // Набранный отбор считается сервером тем же кодом, что сохранённый срез: двух расчётов
     // одной величины в продукте быть не должно (FR-25).
     if (adhoc && Object.keys(adhoc).length > 0) {
       query.set("conditions", JSON.stringify(adhoc));
       if (adhocName?.trim()) query.set("conditionsName", adhocName.trim());
     }
+    return query.toString();
+  }, [testId, from, to, attempts, adhoc, adhocName]);
 
+  useEffect(() => {
+    let alive = true;
     void (async () => {
       try {
-        const response = await fetch(`/api/analytics/slices?${query.toString()}`, {
-          credentials: "include",
-        });
+        const response = await fetch(`/api/analytics/slices?${frame}&withWhole=1`, { credentials: "include" });
         if (!response.ok) throw new Error(String(response.status));
         const data = await response.json() as { slices: SliceRow[] };
         if (alive) setAvailable(data.slices ?? []);
       } catch {
-        if (alive) setFailed(true);
+        if (alive) setFailed("list");
       }
     })();
-
     return () => { alive = false; };
-  }, [testId, from, to, adhoc, adhocName, reloads]);
-
-  /**
-   * Пришли из реестра с набранным отбором — он и занимает первый слот.
-   *
-   * Иначе переход «сравнить это» приводил бы на экран с пустым слотом, где отбор надо
-   * выбирать заново из списка, в котором его ещё и нет.
-   */
-  useEffect(() => {
-    if (!adhoc) return;
-    if (slots.length === 1 && slots[0] === null) setSlots(["adhoc"]);
-    // Только при приходе отбора: дальше выбор — дело читателя.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [adhoc]);
+  }, [frame, reloads]);
 
   const selected = useMemo(
-    () => slots
-      .map(id => (id === null ? undefined : available.find(slice => slice.id === id)))
-      .filter((slice): slice is SliceRow => !!slice),
+    () => slots.filter((id): id is string => id !== null && !!available?.some(slice => slice.id === id)),
     [slots, available],
   );
+  const asked = !notGraded && selected.length >= 2
+    ? selected.map(id => `&sliceId=${encodeURIComponent(id)}`).join("")
+    : "";
+
+  useEffect(() => {
+    if (!asked) return undefined;
+    let alive = true;
+    void (async () => {
+      try {
+        const response = await fetch(`/api/analytics/slices/compare?${frame}${asked}`, { credentials: "include" });
+        if (!response.ok) throw new Error(String(response.status));
+        const data = await response.json() as ComparisonView;
+        if (!alive) return;
+        setComparison(data);
+        setFailed(null);
+      } catch {
+        if (alive) setFailed("comparison");
+      }
+    })();
+    return () => { alive = false; };
+  }, [frame, asked, reloads]);
 
   const conditionsOf = useMemo(
-    () => new Map(available.map(slice => [
+    () => new Map((available ?? []).map(slice => [
       slice.id,
       // Тест в подписи не называется: он задан страницей, у всех срезов сравнения один.
       describeConditions({ ...conditionsToFilter(slice.conditions), testIds: [] }, dictionaries),
@@ -227,162 +166,96 @@ export function SliceCompare({
     [available, dictionaries],
   );
 
-  if (failed) {
-    return <Text tone="error">Не удалось загрузить срезы. Обновите страницу.</Text>;
-  }
+  /**
+   * Пока новый набор считается, остаётся прежний ответ без снятых срезов: карточки не пропадают, и
+   * раскрытые темы с выбранной мерой переживают смену среза.
+   */
+  const data = useMemo(() => {
+    if (!comparison) return null;
+    const slices = comparison.slices.filter(slice => selected.includes(slice.id));
+    return slices.length >= 2 ? { ...comparison, slices } : null;
+  }, [comparison, selected]);
 
-  const showDifference = selected.length === 2;
-  const topicRows = topicsOfAll(selected);
+  const toggle = (topicId: string) => setOpen(previous => {
+    const next = new Set(previous);
+    if (!next.delete(topicId)) next.add(topicId);
+    return next;
+  });
 
-  /** Столбцы таблиц: заголовок «Показатель» плюс по столбцу на срез плюс «Разница». */
-  const head = (first: string) => (
-    <thead>
-      <tr>
-        <th><div className="ou-grid__th">{first}</div></th>
-        {selected.map(slice => (
-          <th key={slice.id}>
-            {/* Заголовок числового столбца — по центру, как и его значения (правило 2026-10-03). */}
-            <div className="ou-grid__th ou-grid__th--center">
-              <ColumnHead name={slice.name} conditions={conditionsOf.get(slice.id) ?? []} />
-            </div>
-          </th>
-        ))}
-        {showDifference && <th><div className="ou-grid__th ou-grid__th--center">Разница</div></th>}
-      </tr>
-    </thead>
-  );
+  /** Что стоит под карточкой выбора. */
+  const body = () => {
+    if (notGraded) {
+      return (
+        <Message
+          title="В этом тесте нет оценивания"
+          description="Сдавших и результатов по темам у него нет. Сравните срезы на виде «Ответы, шкалы и показатели»."
+        />
+      );
+    }
+    if (!available) return null;
+    if (available.length < 2) {
+      // Кроме теста целиком сравнивать нечего, и экран обязан сказать, где срезы берут.
+      return (
+        <Message
+          title="Сохранённых срезов пока нет"
+          description="Срез сохраняют из фильтра теста: отберите нужные условия и нажмите «Сохранить как срез»."
+        />
+      );
+    }
+    if (selected.length < 2) {
+      return (
+        <Message
+          title={selected.length === 1 ? "Выберите второй срез" : "Выберите срезы, которые нужно сравнить"}
+          description="Сравнение появится, когда выбраны два среза или больше."
+        />
+      );
+    }
+    if (failed === "comparison") return <Text tone="error">Не удалось сравнить срезы. Обновите страницу.</Text>;
+    if (!data) return <Text tone="muted">Считаем сравнение…</Text>;
+    return (
+      <>
+        <CompareTotals data={data} tones={tones} />
+        {data.adaptive ? (
+          <Message
+            title="Распределения и различий здесь нет"
+            description="Результат темы в адаптивном тесте — достигнутый уровень, а не доля баллов. Распределение по уровням показано на вкладке «Выдача»."
+            actions={<Button variant="secondary" size="s" onClick={onOpenDelivery}>Открыть «Выдачу»</Button>}
+          />
+        ) : (
+          <>
+            <CompareSpread data={data} tones={tones} open={open} onToggle={toggle} onOpenChange={setOpen} />
+            <CompareSummary
+              data={data} tones={tones} open={open} onToggle={toggle} unit={unit} onUnitChange={setUnit}
+            />
+            <CompareMatrix data={data} tones={tones} unit={unit} />
+          </>
+        )}
+      </>
+    );
+  };
 
   return (
-    <Stack gap={4}>
-      {/* Слоты сравниваемых срезов: выбор, условия и снятие (FR-07f, FR-07g). */}
-      <SliceSlots
-        slots={slots}
-        onSlotsChange={setSlots}
-        available={available}
-        conditionsOf={conditionsOf}
-        countLabel={slice => `${slice.completed} завершённых`}
-        onConditionsSaved={() => setReloads(value => value + 1)}
-      />
-      {between}
-
-      {selected.length === 0 ? (
-        // Срезов может не быть вовсе: тогда сравнивать нечего, и экран обязан сказать, где их
-        // берут, — иначе он выглядит сломанным.
-        <EmptyState
-          layout="inline"
-          title={available.length === 0
-            ? "Сохранённых срезов пока нет"
-            : "Выберите срезы, которые нужно сравнить"}
-          description={available.length === 0
-            ? "Срез сохраняют из фильтра теста: отберите нужные условия и нажмите «Сохранить как срез»."
-            : "Выберите два среза — тогда появится столбец «Разница»."}
+    <CompareFrame
+      heading={heading}
+      between={between}
+      failed={failed === "list"}
+      slots={(
+        // Слоты сравниваемых срезов: выбор, условия и снятие (FR-07f, FR-07g).
+        <SliceSlots
+          slots={slots}
+          onSlotsChange={onSlotsChange}
+          available={available ?? []}
+          conditionsOf={conditionsOf}
+          countLabel={slice => `${slice.completed} завершённых`}
+          onConditionsSaved={() => setReloads(value => value + 1)}
+          measurement={measurement}
+          attempts={attempts}
+          minSlots={2}
+          tones={tones}
         />
-      ) : (
-        <>
-          {/* Подпись и её таблица — родственные элементы: 1x сетки (4 px), а от соседних
-              блоков их отделяет 4x родительского стека (решение владельца 2026-09-26). */}
-          <Stack gap={1}>
-            <Text variant="body-s" weight="medium">Прохождения и результат</Text>
-            <div className="ou-grid">
-              <div className="ou-grid__scroll">
-                <table className="ou-grid__table" role="table">
-                  {head("Показатель")}
-                  <tbody>
-                    {ROWS.map(row => {
-                      const delta = showDifference && row.share
-                        ? difference(selected[0], selected[1], row.key)
-                        : null;
-                      return (
-                        <tr key={String(row.key)}>
-                          <td className="ou-grid__cell-strong">{row.label}</td>
-                          {selected.map(slice => (
-                            <td key={slice.id} className="is-numeric is-align-center">
-                              {cell(slice, row.key, row.share)}
-                            </td>
-                          ))}
-                          {showDifference && (
-                            <td className="is-numeric is-align-center">
-                              {/* Разница только у долей: вычитать объёмы — значит называть
-                                  разницу в составе штата результатом обучения. */}
-                              {delta === null
-                                ? <Text variant="body-s" tone="muted">—</Text>
-                                : <Text variant="body-s" tone={deltaTone(delta)}>{deltaLabel(delta)}</Text>}
-                            </td>
-                          )}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </Stack>
-
-          {/* FR-07: доли верных ПО ТЕМАМ — ради них сравнение и затевают. Отдельной таблицей,
-              как в эскизе: единица счёта здесь другая (доля ОТВЕТОВ, а не прохождений), и
-              мешать её с объёмами в одном столбце значило бы звать читателя их сложить. */}
-          <Stack gap={1}>
-            <Text variant="body-s" weight="medium">Доля верных ответов</Text>
-            {topicRows.length === 0 ? (
-              <Text variant="body-s" tone="muted">
-                По темам сравнивать нечего: у выбранных срезов нет оценённых ответов.
-              </Text>
-            ) : (
-              <div className="ou-grid">
-                <div className="ou-grid__scroll">
-                  <table className="ou-grid__table" role="table">
-                    {head("Тема")}
-                    <tbody>
-                      {topicRows.map(topic => {
-                        // Порог наблюдений распространяется и сюда: доля по теме — такой же
-                        // процент, как доля сдавших, и у среза из четырёх прохождений шумит
-                        // одинаково (FR-06d).
-                        const shares = selected.map(slice => (slice.enoughData
-                          ? topicOf(slice, topic.id)
-                          : undefined));
-                        const comparable = showDifference
-                          && shares[0] !== undefined && shares[0].correctShare !== null
-                          && shares[1] !== undefined && shares[1].correctShare !== null;
-                        const delta = comparable
-                          ? Math.round((shares[0]!.correctShare as number) - (shares[1]!.correctShare as number))
-                          : null;
-
-                        return (
-                          <tr key={topic.id}>
-                            <td className="ou-grid__cell-strong">{topic.name}</td>
-                            {shares.map((share, index) => (
-                              <td key={selected[index].id} className="is-numeric is-align-center">
-                                {!selected[index].enoughData
-                                  ? <Text variant="body-s" tone="muted">мало данных</Text>
-                                  : share === undefined || share.correctShare === null
-                                    ? "—"
-                                    : `${percent(share.correctShare)}`}
-                              </td>
-                            ))}
-                            {showDifference && (
-                              <td className="is-numeric is-align-center">
-                                {delta === null
-                                  ? <Text variant="body-s" tone="muted">—</Text>
-                                  : <Text variant="body-s" tone={deltaTone(delta)}>{deltaLabel(delta)}</Text>}
-                              </td>
-                            )}
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </Stack>
-
-          <Stack direction="row" gap={1}>
-            <Button variant="ghost" size="s" onClick={() => setSlots([null])}>
-              Очистить сравнение
-            </Button>
-          </Stack>
-        </>
       )}
-    </Stack>
+    >
+      {body()}
+    </CompareFrame>
   );
 }

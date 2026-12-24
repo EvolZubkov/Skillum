@@ -19,6 +19,7 @@ import {
   type ImportedAttemptInput,
   type ImportedAttemptKeyRow,
   type LmsImportCounts,
+  type LmsRollbackImpact,
 } from "./storage/scorm-repository";
 import { AdaptiveRepository } from "./storage/adaptive-repository";
 import { ExposureRepository } from "./storage/exposure-repository";
@@ -32,6 +33,13 @@ import {
 } from "./storage/analytics-repository";
 import { SlicesRepository } from "./storage/slices-repository";
 import { SavedFiltersRepository } from "./storage/saved-filters-repository";
+import {
+  UserDeletionRepository,
+  type UserDeletionCounts,
+  type DeleteUserOptions,
+  type DeleteUserResult,
+} from "./storage/user-deletion-repository";
+import { ScenarioDraftsRepository, type ScenarioDraftSave } from "./storage/scenario-drafts-repository";
 import { AttemptsRepository } from "./storage/attempts-repository";
 import { ScalesVariablesRepository } from "./storage/scales-variables-repository";
 import { TestsRepository, type TestUsageRef, type TestDeleteImpact } from "./storage/tests-repository";
@@ -49,6 +57,7 @@ import {
   type ReviewCommentInput,
   type ReviewThread,
 } from "./storage/review-comments-repository";
+import { ReviewApprovalsRepository, type ReviewApprovalInput } from "./storage/review-approvals-repository";
 import {
   TestTransferRepository,
   type ImportWriteResult,
@@ -84,10 +93,11 @@ import type {
   ScormAnswer, InsertScormAnswer,
   LmsImportBatch, InsertLmsImportBatch,
   AnalyticsSlice, InsertAnalyticsSlice,
-  SavedListFilter, InsertSavedListFilter, SavedFilterScope,
+  SavedListFilter, InsertSavedListFilter, SavedFilterScope, ScenarioDraft,
   Group, InsertGroup,
   UserGroup,
   TestAccessGrant, InsertTestAccessGrant, TestGrantSlot,
+  TestFolderAccessGrant, InsertTestFolderAccessGrant,
   TestSnapshot,
   TestPublicLink,
   TopicAccessGrant,
@@ -102,6 +112,7 @@ import type {
   MediaAsset, InsertMediaAsset, MediaUsage, MediaEntityType,
   ReportBlockRow,
   TestReviewComment,
+  TestReviewApproval,
 } from "@shared/schema";
 import type { StoredRole } from "@shared/access";
 import type { OrgField, OrgValueCount } from "@shared/org-fields";
@@ -138,6 +149,8 @@ export interface IStorage {
   // User-Group relations
   getUserGroups(userId: string): Promise<Group[]>;
   getGroupUsers(groupId: string): Promise<User[]>;
+  /** Groups of many people at once: one row per membership. */
+  getGroupMemberships(userIds: readonly string[]): Promise<Array<{ userId: string; groupId: string; groupName: string }>>;
   addUserToGroup(userId: string, groupId: string): Promise<UserGroup>;
   ensureGroupMember(userId: string, groupId: string): Promise<boolean>;
   getGroupImportSummary(groupId: string): Promise<{ attempts: number; batches: number }>;
@@ -161,6 +174,18 @@ export interface IStorage {
   getTestReviewGrant(testId: string, userId: string): Promise<TestAccessGrant | undefined>;
   upsertTestAccessGrant(grant: InsertTestAccessGrant): Promise<TestAccessGrant>;
   removeTestAccessGrant(testId: string, userId: string, slot: TestGrantSlot): Promise<boolean>;
+
+  // Test folder ownership + grants, inherited by the folder content
+  // (docs/specs/2026-11-16-folder-access-inheritance-design.md).
+  setTestFolderOwner(folderId: string, ownerId: string | null): Promise<void>;
+  getTestFolderGrants(): Promise<TestFolderAccessGrant[]>;
+  getTestFolderGrantsForFolder(folderId: string): Promise<TestFolderAccessGrant[]>;
+  upsertTestFolderGrant(grant: InsertTestFolderAccessGrant): Promise<TestFolderAccessGrant>;
+  removeTestFolderGrant(folderId: string, userId: string): Promise<boolean>;
+  /** Folder of a test: `null` = root, `undefined` = no such test. */
+  getTestFolderIdOfTest(testId: string): Promise<string | null | undefined>;
+  getFolderIdsOfTests(testIds: readonly string[]): Promise<Map<string, string | null>>;
+  getTestIdsInFolders(folderIds: readonly string[]): Promise<string[]>;
 
   // "Where used" lookups (PRD-15 FR-03): tests depending on shared content.
   getTestsUsingTopic(topicId: string): Promise<TestUsageRef[]>;
@@ -296,7 +321,8 @@ export interface IStorage {
   getQuestion(id: string): Promise<Question | undefined>;
   getQuestionsByIds(ids: string[]): Promise<Question[]>;
   createQuestion(question: InsertQuestion): Promise<Question>;
-  updateQuestion(id: string, question: Partial<InsertQuestion>): Promise<Question | undefined>;
+  /** `options.draftRevision` — publication of the scenario draft of that revision (plan Э1-11). */
+  updateQuestion(id: string, question: Partial<InsertQuestion>, options?: { draftRevision?: number }): Promise<Question | undefined>;
   deleteQuestion(id: string): Promise<boolean>;
   deleteQuestionsBulk(ids: string[]): Promise<number>;
   /** Duplicate a single question within its topic (prompt gets a « (копия)» suffix). */
@@ -306,7 +332,13 @@ export interface IStorage {
   getTest(id: string): Promise<Test | undefined>;
   getTestPublicLink(testId: string): Promise<TestPublicLink | undefined>;
   getTestPublicLinkByToken(token: string): Promise<TestPublicLink | undefined>;
-  upsertTestPublicLink(testId: string, token: string, createdBy: string): Promise<TestPublicLink>;
+  upsertTestPublicLink(
+    testId: string,
+    token: string,
+    createdBy: string,
+    extra?: { groupId?: string | null; packageId?: string | null },
+  ): Promise<TestPublicLink>;
+  getTestPublicLinkByPackage(packageId: string): Promise<TestPublicLink | undefined>;
   deleteTestPublicLink(testId: string): Promise<void>;
   getMigrationHealth(): Promise<{ legacyStartPageCount: number }>;
   updateTest(id: string, test: Partial<InsertTest>): Promise<Test | undefined>;
@@ -423,6 +455,17 @@ export interface IStorage {
   ): Promise<SavedListFilter | undefined>;
   deleteSavedFilter(id: string, ownerId: string): Promise<boolean>;
 
+  /** Удаление пользователя суперадмином: обезличивание на месте, владение — преемнику. */
+  getUserDeletionCounts(userId: string): Promise<UserDeletionCounts>;
+  deleteUserAnonymized(userId: string, opts: DeleteUserOptions): Promise<DeleteUserResult>;
+
+  /** «Сценарий в ИС»: черновик сценария вопроса и автокопия (решение 102). */
+  getScenarioDraft(questionId: string): Promise<ScenarioDraft | undefined>;
+  saveScenarioDraft(questionId: string, scenario: unknown, baseRevision: number, userId: string, at: Date): Promise<ScenarioDraftSave>;
+  writeScenarioAutosave(questionId: string, autosave: unknown, userId: string, at: Date): Promise<ScenarioDraft>;
+  clearScenarioAutosave(questionId: string): Promise<void>;
+  deleteScenarioDraft(questionId: string): Promise<boolean>;
+
   createScormAttempt(attempt: InsertScormAttempt & { id: string }): Promise<ScormAttempt>;
   getScormAttempt(id: string): Promise<ScormAttempt | undefined>;
   getScormAttemptBySession(packageId: string, sessionId: string, attemptNumber?: number): Promise<ScormAttempt | undefined>;
@@ -447,6 +490,8 @@ export interface IStorage {
   updateLmsImportBatch(id: string, counts: LmsImportCounts): Promise<void>;
   getLmsImportBatchById(id: string): Promise<LmsImportBatch | undefined>;
   getLmsImportBatches(testId: string): Promise<LmsImportBatch[]>;
+  /** PRD-54 BR-54-47: что откат каждой партии теста сделает с прохождениями. */
+  getLmsRollbackImpact(testId: string): Promise<Map<string, LmsRollbackImpact>>;
   deleteLmsImportBatch(id: string): Promise<void>;
   recordImportBatchUser(
     batchId: string,
@@ -539,6 +584,12 @@ export interface IStorage {
   reopenReviewComment(id: string): Promise<TestReviewComment | undefined>;
   countOpenReviewComments(testId: string): Promise<number>;
   countOpenReviewCommentsByTests(testIds: string[]): Promise<Record<string, number>>;
+  // Отметки «Согласовано» (PRD-52)
+  listReviewApprovals(testId: string, filter?: { reviewerId?: string }): Promise<TestReviewApproval[]>;
+  getReviewApproval(id: string): Promise<TestReviewApproval | undefined>;
+  upsertReviewApproval(input: ReviewApprovalInput): Promise<TestReviewApproval>;
+  deleteReviewApproval(id: string): Promise<boolean>;
+  markReviewGrantAccepted(testId: string, userId: string): Promise<void>;
   listReportBlocks(testId: string, mode: ReportDocumentMode): Promise<ReportBlockRow[]>;
   replaceReportBlocks(
     testId: string,
@@ -567,6 +618,8 @@ export class DatabaseStorage implements IStorage {
   private readonly analyticsRepo = new AnalyticsRepository();
   private readonly slicesRepo = new SlicesRepository();
   private readonly savedFiltersRepo = new SavedFiltersRepository();
+  private readonly userDeletionRepo = new UserDeletionRepository();
+  private readonly scenarioDraftsRepo = new ScenarioDraftsRepository();
   private readonly attemptsRepo = new AttemptsRepository();
   private readonly scalesVariablesRepo = new ScalesVariablesRepository();
   private readonly testsRepo = new TestsRepository();
@@ -576,6 +629,7 @@ export class DatabaseStorage implements IStorage {
   private readonly mediaRepo = new MediaRepository();
   private readonly reportBlocksRepo = new ReportBlocksRepository();
   private readonly reviewCommentsRepo = new ReviewCommentsRepository();
+  private readonly reviewApprovalsRepo = new ReviewApprovalsRepository();
   private readonly transferRepo = new TestTransferRepository();
 
   // ============================================
@@ -668,6 +722,10 @@ export class DatabaseStorage implements IStorage {
 
   getUserGroups(userId: string): Promise<Group[]> {
     return this.groupsRepo.getUserGroups(userId);
+  }
+
+  getGroupMemberships(userIds: readonly string[]): Promise<Array<{ userId: string; groupId: string; groupName: string }>> {
+    return this.groupsRepo.getGroupMemberships(userIds);
   }
 
   getGroupUsers(groupId: string): Promise<User[]> {
@@ -797,6 +855,38 @@ export class DatabaseStorage implements IStorage {
 
   removeTestAccessGrant(testId: string, userId: string, slot: TestGrantSlot): Promise<boolean> {
     return this.accessRepo.removeTestAccessGrant(testId, userId, slot);
+  }
+
+  setTestFolderOwner(folderId: string, ownerId: string | null): Promise<void> {
+    return this.accessRepo.setTestFolderOwner(folderId, ownerId);
+  }
+
+  getTestFolderGrants(): Promise<TestFolderAccessGrant[]> {
+    return this.accessRepo.getTestFolderGrants();
+  }
+
+  getTestFolderGrantsForFolder(folderId: string): Promise<TestFolderAccessGrant[]> {
+    return this.accessRepo.getTestFolderGrantsForFolder(folderId);
+  }
+
+  upsertTestFolderGrant(grant: InsertTestFolderAccessGrant): Promise<TestFolderAccessGrant> {
+    return this.accessRepo.upsertTestFolderGrant(grant);
+  }
+
+  removeTestFolderGrant(folderId: string, userId: string): Promise<boolean> {
+    return this.accessRepo.removeTestFolderGrant(folderId, userId);
+  }
+
+  getTestFolderIdOfTest(testId: string): Promise<string | null | undefined> {
+    return this.accessRepo.getTestFolderIdOfTest(testId);
+  }
+
+  getFolderIdsOfTests(testIds: readonly string[]): Promise<Map<string, string | null>> {
+    return this.accessRepo.getFolderIdsOfTests(testIds);
+  }
+
+  getTestIdsInFolders(folderIds: readonly string[]): Promise<string[]> {
+    return this.accessRepo.getTestIdsInFolders(folderIds);
   }
 
   // ============================================
@@ -1085,8 +1175,8 @@ export class DatabaseStorage implements IStorage {
     return this.topicsRepo.duplicateTopicWithQuestions(id, createdBy);
   }
 
-  updateQuestion(id: string, updates: Partial<InsertQuestion>): Promise<Question | undefined> {
-    return this.questionsRepo.updateQuestion(id, updates);
+  updateQuestion(id: string, updates: Partial<InsertQuestion>, options?: { draftRevision?: number }): Promise<Question | undefined> {
+    return this.questionsRepo.updateQuestion(id, updates, options);
   }
 
   deleteQuestion(id: string): Promise<boolean> {
@@ -1117,8 +1207,17 @@ export class DatabaseStorage implements IStorage {
     return this.testsRepo.getTestPublicLinkByToken(token);
   }
 
-  upsertTestPublicLink(testId: string, token: string, createdBy: string): Promise<TestPublicLink> {
-    return this.testsRepo.upsertTestPublicLink(testId, token, createdBy);
+  upsertTestPublicLink(
+    testId: string,
+    token: string,
+    createdBy: string,
+    extra?: { groupId?: string | null; packageId?: string | null },
+  ): Promise<TestPublicLink> {
+    return this.testsRepo.upsertTestPublicLink(testId, token, createdBy, extra);
+  }
+
+  getTestPublicLinkByPackage(packageId: string): Promise<TestPublicLink | undefined> {
+    return this.testsRepo.getTestPublicLinkByPackage(packageId);
   }
 
   deleteTestPublicLink(testId: string): Promise<void> {
@@ -1411,6 +1510,34 @@ export class DatabaseStorage implements IStorage {
     return this.savedFiltersRepo.deleteSavedFilter(id, ownerId);
   }
 
+  getUserDeletionCounts(userId: string): Promise<UserDeletionCounts> {
+    return this.userDeletionRepo.getUserDeletionCounts(userId);
+  }
+
+  deleteUserAnonymized(userId: string, opts: DeleteUserOptions): Promise<DeleteUserResult> {
+    return this.userDeletionRepo.deleteUserAnonymized(userId, opts);
+  }
+
+  getScenarioDraft(questionId: string): Promise<ScenarioDraft | undefined> {
+    return this.scenarioDraftsRepo.getScenarioDraft(questionId);
+  }
+
+  saveScenarioDraft(questionId: string, scenario: unknown, baseRevision: number, userId: string, at: Date): Promise<ScenarioDraftSave> {
+    return this.scenarioDraftsRepo.saveScenarioDraft(questionId, scenario, baseRevision, userId, at);
+  }
+
+  writeScenarioAutosave(questionId: string, autosave: unknown, userId: string, at: Date): Promise<ScenarioDraft> {
+    return this.scenarioDraftsRepo.writeScenarioAutosave(questionId, autosave, userId, at);
+  }
+
+  clearScenarioAutosave(questionId: string): Promise<void> {
+    return this.scenarioDraftsRepo.clearScenarioAutosave(questionId);
+  }
+
+  deleteScenarioDraft(questionId: string): Promise<boolean> {
+    return this.scenarioDraftsRepo.deleteScenarioDraft(questionId);
+  }
+
   getLatencyStats(questionIds: string[], testId: string, since: Date): Promise<Map<string, { medianMs: number; sampleSize: number }>> {
     return this.exposureRepo.getLatencyStats(questionIds, testId, since);
   }
@@ -1494,6 +1621,10 @@ export class DatabaseStorage implements IStorage {
 
   getLmsImportBatches(testId: string): Promise<LmsImportBatch[]> {
     return this.scormRepo.getLmsImportBatches(testId);
+  }
+
+  getLmsRollbackImpact(testId: string): Promise<Map<string, LmsRollbackImpact>> {
+    return this.scormRepo.getLmsRollbackImpact(testId);
   }
 
   deleteLmsImportBatch(id: string): Promise<void> {
@@ -1693,6 +1824,27 @@ export class DatabaseStorage implements IStorage {
 
   countOpenReviewCommentsByTests(testIds: string[]): Promise<Record<string, number>> {
     return this.reviewCommentsRepo.countOpenReviewCommentsByTests(testIds);
+  }
+
+  // Отметки «Согласовано» (delegated to ReviewApprovalsRepository; PRD-52)
+  listReviewApprovals(testId: string, filter?: { reviewerId?: string }): Promise<TestReviewApproval[]> {
+    return this.reviewApprovalsRepo.listReviewApprovals(testId, filter);
+  }
+
+  getReviewApproval(id: string): Promise<TestReviewApproval | undefined> {
+    return this.reviewApprovalsRepo.getReviewApproval(id);
+  }
+
+  upsertReviewApproval(input: ReviewApprovalInput): Promise<TestReviewApproval> {
+    return this.reviewApprovalsRepo.upsertReviewApproval(input);
+  }
+
+  deleteReviewApproval(id: string): Promise<boolean> {
+    return this.reviewApprovalsRepo.deleteReviewApproval(id);
+  }
+
+  markReviewGrantAccepted(testId: string, userId: string): Promise<void> {
+    return this.accessRepo.markReviewGrantAccepted(testId, userId);
   }
 
   listReportBlocks(testId: string, mode: ReportDocumentMode): Promise<ReportBlockRow[]> {

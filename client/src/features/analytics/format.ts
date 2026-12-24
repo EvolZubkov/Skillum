@@ -60,3 +60,24 @@ export function percentOfShare(share: number | null | undefined, options: Percen
   if (share === null || share === undefined || !Number.isFinite(share)) return "—";
   return percent(share * 100, options);
 }
+
+/**
+ * Share of a distribution, 0-100: a real but tiny one is «< 1 %», because «0 %» next to a positive
+ * count reads as a mistake.
+ *
+ * @param value percent, 0-100
+ */
+export function sharePercent(value: number): string {
+  return value > 0 && value < 1 ? `<${NBSP}1${NBSP}%` : percent(value);
+}
+
+/**
+ * A count with its share — «110 (42 %)», for points «711 б. (34 %)» (customer document, 6.2).
+ *
+ * @param count how many
+ * @param value percent, 0-100
+ * @param unit unit of the count when it is not answers
+ */
+export function countShare(count: number, value: number, unit?: string): string {
+  return `${count}${unit ? `${NBSP}${unit}` : ""} (${sharePercent(value)})`;
+}

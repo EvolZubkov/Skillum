@@ -9,6 +9,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { questionAnalytics } from "../question-analytics";
 import { TestQuestionsSection } from "../test-questions-section";
+import { testContextQuestionsKey } from "../test-context-questions";
 import { defaultRetakePolicy } from "../../test-editor.mappers";
 import type { TestEditorModel } from "../../test-editor.types";
 import type { ItemQualityRow } from "@/features/analytics/test/item-quality";
@@ -24,6 +25,9 @@ function item(patch: Partial<ItemQualityRow> = {}): ItemQualityRow {
     difficulty: 0.62,
     correctedDifficulty: null,
     itemRest: 0.41,
+    itemRestPassages: 87,
+    itemRestGap: null,
+    itemRestConfidence: "tentative",
     discrimination: 0.38,
     declaredDifficulty: null,
     difficultyConfidence: "reliable",
@@ -41,14 +45,14 @@ describe("questionAnalytics", () => {
 
   it("names difficulty, discrimination and observations as the analytics tab does", () => {
     expect(questionAnalytics(item())).toEqual({
-      line: "трудность 0,62 · дискриминативность 0,41 · 87 наблюдений",
+      line: "трудность 0,62 · дискриминативность 0,41 (N\u00a0=\u00a087) · 87 наблюдений",
       flag: null,
       canOpen: true,
     });
   });
 
   it("skips values the engine could not compute", () => {
-    const a = questionAnalytics(item({ itemRest: null, observations: 12, coefficientConfidence: "insufficient" }));
+    const a = questionAnalytics(item({ itemRest: null, itemRestGap: "fewPassages", observations: 12, coefficientConfidence: "insufficient" }));
     expect(a.line).toBe("трудность 0,62 · 12 наблюдений");
     expect(a.flag).toMatchObject({ tone: "info", title: "Мало данных" });
   });
@@ -57,7 +61,8 @@ describe("questionAnalytics", () => {
     const a = questionAnalytics(item({
       observations: 2,
       difficulty: 0.5,
-      itemRest: -1,
+      itemRest: null,
+      itemRestGap: "fewPassages",
       difficultyConfidence: "insufficient",
       coefficientConfidence: "insufficient",
     }));
@@ -132,8 +137,9 @@ function model(): TestEditorModel {
 function renderSection() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(["/api/questions"], QUESTIONS);
+  client.setQueryData(testContextQuestionsKey("test-1"), { questions: [], readOnlyTopicIds: [] });
   client.setQueryData(["tests", "test-1", "review-comments"], []);
-  client.setQueryData(["/api/analytics/psychometrics/test-1"], {
+  client.setQueryData(["/api/analytics/psychometrics/test-1?attempts=first"], {
     items: [
       item({
         itemRest: -0.18,
@@ -172,7 +178,7 @@ describe("<TestQuestionsSection /> with analytics", () => {
     auth.value = { can: (p) => p === "analytics.read" };
     renderSection();
     expect(screen.getByTestId("test-questions-stats-q1")).toHaveTextContent(
-      "трудность 0,62 · дискриминативность −0,18 · 87 наблюдений",
+      "трудность 0,62 · дискриминативность −0,18 (N = 87) · 87 наблюдений",
     );
     const flags = screen.getByTestId("test-questions-row-q1").querySelector(".tb-qlist__flags");
     expect(flags?.firstElementChild).toHaveTextContent("Сильные ошибаются чаще");
@@ -193,7 +199,7 @@ describe("<TestQuestionsSection /> with analytics", () => {
     renderSection();
     fireEvent.click(screen.getByTestId("test-questions-analytics-q1"));
     expect(open).toHaveBeenCalledWith(
-      "/author/analytics/tests/test-1/questions/q1",
+      "/author/analytics/tests/test-1/questions/q1?attempts=first",
       "_blank",
       "noopener",
     );

@@ -3,6 +3,11 @@
  * @description Built packages served under a public test link. One package per published
  * snapshot (or per live revision of a pre-snapshot test) is shared by every visitor: the package is read-only, the visitor's state lives
  * in their own browser (shim + localStorage), so building it per visitor would only burn CPU.
+ *
+ * Stage 2: a link issued with a group has its own `scorm_packages` row, and its package is built
+ * WITH telemetry under that identity, so passages reach the analytics. The telemetry address is
+ * same-origin (`apiBaseUrl: ""`): the package is served by this very server. The test's own
+ * «send telemetry» setting is not consulted — it governs packages exported to an LMS.
  */
 import { buildScormExportData } from "../build-export-data";
 import { generateScormPackage } from "../../scorm-exporter";
@@ -12,6 +17,12 @@ import { unzipPackage } from "./session-store";
 export interface PublicPackage {
   files: Map<string, Buffer>;
   launch: string;
+}
+
+/** Telemetry identity baked into a link's package (stage 2). */
+export interface PublicTelemetry {
+  packageId: string;
+  secretKey: string;
 }
 
 /** How many packages stay cached at once; the oldest is dropped first. */
@@ -34,13 +45,17 @@ const cache = new Map<string, CacheEntry>();
  * snapshots existed (its content is read live; pass `ttlMs`, because edits of bank questions
  * do not touch the test row). Concurrent callers share one in-flight build; a failed build is
  * evicted so the next request retries instead of serving the error forever.
+ *
+ * `telemetry` bakes the link's telemetry identity into the package; packages of different
+ * identities never share a cache entry. Absent = a stage 1 link, built without telemetry.
  */
 export function getPublicPackage(
   testId: string,
   key: string,
-  options: { ttlMs?: number } = {},
+  options: { ttlMs?: number; telemetry?: PublicTelemetry | null } = {},
 ): Promise<PublicPackage> {
-  const cacheKey = `${testId}:${key}`;
+  const telemetry = options.telemetry ?? null;
+  const cacheKey = `${testId}:${telemetry ? telemetry.packageId : "nolog"}:${key}`;
   const hit = cache.get(cacheKey);
   if (hit && (hit.expiresAt === null || hit.expiresAt > Date.now())) {
     cache.delete(cacheKey);
@@ -49,7 +64,12 @@ export function getPublicPackage(
   }
   const pending = (async () => {
     const data = await buildScormExportData(testId, { source: "export" });
-    const buffer = await generateScormPackage({ ...data, telemetry: null });
+    const buffer = await generateScormPackage({
+      ...data,
+      telemetry: telemetry
+        ? { enabled: true, packageId: telemetry.packageId, secretKey: telemetry.secretKey, apiBaseUrl: "" }
+        : null,
+    });
     return unzipPackage(buffer);
   })();
   const entry: CacheEntry = {

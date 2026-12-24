@@ -10,7 +10,7 @@
  * Репозиторий отдаёт сырые строки — приведение к наблюдению живёт в сервисе, потому что зависит
  * от правил оценивания, а не от хранения.
  */
-import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 
 import { db } from "../db";
@@ -229,9 +229,16 @@ export class AnalyticsRepository {
       select 1 from ${userGroups} where ${userGroups.userId} = ${userIdColumn}
     )`;
 
-    /** Поимённый отбор: пустой список — ни одной строки, а не снятое условие. */
+    /**
+     * Поимённый отбор: пустой список — ни одной строки, а не снятое условие.
+     *
+     * The list travels as ONE parameter: the attempt rule names a passage per participant, and a
+     * registry of tens of thousands of them would exceed the limit of 65535 query parameters.
+     */
     const inAttemptIds = (column: typeof attempts.id | typeof scormAttempts.id) =>
-      (attemptIds!.length ? inArray(column, attemptIds!) : NOTHING);
+      (attemptIds!.length
+        ? sql`${column} in (select jsonb_array_elements_text(${JSON.stringify(attemptIds)}::jsonb))`
+        : NOTHING);
 
     /**
      * Прохождение выдано одним из отобранных вариантов.
@@ -580,6 +587,9 @@ export class AnalyticsRepository {
    * `scorm_attempts.test_id` — источник истины, но у части старых записей его нет, и тест
    * известен только через пакет. Без этого статистика вопроса молча теряет ровно те
    * прохождения, ради которых пакет и собирали.
+   *
+   * Finished passages only, as on the web side (customer feedback, block 4): an abandoned one
+   * has no result, and its answers used to enter the shares of one source but not of the other.
    */
   async selectAnswersForTest(testId: string): Promise<TestAnswerRow[]> {
     const rows = await db
@@ -596,7 +606,10 @@ export class AnalyticsRepository {
       .from(scormAnswers)
       .innerJoin(scormAttempts, eq(scormAttempts.id, scormAnswers.attemptId))
       .leftJoin(scormPackages, eq(scormPackages.id, scormAttempts.packageId))
-      .where(eq(sql`coalesce(${scormAttempts.testId}, ${scormPackages.testId})`, testId));
+      .where(and(
+        eq(sql`coalesce(${scormAttempts.testId}, ${scormPackages.testId})`, testId),
+        isNotNull(scormAttempts.finishedAt),
+      ));
 
     return rows.map(row => ({
       questionId: row.questionId,

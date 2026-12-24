@@ -22,6 +22,7 @@ import { requirePermission } from "../../middleware/auth";
 import { loadObservations, type Observation } from "../../services/analytics/observations";
 import { summariseObservations } from "../../services/analytics/test-summary";
 import { summariseAnswers, type AnswerFact } from "../../services/analytics/answers";
+import { loadTopicResults } from "../../services/analytics/topic-results";
 import { loadTestAnswerFacts, type TestAnswerFacts } from "../../services/analytics/test-answer-facts";
 import {
   analyticsScope,
@@ -42,6 +43,11 @@ import {
   type MeasureDefinitions,
 } from "./helpers";
 import { buildObservationFilter, conditionsFromBody } from "./observation-query";
+import {
+  ATTEMPT_PICK_CHIP_LABEL,
+  ATTEMPT_PICK_OPTION_LABEL,
+  DEFAULT_ATTEMPT_PICK,
+} from "@shared/analytics/attempt-pick";
 import { isMeasurementOnly } from "@shared/questions/question-type";
 import { loadScoringConfig } from "../../services/scoring-config";
 import {
@@ -51,6 +57,7 @@ import {
   type QuestionType,
 } from "@shared/scales/engine";
 import { plainPromptOf } from "@shared/questions/prompt-format";
+import type { AttemptTopicResult } from "../../services/analytics/attempt-topics";
 
 /** Scale key -> label, for the per-answer contribution cell. */
 const scaleLabelsOf = (measures: MeasureCatalogue) =>
@@ -189,6 +196,27 @@ function outcomeTitle(outcome: Observation["outcome"]): string {
   return NOT_APPLICABLE;
 }
 
+/** Topic verdict in words — the «итог» cell of a topic. */
+function topicVerdictTitle(passed: boolean | null): string {
+  if (passed === true) return "Пройдена";
+  if (passed === false) return "Не пройдена";
+  return NOT_APPLICABLE;
+}
+
+/** Points and percent of a topic: one decimal, a number Excel can sort and filter. */
+function round1(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+/**
+ * The three cells of one topic: points, percent, verdict. A topic the run did not have, or had
+ * nothing to grade in, gets the «неприменимо» dash — never a zero that would read as a failure.
+ */
+function topicCells(result: AttemptTopicResult | undefined): unknown[] {
+  if (!result || result.percent === null) return [NOT_APPLICABLE, NOT_APPLICABLE, NOT_APPLICABLE];
+  return [round1(result.earned), round1(result.percent), topicVerdictTitle(result.passed)];
+}
+
 /** Result of one answer in words; a partially credited answer is not «Неверно». */
 function answerResultTitle(fact: AnswerFact): string {
   if (fact.result === "neutral") return NOT_APPLICABLE;
@@ -232,7 +260,11 @@ router.post("/export/excel", requirePermission("analytics.export"), async (req: 
     const userIds = Array.isArray(body.userIds)
       ? body.userIds.filter((id): id is string => typeof id === "string" && id !== "")
       : [];
-    const bestAttemptOnly = !!body.bestAttemptOnly;
+    const filter = buildObservationFilter(conditions);
+    const attempts = filter.attempts ?? DEFAULT_ATTEMPT_PICK;
+    // The rule of the filter is stronger: the checkbox exists only while every attempt is kept
+    // (owner's decision 2026-12-11), and a second choice over a chosen attempt would mean nothing.
+    const bestAttemptOnly = attempts === "all" && !!body.bestAttemptOnly;
     const bestAttemptCriteria: BestAttemptCriteria =
       body.bestAttemptCriteria === "level_sum" || body.bestAttemptCriteria === "level_count"
         ? body.bestAttemptCriteria
@@ -258,7 +290,7 @@ router.post("/export/excel", requirePermission("analytics.export"), async (req: 
       (testId ? testById.get(testId)?.title : undefined) ?? "Удалённый тест";
 
     // Отбор — слово в слово как у реестра: те же условия, та же область видимости, без порции.
-    let observed = (await loadObservations(buildObservationFilter(conditions), scope)).rows;
+    let observed = (await loadObservations(filter, scope)).rows;
     if (userIds.length > 0) {
       const wanted = new Set(userIds);
       observed = observed.filter(o =>
@@ -329,6 +361,22 @@ router.post("/export/excel", requirePermission("analytics.export"), async (req: 
     const singleTest = summaryTests.length === 1 ? summaryTests[0] : null;
     const singleMeasures = singleTest ? await loadMeasureCatalogue(singleTest.id) : null;
 
+    // Ответы обоих источников — общим сбором (`loadTestAnswerFacts`), тем же, что у страницы
+    // вопроса и психометрики, и только по прохождениям выборки. Листу прохождений они нужны ради
+    // итога по темам у прохождений LMS: те хранят только ответы (см. `attempt-topics`).
+    const topicsWanted = !!includeSheets.attempts && testsInSelection.some(t => t.mode !== "adaptive");
+    const answersByTest = new Map<string, { data: TestAnswerFacts; facts: AnswerFact[] }>();
+    if (includeSheets.answers || includeSheets.questionStats || topicsWanted) {
+      for (const t of testsInSelection) {
+        const data = await loadTestAnswerFacts(t.id, completedWeb.filter(a => a.testId === t.id));
+        answersByTest.set(t.id, { data, facts: data.facts.filter(f => observedIds.has(f.attemptId)) });
+      }
+    }
+
+    const topicResultsOf = topicsWanted
+      ? await loadTopicResults(observed, webById, answersByTest)
+      : () => null;
+
     const wb = new ExcelJS.Workbook();
 
     // Sheet: Summary — по тем же наблюдениям, что лист прохождений.
@@ -343,7 +391,9 @@ router.post("/export/excel", requirePermission("analytics.export"), async (req: 
         ["Завершённых", total.completedAttempts],
         ["Участников", total.uniqueParticipants],
         ["Источники", `${SOURCE_TITLE.web}: ${bySource("web")}; ${SOURCE_TITLE.telemetry}: ${bySource("telemetry")}; ${SOURCE_TITLE.import}: ${bySource("import")}`],
-        ["Только лучшая попытка участника", bestAttemptOnly ? "Да" : "Нет"],
+        ["Попытки", attempts !== "all"
+          ? ATTEMPT_PICK_CHIP_LABEL[attempts]
+          : bestAttemptOnly ? ATTEMPT_PICK_CHIP_LABEL.best : ATTEMPT_PICK_OPTION_LABEL.all],
         ["Период", `${conditions.from || "—"} .. ${conditions.to || "—"}`],
         // PRD-29 §6.7: average and pass rate only over the runs those numbers apply to. A
         // questionnaire prints the dash, not «0.0%» beside «100.0%».
@@ -386,6 +436,18 @@ router.post("/export/excel", requirePermission("analytics.export"), async (req: 
       const adaptiveColumn = singleTest?.mode === "adaptive";
       if (adaptiveColumn) rows[0].push("Достигнутые уровни");
       if (singleMeasures) rows[0].push(...measureHeaders(singleMeasures));
+      // One test, not adaptive: three columns per topic in the author's order — points, percent
+      // and the verdict against the topic's threshold. An adaptive test's topic outcome is the
+      // achieved level, already in its own column. Several tests share no topics: they get the
+      // long «Темы» sheet below instead.
+      const singleTopics = singleTest && !adaptiveColumn
+        ? answersByTest.get(singleTest.id)?.data ?? null
+        : null;
+      const topicIds = singleTopics?.sectionTopicIds ?? [];
+      for (const topicId of topicIds) {
+        const name = singleTopics!.topicNameById.get(topicId) ?? "Тема";
+        rows[0].push(`${name}: баллы`, `${name}: %`, `${name}: итог`);
+      }
 
       for (const o of observed) {
         const stored = await storedOf(o);
@@ -396,6 +458,10 @@ router.post("/export/excel", requirePermission("analytics.export"), async (req: 
             .join("; "));
         }
         if (singleMeasures) extra.push(...measureCells(singleMeasures, stored));
+        if (topicIds.length > 0) {
+          const topics = topicResultsOf(o);
+          for (const topicId of topicIds) extra.push(...topicCells(topics?.get(topicId)));
+        }
         rows.push([
           titleOf(o.testId),
           o.id,
@@ -418,13 +484,38 @@ router.post("/export/excel", requirePermission("analytics.export"), async (req: 
       addAoaSheet(wb, "Прохождения", rows, [24, 36, 22, 22, 22, 22, 18, 18, 12, 12, 10, 12, 12, 14]);
     }
 
-    // Ответы обоих источников — общим сбором (`loadTestAnswerFacts`), тем же, что у страницы
-    // вопроса и психометрики, и только по прохождениям выборки.
-    const answersByTest = new Map<string, { data: TestAnswerFacts; facts: AnswerFact[] }>();
-    if (includeSheets.answers || includeSheets.questionStats) {
-      for (const t of testsInSelection) {
-        const data = await loadTestAnswerFacts(t.id, completedWeb.filter(a => a.testId === t.id));
-        answersByTest.set(t.id, { data, facts: data.facts.filter(f => observedIds.has(f.attemptId)) });
+    // Sheet: Темы — the book of SEVERAL tests: one row per (run, topic). Their topics have
+    // nothing in common, so columns per topic would be a sparse matrix — the same reason the
+    // measurements go to the long «Измерения» sheet.
+    if (includeSheets.attempts && !singleTest && topicsWanted) {
+      const rows: unknown[][] = [[
+        "Тест", "ID прохождения", "Участник", "Тема", "Баллы", "Макс. баллы", "%", "Итог",
+      ]];
+      for (const o of observed) {
+        const topics = topicResultsOf(o);
+        const data = o.testId ? answersByTest.get(o.testId)?.data : undefined;
+        if (!topics || !data) continue;
+        const order = [
+          ...data.sectionTopicIds.filter(id => topics.has(id)),
+          ...[...topics.keys()].filter(id => !data.sectionTopicIds.includes(id)),
+        ];
+        for (const topicId of order) {
+          const result = topics.get(topicId)!;
+          if (result.percent === null) continue;
+          rows.push([
+            titleOf(o.testId),
+            o.id,
+            o.participant,
+            data.topicNameById.get(topicId) ?? result.topicName ?? "—",
+            round1(result.earned),
+            round1(result.possible),
+            round1(result.percent),
+            topicVerdictTitle(result.passed),
+          ]);
+        }
+      }
+      if (rows.length > 1) {
+        addAoaSheet(wb, "Темы", rows, [24, 36, 22, 30, 10, 12, 10, 14]);
       }
     }
 

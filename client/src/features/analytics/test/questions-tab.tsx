@@ -52,6 +52,10 @@ export interface QuestionsTabProps {
   minObservations: number;
   testId?: string;
   passages?: number;
+  /** Finished passages whose delivered set was not kept: «Предъявлений» is then a lower bound. */
+  unknownDelivery?: number;
+  /** Length of the exposure window of the instance, in months. */
+  exposureWindowMonths?: number;
   /** Психометрика теста; `undefined` — ещё считается или недоступна. */
   quality?: ItemQualityView;
   qualityLoading: boolean;
@@ -75,6 +79,7 @@ function neverDeliveredRow(item: ItemQualityView["items"][number]): QuestionRow 
     questionType: item.questionType ?? "single",
     topicName: item.topicName ?? "",
     difficulty: item.declaredDifficulty,
+    presentations: 0,
     totalAnswers: 0,
     gradedAnswers: 0,
     correctAnswers: 0,
@@ -95,7 +100,7 @@ function neverDeliveredRow(item: ItemQualityView["items"][number]): QuestionRow 
  */
 export function QuestionsTab(props: QuestionsTabProps) {
   const {
-    questions, measurement, minObservations, testId, passages, quality, qualityLoading, heuristics,
+    questions, measurement, minObservations, testId, passages, unknownDelivery, exposureWindowMonths, quality, qualityLoading, heuristics,
     excluded, initialView = "all", initialSet, onOpenQuestion, onOpenRegistry, onDeliveryChange,
     onRestoreFirstAttempt,
   } = props;
@@ -128,7 +133,8 @@ export function QuestionsTab(props: QuestionsTabProps) {
       const item = items.get(row.questionId);
       const heuristic = heuristics[row.questionId];
       if (item ? isSuspicious(item, heuristic) : !!heuristic) suspicious.add(row.questionId);
-      if (item ? isThin(item) : row.totalAnswers < minObservations) thin.add(row.questionId);
+      // A question without grading has no coefficients to wait for: its answers are what may be few.
+      if (item && !item.notGraded ? isThin(item) : row.totalAnswers < minObservations) thin.add(row.questionId);
       if (row.excludedFromDelivery || excluded[row.questionId]) excludedIds.add(row.questionId);
     }
     return { suspicious, thin, excluded: excludedIds };
@@ -141,9 +147,10 @@ export function QuestionsTab(props: QuestionsTabProps) {
     ? Object.fromEntries(quality.items.map(item => [item.questionId, {
       difficulty: item.difficulty,
       itemRest: item.itemRest,
+      itemRestPassages: item.itemRestPassages,
+      itemRestGap: item.itemRestGap,
       observations: item.observations,
       difficultyConfidence: item.difficultyConfidence,
-      coefficientConfidence: item.coefficientConfidence,
     }]))
     : undefined;
 
@@ -233,7 +240,9 @@ export function QuestionsTab(props: QuestionsTabProps) {
                   questions={shown}
                   measurement={measurement}
                   minObservations={minObservations}
-                  attempts={quality?.attempts}
+                  unknownDelivery={unknownDelivery}
+                  exposureWindowMonths={exposureWindowMonths}
+                  repeated={quality?.repeated}
                   testId={testId}
                   psychometrics={psychometrics}
                   flags={quality?.items ? flags : undefined}

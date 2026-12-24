@@ -138,6 +138,7 @@ async function drop(pool: pg.Pool): Promise<void> {
     await pool.query("DELETE FROM attempts WHERE test_id = $1", [test.id]);
     await pool.query("DELETE FROM scorm_answers WHERE attempt_id IN (SELECT id FROM scorm_attempts WHERE test_id = $1)", [test.id]);
     await pool.query("DELETE FROM scorm_attempts WHERE test_id = $1", [test.id]);
+    await pool.query("DELETE FROM lms_import_batch_attempts WHERE batch_id IN (SELECT id FROM lms_import_batches WHERE test_id = $1)", [test.id]);
     await pool.query("DELETE FROM lms_import_batches WHERE test_id = $1", [test.id]);
     await pool.query("DELETE FROM question_measurements WHERE test_id = $1", [test.id]);
     await pool.query("DELETE FROM scales WHERE test_id = $1", [test.id]);
@@ -617,6 +618,9 @@ async function seedMixedSourceTest(pool: pg.Pool): Promise<string> {
         Math.round(ability * 100), ability >= 0.7, batchId, startedAt,
         new Date(startedAt.getTime() + 12 * 60 * 1000),
       ],
+    );
+    await pool.query(
+      "INSERT INTO lms_import_batch_attempts (batch_id, attempt_id) VALUES ($1, $2)", [batchId, attemptId],
     );
     for (const [at, question] of questions.entries()) {
       const correct = ability >= [0.4, 0.6, 0.3][at];

@@ -17,8 +17,8 @@ import { ExportDialog } from "@/features/analytics/registry/export-dialog";
 import { PassageRegistry, type RegistryRow } from "@/features/analytics/registry/passage-registry";
 
 import {
+  conditionsToFilter,
   EMPTY_FILTER,
-  type RegistryFilter,
 } from "@/features/analytics/registry/filter-state";
 import { useOpenTestLevel } from "@/features/analytics/levels/use-open-test-level";
 import { generalHref } from "@/features/analytics/levels/analytics-routes";
@@ -112,31 +112,10 @@ export default function AnalyticsPage() {
    * у самого среза их нет, они общие для всей вкладки (FR-07e).
    */
   const handleOpenSliceInRegistry = (conditions: Record<string, unknown>) => {
-    const list = (value: unknown): string[] =>
-      Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
-    const text = (value: unknown): string | undefined =>
-      typeof value === "string" && value ? value : undefined;
-
-    const next: RegistryFilter = {
-      testIds: list(conditions.testIds),
-      groupIds: list(conditions.groupIds),
-      // Вариант и версия приезжают из срезов по этим осям: перевод условий больше не теряет
-      // их, и реестр открывается ровно тем составом, что в строке среза (FR-08).
-      formIds: list(conditions.formIds),
-      snapshotIds: list(conditions.snapshotIds),
-      // Оргсрезы (FR-06b) открываются в реестре тем же составом, что в строке.
-      organizations: list(conditions.organizations),
-      units: list(conditions.units),
-      positions: list(conditions.positions),
-      sources: list(conditions.sources) as RegistryFilter["sources"],
-      outcomes: list(conditions.outcomes) as RegistryFilter["outcomes"],
-      ...(text(conditions.from) ? { from: text(conditions.from) } : {}),
-      ...(text(conditions.to) ? { to: text(conditions.to) } : {}),
-    };
     // Э3.1: условия и вкладка — ОДНИМ переходом. Два шага по адресу (замена условий, затем
     // смена вкладки) перетирали друг друга: вкладка собирала адрес из строки запроса, снятой
     // до замены, и условия из адреса пропадали. Фильтр перечитывает адрес сам.
-    navigate(generalHref(next, "attempts"), {
+    navigate(generalHref(conditionsToFilter(conditions), "attempts"), {
       state: typeof window === "undefined" ? null : window.history.state,
     });
   };
@@ -244,7 +223,8 @@ export default function AnalyticsPage() {
               {/* Э3.4: где на уровне теста есть дела по качеству вопросов — указатель, а не разбор. */}
               <SuspiciousTests
                 rows={attentionData?.suspiciousTests ?? []}
-                onOpen={(id) => openTestLevel(id, EMPTY_FILTER, "questions", { questionsView: "suspicious", questionsSet: "psychometrics" })}
+                // Flags are counted by the first attempt: the test opens with the same condition.
+                onOpen={(id) => openTestLevel(id, { ...EMPTY_FILTER, attempts: "first" }, "questions", { questionsView: "suspicious", questionsSet: "psychometrics" })}
               />
               {/* PRD-70 FR-60: ось банка — вопросы тем читателя; переход несёт путь для крошки возврата. */}
               <BankReviewCard

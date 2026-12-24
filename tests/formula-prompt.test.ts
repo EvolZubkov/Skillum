@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from "vitest";
 
-import { formulasFor, promptHtmlOf } from "../server/services/prompt-html";
+import { formulasFor, promptHtmlOf, withFormulas } from "../server/services/prompt-html";
 
 describe("promptHtmlOf — формулы", () => {
   it("подставляет SVG вместо оболочки", () => {
@@ -52,5 +52,28 @@ describe("formulasFor — запас задания", () => {
 
   it("текст без формул даёт пустой запас", () => {
     expect(formulasFor("Обычный вопрос")).toEqual({});
+  });
+
+  it("сохранённую картинку той же записи не перерисовывает", () => {
+    // A re-save must not change the content of the question, or its content hash moves.
+    const store = formulasFor("$$a^2$$ и $$b^2$$", { "a^2": "<svg id=\"прежняя\"></svg>", "c^2": "<svg></svg>" });
+    expect(store["a^2"]).toBe("<svg id=\"прежняя\"></svg>");
+    expect(store["b^2"]).toContain("<svg");
+    // A notation gone from the text leaves the store.
+    expect(store).not.toHaveProperty("c^2");
+  });
+});
+
+describe("withFormulas — повторное сохранение", () => {
+  it("берёт картинки из СОХРАНЁННОГО задания, а не из присланного", () => {
+    const saved = { formulas: { "x^2": "<svg id=\"прежняя\"></svg>" } };
+    const sent = { formulas: { "x^2": "<svg onload=\"alert(1)\"></svg>" } };
+    const out = withFormulas(sent, "Формула $$x^2$$", saved) as { formulas: Record<string, string> };
+    expect(out.formulas["x^2"]).toBe("<svg id=\"прежняя\"></svg>");
+  });
+
+  it("новый вопрос рисует формулы заново", () => {
+    const out = withFormulas({}, "Формула $$x^2$$") as { formulas: Record<string, string> };
+    expect(out.formulas["x^2"]).toContain("<svg");
   });
 });

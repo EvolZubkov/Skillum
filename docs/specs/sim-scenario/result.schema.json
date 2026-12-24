@@ -1,52 +1,78 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://skillum.local/schemas/sim-scenario/v2/result.schema.json",
-  "title": "Результат прохождения сценария в ИС (версия 2)",
-  "description": "Что возвращает плеер сценария. Описание — result-format.md рядом; типы — SimResult в shared/sim/contract.ts.",
+  "$id": "https://skillum.local/schemas/sim-scenario/v3/result.schema.json",
+  "title": "Результат прохождения сценария в ИС (версия 3, с консолью — 4)",
+  "description": "Что возвращает плеер сценария. Описание — result-format.md рядом; типы — SimResult в shared/sim/contract.ts. Версия 3 только добавляет поля и события к версии 2, версия 4 — события консоли к версии 3.",
   "type": "object",
-  "required": ["format", "version", "scenario", "startedAt", "durationMs", "outcome", "goal", "counts", "traps", "fields", "events"],
+  "required": [
+    "format",
+    "version",
+    "scenario",
+    "startedAt",
+    "durationMs",
+    "outcome",
+    "goal",
+    "counts",
+    "traps",
+    "fields",
+    "events"
+  ],
   "properties": {
-    "format": { "const": "skillum.sim-result" },
-    "version": { "enum": [1, 2], "description": "1 — результат прежнего плеера (без variant, finale, cost, declare); 2 — нынешний." },
-    "scenario": { "type": "object", "required": ["title"], "properties": { "title": { "type": "string" } } },
-    "variant": { "enum": ["desktop", "phone"], "description": "Сыгранный вариант; нет — результат версии 1, десктоп." },
-    "startedAt": { "type": "string", "format": "date-time" },
-    "durationMs": { "type": "integer", "minimum": 0 },
-    "outcome": { "enum": ["success", "partial", "fail", "finale", "declared", "exited", "timeout"] },
+    "format": {"const": "skillum.sim-result"},
+    "version": {
+      "enum": [1, 2, 3, 4, 5],
+      "description": "1 — результат прежнего плеера (без variant, finale, cost, declare); 2 — до контракта сценария версии 3; 3 — нынешний, только добавляет; 4 — прогон с консолью, только добавляет события command, answer и consolekey; 5 — прогон сценария с прокручиваемыми элементами, только добавляет событие scroll."
+    },
+    "scenario": {"type": "object", "required": ["title"], "properties": {"title": {"type": "string"}}},
+    "variant": {
+      "enum": ["desktop", "tablet", "phone"],
+      "description": "Тип сыгранного устройства; нет — результат версии 1, десктоп."
+    },
+    "device": {"type": "string", "description": "Версия 3: идентификатор сыгранного устройства сценария (variants[].id)."},
+    "startedAt": {"type": "string", "format": "date-time"},
+    "durationMs": {"type": "integer", "minimum": 0},
+    "outcome": {"enum": ["success", "partial", "fail", "finale", "declared", "exited", "timeout"]},
     "goal": {
       "oneOf": [
-        { "type": "null" },
+        {"type": "null"},
         {
           "type": "object",
           "required": ["scene", "checks", "share"],
           "properties": {
-            "scene": { "type": "string" },
-            "message": { "type": "string" },
+            "scene": {"type": "string"},
+            "message": {"type": "string"},
             "checks": {
               "type": "array",
               "items": {
                 "type": "object",
                 "required": ["field", "passed", "critical", "weight"],
                 "properties": {
-                  "field": { "type": "string" },
-                  "passed": { "type": "boolean" },
-                  "critical": { "type": "boolean" },
-                  "weight": { "type": "number" }
+                  "index": {"type": "integer", "minimum": 0, "description": "Версия 3: номер проверки в goal.checks сценария."},
+                  "title": {"type": "string", "description": "Версия 3: название проверки."},
+                  "field": {"type": "string"},
+                  "passed": {"type": "boolean"},
+                  "critical": {"type": "boolean"},
+                  "weight": {"type": "number"}
                 }
               }
             },
-            "share": { "type": "number", "minimum": 0, "maximum": 1 }
+            "share": {"type": "number", "minimum": 0, "maximum": 1},
+            "end": {
+              "enum": ["final", "abort"],
+              "description": "Версия 3: final — «Завершить прогон», исход решили проверки; abort — «Провал» или фол маршрутов."
+            },
+            "error": {"type": "string", "description": "Версия 3, только при end: abort — название ошибки."}
           }
         }
       ]
     },
     "finale": {
       "oneOf": [
-        { "type": "null" },
+        {"type": "null"},
         {
           "type": "object",
           "required": ["scene", "title", "target"],
-          "properties": { "scene": { "type": "string" }, "title": { "type": "string" }, "target": { "type": "boolean" } }
+          "properties": {"scene": {"type": "string"}, "title": {"type": "string"}, "target": {"type": "boolean"}}
         }
       ],
       "description": "Достигнутый финал исследовательского сценария."
@@ -56,44 +82,185 @@
       "required": ["actions", "misses", "blocked", "wrongValues", "detours", "traps", "hints"],
       "additionalProperties": false,
       "properties": {
-        "actions": { "type": "integer", "minimum": 0 },
-        "misses": { "type": "integer", "minimum": 0 },
-        "blocked": { "type": "integer", "minimum": 0 },
-        "wrongValues": { "type": "integer", "minimum": 0 },
-        "detours": { "type": "integer", "minimum": 0 },
-        "traps": { "type": "integer", "minimum": 0 },
-        "hints": { "type": "integer", "minimum": 0 }
+        "actions": {"type": "integer", "minimum": 0},
+        "misses": {"type": "integer", "minimum": 0},
+        "blocked": {"type": "integer", "minimum": 0},
+        "wrongValues": {"type": "integer", "minimum": 0},
+        "detours": {"type": "integer", "minimum": 0},
+        "traps": {"type": "integer", "minimum": 0},
+        "hints": {"type": "integer", "minimum": 0}
       }
     },
-    "cost": { "type": "number", "minimum": 0, "description": "Сумма стоимостей принятых действий; нет — результат версии 1." },
+    "cost": {"type": "number", "minimum": 0, "description": "Сумма стоимостей принятых действий; нет — результат версии 1."},
     "traps": {
       "type": "array",
       "items": {
         "type": "object",
         "required": ["id", "error", "t"],
-        "properties": { "id": { "type": "string" }, "error": { "type": "string" }, "t": { "type": "integer", "minimum": 0 } }
+        "properties": {"id": {"type": "string"}, "error": {"type": "string"}, "t": {"type": "integer", "minimum": 0}}
       }
     },
-    "fields": { "type": "object", "additionalProperties": { "type": "string" } },
-    "events": { "type": "array", "items": { "$ref": "#/$defs/event" } }
+    "operations": {
+      "type": "array",
+      "description": "Версия 3, только control: выполненные операции по порядку первой отметки.",
+      "items": {
+        "type": "object",
+        "required": ["id", "t"],
+        "properties": {"id": {"type": "string"}, "t": {"type": "integer", "minimum": 0}}
+      }
+    },
+    "fields": {
+      "type": "object",
+      "additionalProperties": {"type": "string"},
+      "description": "Итоговые значения полей строками: текст; у флажка true / false; у выбора — value варианта."
+    },
+    "events": {"type": "array", "items": {"$ref": "#/$defs/event"}}
   },
   "$defs": {
     "event": {
       "type": "object",
       "required": ["t", "type"],
-      "properties": { "t": { "type": "integer", "minimum": 0 } },
+      "properties": {"t": {"type": "integer", "minimum": 0}},
       "oneOf": [
-        { "properties": { "type": { "const": "enter" }, "scene": { "type": "string" } }, "required": ["scene"] },
-        { "properties": { "type": { "const": "action" }, "scene": { "type": "string" }, "id": { "type": "string" }, "role": { "enum": ["path", "alt", "detour", "trap"] }, "error": { "type": "string" } }, "required": ["scene", "id"] },
-        { "properties": { "type": { "const": "blocked" }, "scene": { "type": "string" }, "id": { "type": "string" } }, "required": ["scene", "id"] },
-        { "properties": { "type": { "const": "miss" }, "scene": { "type": "string" }, "x": { "type": "integer" }, "y": { "type": "integer" } }, "required": ["scene", "x", "y"] },
-        { "properties": { "type": { "const": "value" }, "scene": { "type": "string" }, "field": { "type": "string" }, "value": { "type": "string" }, "correct": { "type": ["boolean", "null"] } }, "required": ["scene", "field", "value", "correct"] },
-        { "properties": { "type": { "const": "hint" }, "scene": { "type": "string" }, "target": { "type": "string" } }, "required": ["scene", "target"] },
-        { "properties": { "type": { "const": "copy" }, "scene": { "type": "string" }, "id": { "type": "string" } }, "required": ["scene", "id"] },
-        { "properties": { "type": { "const": "goal" }, "scene": { "type": "string" }, "outcome": { "enum": ["success", "partial", "fail", "finale", "declared", "exited", "timeout"] }, "finale": { "type": "string", "description": "Название достигнутого финала." } }, "required": ["scene", "outcome"] },
-        { "properties": { "type": { "const": "declare" } } },
-        { "properties": { "type": { "const": "exit" } } },
-        { "properties": { "type": { "const": "timeout" } } }
+        {"properties": {"type": {"const": "enter"}, "scene": {"type": "string"}}, "required": ["scene"]},
+        {
+          "properties": {
+            "type": {"const": "action"},
+            "scene": {"type": "string"},
+            "id": {"type": "string"},
+            "role": {"enum": ["path", "alt", "detour", "trap"]},
+            "error": {"type": "string"},
+            "menu": {"type": "string", "description": "Версия 3: меню пункта; нет — зона или сочетание."},
+            "via": {"enum": ["pointer", "keyboard"]},
+            "step": {"enum": ["progress", "idle", "deviation", "foul"], "description": "Версия 3: ступень поведения."}
+          },
+          "required": ["scene", "id"]
+        },
+        {
+          "properties": {
+            "type": {"const": "blocked"},
+            "scene": {"type": "string"},
+            "id": {"type": "string"},
+            "menu": {"type": "string"},
+            "via": {"enum": ["pointer", "keyboard"]}
+          },
+          "required": ["scene", "id"]
+        },
+        {
+          "properties": {"type": {"const": "miss"}, "scene": {"type": "string"}, "x": {"type": "integer"}, "y": {"type": "integer"}},
+          "required": ["scene", "x", "y"]
+        },
+        {
+          "properties": {
+            "type": {"const": "value"},
+            "scene": {"type": "string"},
+            "field": {"type": "string"},
+            "value": {"type": "string"},
+            "correct": {"type": ["boolean", "null"]},
+            "via": {"enum": ["type", "paste", "key"], "description": "Версия 3: набрано, вставлено (значение содержит вставленный текст целиком) или выбрано клавишей."}
+          },
+          "required": ["scene", "field", "value", "correct"]
+        },
+        {
+          "properties": {"type": {"const": "hint"}, "scene": {"type": "string"}, "target": {"type": "string"}},
+          "required": ["scene", "target"]
+        },
+        {
+          "properties": {"type": {"const": "copy"}, "scene": {"type": "string"}, "id": {"type": "string"}},
+          "required": ["scene", "id"]
+        },
+        {
+          "properties": {
+            "type": {"const": "goal"},
+            "scene": {"type": "string"},
+            "outcome": {"enum": ["success", "partial", "fail", "finale", "declared", "exited", "timeout"]},
+            "finale": {"type": "string", "description": "Название достигнутого финала."},
+            "end": {"enum": ["final", "abort"]},
+            "error": {"type": "string"}
+          },
+          "required": ["scene", "outcome"]
+        },
+        {"properties": {"type": {"const": "hintclose"}, "scene": {"type": "string"}}, "required": ["scene"]},
+        {
+          "properties": {
+            "type": {"const": "focus"},
+            "scene": {"type": "string"},
+            "key": {"type": "string"},
+            "target": {"type": "string", "pattern": "^(zone:|field:|menu:).+"}
+          },
+          "required": ["scene", "key"]
+        },
+        {
+          "properties": {
+            "type": {"const": "menu"},
+            "scene": {"type": "string"},
+            "menu": {"type": "string"},
+            "item": {"type": "string"},
+            "open": {"type": "boolean"},
+            "on": {"type": "string", "description": "Контекстное меню: объект, на котором оно раскрыто (zone:<id>, field:<поле>, element:<id>, scene)."},
+            "via": {"enum": ["pointer", "keyboard"]}
+          },
+          "required": ["scene", "menu", "open", "via"]
+        },
+        {
+          "properties": {"type": {"const": "op"}, "scene": {"type": "string"}, "id": {"type": "string"}},
+          "required": ["scene", "id"]
+        },
+        {"properties": {"type": {"const": "declare"}}},
+        {"properties": {"type": {"const": "exit"}}},
+        {"properties": {"type": {"const": "timeout"}}},
+        {
+          "description": "Версия 4: строка отправлена в консоль.",
+          "properties": {
+            "type": {"const": "command"},
+            "scene": {"type": "string"},
+            "console": {"type": "string"},
+            "mode": {"type": "string", "description": "Режим, в котором дана строка."},
+            "line": {"type": "string", "description": "Строка как набрана."},
+            "command": {"type": "string", "description": "Разобранная команда, <команда>/<подкоманда>; нет — не разобрана."},
+            "branch": {"type": "integer", "minimum": -1, "description": "Ветка команды режима с 0, -1 — otherwise; нет — команда не выполнялась."},
+            "error": {"enum": ["unknown", "unavailable", "unknownFlag", "missingArg", "badChoice", "ruleFailed", "conflict"]},
+            "next": {"type": "string", "description": "Режим, в который консоль перешла; нет — не сменился."},
+            "step": {"enum": ["progress", "idle", "deviation", "foul"]}
+          },
+          "required": ["scene", "console", "mode", "line"]
+        },
+        {
+          "description": "Версия 4: ответ на запрос ask.",
+          "properties": {
+            "type": {"const": "answer"},
+            "scene": {"type": "string"},
+            "console": {"type": "string"},
+            "line": {"type": "string", "description": "Ответ; у скрытого запроса нет."},
+            "branch": {"type": "integer", "minimum": -1},
+            "cancelled": {"const": true},
+            "next": {"type": "string"}
+          },
+          "required": ["scene", "console"]
+        },
+        {
+          "description": "Версия 4: клавиша консоли, которая не отправляет строку.",
+          "properties": {
+            "type": {"const": "consolekey"},
+            "scene": {"type": "string"},
+            "console": {"type": "string"},
+            "key": {"enum": ["ArrowUp", "ArrowDown", "Tab", "Ctrl+L", "Ctrl+C"]}
+          },
+          "required": ["scene", "console", "key"]
+        },
+        {
+          "description": "Версия 5: серия прокрутки прокручиваемого элемента — колесо, полоса или клавиши до паузы 0,5 с или другого действия; from и to — начальное и конечное положение, length — пройденный путь, в пикселях панорамы; via — чем начата.",
+          "properties": {
+            "type": {"const": "scroll"},
+            "scene": {"type": "string"},
+            "element": {"type": "string"},
+            "from": {"type": "integer", "minimum": 0},
+            "to": {"type": "integer", "minimum": 0},
+            "length": {"type": "integer", "minimum": 0},
+            "via": {"enum": ["wheel", "bar", "key"]}
+          },
+          "required": ["scene", "element", "from", "to", "length", "via"]
+        }
       ]
     }
   }

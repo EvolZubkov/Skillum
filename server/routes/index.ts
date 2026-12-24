@@ -5,6 +5,7 @@ import authRouter from "./auth";
 import usersRouter from "./users";
 import groupsRouter from "./groups";
 import questionsRouter from "./questions";
+import scenarioDraftsRouter from "./scenario-drafts";
 import testsRouter from "./tests";
 import attemptsRouter from "./attempts";
 import assignmentsRouter from "./assignments";
@@ -25,6 +26,7 @@ import debugPlayerRouter from "./debug-player";
 import publicLinkRouter from "./public-link";
 import publicPlayRouter from "./public-play";
 import reviewRouter from "./review";
+import testContextQuestionsRouter from "./test-context-questions";
 import homeRouter from "./home";
 import reportRouter from "./report";
 import mediaRouter from "./media";
@@ -38,6 +40,7 @@ export {
   usersRouter,
   groupsRouter,
   questionsRouter,
+  scenarioDraftsRouter,
   testsRouter,
   attemptsRouter,
   assignmentsRouter,
@@ -74,6 +77,7 @@ export const routerConfig = [
   { path: "/api/tests", router: publicLinkRouter }, // public test link: author API
   { path: "/api/tests", router: debugPlayerRouter }, // PRD-18 debug player (session/play/delete)
   { path: "/api/tests", router: reviewRouter }, // PRD-52 рецензирование: комментарии и прогон
+  { path: "/api/tests", router: testContextQuestionsRouter }, // вопросы тем теста в контексте теста (role-model 6.5.1)
   { path: "/api/workbook", router: workbookRouter },
   { path: "/api/folders", router: foldersRouter },
   { path: "/api/test-folders", router: testFoldersRouter },
@@ -94,6 +98,8 @@ export const routerConfig = [
   { path: "/api/saved-filters", router: savedFiltersRouter },
   { path: "/api/users", router: usersRouter },
   { path: "/api/groups", router: groupsRouter },
+  // «Сценарий в ИС», Э1: черновик сценария вопроса — `/:id/scenario-draft…`.
+  { path: "/api/questions", router: scenarioDraftsRouter },
   { path: "/api/questions", router: questionsRouter },
   { path: "/api/tests", router: testsRouter },
   { path: "/api", router: attemptsRouter },

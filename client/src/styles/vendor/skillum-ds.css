@@ -1748,6 +1748,70 @@ a.ou-crumbs__crumb:hover { color: var(--ou-fg-default); background: var(--ou-bg-
 .ou-chart__tooltip-row { display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
 .ou-chart__tooltip-row span:first-child { opacity: 0.7; }
 
+/* === BoxPlot === horizontal box plot, one line per group */
+.ou-boxplot { display: flex; align-items: center; gap: var(--ou-space-3); width: 100%; }
+.ou-boxplot__plot { position: relative; flex: 1; min-width: 0; }
+.ou-boxplot__svg { display: block; overflow: visible; }
+.ou-boxplot__range { flex: none; min-width: var(--ou-space-5); font: var(--ou-text-body-xs); color: var(--ou-fg-muted); font-variant-numeric: tabular-nums; }
+.ou-boxplot__range--min { text-align: right; }
+.ou-boxplot__series--1 { --ou-boxplot-color: var(--ou-accent-default); }
+.ou-boxplot__series--2 { --ou-boxplot-color: var(--ou-accent-secondary); }
+.ou-boxplot__series--3 { --ou-boxplot-color: oklch(0.62 0.18 240); }
+/* Darker than the green of other charts: beside the orange the two merge for a red-green blind reader. */
+.ou-boxplot__series--4 { --ou-boxplot-color: oklch(0.48 0.12 160); }
+.ou--dark .ou-boxplot__series--4 { --ou-boxplot-color: oklch(0.55 0.12 160); }
+.ou-boxplot__whisker { stroke: var(--ou-boxplot-color); stroke-width: 1.5; }
+.ou-boxplot__box { fill: color-mix(in oklab, var(--ou-boxplot-color) 24%, var(--ou-bg-elevated)); stroke: var(--ou-boxplot-color); stroke-width: 1; }
+.ou-boxplot__median { stroke: var(--ou-boxplot-color); stroke-width: 3; }
+.ou-boxplot__outlier { fill: var(--ou-bg-elevated); stroke: var(--ou-boxplot-color); stroke-width: 1.5; }
+.ou-boxplot__threshold { stroke: var(--ou-fg-default); stroke-width: 1.5; stroke-dasharray: 4 3; }
+/* The hit area of a line: taller than the box, focusable. Lines stand 20 px apart, 2 px from the top. */
+.ou-boxplot__line { position: absolute; left: 0; right: 0; height: 20px; display: flex; align-items: center; border-radius: var(--ou-radius-xs); }
+.ou-boxplot__line--1 { top: 2px; }
+.ou-boxplot__line--2 { top: 22px; }
+.ou-boxplot__line--3 { top: 42px; }
+.ou-boxplot__line--4 { top: 62px; }
+.ou-boxplot__line:focus-visible { outline: none; box-shadow: var(--ou-shadow-focus); }
+.ou-boxplot__note { max-width: 100%; padding-inline: var(--ou-space-1); background: var(--ou-bg-elevated); font: var(--ou-text-body-xs); color: var(--ou-fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ou-boxplot__hint {
+  box-sizing: border-box; width: 280px; padding: 6px 10px;
+  background: var(--ou-neutral-900); color: var(--ou-neutral-0);
+  font: var(--ou-text-body-xs); line-height: 1.35;
+  border-radius: var(--ou-radius-s); box-shadow: var(--ou-shadow-md); pointer-events: none;
+}
+.ou-boxplot__hint-title { display: block; font-weight: 600; margin-bottom: 2px; }
+.ou-boxplot__hint-sub { display: block; margin-bottom: var(--ou-space-1); }
+.ou-boxplot__axis { width: 100%; text-transform: none; letter-spacing: normal; }
+/* A grid header sizes every svg inside it as a 12 px icon; the axis is not one. */
+.ou-grid__th .ou-boxplot__axis svg { width: 100%; height: 16px; opacity: 1; }
+.ou-boxplot__tick { font: var(--ou-text-body-xs); fill: var(--ou-fg-muted); }
+.ou-boxplot__swatch { background: var(--ou-boxplot-color); }
+.ou-boxplot__key { display: inline-block; flex: none; box-sizing: border-box; }
+.ou-boxplot__key--box { width: 16px; height: 12px; border: 1px solid var(--ou-boxplot-color); border-radius: var(--ou-radius-xs); background: color-mix(in oklab, var(--ou-boxplot-color) 24%, var(--ou-bg-elevated)); }
+.ou-boxplot__key--median { width: 3px; height: 16px; background: var(--ou-boxplot-color); }
+.ou-boxplot__key--whisker { width: 16px; height: 8px; border-inline: 1.5px solid var(--ou-boxplot-color); background: linear-gradient(var(--ou-boxplot-color), var(--ou-boxplot-color)) center / 100% 1.5px no-repeat; }
+.ou-boxplot__key--outlier { width: 8px; height: 8px; border: 1.5px solid var(--ou-boxplot-color); border-radius: var(--ou-radius-pill); }
+.ou-boxplot__key--threshold { height: 16px; border-left: 1.5px dashed var(--ou-fg-default); }
+
+/* Amount and rate on one field (BarLineChart): every label wears the colour of its scale.
+   Text of the line is a step darker than the line: on white its colour is too light for digits. */
+.ou-barline { --ou-barline-ink: var(--ou-orange-600); display: flex; flex-direction: column; gap: var(--ou-space-2); width: 100%; min-width: 0; }
+.ou--dark .ou-barline { --ou-barline-ink: var(--ou-accent-secondary); }
+.ou-barline__bar { fill: var(--ou-accent-default); }
+.ou-barline__bar--soft { opacity: 0.35; }
+.ou-barline__line { stroke: var(--ou-accent-secondary); }
+.ou-barline__dot { fill: var(--ou-accent-secondary); }
+.ou-barline__swatch--bar { background: var(--ou-accent-default); opacity: 0.35; }
+.ou-barline__swatch--line { background: var(--ou-accent-secondary); }
+.ou-barline__label { fill: var(--ou-fg-default); paint-order: stroke; stroke: var(--ou-bg-elevated); stroke-width: 4px; }
+.ou-barline__ink--bar, .ou-barline__ink--bar text { fill: var(--ou-accent-default); }
+.ou-barline__ink--line, .ou-barline__ink--line text { fill: var(--ou-barline-ink); }
+.ou-barline__hit { fill: transparent; stroke: none; }
+.ou-barline__anchor { fill: none; }
+.ou-barline__hint { width: 200px; }
+.ou-barline__column { outline: none; }
+.ou-barline__column:focus-visible .ou-barline__hit { stroke: var(--ou-border-focus); stroke-width: 2; }
+
 /* === ProgressRing === */
 .ou-ring { display: inline-block; position: relative; }
 .ou-ring__svg { display: block; transform: rotate(-90deg); }
@@ -3100,7 +3164,7 @@ a.ou-crumbs__crumb:hover { color: var(--ou-fg-default); background: var(--ou-bg-
 
 /* ─── DatePicker.css ───────────────────────────────── */
 /* Skillum · DatePicker */
-.ou-datepicker { display: inline-flex; flex-direction: column; gap: var(--ou-space-2); position: relative; }
+.ou-datepicker { display: inline-flex; flex-direction: column; gap: var(--ou-space-1); position: relative; }
 .ou-datepicker__lbl { font: var(--ou-text-body-s); color: var(--ou-fg-default); font-weight: 500; }
 .ou-datepicker__trigger {
   display: inline-flex; align-items: center; gap: var(--ou-space-2);
@@ -3752,6 +3816,7 @@ a.ou-crumbs__crumb:hover { color: var(--ou-fg-default); background: var(--ou-bg-
   transition: background var(--ou-motion-fast), color var(--ou-motion-fast);
 }
 .ou-file__btn:hover { background: var(--ou-bg-hover); color: var(--ou-fg-default); }
+.ou-file__btn.is-pressed { background: var(--ou-bg-hover); color: var(--ou-fg-default); }
 .ou-file__btn svg { width: 16px; height: 16px; }
 .ou-file__btn--danger:hover { background: var(--ou-error-soft); color: var(--ou-error-default); }
 
@@ -6528,6 +6593,15 @@ span.ou-quiz__dot:hover { transform: none; }
 .ou-rte__area ul ul ul { list-style-type: square; }
 .ou-rte__area ol { list-style: decimal outside; }
 .ou-rte__area a { color: var(--ou-accent-default); text-decoration: underline; }
+/* Paragraph styles (`blockStyles`): the area shows the result at once, one step below the
+   reader's scale and without a template's colour - the editor does not know which template
+   the text lands in. */
+.ou-rte__area h2 { font: var(--ou-text-heading-m); margin: var(--ou-space-4) 0 var(--ou-space-2); }
+.ou-rte__area h3 { font: var(--ou-text-heading-s); margin: var(--ou-space-3) 0 var(--ou-space-2); }
+.ou-rte__area h4 { font: var(--ou-text-body-m); font-weight: 600; margin: var(--ou-space-3) 0 var(--ou-space-1); }
+.ou-rte__area > :first-child { margin-top: 0; }
+/* The style list keeps one width while the caret moves between paragraphs. */
+.ou-rte__tools .ou-select { min-width: calc(var(--ou-space-11) * 2); }
 .ou-rte__input { display: block; width: 100%; resize: vertical; padding: var(--ou-space-2) var(--ou-space-3); font: var(--ou-text-body-s); color: var(--ou-fg-default); background: transparent; border: 0; outline: none; }
 .ou-rte__input--code { font: var(--ou-text-code-s); }
 .ou-rte__msg { font: var(--ou-text-body-xs); color: var(--ou-fg-muted); }
@@ -6664,6 +6738,12 @@ span.ou-quiz__dot:hover { transform: none; }
 .ou-field--m .ou-select__trigger { height: var(--ou-size-control-m); }
 .ou-field--l .ou-select__trigger { height: var(--ou-size-control-l); font-size: 15px; }
 
+/* A long value stays in one line: the trigger has a fixed height, and a second line left its frame.
+   Clamping instead of `nowrap` keeps the minimal width of the field as it was. */
+.ou-select__value {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1;
+  min-width: 0; overflow: hidden; overflow-wrap: break-word;
+}
 .ou-select__value.is-placeholder { color: var(--ou-fg-muted); }
 .ou-select__chev { color: var(--ou-fg-muted); flex-shrink: 0; transition: transform var(--ou-motion-fast); }
 .ou-select.is-open .ou-select__chev { transform: rotate(180deg); }
@@ -6680,6 +6760,8 @@ span.ou-quiz__dot:hover { transform: none; }
 /* Scrolling lives on the list, not on the menu: a searchable Select keeps its
    search row fixed above the options while they scroll. */
 .ou-select__list { margin: 0; padding: var(--ou-space-1); list-style: none; max-height: 280px; overflow-y: auto; }
+/* Options with an icon or a meta: the in-place menu grows to its content, never narrower than the field. */
+.ou-select > .ou-select__menu--rich { right: auto; min-width: 100%; width: max-content; max-width: 480px; }
 .ou-select__opt {
   padding: var(--ou-space-2) var(--ou-space-3);
   border-radius: var(--ou-radius-s);
@@ -6690,6 +6772,13 @@ span.ou-quiz__dot:hover { transform: none; }
 .ou-select__opt:hover { background: var(--ou-bg-hover); }
 .ou-select__opt.is-selected { background: var(--ou-accent-soft); color: var(--ou-accent-on-soft); font-weight: 500; }
 .ou-select__opt.is-disabled { color: var(--ou-fg-disabled); cursor: not-allowed; }
+/* An option with an icon or a meta (SelectOption.icon / .meta): laid out as a menu item. */
+.ou-select__opt--rich { display: flex; align-items: center; gap: var(--ou-space-2); }
+.ou-select__opt-ico { display: inline-flex; flex-shrink: 0; color: var(--ou-fg-muted); }
+.ou-select__opt-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ou-select__opt-meta { flex-shrink: 0; margin-left: var(--ou-space-3); font: var(--ou-text-body-s); color: var(--ou-fg-muted); white-space: nowrap; }
+.ou-select__opt.is-disabled .ou-select__opt-ico,
+.ou-select__opt.is-disabled .ou-select__opt-meta { color: var(--ou-fg-disabled); }
 
 .ou-select.ou-field--error .ou-select__trigger { border-color: var(--ou-error-default); }
 .ou-select.is-disabled .ou-select__trigger { background: var(--ou-bg-disabled); color: var(--ou-fg-disabled); cursor: not-allowed; }
@@ -8250,6 +8339,11 @@ button.ou-stepper__step:disabled { cursor: not-allowed; opacity: 0.6; }
 .ou-tree__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ou-tree__meta { font: var(--ou-text-body-xs); color: var(--ou-fg-muted); flex-shrink: 0; }
 .ou-tree__node.is-selected > .ou-tree__row .ou-tree__meta { color: var(--ou-accent-on-soft); opacity: 0.7; }
+/* Disabled node: shown, not selectable — same treatment as .ou-select__opt.is-disabled. */
+.ou-tree__node.is-disabled > .ou-tree__row { color: var(--ou-fg-disabled); cursor: not-allowed; }
+.ou-tree__node.is-disabled > .ou-tree__row:hover { background: transparent; }
+.ou-tree__node.is-disabled > .ou-tree__row .ou-tree__ico { color: var(--ou-fg-disabled); }
+
 
 /* Children */
 .ou-tree__children { display: none; padding-left: var(--ou-space-6); position: relative; }

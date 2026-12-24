@@ -128,6 +128,15 @@ const PROFILE = {
 };
 
 describe("ExposureProfile (FR-20)", () => {
+  it("под фильтром говорит, что считается по всему тесту", () => {
+    // Вкладка стоит под фильтром страницы, а счётчики выдач условий не знают.
+    const { rerender } = render(<ExposureProfile profiles={[PROFILE]} filtered />);
+    expect(screen.getByText(/по всему тесту, фильтр не действует/)).toBeTruthy();
+
+    rerender(<ExposureProfile profiles={[PROFILE]} />);
+    expect(screen.queryByText(/фильтр не действует/)).toBeNull();
+  });
+
   it("называет объём банка и квоту выдачи темы, прохождения — в шапке", () => {
     render(<ExposureProfile profiles={[PROFILE]} />);
 

@@ -34,6 +34,9 @@ describe("analyseUnits — сопоставление", () => {
     // «d» пару не трогал: она не верна, но и ошибкой не считается.
     expect(result.units[1]).toMatchObject({ share: 0.5, mistake: { label: "10 лет", share: 0.25 } });
     expect(result.share).toBe(0.5);
+    // Block 4: the table prints «4 из 8 (50 %)» and the worst pair «2 из 4 (50 %)».
+    expect(result).toMatchObject({ correctUnits: 4, totalUnits: 8 });
+    expect(result.units.map(u => u.count)).toEqual([2, 2]);
     expect(result.units[0].bottomShare).toBeNull();
   });
 

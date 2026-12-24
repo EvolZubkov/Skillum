@@ -67,6 +67,12 @@ for (const [respondentId, a, b, c] of [
 }
 
 describe("computeScalePsychometrics", () => {
+  it("a passage is the unit: repeated attempts of one person do not overwrite each other", () => {
+    const oneperson = RESPONSES.map(response => ({ ...response, respondentId: "R1" }));
+
+    expect(computeScalePsychometrics(oneperson, CTX)).toEqual(computeScalePsychometrics(RESPONSES, CTX));
+  });
+
   it("считает альфу шкалы по ВКЛАДАМ, а не по номерам градаций", () => {
     const [scale] = computeScalePsychometrics(RESPONSES, CTX);
 

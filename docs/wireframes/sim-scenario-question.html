@@ -11,6 +11,9 @@
     принятого архива, отказ импорта) и три состояния банка (тема со сценариями, фильтр по типу,
     только сценарии). Пиктограмма типа — lucide monitor-play. Прочие состояния, пояснения и
     строки DS исходного экрана вырезаны: они согласованы там. Статус: СОГЛАСОВАНО владельцем 2026-10-06.
+    Дополнено 2026-12-13 (редактор сценария, этап Э2, задача 0 — СОГЛАСОВАНО владельцем 2026-12-13): вход в редактор из ящика,
+    «Сыграть» → «Тестовый прогон», состояния s-sim-new, s-sim-unpublished, s-sim-draft, s-sim-replace-draft;
+    в s-sim-loaded изменена только строка кнопок под сводкой.
   -->
   <link rel="stylesheet" href="/docs/wireframes/ds/skillum-ds.css" />
   <link rel="stylesheet" href="/docs/wireframes/prd7-shared.css" />
@@ -202,8 +205,13 @@
 
 <nav class="wf-nav" aria-label="Wireframe state switcher">
   <button class="wf-btn active" type="button" onclick="showState(this,'s-sim-empty')">Вопрос: загрузка архива</button>
-  <button class="wf-btn" type="button" onclick="showState(this,'s-sim-loaded')">Вопрос: архив принят</button>
+  <button class="wf-btn" type="button" onclick="showState(this,'s-sim-loaded')">Вопрос: сценарий принят</button>
   <button class="wf-btn" type="button" onclick="showState(this,'s-sim-errors')">Вопрос: ошибки импорта</button>
+  <span class="wf-nav-sep"></span>
+  <button class="wf-btn" type="button" onclick="showState(this,'s-sim-new')">Новый вопрос: редактор или архив</button>
+  <button class="wf-btn" type="button" onclick="showState(this,'s-sim-unpublished')">Вопрос: сценарий не опубликован</button>
+  <button class="wf-btn" type="button" onclick="showState(this,'s-sim-draft')">Вопрос: есть неопубликованные изменения</button>
+  <button class="wf-btn" type="button" onclick="showState(this,'s-sim-replace-draft')">Вопрос: замена архивом при черновике</button>
   <span class="wf-nav-sep"></span>
   <button class="wf-btn" type="button" onclick="showState(this,'s-sim-bank')">Банк: тема со сценариями</button>
   <button class="wf-btn" type="button" onclick="showState(this,'s-sim-filters')">Банк: фильтр по типу</button>
@@ -264,6 +272,199 @@
               <span class="ou-uploader__title">Перетащите архив сценария</span>
               <span class="ou-uploader__sub">.scenario.zip · scenario.json и изображения media/ · до 40 МБ</span>
               <span class="ou-uploader__cta" aria-hidden="true">Выбрать файл</span>
+            </div>
+          </div>
+          <div class="ou-formfield">
+            <span class="ou-formfield__lbl">Сложность</span>
+            <div class="qd-diffrow">
+              <label class="ou-switch-field qd-diffrow__sw"><span class="ou-switch ou-switch--m"><input type="checkbox" onchange="this.closest('.ou-formfield').classList.toggle('is-na', this.checked)" /><span class="ou-switch__track"></span><span class="ou-switch__thumb"></span></span><span class="ou-switch-field__text"><span class="ou-switch-field__label">Не задано</span></span></label>
+              <div class="ou-slider ou-slider--h" aria-label="Сложность">
+                <div class="ou-slider__rail">
+                  <div class="ou-slider__fill" style="left:0%;right:60%"></div>
+                  <div class="ou-slider__marks"><span class="ou-slider__mark" style="left:0%"></span><span class="ou-slider__mark-lbl" style="left:0%">0</span><span class="ou-slider__mark" style="left:50%"></span><span class="ou-slider__mark-lbl" style="left:50%">50</span><span class="ou-slider__mark" style="left:100%"></span><span class="ou-slider__mark-lbl" style="left:100%">100</span></div>
+                  <div role="slider" tabindex="0" class="ou-slider__thumb" style="left:40%" aria-valuemin="0" aria-valuemax="100" aria-valuenow="40" aria-label="Сложность"></div>
+                </div>
+              </div>
+              <div class="ou-field ou-field--m qd-diffrow__num"><div class="ou-field__box"><input class="ou-field__input" type="number" min="0" max="100" value="40" aria-label="Сложность (число)" /></div></div>
+            </div>
+            <span class="qd-hint">0 — очень легко, 100 — очень сложно</span>
+          </div>
+          <div class="ou-formfield">
+            <span class="ou-formfield__lbl">Теги (подтемы)</span>
+            <div class="ou-field ou-field--m">
+              <div class="ou-field__box wf-tags-box">
+                <span class="ou-chip ou-chip--removable ou-chip--s"><button type="button" class="ou-chip__action">регистрация</button><button type="button" class="ou-chip__close" aria-label="Удалить тег регистрация"><svg width="10" height="10"><use href="#i-x"/></svg></button></span>
+                <span class="ou-chip ou-chip--removable ou-chip--s"><button type="button" class="ou-chip__action">справочники</button><button type="button" class="ou-chip__close" aria-label="Удалить тег справочники"><svg width="10" height="10"><use href="#i-x"/></svg></button></span>
+                <input class="wf-tags-input" type="text" placeholder="Добавить тег…" aria-label="Добавить тег" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <footer class="ou-drawer__foot">
+        <span class="qd-spacer"></span>
+        <button type="button" class="ou-btn ou-btn--ghost ou-btn--m" onclick="showState(null,'s-sim-bank')">Отмена</button>
+        <button type="button" class="ou-btn ou-btn--primary ou-btn--m">Сохранить</button>
+      </footer>
+    </aside>
+  </div>
+</div>
+
+<!-- ════ s-sim-new: новый вопрос «Сценарий» — редактор или архив (Э2, задача 0) ════ -->
+<div class="wf-state" id="s-sim-new">
+  <div class="ou-drawer-root" role="dialog" aria-modal="true" aria-labelledby="s-sim-new-qd-title">
+    <div class="ou-drawer__backdrop"></div>
+    <aside class="ou-drawer ou-drawer--wide ou-drawer--right">
+      <header class="ou-drawer__head">
+        <div class="ou-drawer__head-text"><h1 id="s-sim-new-qd-title" class="ou-drawer__title">Новый вопрос</h1><p class="ou-drawer__desc">Тема: Работа в СЭД</p></div>
+        <button type="button" class="ou-drawer__close" aria-label="Закрыть" onclick="showState(null,'s-sim-bank')"><svg width="16" height="16"><use href="#i-x"/></svg></button>
+      </header>
+      <div class="ou-drawer__body" tabindex="0">
+        <div class="qd-stack">
+          <!-- Тема — тот же одиночный выбор, что и был, плюс поиск: банк держит сотни
+               тем, и находить нужную глазами в плоском списке долго. Список фильтруется
+               по ПОДСТРОКЕ названия, совпадение подсвечивается; пустой запрос показывает
+               все темы, то есть поле работает и как обычный выпадающий список. Значение —
+               обычный текст (ни чипов, ни отметок-квадратов: тема у вопроса одна),
+               крестик сбрасывает выбор. Показано открытое состояние: меню лежит поверх
+               следующего поля, как и в жизни. -->
+          <div class="ou-select ou-field--m ou-field--full">
+            <label class="ou-field__lbl" for="s-sim-new-qd-topic">Тема</label>
+            <div class="ou-select__control">
+              <button type="button" class="ou-field__box ou-select__trigger ou-select__trigger--clearable" id="s-sim-new-qd-topic" aria-haspopup="listbox" aria-expanded="true">
+                <span class="ou-select__value">Работа в СЭД</span>
+                <svg class="ou-select__chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <button type="button" class="ou-select__clear" aria-label="Очистить тему"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+            </div>
+          </div>
+          <div class="ou-formfield">
+            <label class="ou-formfield__lbl" for="s-sim-new-qd-type">Тип вопроса</label>
+            <select class="ou-select ou-field--m" id="s-sim-new-qd-type">
+              <option>Один ответ</option>
+              <option>Несколько ответов</option>
+              <option>Соответствие</option>
+              <option>Ранжирование</option>
+              <option>Шкала</option>
+              <option>Распределение баллов</option>
+              <option>Короткий ответ</option>
+              <option>Пропуски</option>
+              <option>Развёрнутый ответ</option>
+              <option selected>Сценарий</option>
+            </select>
+          </div>
+          <div class="ou-formfield">
+            <label class="ou-formfield__lbl" for="s-sim-new-qd-prompt">Текст задания</label>
+            <div class="ou-textarea ou-textarea--m ou-textarea--full"><div class="ou-textarea__box"><textarea class="ou-textarea__input" id="s-sim-new-qd-prompt" rows="3">Зарегистрируйте входящее письмо от ООО «Ромашка» с номером ВХ-1183 и темой «Запрос коммерческого предложения», исполнитель — Петрова.</textarea></div></div>
+          </div>
+          <div class="ou-formfield">
+            <span class="ou-formfield__lbl">Сценарий</span>
+            <div class="qd-stack qd-stack--tight">
+              <div><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-pencil"/></svg> Открыть редактор сценария</button></div>
+              <span class="qd-hint">Вопрос сохранится, и редактор откроется в новой вкладке. Или загрузите готовый архив:</span>
+              <div class="ou-uploader" role="button" tabindex="0" aria-label="Загрузить архив сценария">
+              <span class="ou-uploader__icon"><svg width="24" height="24"><use href="#i-upload"/></svg></span>
+              <span class="ou-uploader__title">Перетащите архив сценария</span>
+              <span class="ou-uploader__sub">.scenario.zip · scenario.json и изображения media/ · до 40 МБ</span>
+              <span class="ou-uploader__cta" aria-hidden="true">Выбрать файл</span>
+            </div>
+            </div>
+          </div>
+          <div class="ou-formfield">
+            <span class="ou-formfield__lbl">Сложность</span>
+            <div class="qd-diffrow">
+              <label class="ou-switch-field qd-diffrow__sw"><span class="ou-switch ou-switch--m"><input type="checkbox" onchange="this.closest('.ou-formfield').classList.toggle('is-na', this.checked)" /><span class="ou-switch__track"></span><span class="ou-switch__thumb"></span></span><span class="ou-switch-field__text"><span class="ou-switch-field__label">Не задано</span></span></label>
+              <div class="ou-slider ou-slider--h" aria-label="Сложность">
+                <div class="ou-slider__rail">
+                  <div class="ou-slider__fill" style="left:0%;right:60%"></div>
+                  <div class="ou-slider__marks"><span class="ou-slider__mark" style="left:0%"></span><span class="ou-slider__mark-lbl" style="left:0%">0</span><span class="ou-slider__mark" style="left:50%"></span><span class="ou-slider__mark-lbl" style="left:50%">50</span><span class="ou-slider__mark" style="left:100%"></span><span class="ou-slider__mark-lbl" style="left:100%">100</span></div>
+                  <div role="slider" tabindex="0" class="ou-slider__thumb" style="left:40%" aria-valuemin="0" aria-valuemax="100" aria-valuenow="40" aria-label="Сложность"></div>
+                </div>
+              </div>
+              <div class="ou-field ou-field--m qd-diffrow__num"><div class="ou-field__box"><input class="ou-field__input" type="number" min="0" max="100" value="40" aria-label="Сложность (число)" /></div></div>
+            </div>
+            <span class="qd-hint">0 — очень легко, 100 — очень сложно</span>
+          </div>
+          <div class="ou-formfield">
+            <span class="ou-formfield__lbl">Теги (подтемы)</span>
+            <div class="ou-field ou-field--m">
+              <div class="ou-field__box wf-tags-box">
+                <span class="ou-chip ou-chip--removable ou-chip--s"><button type="button" class="ou-chip__action">регистрация</button><button type="button" class="ou-chip__close" aria-label="Удалить тег регистрация"><svg width="10" height="10"><use href="#i-x"/></svg></button></span>
+                <span class="ou-chip ou-chip--removable ou-chip--s"><button type="button" class="ou-chip__action">справочники</button><button type="button" class="ou-chip__close" aria-label="Удалить тег справочники"><svg width="10" height="10"><use href="#i-x"/></svg></button></span>
+                <input class="wf-tags-input" type="text" placeholder="Добавить тег…" aria-label="Добавить тег" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <footer class="ou-drawer__foot">
+        <span class="qd-spacer"></span>
+        <button type="button" class="ou-btn ou-btn--ghost ou-btn--m" onclick="showState(null,'s-sim-bank')">Отмена</button>
+        <button type="button" class="ou-btn ou-btn--primary ou-btn--m">Сохранить</button>
+      </footer>
+    </aside>
+  </div>
+</div>
+
+<!-- ════ s-sim-unpublished: вопрос сохранён, сценарий не опубликован (Э2, задача 0) ════ -->
+<div class="wf-state" id="s-sim-unpublished">
+  <div class="ou-drawer-root" role="dialog" aria-modal="true" aria-labelledby="s-sim-unpublished-qd-title">
+    <div class="ou-drawer__backdrop"></div>
+    <aside class="ou-drawer ou-drawer--wide ou-drawer--right">
+      <header class="ou-drawer__head">
+        <div class="ou-drawer__head-text"><h1 id="s-sim-unpublished-qd-title" class="ou-drawer__title">Вопрос</h1><p class="ou-drawer__desc">Тема: Работа в СЭД</p></div>
+        <button type="button" class="ou-drawer__close" aria-label="Закрыть" onclick="showState(null,'s-sim-bank')"><svg width="16" height="16"><use href="#i-x"/></svg></button>
+      </header>
+      <div class="ou-drawer__body" tabindex="0">
+        <div class="qd-stack">
+          <!-- Тема — тот же одиночный выбор, что и был, плюс поиск: банк держит сотни
+               тем, и находить нужную глазами в плоском списке долго. Список фильтруется
+               по ПОДСТРОКЕ названия, совпадение подсвечивается; пустой запрос показывает
+               все темы, то есть поле работает и как обычный выпадающий список. Значение —
+               обычный текст (ни чипов, ни отметок-квадратов: тема у вопроса одна),
+               крестик сбрасывает выбор. Показано открытое состояние: меню лежит поверх
+               следующего поля, как и в жизни. -->
+          <div class="ou-select ou-field--m ou-field--full">
+            <label class="ou-field__lbl" for="s-sim-unpublished-qd-topic">Тема</label>
+            <div class="ou-select__control">
+              <button type="button" class="ou-field__box ou-select__trigger ou-select__trigger--clearable" id="s-sim-unpublished-qd-topic" aria-haspopup="listbox" aria-expanded="true">
+                <span class="ou-select__value">Работа в СЭД</span>
+                <svg class="ou-select__chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <button type="button" class="ou-select__clear" aria-label="Очистить тему"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+            </div>
+          </div>
+          <div class="ou-formfield">
+            <label class="ou-formfield__lbl" for="s-sim-unpublished-qd-type">Тип вопроса</label>
+            <select class="ou-select ou-field--m" id="s-sim-unpublished-qd-type">
+              <option>Один ответ</option>
+              <option>Несколько ответов</option>
+              <option>Соответствие</option>
+              <option>Ранжирование</option>
+              <option>Шкала</option>
+              <option>Распределение баллов</option>
+              <option>Короткий ответ</option>
+              <option>Пропуски</option>
+              <option>Развёрнутый ответ</option>
+              <option selected>Сценарий</option>
+            </select>
+          </div>
+          <div class="ou-formfield">
+            <label class="ou-formfield__lbl" for="s-sim-unpublished-qd-prompt">Текст задания</label>
+            <div class="ou-textarea ou-textarea--m ou-textarea--full"><div class="ou-textarea__box"><textarea class="ou-textarea__input" id="s-sim-unpublished-qd-prompt" rows="3">Зарегистрируйте входящее письмо от ООО «Ромашка» с номером ВХ-1183 и темой «Запрос коммерческого предложения», исполнитель — Петрова.</textarea></div></div>
+          </div>
+          <div class="ou-formfield">
+            <span class="ou-formfield__lbl">Сценарий</span>
+            <div class="qd-stack qd-stack--tight">
+              <div class="ou-banner ou-banner--subtle ou-banner--warning" role="status"><span class="ou-banner__ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span><div class="ou-banner__body"><div class="ou-banner__title">Сценарий ещё не опубликован</div><div class="ou-banner__desc">Черновик сохранён 13.12 в 14:30. Пока сценарий не опубликован в редакторе, участник вместо задания увидит «Задание недоступно».</div></div></div>
+              <div><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-pencil"/></svg> Открыть редактор сценария</button></div>
+              <span class="qd-hint">Или загрузите готовый архив — он заменит черновик:</span>
+              <div class="ou-uploader" role="button" tabindex="0" aria-label="Загрузить архив сценария">
+              <span class="ou-uploader__icon"><svg width="24" height="24"><use href="#i-upload"/></svg></span>
+              <span class="ou-uploader__title">Перетащите архив сценария</span>
+              <span class="ou-uploader__sub">.scenario.zip · scenario.json и изображения media/ · до 40 МБ</span>
+              <span class="ou-uploader__cta" aria-hidden="true">Выбрать файл</span>
+            </div>
             </div>
           </div>
           <div class="ou-formfield">
@@ -372,7 +573,7 @@
                 <span class="ou-tag ou-tag--neutral ou-tag--s">цель: 4 проверки</span>
                 <span class="ou-tag ou-tag--neutral ou-tag--s">лимит 5:00</span>
               </div>
-              <div class="qd-addrow"><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-play"/></svg> Сыграть</button></div>
+              <div class="qd-addrow ou-stack ou-stack--row ou-stack--wrap ou-stack--ai-center ou-stack--gap-2"><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-pencil"/></svg> Открыть редактор сценария</button><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-play"/></svg> Тестовый прогон</button></div>
             </div>
           </div>
           <div class="ou-formfield">
@@ -409,6 +610,229 @@
       </footer>
     </aside>
   </div>
+</div>
+
+<!-- ════ s-sim-draft: опубликован, есть неопубликованный черновик (Э2, задача 0) ════ -->
+<div class="wf-state" id="s-sim-draft">
+  <div class="ou-drawer-root" role="dialog" aria-modal="true" aria-labelledby="s-sim-draft-qd-title">
+    <div class="ou-drawer__backdrop"></div>
+    <aside class="ou-drawer ou-drawer--wide ou-drawer--right">
+      <header class="ou-drawer__head">
+        <div class="ou-drawer__head-text"><h1 id="s-sim-draft-qd-title" class="ou-drawer__title">Вопрос</h1><p class="ou-drawer__desc">Тема: Работа в СЭД</p></div>
+        <button type="button" class="ou-drawer__close" aria-label="Закрыть" onclick="showState(null,'s-sim-bank')"><svg width="16" height="16"><use href="#i-x"/></svg></button>
+      </header>
+      <div class="ou-drawer__body" tabindex="0">
+        <div class="qd-stack">
+          <!-- Тема — тот же одиночный выбор, что и был, плюс поиск: банк держит сотни
+               тем, и находить нужную глазами в плоском списке долго. Список фильтруется
+               по ПОДСТРОКЕ названия, совпадение подсвечивается; пустой запрос показывает
+               все темы, то есть поле работает и как обычный выпадающий список. Значение —
+               обычный текст (ни чипов, ни отметок-квадратов: тема у вопроса одна),
+               крестик сбрасывает выбор. Показано открытое состояние: меню лежит поверх
+               следующего поля, как и в жизни. -->
+          <div class="ou-select ou-field--m ou-field--full">
+            <label class="ou-field__lbl" for="s-sim-draft-qd-topic">Тема</label>
+            <div class="ou-select__control">
+              <button type="button" class="ou-field__box ou-select__trigger ou-select__trigger--clearable" id="s-sim-draft-qd-topic" aria-haspopup="listbox" aria-expanded="true">
+                <span class="ou-select__value">Работа в СЭД</span>
+                <svg class="ou-select__chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <button type="button" class="ou-select__clear" aria-label="Очистить тему"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+            </div>
+          </div>
+          <div class="ou-formfield">
+            <label class="ou-formfield__lbl" for="s-sim-draft-qd-type">Тип вопроса</label>
+            <select class="ou-select ou-field--m" id="s-sim-draft-qd-type">
+              <option>Один ответ</option>
+              <option>Несколько ответов</option>
+              <option>Соответствие</option>
+              <option>Ранжирование</option>
+              <option>Шкала</option>
+              <option>Распределение баллов</option>
+              <option>Короткий ответ</option>
+              <option>Пропуски</option>
+              <option>Развёрнутый ответ</option>
+              <option selected>Сценарий</option>
+            </select>
+          </div>
+          <div class="ou-formfield">
+            <label class="ou-formfield__lbl" for="s-sim-draft-qd-prompt">Текст задания</label>
+            <div class="ou-textarea ou-textarea--m ou-textarea--full"><div class="ou-textarea__box"><textarea class="ou-textarea__input" id="s-sim-draft-qd-prompt" rows="3">Зарегистрируйте входящее письмо от ООО «Ромашка» с номером ВХ-1183 и темой «Запрос коммерческого предложения», исполнитель — Петрова.</textarea></div></div>
+          </div>
+          <div class="ou-formfield">
+            <span class="ou-formfield__lbl">Сценарий</span>
+            <div class="qd-stack qd-stack--tight">
+            <div class="ou-file">
+              <div class="ou-file__thumb ou-file__thumb--default"><svg width="18" height="18" aria-label="Сценарий"><use href="#i-monitor-play"/></svg></div>
+              <div class="ou-file__main">
+                <div class="ou-file__name">Регистрация входящего письма</div>
+                <div class="ou-file__meta">Сценарий · СЭД · сцена 1920 × 1200 · 1,1 МБ</div>
+              </div>
+              <div class="ou-file__actions">
+                <button type="button" class="ou-file__btn" aria-label="Заменить архив" onclick="showState(null,'s-sim-replace-draft')"><svg width="16" height="16"><use href="#i-upload"/></svg></button>
+                <button type="button" class="ou-file__btn" aria-label="Скачать архив"><svg width="16" height="16"><use href="#i-download"/></svg></button>
+                <button type="button" class="ou-file__btn ou-file__btn--danger" aria-label="Удалить архив"><svg width="16" height="16"><use href="#i-trash"/></svg></button>
+              </div>
+            </div>
+              <div class="ou-banner ou-banner--subtle ou-banner--info" role="status"><span class="ou-banner__ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></span><div class="ou-banner__body"><div class="ou-banner__title">Есть неопубликованные изменения</div><div class="ou-banner__desc">Черновик сохранила Иванова А. В. 13.12 в 14:30. Участники получают версию от 12.12, 14:05 — её показывают сводка и «Тестовый прогон».</div></div></div>
+              <div class="ou-tag-group">
+                <span class="ou-tag ou-tag--neutral ou-tag--s">11 сцен</span>
+                <span class="ou-tag ou-tag--neutral ou-tag--s">12 изображений</span>
+                <span class="ou-tag ou-tag--neutral ou-tag--s">4 поля</span>
+                <span class="ou-tag ou-tag--neutral ou-tag--s">2 ловушки</span>
+                <span class="ou-tag ou-tag--neutral ou-tag--s">цель: 4 проверки</span>
+                <span class="ou-tag ou-tag--neutral ou-tag--s">лимит 5:00</span>
+              </div>
+              <div class="qd-addrow ou-stack ou-stack--row ou-stack--wrap ou-stack--ai-center ou-stack--gap-2"><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-pencil"/></svg> Открыть редактор сценария</button><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-play"/></svg> Тестовый прогон</button></div>
+            </div>
+          </div>
+          <div class="ou-formfield">
+            <span class="ou-formfield__lbl">Сложность</span>
+            <div class="qd-diffrow">
+              <label class="ou-switch-field qd-diffrow__sw"><span class="ou-switch ou-switch--m"><input type="checkbox" onchange="this.closest('.ou-formfield').classList.toggle('is-na', this.checked)" /><span class="ou-switch__track"></span><span class="ou-switch__thumb"></span></span><span class="ou-switch-field__text"><span class="ou-switch-field__label">Не задано</span></span></label>
+              <div class="ou-slider ou-slider--h" aria-label="Сложность">
+                <div class="ou-slider__rail">
+                  <div class="ou-slider__fill" style="left:0%;right:60%"></div>
+                  <div class="ou-slider__marks"><span class="ou-slider__mark" style="left:0%"></span><span class="ou-slider__mark-lbl" style="left:0%">0</span><span class="ou-slider__mark" style="left:50%"></span><span class="ou-slider__mark-lbl" style="left:50%">50</span><span class="ou-slider__mark" style="left:100%"></span><span class="ou-slider__mark-lbl" style="left:100%">100</span></div>
+                  <div role="slider" tabindex="0" class="ou-slider__thumb" style="left:40%" aria-valuemin="0" aria-valuemax="100" aria-valuenow="40" aria-label="Сложность"></div>
+                </div>
+              </div>
+              <div class="ou-field ou-field--m qd-diffrow__num"><div class="ou-field__box"><input class="ou-field__input" type="number" min="0" max="100" value="40" aria-label="Сложность (число)" /></div></div>
+            </div>
+            <span class="qd-hint">0 — очень легко, 100 — очень сложно</span>
+          </div>
+          <div class="ou-formfield">
+            <span class="ou-formfield__lbl">Теги (подтемы)</span>
+            <div class="ou-field ou-field--m">
+              <div class="ou-field__box wf-tags-box">
+                <span class="ou-chip ou-chip--removable ou-chip--s"><button type="button" class="ou-chip__action">регистрация</button><button type="button" class="ou-chip__close" aria-label="Удалить тег регистрация"><svg width="10" height="10"><use href="#i-x"/></svg></button></span>
+                <span class="ou-chip ou-chip--removable ou-chip--s"><button type="button" class="ou-chip__action">справочники</button><button type="button" class="ou-chip__close" aria-label="Удалить тег справочники"><svg width="10" height="10"><use href="#i-x"/></svg></button></span>
+                <input class="wf-tags-input" type="text" placeholder="Добавить тег…" aria-label="Добавить тег" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <footer class="ou-drawer__foot">
+        <span class="qd-spacer"></span>
+        <button type="button" class="ou-btn ou-btn--ghost ou-btn--m" onclick="showState(null,'s-sim-bank')">Отмена</button>
+        <button type="button" class="ou-btn ou-btn--primary ou-btn--m">Сохранить</button>
+      </footer>
+    </aside>
+  </div>
+</div>
+
+<!-- ════ s-sim-replace-draft: замена архивом при черновике (Э2, задача 0) ════ -->
+<div class="wf-state" id="s-sim-replace-draft">
+  <div class="ou-drawer-root" role="dialog" aria-modal="true" aria-labelledby="s-sim-replace-draft-qd-title">
+    <div class="ou-drawer__backdrop"></div>
+    <aside class="ou-drawer ou-drawer--wide ou-drawer--right">
+      <header class="ou-drawer__head">
+        <div class="ou-drawer__head-text"><h1 id="s-sim-replace-draft-qd-title" class="ou-drawer__title">Вопрос</h1><p class="ou-drawer__desc">Тема: Работа в СЭД</p></div>
+        <button type="button" class="ou-drawer__close" aria-label="Закрыть" onclick="showState(null,'s-sim-bank')"><svg width="16" height="16"><use href="#i-x"/></svg></button>
+      </header>
+      <div class="ou-drawer__body" tabindex="0">
+        <div class="qd-stack">
+          <!-- Тема — тот же одиночный выбор, что и был, плюс поиск: банк держит сотни
+               тем, и находить нужную глазами в плоском списке долго. Список фильтруется
+               по ПОДСТРОКЕ названия, совпадение подсвечивается; пустой запрос показывает
+               все темы, то есть поле работает и как обычный выпадающий список. Значение —
+               обычный текст (ни чипов, ни отметок-квадратов: тема у вопроса одна),
+               крестик сбрасывает выбор. Показано открытое состояние: меню лежит поверх
+               следующего поля, как и в жизни. -->
+          <div class="ou-select ou-field--m ou-field--full">
+            <label class="ou-field__lbl" for="s-sim-replace-draft-qd-topic">Тема</label>
+            <div class="ou-select__control">
+              <button type="button" class="ou-field__box ou-select__trigger ou-select__trigger--clearable" id="s-sim-replace-draft-qd-topic" aria-haspopup="listbox" aria-expanded="true">
+                <span class="ou-select__value">Работа в СЭД</span>
+                <svg class="ou-select__chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <button type="button" class="ou-select__clear" aria-label="Очистить тему"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+            </div>
+          </div>
+          <div class="ou-formfield">
+            <label class="ou-formfield__lbl" for="s-sim-replace-draft-qd-type">Тип вопроса</label>
+            <select class="ou-select ou-field--m" id="s-sim-replace-draft-qd-type">
+              <option>Один ответ</option>
+              <option>Несколько ответов</option>
+              <option>Соответствие</option>
+              <option>Ранжирование</option>
+              <option>Шкала</option>
+              <option>Распределение баллов</option>
+              <option>Короткий ответ</option>
+              <option>Пропуски</option>
+              <option>Развёрнутый ответ</option>
+              <option selected>Сценарий</option>
+            </select>
+          </div>
+          <div class="ou-formfield">
+            <label class="ou-formfield__lbl" for="s-sim-replace-draft-qd-prompt">Текст задания</label>
+            <div class="ou-textarea ou-textarea--m ou-textarea--full"><div class="ou-textarea__box"><textarea class="ou-textarea__input" id="s-sim-replace-draft-qd-prompt" rows="3">Зарегистрируйте входящее письмо от ООО «Ромашка» с номером ВХ-1183 и темой «Запрос коммерческого предложения», исполнитель — Петрова.</textarea></div></div>
+          </div>
+          <div class="ou-formfield">
+            <span class="ou-formfield__lbl">Сценарий</span>
+            <div class="qd-stack qd-stack--tight">
+            <div class="ou-file">
+              <div class="ou-file__thumb ou-file__thumb--default"><svg width="18" height="18" aria-label="Сценарий"><use href="#i-monitor-play"/></svg></div>
+              <div class="ou-file__main">
+                <div class="ou-file__name">Регистрация входящего письма</div>
+                <div class="ou-file__meta">Сценарий · СЭД · сцена 1920 × 1200 · 1,1 МБ</div>
+              </div>
+              <div class="ou-file__actions">
+                <button type="button" class="ou-file__btn" aria-label="Заменить архив"><svg width="16" height="16"><use href="#i-upload"/></svg></button>
+                <button type="button" class="ou-file__btn" aria-label="Скачать архив"><svg width="16" height="16"><use href="#i-download"/></svg></button>
+                <button type="button" class="ou-file__btn ou-file__btn--danger" aria-label="Удалить архив"><svg width="16" height="16"><use href="#i-trash"/></svg></button>
+              </div>
+            </div>
+              <div class="ou-banner ou-banner--subtle ou-banner--info" role="status"><span class="ou-banner__ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></span><div class="ou-banner__body"><div class="ou-banner__title">Есть неопубликованные изменения</div><div class="ou-banner__desc">Черновик сохранила Иванова А. В. 13.12 в 14:30. Участники получают версию от 12.12, 14:05 — её показывают сводка и «Тестовый прогон».</div></div></div>
+              <div class="ou-tag-group">
+                <span class="ou-tag ou-tag--neutral ou-tag--s">11 сцен</span>
+                <span class="ou-tag ou-tag--neutral ou-tag--s">12 изображений</span>
+                <span class="ou-tag ou-tag--neutral ou-tag--s">4 поля</span>
+                <span class="ou-tag ou-tag--neutral ou-tag--s">2 ловушки</span>
+                <span class="ou-tag ou-tag--neutral ou-tag--s">цель: 4 проверки</span>
+                <span class="ou-tag ou-tag--neutral ou-tag--s">лимит 5:00</span>
+              </div>
+              <div class="qd-addrow ou-stack ou-stack--row ou-stack--wrap ou-stack--ai-center ou-stack--gap-2"><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-pencil"/></svg> Открыть редактор сценария</button><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-play"/></svg> Тестовый прогон</button></div>
+            </div>
+          </div>
+          <div class="ou-formfield">
+            <span class="ou-formfield__lbl">Сложность</span>
+            <div class="qd-diffrow">
+              <label class="ou-switch-field qd-diffrow__sw"><span class="ou-switch ou-switch--m"><input type="checkbox" onchange="this.closest('.ou-formfield').classList.toggle('is-na', this.checked)" /><span class="ou-switch__track"></span><span class="ou-switch__thumb"></span></span><span class="ou-switch-field__text"><span class="ou-switch-field__label">Не задано</span></span></label>
+              <div class="ou-slider ou-slider--h" aria-label="Сложность">
+                <div class="ou-slider__rail">
+                  <div class="ou-slider__fill" style="left:0%;right:60%"></div>
+                  <div class="ou-slider__marks"><span class="ou-slider__mark" style="left:0%"></span><span class="ou-slider__mark-lbl" style="left:0%">0</span><span class="ou-slider__mark" style="left:50%"></span><span class="ou-slider__mark-lbl" style="left:50%">50</span><span class="ou-slider__mark" style="left:100%"></span><span class="ou-slider__mark-lbl" style="left:100%">100</span></div>
+                  <div role="slider" tabindex="0" class="ou-slider__thumb" style="left:40%" aria-valuemin="0" aria-valuemax="100" aria-valuenow="40" aria-label="Сложность"></div>
+                </div>
+              </div>
+              <div class="ou-field ou-field--m qd-diffrow__num"><div class="ou-field__box"><input class="ou-field__input" type="number" min="0" max="100" value="40" aria-label="Сложность (число)" /></div></div>
+            </div>
+            <span class="qd-hint">0 — очень легко, 100 — очень сложно</span>
+          </div>
+          <div class="ou-formfield">
+            <span class="ou-formfield__lbl">Теги (подтемы)</span>
+            <div class="ou-field ou-field--m">
+              <div class="ou-field__box wf-tags-box">
+                <span class="ou-chip ou-chip--removable ou-chip--s"><button type="button" class="ou-chip__action">регистрация</button><button type="button" class="ou-chip__close" aria-label="Удалить тег регистрация"><svg width="10" height="10"><use href="#i-x"/></svg></button></span>
+                <span class="ou-chip ou-chip--removable ou-chip--s"><button type="button" class="ou-chip__action">справочники</button><button type="button" class="ou-chip__close" aria-label="Удалить тег справочники"><svg width="10" height="10"><use href="#i-x"/></svg></button></span>
+                <input class="wf-tags-input" type="text" placeholder="Добавить тег…" aria-label="Добавить тег" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <footer class="ou-drawer__foot">
+        <span class="qd-spacer"></span>
+        <button type="button" class="ou-btn ou-btn--ghost ou-btn--m" onclick="showState(null,'s-sim-bank')">Отмена</button>
+        <button type="button" class="ou-btn ou-btn--primary ou-btn--m">Сохранить</button>
+      </footer>
+    </aside>
+  </div>
+<div class="ou-modal-root"><div class="ou-modal__backdrop"></div><div class="ou-modal ou-modal--m" role="dialog" aria-label="Заменить сценарий архивом?">
+<div class="ou-modal__head ou-modal__head--icon"><span class="ou-modal__icon ou-modal__icon--warning"><svg width="20" height="20" aria-hidden="true"><use href="#i-upload"/></svg></span><div class="ou-modal__head-text"><h2 class="ou-modal__title">Заменить сценарий архивом?</h2><p class="ou-modal__desc">Сценарий вопроса заменит архив «registraciya-vhodyashego.scenario.zip». Неопубликованный черновик редактора от 13.12, 14:30 (Иванова А. В.) будет удалён при сохранении вопроса.</p></div><button type="button" class="ou-modal__close" aria-label="Закрыть" onclick="showState(null,'s-sim-draft')"><svg width="18" height="18" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+<div class="ou-modal__foot"><button type="button" class="ou-btn ou-btn--secondary ou-btn--m" onclick="showState(null,'s-sim-draft')"><span>Отмена</span></button><button type="button" class="ou-btn ou-btn--primary ou-btn--m"><span>Заменить</span></button></div></div></div>
 </div>
 
 <!-- ════ s-sim-errors: вопрос «Сценарий» (дельта к s-q-drawer) ════ -->
@@ -842,14 +1266,29 @@
 </div>
 
 <section class="wf-notes">
+  <h3 class="wf-notes-title">Вход в редактор сценария — Э2, задача 0, согласовано владельцем 2026-12-13</h3>
+  <p>Путь автора: «Содержание» → тема → вопрос типа «Сценарий» → ящик вопроса → «Открыть редактор сценария» (новая вкладка) → правка, «Сохранить», «Опубликовать» → возврат на вкладку ящика, который перечитывает вопрос. Опубликованная версия — то, что видят тесты; черновик — только редактор и ящик. План: <code>docs/plans/PLAN_sim_e2_window.md</code>, Э2-17.</p>
+  <table>
+    <thead><tr><th>Состояние</th><th>Задача и откуда пришёл</th><th>Действия и куда дальше</th></tr></thead>
+    <tbody>
+      <tr><td><a href="?state=s-sim-new"><code>s-sim-new</code></a> — Новый вопрос: редактор или архив</td><td><b>Задача экрана.</b> Начать сценарий: собрать его в редакторе с нуля или взять готовый архив.<br><b>Откуда пришёл.</b> Автор в «Содержании» создал вопрос в теме и выбрал тип «Сценарий». Сценария у вопроса ещё нет.</td><td><b>Что делает.</b> Заполняет тему и текст задания; кликает «Открыть редактор сценария» или бросает архив на загрузчик. Клик по «Открыть редактор сценария» проверяет и сохраняет вопрос так же, как «Сохранить» (без темы и текста задания вопрос не сохранится и редактор не откроется), и открывает редактор в новой вкладке: <code>/author/questions/:id/scenario</code>, пустой сценарий (карточка 2.1 эскиза редактора). Текст задания становится заданием сценария. «Сохранить» без сценария вопрос тоже сохраняет — это s-sim-unpublished без черновика.<br><b>Куда дальше.</b> В редактор (новая вкладка), в s-sim-loaded — архив принят, в s-sim-errors — архив не принят; ящик остаётся открытым в своей вкладке.</td></tr>
+      <tr><td><a href="?state=s-sim-unpublished"><code>s-sim-unpublished</code></a> — Вопрос: сценарий не опубликован</td><td><b>Задача экрана.</b> Показать, что сценарий у вопроса есть только черновиком, и что участник его пока не получит.<br><b>Откуда пришёл.</b> Автор вернулся к вопросу, сценарий которого начат в редакторе и сохранён, но ни разу не опубликован; или сохранил вопрос без сценария.</td><td><b>Что делает.</b> Читает предупреждение; открывает редактор, чтобы закончить и опубликовать; или загружает готовый архив — он станет сценарием вопроса при «Сохранить», а черновик удалится (s-sim-replace-draft). Без черновика строки «Черновик сохранён» нет.<br><b>Куда дальше.</b> В редактор (новая вкладка); в s-sim-loaded после публикации в редакторе — ящик перечитывает вопрос, когда автор возвращается на вкладку.</td></tr>
+      <tr><td><a href="?state=s-sim-loaded"><code>s-sim-loaded</code></a> — Вопрос: сценарий принят (изменена строка кнопок)</td><td><b>Задача экрана.</b> Проверить сценарий вопроса и перейти к его правке.<br><b>Откуда пришёл.</b> Автор открыл вопрос с опубликованным сценарием — загруженным архивом или опубликованным в редакторе; неопубликованных изменений нет.</td><td><b>Что делает.</b> Смотрит сводку; кликает «Тестовый прогон» — плеер участника на весь экран по опубликованной версии; «Открыть редактор сценария» — правка в новой вкладке; заменяет, скачивает или удаляет архив действиями карточки.<br><b>Куда дальше.</b> В редактор; в прогон и обратно; в s-sim-errors при неудачной замене архива.</td></tr>
+      <tr><td><a href="?state=s-sim-draft"><code>s-sim-draft</code></a> — Вопрос: есть неопубликованные изменения</td><td><b>Задача экрана.</b> Не перепутать версию участников с правками, которые ещё в работе.<br><b>Откуда пришёл.</b> Сценарий опубликован, а в редакторе после этого сохранён черновик — автором или соавтором.</td><td><b>Что делает.</b> Читает, кто и когда сохранил черновик и от какого времени версия участников; сводка и «Тестовый прогон» — по опубликованной версии; открывает редактор, чтобы продолжить или опубликовать.<br><b>Куда дальше.</b> В редактор; в s-sim-replace-draft — «Заменить архив».</td></tr>
+      <tr><td><a href="?state=s-sim-replace-draft"><code>s-sim-replace-draft</code></a> — Вопрос: замена архивом при черновике</td><td><b>Задача экрана.</b> Не потерять черновик редактора молча, загрузив архив поверх.<br><b>Откуда пришёл.</b> s-sim-draft или s-sim-unpublished с черновиком: автор выбрал архив для замены сценария.</td><td><b>Что делает.</b> Подтверждает «Заменить» — архив становится сценарием вопроса, черновик удаляется при «Сохранить» вопроса; или «Отмена». То же подтверждение — у «Удалить сценарий» при черновике. Если редактор этого вопроса открыт в другой вкладке, его следующее «Сохранить» даст конфликт версий (карточка 13.7).<br><b>Куда дальше.</b> «Заменить» — в s-sim-loaded с новым сценарием (или s-sim-errors); «Отмена» и × — обратно в s-sim-draft.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="wf-notes">
   <h3 class="wf-notes-title">Пояснения — только дельта «Сценарий»</h3>
   <table>
     <thead><tr><th>Элемент</th><th>Поведение</th><th>Модель / находка</th></tr></thead>
     <tbody>
       <tr><td>Тип «Сценарий» (дельта Э0)</td><td>В ящике остаются тема, текст задания, сложность и теги. Варианты ответа, «Случайный порядок вариантов» и медиа вопроса для типа неприменимы и скрыты: всё содержимое — в архиве</td><td>docs/specs/sim-scenario/plan-tests.md, Э1. <code>questions.type = simulation</code>, <code>dataJson</code> — <code>scenario.json</code> контракта</td></tr>
-      <tr><td>Загрузка архива</td><td>Архив <code>.scenario.zip</code>: <code>scenario.json</code> и <code>media/</code>. Редактора сценария нет — архив собирают руками</td><td>Изображения уходят в медиатеку, пути <code>media/…</code> заменяются её идентификаторами</td></tr>
+      <tr><td>Загрузка архива</td><td>Архив <code>.scenario.zip</code>: <code>scenario.json</code> и <code>media/</code>. С 2026-12-13 (Э2, согласовано) рядом с загрузкой — «Открыть редактор сценария»; архив и редактор взаимозаменяемы</td><td>Изображения уходят в медиатеку, пути <code>media/…</code> заменяются её идентификаторами</td></tr>
       <tr><td>Принятый сценарий</td><td>После загрузки имя файла не используется: карточка называет сценарий его названием <code>meta.title</code>, рядом — система <code>meta.system</code>, размер сцены и вес. Это же название — имя вопроса в банке. «Скачать» отдаёт архив сценария, собранный заново из сохранённого. Имя файла видно только в отказе импорта, пока сценария ещё нет</td><td>Контракт: exchange-format.md, раздел 4.1</td></tr>
-      <tr><td>Сводка архива</td><td>Числа из принятого сценария: сцены, изображения, поля, ловушки, проверки цели, лимит. «Сыграть» открывает тот же плеер на весь экран, что у участника; результат никуда не пишется</td><td>Плеер — <code>shared/sim</code></td></tr>
+      <tr><td>Сводка архива</td><td>Числа из принятого сценария: сцены, изображения, поля, ловушки, проверки цели, лимит. «Тестовый прогон» (до 2026-12-13 — «Сыграть», подпись прогона «Проверка сценария») открывает тот же плеер на весь экран, что у участника, на опубликованной версии; результат никуда не пишется</td><td>Плеер — <code>shared/sim</code></td></tr>
       <tr><td>Ошибки импорта</td><td>Проверки контракта на сервере (exchange-format.md, раздел 6). Ошибка — архив не принят, «Сохранить» недоступна; предупреждение не мешает сохранить</td><td>Тексты ошибок называют сцену, зону или элемент, чтобы автор нашёл место в <code>scenario.json</code></td></tr>
       <tr><td>Пиктограмма типа «Сценарий»</td><td>lucide <code>monitor-play</code> в колонке типа строки вопроса, в фильтре и везде, где показан тип</td><td>Решение владельца, 2026-10-06. Сырое значение <code>simulation</code> в интерфейсе не показывается</td></tr>
       <tr><td>Тема — банк сценариев</td><td>Отдельной сущности «банк» нет: тема, где лежат вопросы-сценарии, и есть банк. Сценарии стоят в теме рядом с обычными вопросами и считаются в «Вопросов»</td><td>plan-tests.md, раздел 1. Пункт теста ссылается на тему и выдаёт из неё случайный или фиксированный сценарий</td></tr>

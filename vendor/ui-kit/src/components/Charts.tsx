@@ -17,7 +17,7 @@ import { cn, cssStyleClass } from '../utils';
  * @param forwardedRef - ref the component was asked to forward to the wrapper
  * @returns The measured width and the ref to put on the wrapper
  */
-function useMeasuredWidth(
+export function useMeasuredWidth(
   fallback: number,
   forwardedRef: React.ForwardedRef<HTMLDivElement>,
 ): readonly [number, (node: HTMLDivElement | null) => void] {
@@ -577,20 +577,6 @@ export const BarChart = forwardRef<HTMLDivElement, BarChartProps>(
               y1={pt} y2={pb}
             />
           ))}
-          {/* Marker line (threshold, target) */}
-          {xMarker && (() => {
-            const x = pl + innerW * Math.min(Math.max(xMarker.position, 0), 1);
-            return (
-              <g>
-                <line className="ou-chart__marker" x1={x} x2={x} y1={pt} y2={pb} />
-                {xMarker.label != null && (
-                  <text className="ou-chart__marker-label" x={x} y={pt - 4} textAnchor="middle">
-                    {xMarker.label}
-                  </text>
-                )}
-              </g>
-            );
-          })()}
           {/* Marker line (threshold, target) */}
           {xMarker && (() => {
             const x = pl + innerW * Math.min(Math.max(xMarker.position, 0), 1);

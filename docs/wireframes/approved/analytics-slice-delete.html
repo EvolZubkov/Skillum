@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="ru" class="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+    Wireframe: удаление сохранённого среза в «Списке срезов» вкладки «Срезы».
+    Основа: состояние list согласованного эскиза docs/wireframes/approved/analytics-overview.html. Согласован 2026-12-11.
+    -->
+    <title>Аналитика: удаление сохранённого среза</title>
+    <link rel="stylesheet" href="/docs/wireframes/ds/skillum-ds.css?v=3" />
+    <link rel="stylesheet" href="/docs/wireframes/prd7-shared.css?v=2" />
+    <script defer src="/docs/wireframes/prd7-shared.js?v=2"></script>
+    <link rel="stylesheet" href="/docs/wireframes/ds/wf-utils.css?v=3" />
+    <link rel="stylesheet" href="/docs/wireframes/tb-components.css?v=3" />
+    <style>
+      body { --wf-nav-offset: var(--wf-size-84); }
+      .wf-state { display: none; padding-top: var(--wf-nav-offset); }
+      .wf-state.active { display: block; }
+      .wf-state .ou-shell__header { position: static; }
+      .wf-sprite { display: none; }
+      .wf-doc { padding: var(--ou-space-6) var(--ou-space-6) var(--ou-space-10); }
+      .ou-grid__table th.wf-c .ou-grid__th { justify-content: center; text-align: center; }
+      .ou-grid__table tbody td.wf-c, .ou-grid__table tbody td.is-numeric.wf-c { text-align: center; }
+      .wf-grid-fixed { table-layout: fixed; width: 100%; }
+      .wf-grid-fixed td { white-space: normal; }
+      .wf-th-wrap .ou-grid__th { white-space: normal; }
+      .ou-grid__th .ou-tip { display: inline; }
+      .wf-tip-ico { margin-left: var(--ou-space-1); color: var(--ou-fg-muted); flex-shrink: 0; vertical-align: -1px; }
+      .wf-tip-wide { width: var(--wf-size-240); white-space: normal; }
+      /* In the product the hint is rendered through a portal and is not clipped by the table. */
+      .ou-grid, .ou-grid__scroll, .ou-card { overflow: visible; max-height: none; }
+      .ou-grid__th .ou-tip__bubble { text-transform: none; letter-spacing: normal; text-align: left; font-weight: 400; }
+      .wf-topic { display: flex; align-items: center; gap: var(--ou-space-1); }
+      .wf-topic__pad { width: var(--wf-size-28); flex: none; }
+      .ou-grid__table td.is-muted > .ou-box--pads-6 { display: block; padding-left: calc(var(--wf-size-28) + var(--ou-space-5)); }
+      .wf-axhead { display: flex; flex-direction: column; gap: var(--ou-space-2); width: 100%; }
+      .wf-axis { position: relative; width: 100%; height: var(--ou-space-4); font: var(--ou-text-body-xs); color: var(--ou-fg-muted); text-transform: none; letter-spacing: normal; }
+      .wf-axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+      .ou-grid__table th.wf-plot-col, .ou-grid__table td.wf-plot-cell { padding-inline: var(--ou-space-6); }
+      .ou-grid__table th.wf-plot-col .ou-grid__th { display: block; padding-inline: 0; }
+      .wf-plot { position: relative; width: 100%; }
+      .wf-plot__svg { display: block; overflow: visible; }
+      .wf-plot__hit { position: absolute; left: 0; right: 0; height: var(--ou-space-5); align-items: center; border-radius: var(--ou-radius-xs); }
+      .wf-plot__hit:focus-visible { outline: none; box-shadow: var(--ou-shadow-focus); }
+      .wf-plot__thin { background: var(--ou-bg-elevated); padding-inline: var(--ou-space-1); }
+      .wf-plot__thr { stroke: var(--ou-fg-default); stroke-width: 1.5; stroke-dasharray: 4 3; }
+      .wf-box__whisker { stroke: var(--wf-c); stroke-width: 1.5; }
+      .wf-box__body { fill: color-mix(in oklab, var(--wf-c) 24%, var(--ou-bg-elevated)); stroke: var(--wf-c); stroke-width: 1; }
+      .wf-box__median { stroke: var(--wf-c); stroke-width: 3; }
+      .wf-box__out { fill: var(--ou-bg-elevated); stroke: var(--wf-c); stroke-width: 1.5; }
+      .wf-box-tip { width: var(--wf-size-280); z-index: 70; font-weight: 400; }
+      .wf-box-tip .ou-chart__tooltip-row { display: flex; }
+      .wf-box-tip__sub { display: block; margin-bottom: var(--ou-space-1); }
+      .wf-ranged { display: flex; align-items: center; gap: var(--ou-space-3); }
+      .wf-ranged > .ou-text { flex: none; min-width: var(--ou-space-5); }
+      .wf-ranged > .ou-text:first-child { text-align: right; }
+      .wf-ranged > .wf-plot { flex: 1; min-width: 0; }
+      .wf-key { display: inline-block; flex: none; }
+      .wf-key--box { width: var(--ou-space-4); height: var(--ou-space-3); border: var(--wf-border-w) solid var(--ou-accent-default); border-radius: var(--ou-radius-xs); background: color-mix(in oklab, var(--ou-accent-default) 24%, var(--ou-bg-elevated)); }
+      .wf-key--med { border-left: var(--ou-space-1) solid; border-color: var(--ou-accent-default); height: var(--ou-space-4); background: var(--ou-accent-default); }
+      .wf-key--wh { width: var(--ou-space-4); height: var(--ou-space-2); border-inline: var(--wf-border-w-1-5) solid var(--ou-accent-default); background: linear-gradient(var(--ou-accent-default), var(--ou-accent-default)) center / 100% var(--wf-border-w-1-5) no-repeat; }
+      .wf-key--out { width: var(--ou-space-2); height: var(--ou-space-2); border: var(--wf-border-w-1-5) solid var(--ou-accent-default); border-radius: var(--ou-radius-pill); }
+      .wf-key--thr { height: var(--ou-space-4); border-left: var(--wf-border-w-1-5) dashed var(--ou-fg-default); }
+      .wf-how { padding: var(--ou-space-3) var(--ou-space-6) 0; }
+      .wf-how__lbl { font: var(--ou-text-body-xs); fill: var(--ou-fg-muted); }
+      .wf-dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--ou-space-2) var(--ou-space-4); margin: 0; font: var(--ou-text-body-s); color: var(--ou-fg-default); }
+      .wf-dl dt { font-weight: 600; }
+      .wf-dl dd { margin: 0; }
+      .wf-chart { position: relative; padding: var(--ou-space-2) 0 0; border: 0; --wf-count-ink: var(--ou-accent-default); --wf-rate-ink: var(--ou-orange-600); }
+      .ou--dark .wf-chart { --wf-rate-ink: var(--ou-accent-secondary); }
+      .wf-track { font: var(--ou-text-body-s); fill: var(--ou-fg-muted); }
+      .wf-chart-tip { position: absolute; transform: translateX(-50%); min-width: var(--wf-size-200, 200px); }
+      .wf-tiles .ou-text { text-align: center; }
+      .wf-chart .ou-chart__label, .wf-chart .ou-chart__bar-label { paint-order: stroke; stroke: var(--ou-bg-elevated); stroke-width: 4px; }
+      .wf-soft { opacity: 0.35; }
+      .wf-kebab { position: relative; display: flex; justify-content: flex-end; }
+      .wf-rowmenu { position: absolute; top: 100%; right: 0; z-index: 60; }
+    </style>
+    <style data-wf-template-overrides>
+      .wf-nav {
+        position: fixed; top: 0; left: 0; right: 0; z-index: 9999;
+        display: flex; align-items: center; gap: var(--ou-space-2);
+        padding: var(--ou-space-2) var(--ou-space-4);
+        background: var(--ou-bg-elevated);
+        border-bottom: var(--wf-border-w) solid var(--ou-border-soft);
+        box-shadow: var(--ou-shadow-xs); color: var(--ou-fg-default); flex-wrap: wrap;
+      }
+      .wf-nav-title { font: var(--ou-text-body-s); font-weight: 600; color: var(--ou-fg-muted); margin-right: var(--ou-space-2); white-space: nowrap; }
+      .wf-nav button {
+        padding: var(--ou-space-1) var(--ou-space-3);
+        border: var(--wf-border-w) solid var(--ou-border-default);
+        border-radius: var(--ou-radius-s); background: transparent;
+        color: var(--ou-fg-default); font: var(--ou-text-body-s); cursor: pointer;
+      }
+      .wf-nav button:hover { background: var(--ou-bg-hover); }
+      .wf-nav button.active { background: var(--ou-accent-default); color: var(--ou-fg-on-accent); border-color: var(--ou-accent-default); }
+      .wf-nav-sep { width: var(--wf-border-w); height: var(--ou-space-5); background: var(--ou-border-soft); margin: 0 var(--ou-space-2); }
+    </style>
+  </head>
+  <body class="ou ou--light ou--normal">
+    <svg class="wf-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="i-filter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></symbol>
+      <symbol id="i-folder-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></symbol>
+      <symbol id="i-topic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></symbol>
+      <symbol id="i-chev-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></symbol>
+      <symbol id="i-chev-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></symbol>
+      <symbol id="i-expand-all" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="7 13 12 18 17 13"/><polyline points="7 6 12 11 17 6"/></symbol>
+      <symbol id="i-collapse-all" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 11 12 6 7 11"/><polyline points="17 18 12 13 7 18"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+      <symbol id="i-pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+      <symbol id="i-move" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 9 2 12 5 15"/><polyline points="9 5 12 2 15 5"/><polyline points="15 19 12 22 9 19"/><polyline points="19 9 22 12 19 15"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="22"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></symbol>
+      <symbol id="i-image" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></symbol>
+      <symbol id="i-chevrons-up-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m7 15 5 5 5-5" /><path d="m7 9 5-5 5 5" />
+      </symbol>
+      <symbol id="i-chevrons-down-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m7 20 5-5 5 5" /><path d="m7 4 5 5 5-5" />
+      </symbol>
+      <symbol id="i-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></symbol>
+      <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 22V12h6v10"/></symbol>
+      <symbol id="i-folder-tree" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2.5l-1-1H13a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1Z"/><path d="M20 21a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1h-2.5l-1-1H13a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1Z"/><path d="M3 3v16a2 2 0 0 0 2 2h7"/><path d="M3 8h9"/></symbol>
+      <symbol id="i-clipboard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></symbol>
+      <symbol id="i-layout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></symbol>
+      <symbol id="i-chart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M18 17V9M13 17V5M8 17v-3"/></symbol>
+      <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/></symbol>
+      <symbol id="i-users-round" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 21a8 8 0 0 0-12 0"/><circle cx="12" cy="11" r="4"/></symbol>
+      <symbol id="i-import" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M8 11l4 4 4-4"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+      <symbol id="i-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></symbol>
+      <symbol id="i-sort" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+      <symbol id="i-chart-bars" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></symbol>
+      <symbol id="i-q-single" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1" /><circle cx="12" cy="12" r="10" /></symbol>
+      <symbol id="i-q-multiple" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="m16 9-5.5 5.5L8 12" /></symbol>
+      <symbol id="i-q-ranking" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5h10" /><path d="M11 12h10" /><path d="M11 19h10" /><path d="M4 4h1v5" /><path d="M4 9h2" /><path d="M6.5 20H3.4c0-1 2.6-1.925 2.6-3.5a1.5 1.5 0 0 0-2.6-1.02" /></symbol>
+      <symbol id="i-q-scale" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v2" /><path d="M12 8a4 4 0 0 0-1.645 7.647" /><path d="M2 12h2" /><path d="M20 14.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0z" /><path d="m4.93 4.93 1.41 1.41" /><path d="m6.34 17.66-1.41 1.41" /></symbol>
+      <symbol id="i-q-allocation" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5H3" /><path d="M12 19H3" /><path d="M14 3v4" /><path d="M16 17v4" /><path d="M21 12h-9" /><path d="M21 19h-5" /><path d="M21 5h-7" /><path d="M8 10v4" /><path d="M8 12H3" /></symbol>
+      <symbol id="i-q-matching" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 5 3-3" /><path d="m2 22 3-3" /><path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z" /><path d="M7.5 13.5 10 11" /><path d="M10.5 16.5 13 14" /><path d="m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z" /></symbol>
+      <symbol id="i-q-short" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h-1a2 2 0 0 1-2-2 2 2 0 0 1-2 2H6" /><path d="M13 8h7a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-7" /><path d="M5 16H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h1" /><path d="M6 4h1a2 2 0 0 1 2 2 2 2 0 0 1 2-2h1" /><path d="M9 6v12" /></symbol>
+      <symbol id="i-q-blanks" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1" /><path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1" /></symbol>
+      <symbol id="i-q-long" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4v16" /><path d="M17 4v16" /><path d="M19 4H9.5a4.5 4.5 0 0 0 0 9H13" /></symbol>
+      <symbol id="i-dots" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+      <symbol id="i-chevron-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></symbol>
+      <symbol id="i-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="i-calendar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+      <symbol id="i-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+    </svg>
+    <template id="wf-side-tpl">
+      <aside class="ou-side">
+        <div class="ou-side__brand">
+          <a href="#" class="ou-link-reset ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
+            <span class="ou-shell__brand-mark"><svg width="16" height="16"><use href="#i-book" /></svg></span>
+            <span class="ou-text ou-text--body-m ou-text--w-semibold">Skill'Ум</span>
+          </a>
+        </div>
+        <nav class="ou-side__nav">
+          <div class="ou-side__group">
+            <button type="button" class="ou-side__item"><span class="ou-side__ico"><svg width="16" height="16"><use href="#i-home" /></svg></span><span class="ou-side__lbl">Главная</span></button>
+            <button type="button" class="ou-side__item"><span class="ou-side__ico"><svg width="16" height="16"><use href="#i-clipboard" /></svg></span><span class="ou-side__lbl">Тесты</span></button>
+            <button type="button" class="ou-side__item"><span class="ou-side__ico"><svg width="16" height="16"><use href="#i-folder-tree" /></svg></span><span class="ou-side__lbl">Темы и вопросы</span></button>
+            <button type="button" class="ou-side__item"><span class="ou-side__ico"><svg width="16" height="16"><use href="#i-layout" /></svg></span><span class="ou-side__lbl">Шаблоны</span></button>
+            <button type="button" class="ou-side__item is-active" aria-current="page"><span class="ou-side__ico"><svg width="16" height="16"><use href="#i-chart" /></svg></span><span class="ou-side__lbl">Аналитика</span></button>
+            <button type="button" class="ou-side__item"><span class="ou-side__ico"><svg width="16" height="16"><use href="#i-users" /></svg></span><span class="ou-side__lbl">Пользователи</span></button>
+            <button type="button" class="ou-side__item"><span class="ou-side__ico"><svg width="16" height="16"><use href="#i-users-round" /></svg></span><span class="ou-side__lbl">Группы</span></button>
+            <button type="button" class="ou-side__item"><span class="ou-side__ico"><svg width="16" height="16"><use href="#i-import" /></svg></span><span class="ou-side__lbl">Импорт</span></button>
+          </div>
+        </nav>
+      </aside>
+    </template>
+    <template id="wf-header-tpl">
+      <div class="ou-shell__actions">
+        <button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--m" aria-label="Переключить на тёмную тему"><span class="ou-iconbtn__ico"><svg width="20" height="20"><use href="#i-moon" /></svg></span></button>
+        <button type="button" class="ou-shell__user">
+          <span class="ou-shell__avatar">А</span>
+          <span class="ou-shell__user-meta">
+            <span class="ou-shell__user-name">Алексей Иванов</span>
+            <span class="ou-shell__user-role">Администратор</span>
+          </span>
+        </button>
+      </div>
+    </template>
+    <nav class="wf-nav" aria-label="Wireframe state switcher">
+      <span class="wf-nav-title">Удаление среза:</span>
+      <button type="button" data-state="menu" onclick="showState(this, 'menu')">Меню строки</button>
+      <button type="button" data-state="confirm" onclick="showState(this, 'confirm')">Подтверждение</button>
+      <button type="button" data-state="deleted" onclick="showState(this, 'deleted')">После удаления</button>
+      <button type="button" data-state="docs" onclick="showState(this, 'docs')">Пояснения</button>
+    </nav>
+
+    <div id="wf-menu" class="wf-state">
+<div class="ou-shell"><div class="ou-shell__side" data-wf-side></div><header class="ou-shell__header" data-wf-header></header><main class="ou-shell__main"><div class="ou-stack ou-stack--row ou-stack--jc-between ou-stack--ai-start ou-stack--gap-4">
+  <div class="ou-stack ou-stack--gap-1 ou-stack--ai-start">
+    <nav class="ou-crumbs" aria-label="Хлебные крошки"><ol class="ou-crumbs__list"><li class="ou-crumbs__item"><a class="ou-crumbs__crumb" href="#" onclick="return false;"><span class="ou-crumbs__label">Аналитика</span></a></li><li class="ou-crumbs__sep" aria-hidden="true"><svg width="14" height="14" aria-hidden="true"><use href="#i-chevron-right" /></svg></li><li class="ou-crumbs__item is-current"><span class="ou-crumbs__crumb" aria-current="page"><span class="ou-crumbs__label">Сертификация руководителей</span></span></li></ol></nav>
+    <h1 class="ou-text ou-text--heading-l">Сертификация руководителей</h1>
+    <p class="ou-text ou-text--body-m ou-text--tone-muted">512 прохождений, из них завершено 486 · веб, телеметрия LMS и импортированные выгрузки</p>
+  </div>
+  <div class="ou-stack ou-stack--row ou-stack--gap-1 ou-stack--ai-center"><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><span class="ou-btn__ico"><svg width="14" height="14" aria-hidden="true"><use href="#i-download" /></svg></span><span>Экспорт</span></button><button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Обновить" title="Обновить"><span class="ou-iconbtn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-refresh" /></svg></span></button></div>
+</div><div class="ou-tabs ou-tabs--underline ou-tabs--m"><div class="ou-tabs__list" role="tablist"><button type="button" class="ou-tabs__tab" role="tab" aria-selected="false"><span class="ou-tabs__label">Обзор</span></button><button type="button" class="ou-tabs__tab" role="tab" aria-selected="false"><span class="ou-tabs__label">Прохождения</span></button><button type="button" class="ou-tabs__tab" role="tab" aria-selected="false"><span class="ou-tabs__label">Вопросы</span></button><button type="button" class="ou-tabs__tab is-active" role="tab" aria-selected="true"><span class="ou-tabs__label">Срезы</span></button><button type="button" class="ou-tabs__tab" role="tab" aria-selected="false"><span class="ou-tabs__label">Выдача</span></button><button type="button" class="ou-tabs__tab" role="tab" aria-selected="false"><span class="ou-tabs__label">Шкалы и показатели</span></button></div></div><div class="ou-stack ou-stack--row ou-stack--gap-4 ou-stack--wrap ou-stack--ai-end"><div class="ou-datepicker"><span class="ou-datepicker__lbl">Период с</span><button type="button" class="ou-datepicker__trigger" aria-haspopup="dialog" aria-expanded="false"><svg width="16" height="16" aria-hidden="true"><use href="#i-calendar" /></svg><span class="ou-datepicker__value is-empty">не ограничен</span><svg width="14" height="14" aria-hidden="true"><use href="#i-chevron-down" /></svg></button></div><div class="ou-datepicker"><span class="ou-datepicker__lbl">по</span><button type="button" class="ou-datepicker__trigger" aria-haspopup="dialog" aria-expanded="false"><svg width="16" height="16" aria-hidden="true"><use href="#i-calendar" /></svg><span class="ou-datepicker__value is-empty">не ограничен</span><svg width="14" height="14" aria-hidden="true"><use href="#i-chevron-down" /></svg></button></div></div><section class="ou-card ou-card--outlined">
+  <header class="ou-card__header"><div class="ou-card__heading"><h2 class="ou-card__title">Сохранённые срезы</h2><p class="ou-card__subtitle">3 среза этого теста · считаются заново при каждом открытии</p></div><div class="ou-card__trail"><div class="ou-seg ou-seg--s" role="group" aria-label="Вид вкладки"><button type="button" class="ou-seg__item is-active" aria-pressed="true" onclick="showState(null, 'list')"><span>Список срезов</span></button><button type="button" class="ou-seg__item" aria-pressed="false" onclick="showState(null, 'groups')"><span>Результаты по группам</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Сравнение</span></button></div></div></header>
+  <div class="ou-card__body ou-stack ou-stack--gap-4"><div class="ou-grid"><div class="ou-grid__scroll"><table class="ou-grid__table wf-grid-fixed"><colgroup><col style="width: 36%" /><col style="width: 12%" /><col style="width: 10%" /><col style="width: 14%" /><col style="width: 23%" /><col style="width: 5%" /></colgroup><thead class="wf-th-wrap"><tr><th class=""><div class="ou-grid__th">Срез<svg width="12" height="12" aria-hidden="true"><use href="#i-sort" /></svg></div></th><th class="wf-c"><div class="ou-grid__th">Завершено<svg width="12" height="12" aria-hidden="true"><use href="#i-sort" /></svg></div></th><th class="wf-c"><div class="ou-grid__th">Сдали<svg width="12" height="12" aria-hidden="true"><use href="#i-sort" /></svg></div></th><th class="wf-c"><div class="ou-grid__th">Средний результат<svg width="12" height="12" aria-hidden="true"><use href="#i-sort" /></svg></div></th><th class=""><div class="ou-grid__th">Слабейшая тема</div></th><th class=""><div class="ou-grid__th"></div></th></tr></thead><tbody><tr><td class=" ou-grid__cell-strong">Розница, первый поток<span class="ou-grid__cell-sub">Группа: Розница · Период: 01.03 — 31.05.2026</span></td><td class="is-numeric wf-c">163</td><td class="is-numeric wf-c">85 %</td><td class="is-numeric wf-c">81 %</td><td class="">Управление командой · 71 %</td><td class=""><div class="wf-kebab"><button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Действия со строкой" aria-haspopup="menu" aria-expanded="true"><span class="ou-iconbtn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-dots" /></svg></span></button><div class="ou-menu ou-menu--sm wf-rowmenu" role="menu"><button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-text"><span class="ou-menu__item-title">Открыть прохождения</span></span></button><button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-text"><span class="ou-menu__item-title">Сравнить с другим срезом</span></span></button><button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-text"><span class="ou-menu__item-title">Изменить условия</span></span></button><div class="ou-menu__divider" role="separator"></div><button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-text"><span class="ou-menu__item-title">Выгрузить прохождения</span></span></button><div class="ou-menu__divider" role="separator"></div><button type="button" class="ou-menu__item ou-menu__item--danger" role="menuitem" onclick="showState(null, 'confirm')"><span class="ou-menu__item-ico"><svg width="16" height="16"><use href="#i-trash"/></svg></span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Удалить срез…</span></span></button></div></div></td></tr>
+<tr><td class=" ou-grid__cell-strong">Отдел продаж, не сдали<span class="ou-grid__cell-sub">Группа: Отдел продаж · Исход: не сдал</span></td><td class="is-numeric wf-c">17</td><td class="is-numeric wf-c">0 %</td><td class="is-numeric wf-c">52 %</td><td class="">Право и комплаенс · 41 %</td><td class=""><div class="wf-kebab"><button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Действия со строкой" aria-haspopup="menu" aria-expanded="false"><span class="ou-iconbtn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-dots" /></svg></span></button></div></td></tr>
+<tr><td class=" ou-grid__cell-strong">Внешние участники<span class="ou-grid__cell-sub">Внутренние и внешние: внешние</span></td><td class="is-numeric wf-c">37</td><td class="is-numeric wf-c">76 %</td><td class="is-numeric wf-c">74 %</td><td class="">Право и комплаенс · 62 %</td><td class=""><div class="wf-kebab"><button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Действия со строкой" aria-haspopup="menu" aria-expanded="false"><span class="ou-iconbtn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-dots" /></svg></span></button></div></td></tr></tbody></table></div></div></div>
+</section></main></div>
+    </div>
+
+    <div id="wf-confirm" class="wf-state">
+<div class="ou-shell"><div class="ou-shell__side" data-wf-side></div><header class="ou-shell__header" data-wf-header></header><main class="ou-shell__main"><div class="ou-stack ou-stack--row ou-stack--jc-between ou-stack--ai-start ou-stack--gap-4">
+  <div class="ou-stack ou-stack--gap-1 ou-stack--ai-start">
+    <nav class="ou-crumbs" aria-label="Хлебные крошки"><ol class="ou-crumbs__list"><li class="ou-crumbs__item"><a class="ou-crumbs__crumb" href="#" onclick="return false;"><span class="ou-crumbs__label">Аналитика</span></a></li><li class="ou-crumbs__sep" aria-hidden="true"><svg width="14" height="14" aria-hidden="true"><use href="#i-chevron-right" /></svg></li><li class="ou-crumbs__item is-current"><span class="ou-crumbs__crumb" aria-current="page"><span class="ou-crumbs__label">Сертификация руководителей</span></span></li></ol></nav>
+    <h1 class="ou-text ou-text--heading-l">Сертификация руководителей</h1>
+    <p class="ou-text ou-text--body-m ou-text--tone-muted">512 прохождений, из них завершено 486 · веб, телеметрия LMS и импортированные выгрузки</p>
+  </div>
+  <div class="ou-stack ou-stack--row ou-stack--gap-1 ou-stack--ai-center"><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><span class="ou-btn__ico"><svg width="14" height="14" aria-hidden="true"><use href="#i-download" /></svg></span><span>Экспорт</span></button><button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Обновить" title="Обновить"><span class="ou-iconbtn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-refresh" /></svg></span></button></div>
+</div><div class="ou-tabs ou-tabs--underline ou-tabs--m"><div class="ou-tabs__list" role="tablist"><button type="button" class="ou-tabs__tab" role="tab" aria-selected="false"><span class="ou-tabs__label">Обзор</span></button><button type="button" class="ou-tabs__tab" role="tab" aria-selected="false"><span class="ou-tabs__label">Прохождения</span></button><button type="button" class="ou-tabs__tab" role="tab" aria-selected="false"><span class="ou-tabs__label">Вопросы</span></button><button type="button" class="ou-tabs__tab is-active" role="tab" aria-selected="true"><span class="ou-tabs__label">Срезы</span></button><button type="button" class="ou-tabs__tab" role="tab" aria-selected="false"><span class="ou-tabs__label">Выдача</span></button><button type="button" class="ou-tabs__tab" role="tab" aria-selected="false"><span class="ou-tabs__label">Шкалы и показатели</span></button></div></div><div class="ou-stack ou-stack--row ou-stack--gap-4 ou-stack--wrap ou-stack--ai-end"><div class="ou-datepicker"><span class="ou-datepicker__lbl">Период с</span><button type="button" class="ou-datepicker__trigger" aria-haspopup="dialog" aria-expanded="false"><svg width="16" height="16" aria-hidden="true"><use href="#i-calendar" /></svg><span class="ou-datepicker__value is-empty">не ограничен</span><svg width="14" height="14" aria-hidden="true"><use href="#i-chevron-down" /></svg></button></div><div class="ou-datepicker"><span class="ou-datepicker__lbl">по</span><button type="button" class="ou-datepicker__trigger" aria-haspopup="dialog" aria-expanded="false"><svg width="16" height="16" aria-hidden="true"><use href="#i-calendar" /></svg><span class="ou-datepicker__value is-empty">не ограничен</span><svg width="14" height="14" aria-hidden="true"><use href="#i-chevron-down" /></svg></button></div></div><section class="ou-card ou-card--outlined">
+  <header class="ou-card__header"><div class="ou-card__heading"><h2 class="ou-card__title">Сохранённые срезы</h2><p class="ou-card__subtitle">3 среза этого теста · считаются заново при каждом открытии</p></div><div class="ou-card__trail"><div class="ou-seg ou-seg--s" role="group" aria-label="Вид вкладки"><button type="button" class="ou-seg__item is-active" aria-pressed="true" onclick="showState(null, 'list')"><span>Список срезов</span></button><button type="button" class="ou-seg__item" aria-pressed="false" onclick="showState(null, 'groups')"><span>Результаты по группам</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Сравнение</span></button></div></div></header>
+  <div class="ou-card__body ou-stack ou-stack--gap-4"><div class="ou-grid"><div class="ou-grid__scroll"><table class="ou-grid__table wf-grid-fixed"><colgroup><col style="width: 36%" /><col style="width: 12%" /><col style="width: 10%" /><col style="width: 14%" /><col style="width: 23%" /><col style="width: 5%" /></colgroup><thead class="wf-th-wrap"><tr><th class=""><div class="ou-grid__th">Срез<svg width="12" height="12" aria-hidden="true"><use href="#i-sort" /></svg></div></th><th class="wf-c"><div class="ou-grid__th">Завершено<svg width="12" height="12" aria-hidden="true"><use href="#i-sort" /></svg></div></th><th class="wf-c"><div class="ou-grid__th">Сдали<svg width="12" height="12" aria-hidden="true"><use href="#i-sort" /></svg></div></th><th class="wf-c"><div class="ou-grid__th">Средний результат<svg width="12" height="12" aria-hidden="true"><use href="#i-sort" /></svg></div></th><th class=""><div class="ou-grid__th">Слабейшая тема</div></th><th class=""><div class="ou-grid__th"></div></th></tr></thead><tbody><tr><td class=" ou-grid__cell-strong">Розница, первый поток<span class="ou-grid__cell-sub">Группа: Розница · Период: 01.03 — 31.05.2026</span></td><td class="is-numeric wf-c">163</td><td class="is-numeric wf-c">85 %</td><td class="is-numeric wf-c">81 %</td><td class="">Управление командой · 71 %</td><td class=""><div class="wf-kebab"><button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Действия со строкой" aria-haspopup="menu" aria-expanded="false"><span class="ou-iconbtn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-dots" /></svg></span></button></div></td></tr>
+<tr><td class=" ou-grid__cell-strong">Отдел продаж, не сдали<span class="ou-grid__cell-sub">Группа: Отдел продаж · Исход: не сдал</span></td><td class="is-numeric wf-c">17</td><td class="is-numeric wf-c">0 %</td><td class="is-numeric wf-c">52 %</td><td class="">Право и комплаенс · 41 %</td><td class=""><div class="wf-kebab"><button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Действия со строкой" aria-haspopup="menu" aria-expanded="false"><span class="ou-iconbtn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-dots" /></svg></span></button></div></td></tr>
+<tr><td class=" ou-grid__cell-strong">Внешние участники<span class="ou-grid__cell-sub">Внутренние и внешние: внешние</span></td><td class="is-numeric wf-c">37</td><td class="is-numeric wf-c">76 %</td><td class="is-numeric wf-c">74 %</td><td class="">Право и комплаенс · 62 %</td><td class=""><div class="wf-kebab"><button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Действия со строкой" aria-haspopup="menu" aria-expanded="false"><span class="ou-iconbtn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-dots" /></svg></span></button></div></td></tr></tbody></table></div></div></div>
+</section></main></div>
+    <div class="ou-modal-root" role="dialog" aria-modal="true" aria-labelledby="sd-title"><div class="ou-modal__backdrop"></div><div class="ou-modal ou-modal--s"><header class="ou-modal__head"><div class="ou-modal__head-text"><h1 id="sd-title" class="ou-modal__title">Удалить срез «Розница, первый поток»?</h1><p class="ou-modal__desc">Срез исчезнет из списка и из сравнения. Прохождения и их результаты останутся.</p></div><button type="button" class="ou-modal__close" aria-label="Закрыть" onclick="showState(null, 'menu')"><svg width="16" height="16"><use href="#i-x"/></svg></button></header><footer class="ou-modal__foot"><button type="button" class="ou-btn ou-btn--ghost ou-btn--m" onclick="showState(null, 'menu')">Отмена</button><button type="button" class="ou-btn ou-btn--destructive ou-btn--m" onclick="showState(null, 'deleted')">Удалить</button></footer></div></div></div>
+
+    <div id="wf-deleted" class="wf-state">
+<div class="ou-shell"><div class="ou-shell__side" data-wf-side></div><header class="ou-shell__header" data-wf-header></header><main class="ou-shell__main"><div class="ou-stack ou-stack--row ou-stack--jc-between ou-stack--ai-start ou-stack--gap-4">
+  <div class="ou-stack ou-stack--gap-1 ou-stack--ai-start">
+    <nav class="ou-crumbs" aria-label="Хлебные крошки"><ol class="ou-crumbs__list"><li class="ou-crumbs__item"><a class="ou-crumbs__crumb" href="#" onclick="return false;"><span class="ou-crumbs__label">Аналитика</span></a></li><li class="ou-crumbs__sep" aria-hidden="true"><svg width="14" height="14" aria-hidden="true"><use href="#i-chevron-right" /></svg></li><li class="ou-crumbs__item is-current"><span class="ou-crumbs__crumb" aria-current="page"><span class="ou-crumbs__label">Сертификация руководителей</span></span></li></ol></nav>
+    <h1 class="ou-text ou-text--heading-l">Сертификация руководителей</h1>
+    <p class="ou-text ou-text--body-m ou-text--tone-muted">512 прохождений, из них завершено 486 · веб, телеметрия LMS и импортированные выгрузки</p>
+  </div>
+  <div class="ou-stack ou-stack--row ou-stack--gap-1 ou-stack--ai-center"><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><span class="ou-btn__ico"><svg width="14" height="14" aria-hidden="true"><use href="#i-download" /></svg></span><span>Экспорт</span></button><button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Обновить" title="Обновить"><span class="ou-iconbtn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-refresh" /></svg></span></button></div>
+</div><div class="ou-tabs ou-tabs--underline ou-tabs--m"><div class="ou-tabs__list" role="tablist"><button type="button" class="ou-tabs__tab" role="tab" aria-selected="false"><span class="ou-tabs__label">Обзор</span></button><button type="button" class="ou-tabs__tab" role="tab" aria-selected="false"><span class="ou-tabs__label">Прохождения</span></button><button type="button" class="ou-tabs__tab" role="tab" aria-selected="false"><span class="ou-tabs__label">Вопросы</span></button><button type="button" class="ou-tabs__tab is-active" role="tab" aria-selected="true"><span class="ou-tabs__label">Срезы</span></button><button type="button" class="ou-tabs__tab" role="tab" aria-selected="false"><span class="ou-tabs__label">Выдача</span></button><button type="button" class="ou-tabs__tab" role="tab" aria-selected="false"><span class="ou-tabs__label">Шкалы и показатели</span></button></div></div><div class="ou-stack ou-stack--row ou-stack--gap-4 ou-stack--wrap ou-stack--ai-end"><div class="ou-datepicker"><span class="ou-datepicker__lbl">Период с</span><button type="button" class="ou-datepicker__trigger" aria-haspopup="dialog" aria-expanded="false"><svg width="16" height="16" aria-hidden="true"><use href="#i-calendar" /></svg><span class="ou-datepicker__value is-empty">не ограничен</span><svg width="14" height="14" aria-hidden="true"><use href="#i-chevron-down" /></svg></button></div><div class="ou-datepicker"><span class="ou-datepicker__lbl">по</span><button type="button" class="ou-datepicker__trigger" aria-haspopup="dialog" aria-expanded="false"><svg width="16" height="16" aria-hidden="true"><use href="#i-calendar" /></svg><span class="ou-datepicker__value is-empty">не ограничен</span><svg width="14" height="14" aria-hidden="true"><use href="#i-chevron-down" /></svg></button></div></div><section class="ou-card ou-card--outlined">
+  <header class="ou-card__header"><div class="ou-card__heading"><h2 class="ou-card__title">Сохранённые срезы</h2><p class="ou-card__subtitle">2 среза этого теста · считаются заново при каждом открытии</p></div><div class="ou-card__trail"><div class="ou-seg ou-seg--s" role="group" aria-label="Вид вкладки"><button type="button" class="ou-seg__item is-active" aria-pressed="true" onclick="showState(null, 'list')"><span>Список срезов</span></button><button type="button" class="ou-seg__item" aria-pressed="false" onclick="showState(null, 'groups')"><span>Результаты по группам</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Сравнение</span></button></div></div></header>
+  <div class="ou-card__body ou-stack ou-stack--gap-4"><div class="ou-grid"><div class="ou-grid__scroll"><table class="ou-grid__table wf-grid-fixed"><colgroup><col style="width: 36%" /><col style="width: 12%" /><col style="width: 10%" /><col style="width: 14%" /><col style="width: 23%" /><col style="width: 5%" /></colgroup><thead class="wf-th-wrap"><tr><th class=""><div class="ou-grid__th">Срез<svg width="12" height="12" aria-hidden="true"><use href="#i-sort" /></svg></div></th><th class="wf-c"><div class="ou-grid__th">Завершено<svg width="12" height="12" aria-hidden="true"><use href="#i-sort" /></svg></div></th><th class="wf-c"><div class="ou-grid__th">Сдали<svg width="12" height="12" aria-hidden="true"><use href="#i-sort" /></svg></div></th><th class="wf-c"><div class="ou-grid__th">Средний результат<svg width="12" height="12" aria-hidden="true"><use href="#i-sort" /></svg></div></th><th class=""><div class="ou-grid__th">Слабейшая тема</div></th><th class=""><div class="ou-grid__th"></div></th></tr></thead><tbody><tr><td class=" ou-grid__cell-strong">Отдел продаж, не сдали<span class="ou-grid__cell-sub">Группа: Отдел продаж · Исход: не сдал</span></td><td class="is-numeric wf-c">17</td><td class="is-numeric wf-c">0 %</td><td class="is-numeric wf-c">52 %</td><td class="">Право и комплаенс · 41 %</td><td class=""><div class="wf-kebab"><button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Действия со строкой" aria-haspopup="menu" aria-expanded="false"><span class="ou-iconbtn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-dots" /></svg></span></button></div></td></tr>
+<tr><td class=" ou-grid__cell-strong">Внешние участники<span class="ou-grid__cell-sub">Внутренние и внешние: внешние</span></td><td class="is-numeric wf-c">37</td><td class="is-numeric wf-c">76 %</td><td class="is-numeric wf-c">74 %</td><td class="">Право и комплаенс · 62 %</td><td class=""><div class="wf-kebab"><button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Действия со строкой" aria-haspopup="menu" aria-expanded="false"><span class="ou-iconbtn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-dots" /></svg></span></button></div></td></tr></tbody></table></div></div></div>
+</section></main></div>
+    </div>
+
+    <div id="wf-docs" class="wf-state">
+      <div class="wf-doc"><div class="wf-notes"><h3 class="wf-notes-title">Удаление сохранённого среза</h3><table><thead><tr><th>Элемент</th><th>Правило</th><th>Основание</th></tr></thead><tbody><tr><td>Пункт «Удалить срез…»</td><td>Последний в меню строки, отделён чертой, красный, со значком корзины. Многоточие — дальше окно с вопросом. У строк «Результатов по группам» пункта нет: там не сохранённые срезы</td><td>Образец — «Удалить тест…» в меню теста</td></tr><tr><td>Окно подтверждения</td><td>Название среза в заголовке. Ниже — что произойдёт: срез уйдёт из списка и из сравнения, прохождения останутся. Кнопки «Отмена» и «Удалить»</td><td>Удаление необратимо</td></tr><tr><td>После удаления</td><td>Строки нет, число срезов в подписи уменьшилось. Если срез стоял в слоте сравнения, слот становится пустым («— не выбран —»)</td><td>—</td></tr><tr><td>Кто удаляет</td><td>Владелец среза: список и так показывает только свои срезы</td><td>Срез — личная запись (analytics_slices.created_by)</td></tr><tr><td>Удаление из слота сравнения</td><td>Нет: в слоте только «Убрать» — снять срез со сравнения, сам срез остаётся</td><td>Разные действия не смешиваются</td></tr></tbody></table></div>
+<div class="wf-mapping"><h2 class="wf-mapping-title">DS Mapping</h2><table><thead><tr><th>Элемент эскиза</th><th>DS-компонент</th><th>Токены</th><th>Примечания</th></tr></thead><tbody><tr><td>Пункт «Удалить срез…»</td><td><code>MenuItem</code> <code>danger</code>, значок <code>Trash2</code></td><td>—</td><td>Существует (так же в дереве тем)</td></tr><tr><td>Окно подтверждения</td><td><code>ModalDialog</code> size s</td><td>—</td><td>Существует</td></tr><tr><td>Кнопка «Удалить»</td><td><code>Button</code> <code>destructive</code></td><td>—</td><td>Существует</td></tr></tbody></table></div></div>
+    </div>
+
+    <script>
+      (function () {
+        function fill(selector, id) {
+          var tpl = document.getElementById(id);
+          document.querySelectorAll(selector).forEach(function (el) { el.appendChild(tpl.content.cloneNode(true)); });
+        }
+        fill('[data-wf-side]', 'wf-side-tpl');
+        fill('[data-wf-header]', 'wf-header-tpl');
+      })();
+      // In the product the filter panel is placed by Popover (anchorRef); here a script does it.
+      function place() {
+        document.querySelectorAll('.wf-state.active .wf-fp-anchor').forEach(function (anchor) {
+          var btn = anchor.parentElement.querySelector('[aria-haspopup="dialog"][aria-expanded="true"]');
+          var pop = anchor.querySelector('.ou-popover');
+          if (!btn || !pop) return;
+          var a = anchor.getBoundingClientRect(), b = btn.getBoundingClientRect();
+          pop.style.left = (b.left - a.left) + 'px';
+          pop.style.top = (b.bottom - a.top + 4) + 'px';
+        });
+      }
+      function showWf(id) {
+        document.querySelectorAll('.wf-state').forEach(function (el) { el.classList.toggle('active', el.id === 'wf-' + id); });
+        document.querySelectorAll('.wf-nav [data-state]').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-state') === id); });
+        history.replaceState(null, '', '#' + id);
+        window.scrollTo(0, 0);
+        place();
+      }
+      window.addEventListener('resize', place);
+      window.addEventListener('load', function () {
+        // After prd7-shared.js, which declares its own showState.
+        window.showState = function (btn, id) { showWf(id); };
+        window.toggleTheme = function (btn) {
+          var dark = document.body.classList.toggle('ou--dark');
+          document.body.classList.toggle('ou--light', !dark);
+          document.documentElement.classList.toggle('dark', dark);
+          document.documentElement.classList.toggle('light', !dark);
+          btn.textContent = dark ? 'Light' : 'Dark';
+        };
+        window.toggleDensity = function (btn) {
+          var compact = document.body.classList.toggle('ou--compact');
+          document.body.classList.toggle('ou--normal', !compact);
+          btn.textContent = compact ? 'Normal' : 'Compact';
+        };
+        var id = location.hash.slice(1);
+        showWf(document.getElementById('wf-' + id) ? id : 'menu');
+      });
+    </script>
+  </body>
+</html>

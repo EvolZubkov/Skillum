@@ -17,32 +17,38 @@
 import { Router, type Request, type Response } from "express";
 import ExcelJS from "exceljs";
 
+import { renderBlanksText } from "@shared/questions/blanks-render";
+import { plainPromptOf } from "@shared/questions/prompt-format";
+import { questionLabel } from "@shared/questions/question-label";
+
 import { config } from "../../config";
 import { logger } from "../../logger";
 import { requirePermission } from "../../middleware/auth";
 import { requireTestScope } from "../../middleware/test-scope";
 import { storage } from "../../storage";
 import { loadResponseMatrix } from "../../services/analytics/response-matrix";
-import { adhocSource, conditionsOf, dateOf, withinFrame } from "./slices";
+import { adhocSource, conditionsOf, dateOf, frameAttempts, withinFrame } from "./slices";
 import {
   computeItemBreakdown,
   computePsychometrics,
   defaultVersionOf,
-  pickMatrixResponses,
   type PsychometricsContext,
 } from "../../services/analytics/psychometrics";
 import {
   itemsSheet,
+  matrixIdentitiesOf,
+  matrixQuestionIds,
   matrixSheet,
   testSheet,
   type ExportContext,
 } from "../../services/analytics/psychometrics-export";
+import { questionPresentation } from "../../services/analytics/question-presentation";
 import { computeScalePsychometrics } from "../../services/analytics/scale-psychometrics";
 import { toMeasurementSpecs } from "../../services/scale-domain";
 import { loadDeliveryPool } from "../../services/delivery-pool";
 import { addAoaSheet, workbookToBuffer } from "../../utils/excel";
 import { hasOwnExternalIdFormat } from "../../utils/crypto";
-import type { ObservationFilter } from "../../services/analytics/observations";
+import type { ObservationFilter, ObservationOutcome } from "../../services/analytics/observations";
 import { analyticsScope } from "./helpers";
 import { listOf, readTestFilterQuery } from "./observation-query";
 import {
@@ -60,21 +66,9 @@ import {
 export { resetPsychometricsCache, testPsychometrics };
 import { isSuspicious } from "@shared/psychometrics/question-flag";
 import { NO_GROUP_ID } from "@shared/analytics/no-group";
-import { DEFAULT_ATTEMPT_PICK, type AttemptPick } from "@shared/analytics/attempt-pick";
+import { DEFAULT_ATTEMPT_PICK } from "@shared/analytics/attempt-pick";
 
 const router = Router();
-
-/**
- * Условия выборки из адреса — ОДИН разбор на все ручки психометрики и на ответы задания.
- *
- * Экран, отчёт и матрица обязаны отбирать одинаково (FR-54b): выгрузка, собранная по другим
- * условиям, чем показанные на экране, невоспроизводима и неоспорима. Умолчание — «только первая
- * попытка» (FR-51): повторные попытки одного человека не независимы. Иное правило (все, лучшая,
- * последняя) читатель выбирает осознанно, а смещённые из них экран сопровождает предупреждением.
- */
-function readQuery(req: Request, testId: string): { filter: ObservationFilter; attempts: AttemptPick } {
-  return readTestFilterQuery(req, testId, DEFAULT_ATTEMPT_PICK);
-}
 
 /**
  * Смешаны ли в выборке `external_id`, построенные РАЗНЫМИ алгоритмами (PRD-66 FR-43).
@@ -137,14 +131,14 @@ router.get(
       const test = await storage.getTest(testId);
       if (!test) return res.status(404).json({ error: "Тест не найден" });
 
-      const { filter, attempts } = readQuery(req, testId);
+      const filter = readTestFilterQuery(req, testId);
 
       // Состав партий — часть ключа: загрузка и откат меняют выборку, не трогая ни теста, ни его
       // содержания. Ключ экрана — ключ ядра с пометкой: подписи заданий кэшируются поверх общего
       // расчёта, и сброс по тесту снимает оба.
       const batches = await storage.getLmsImportBatches(testId);
-      const result = await cached(coreKey(test, batches, filter, attempts) + "#screen", async () => {
-        const { psychometrics, observations, sections } = await testPsychometrics(test, filter, attempts);
+      const result = await cached(coreKey(test, batches, filter) + "#screen", async () => {
+        const { psychometrics, observations, sections, repeated } = await testPsychometrics(test, filter);
         const importShare = psychometrics.sample.responses === 0
           ? 0
           : (psychometrics.sample.bySource.import ?? 0) / psychometrics.sample.responses;
@@ -153,7 +147,8 @@ router.get(
         const topics = new Map((await storage.getTopics()).map(topic => [topic.id, topic.name]));
         const questionRows = await storage.getQuestionsByIds(psychometrics.items.map(i => i.questionId));
         const labels = new Map(questionRows.map(q => [q.id, {
-          prompt: q.prompt,
+          // The same words as in the other column sets of the table: a blank is «______», not its id.
+          prompt: plainPromptOf({ ...q, prompt: renderBlanksText(questionLabel(q), { mode: "dash" }) }),
           topicName: topics.get(q.topicId) ?? "",
           questionType: q.type,
         }]));
@@ -167,7 +162,8 @@ router.get(
           // FR-46: с какого числа наблюдений показывается трудность — порог инстанса (FR-38a).
           // Экран «данных мало» называет его словами, а придумывать его на клиенте нельзя.
           minObservations: config.analytics.minObservations,
-          attempts,
+          attempts: filter.attempts ?? DEFAULT_ATTEMPT_PICK,
+          repeated,
           // FR-52: тест, где ВСЕ задания измерительные. Трудности и дискриминации там нет по
           // построению, и таблица с восемью строками «мало данных · 0 из 30» читается как
           // поломка — вскрыто приёмкой на синтетических данных.
@@ -228,10 +224,10 @@ router.get(
         ...saved.filter(slice => requested.length === 0 || requested.includes(slice.id)),
       ];
 
-      const { attempts } = readQuery(req, testId);
       // Рамка вкладки «Срезы» — период; пустой означает «за всё время» (PRD-56 FR-07j).
       const from = dateOf(req.query.from, "start");
       const to = dateOf(req.query.to, "end");
+      const attempts = frameAttempts(req.query.attempts);
       const scope = await analyticsScope(req);
       const { grade, questionById } = await buildGrader(testId);
       const ctx: PsychometricsContext = {
@@ -246,13 +242,13 @@ router.get(
       for (const slice of sources) {
         // Тест рамки перебивает тест среза (PRD-56 FR-07e): он общий для всех сравниваемых.
         // Период рамки ПЕРЕСЕКАЕТСЯ с периодом среза — тем же `withinFrame`, что у «Результата и
-        // тем»: две метрики одного сравнения обязаны считаться по одним прохождениям.
-        const matrix = await loadResponseMatrix(
-          withinFrame(conditionsOf(slice.conditionsJson), testId, from, to),
+        // тем»: две метрики одного сравнения обязаны считаться по одним прохождениям. The attempt
+        // rule is common too (PRD-56 FR-07u); without it the slice keeps its own.
+        const { responses } = await loadResponseMatrix(
+          withinFrame(conditionsOf(slice.conditionsJson), testId, from, to, attempts),
           scope,
           grade,
         );
-        const responses = pickMatrixResponses(matrix, attempts);
         const psychometrics = computePsychometrics(responses, ctx);
 
         slices.push({
@@ -278,12 +274,14 @@ router.get(
             prompt: questionById.get(item.questionId)?.prompt ?? "",
             difficulty: item.difficulty,
             itemRest: item.itemRest,
+            itemRestPassages: item.itemRestPassages,
+            itemRestGap: item.itemRestGap,
             observations: item.observations,
           })),
         });
       }
 
-      res.json({ slices, attempts });
+      res.json({ slices });
     } catch (error) {
       logger.error("Psychometrics slices error: " + (error as Error).message, "analytics");
       res.status(500).json({ error: "Не удалось посчитать психометрику по срезам" });
@@ -317,11 +315,10 @@ router.get(
       const test = await storage.getTest(testId);
       if (!test) return res.status(404).json({ error: "Тест не найден" });
 
-      const { filter, attempts } = readQuery(req, testId);
+      const filter = readTestFilterQuery(req, testId);
       const scope = await analyticsScope(req);
       const { grade } = await buildGrader(testId);
-      const matrix = await loadResponseMatrix(filter, scope, grade);
-      const responses = pickMatrixResponses(matrix, attempts);
+      const { responses } = await loadResponseMatrix(filter, scope, grade);
 
       const [scales, measurements] = await Promise.all([
         storage.getScales(testId),
@@ -343,7 +340,7 @@ router.get(
         }])),
       });
 
-      res.json({ scales: result, attempts });
+      res.json({ scales: result, attempts: filter.attempts ?? DEFAULT_ATTEMPT_PICK });
     } catch (error) {
       logger.error("Psychometrics scales error: " + (error as Error).message, "analytics");
       res.status(500).json({ error: "Не удалось посчитать психометрику шкал" });
@@ -362,11 +359,11 @@ router.get(
       const test = await storage.getTest(testId);
       if (!test) return res.status(404).json({ error: "Тест не найден" });
 
-      const { filter, attempts } = readQuery(req, testId);
+      const filter = readTestFilterQuery(req, testId);
       const scope = await analyticsScope(req);
       const { grade, questionById } = await buildGrader(testId);
       const matrix = await loadResponseMatrix(filter, scope, grade);
-      const responses = pickMatrixResponses(matrix, attempts);
+      const { responses } = matrix;
 
       const [question] = await storage.getQuestionsByIds([questionId]);
       const currentVersion = question?.psychoHash ?? null;
@@ -401,6 +398,8 @@ router.get(
 
       res.json({
         ...breakdown,
+        // «268 предъявлений, 262 ответа»: the same rule as the columns of the table.
+        presentation: questionPresentation(questionId, matrix, version),
         questionId,
         prompt: question?.prompt ?? questionById.get(questionId)?.prompt ?? "",
         questionType: question?.type ?? questionById.get(questionId)?.type ?? "",
@@ -425,17 +424,16 @@ router.get(
  * повторить, ни сверить с тем, что человек видел, когда его заказывал.
  */
 async function collectForExport(req: Request, testId: string) {
-  const { filter, attempts } = readQuery(req, testId);
+  const filter = readTestFilterQuery(req, testId);
   const scope = await analyticsScope(req);
   const { grade, questionById } = await buildGrader(testId);
-  const matrix = await loadResponseMatrix(filter, scope, grade);
-  const responses = pickMatrixResponses(matrix, attempts);
+  const { responses, observations } = await loadResponseMatrix(filter, scope, grade);
   const test = await storage.getTest(testId);
 
   const ctx: ExportContext = {
     testTitle: test?.title ?? testId,
     conditions: describeFilter(filter),
-    attempts,
+    attempts: filter.attempts ?? DEFAULT_ATTEMPT_PICK,
     generatedAt: new Date(),
   };
   const psychometrics = computePsychometrics(responses, {
@@ -450,8 +448,13 @@ async function collectForExport(req: Request, testId: string) {
     poolQuestionIds: (await loadDeliveryPool(testId)).questionIds,
   });
 
-  return { ctx, psychometrics, responses, questionById };
+  return { ctx, psychometrics, responses, observations, questionById };
 }
+
+/** Исход словами — теми же, что в окне фильтра. */
+const OUTCOME_WORDS: Record<ObservationOutcome, string> = {
+  passed: "сдал", failed: "не сдал", completed: "завершил", incomplete: "не завершил",
+};
 
 /** Условия отбора словами — то же, что подписано на экране. */
 function describeFilter(filter: ObservationFilter): string {
@@ -464,6 +467,8 @@ function describeFilter(filter: ObservationFilter): string {
   if (filter.organizations?.length) parts.push(`организация: ${filter.organizations.join(", ")}`);
   if (filter.units?.length) parts.push(`подразделение: ${filter.units.join(", ")}`);
   if (filter.positions?.length) parts.push(`должность: ${filter.positions.join(", ")}`);
+  if (filter.outcomes?.length) parts.push(`исход: ${filter.outcomes.map(outcome => OUTCOME_WORDS[outcome]).join(", ")}`);
+  if (filter.wrongQuestionIds?.length) parts.push(`ошибка в вопросах: ${filter.wrongQuestionIds.length}`);
   if (filter.from) parts.push(`с ${filter.from.toISOString().slice(0, 10)}`);
   if (filter.to) parts.push(`по ${filter.to.toISOString().slice(0, 10)}`);
   return parts.join("; ");
@@ -515,10 +520,22 @@ router.get(
   async (req: Request, res: Response) => {
     try {
       const testId = req.params.testId;
-      const { ctx, psychometrics, responses } = await collectForExport(req, testId);
+      const { ctx, psychometrics, responses, observations } = await collectForExport(req, testId);
+
+      // Column headers are the texts of the questions, in the same words as the table of the
+      // screen: a blank is «______», not its id.
+      const questionRows = await storage.getQuestionsByIds(matrixQuestionIds(responses));
+      const questionTexts = new Map(questionRows.map(q => [
+        q.id,
+        plainPromptOf({ ...q, prompt: renderBlanksText(questionLabel(q), { mode: "dash" }) }),
+      ]));
 
       const workbook = new ExcelJS.Workbook();
-      addAoaSheet(workbook, "Матрица ответов", matrixSheet(ctx, responses, psychometrics.sample));
+      addAoaSheet(
+        workbook,
+        "Матрица ответов",
+        matrixSheet(ctx, responses, psychometrics.sample, matrixIdentitiesOf(observations), questionTexts),
+      );
 
       await sendWorkbook(res, workbook, fileName("response_matrix", ctx.testTitle));
     } catch (error) {

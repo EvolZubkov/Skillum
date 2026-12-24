@@ -5,7 +5,14 @@
  * selection of one passage per participant — first, best or last.
  */
 import { describe, it, expect } from "vitest";
-import { attemptPickFromQuery, isAttemptPick, pickAttemptIds, type AttemptCandidate } from "../attempt-pick";
+import {
+  attemptPickFromQuery,
+  DEFAULT_ATTEMPT_PICK,
+  isAttemptPick,
+  pickAttemptIds,
+  repeatedAttempts,
+  type AttemptCandidate,
+} from "../attempt-pick";
 
 const day = (n: number): number => Date.UTC(2026, 9, n);
 
@@ -18,6 +25,10 @@ const candidates: AttemptCandidate[] = [
 ];
 
 describe("attemptPickFromQuery", () => {
+  it("keeps every attempt by default (owner's decision Р2, 2026-12-11)", () => {
+    expect(DEFAULT_ATTEMPT_PICK).toBe("all");
+  });
+
   it("reads `attempts` and ignores the legacy parameter beside it", () => {
     expect(attemptPickFromQuery({ attempts: "best", firstAttemptOnly: "false" }, "first")).toBe("best");
     expect(attemptPickFromQuery({ attempts: "last" }, "first")).toBe("last");
@@ -93,5 +104,47 @@ describe("pickAttemptIds", () => {
     for (const pick of ["first", "best", "last"] as const) {
       expect(pickAttemptIds(candidates, pick)?.has("x1")).toBe(false);
     }
+  });
+
+  it("chooses inside a test: the same person keeps one passage per test", () => {
+    const rows: AttemptCandidate[] = [
+      { id: "t1-1", testId: "t1", participantId: "u1", at: day(1), percent: 40 },
+      { id: "t1-2", testId: "t1", participantId: "u1", at: day(2), percent: 90 },
+      { id: "t2-1", testId: "t2", participantId: "u1", at: day(3), percent: 50 },
+      { id: "t2-2", testId: "t2", participantId: "u1", at: day(4), percent: 60 },
+    ];
+    expect(pickAttemptIds(rows, "last")).toEqual(new Set(["t1-2", "t2-2"]));
+  });
+
+  it("«last» takes an unfinished passage when it started later", () => {
+    const rows: AttemptCandidate[] = [
+      { id: "done", participantId: "u1", at: day(1), percent: 90 },
+      { id: "open", participantId: "u1", at: day(2), percent: null },
+    ];
+    expect(pickAttemptIds(rows, "last")).toEqual(new Set(["open"]));
+  });
+});
+
+describe("repeatedAttempts", () => {
+  const passages = (participantId: string | null, count: number, testId = "t1"): AttemptCandidate[] =>
+    Array.from({ length: count }, (_, i) => ({
+      id: `${testId}-${participantId}-${i}`, testId, participantId, at: day(i + 1), percent: 50,
+    }));
+
+  it("counts the participants with several passages and all the passages of theirs", () => {
+    expect(repeatedAttempts([...passages("A", 2), ...passages("B", 3), ...passages("C", 1)]))
+      .toEqual({ participants: 2, passages: 5 });
+  });
+
+  it("does not count unidentified participants", () => {
+    expect(repeatedAttempts([...passages(null, 4), ...passages("C", 1)])).toBeNull();
+  });
+
+  it("does not take one passage in each of two tests for a repeat", () => {
+    expect(repeatedAttempts([...passages("A", 1, "t1"), ...passages("A", 1, "t2")])).toBeNull();
+  });
+
+  it("is null when nobody repeats", () => {
+    expect(repeatedAttempts([])).toBeNull();
   });
 });

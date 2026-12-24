@@ -13,6 +13,17 @@
 //     active-time anchor, not from a fresh limit.
 //   - Adaptive   → mid-session state is too complex to restore. Show last attempt.
 //
+// PRD-74 — return term. How long an unfinished attempt waits for its learner is a TEST
+// SETTING (`TEST_DATA.attemptReturnTermHours`), not a constant of the package:
+//   - no term: the saved session is never judged by its age — it lives as long as the LMS
+//     assignment does (the former hard-coded 24 hours is gone);
+//   - a term that has run out, or a session that cannot be resumed (the timer anchor was
+//     lost): the attempt is CLOSED («close_attempt») with the answers saved so far and the
+//     result goes to the LMS — it is never wiped silently while the attempt stays spent;
+//   - an attempt that was counted but left no checkpoint at all («no-progress») is closed
+//     with an empty set of answers, a zero result.
+// Every decision carries a `reason` that is also written to the console.
+//
 // PRD-4 v1.1 §3.2 (Phase 4f) — sectional recovery:
 //   - router_by_topics: completed sections + their results are persisted across
 //     SCO reload, and PRD-20 (2e) resumes INSIDE an unfinished topic.
@@ -73,7 +84,8 @@ function saveCurrentSession() {
     shuffles.push((state.shuffleMappings || {})[q.id] || null);
   }
   s.currentSession = {
-    at: new Date().toISOString(),
+    // PRD-74: the same (portal) clock the return term is later measured against.
+    at: (typeof nowIso === 'function') ? nowIso() : new Date().toISOString(),
     i: state.currentIndex,
     // PRD-36 FR-10: rows instead of question objects. The checkpoint used to carry a full
     // copy of every delivered question — one of the two copies that overflowed the budget.
@@ -116,23 +128,54 @@ function clearCurrentSession() {
   console.log('🗑️ Current session cleared');
 }
 
-function isSessionStale(session) {
-  try {
-    var saved = new Date(session.at).getTime();
-    if (isNaN(saved)) return true;
-    var maxAge = 24 * 60 * 60 * 1000; // 24 hours
-    return Date.now() - saved > maxAge;
-  } catch (e) {
-    return true;
-  }
+/**
+ * PRD-74: whether the return term of the test has run out for a saved session.
+ *
+ * ES5 twin of `isReturnTermExpired` in `shared/attempt/return-term.ts` (the SCORM runtime
+ * cannot import it); `tests/return-term.test.ts` holds both copies to the same boundary values.
+ * Fails open on every unknown — no term, no readable `at` — so a missing fact never closes an
+ * attempt. The instant is read from the portal clock (`nowIso`) when the package has it.
+ *
+ * @param {object} session the stored checkpoint (`currentSession`)
+ * @returns {boolean} true only when strictly more than the term passed since `session.at`
+ */
+function isReturnTermExpired(session) {
+  var term = TEST_DATA.attemptReturnTermHours;
+  if (typeof term !== 'number' || !(term > 0)) return false;
+  if (!session) return false;
+  var saved = new Date(session.at).getTime();
+  if (isNaN(saved)) return false;
+  var now = (typeof nowIso === 'function') ? new Date(nowIso()).getTime() : Date.now();
+  if (isNaN(now)) return false;
+  return now - saved > term * 60 * 60 * 1000;
 }
 
-// Returns one of:
-//   { action: 'restore',           session: {...} }
-//   { action: 'restore_router',    session: {...} }   PRD-4 v1.1 §3.2
-//   { action: 'show_last_attempt', attempt: {...} }
-//   { action: 'start_fresh' }
+/**
+ * PRD-74 §3.4: a counted attempt with nothing to show for it — a limit on attempts, the counter
+ * moved, no finished attempt and no checkpoint. This is what a learner sees when the checkpoint
+ * was not saved on leaving.
+ */
+function isAttemptWithoutProgress(s) {
+  return !!(TEST_DATA.maxAttempts && (s.attemptsUsed || 0) > 0 && !s.best && !s.currentSession);
+}
+
+/**
+ * Decides what to do with the saved state at launch. Returns one of:
+ *   { action: 'restore',           session: {...}, reason }
+ *   { action: 'restore_router',    session: {...}, reason }   PRD-4 v1.1 §3.2
+ *   { action: 'close_attempt',     session: {...}, reason }   PRD-74: 'term-expired' | 'anchor-lost'
+ *   { action: 'show_last_attempt', attempt: {...}, reason }
+ *   { action: 'start_fresh',       reason, noProgress? }      noProgress: PRD-74 §3.4
+ * `reason` is one of: restored, router, adaptive, no-session, no-progress, term-expired,
+ * anchor-lost. The decision is logged as `Recovery decision: <action> (<reason>)`.
+ */
 function determineRecovery() {
+  var decision = decideRecovery();
+  console.log('Recovery decision: ' + decision.action + ' (' + decision.reason + ')');
+  return decision;
+}
+
+function decideRecovery() {
   var s = readSuspendObj();
   var session = s.currentSession || null;
   // PRD-36 FR-03: the state no longer keeps a list — «show the last attempt» reads the
@@ -140,12 +183,6 @@ function determineRecovery() {
   var last = s.best ? ((s.last === 0 || !s.last) ? s.best : s.last) : null;
   var isRouterMode =
     TEST_DATA.flowPolicy && TEST_DATA.flowPolicy.mode === 'router_by_topics';
-
-  // Stale session — treat as no session (router or not)
-  if (session && isSessionStale(session)) {
-    console.log('⏰ Session is stale, ignoring');
-    session = null;
-  }
 
   // PRD-4 v1.1 §3.2 / Phase 4f — router-mode recovery: restore the
   // routerTopicStates / sectionResults snapshot and re-render the router
@@ -156,27 +193,40 @@ function determineRecovery() {
   // persist adaptiveState).
   if (isRouterMode) {
     if (session && session.fm === 'router_by_topics') {
-      return { action: 'restore_router', session: session };
+      if (isReturnTermExpired(session)) {
+        return { action: 'close_attempt', session: session, reason: 'term-expired' };
+      }
+      return { action: 'restore_router', session: session, reason: 'router' };
     }
-    return { action: 'start_fresh' };
+    return { action: 'start_fresh', reason: 'router' };
   }
 
   // Non-router adaptive — same conservative «show last attempt» as before.
   if (TEST_DATA.mode === 'adaptive') {
     if (last) {
-      return { action: 'show_last_attempt', attempt: last };
+      return { action: 'show_last_attempt', attempt: last, reason: 'adaptive' };
     }
-    return { action: 'start_fresh' };
+    return { action: 'start_fresh', reason: 'adaptive' };
   }
 
   // No session or empty delivery (linear modes only — router handled above)
   if (!session || !session.dl) {
-    return { action: 'start_fresh' };
+    if (isAttemptWithoutProgress(s)) {
+      return { action: 'start_fresh', reason: 'no-progress', noProgress: true };
+    }
+    return { action: 'start_fresh', reason: 'no-session' };
+  }
+
+  // PRD-74: the return term is the test's own setting; without one the age of the session
+  // is never judged.
+  if (isReturnTermExpired(session)) {
+    return { action: 'close_attempt', session: session, reason: 'term-expired' };
   }
 
   // PRD-20 (5.12): timed tests resume when the active-time anchor lets us
-  // restore the remaining time; otherwise fall back to the previous behaviour
-  // (show last attempt) so a learner never silently regains the full limit.
+  // restore the remaining time. Otherwise the attempt is CLOSED with what it has
+  // (PRD-74 FR-05) — a learner never regains the full limit, and the session is
+  // never wiped silently while the attempt stays spent.
   if (TEST_DATA.timeLimitMinutes) {
     var anchor = (typeof readTimerAnchor === 'function') ? readTimerAnchor() : null;
     var totalNow = (typeof readTotalTimeSec === 'function') ? readTotalTimeSec() : null;
@@ -189,15 +239,74 @@ function determineRecovery() {
       typeof anchor.baselineTotalSec === 'number' &&
       totalNow !== null);
     if (!canRestoreTimer) {
-      if (last) {
-        return { action: 'show_last_attempt', attempt: last };
-      }
-      return { action: 'start_fresh' };
+      return { action: 'close_attempt', session: session, reason: 'anchor-lost' };
     }
   }
 
   // Restore in-progress session (no timer, or timer restorable from anchor)
-  return { action: 'restore', session: session };
+  return { action: 'restore', session: session, reason: 'restored' };
+}
+
+/**
+ * PRD-74 §7.2: the one-line notice shown when an attempt is closed at launch (the SCORM host
+ * joins the title and the text with a full stop). Texts are the approved ones.
+ *
+ * @param {{reason: string}} recovery a `close_attempt` decision
+ * @returns {string}
+ */
+function closeAttemptNotice(recovery) {
+  var tail = 'Попытка завершена. Засчитаны ответы, данные до выхода.';
+  if (recovery.reason === 'term-expired') {
+    return 'Срок возврата к попытке истёк. ' + tail +
+      ' Срок возврата — ' + TEST_DATA.attemptReturnTermHours + ' ч.';
+  }
+  return 'Продолжить попытку не удалось. ' + tail;
+}
+
+/**
+ * PRD-74 §6.2: close the attempt a saved session belongs to. The session is restored, the
+ * learner is told why, and the attempt is handed in the way a spent time limit hands it in
+ * (`submit(true)`): scored on the answers saved before the leave, reported to the LMS by the
+ * ordinary attempt report.
+ *
+ * @param {{session: object, reason: string}} recovery a `close_attempt` decision
+ */
+function closeAttemptOnLoad(recovery) {
+  var session = recovery.session;
+  if (session.fm === 'router_by_topics') {
+    // Same preparation as the router resume: snapshot, fresh variant, then the stored rows.
+    restoreRouterSession(session);
+    generateVariant();
+    if (session.dl && TEST_DATA.mode !== 'adaptive') applySessionRows(session);
+    if (typeof rebuildPageSequence === 'function') rebuildPageSequence();
+  } else {
+    restoreSession(session);
+    if (typeof rebuildPageSequence === 'function') {
+      rebuildPageSequence();
+      goToPageSequenceIndex(resumePageIndex(session));
+    }
+  }
+  showToast(closeAttemptNotice(recovery), 'info', 9000);
+  submit(true);
+}
+
+/**
+ * PRD-74 §6.3: an attempt that was counted but left nothing behind. The set of questions is
+ * lost, so a fresh variant is drawn, every answer stays empty and the attempt is handed in:
+ * the LMS gets a zero «not passed» result and the package and the LMS record agree.
+ */
+function closeAttemptWithoutProgress() {
+  generateVariant();
+  state.answers = {};
+  if (typeof rebuildPageSequence === 'function') rebuildPageSequence();
+  state.phase = 'question';
+  showToast(
+    'Прогресс начатой попытки не найден. Попытка засчитана как использованная. ' +
+      'Использовано попыток: ' + getAttemptsUsed() + ' из ' + TEST_DATA.maxAttempts + '.',
+    'warn',
+    9000,
+  );
+  submit(true);
 }
 
 /**

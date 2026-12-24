@@ -10,15 +10,17 @@
  *
  * Книга результатов собирается той же ручкой, что выгрузка реестра (`POST /api/export/excel`),
  * с этим тестом в условиях: одна сборка — одни числа на обоих уровнях. Отчёт и матрица — ручки
- * психометрики с тем же фильтром и тем же правилом попыток, что у страницы.
+ * психометрики с тем же фильтром. Which attempt of a participant is exported is a condition of that
+ * filter too (delta 2026-12-11), so the window has no checkbox of its own for it.
  */
 import { useEffect, useState } from "react";
 import { Download } from "lucide-react";
 
 import { Banner, Button, Checkbox, ChoiceCard, ChoiceCardGroup, ModalDialog, Stack, Text } from "@skillum/ui-kit";
 
+import { pluralize } from "@/lib/i18n";
 import { fileNameOf } from "@/features/tests/export/save-as-dialog";
-import { filterToSearch, type RegistryFilter } from "../registry/filter-state";
+import { exportConditionsOf, filterToSearch, type RegistryFilter } from "../registry/filter-state";
 
 /** Что выгружается. */
 export type TestExportKind = "book" | "report" | "matrix";
@@ -34,7 +36,7 @@ const BOOK_SHEETS: Array<{ key: string; label: string; on: boolean }> = [
 const KINDS: Array<{ value: TestExportKind; label: string; description: string }> = [
   { value: "book", label: "Книга результатов (.xlsx)", description: "Отобранные прохождения и ответы на них" },
   { value: "report", label: "Психометрический отчёт (.xlsx)", description: "Показатели вопросов и теста по тем же прохождениям" },
-  { value: "matrix", label: "Матрица ответов (.xlsx)", description: "Участник × вопрос: 1, 0 или пусто — для своей обработки" },
+  { value: "matrix", label: "Матрица ответов (.xlsx)", description: "Прохождения по строкам, вопросы по столбцам: 1, 0 или пусто" },
 ];
 
 /** Свойства окна. */
@@ -47,7 +49,7 @@ export interface TestExportDialogProps {
   filter: RegistryFilter;
   /** Подписи условий для чипов — те же, что в полосе фильтра. */
   conditionLabels: string[];
-  /** Адрес ручки психометрики с фильтром и правилом попыток страницы. */
+  /** Адрес ручки психометрики с фильтром страницы. */
   psychometricsUrl: (path: string) => string;
 }
 
@@ -83,11 +85,6 @@ export function TestExportDialog({
   const [sheets, setSheets] = useState<Record<string, boolean>>(
     () => Object.fromEntries(BOOK_SHEETS.map((sheet) => [sheet.key, sheet.on])),
   );
-  /**
-   * «Только лучшая попытка участника» — правило отбора строк книги: перенесено из окна выгрузки
-   * реестра, которое вкладка «Прохождения» открывала до Э5.2, чтобы возможность не пропала.
-   */
-  const [bestOnly, setBestOnly] = useState(false);
   const [total, setTotal] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -123,22 +120,8 @@ export function TestExportDialog({
           credentials: "include",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            testIds: [testId],
-            groupIds: filter.groupIds,
-            sources: filter.sources,
-            outcomes: filter.outcomes,
-            formIds: filter.formIds,
-            snapshotIds: filter.snapshotIds,
-            organizations: filter.organizations,
-            units: filter.units,
-            positions: filter.positions,
-            // «Ошиблись на вопросе» — тоже условие отбора: без него книга шире названного числа.
-            wrongQuestionIds: filter.wrongQuestionIds ?? [],
-            dateFrom: filter.from ?? "",
-            dateTo: filter.to ?? "",
+            ...exportConditionsOf({ ...filter, testIds: [testId] }),
             includeSheets: sheets,
-            bestAttemptOnly: bestOnly,
-            bestAttemptCriteria: "percent",
           }),
         });
         await saveResponse(response, `${testTitle}.xlsx`);
@@ -187,7 +170,7 @@ export function TestExportDialog({
           size="sm"
           title={total === null
             ? "Считаем прохождения…"
-            : `Под условия подходит ${total} ${total === 1 ? "прохождение" : "прохождений"}`}
+            : `Под условия подходит ${total} ${pluralize(total, "прохождение", "прохождения", "прохождений")}`}
           description={conditionLabels.length > 0
             ? conditionLabels.join(" · ")
             : "Условий не задано — выгрузятся все прохождения теста"}
@@ -213,17 +196,6 @@ export function TestExportDialog({
               />
             ))}
           </Stack>
-        )}
-
-        {kind === "book" && (
-          // Отдельной группой после листов: это не лист, а правило отбора строк.
-          <Checkbox
-            size="s"
-            label="Только лучшая попытка участника"
-            description="Из нескольких попыток одного человека в книгу идёт одна — с лучшим результатом"
-            checked={bestOnly}
-            onChange={(event) => setBestOnly(event.target.checked)}
-          />
         )}
 
         {failed && <Banner tone="error" size="sm" title="Файл не собран" description={failed} />}

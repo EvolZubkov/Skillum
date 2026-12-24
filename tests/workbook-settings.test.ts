@@ -58,6 +58,9 @@ const ROUND_TRIP_SOURCE = {
   showAttemptsCount: false,
   skipReviewWhenComplete: true,
   closeSectionOnLeave: true,
+  requireAllAnsweredToFinish: true,
+  // PRD-74: the term an unfinished attempt waits for its learner, in hours.
+  attemptReturnTermHours: 72,
   copyProtection: false,
   protectionWatermark: true,
   protectionHideOnBlur: false,
@@ -203,6 +206,37 @@ describe("реестр листа «Настройки»", () => {
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain("Цвет фона");
     expect(draft.test.maxAttempts).toBe(3);
+  });
+
+  it("книга без строки PRD-73 настройку запрета завершения не трогает", () => {
+    const { draft, errors } = parseSettingsSheet([row("Максимум попыток", 3)]);
+    expect(errors).toEqual([]);
+    expect("requireAllAnsweredToFinish" in draft.test).toBe(false);
+  });
+
+  it("PRD-74: срок возврата - 0 снимает срок, значение вне диапазона зажимается, не целое - ошибка", () => {
+    const NAME = "Срок возврата к начатой попытке, часов";
+    expect(parseSettingsSheet([row(NAME, 72)]).draft.test.attemptReturnTermHours).toBe(72);
+    expect(parseSettingsSheet([row(NAME, 0)]).draft.test.attemptReturnTermHours).toBeNull();
+    // Книга не строже редактора: 9000 часов зажимается до года, а не отклоняется.
+    expect(parseSettingsSheet([row(NAME, 9000)]).draft.test.attemptReturnTermHours).toBe(8760);
+    const bad = parseSettingsSheet([row(NAME, "три дня")]);
+    expect(bad.errors).toHaveLength(1);
+    expect(bad.errors[0]).toContain(NAME);
+    expect("attemptReturnTermHours" in bad.draft.test).toBe(false);
+  });
+
+  it("PRD-74: срок возврата выгружается как есть, а пустой срок - как «0»", () => {
+    const NAME = "Срок возврата к начатой попытке, часов";
+    expect(cellOf(serializeSettingsRows({ attemptReturnTermHours: 72 }), NAME)).toBe("72");
+    expect(cellOf(serializeSettingsRows({ attemptReturnTermHours: null }), NAME)).toBe("0");
+    expect(cellOf(serializeSettingsRows({}), NAME)).toBe("0");
+  });
+
+  it("PRD-74: книга без строки срока возврата настройку не трогает", () => {
+    const { draft, errors } = parseSettingsSheet([row("Максимум попыток", 3)]);
+    expect(errors).toEqual([]);
+    expect("attemptReturnTermHours" in draft.test).toBe(false);
   });
 
   it("ошибка перечисления называет допустимые значения", () => {
@@ -383,6 +417,10 @@ describe("реестр листа «Настройки»", () => {
       skipReviewWhenComplete: true,
       // PRD-67: добавлен параметр листа; прежние книги без него настройку не трогают.
       closeSectionOnLeave: true,
+      // PRD-73: параметр листа добавлен; прежние книги без него настройку не трогают.
+      requireAllAnsweredToFinish: true,
+      // PRD-74: параметр листа добавлен; прежние книги без него настройку не трогают.
+      attemptReturnTermHours: 72,
       copyProtection: false,
       protectionWatermark: true,
       protectionHideOnBlur: false,

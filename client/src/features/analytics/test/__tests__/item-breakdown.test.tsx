@@ -11,6 +11,7 @@ import { termOrText } from "./term-text";
 function option(over: Partial<OptionRow> & Pick<OptionRow, "index" | "label">): OptionRow {
   return {
     correct: false,
+    count: 52,
     share: 0.2,
     bottomShare: 0.3,
     topShare: 0.1,
@@ -31,15 +32,19 @@ function view(over: Partial<ItemBreakdownView> = {}): ItemBreakdownView {
       difficulty: 0.41,
       correctedDifficulty: 0.21,
       itemRest: 0.34,
+      itemRestPassages: 268,
+      itemRestGap: null,
       discrimination: 0.38,
       declaredDifficulty: 60,
       timing: { medianMs: 48_000, q1Ms: 31_000, q3Ms: 82_000, measured: 244 },
     },
+    presentation: { presentations: 268, answers: 262, skipShare: 2.2, unknownPassages: 0 },
+    optionAnswers: 262,
     groups: { size: 72, share: 0.27, topDifficulty: 0.68, bottomDifficulty: 0.19 },
     options: [
-      option({ index: 0, label: "Проверка контрагента", correct: true, share: 0.41, bottomShare: 0.19, topShare: 0.68, restCorrelation: 0.34 }),
+      option({ index: 0, label: "Проверка контрагента", correct: true, count: 110, share: 0.42, bottomShare: 0.19, topShare: 0.68, restCorrelation: 0.34 }),
       option({ index: 1, label: "Согласование подарка", share: 0.34, bottomShare: 0.46, topShare: 0.21 }),
-      option({ index: 2, label: "Бумажный журнал", share: 0.01, bottomShare: 0.02, topShare: 0, restCorrelation: null, dead: true }),
+      option({ index: 2, label: "Бумажный журнал", count: 2, share: 0.008, bottomShare: 0.02, topShare: 0, restCorrelation: null, dead: true }),
     ],
     ...over,
   };
@@ -62,7 +67,7 @@ describe("ItemBreakdownPanel", () => {
     for (const term of [
       "Трудность", "С поправкой на угадывание", "Дискриминативность (r)", "Индекс дискриминации (D)",
       "Сложность: задана → по ответам", "Время, медиана",
-      "Выбрали", "Слабые 27 %", "Сильные 27 %", "Корреляция с остатком", "Качество варианта",
+      "Выбрали", "Слабые 27 %", "Сильные 27 %", "Корреляция с баллом теста", "Качество варианта",
     ]) {
       const label = screen.getByText(termOrText(term));
       const tip = label.closest("[aria-describedby]");
@@ -144,18 +149,26 @@ describe("ItemBreakdownPanel", () => {
     expect(screen.getByText(termOrText("12 вариантов, ожидание 0,08"))).toBeTruthy();
   });
 
-  it("подзаголовок — «Тема · подтема · N наблюдений» (эскиз)", () => {
+  it("подзаголовок — тема, подтема, предъявления и ответы (эскиз)", () => {
     render(<ItemBreakdownPanel
       view={view({ topicName: "Право и комплаенс", tags: ["Антикоррупция"] })}
       onBack={() => {}}
     />);
-    expect(screen.getByText(termOrText("Право и комплаенс · Антикоррупция · 268 наблюдений"))).toBeTruthy();
+    expect(screen.getByText(termOrText("Право и комплаенс · Антикоррупция · 268 предъявлений, 262 ответа"))).toBeTruthy();
     expect(screen.getByText(termOrText("Ко всем вопросам"))).toBeTruthy();
   });
 
-  it("без подтем в подзаголовке только тема и число наблюдений", () => {
+  it("состав выдачи неизвестен у части прохождений — в подзаголовке «не меньше»", () => {
+    render(<ItemBreakdownPanel
+      view={view({ topicName: "Право", presentation: { presentations: 268, answers: 262, skipShare: null, unknownPassages: 5 } })}
+      onBack={() => {}}
+    />);
+    expect(screen.getByText(termOrText("Право · не меньше 268 предъявлений, 262 ответа"))).toBeTruthy();
+  });
+
+  it("без подтем в подзаголовке только тема и числа", () => {
     render(<ItemBreakdownPanel view={view({ topicName: "Право и комплаенс", tags: [] })} onBack={() => {}} />);
-    expect(screen.getByText(termOrText("Право и комплаенс · 268 наблюдений"))).toBeTruthy();
+    expect(screen.getByText(termOrText("Право и комплаенс · 268 предъявлений, 262 ответа"))).toBeTruthy();
   });
 
   it.each([
@@ -165,12 +178,32 @@ describe("ItemBreakdownPanel", () => {
     [0.95, "слишком лёгкий · приемлемо: 0,20 — 0,80"],
   ])("подпись трудности %s — «%s» (FR-13)", (p, caption) => {
     render(<ItemBreakdownPanel view={view({ item: { ...view().item, difficulty: p } })} onBack={() => {}} />);
-    expect(screen.getByText(termOrText(caption))).toBeTruthy();
+    expect(screen.getByText(`${caption} · N = 268`)).toBeTruthy();
   });
 
-  it("подпись дискриминативности (r) — как в эскизе", () => {
-    render(<ItemBreakdownPanel view={view()} onBack={() => {}} />);
-    expect(screen.getByText(termOrText("корреляция вопрос-остаток · хорошо от 0,30"))).toBeTruthy();
+  it("плитка дискриминативности (r) называет тему и N", () => {
+    render(<ItemBreakdownPanel view={view({ topicName: "Право и комплаенс" })} />);
+    expect(screen.getByText("в теме «Право и комплаенс» · N = 268 · хорошо от 0,30")).toBeTruthy();
+  });
+
+  it("дискриминативности нет: прочерк с причиной, индекс D посчитан", () => {
+    render(<ItemBreakdownPanel view={view({
+      item: { ...view().item, itemRest: null, itemRestPassages: 0, itemRestGap: "shortTopic" },
+    })} />);
+    expect(screen.getByText("не считается: в теме выдают меньше 3 вопросов")).toBeTruthy();
+    expect(screen.getByText("0,38")).toBeTruthy();
+  });
+
+  it("варианты: число с долей от ответов, в подписи — ответы и предъявления", () => {
+    render(<ItemBreakdownPanel view={view()} />);
+    expect(screen.getByText("110 (42 %)")).toBeTruthy();
+    expect(screen.getByText("2 (< 1 %)")).toBeTruthy();
+    expect(screen.getByText("Сколько раз выбрали каждый вариант и как выбор связан с баллом · 262 ответа из 268 предъявлений")).toBeTruthy();
+  });
+
+  it("порог вариантов — по ответам, а не по предъявлениям", () => {
+    render(<ItemBreakdownPanel view={view({ optionAnswers: 7 })} minObservations={10} />);
+    expect(screen.getByText(/Собрано 7 — нужно ещё 3/)).toBeTruthy();
   });
 
   it.each([
@@ -182,7 +215,7 @@ describe("ItemBreakdownPanel", () => {
     [-0.14, "дефект: ниже 0"],
   ])("индекс D %s печатает полосу «%s» (FR-14)", (d, band) => {
     render(<ItemBreakdownPanel view={view({ item: { ...view().item, discrimination: d } })} onBack={() => {}} />);
-    expect(screen.getByText(`крайние четверти, 27 % · ${band}`)).toBeTruthy();
+    expect(screen.getByText(`по баллу всего теста · ${band}`)).toBeTruthy();
   });
 
   it("время — медиана, размах и число наблюдений с временем (FR-34)", () => {
@@ -190,9 +223,9 @@ describe("ItemBreakdownPanel", () => {
     expect(screen.getByText(termOrText("половина ответов 0:31 — 1:22 · 244 наблюдения"))).toBeTruthy();
   });
 
-  it("заголовок «Корреляция с остатком» держит предлог при слове", () => {
+  it("заголовок «Корреляция с баллом теста» держит предлог при слове", () => {
     render(<ItemBreakdownPanel view={view()} onBack={() => {}} />);
-    expect(screen.getByText(termOrText("Корреляция с остатком")).textContent).toBe("Корреляция с остатком");
+    expect(screen.getByText(termOrText("Корреляция с баллом теста")).textContent).toBe("Корреляция с\u00a0баллом теста");
   });
 
   it("у задания без заданной сложности плитка говорит «не задана», расхождение не считается (Э4а)", () => {
@@ -209,14 +242,21 @@ describe("ItemBreakdownPanel", () => {
 
   it("мало наблюдений — плитки «мало данных» со счётом, варианты — пустым состоянием (Э4а)", () => {
     render(<ItemBreakdownPanel
-      view={view({ item: { ...view().item, observations: 6, difficulty: null, itemRest: null, discrimination: null } })}
+      view={view({
+        optionAnswers: 6,
+        item: {
+          ...view().item, observations: 6, difficulty: null, discrimination: null,
+          itemRest: null, itemRestPassages: 6, itemRestGap: "fewPassages",
+        },
+      })}
       minObservations={10}
     />);
 
     // Трудность, поправка на угадывание, r и D — все ниже своих порогов.
     expect(screen.getAllByText(termOrText("мало данных")).length).toBe(4);
     expect(screen.getAllByText(termOrText("нужно ещё 4 наблюдения · собрано 6")).length).toBe(2);
-    expect(screen.getAllByText(termOrText("нужно ещё 24 наблюдения · собрано 6")).length).toBe(2);
+    expect(screen.getByText(termOrText("нужно ещё 24 наблюдения · собрано 6"))).toBeTruthy();
+    expect(screen.getByText("N = 6, нужно 30 прохождений")).toBeTruthy();
     expect(screen.getByText(termOrText(/Собрано 6 — нужно ещё 4/))).toBeTruthy();
   });
 

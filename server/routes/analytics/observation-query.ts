@@ -14,7 +14,7 @@
  * into a filter.
  */
 import type { Request } from "express";
-import { attemptPickFromQuery, type AttemptPick } from "@shared/analytics/attempt-pick";
+import { attemptPickFromQuery, DEFAULT_ATTEMPT_PICK, isAttemptPick } from "@shared/analytics/attempt-pick";
 
 import type {
   ObservationFilter,
@@ -47,6 +47,8 @@ export interface ObservationConditions {
   units?: readonly string[];
   positions?: readonly string[];
   wrongQuestionIds?: readonly string[];
+  /** Attempt rule (PRD-66 FR-51); «all» and junk create no condition. */
+  attempts?: string;
   /** Period start, `YYYY-MM-DD`. */
   from?: string;
   /** Period end, `YYYY-MM-DD`, inclusive. */
@@ -134,6 +136,10 @@ export function buildObservationFilter(conditions: ObservationConditions): Obser
   const wrongQuestionIds = clean(conditions.wrongQuestionIds);
   const from = dateOf(conditions.from, "start");
   const to = dateOf(conditions.to, "end");
+  // «Every attempt» is the absence of a condition: it must not reach the filter and narrow it.
+  const attempts = isAttemptPick(conditions.attempts) && conditions.attempts !== "all"
+    ? conditions.attempts
+    : undefined;
 
   return {
     ...(testIds.length ? { testIds } : {}),
@@ -146,6 +152,7 @@ export function buildObservationFilter(conditions: ObservationConditions): Obser
     ...(wrongQuestionIds.length ? { wrongQuestionIds } : {}),
     ...(sources.length ? { sources } : {}),
     ...(outcomes.length ? { outcomes } : {}),
+    ...(attempts ? { attempts } : {}),
     ...(from ? { from } : {}),
     ...(to ? { to } : {}),
   };
@@ -169,6 +176,7 @@ export function conditionsFromQuery(query: Request["query"]): ObservationConditi
     positions: repeatedOf(query.position),
     // FR-17: «ошиблись на вопросе» — the jump from a question row of the test analytics.
     wrongQuestionIds: listOf(query.wrongQuestionId),
+    attempts: attemptPickFromQuery(query, DEFAULT_ATTEMPT_PICK),
     from: typeof query.from === "string" ? query.from : undefined,
     to: typeof query.to === "string" ? query.to : undefined,
   };
@@ -195,39 +203,25 @@ export function conditionsFromBody(body: unknown): ObservationConditions {
     units: stringsOf(b.units),
     positions: stringsOf(b.positions),
     wrongQuestionIds: stringsOf(b.wrongQuestionIds),
+    attempts: typeof b.attempts === "string" ? b.attempts : undefined,
     from: typeof b.dateFrom === "string" ? b.dateFrom : undefined,
     to: typeof b.dateTo === "string" ? b.dateTo : undefined,
   };
 }
 
 /**
- * Conditions of the test page for one test — the reading psychometrics has always used.
+ * Conditions of the test page for one test — ONE reading for every tab of the page.
  *
- * The test comes from the route, not from the address. The outcome condition and «ошиблись на
- * вопросе» are not read: the test page does not offer them, and psychometrics computed over
- * only the failed passages would be a different statistic, not a narrower one.
+ * The test comes from the route, not from the address. Every other condition is read: the page
+ * shows a chip for each of them, and a number that ignores a visible chip is wrong. The attempt
+ * rule is one of them (PRD-66 FR-51); `loadObservations` applies it in its place among the rest.
  *
  * @param req request whose query carries the page filter
  * @param testId the test of the route
- * @param attemptsByDefault what an absent `attempts` (and legacy `firstAttemptOnly`) means
- * @returns the filter and which attempt of each participant to keep (PRD-66 FR-51)
+ * @returns the filter of the page inside the test
  */
-export function readTestFilterQuery(
-  req: Request,
-  testId: string,
-  attemptsByDefault: AttemptPick,
-): { filter: ObservationFilter; attempts: AttemptPick } {
-  const attempts = attemptPickFromQuery(req.query, attemptsByDefault);
-  const conditions = conditionsFromQuery(req.query);
-  return {
-    attempts,
-    filter: buildObservationFilter({
-      ...conditions,
-      testIds: [testId],
-      outcomes: [],
-      wrongQuestionIds: [],
-    }),
-  };
+export function readTestFilterQuery(req: Request, testId: string): ObservationFilter {
+  return buildObservationFilter({ ...conditionsFromQuery(req.query), testIds: [testId] });
 }
 
 /**
@@ -243,5 +237,5 @@ export function readTestFilterQuery(
  */
 export function narrowsSelection(filter: ObservationFilter): boolean {
   return Object.entries(filter).some(([key, value]) =>
-    key !== "testIds" && value !== undefined && !(Array.isArray(value) && value.length === 0));
+    key !== "testIds" && !(key === "attempts" && value === "all") && value !== undefined && !(Array.isArray(value) && value.length === 0));
 }

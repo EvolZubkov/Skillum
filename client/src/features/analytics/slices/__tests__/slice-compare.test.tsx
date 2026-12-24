@@ -1,71 +1,104 @@
 /**
  * @module features/analytics/slices/__tests__/slice-compare
- * @description PRD-56 FR-07, FR-07a, FR-07g: режим сравнения срезов.
+ * @description PRD-56 FR-07: comparison of slices, «Результат и темы» (wireframe
+ * approved/analytics-slices-compare.html).
  *
- * Сравнение — отдельный режим с ЯВНО названными срезами: их имена стоят в заголовках столбцов,
- * и читателю не приходится держать в голове, что с чем сравнивается. Отсюда два правила,
- * которые здесь и проверяются: «Разница» появляется только при двух срезах и только у ДОЛЕЙ,
- * а сравнивать можно не больше четырёх.
+ * The choice of slices is one request, the comparison of the chosen ones is another. What is
+ * checked here is what a reader sees in the four cards: people in the totals, passages in the plot,
+ * the summary and the matrices; the same topics open in the plot and in the summary; «мало данных»
+ * decided row by row.
  */
+import { useState } from "react";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { summariseSpread } from "@shared/analytics/spread";
 
-import { SliceCompare } from "../slice-compare";
+import { SliceCompare, type SliceCompareProps } from "../slice-compare";
+import { useSliceTones } from "../use-slice-tones";
 
+/** What the list of slices answers with: the choice and the volume of each. */
+const available = (id: string, name: string, conditions: Record<string, unknown> = {}) => ({
+  id, name, conditions, started: 20, completed: 18, passed: 15, participants: 18,
+  passRate: 83, avgPercent: 78, enoughData: true,
+});
 const SLICES = [
-  {
-    id: "whole", name: "Тест целиком", conditions: {},
-    started: 40, completed: 36, passed: 27, participants: 36,
-    passRate: 75, avgPercent: 71, enoughData: true,
-  },
-  {
-    id: "s1", name: "Розница", conditions: { groupIds: ["g1"] },
-    started: 20, completed: 18, passed: 15, participants: 18,
-    passRate: 83, avgPercent: 78, enoughData: true,
-    topics: [
-      { topicId: "t1", topicName: "Финансы", correctShare: 81, inSample: 18 },
-      { topicId: "t2", topicName: "Право", correctShare: 55, inSample: 18 },
-    ],
-  },
-  {
-    id: "s2", name: "Отдел продаж", conditions: { groupIds: ["g2"] },
-    started: 22, completed: 20, passed: 12, participants: 20,
-    passRate: 60, avgPercent: 64, enoughData: true,
-    topics: [
-      { topicId: "t1", topicName: "Финансы", correctShare: 64, inSample: 20 },
-      // Темы «Право» у этого среза нет: вопросы не выпали. Ячейка обязана сказать прочерк.
-      { topicId: "t3", topicName: "Логистика", correctShare: 70, inSample: 20 },
-    ],
-  },
-  {
-    id: "s3", name: "Логистика", conditions: { groupIds: ["g3"] },
-    started: 14, completed: 12, passed: 8, participants: 12,
-    passRate: 67, avgPercent: 69, enoughData: true,
-  },
-  {
-    id: "s4", name: "Подрядчики", conditions: { groupIds: ["g4"] },
-    started: 16, completed: 15, passed: 9, participants: 15,
-    passRate: 60, avgPercent: 62, enoughData: true,
-  },
+  available("whole", "Тест целиком"),
+  available("s1", "Розница", { groupIds: ["g1"] }),
+  available("s2", "Офис", { groupIds: ["g2"] }),
+  available("s3", "Склад", { groupIds: ["g3"] }),
+  available("s4", "Подрядчики", { groupIds: ["g4"] }),
 ];
 
+/** Result of a measure: every passage has the same percent unless a list is given. */
+const measure = (values: number | number[], n = 20, max = 20) => {
+  const percents = Array.isArray(values) ? values : Array<number>(n).fill(values);
+  return {
+    percents: summariseSpread(percents),
+    points: summariseSpread(percents.map(value => (value / 100) * max)),
+    maxPoints: percents.length ? { min: max, max } : null,
+  };
+};
+
+/** One compared slice: «Право» with two subtopics and «Логистика» without any. */
+const compared = (id: string, name: string, total: number, law: number, over: Record<string, unknown> = {}) => ({
+  id, name, conditions: {}, participants: 42, passedParticipants: 40,
+  total: measure(total, 20, 50),
+  topics: [
+    { topicId: "law", ...measure(law), subtopics: [
+      { name: "Договоры", ...measure(law - 10, 20, 8) }, { name: "Персональные данные", ...measure(law + 10, 20, 12) },
+    ] },
+    { topicId: "log", ...measure(75, 20, 10), subtopics: [] },
+  ],
+  ...over,
+});
+
+const COMPARISON = {
+  minObservations: 10, adaptive: false, passCriterion: true, threshold: 70,
+  differenceColors: { higher: "#0891B2", lower: "#C98A1B" },
+  rows: [
+    { topicId: "law", topicName: "Право", threshold: 60, subtopics: ["Договоры", "Персональные данные"] },
+    { topicId: "log", topicName: "Логистика", threshold: null, subtopics: [] },
+  ],
+  slices: [compared("s1", "Розница", 80, 70), compared("s2", "Офис", 72, 58), compared("s3", "Склад", 55, 69)],
+};
+
+let comparison: typeof COMPARISON & Record<string, unknown>;
+let list: unknown[];
+let fetchMock: ReturnType<typeof vi.fn>;
+
 beforeEach(() => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
-    ok: true,
-    json: async () => ({ slices: SLICES, minObservations: 10 }),
-  }));
+  comparison = COMPARISON;
+  list = SLICES;
+  fetchMock = vi.fn().mockImplementation(async (url: string) => {
+    const query = new URL(url, "http://x").searchParams;
+    if (!url.includes("/slices/compare")) return { ok: true, json: async () => ({ slices: list, minObservations: 10 }) };
+    const ids = query.getAll("sliceId");
+    return {
+      ok: true,
+      json: async () => ({
+        ...comparison,
+        slices: ids.flatMap(id => comparison.slices.find(slice => slice.id === id) ?? []),
+      }),
+    };
+  });
+  vi.stubGlobal("fetch", fetchMock);
 });
 
 afterEach(() => vi.unstubAllGlobals());
 
-/**
- * Выбрать срез в очередном слоте сравнения.
- *
- * Слоты устроены как в эскизе (состояние `compare`): в каждом свой список сохранённых срезов,
- * а новый слот добавляется плиткой «+ Добавить срез». Поэтому выбор — это «открыть список
- * последнего слота и взять в нём срез», а не нажатие кнопки с именем.
- */
+/** The comparison with the selection held the way the tab holds it. */
+function Compare({ initial = [null], ...rest }: { initial?: Array<string | null> } & Partial<SliceCompareProps>) {
+  const [slots, setSlots] = useState(initial);
+  return (
+    <SliceCompare
+      testId="test1" attempts="all" heading={<h2>Сравнение срезов</h2>} onOpenDelivery={vi.fn()} {...rest}
+      slots={slots} onSlotsChange={setSlots} tones={useSliceTones(slots)}
+    />
+  );
+}
+
+/** Choose a slice in the last empty slot. */
 async function pick(name: string) {
   // Доступное имя кнопке списка даёт ПОДПИСЬ поля, а не выбранное значение, поэтому пустой
   // слот отличается по тексту внутри неё.
@@ -75,40 +108,92 @@ async function pick(name: string) {
   await userEvent.click(await screen.findByRole("option", { name }));
 }
 
-/** Добавить пустой слот — для срезов со второго и далее. */
+/** Add an empty slot. */
 async function addSlot() {
   await userEvent.click(screen.getByRole("button", { name: "+ Добавить срез" }));
 }
 
-describe("SliceCompare", () => {
-  // FR-07: доли верных ПО ТЕМАМ — ради них сравнение и затевают. Тема, которой у одного из
-  // срезов не было, не прячется: прочерк говорит «этих вопросов здесь не выпало».
-  it("сопоставляет доли верных по темам и считает разницу только там, где есть обе", async () => {
-    render(<SliceCompare testId="test1" />);
+/** A card by its title. */
+async function card(title: string): Promise<HTMLElement> {
+  return (await screen.findByText(title, { selector: ".ou-card__title" })).closest<HTMLElement>(".ou-card")!;
+}
 
-    await pick("Розница");
+/** Text of the cells of the row whose first cell starts with the name. */
+function cells(scope: HTMLElement, name: string | RegExp): string[] {
+  const row = within(scope).getAllByRole("row").find(item => {
+    const text = item.querySelector("td")?.textContent ?? "";
+    return typeof name === "string" ? text.startsWith(name) : name.test(text);
+  });
+  return [...(row?.querySelectorAll("td") ?? [])].slice(1).map(cell => (cell.textContent ?? "").replace(/\u00a0/g, " "));
+}
+
+describe("SliceCompare — выбор срезов", () => {
+  it("asks for the comparison of the chosen slices in the order they were chosen", async () => {
+    render(<Compare />);
+    await pick("Офис");
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/slices/compare"))).toBe(false);
     await addSlot();
-    await pick("Отдел продаж");
+    await pick("Розница");
 
-    // Доли по темам вынесены отдельной таблицей: единица счёта у них другая — доля ОТВЕТОВ,
-    // а не прохождений (эскиз, состояние compare).
-    expect(screen.getByText("Доля верных ответов")).toBeTruthy();
+    const totals = await card("Итоги прохождения");
+    expect(within(totals).getAllByRole("columnheader").map(cell => cell.textContent)).toEqual(["Показатель", "Офис", "Розница"]);
+    const url = fetchMock.mock.calls.map(([value]) => String(value)).find(value => value.includes("/slices/compare"))!;
+    expect(new URLSearchParams(url.split("?")[1]).getAll("sliceId")).toEqual(["s2", "s1"]);
+  });
 
-    const financeRow = screen.getByText("Финансы").closest("tr")!;
-    expect(within(financeRow).getByText("81 %")).toBeTruthy();
-    expect(within(financeRow).getByText("64 %")).toBeTruthy();
-    expect(within(financeRow).getByText("+17 п.п.")).toBeTruthy();
+  it("with one slice asks for the second one", async () => {
+    render(<Compare initial={["s1", null]} />);
 
-    // «Право» есть только у одного среза: разницы нет, и выдумывать её не из чего.
-    const lawRow = screen.getByText("Право").closest("tr")!;
-    expect(within(lawRow).getByText("55 %")).toBeTruthy();
-    expect(within(lawRow).getAllByText("—").length).toBe(2);
+    expect(await screen.findByText("Выберите второй срез")).toBeTruthy();
+    expect(screen.queryByText("Итоги прохождения")).toBeNull();
+  });
+
+  // FR-07v: a slice deleted on the list may still sit in a slot of the tab. The slot must read
+  // «— не выбран —» rather than keep an id nobody can see, and the comparison must not ask for it.
+  it("shows a slot of a deleted slice as empty and does not compare it", async () => {
+    list = SLICES.filter(slice => slice.id !== "s2");
+    render(<Compare initial={["s1", "s2"]} />);
+
+    expect(await screen.findByText("Выберите второй срез")).toBeTruthy();
+    const triggers = screen.getAllByRole("button", { name: /Сохранённый срез/ });
+    expect(triggers[1].textContent).toContain("— не выбран —");
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/slices/compare"))).toBe(false);
+  });
+
+  it("tells where slices come from when there is nothing to compare with", async () => {
+    list = [SLICES[0]];
+    render(<Compare initial={["whole", null]} />);
+
+    expect(await screen.findByText("Сохранённых срезов пока нет")).toBeTruthy();
+  });
+
+  it("keeps the colour of a slice when its neighbour is removed", async () => {
+    render(<Compare initial={["s1", "s2", "s3"]} />);
+    const tones = (scope: HTMLElement) => [...scope.querySelectorAll("thead .tb-slice-name__dot")]
+      .map(dot => dot.className.match(/series--(\d)/)![1]);
+    expect(tones(await card("Итоги прохождения"))).toEqual(["1", "2", "3"]);
+
+    await userEvent.click(screen.getAllByRole("button", { name: "Убрать" })[0]);
+
+    await waitFor(async () => expect(tones(await card("Итоги прохождения"))).toEqual(["2", "3"]));
+    const plot = await card("Распределение результатов");
+    expect([...plot.querySelectorAll("tbody tr:first-child svg g")].map(g => g.getAttribute("class")))
+      .toEqual(["ou-boxplot__series--2", "ou-boxplot__series--3"]);
+  });
+
+  it("says that the comparison failed", async () => {
+    fetchMock.mockImplementation(async (url: string) => (url.includes("/slices/compare")
+      ? { ok: false, status: 500 }
+      : { ok: true, json: async () => ({ slices: list }) }));
+    render(<Compare initial={["s1", "s2"]} />);
+
+    expect(await screen.findByText("Не удалось сравнить срезы. Обновите страницу.")).toBeTruthy();
   });
 
   // FR-07f: имя срезу даёт автор, и оно может обещать не то, что срез считает, — поэтому
   // условия видны и в слоте, и подписью под именем столбца.
   it("показывает условия выбранного среза", async () => {
-    render(<SliceCompare testId="test1" />);
+    render(<Compare />);
 
     await pick("Тест целиком");
 
@@ -117,50 +202,10 @@ describe("SliceCompare", () => {
     expect(screen.getByRole("button", { name: "Убрать" })).toBeTruthy();
   });
 
-  it("называет сравниваемые срезы в заголовках столбцов", async () => {
-    render(<SliceCompare testId="test1" />);
-
-    await pick("Розница");
-    await addSlot();
-    await pick("Отдел продаж");
-
-    const table = screen.getAllByRole("table")[0];
-    expect(within(table).getByText("Розница")).toBeTruthy();
-    expect(within(table).getByText("Отдел продаж")).toBeTruthy();
-  });
-
-  it("показывает «Разницу» при двух срезах и только у долей", async () => {
-    render(<SliceCompare testId="test1" />);
-
-    await pick("Розница");
-    await addSlot();
-    await pick("Отдел продаж");
-
-    const table = screen.getAllByRole("table")[0];
-    expect(within(table).getByText("Разница")).toBeTruthy();
-    // Доли: 83 − 60 = 23 п.п., 78 − 64 = 14 п.п.
-    expect(within(table).getByText("+23 п.п.")).toBeTruthy();
-    expect(within(table).getByText("+14 п.п.")).toBeTruthy();
-    // Объёмы не вычитаются: разница чисел говорит о размере группы, а не о качестве.
-    expect(within(table).queryByText("−2")).toBeNull();
-  });
-
-  it("убирает «Разницу», когда срезов становится три", async () => {
-    render(<SliceCompare testId="test1" />);
-
-    await pick("Розница");
-    await addSlot();
-    await pick("Отдел продаж");
-    await addSlot();
-    await pick("Логистика");
-
-    expect(within(screen.getAllByRole("table")[0]).queryByText("Разница")).toBeNull();
-  });
-
   it("не даёт сравнивать больше четырёх срезов и говорит почему", async () => {
-    render(<SliceCompare testId="test1" />);
+    render(<Compare />);
 
-    for (const name of ["Розница", "Отдел продаж", "Логистика", "Подрядчики"]) {
+    for (const name of ["Розница", "Офис", "Склад", "Подрядчики"]) {
       await pick(name);
       await addSlot();
     }
@@ -171,82 +216,10 @@ describe("SliceCompare", () => {
     expect(screen.getByText(/Сравнивают не больше четырёх/i)).toBeTruthy();
   });
 
-  it("сравнивает с тестом целиком тем же механизмом (FR-07a)", async () => {
-    render(<SliceCompare testId="test1" />);
-
-    await pick("Тест целиком");
-    await addSlot();
-    await pick("Розница");
-
-    const table = screen.getAllByRole("table")[0];
-    expect(within(table).getByText("Тест целиком")).toBeTruthy();
-  });
-
-  it("ничего не сравнивает, пока срезы не выбраны", async () => {
-    render(<SliceCompare testId="test1" />);
-
-    await waitFor(() => expect(screen.getByText(/Выберите срезы/i)).toBeTruthy());
-    expect(screen.queryByRole("table")).toBeNull();
-  });
-
-  it("не считает разницу там, где у среза мало данных", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        slices: [
-          SLICES[1],
-          { ...SLICES[2], passRate: null, avgPercent: null, enoughData: false, completed: 4 },
-        ],
-        minObservations: 10,
-      }),
-    }));
-
-    render(<SliceCompare testId="test1" />);
-
-    await pick("Розница");
-    await addSlot();
-    await pick("Отдел продаж");
-
-    expect(screen.getAllByText(/мало данных/i).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/п\.п\./)).toBeNull();
-  });
-  // FR-07b: набранный отбор сравнивается НАРАВНЕ с сохранёнными срезами. Сохранение нужно,
-  // когда срезом будут пользоваться и завтра, а вопрос «чем эти хуже тех» живёт одну минуту.
-  it("сравнивает набранный отбор, не требуя сохранять его срезом", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        slices: [
-          { ...SLICES[0], id: "adhoc", name: "Текущий отбор", conditions: { outcomes: ["failed"] } },
-          ...SLICES,
-        ],
-        minObservations: 10,
-      }),
-    });
-    vi.stubGlobal("fetch", fetchMock);
-
-    render(<SliceCompare testId="test1" adhoc={{ outcomes: ["failed"] }} />);
-
-    // Условия уходят на сервер: срез считается тем же кодом, что сохранённый (FR-25).
-    await waitFor(() => expect(
-      fetchMock.mock.calls.some(call => String(call[0]).includes("conditions=")),
-    ).toBe(true));
-    // Слот занят сразу: пришли сюда именно за этим сравнением, и выбирать нечего.
-    // Имя встречается дважды — в слоте и в заголовке столбца, — что само по себе и есть
-    // ответ: отбор попал и в выбор, и в таблицу.
-    expect((await screen.findAllByText("Текущий отбор")).length).toBeGreaterThan(1);
-  });
-
   // Срез, отправленный в сравнение из строки списка, приходит со своим именем: колонка
   // «Текущий отбор» заставила бы гадать, какую строку сюда принесли.
   it("передаёт имя временного среза, чтобы колонка звалась по нему", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ slices: SLICES, minObservations: 10 }),
-    });
-    vi.stubGlobal("fetch", fetchMock);
-
-    render(<SliceCompare testId="test1" adhoc={{ groupIds: ["g1"] }} adhocName="Розница" />);
+    render(<Compare adhoc={{ groupIds: ["g1"] }} adhocName="Розница" />);
 
     await waitFor(() => expect(
       fetchMock.mock.calls.some(call => String(call[0]).includes("conditionsName=%D0%A0%D0%BE%D0%B7%D0%BD%D0%B8%D1%86%D0%B0")),
@@ -256,19 +229,12 @@ describe("SliceCompare", () => {
   // Окно правки условий тест не показывает, и срез без теста перестал бы быть выборкой
   // одного теста: тест обязан пережить правку, как и вариант с версией.
   it("правка условий в слоте сохраняет тест среза", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        slices: [
-          SLICES[0],
-          { ...SLICES[1], conditions: { testIds: ["test1"], groupIds: ["g1"] } },
-        ],
-        minObservations: 10,
-      }),
-    });
-    vi.stubGlobal("fetch", fetchMock);
+    list = [
+      SLICES[0],
+      { ...SLICES[1], conditions: { testIds: ["test1"], groupIds: ["g1"] } },
+    ];
 
-    render(<SliceCompare testId="test1" />);
+    render(<Compare />);
     await pick("Розница");
     await userEvent.click(screen.getByRole("button", { name: "Изменить условия" }));
     await userEvent.click(await screen.findByRole("button", { name: "Применить" }));
@@ -282,19 +248,12 @@ describe("SliceCompare", () => {
   });
 
   it("правка условий в слоте не теряет оргусловия (FR-06b)", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        slices: [
-          SLICES[0],
-          { ...SLICES[1], conditions: { testIds: ["test1"], positions: ["Кладовщик"] } },
-        ],
-        minObservations: 10,
-      }),
-    });
-    vi.stubGlobal("fetch", fetchMock);
+    list = [
+      SLICES[0],
+      { ...SLICES[1], conditions: { testIds: ["test1"], positions: ["Кладовщик"] } },
+    ];
 
-    render(<SliceCompare testId="test1" />);
+    render(<Compare />);
     await pick("Розница");
     await userEvent.click(screen.getByRole("button", { name: "Изменить условия" }));
     await userEvent.click(await screen.findByRole("button", { name: "Применить" }));
@@ -310,7 +269,7 @@ describe("SliceCompare", () => {
   // Править условия можно у СОХРАНЁННОГО среза: «тест целиком» условий не имеет, а набранный
   // отбор правится там, где набран, — в фильтре реестра.
   it("предлагает правку условий только сохранённому срезу", async () => {
-    render(<SliceCompare testId="test1" />);
+    render(<Compare />);
 
     await pick("Тест целиком");
     expect(screen.queryByRole("button", { name: "Изменить условия" })).toBeNull();
@@ -318,5 +277,190 @@ describe("SliceCompare", () => {
     await addSlot();
     await pick("Розница");
     expect(screen.getByRole("button", { name: "Изменить условия" })).toBeTruthy();
+  });
+});
+
+describe("SliceCompare — «Итоги прохождения»", () => {
+  it("counts people; the share appears from the minimum of observations", async () => {
+    comparison = { ...COMPARISON, slices: [
+      COMPARISON.slices[0],
+      compared("s2", "Офис", 70, 60, { participants: 6, passedParticipants: 6 }),
+      compared("s3", "Склад", 70, 60, { participants: 0, passedParticipants: null }),
+    ] };
+    render(<Compare initial={["s1", "s2", "s3"]} />);
+
+    const totals = await card("Итоги прохождения");
+    expect(cells(totals, "Участников с результатом")).toEqual(["42", "6", "0"]);
+    expect(cells(totals, "Успешно прошли")).toEqual(["40 из 42 (95,2 %)", "6 из 6", "—"]);
+  });
+
+  it("has no line of those who passed without a pass criterion", async () => {
+    comparison = { ...COMPARISON, passCriterion: false, threshold: null as never };
+    render(<Compare initial={["s1", "s2"]} />);
+
+    const totals = await card("Итоги прохождения");
+    expect(within(totals).queryByText(/Успешно/)).toBeNull();
+  });
+});
+
+describe("SliceCompare — «Распределение результатов»", () => {
+  it("draws the test and the topics, every row with a threshold of its own", async () => {
+    render(<Compare initial={["s1", "s2"]} />);
+
+    const plot = await card("Распределение результатов");
+    const rows = within(plot).getAllByRole("row").slice(1);
+    expect(rows.map(row => row.querySelector("td")!.textContent)).toEqual(["Итог по тесту", "Право", "Логистика"]);
+    expect(rows.map(row => row.querySelector(".ou-boxplot__threshold")?.getAttribute("x1"))).toEqual(["70%", "60%", undefined]);
+    expect([...plot.querySelectorAll(".ou-boxplot__tick")].map(tick => tick.textContent)).toHaveLength(5);
+    expect(within(plot).getByText("порог")).toBeTruthy();
+  });
+
+  it("opens a topic in the plot and in the summary together", async () => {
+    render(<Compare initial={["s1", "s2"]} />);
+    const plot = await card("Распределение результатов");
+    const summary = await card("Сводные показатели по группам");
+
+    await userEvent.click(within(plot).getByRole("button", { name: "Развернуть: Право" }));
+    expect(within(plot).getByText("Договоры")).toBeTruthy();
+    expect(within(summary).getByText("Договоры")).toBeTruthy();
+
+    await userEvent.click(within(plot).getByRole("button", { name: "Свернуть темы" }));
+    expect(within(summary).queryByText("Договоры")).toBeNull();
+    await userEvent.click(within(plot).getByRole("button", { name: "Развернуть темы" }));
+    expect(within(summary).getByText("Персональные данные")).toBeTruthy();
+    // A subtopic is judged by the threshold of its topic.
+    const subtopic = within(plot).getByText("Договоры").closest("tr")!;
+    expect(subtopic.querySelector(".ou-boxplot__threshold")?.getAttribute("x1")).toBe("60%");
+  });
+
+  it("keeps the line of a slice without passages", async () => {
+    comparison = { ...COMPARISON, slices: [
+      COMPARISON.slices[0], compared("s2", "Офис", 0, 0, { total: measure([]), topics: [] }),
+    ] };
+    render(<Compare initial={["s1", "s2"]} />);
+
+    expect(within(await card("Распределение результатов")).getAllByText("нет прохождений")).toHaveLength(3);
+  });
+});
+
+describe("SliceCompare — «Сводные показатели по группам»", () => {
+  it("prints mean, median, minimum, maximum and N of every slice and the range of medians", async () => {
+    comparison = { ...COMPARISON, slices: [
+      compared("s1", "Розница", 80, 70, { total: measure([50, ...Array<number>(9).fill(80)], 10, 50) }),
+      COMPARISON.slices[1],
+    ] };
+    render(<Compare initial={["s1", "s2"]} />);
+
+    expect(cells(await card("Сводные показатели по группам"), "Итог по тесту"))
+      .toEqual(["77", "80", "50", "80", "10", "72", "72", "72", "72", "20", "8"]);
+  });
+
+  it("says «мало данных» row by row and leaves N", async () => {
+    comparison = { ...COMPARISON, slices: [
+      COMPARISON.slices[0],
+      compared("s2", "Офис", 72, 58, { topics: [{ topicId: "law", ...measure(58, 7), subtopics: [] }] }),
+    ] };
+    render(<Compare initial={["s1", "s2"]} />);
+
+    const summary = await card("Сводные показатели по группам");
+    expect(cells(summary, "Право")).toEqual(["70", "70", "70", "70", "20", "мало данных", "7", "—"]);
+    expect(cells(summary, "Логистика")).toEqual(["75", "75", "75", "75", "20", "нет прохождений", "0", "—"]);
+    expect(cells(summary, "Итог по тесту")).toHaveLength(11);
+  });
+
+  it("in points prints the maximum of the row, as a range where the passages differ", async () => {
+    const wide = { ...measure(70), maxPoints: { min: 16, max: 20 } };
+    comparison = { ...COMPARISON, slices: [
+      COMPARISON.slices[0], compared("s2", "Офис", 72, 58, { topics: [{ topicId: "law", ...wide, subtopics: [] }] }),
+    ] };
+    render(<Compare initial={["s1", "s2"]} />);
+    const summary = await card("Сводные показатели по группам");
+    await userEvent.click(within(summary).getByRole("button", { name: "Баллы" }));
+
+    expect(within(summary).getByText("из 50")).toBeTruthy();
+    expect(within(summary).getByText("из 16–20")).toBeTruthy();
+    expect(cells(summary, "Итог по тесту").slice(0, 5)).toEqual(["40", "40", "40", "40", "20"]);
+    // The plot keeps its percents: rows of different maximums stand on one scale.
+    expect(within(await card("Распределение результатов")).getByText("100 %")).toBeTruthy();
+  });
+});
+
+describe("SliceCompare — «Матрицы различий»", () => {
+  it("subtracts the row from the column and leaves the diagonal empty", async () => {
+    render(<Compare initial={["s1", "s2", "s3"]} />);
+
+    const matrices = await card("Матрицы различий");
+    expect(cells(matrices, "Розница")).toEqual(["—", "−8 п. п.", "−25 п. п."]);
+    expect(cells(matrices, "Офис")).toEqual(["+8 п. п.", "—", "−17 п. п."]);
+    expect(cells(matrices, "Склад")).toEqual(["+25 п. п.", "+17 п. п.", "—"]);
+    const level = (text: string) => within(matrices).getByText(text).closest("td")!.className.match(/tb-diff--\S+/)?.[0];
+    expect(["+8 п. п.", "−17 п. п.", "+25 п. п."].map(text => level(text)))
+      .toEqual(["tb-diff--higher-1", "tb-diff--lower-2", "tb-diff--higher-3"]);
+    expect(within(matrices).getByText("Различия носят описательный характер и не проверялись на статистическую значимость")).toBeTruthy();
+  });
+
+  it("opens a topic with its subtopics", async () => {
+    render(<Compare initial={["s1", "s2"]} />);
+    const matrices = await card("Матрицы различий");
+    expect(within(matrices).getAllByRole("table")).toHaveLength(1);
+
+    await userEvent.click(within(matrices).getByRole("button", { name: "Право" }));
+
+    expect(within(matrices).getAllByRole("table")).toHaveLength(4);
+    expect(within(matrices).getByText("Тема целиком")).toBeTruthy();
+    expect(within(matrices).getByText("Договоры")).toBeTruthy();
+  });
+
+  it("subtracts medians and counts in points on demand", async () => {
+    comparison = { ...COMPARISON, slices: [
+      compared("s1", "Розница", 80, 70, { total: measure([50, ...Array<number>(9).fill(80)], 10, 50) }),
+      COMPARISON.slices[1],
+    ] };
+    render(<Compare initial={["s1", "s2"]} />);
+    const matrices = await card("Матрицы различий");
+    expect(cells(matrices, "Офис")[0]).toBe("+5 п. п.");
+
+    await userEvent.click(within(matrices).getByRole("button", { name: "Разница медиан" }));
+    expect(cells(matrices, "Офис")[0]).toBe("+8 п. п.");
+    await userEvent.click(screen.getByRole("button", { name: "Баллы" }));
+    expect(cells(matrices, "Офис")[0]).toBe("+4");
+  });
+
+  it("says «мало данных» where either side has too few passages", async () => {
+    comparison = { ...COMPARISON, slices: [COMPARISON.slices[0], compared("s2", "Офис", 72, 58, { total: measure(72, 7) })] };
+    render(<Compare initial={["s1", "s2"]} />);
+
+    expect(cells(await card("Матрицы различий"), "Розница")).toEqual(["—", "мало данных"]);
+  });
+
+  it("takes the colours from the settings of the installation", async () => {
+    comparison = { ...COMPARISON, differenceColors: { higher: "#112233", lower: "#445566" } };
+    render(<Compare initial={["s1", "s2"]} />);
+
+    const scope = (await card("Матрицы различий")).querySelector<HTMLElement>(".tb-diff-scope")!;
+    expect(scope.style.getPropertyValue("--tb-diff-higher")).toBe("#112233");
+    expect(scope.style.getPropertyValue("--tb-diff-lower")).toBe("#445566");
+  });
+});
+
+describe("SliceCompare — особые тесты", () => {
+  it("an adaptive test has the totals and the way to «Выдача»", async () => {
+    comparison = { ...COMPARISON, adaptive: true };
+    const onOpenDelivery = vi.fn();
+    render(<Compare initial={["s1", "s2"]} onOpenDelivery={onOpenDelivery} />);
+
+    const totals = await card("Итоги прохождения");
+    expect(cells(totals, "Участников, завершивших тест")).toEqual(["42", "42"]);
+    expect(screen.getByText("Распределения и различий здесь нет")).toBeTruthy();
+    expect(screen.queryByText("Матрицы различий")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Открыть «Выдачу»" }));
+    expect(onOpenDelivery).toHaveBeenCalled();
+  });
+
+  it("a questionnaire has nothing to judge by", async () => {
+    render(<Compare initial={["s1", "s2"]} notGraded />);
+
+    expect(await screen.findByText("В этом тесте нет оценивания")).toBeTruthy();
+    expect(screen.queryByText("Итоги прохождения")).toBeNull();
   });
 });

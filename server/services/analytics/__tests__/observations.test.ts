@@ -56,6 +56,38 @@ function lmsAttempt(over: Record<string, unknown> = {}) {
   };
 }
 
+describe("toObservation — identity, how the customer recognises the participant", () => {
+  const keyed = new Map([[USER_ID, { name: "Морозова Анна", externalKey: "TAB-042", lmsLearnerId: "L-77" }]]);
+
+  it("an import without anonymisation: the name column of the file, which holds the LMS id here", () => {
+    // As on the stand: the customer put 185543 where the full name was, and imported without
+    // anonymisation; the account is an external one named after the file.
+    const row = lmsAttempt({ origin: "import", userId: null, lmsUserName: "185543", participantKey: "9d88a899" });
+    expect(toObservation.lms(row, { users, packages, gradedTest: true }).identity)
+      .toEqual({ lmsId: null, name: "185543", externalId: "9d88a899" });
+  });
+
+  it("telemetry: cmi.learner_id comes before the account's learner id", () => {
+    expect(toObservation.lms(lmsAttempt({ lmsUserId: "cmi-5" }), { users: keyed, packages, gradedTest: true }).identity)
+      .toEqual({ lmsId: "cmi-5", name: "Морозова Анна", externalId: "TAB-042" });
+  });
+
+  it("a web attempt takes everything from the account", () => {
+    expect(toObservation.web(webAttempt(), { users: keyed, gradedTest: true }).identity)
+      .toEqual({ lmsId: "L-77", name: "Морозова Анна", externalId: "TAB-042" });
+  });
+
+  it("the external_id of the export wins over the account's key", () => {
+    const row = lmsAttempt({ origin: "import", participantKey: "ext-0b1f" });
+    expect(toObservation.lms(row, { users: keyed, packages, gradedTest: true }).identity?.externalId).toBe("ext-0b1f");
+  });
+
+  it("nothing known gives empty identifiers, never the internal id", () => {
+    const identity = toObservation.lms(lmsAttempt({ userId: null }), { users, packages, gradedTest: true }).identity;
+    expect(identity).toEqual({ lmsId: null, name: null, externalId: null });
+  });
+});
+
 describe("toObservation — web and telemetry describe one passage the same way", () => {
   it("gives a web attempt and its telemetry twin the same observation", () => {
     const fromWeb = toObservation.web(webAttempt(), { users, gradedTest: true });
@@ -111,6 +143,18 @@ describe("toObservation — web and telemetry describe one passage the same way"
     expect(observation.percent).toBeNull();
     expect(observation.passed).toBeNull();
     expect(observation.outcome).toBe("completed");
+  });
+
+  it("нулевую длительность импорта читает как «не измерялось»", () => {
+    // Выгрузка без `meta_duration` длительности не сообщает, и импорт ставит конец равным началу.
+    // Ноль в медиане утверждал бы, что тест проходят мгновенно.
+    const at = new Date("2026-09-01T10:00:00Z");
+    const ctx = { users, packages, gradedTest: true };
+    const row = { startedAt: at, finishedAt: at };
+    expect(toObservation.lms(lmsAttempt({ ...row, origin: "import" }), ctx).durationMs).toBeNull();
+
+    const measured = { startedAt: at, finishedAt: new Date(at.getTime() + 60_000) };
+    expect(toObservation.lms(lmsAttempt({ ...measured, origin: "import" }), ctx).durationMs).toBe(60_000);
   });
 
   it("measures duration between start and finish, and reports null while it runs", () => {
@@ -244,6 +288,22 @@ describe("toObservation — web and telemetry describe one passage the same way"
 
     expect(adaptive.adaptive).toBe(true);
     expect(standard.adaptive).toBe(false);
+  });
+
+  it.each(["telemetry", "import"] as const)("прохождение адаптивного теста из LMS (%s) — адаптивное", origin => {
+    // Пакет режима не сообщает, но он принадлежит тесту: без этого процент верных попадал в
+    // средний результат, а темы получали «результат», которого у адаптива не бывает.
+    const ctx = { users, packages, gradedTest: true };
+    expect(toObservation.lms(lmsAttempt({ origin }), { ...ctx, adaptiveTest: true }).adaptive).toBe(true);
+    expect(toObservation.lms(lmsAttempt({ origin }), ctx).adaptive).toBe(false);
+  });
+
+  it("вердикт адаптивного прохождения из LMS не требует баллов — как у веба", () => {
+    const observation = toObservation.lms(
+      lmsAttempt({ maxPoints: 0, resultPercent: null }),
+      { users, packages, gradedTest: true, adaptiveTest: true },
+    );
+    expect(observation).toMatchObject({ passed: true, outcome: "passed" });
   });
 
   it("считает прохождение из LMS оценённым по проценту, а не по баллам", () => {

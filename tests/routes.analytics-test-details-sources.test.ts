@@ -25,7 +25,7 @@ const { storageMock } = vi.hoisted(() => ({
     getResultVariables: vi.fn().mockResolvedValue([]),
     getQuestionMeasurements: vi.fn().mockResolvedValue([]),
     getSnapshotsForTest: vi.fn().mockResolvedValue([]),
-    selectObservations: vi.fn(), selectAnswersForTest: vi.fn(),
+    selectObservations: vi.fn(), selectAnswersForTest: vi.fn(), selectDeliveredQuestionIds: vi.fn(),
     // План оргструктуры: хранящиеся написания оргполей.
     selectOrgSpellings: vi.fn().mockResolvedValue({
       organization: [], unit: ["Отдел продаж", "ОТДЕЛ ПРОДАЖ"], position: [],
@@ -76,6 +76,7 @@ beforeEach(() => {
   storageMock.getTestQuestionScoring.mockResolvedValue([]);
   storageMock.getScormPackages.mockResolvedValue([]);
   storageMock.selectAnswersForTest.mockResolvedValue([]);
+  storageMock.selectDeliveredQuestionIds.mockResolvedValue(new Map());
   for (const fn of [storageMock.getDeliveryCountsForTest, storageMock.getDeliveryCounts,
     storageMock.getOtherTestsCount, storageMock.getLatencyStats]) {
     fn.mockResolvedValue(new Map());
@@ -118,6 +119,25 @@ describe("GET /api/analytics/tests/:testId — «Прохождения с ош�
       .find(query => query.attemptIds !== undefined);
     expect(narrowed?.attemptIds).toEqual([]);
     expect(res.body.summary.completedAttempts).toBe(0);
+  });
+});
+
+describe("GET /api/analytics/tests/:testId — все условия фильтра", () => {
+  // «Обзор» разбирал адрес сам и знал не все условия: чип висел, а числа считались по всему тесту.
+  it("исход сужает плитки «Обзора»", async () => {
+    const res = await request(makeApp())
+      .get("/api/analytics/tests/test1?outcome=passed").set("x-test-user", "a1");
+
+    expect(res.body.summary.completedAttempts).toBe(1);
+    expect(res.body.summary.passRate).toBe(100);
+  });
+
+  it("вариант и версия публикации уходят в отбор", async () => {
+    await request(makeApp())
+      .get("/api/analytics/tests/test1?formId=f1&snapshotId=s1").set("x-test-user", "a1");
+
+    expect(storageMock.selectObservations.mock.calls[0][0])
+      .toMatchObject({ testIds: ["test1"], formIds: ["f1"], snapshotIds: ["s1"] });
   });
 });
 
@@ -165,7 +185,24 @@ describe("GET /api/analytics/tests/:testId — блоки экрана", () => {
     const buckets = res.body.scoreDistribution as Array<{ tone: string; holdsThreshold: boolean }>;
     expect(buckets.every(b => b.tone === "neutral")).toBe(true);
     expect(buckets.some(b => b.holdsThreshold)).toBe(false);
+    // The line is absent, the pass mark is not: the caption must name it.
+    expect(res.body).toMatchObject({ thresholdPercent: null, passMark: { kind: "points", value: 14 } });
   });
+
+  it.each(["required_topics_only", "all_topics_passed"])(
+    "draws no pass mark of the test when the topics alone decide the verdict: %s",
+    async passDecisionPolicy => {
+      storageMock.getTest.mockResolvedValue({
+        ...TEST, overallPassRuleJson: { type: "percent", value: 75 }, passDecisionPolicy,
+      });
+
+      const res = await request(makeApp()).get("/api/analytics/tests/test1").set("x-test-user", "a1");
+
+      expect(res.body).toMatchObject({ thresholdPercent: null, passMark: { kind: "topics" } });
+      // Green and red would split the passages by a mark nobody is judged by.
+      expect(res.body.scoreDistribution.every((b: { tone: string }) => b.tone === "neutral")).toBe(true);
+    },
+  );
 
   it("строит динамику по всем источникам", async () => {
     const res = await request(makeApp()).get("/api/analytics/tests/test1").set("x-test-user", "a1");
@@ -189,13 +226,47 @@ describe("GET /api/analytics/tests/:testId — блоки экрана", () => {
       resultJson: { overallPercent: 100, overallPassed: true, totalPossiblePoints: 20, totalEarnedPoints: 20 },
     }]);
     storageMock.selectAnswersForTest.mockResolvedValue([
-      { questionId: "q1", result: "incorrect", latencyMs: 42_000, origin: "telemetry" },
+      { attemptId: "lms-1", questionId: "q1", result: "incorrect", userAnswer: 1, latencyMs: 42_000, origin: "telemetry" },
     ]);
 
     const res = await request(makeApp()).get("/api/analytics/tests/test1").set("x-test-user", "a1");
 
     const question = res.body.questionStats.find((q: { questionId: string }) => q.questionId === "q1");
     expect(question).toMatchObject({ totalAnswers: 2, correctAnswers: 1, correctPercent: 50 });
+  });
+
+  it("результат темы есть и у прохождений LMS, чьи ответы баллов не несут (Д3)", async () => {
+    // Выгрузка LMS знает только «верно / неверно». Прохождение выпадало из «Прошли тему» и при
+    // этом стояло в «В выборке»: одна веб-попытка отвечала за всех.
+    storageMock.getAllAttempts.mockResolvedValue([]);
+    storageMock.getAllScormAttempts.mockResolvedValue(["i1", "i2"].map(id => ({
+      id, testId: "test1", packageId: null, origin: "import",
+      userId: null, participantKey: id, groupId: null, lmsUserName: id,
+      startedAt: recently(1), finishedAt: recently(1),
+      resultPercent: 50, resultPassed: false, maxPoints: 2, totalPoints: 1,
+    })));
+    storageMock.getTestSections.mockResolvedValue([
+      { id: "s1", testId: "test1", topicId: "t1", topicPassRuleJson: { source: "custom", type: "percent", value: 75 } },
+    ]);
+    storageMock.getTopics.mockResolvedValue([{ id: "t1", name: "Право" }]);
+    storageMock.getQuestionsByIds.mockImplementation(async (ids: string[]) => ids.map(id => ({
+      id, prompt: id, type: "single", topicId: "t1", difficulty: 50, tags: [], correctJson: { correctIndex: 0 },
+    })));
+    const row = (attemptId: string, questionId: string, result: string) => ({
+      attemptId, questionId, result, points: null, maxPoints: null, userAnswer: 0, latencyMs: null, origin: "import",
+    });
+    storageMock.selectAnswersForTest.mockResolvedValue([
+      row("i1", "q1", "correct"), row("i1", "q2", "correct"),
+      row("i2", "q1", "correct"),
+    ]);
+    // i2 получил оба вопроса и на второй не ответил: 50 %, а не 100 %.
+    storageMock.selectDeliveredQuestionIds.mockResolvedValue(new Map([["i1", ["q1", "q2"]], ["i2", ["q1", "q2"]]]));
+
+    const res = await request(makeApp()).get("/api/analytics/tests/test1").set("x-test-user", "a1");
+
+    expect(res.body.topicStats).toEqual([
+      expect.objectContaining({ topicId: "t1", topicName: "Право", passedShare: 50, inSample: 2, correctShare: 100 }),
+    ]);
   });
 
   it("не теряет вопрос, который встречался только в прохождениях из LMS", async () => {
@@ -241,8 +312,30 @@ describe("GET /api/analytics/tests/:testId — блоки экрана", () => {
     const byId = Object.fromEntries(
       res.body.questionStats.map((q: { questionId: string }) => [q.questionId, q]),
     );
-    expect(byId.q1).toMatchObject({ deliveredWeb: 2, skippedWeb: 0, skipShare: 0 });
-    expect(byId.q2).toMatchObject({ deliveredWeb: 2, skippedWeb: 1, skipShare: 50 });
+    expect(byId.q1).toMatchObject({ presentations: 2, totalAnswers: 2, skipShare: 0 });
+    expect(byId.q2).toMatchObject({ presentations: 2, totalAnswers: 1, skipShare: 50 });
+  });
+
+  it("говорит, у скольких прохождений LMS не сохранился состав выдачи, и не считает их в пропусках", async () => {
+    storageMock.getQuestionsByIds.mockImplementation(async (ids: string[]) => ids.map(id => ({
+      id, prompt: id, type: "single", topicId: "t1", difficulty: 50, tags: [], correctJson: { correctIndex: 0 },
+    })));
+    storageMock.getAllAttempts.mockResolvedValue([{
+      id: "web-1", testId: "test1", userId: "u1", startedAt: recently(2), finishedAt: recently(2),
+      variantJson: { sections: [{ questionIds: ["q1", "q2"] }] }, answersJson: { q1: 0 },
+      resultJson: { overallPercent: 50, overallPassed: false, totalPossiblePoints: 2, totalEarnedPoints: 1 },
+    }]);
+    storageMock.selectAnswersForTest.mockResolvedValue([
+      { attemptId: "lms-1", questionId: "q1", result: "correct", userAnswer: 0, latencyMs: null, origin: "telemetry" },
+    ]);
+
+    const res = await request(makeApp()).get("/api/analytics/tests/test1").set("x-test-user", "a1");
+
+    expect(res.body.unknownDelivery).toBe(1);
+    const byId = Object.fromEntries(res.body.questionStats.map((q: { questionId: string }) => [q.questionId, q]));
+    expect(byId.q1).toMatchObject({ presentations: 2, totalAnswers: 2, skipShare: 0 });
+    // Shown once, skipped by everybody: the row is there and the graded skip is a zero.
+    expect(byId.q2).toMatchObject({ presentations: 1, totalAnswers: 0, skipShare: 100, correctPercent: 0 });
   });
 
   it("метит задание, у которого сошлись признаки ревизии", async () => {
@@ -291,8 +384,8 @@ describe("GET /api/analytics/tests/:testId — блоки экрана", () => {
       { id: "q1", prompt: "Шкальный", type: "scale", topicId: "t1", difficulty: 50 },
     ]);
     storageMock.selectAnswersForTest.mockResolvedValue([
-      { questionId: "q1", result: "neutral", latencyMs: null, origin: "telemetry" },
-      { questionId: "q1", result: "neutral", latencyMs: null, origin: "telemetry" },
+      { questionId: "q1", result: "neutral", userAnswer: 2, latencyMs: null, origin: "telemetry" },
+      { questionId: "q1", result: "neutral", userAnswer: 2, latencyMs: null, origin: "telemetry" },
     ]);
 
     const res = await request(makeApp()).get("/api/analytics/tests/test1").set("x-test-user", "a1");

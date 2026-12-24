@@ -85,7 +85,9 @@
     // clock). Only for tests that actually carry the barrier — every other package
     // must not make a portal request it has no use for.
     var _interval = TEST_DATA.retakePolicy && TEST_DATA.retakePolicy.attemptInterval;
-    var clockReady = (_interval && _interval.enabled === true && typeof primeTrustedNow === 'function')
+    // PRD-74: the return term is measured on the same portal clock, so a term needs it too.
+    var _needsClock = (_interval && _interval.enabled === true) || !!TEST_DATA.attemptReturnTermHours;
+    var clockReady = (_needsClock && typeof primeTrustedNow === 'function')
       ? primeTrustedNow()
       : Promise.resolve();
 
@@ -112,8 +114,8 @@
       // PRD-67: a section still open from the previous session is one the learner left by
       // leaving the SCO — close it BEFORE anything is restored, so no path back reopens it.
       if (typeof closeInterruptedSectionOnLoad === 'function') closeInterruptedSectionOnLoad();
+      // Logs `Recovery decision: <action> (<reason>)` itself (PRD-74 FR-07).
       var recovery = determineRecovery();
-      console.log('🔄 Recovery decision:', recovery.action);
 
       if (recovery.action === 'restore') {
         // Восстанавливаем незавершённую попытку
@@ -128,6 +130,10 @@
         // session that never reached a question re-arms it instead.
         if (TEST_DATA.timeLimitMinutes && typeof resumeTestTimer === 'function') resumeTestTimer();
         if (!state.submitted) render();
+      } else if (recovery.action === 'close_attempt') {
+        // PRD-74: the return term ran out or the session cannot be resumed — the attempt is
+        // handed in with the answers it has, not wiped.
+        closeAttemptOnLoad(recovery);
       } else if (recovery.action === 'restore_router') {
         // PRD-4 v1.1 §3.2 / Phase 4f — router-mode recovery: re-apply the
         // completed-topics snapshot, generate a fresh variant (questions
@@ -189,6 +195,9 @@
         state.phase = 'viewResults';
         state.viewedAttempt = recovery.attempt;
         render();
+      } else if (recovery.noProgress) {
+        // PRD-74 §3.4: a counted attempt without a trace — closed with an empty set of answers.
+        closeAttemptWithoutProgress();
       } else {
         // start_fresh — обычная инициализация
         clearCurrentSession();

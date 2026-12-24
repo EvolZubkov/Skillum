@@ -25,7 +25,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const FILTER = { ...EMPTY_FILTER, sources: ["web" as const], from: "2026-01-01" };
+const FILTER = { ...EMPTY_FILTER, sources: ["web" as const], from: "2026-01-01", attempts: "best" as const };
 
 function renderDialog(onClose = vi.fn()) {
   render(
@@ -60,7 +60,7 @@ describe("TestExportDialog", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     const call = fetchMock.mock.calls.find(([url]) => url === "/api/export/excel") as [string, RequestInit];
     expect(JSON.parse(String(call[1].body))).toMatchObject({
-      testIds: ["t1"], sources: ["web"], dateFrom: "2026-01-01",
+      testIds: ["t1"], sources: ["web"], dateFrom: "2026-01-01", attempts: "best",
       includeSheets: { summary: true, attempts: true, answers: true, questionStats: false },
     });
   });
@@ -74,6 +74,19 @@ describe("TestExportDialog", () => {
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith("/api/analytics/psychometrics/t1/matrix?source=web", expect.anything()));
+  });
+
+  it("своей галочки «лучшая попытка» у окна нет: правило задаёт фильтр страницы", async () => {
+    renderDialog();
+    expect(await screen.findByText("Под условия подходит 412 прохождений")).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /лучшая попытка/i })).toBeNull();
+    const [url] = fetchMock.mock.calls[0] as [string];
+    expect(url).toContain("attempts=best");
+
+    fireEvent.click(screen.getByRole("button", { name: "Выгрузить" }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([called]) => called === "/api/export/excel")).toBe(true));
+    const call = fetchMock.mock.calls.find(([called]) => called === "/api/export/excel") as [string, RequestInit];
+    expect(JSON.parse(String(call[1].body))).not.toHaveProperty("bestAttemptOnly");
   });
 
   it("без листов книги выгружать нечего", async () => {

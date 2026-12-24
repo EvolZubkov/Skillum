@@ -1,8 +1,8 @@
 /**
  * @module features/analytics/slices/results-by-axis
- * @description Э3.2: карточка «Результаты по группам» на «Обзоре» теста — разбивка теста по полю
- * участника (решение владельца 2026-10-03, эскиз approved/e3-test-and-question.html, состояние
- * test-overview).
+ * @description Э3.2: карточка «Результаты по группам» — разбивка теста по полю участника
+ * (решение владельца 2026-10-03). Стоит третьим видом вкладки «Срезы» (решение Р4 2026-12-11,
+ * эскиз approved/analytics-overview.html, состояние groups); прежде была на «Обзоре».
  *
  * Это бывший «Список срезов» по оси (PRD-56 FR-06a): расчёт прежний, но это НЕ срез, и со
  * срезами он больше не смешивается. Срез — сохранённый набор условий, разбивка — ответ на «как
@@ -12,7 +12,7 @@
  * Разбивка подчиняется фильтру уровня теста: его условия — та выборка, которую режет ось.
  * Заголовок карточки и первая колонка следуют оси: «Результаты по подразделениям» и т. д.
  */
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { Card, CardBody, CardHeader, Select, Stack } from "@skillum/ui-kit";
 
@@ -45,17 +45,19 @@ export interface ResultsByAxisProps {
   completed: number;
   /** Открыть «Прохождения» этого теста с условиями строки. */
   onOpenPassages: (conditions: Record<string, unknown>) => void;
-  /** Сравнить строку с другим срезом — во вкладке «Срезы». */
+  /** Сравнить строку с другим срезом — в соседнем виде вкладки. */
   onCompare: (conditions: Record<string, unknown>, name: string) => void;
+  /** Элемент у правого края шапки — переключатель видов вкладки. */
+  trail?: ReactNode;
 }
 
 /**
  * «Результаты по группам».
  *
- * @param props - тест, условия уровня теста, объём выборки и переходы строки
+ * @param props - тест, условия уровня теста, объём выборки, переходы строки и элемент шапки
  * @returns карточка с выбором оси и таблицей разбивки
  */
-export function ResultsByAxis({ testId, conditions, completed, onOpenPassages, onCompare }: ResultsByAxisProps) {
+export function ResultsByAxis({ testId, conditions, completed, onOpenPassages, onCompare, trail }: ResultsByAxisProps) {
   const [axis, setAxis] = useState("group");
   const current = RESULT_AXES.find(item => item.value === axis) ?? RESULT_AXES[0];
   const from = typeof conditions.from === "string" ? conditions.from : undefined;
@@ -65,7 +67,8 @@ export function ResultsByAxis({ testId, conditions, completed, onOpenPassages, o
     <Card>
       <CardHeader
         title={current.heading}
-        subtitle={`${completed} ${pluralize(completed, "завершённое прохождение", "завершённых прохождения", "завершённых прохождений")} теста · строку можно сохранить срезом`}
+        subtitle={`${completed} ${pluralize(completed, "завершённое прохождение", "завершённых прохождения", "завершённых прохождений")} · строку можно сохранить срезом`}
+        trail={trail}
       />
       <CardBody>
         <Stack gap={4}>

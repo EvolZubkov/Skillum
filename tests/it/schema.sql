@@ -63,6 +63,7 @@ CREATE TABLE "attempts" (
 	"result_json" jsonb,
 	"section_timer_json" jsonb,
 	"started_at" timestamp NOT NULL,
+	"last_activity_at" timestamp,
 	"timer_started_at" timestamp,
 	"finished_at" timestamp
 );
@@ -99,6 +100,11 @@ CREATE TABLE "groups" (
 	"description" text,
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	"created_by" varchar(36)
+);
+
+CREATE TABLE "lms_import_batch_attempts" (
+	"batch_id" varchar(36) NOT NULL,
+	"attempt_id" varchar(36) NOT NULL
 );
 
 CREATE TABLE "lms_import_batch_users" (
@@ -203,6 +209,8 @@ CREATE TABLE "questions" (
 	"feedback_incorrect" text,
 	"option_feedback_json" jsonb,
 	"content_hash" text,
+	"content_changed_at" timestamp,
+	"scenario_published_at" timestamp,
 	"psycho_hash" text,
 	"tags" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"created_by" varchar(36)
@@ -218,6 +226,7 @@ CREATE TABLE "report_blocks" (
 	"enabled" boolean DEFAULT true NOT NULL,
 	"values_json" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"settings_json" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"outcome_json" jsonb,
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	"updated_at" timestamp DEFAULT now() NOT NULL
 );
@@ -269,6 +278,17 @@ CREATE TABLE "scales" (
 	CONSTRAINT "scales_key_check" CHECK ("scales"."key" ~ '^[a-z][a-z0-9_]{0,63}$')
 );
 
+CREATE TABLE "scenario_drafts" (
+	"question_id" varchar(36) PRIMARY KEY NOT NULL,
+	"scenario" jsonb,
+	"revision" integer DEFAULT 0 NOT NULL,
+	"saved_by" varchar(36),
+	"saved_at" timestamp,
+	"autosave" jsonb,
+	"autosave_by" varchar(36),
+	"autosave_at" timestamp
+);
+
 CREATE TABLE "scorm_answers" (
 	"id" varchar(36) PRIMARY KEY NOT NULL,
 	"attempt_id" varchar(36) NOT NULL,
@@ -282,8 +302,8 @@ CREATE TABLE "scorm_answers" (
 	"correct_answer_json" jsonb,
 	"result" text DEFAULT 'incorrect' NOT NULL,
 	"is_correct" boolean,
-	"points" integer,
-	"max_points" integer,
+	"points" double precision,
+	"max_points" double precision,
 	"options_json" jsonb,
 	"left_items_json" jsonb,
 	"right_items_json" jsonb,
@@ -369,6 +389,7 @@ CREATE TABLE "test_access_grants" (
 	"user_id" varchar(36) NOT NULL,
 	"access_level" text NOT NULL,
 	"granted_by" varchar(36),
+	"accepted_at" timestamp,
 	"created_at" timestamp DEFAULT now() NOT NULL
 );
 
@@ -383,12 +404,22 @@ CREATE TABLE "test_assignments" (
 	"assigned_by" varchar(36) NOT NULL
 );
 
+CREATE TABLE "test_folder_access_grants" (
+	"id" varchar(36) PRIMARY KEY NOT NULL,
+	"folder_id" varchar(36) NOT NULL,
+	"user_id" varchar(36) NOT NULL,
+	"access_level" text NOT NULL,
+	"granted_by" varchar(36),
+	"created_at" timestamp DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "test_folders" (
 	"id" varchar(36) PRIMARY KEY NOT NULL,
 	"name" text NOT NULL,
 	"parent_id" varchar(36),
 	"created_at" timestamp DEFAULT now() NOT NULL,
-	"created_by" varchar(36)
+	"created_by" varchar(36),
+	"owner_id" varchar(36)
 );
 
 CREATE TABLE "test_public_links" (
@@ -396,7 +427,9 @@ CREATE TABLE "test_public_links" (
 	"test_id" varchar(36) NOT NULL,
 	"token" varchar(64) NOT NULL,
 	"created_by" varchar(36),
-	"created_at" timestamp DEFAULT now() NOT NULL
+	"created_at" timestamp DEFAULT now() NOT NULL,
+	"group_id" varchar(36),
+	"package_id" varchar(36)
 );
 
 CREATE TABLE "test_question_scoring" (
@@ -410,6 +443,20 @@ CREATE TABLE "test_question_scoring" (
 	"excluded_from_delivery" boolean DEFAULT false NOT NULL,
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	"updated_at" timestamp DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "test_review_approvals" (
+	"id" varchar(36) PRIMARY KEY NOT NULL,
+	"test_id" varchar(36) NOT NULL,
+	"reviewer_id" varchar(36) NOT NULL,
+	"anchor_kind" text NOT NULL,
+	"anchor_key" varchar(36) DEFAULT '' NOT NULL,
+	"question_id" varchar(36),
+	"topic_id" varchar(36),
+	"content_page_id" uuid,
+	"context_label" text,
+	"pinned_content_hash" text,
+	"approved_at" timestamp DEFAULT now() NOT NULL
 );
 
 CREATE TABLE "test_review_comments" (
@@ -508,9 +555,11 @@ CREATE TABLE "tests" (
 	"allow_return_to_unanswered" boolean DEFAULT true NOT NULL,
 	"allow_answer_change" boolean DEFAULT false NOT NULL,
 	"allow_free_section_navigation" boolean DEFAULT false NOT NULL,
+	"require_all_answered_to_finish" boolean DEFAULT false NOT NULL,
 	"quick_advance" boolean DEFAULT false NOT NULL,
 	"show_section_results" boolean DEFAULT true NOT NULL,
 	"close_section_on_leave" boolean DEFAULT false NOT NULL,
+	"attempt_return_term_hours" integer,
 	"lms_attempt_result" text DEFAULT 'last' NOT NULL,
 	"skip_review_when_complete" boolean DEFAULT false NOT NULL,
 	"copy_protection" boolean DEFAULT true NOT NULL,
@@ -574,6 +623,7 @@ CREATE TABLE "users" (
 	"name" text,
 	"is_external" boolean DEFAULT false NOT NULL,
 	"status" text DEFAULT 'pending' NOT NULL,
+	"deleted_at" timestamp,
 	"must_change_password" boolean DEFAULT true NOT NULL,
 	"gdpr_consent" boolean DEFAULT false NOT NULL,
 	"gdpr_consent_at" timestamp,
@@ -599,9 +649,14 @@ ALTER TABLE "report_blocks" ADD CONSTRAINT "report_blocks_test_id_tests_id_fk" F
 ALTER TABLE "result_variables" ADD CONSTRAINT "result_variables_test_id_tests_id_fk" FOREIGN KEY ("test_id") REFERENCES "public"."tests"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "saved_list_filters" ADD CONSTRAINT "saved_list_filters_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "scales" ADD CONSTRAINT "scales_test_id_tests_id_fk" FOREIGN KEY ("test_id") REFERENCES "public"."tests"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "scenario_drafts" ADD CONSTRAINT "scenario_drafts_question_id_questions_id_fk" FOREIGN KEY ("question_id") REFERENCES "public"."questions"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "test_folder_access_grants" ADD CONSTRAINT "test_folder_access_grants_folder_id_test_folders_id_fk" FOREIGN KEY ("folder_id") REFERENCES "public"."test_folders"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "test_public_links" ADD CONSTRAINT "test_public_links_test_id_tests_id_fk" FOREIGN KEY ("test_id") REFERENCES "public"."tests"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "test_public_links" ADD CONSTRAINT "test_public_links_group_id_groups_id_fk" FOREIGN KEY ("group_id") REFERENCES "public"."groups"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "test_public_links" ADD CONSTRAINT "test_public_links_package_id_scorm_packages_id_fk" FOREIGN KEY ("package_id") REFERENCES "public"."scorm_packages"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "test_question_scoring" ADD CONSTRAINT "test_question_scoring_test_id_tests_id_fk" FOREIGN KEY ("test_id") REFERENCES "public"."tests"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "test_question_scoring" ADD CONSTRAINT "test_question_scoring_question_id_questions_id_fk" FOREIGN KEY ("question_id") REFERENCES "public"."questions"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "test_review_approvals" ADD CONSTRAINT "test_review_approvals_test_id_tests_id_fk" FOREIGN KEY ("test_id") REFERENCES "public"."tests"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "test_review_comments" ADD CONSTRAINT "test_review_comments_test_id_tests_id_fk" FOREIGN KEY ("test_id") REFERENCES "public"."tests"("id") ON DELETE cascade ON UPDATE no action;
 CREATE INDEX "analytics_slices_owner_idx" ON "analytics_slices" USING btree ("created_by");
 CREATE UNIQUE INDEX "analytics_slices_owner_test_name_uq" ON "analytics_slices" USING btree ("created_by","test_id","name") WHERE "analytics_slices"."kind" = 'slice';
@@ -612,6 +667,8 @@ CREATE INDEX "attempts_snapshot_id_idx" ON "attempts" USING btree ("snapshot_id"
 CREATE INDEX "content_pages_test_topic_position_sort_idx" ON "content_pages" USING btree ("test_id","topic_id","position","sort_order");
 CREATE INDEX "content_pages_test_kind_idx" ON "content_pages" USING btree ("test_id","kind");
 CREATE INDEX "content_pages_topic_id_idx" ON "content_pages" USING btree ("topic_id");
+CREATE UNIQUE INDEX "lms_import_batch_attempts_pk" ON "lms_import_batch_attempts" USING btree ("batch_id","attempt_id");
+CREATE INDEX "lms_import_batch_attempts_attempt_idx" ON "lms_import_batch_attempts" USING btree ("attempt_id");
 CREATE UNIQUE INDEX "lms_import_batch_users_pk" ON "lms_import_batch_users" USING btree ("batch_id","user_id");
 CREATE INDEX "lms_import_batch_users_user_idx" ON "lms_import_batch_users" USING btree ("user_id");
 CREATE INDEX "lms_import_batches_test_id_idx" ON "lms_import_batches" USING btree ("test_id");
@@ -642,10 +699,13 @@ CREATE UNIQUE INDEX "test_access_grants_review_idx" ON "test_access_grants" USIN
 CREATE INDEX "test_assignments_test_id_idx" ON "test_assignments" USING btree ("test_id");
 CREATE INDEX "test_assignments_user_id_idx" ON "test_assignments" USING btree ("user_id");
 CREATE INDEX "test_assignments_group_id_idx" ON "test_assignments" USING btree ("group_id");
+CREATE UNIQUE INDEX "test_folder_access_grants_user_idx" ON "test_folder_access_grants" USING btree ("folder_id","user_id");
 CREATE UNIQUE INDEX "test_public_links_test_idx" ON "test_public_links" USING btree ("test_id");
 CREATE UNIQUE INDEX "test_public_links_token_idx" ON "test_public_links" USING btree ("token");
 CREATE UNIQUE INDEX "test_question_scoring_test_question_idx" ON "test_question_scoring" USING btree ("test_id","question_id");
 CREATE INDEX "test_question_scoring_question_id_idx" ON "test_question_scoring" USING btree ("question_id");
+CREATE UNIQUE INDEX "test_review_approvals_unique_idx" ON "test_review_approvals" USING btree ("test_id","reviewer_id","anchor_kind","anchor_key");
+CREATE INDEX "test_review_approvals_test_idx" ON "test_review_approvals" USING btree ("test_id");
 CREATE INDEX "test_review_comments_test_idx" ON "test_review_comments" USING btree ("test_id","created_at");
 CREATE INDEX "test_review_comments_test_question_idx" ON "test_review_comments" USING btree ("test_id","question_id");
 CREATE INDEX "test_review_comments_parent_idx" ON "test_review_comments" USING btree ("parent_id");

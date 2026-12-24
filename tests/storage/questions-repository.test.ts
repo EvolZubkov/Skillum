@@ -390,3 +390,83 @@ describe("QuestionsRepository — delete", () => {
     expect(remaining[0].prompt).toBe("q3");
   });
 });
+
+describe("QuestionsRepository - contentChangedAt (PRD-52, issue 61)", () => {
+  it("is NULL on create and after an edit that leaves the reviewed content alone", async () => {
+    const topicId = await makeTopic("T-changed-none");
+    const q = await storage.createQuestion(singleQ(topicId));
+    expect(q.contentChangedAt).toBeNull();
+    const edited = await storage.updateQuestion(q.id, { difficulty: 80, tags: ["x"] });
+    expect(edited?.contentChangedAt).toBeNull();
+  });
+
+  it("is stamped when the prompt, the options, the key or the feedback change", async () => {
+    const topicId = await makeTopic("T-changed-set");
+    const q = await storage.createQuestion(singleQ(topicId));
+    const before = Date.now();
+    const edited = await storage.updateQuestion(q.id, { prompt: "single? (new)" });
+    expect(edited?.contentChangedAt).toBeInstanceOf(Date);
+    expect(edited!.contentChangedAt!.getTime()).toBeGreaterThanOrEqual(before - 1000);
+
+    const q2 = await storage.createQuestion(singleQ(topicId, { prompt: "second?" }));
+    expect((await storage.updateQuestion(q2.id, { correctJson: { correctIndex: 1 } }))?.contentChangedAt).toBeInstanceOf(Date);
+    const q3 = await storage.createQuestion(singleQ(topicId, { prompt: "third?" }));
+    expect((await storage.updateQuestion(q3.id, { feedback: "because" }))?.contentChangedAt).toBeInstanceOf(Date);
+  });
+
+  it("does not move on a save that writes the same content again", async () => {
+    const topicId = await makeTopic("T-changed-same");
+    const q = await storage.createQuestion(singleQ(topicId));
+    const same = await storage.updateQuestion(q.id, { prompt: q.prompt, dataJson: q.dataJson, correctJson: q.correctJson });
+    expect(same?.contentChangedAt).toBeNull();
+  });
+
+  it("ignores a date supplied by the caller", async () => {
+    const topicId = await makeTopic("T-changed-caller");
+    const q = await storage.createQuestion(singleQ(topicId));
+    const forged = new Date("2001-01-01T00:00:00Z");
+    const edited = await storage.updateQuestion(q.id, { difficulty: 10, contentChangedAt: forged } as never);
+    expect(edited?.contentChangedAt).toBeNull();
+  });
+});
+
+describe("QuestionsRepository - scenarioPublishedAt («Сценарий в ИС», plan Э2)", () => {
+  /** A simulation question; `scenario` is what `data_json.scenario` holds. */
+  function simQ(topicId: string, scenario: unknown): InsertQuestion {
+    return singleQ(topicId, { type: "simulation", prompt: "sim?", dataJson: scenario === undefined ? {} : { scenario }, correctJson: {} } as never);
+  }
+
+  it("is stamped on create only when the question carries a scenario", async () => {
+    const topicId = await makeTopic("T-sim-create");
+    expect((await storage.createQuestion(simQ(topicId, undefined))).scenarioPublishedAt).toBeNull();
+    expect((await storage.createQuestion(simQ(topicId, { version: 3, a: 1 }))).scenarioPublishedAt).toBeInstanceOf(Date);
+    expect((await storage.createQuestion(singleQ(topicId))).scenarioPublishedAt).toBeNull();
+  });
+
+  it("moves when the scenario changes, stays when it is written again in another key order, clears when it goes", async () => {
+    const topicId = await makeTopic("T-sim-update");
+    const q = await storage.createQuestion(simQ(topicId, undefined));
+    const published = await storage.updateQuestion(q.id, { dataJson: { scenario: { version: 3, a: 1, b: 2 } } });
+    expect(published?.scenarioPublishedAt).toBeInstanceOf(Date);
+    const first = published!.scenarioPublishedAt!.getTime();
+
+    const same = await storage.updateQuestion(q.id, { dataJson: { scenario: { b: 2, a: 1, version: 3 } }, prompt: "sim? (new)" });
+    expect(same?.scenarioPublishedAt?.getTime()).toBe(first);
+    expect((await storage.updateQuestion(q.id, { difficulty: 10 }))?.scenarioPublishedAt?.getTime()).toBe(first);
+
+    const changed = await storage.updateQuestion(q.id, { dataJson: { scenario: { version: 3, a: 2, b: 2 } } });
+    expect(changed!.scenarioPublishedAt!.getTime()).toBeGreaterThanOrEqual(first);
+
+    expect((await storage.updateQuestion(q.id, { dataJson: {} }))?.scenarioPublishedAt).toBeNull();
+  });
+
+  it("ignores a date supplied by the caller and keeps the original's date on a copy", async () => {
+    const topicId = await makeTopic("T-sim-caller");
+    const q = await storage.createQuestion(simQ(topicId, { version: 3 }));
+    const forged = new Date("2001-01-01T00:00:00Z");
+    const edited = await storage.updateQuestion(q.id, { difficulty: 10, scenarioPublishedAt: forged } as never);
+    expect(edited?.scenarioPublishedAt?.getTime()).toBe(q.scenarioPublishedAt!.getTime());
+    const copy = await storage.duplicateQuestion(q.id);
+    expect(copy?.scenarioPublishedAt?.getTime()).toBe(q.scenarioPublishedAt!.getTime());
+  });
+});

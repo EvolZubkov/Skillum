@@ -85,7 +85,7 @@ const PAGE = `<!doctype html>
   var rules = ['Задание откроется на весь экран. Выполните действия в окне системы так, как делаете это в работе.'];
   if (s.limitSeconds) rules.push('На задание отводится ' + Math.round(s.limitSeconds / 60) + ' мин. Таймер — на панели над окном системы; когда время выйдет, задание завершится.');
   rules.push('Ошибочные клики и лишние действия снижают балл.');
-  if (!s.hints || s.hints.enabled !== false) rules.push('После ' + ((s.hints && s.hints.afterMisses) || 3) + ' ошибок подряд появится подсказка. Подсказка тоже снижает балл.');
+  if (!s.hints || s.hints.enabled !== false) rules.push('После ' + ((s.hints && s.hints.afterStalls) || 3) + ' шагов без продвижения появится подсказка. Подсказка тоже снижает балл.');
   rules.push('Выйти досрочно можно кнопкой на панели. Задание тогда будет засчитано как невыполненное.');
   rules.forEach(function (r) { var li = document.createElement('li'); li.textContent = r; document.getElementById('rules').appendChild(li); });
 
@@ -110,6 +110,8 @@ const PAGE = `<!doctype html>
       },
       onClose: function (result) {
         stop();
+        // null: the player could not read the scenario and showed the reason itself.
+        if (!result) return;
         document.getElementById('out').hidden = false;
         document.getElementById('outTitle').textContent = 'Результат: ' + result.outcome;
         document.getElementById('json').textContent = JSON.stringify(result, null, 2);

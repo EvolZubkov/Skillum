@@ -22,7 +22,7 @@ import { loadTestAnswerFacts } from "../../services/analytics/test-answer-facts"
 import { indicatorRanges, summariseIndicators } from "../../services/analytics/indicator-profile";
 import { summariseScales } from "../../services/analytics/scale-profile";
 import { scaleRampOf } from "../../services/analytics/scale-ramp";
-import { adhocSource, conditionsOf, dateOf, withinFrame } from "./slices";
+import { adhocSource, conditionsOf, dateOf, frameAttempts, withinFrame } from "./slices";
 import { listOf, narrowsSelection } from "./observation-query";
 import { plainPromptOf } from "@shared/questions/prompt-format";
 import { renderBlanksText } from "@shared/questions/blanks-render";
@@ -52,6 +52,8 @@ router.get(
       ];
       const from = dateOf(req.query.from, "start");
       const to = dateOf(req.query.to, "end");
+      // One attempt rule for every compared slice (FR-07u).
+      const attempts = frameAttempts(req.query.attempts);
 
       // Сырьё одно на все срезы: ответы и значения шкал теста читаются один раз и режутся по
       // прохождениям каждого среза — повторять сбор на каждый срез незачем.
@@ -81,7 +83,7 @@ router.get(
       for (const slice of sources) {
         // Тест рамки перебивает тест среза, период рамки ПЕРЕСЕКАЕТСЯ с периодом среза (FR-07b1,
         // FR-07e) — тем же `withinFrame`, что у двух других видов сравнения.
-        const filter = withinFrame(conditionsOf(slice.conditionsJson), testId, from, to);
+        const filter = withinFrame(conditionsOf(slice.conditionsJson), testId, from, to, attempts);
         const observations = await loadObservations(filter, { all: true, ids: new Set([testId]) });
         const inScope = new Set(observations.rows.map(row => row.id));
         const narrowed = narrowsSelection(filter);

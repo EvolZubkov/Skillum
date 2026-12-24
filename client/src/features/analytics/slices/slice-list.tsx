@@ -22,13 +22,17 @@
  * перехода кнопками с именем среза в подписи вылезали за правый край таблицы, а действий у среза
  * больше двух. Порядок пунктов — как в эскизе: сначала куда перейти, потом что сделать со срезом.
  *
+ * Удаление сохранённого среза (FR-07v, эскиз approved/analytics-slice-delete.html) — последний
+ * пункт меню, отделённый чертой и окрашенный как опасный, и только после подтверждения: окно
+ * говорит, что прохождения и их результаты останутся, исчезнет лишь сам срез.
+ *
  * Э3.2 (эскиз approved/e3-test-and-question.html): один компонент — два вида. Без оси это
  * «Сохранённые срезы» теста: под названием — условия среза, колонок «Назначено» и «Начато» нет.
  * С осью — разбивка «Результаты по …» на «Обзоре» теста, в выборке с условиями уровня теста.
  */
 import { useEffect, useRef, useState } from "react";
 
-import { MoreHorizontal } from "lucide-react";
+import { MoreHorizontal, Trash2 } from "lucide-react";
 
 import {
   Button,
@@ -48,9 +52,10 @@ import { percent } from "../format";
 import { ExportDialog } from "../registry/export-dialog";
 import { RegistryFilterPanel } from "../registry/filter-panel";
 import {
-  conditionsToFilter, describeConditions, EMPTY_FILTER, type RegistryFilter,
+  conditionsToFilter, describeConditions, EMPTY_FILTER, sliceConditionsOf, type RegistryFilter,
 } from "../registry/filter-state";
 import { useRegistryDictionaries, useTestDictionary } from "../registry/use-dictionaries";
+import { TermHint } from "../test/term-hint";
 
 /** Срез с посчитанными величинами — то, что отдаёт `GET /api/analytics/slices`. */
 export interface SliceRow {
@@ -70,12 +75,10 @@ export interface SliceRow {
    */
   assigned?: number | null;
   /**
-   * Слабейшая тема среза (FR-06): та, где доля верных ниже всех. `null` — говорить не о чем:
-   * ответов нет либо ни одна тема не набрала порога наблюдений.
+   * Слабейшая тема среза (FR-06): та, где средний результат ниже всех. `null` — говорить не о
+   * чем: результатов нет либо ни одна тема не набрала порога наблюдений.
    */
   weakest?: SliceTopic | null;
-  /** Темы среза целиком — ими сравнение сопоставляет доли верных (FR-07). */
-  topics?: SliceTopic[];
 }
 
 export interface SliceListProps {
@@ -98,6 +101,8 @@ export interface SliceListProps {
   conditions?: Record<string, unknown>;
   /** Сколько строк пришло — для подзаголовка карточки, которую рисует вкладка. */
   onLoaded?: (count: number) => void;
+  /** Measurement test: there is no total score, so the best attempt cannot be chosen. */
+  measurement?: boolean;
   /** Заголовок первой колонки: у разбивки — имя оси («Группа»), у сохранённых — «Срез». */
   nameHeader?: string;
   /** Перейти в реестр с условиями среза (FR-08). */
@@ -151,6 +156,8 @@ interface SliceRowMenuProps {
   onEdit?: (anchor: HTMLElement | null) => void;
   onSave?: () => void;
   onExport: () => void;
+  /** Удаление сохранённого среза; у среза по оси его нет — удалять там нечего. */
+  onDelete?: () => void;
 }
 
 /**
@@ -160,7 +167,7 @@ interface SliceRowMenuProps {
  * срез по оси» читателю ничего не даёт — у среза по оси просто другие действия.
  */
 function SliceRowMenu({
-  name, onOpenRegistry, onOpenTestAnalytics, onCompare, onEdit, onSave, onExport,
+  name, onOpenRegistry, onOpenTestAnalytics, onCompare, onEdit, onSave, onExport, onDelete,
 }: SliceRowMenuProps) {
   const anchor = useRef<HTMLSpanElement>(null);
   return (
@@ -186,6 +193,12 @@ function SliceRowMenu({
         <MenuDivider />
         {onSave && <MenuItem onClick={onSave}>Сохранить как срез</MenuItem>}
         <MenuItem onClick={onExport}>Выгрузить прохождения</MenuItem>
+        {onDelete && <MenuDivider />}
+        {onDelete && (
+          <MenuItem danger icon={<Trash2 size={16} aria-hidden="true" />} onClick={onDelete}>
+            Удалить срез…
+          </MenuItem>
+        )}
       </MenuTrigger>
     </span>
   );
@@ -224,7 +237,8 @@ export function compareSlices(a: SliceRow, b: SliceRow, column: SliceSort, dir: 
 export interface SliceTopic {
   topicId: string;
   topicName: string;
-  correctShare: number | null;
+  /** Средний результат темы в процентах — то же число, что в сравнении и на «Обзоре». */
+  meanPercent: number | null;
   inSample: number;
 }
 
@@ -233,7 +247,7 @@ type TopicsState = Record<string, SliceTopic[] | null>;
 
 export function SliceList({
   testId, from, to, axis, conditions, onOpenRegistry, onOpenTestAnalytics, onCompare, onLoaded,
-  nameHeader = "Срез", fill = false,
+  nameHeader = "Срез", fill = false, measurement = false,
 }: SliceListProps) {
   /** Ключ условий: новый объект с теми же условиями не должен пересчитывать список. */
   const conditionsKey = axis && conditions && Object.keys(conditions).length > 0 ? JSON.stringify(conditions) : "";
@@ -263,6 +277,9 @@ export function SliceList({
    * гонял бы запрос по кругу.
    */
   const [exporting, setExporting] = useState<RegistryFilter | null>(null);
+  /** Сохранённый срез, удаление которого ждёт подтверждения. */
+  const [deleting, setDeleting] = useState<SliceRow | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -347,18 +364,12 @@ export function SliceList({
     const periodFrom = laterOf(own.from, from);
     const periodTo = earlierOf(own.to, to);
     return {
+      // Every condition of the slice, not a list of chosen ones: a forgotten one would make the
+      // book wider than the row it was asked from.
+      ...own,
       testIds: [testId],
-      groupIds: own.groupIds,
-      sources: own.sources,
-      outcomes: own.outcomes,
-      formIds: own.formIds,
-      snapshotIds: own.snapshotIds,
-      // Оргусловия среза (FR-06b): без них книга по «Отделу продаж» собрала бы весь тест.
-      organizations: own.organizations,
-      units: own.units,
-      positions: own.positions,
-      ...(periodFrom ? { from: periodFrom } : {}),
-      ...(periodTo ? { to: periodTo } : {}),
+      from: periodFrom,
+      to: periodTo,
     };
   };
 
@@ -410,24 +421,33 @@ export function SliceList({
       credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        conditions: {
-          ...(testIds.length > 0 ? { testIds } : {}),
-          groupIds: next.groupIds,
-          sources: next.sources,
-          outcomes: next.outcomes,
-          formIds: next.formIds,
-          snapshotIds: next.snapshotIds,
-          organizations: next.organizations,
-          units: next.units,
-          positions: next.positions,
-          ...(next.from ? { from: next.from } : {}),
-          ...(next.to ? { to: next.to } : {}),
-        },
+        conditions: sliceConditionsOf(next, testIds),
       }),
     }).catch(() => undefined);
     // Срез хранит УСЛОВИЯ и пересчитывается при открытии (FR-07d): после правки числа другие,
     // и список надо перечитать, а не поправить на месте.
     setReloads(value => value + 1);
+  };
+
+  /**
+   * Удалить подтверждённый срез (FR-07v). Окно закрывается только после ответа сервера: при сбое
+   * оно остаётся открытым и говорит об этом, иначе читатель решил бы, что срез удалён.
+   */
+  const confirmDelete = async () => {
+    const target = deleting;
+    if (!target) return;
+    setDeleteError(null);
+    try {
+      const response = await fetch(`/api/analytics/slices/${encodeURIComponent(target.id)}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (!response.ok) throw new Error(String(response.status));
+      setDeleting(null);
+      setReloads(value => value + 1);
+    } catch {
+      setDeleteError("Не удалось удалить срез. Попробуйте ещё раз.");
+    }
   };
 
   if (failed) {
@@ -503,15 +523,20 @@ export function SliceList({
     },
     {
       key: "weakest",
-      header: "Слабейшая тема",
-      // Тема названа вместе со своей долей: «Корпоративные финансы» без числа не говорит,
+      header: <TermHint entry="weakestTopic" />,
+      // Тема названа вместе со своим результатом: «Корпоративные финансы» без числа не говорит,
       // провал это или ровный результат, у которого просто кто-то обязан быть последним.
       // Прочерк здесь честен — он значит «называть слабейшую не из чего» (FR-06d).
-      render: (row: SliceRow) => (row.weakest
-        ? `${row.weakest.topicName}${row.weakest.correctShare === null
-          ? ""
-          : ` · ${percent(row.weakest.correctShare)}`}`
-        : "—"),
+      render: (row: SliceRow) => {
+        if (!row.enoughData) return <Text variant="body-s" tone="muted">мало данных</Text>;
+        if (!row.weakest) return "—";
+        return (
+          <>
+            <span className="ou-grid__cell-wrap">{row.weakest.topicName}</span>
+            <span className="ou-grid__cell-sub">{`средний результат ${percent(row.weakest.meanPercent)}`}</span>
+          </>
+        );
+      },
     },
     {
       key: "actions",
@@ -540,6 +565,7 @@ export function SliceList({
               ? () => { setSaveError(null); setSaveName(row.name); setSaving(row); }
               : undefined}
             onExport={() => setExporting(exportFilterOf(row))}
+            onDelete={saved ? () => { setDeleteError(null); setDeleting(row); } : undefined}
           />
         );
       },
@@ -588,20 +614,18 @@ export function SliceList({
                   render: (topic: SliceTopic) => topic.topicName,
                 },
                 {
-                  key: "correct",
-                  header: "Доля верных, % ответов",
+                  key: "mean",
+                  header: <TermHint entry="topicMean" />,
                   align: "center" as const,
                   numeric: true,
-                  render: (topic: SliceTopic) => (topic.correctShare === null
-                    ? "—"
-                    : `${percent(topic.correctShare)}`),
+                  render: (topic: SliceTopic) => percent(topic.meanPercent),
                 },
                 {
                   key: "sample",
-                  header: "В выборке, прохождений",
+                  header: <TermHint entry="topicPassages" />,
                   align: "center" as const,
                   numeric: true,
-                  render: (topic: SliceTopic) => topic.inSample,
+                  render: (topic: SliceTopic) => topic.inSample || "—",
                 },
               ]}
               rows={rows}
@@ -620,6 +644,7 @@ export function SliceList({
         filter={conditionsToFilter(editing?.conditions ?? {})}
         hideTest
         scopeTestId={testId}
+        bestAttemptUnavailable={measurement}
         onClose={() => setEditing(null)}
         onApply={next => { void applyEdit(next); }}
       />
@@ -655,6 +680,23 @@ export function SliceList({
           />
           {saveError && <Text tone="error">{saveError}</Text>}
         </Stack>
+      </ModalDialog>
+
+      {/* Удаление среза (FR-07v): только после подтверждения, прохождения остаются. */}
+      <ModalDialog
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
+        size="s"
+        title={`Удалить срез «${deleting?.name ?? ""}»?`}
+        description="Срез исчезнет из списка и из сравнения. Прохождения и их результаты останутся."
+        footer={
+          <>
+            <Button variant="ghost" size="m" onClick={() => setDeleting(null)}>Отмена</Button>
+            <Button variant="destructive" size="m" onClick={() => void confirmDelete()}>Удалить</Button>
+          </>
+        }
+      >
+        {deleteError && <Text tone="error">{deleteError}</Text>}
       </ModalDialog>
 
       {/* Выгрузка отдаёт ТО, ЧТО В СТРОКЕ (FR-04): условия среза плюс рамка расчёта. */}

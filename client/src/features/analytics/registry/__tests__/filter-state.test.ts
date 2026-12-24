@@ -16,6 +16,8 @@ import {
   filterToSearch,
   isEmptyFilter,
   parseFilter,
+  sliceConditionsOf,
+  withoutCondition,
   EMPTY_FILTER,
   type RegistryFilter,
 } from "../filter-state";
@@ -177,5 +179,71 @@ describe("«Без группы» (замечание владельца 2026-10
 
   it("живёт в адресе как groupId=none", () => {
     expect(filterToSearch({ ...EMPTY_FILTER, groupIds: ["none"] })).toContain("groupId=none");
+  });
+});
+
+/** Attempt rule as a condition of the common filter (PRD-66 FR-51, delta 2026-12-11). */
+describe("условие «Попытки»", () => {
+  const EMPTY_DICTIONARIES = { tests: [], groups: [] };
+
+  it("переживает круговой рейс через адрес", () => {
+    const filter: RegistryFilter = { ...EMPTY_FILTER, outcomes: ["failed"], attempts: "last" };
+
+    expect(filterToSearch(filter)).toBe("?outcome=failed&attempts=last");
+    expect(parseFilter(filterToSearch(filter))).toEqual(filter);
+  });
+
+  it("«Все», мусор и отсутствие параметра — нет условия", () => {
+    for (const search of ["", "?attempts=all", "?attempts=third"]) {
+      expect("attempts" in parseFilter(search)).toBe(false);
+    }
+    expect(filterToSearch({ ...EMPTY_FILTER, attempts: "all" })).toBe("");
+    expect(isEmptyFilter({ ...EMPTY_FILTER, attempts: "all" })).toBe(true);
+    expect(countConditions({ ...EMPTY_FILTER, attempts: "all" })).toBe(0);
+    expect(describeConditions({ ...EMPTY_FILTER, attempts: "all" }, EMPTY_DICTIONARIES)).toEqual([]);
+  });
+
+  it("понимает прежний параметр старых ссылок", () => {
+    expect(parseFilter("?firstAttemptOnly=true").attempts).toBe("first");
+    expect("attempts" in parseFilter("?firstAttemptOnly=false")).toBe(false);
+  });
+
+  it("делает фильтр непустым, считается на кнопке и стоит чипом", () => {
+    const filter = parseFilter("?attempts=first");
+
+    expect(isEmptyFilter(filter)).toBe(false);
+    expect(countConditions(filter)).toBe(1);
+    expect(describeConditions(filter, EMPTY_DICTIONARIES))
+      .toEqual([{ id: "attempts", label: "Только первая попытка" }]);
+  });
+
+  it("доезжает из сохранённых условий; сохранённое раньше, без поля, — «Все»", () => {
+    expect(conditionsToFilter({ attempts: "best" }).attempts).toBe("best");
+    expect("attempts" in conditionsToFilter({ groupIds: ["g1"] })).toBe(false);
+    expect("attempts" in conditionsToFilter({ attempts: 7 })).toBe(false);
+  });
+
+  it("снимается чипом, как любое другое условие", () => {
+    const filter: RegistryFilter = {
+      ...EMPTY_FILTER, sources: ["web"], groupIds: ["g1", "g2"], units: ["Цех: 1"],
+      attempts: "last", from: "2026-09-01",
+    };
+
+    const ids = describeConditions(filter, EMPTY_DICTIONARIES).map(item => item.id);
+    expect("attempts" in withoutCondition(filter, "attempts")).toBe(false);
+    expect(withoutCondition(filter, "attempts").sources).toEqual(["web"]);
+    expect(withoutCondition(filter, "group:g1").groupIds).toEqual(["g2"]);
+    // Every chip can be taken off: a condition forgotten here would be a dead cross.
+    expect(isEmptyFilter(ids.reduce(withoutCondition, filter))).toBe(true);
+  });
+
+  it("условия среза несут правило попытки и не несут пустого", () => {
+    expect(sliceConditionsOf({ ...EMPTY_FILTER, groupIds: ["g1"], attempts: "last" }, ["t1"]))
+      .toEqual({
+        testIds: ["t1"], groupIds: ["g1"], sources: [], outcomes: [], formIds: [], snapshotIds: [],
+        organizations: [], units: [], positions: [], attempts: "last",
+      });
+    expect("attempts" in sliceConditionsOf({ ...EMPTY_FILTER, attempts: "all" }, [])).toBe(false);
+    expect("testIds" in sliceConditionsOf(EMPTY_FILTER, [])).toBe(false);
   });
 });

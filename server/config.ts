@@ -92,6 +92,18 @@ export interface AppConfig {
      * банка — одно на инстанс, как окно счётчика выдач.
      */
     overexposureRatio: number;
+    /**
+     * PRD-56 FR-07: the two neutral colours of the difference matrices in the comparison of slices.
+     *
+     * Neutral on purpose: a difference between groups is neither good nor bad. One per
+     * installation; both themes mix them with their own background.
+     */
+    differenceColors: {
+      /** The slice of the column is higher than the slice of the row. */
+      higher: string;
+      /** The slice of the column is lower. */
+      lower: string;
+    };
   };
   /** PRD-55: поведение выдачи заданий. */
   delivery: {
@@ -182,6 +194,15 @@ function asPositiveInt(value: unknown, fallback: number): number {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
 }
 
+/**
+ * A hex colour (`#RGB` or `#RRGGBB`) or the fallback. The value goes into the styles of the page, so
+ * nothing else is let through.
+ */
+function asHexColor(value: unknown, fallback: string): string {
+  const color = typeof value === "string" ? value.trim() : "";
+  return /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(color) ? color : fallback;
+}
+
 function asBool(value: unknown, fallback: boolean): boolean {
   if (typeof value === "boolean") return value;
   if (typeof value === "string") return value.toLowerCase() === "true";
@@ -231,6 +252,7 @@ export function shape(raw: Record<string, unknown>): AppConfig {
   const limits = asRecord(raw.limits);
   const analytics = asRecord(raw.analytics);
   const lmsImport = asRecord(analytics.lmsImport);
+  const differenceColors = asRecord(analytics.differenceColors);
   const delivery = asRecord(raw.delivery);
   const scorm = asRecord(raw.scorm);
 
@@ -278,6 +300,10 @@ export function shape(raw: Record<string, unknown>): AppConfig {
         const ratio = asNumber(analytics.overexposureRatio, 1.5);
         return ratio > 1 ? ratio : 1.5;
       })(),
+      differenceColors: {
+        higher: asHexColor(differenceColors.higher, "#0891B2"),
+        lower: asHexColor(differenceColors.lower, "#C98A1B"),
+      },
     },
     delivery: {
       // Ноль или отрицательное окно прочитали бы счётчик пустым и молча выключили поправку

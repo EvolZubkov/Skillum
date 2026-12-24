@@ -17,7 +17,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { Harness } from "../it/db-harness";
 import { createHarness } from "../it/db-harness";
-import { seedBank, createRouterTest, LEARNER_ID, SIM_Q1 } from "./fixture";
+import { seedBank, createRouterTest, EXAMPLE_SCENARIO, LEARNER_ID, SIM_Q1 } from "./fixture";
 import { WebHost, makeServer } from "./web-host";
 import { buildPackage, PackageHost, sharedRuntimeBundle } from "./package-host";
 import { PlayerDouble, type PlayerMount } from "./player-double";
@@ -77,7 +77,7 @@ function packageDriver(host: PackageHost, player: PlayerDouble, key: (i: any) =>
           return;
         case "sim": {
           if (!player.active) return; // the host did not launch the player: reported as L5 by `play`
-          const r = playRun(step.run);
+          const r = playRun(step.run, EXAMPLE_SCENARIO);
           player.finish(r);
           await host.idle();
           player.close(r);
@@ -127,7 +127,7 @@ function webDriver(web: WebHost, player: PlayerDouble, key: (i: any) => string):
           return;
         case "sim": {
           if (!player.active) return; // the host did not launch the player: reported as L5 by `play`
-          const r = playRun(step.run);
+          const r = playRun(step.run, EXAMPLE_SCENARIO);
           await web.act(() => player.finish(r));
           await web.act(() => player.close(r));
           return;

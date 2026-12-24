@@ -15,7 +15,7 @@ import { termOrText } from "./term-text";
 
 const question = (id: string, prompt: string, over: Partial<QuestionRow> = {}): QuestionRow => ({
   questionId: id, questionPrompt: prompt, questionType: "single", topicName: "Тема", difficulty: 50,
-  totalAnswers: 60, gradedAnswers: 60, correctAnswers: 30, correctPercent: 50,
+  presentations: 62, totalAnswers: 60, gradedAnswers: 60, correctAnswers: 30, correctPercent: 50,
   skipShare: 3, exposurePercent: 82, latencyMedianMs: 48_000, latencySampleSize: 60, reviewFlags: [],
   ...over,
 });
@@ -23,6 +23,7 @@ const question = (id: string, prompt: string, over: Partial<QuestionRow> = {}): 
 const item = (id: string, over: Record<string, unknown> = {}) => ({
   questionId: id, observations: 120, difficulty: 0.5, correctedDifficulty: null, itemRest: 0.35,
   discrimination: 0.4, declaredDifficulty: 50, difficultyConfidence: "reliable", coefficientConfidence: "reliable",
+  itemRestPassages: 120, itemRestGap: null, itemRestConfidence: "reliable",
   flags: { tooHard: false, tooEasy: false, negativeDiscrimination: false, atChanceLevel: false, weakDiscrimination: false },
   timingFlags: { rushed: false, slow: false },
   ...over,
@@ -32,8 +33,8 @@ const QUALITY = {
   items: [
     item("q1", { itemRest: -0.21, discrimination: -0.14, flags: { tooHard: false, tooEasy: false, negativeDiscrimination: true, atChanceLevel: false, weakDiscrimination: false } }),
     item("q2"),
-    item("q3", { observations: 8, coefficientConfidence: "insufficient", itemRest: null }),
-    item("pool", { observations: 0, difficulty: null, itemRest: null, coefficientConfidence: "insufficient", neverDelivered: true, prompt: "Ещё не выдавался", topicName: "Тема", questionType: "single" }),
+    item("q3", { observations: 8, coefficientConfidence: "insufficient", itemRest: null, itemRestPassages: 8, itemRestGap: "fewPassages", itemRestConfidence: "insufficient" }),
+    item("pool", { observations: 0, difficulty: null, itemRest: null, coefficientConfidence: "insufficient", itemRestPassages: 0, itemRestGap: "fewPassages", itemRestConfidence: "insufficient", neverDelivered: true, prompt: "Ещё не выдавался", topicName: "Тема", questionType: "single" }),
   ],
   reliability: { alpha: 0.84, items: 42, respondents: 486, totalSd: 4, dichotomous: false },
   sem: 1, semPercent: 4.2, cutBand: null,
@@ -72,6 +73,17 @@ describe("QuestionsTab", () => {
     expect(screen.getByText("Сильные ошибаются чаще")).toBeTruthy();
   });
 
+  it("значок у «Дискриминативности» в «Основном» — только при повторных попытках", () => {
+    const repeated = { participants: 64, passages: 142, total: 486 };
+    const hint = "64 участника прошли тест больше одного раза: 142 прохождения из 486. Повторные прохождения одного человека смещают коэффициент.";
+    const { unmount } = renderTab(<QuestionsTab {...base} quality={{ ...QUALITY, repeated } as never} />);
+    expect(within(screen.getByRole("columnheader", { name: /Дискрими/ })).getByText(hint)).toBeInTheDocument();
+    unmount();
+
+    renderTab(<QuestionsTab {...base} quality={{ ...QUALITY, repeated: null } as never} />);
+    expect(screen.queryByText(/больше одного раза/)).toBeNull();
+  });
+
   it("«Показы и пропуски» — пропуски, экспозиция, другие тесты", () => {
     renderTab(<QuestionsTab {...base} initialSet="delivery" />);
     expect(screen.getByText(termOrText("Экспозиция"))).toBeTruthy();
@@ -96,11 +108,36 @@ describe("QuestionsTab", () => {
     expect(screen.getByText("Ещё не выдавался")).toBeTruthy();
   });
 
+  it("коэффициент с N и состав выдачи доходят до таблицы", () => {
+    const { unmount } = renderTab(<QuestionsTab {...base} unknownDelivery={48} exposureWindowMonths={6} />);
+    expect(within(screen.getByText("Испорченный ключ").closest("tr")!).getByText("−0,21 (N = 120)")).toBeTruthy();
+    expect(screen.getAllByText("не меньше 62")).toHaveLength(3);
+    const pool = within(screen.getByText("Ещё не выдавался").closest("tr")!).getAllByRole("cell");
+    expect([pool[2].textContent, pool[3].textContent]).toEqual(["0", "0"]);
+    unmount();
+    renderTab(<QuestionsTab {...base} initialSet="delivery" unknownDelivery={48} exposureWindowMonths={6} />);
+    expect(screen.getByText(/за 6 месяцев, от фильтра не зависят · пропуски/)).toBeTruthy();
+  });
+
   it("набор пишется в адрес", () => {
     const { hook, searchHook, history } = memoryLocation({ path: "/author/analytics/tests/t1?tab=questions", record: true });
     render(<Router hook={hook} searchHook={searchHook}><QuestionsTab {...base} /></Router>);
     fireEvent.click(screen.getByRole("button", { name: "Психометрика" }));
     expect(history.at(-1)).toBe("/author/analytics/tests/t1?tab=questions&cols=psychometrics");
+  });
+
+  it("у опросника «Мало данных» считается по ответам: оценивать в нём нечего", () => {
+    const ungraded = { observations: 0, difficulty: null, itemRest: null, coefficientConfidence: "insufficient", itemRestPassages: 0, itemRestGap: "fewPassages", itemRestConfidence: "insufficient", notGraded: true };
+    renderTab(<QuestionsTab
+      {...base}
+      measurement
+      questions={[question("a", "Хватает", { correctPercent: null }), question("b", "Мало", { correctPercent: null, totalAnswers: 4 })]}
+      quality={{ ...QUALITY, items: [item("a", ungraded), item("b", ungraded)] } as never}
+    />);
+    expect(screen.getByRole("button", { name: /Мало данных/ }).textContent).toContain("1");
+    fireEvent.click(screen.getByRole("button", { name: /Мало данных/ }));
+    expect(screen.getByText("Мало")).toBeTruthy();
+    expect(screen.queryByText("Хватает")).toBeNull();
   });
 
   it("у опросника наборов два, «Под подозрением» нет", () => {

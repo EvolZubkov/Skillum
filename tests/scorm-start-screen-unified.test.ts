@@ -100,7 +100,7 @@ function makeRuntime(facts: Facts) {
     fmtInstantHuman: () => "30.09.2026 в 18:23",
     getBestAttempt: () => facts.best,
     readSuspendObj: () => ({}),
-    isSessionStale: () => false,
+    isReturnTermExpired: () => false,
     packageClosesOnLeave: () => false,
     TBRunState: { decodeDelivery: () => [] },
   };

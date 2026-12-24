@@ -140,6 +140,15 @@ describe("selectAnswersForTest", () => {
     expect(rows[0].origin).toBe("import");
   });
 
+  it("leaves out the answers of an unfinished passage, as the web side does (block 4, Д7)", async () => {
+    await lmsAttempt([{ questionId: "q1", result: "correct" }], { finishedAt: null });
+    await lmsAttempt([{ questionId: "q2", result: "correct" }]);
+
+    const rows = await repo.selectAnswersForTest(testId);
+
+    expect(rows.map(row => row.questionId)).toEqual(["q2"]);
+  });
+
   it("отдаёт пусто, когда прохождений нет", async () => {
     expect(await repo.selectAnswersForTest(testId)).toEqual([]);
   });

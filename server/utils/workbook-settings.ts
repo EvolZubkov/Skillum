@@ -32,6 +32,7 @@ import { ELIGIBILITY_PLUGINS } from "@shared/eligibility/registry";
 // Порядок и отбраковку блоков читает тот же нормализатор, что и оба хоста при печати итогов:
 // иначе книга показала бы автору не тот список, который увидит ученик.
 import { normalizeSectionGroups } from "@shared/scoring/section-groups";
+import { RETURN_TERM_MIN_HOURS, RETURN_TERM_MAX_HOURS } from "@shared/attempt/return-term";
 
 /** Sheet headers. The sheet is a «параметр — значение» list, not a table of columns. */
 export const SETTINGS_HEADERS = ["Параметр", "Значение"];
@@ -598,8 +599,21 @@ export const SETTING_PARAMS: SettingParam[] = [
   // ── Limits ──
   intParam("Максимум попыток", (s) => s.maxAttempts, "test", "maxAttempts", { zeroIsNull: true }),
   intParam("Лимит времени теста", (s) => s.timeLimitMinutes, "test", "timeLimitMinutes", { zeroIsNull: true }),
+  // PRD-74: the row is ADDED, never renamed - a workbook issued before it must still read, and
+  // its absence means «the setting does not change». 0 clears the term, a value past the editor's
+  // range clamps (the workbook is never stricter than the editor).
+  intParam(
+    "Срок возврата к начатой попытке, часов",
+    (s) => s.attemptReturnTermHours,
+    "test",
+    "attemptReturnTermHours",
+    { min: RETURN_TERM_MIN_HOURS, max: RETURN_TERM_MAX_HOURS, zeroIsNull: true },
+  ),
   intParam("Балл за вопрос по умолчанию", (s) => s.defaultQuestionPoints, "test", "defaultQuestionPoints"),
   boolParam("Разрешить возврат к неотвеченным вопросам", (s) => s.allowReturnToUnanswered, "test", "allowReturnToUnanswered"),
+  // PRD-73: the row is ADDED, never renamed — a workbook issued before it must still read,
+  // and its absence means «the setting does not change».
+  boolParam("Требовать ответ на все вопросы перед завершением", (s) => s.requireAllAnsweredToFinish, "test", "requireAllAnsweredToFinish"),
   boolParam("Свободная навигация внутри раздела", (s) => s.allowFreeSectionNavigation, "test", "allowFreeSectionNavigation"),
   boolParam("Позволить изменять ответ до завершения", (s) => s.allowAnswerChange, "test", "allowAnswerChange"),
   boolParam("Не показывать обзор, если отвечены все вопросы", (s) => s.skipReviewWhenComplete, "test", "skipReviewWhenComplete"),

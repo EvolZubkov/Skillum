@@ -21,14 +21,14 @@ const STATS = {
   rows: [
     {
       testId: "t1", title: "Сертификация руководителей", delivered: 214, drawMode: "quota", sharePercent: 44, expectedPercent: 40,
-      observations: 214, difficulty: 0.58, difficultyConfidence: "reliable", itemRest: -0.21, coefficientConfidence: "reliable",
+      observations: 214, difficulty: 0.58, difficultyConfidence: "reliable", itemRest: -0.21, itemRestPassages: 190, itemRestGap: null,
       declared: 30, hardness: 42, skipShare: 2, latencyMedianMs: 41_000,
       flag: { tone: "error", title: "Сильные ошибаются чаще", detail: "вероятна ошибка в ключе: r = −0,21" },
       deadOptions: [{ label: "Скидка партнёру", chosen: 0, of: 214 }],
     },
     {
       testId: "t3", title: "Вводный курс", delivered: 6, drawMode: "all", sharePercent: 100, expectedPercent: null,
-      observations: 6, difficulty: 0.9, difficultyConfidence: "insufficient", itemRest: null, coefficientConfidence: "insufficient",
+      observations: 6, difficulty: 0.9, difficultyConfidence: "insufficient", itemRest: null, itemRestPassages: 6, itemRestGap: "fewPassages",
       declared: 30, hardness: null, skipShare: 0, latencyMedianMs: 52_000, flag: null, deadOptions: [],
     },
   ],
@@ -67,6 +67,8 @@ describe("BankQuestionAnalyticsPage", () => {
     expect(screen.getByText(/Вопрос банка · Право и комплаенс · Антикоррупция · выдавался в 2 тестах/)).toBeInTheDocument();
     expect(screen.getByText(/^ожидаемая 40\s%$/)).toBeInTheDocument();
     expect(screen.getByText("весь банк")).toBeInTheDocument();
+    expect(screen.getByText("−0,21 (N = 190)")).toBeInTheDocument();
+    expect(screen.getByText("N = 6, нужно 30")).toBeInTheDocument();
     expect(screen.getByText("30 → 42")).toBeInTheDocument();
     expect(screen.getByText("Сильные ошибаются чаще")).toBeInTheDocument();
     expect(screen.getByText("Мёртвый вариант «Скидка партнёру» — 0 из 214")).toBeInTheDocument();
@@ -96,6 +98,6 @@ describe("BankQuestionAnalyticsPage", () => {
     renderAt("/author/analytics/questions/q1");
 
     fireEvent.click(await screen.findByText("Сертификация руководителей"));
-    await waitFor(() => expect(memory.history?.at(-1)).toBe("/author/analytics/tests/t1/questions/q1"));
+    await waitFor(() => expect(memory.history?.at(-1)).toBe("/author/analytics/tests/t1/questions/q1?attempts=first"));
   });
 });

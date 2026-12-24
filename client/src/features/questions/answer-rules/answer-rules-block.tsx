@@ -70,7 +70,53 @@ export interface AnswerRulesBlockProps {
    * больше: остальное — вид ответа, связка, правила, проба — у них общее до буквы.
    */
   variant?: "question" | "blank";
+  /**
+   * Whose language the block speaks. `answer` (default) — a question and the correct value of a scenario field: the
+   * participant answers and the answer is credited. `value` — a condition of a reaction or a console command (owner,
+   * 2026-12-23): nothing is answered or credited there, the rules only test a value.
+   */
+  wording?: RulesWording;
 }
+
+/** The language of the block: see {@link AnswerRulesBlockProps.wording}. */
+export type RulesWording = "answer" | "value";
+
+/** Labels that differ between a question and a condition; everything else the block says is common. */
+const WORDING: Record<RulesWording, {
+  kind: string;
+  kindText: string;
+  kindNumber: string;
+  noRules: string;
+  join: string;
+  probe: string;
+  probeHint: string;
+  passed: string;
+  failed: string;
+}> = {
+  answer: {
+    kind: "Ответ участника — это",
+    kindText: "Участник вводит текст, поэтому правила сравнивают слова.",
+    kindNumber: "Участник вводит число, поэтому правила сравнивают величины.",
+    noRules: "Правил пока нет. Пока их нет, задание собирает ответы и не приносит баллов.",
+    join: "Ответ засчитывается, если выполнено",
+    probe: "Проверить ответ",
+    probeHint: "Наберите вариант ответа — рядом появится вердикт, а в списке будет видно, какие правила выполнены. Проба не сохраняется и на статистику не влияет.",
+    passed: "Зачтено",
+    failed: "Не зачтено",
+  },
+  value: {
+    kind: "Значение — это",
+    kindText: "Значение — текст, поэтому правила сравнивают слова.",
+    kindNumber: "Значение — число, поэтому правила сравнивают величины.",
+    // An empty rule set never passes (checkRuleSet): the condition is not met until a rule is added.
+    noRules: "Правил пока нет. Пока их нет, условие не выполняется.",
+    join: "Условие выполнено, если подходит",
+    probe: "Проверить значение",
+    probeHint: "Наберите значение — рядом появится вердикт, а в списке будет видно, какие правила выполнены. Проба не сохраняется.",
+    passed: "Подходит",
+    failed: "Не подходит",
+  },
+};
 
 /** Summary line of a collapsed rule — «что правило проверяет» (FR-28b). */
 function ruleTitle(rule: TextRule | NumericRule, unit: string): string {
@@ -90,8 +136,10 @@ export function AnswerRulesBlock({
   maxLength,
   onMaxLength,
   variant = "question",
+  wording = "answer",
 }: AnswerRulesBlockProps) {
   const forBlank = variant === "blank";
+  const words = WORDING[wording];
   const rules = (draft.answerKind === "number" ? draft.number : draft.text) as Array<TextRule | NumericRule>;
   const saved: AnswerRuleSet = toCorrectJson(draft);
   // PRD-57 FR-28h: проба живёт ЗДЕСЬ, а не в черновике. `toCorrectJson` её не видит,
@@ -147,7 +195,7 @@ export function AnswerRulesBlock({
       {draft.autoCheck || forBlank ? (
         <>
           <div className="ou-formfield">
-            <span className="ou-formfield__lbl">Ответ участника — это</span>
+            <span className="ou-formfield__lbl">{words.kind}</span>
             <SegmentedControl<"text" | "number">
               size="s"
               value={draft.answerKind}
@@ -159,14 +207,12 @@ export function AnswerRulesBlock({
               onChange={(value) => onChange(switchKind(draft, value))}
             />
             <span className="ou-formfield__desc">
-              {draft.answerKind === "number"
-                ? "Участник вводит число, поэтому правила сравнивают величины."
-                : "Участник вводит текст, поэтому правила сравнивают слова."}
+              {draft.answerKind === "number" ? words.kindNumber : words.kindText}
             </span>
           </div>
 
           <div className="ou-formfield">
-            <span className="ou-formfield__lbl">Ответ засчитывается, если выполнено</span>
+            <span className="ou-formfield__lbl">{words.join}</span>
             <SegmentedControl<"any" | "all">
               size="s"
               value={draft.join}
@@ -197,9 +243,7 @@ export function AnswerRulesBlock({
           <div className="ou-formfield">
             <span className="ou-formfield__lbl">Правила</span>
             {rules.length === 0 ? (
-              <span className="ou-formfield__desc">
-                Правил пока нет. Пока их нет, задание собирает ответы и не приносит баллов.
-              </span>
+              <span className="ou-formfield__desc">{words.noRules}</span>
             ) : (
               <Accordion variant="bordered" type="multiple">
                 {rules.map((rule, index) => (
@@ -265,24 +309,25 @@ export function AnswerRulesBlock({
 
           {saved.rules.length > 0 ? (
             <div className="ou-formfield">
-              <span className="ou-formfield__lbl">Проверить ответ</span>
+              <span className="ou-formfield__lbl">{words.probe}</span>
               <div className="tb-probe">
                 <Input
                   size="m"
                   value={probe}
                   onChange={(e) => setProbe(e.target.value)}
+                  aria-label={words.probe}
                   data-testid="answer-rules-probe"
                 />
                 {outcome ? (
                   <Tag tone={outcome.passed ? "success" : "error"} data-testid="answer-rules-verdict">
-                    {outcome.passed ? "Зачтено" : "Не зачтено"}
+                    {outcome.passed ? words.passed : words.failed}
                   </Tag>
                 ) : null}
               </div>
               <span className="ou-formfield__desc">
                 {outcome
                   ? describeProbe(saved, outcome)
-                  : "Наберите вариант ответа — рядом появится вердикт, а в списке будет видно, какие правила выполнены. Проба не сохраняется и на статистику не влияет."}
+                  : words.probeHint}
               </span>
             </div>
           ) : null}

@@ -17,6 +17,7 @@ import { Router, type Request, type Response } from "express";
 
 import { difficulty as difficultyOf } from "@shared/psychometrics/item-metrics";
 import { config } from "../../config";
+import { exposureWindowStart } from "../../utils/exposure-window";
 import { logger } from "../../logger";
 import { requirePermission } from "../../middleware/auth";
 import { requireTestScope } from "../../middleware/test-scope";
@@ -109,8 +110,7 @@ router.get(
       const override = scoring.overrideFor(questionId);
 
       // Другие тесты — только те, что читателю видны: о чужом тесте нельзя сказать даже имя.
-      const windowStart = new Date();
-      windowStart.setMonth(windowStart.getMonth() - config.delivery.exposureWindowMonths);
+      const windowStart = exposureWindowStart();
       const scope = await analyticsScope(req);
       const others = (await storage.getOtherTests(questionId, testId, windowStart))
         .filter(row => scope.has(row.testId));

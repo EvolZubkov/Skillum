@@ -3,7 +3,7 @@
  * @description Форма загрузки выгрузки LMS: список загрузок с откатом и подписи плана.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { getQueryFn, queryClient } from "@/lib/queryClient";
 import { LmsImportForm, type LmsInspectResult } from "../lms-import-form";
@@ -15,19 +15,23 @@ const INSPECT: LmsInspectResult = {
 };
 
 const BATCHES = [
-  { id: "b1", fileName: "сентябрь.xlsx", importedAt: "2026-09-11T20:40:00Z", rowsCreated: 3, rowsUpdated: 0, rowsLinked: 0 },
-  { id: "b2", fileName: "август.xlsx", importedAt: "2026-08-14T07:12:00Z", rowsCreated: 18, rowsUpdated: 0, rowsLinked: 0 },
+  { id: "b1", fileName: "сентябрь.xlsx", importedAt: "2026-09-11T20:40:00Z", rowsCreated: 3, rowsUpdated: 0, rowsLinked: 0, attemptsRemoved: 1, attemptsKept: 2 },
+  { id: "b2", fileName: "август.xlsx", importedAt: "2026-08-14T07:12:00Z", rowsCreated: 18, rowsUpdated: 0, rowsLinked: 0, attemptsRemoved: 18, attemptsKept: 0 },
 ];
 
 let fetchMock: ReturnType<typeof vi.fn>;
+/** Параметр инстанса, который отдаёт `/lms-import/settings` (BR-54-46). */
+let anonymizeDefault = true;
 
 beforeEach(() => {
   queryClient.clear();
+  anonymizeDefault = true;
   queryClient.setDefaultOptions({ queries: { retry: false, queryFn: getQueryFn({ on401: "throw" }) } });
   const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
   fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
     const url = String(input);
     if (url === "/api/analytics/lms-import/batches/t1") return ok(BATCHES);
+    if (url === "/api/analytics/lms-import/settings") return ok({ anonymizeDefault });
     if (url.startsWith("/api/analytics/lms-import/batches/") && init?.method === "DELETE") {
       return ok({ ok: true });
     }
@@ -59,6 +63,20 @@ describe("<LmsImportForm /> — список загрузок", () => {
     expect(screen.getAllByRole("button", { name: "Откатить" })).toHaveLength(2);
   });
 
+  it("до отката называет, сколько прохождений удалится и сколько останется (BR-54-47)", async () => {
+    renderForm();
+    await screen.findByText("сентябрь.xlsx");
+    fireEvent.click(screen.getAllByRole("button", { name: "Откатить" })[0]);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("Будет удалено: 1 прохождение.");
+    expect(dialog.textContent).toContain("Останется: 2 прохождения");
+    // Окно только спрашивает: без подтверждения ничего не удалено.
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: "DELETE" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Отмена" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
   it("после отката числа аналитики на странице пересчитываются", async () => {
     // Ключи запросов аналитики — целые адреса («/api/analytics/psychometrics/t1»), и сброс по
     // ключу ["/api/analytics"] их не задевал: страница показывала числа с откаченной загрузкой.
@@ -69,6 +87,7 @@ describe("<LmsImportForm /> — список загрузок", () => {
 
     await screen.findByText("сентябрь.xlsx");
     fireEvent.click(screen.getAllByRole("button", { name: "Откатить" })[0]);
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Откатить" }));
 
     await waitFor(() => expect(
       queryClient.getQueryState(["/api/analytics/psychometrics/t1?source=import"])?.isInvalidated,
@@ -224,5 +243,42 @@ describe("<LmsImportForm /> — вопросы файла в нескольки�
 
     expect(screen.getByText("Выберите тест")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Проверить" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("<LmsImportForm /> — обезличивание (PRD-54 BR-54-46)", () => {
+  /** Режим, ушедший в теле последнего запроса проверки или записи. */
+  function sentAnonymize(): FormDataEntryValue | null | undefined {
+    const calls = fetchMock.mock.calls.filter(([u]) => String(u).startsWith("/api/analytics/lms-import?dryRun="));
+    return (calls.at(-1)?.[1]?.body as FormData | undefined)?.get("anonymize");
+  }
+
+  it("флажок включён, когда обезличивание включено в инстансе, и уходит в проверку", async () => {
+    renderForm();
+    const box = screen.getByRole("checkbox", { name: /Обезличить участников/ }) as HTMLInputElement;
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/analytics/lms-import/settings", expect.anything()));
+    expect(box.checked).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Проверить" }));
+    await waitFor(() => expect(sentAnonymize()).toBe("true"));
+  });
+
+  it("начальное значение берётся из параметра инстанса", async () => {
+    anonymizeDefault = false;
+    renderForm();
+    const box = screen.getByRole("checkbox", { name: /Обезличить участников/ }) as HTMLInputElement;
+    await waitFor(() => expect(box.checked).toBe(false));
+  });
+
+  it("снятый флажок уходит в проверку, а прежний план сбрасывается", async () => {
+    renderForm();
+    fireEvent.click(await screen.findByRole("button", { name: "Проверить" }));
+    expect(await screen.findByText("Будет добавлено: 2")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /Обезличить участников/ }));
+    expect(screen.queryByText("Будет добавлено: 2")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Проверить" }));
+    await waitFor(() => expect(sentAnonymize()).toBe("false"));
   });
 });

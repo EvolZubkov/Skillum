@@ -1,0 +1,4 @@
+ALTER TABLE "test_public_links" ADD COLUMN "group_id" varchar(36);--> statement-breakpoint
+ALTER TABLE "test_public_links" ADD COLUMN "package_id" varchar(36);--> statement-breakpoint
+ALTER TABLE "test_public_links" ADD CONSTRAINT "test_public_links_group_id_groups_id_fk" FOREIGN KEY ("group_id") REFERENCES "public"."groups"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "test_public_links" ADD CONSTRAINT "test_public_links_package_id_scorm_packages_id_fk" FOREIGN KEY ("package_id") REFERENCES "public"."scorm_packages"("id") ON DELETE set null ON UPDATE no action;

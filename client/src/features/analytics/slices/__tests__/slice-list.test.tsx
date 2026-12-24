@@ -82,7 +82,7 @@ describe("SliceList", () => {
       {
         ...SLICE,
         assigned: 18,
-        weakest: { topicId: "t2", topicName: "Право", correctShare: 46, inSample: 12 },
+        weakest: { topicId: "t2", topicName: "Право", meanPercent: 46, inSample: 12 },
       },
       { ...SLICE, id: "s3", name: "Вторая попытка", assigned: null, weakest: null },
     ]));
@@ -90,11 +90,23 @@ describe("SliceList", () => {
     render(<SliceList testId="test1" axis="group" />);
 
     expect(await screen.findByText("Назначено")).toBeTruthy();
-    expect(screen.getByText("Слабейшая тема")).toBeTruthy();
+    expect(screen.getByText(/^Слабейшая/)).toBeTruthy();
     expect(screen.getByText("18")).toBeTruthy();
-    expect(screen.getByText("Право · 46 %")).toBeTruthy();
+    expect(screen.getByText("Право")).toBeTruthy();
+    expect(screen.getByText("средний результат 46 %")).toBeTruthy();
     // Строка без обеих величин: два прочерка, а не «0» и не пустая ячейка.
     expect(screen.getAllByText("—").length).toBe(2);
+  });
+
+  // Слабейшую тему среза ниже порога назвать не из чего по той же причине, что и его средний
+  // результат, поэтому и слова те же (эскиз approved/analytics-slices-compare.html).
+  it("у среза ниже порога слабейшая тема — «мало данных», подсказка объясняет выбор темы", async () => {
+    fetchMock.mockResolvedValue(answer([{ ...SCARCE, weakest: null }]));
+    render(<SliceList testId="test1" />);
+
+    expect((await screen.findAllByText("мало данных")).length).toBe(3);
+    await userEvent.hover(screen.getByText(/Слабейшая/));
+    expect((await screen.findAllByText(/Тема с самым низким средним результатом/)).length).toBeGreaterThan(0);
   });
 
   // Эскиз PRD-56: колонки «Участников» в списке нет — число людей среза видно в реестре по
@@ -196,12 +208,14 @@ describe("SliceList — разворот строки по темам (FR-06e)",
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     fetchMock.mockResolvedValueOnce(topicsAnswer([
-      { topicId: "tp-1", topicName: "Бюджет", correctShare: 64, inSample: 12 },
+      { topicId: "tp-1", topicName: "Бюджет", meanPercent: 64, inSample: 12 },
     ]));
     await userEvent.click(screen.getByRole("button", { name: "Развернуть" }));
 
     await waitFor(() => expect(screen.getByText("Бюджет")).toBeTruthy());
     expect(screen.getByText("64 %")).toBeTruthy();
+    // То же число, что в сравнении и на «Обзоре»: средний результат темы, а не доля верных ответов.
+    expect(screen.queryByText(/Доля верных/)).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(2);
     // Срез адресуется осью и ключом: условия реестра покрывают не всякую ось.
     expect(String(fetchMock.mock.calls[1][0])).toContain("axis=group");
@@ -212,7 +226,7 @@ describe("SliceList — разворот строки по темам (FR-06e)",
     render(<SliceList testId="t1" axis="group" />);
     await screen.findByText("Отдел продаж");
     fetchMock.mockResolvedValueOnce(topicsAnswer([
-      { topicId: "tp-1", topicName: "Бюджет", correctShare: 64, inSample: 12 },
+      { topicId: "tp-1", topicName: "Бюджет", meanPercent: 64, inSample: 12 },
     ]));
 
     const chevron = screen.getByRole("button", { name: "Развернуть" });
@@ -359,7 +373,7 @@ describe("SliceList — меню «⋯» строки среза", () => {
     expect(screen.getByRole("separator")).toBeTruthy();
   });
 
-  it("сохранённый срез: «Изменить условия» есть, «Сохранить как срез» — нет", async () => {
+  it("сохранённый срез: «Изменить условия» и «Удалить срез…» есть, «Сохранить как срез» — нет", async () => {
     render(
       <SliceList testId="t1" onOpenRegistry={vi.fn()} onOpenTestAnalytics={vi.fn()} onCompare={vi.fn()} />,
     );
@@ -372,6 +386,7 @@ describe("SliceList — меню «⋯» строки среза", () => {
       "Сравнить с другим срезом",
       "Изменить условия",
       "Выгрузить прохождения",
+      "Удалить срез…",
     ]);
   });
 
@@ -476,6 +491,92 @@ describe("SliceList — меню «⋯» строки среза", () => {
     expect(JSON.parse(String((put![1] as RequestInit).body)).conditions).toEqual(
       expect.objectContaining({ testIds: ["t1"], groupIds: ["g1"] }),
     );
+  });
+
+  // FR-07v, эскиз `approved/analytics-slice-delete.html`: удаляется только сохранённый срез, и
+  // только после подтверждения; прохождения при этом не трогаются — это говорит окно.
+  describe("«Удалить срез…» (FR-07v)", () => {
+    /** Ответы: список срезов, DELETE — с данным исходом. */
+    function serve(deleteOk: boolean) {
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (init?.method === "DELETE") {
+          return deleteOk
+            ? { ok: true, status: 204, json: async () => ({}) }
+            : { ok: false, status: 500, json: async () => ({ error: "Failed to delete slice" }) };
+        }
+        if (String(url).startsWith("/api/analytics/slices?")) return answer([SLICE]);
+        return { ok: true, json: async () => [] };
+      });
+    }
+
+    const deletes = () => fetchMock.mock.calls
+      .filter(([, init]) => (init as RequestInit | undefined)?.method === "DELETE");
+
+    it("у среза по оси пункта нет", async () => {
+      fetchMock.mockResolvedValue(answer([AXIS_ROW]));
+      render(<SliceList testId="t1" axis="group" />);
+
+      await openRowMenu("Розница");
+
+      expect(screen.queryByRole("menuitem", { name: "Удалить срез…" })).toBeNull();
+    });
+
+    it("спрашивает подтверждение с именем среза и тем, что прохождения останутся", async () => {
+      serve(true);
+      render(<SliceList testId="t1" />);
+
+      await openRowMenu("Отдел продаж");
+      await userEvent.click(screen.getByRole("menuitem", { name: "Удалить срез…" }));
+
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByText("Удалить срез «Отдел продаж»?")).toBeTruthy();
+      expect(within(dialog).getByText(
+        "Срез исчезнет из списка и из сравнения. Прохождения и их результаты останутся.",
+      )).toBeTruthy();
+      expect(deletes()).toHaveLength(0);
+    });
+
+    it("«Отмена» ничего не удаляет", async () => {
+      serve(true);
+      render(<SliceList testId="t1" />);
+
+      await openRowMenu("Отдел продаж");
+      await userEvent.click(screen.getByRole("menuitem", { name: "Удалить срез…" }));
+      await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Отмена" }));
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(deletes()).toHaveLength(0);
+    });
+
+    it("«Удалить» удаляет срез, закрывает окно и перечитывает список", async () => {
+      serve(true);
+      render(<SliceList testId="t1" />);
+
+      await openRowMenu("Отдел продаж");
+      await userEvent.click(screen.getByRole("menuitem", { name: "Удалить срез…" }));
+      const dialog = await screen.findByRole("dialog");
+      const before = callsTo("/api/analytics/slices?").length;
+
+      await userEvent.click(within(dialog).getByRole("button", { name: "Удалить" }));
+
+      await waitFor(() => expect(callsTo("/api/analytics/slices?").length).toBe(before + 1));
+      expect(deletes().map(([url]) => String(url))).toEqual(["/api/analytics/slices/s1"]);
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    });
+
+    it("сбой удаления говорит в окне и окно не закрывает", async () => {
+      serve(false);
+      render(<SliceList testId="t1" />);
+
+      await openRowMenu("Отдел продаж");
+      await userEvent.click(screen.getByRole("menuitem", { name: "Удалить срез…" }));
+      const dialog = await screen.findByRole("dialog");
+
+      await userEvent.click(within(dialog).getByRole("button", { name: "Удалить" }));
+
+      expect(await within(dialog).findByText("Не удалось удалить срез. Попробуйте ещё раз.")).toBeTruthy();
+      expect(screen.getByRole("dialog")).toBeTruthy();
+    });
   });
 
   it("правка сохранённого среза не теряет оргусловия (FR-06b)", async () => {

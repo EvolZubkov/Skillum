@@ -96,6 +96,27 @@ describe("телеметрия пополняет счётчик выдач", ()
     expect(testId).toBe("test1");
   });
 
+  /** The passage row gets the delivered set too: a skipped question is seen only through it. */
+  it("выданный состав сохраняется в строке нового прохождения", async () => {
+    await startWith(app, { attemptNumber: 1, deliveredQuestionIds: ["q1", 7, "q2"] });
+
+    expect(storageMock.createScormAttempt.mock.calls[0][0]).toMatchObject({ deliveredQuestionIds: ["q1", "q2"] });
+  });
+
+  it("старый пакет без состава оставляет его неизвестным, а не пустым", async () => {
+    await startWith(app, { attemptNumber: 1 });
+
+    expect(storageMock.createScormAttempt.mock.calls[0][0].deliveredQuestionIds).toBeNull();
+  });
+
+  it("продолжение прохождения состав не меняет", async () => {
+    storageMock.getScormAttemptBySession.mockResolvedValue(dbScormAttempt);
+    await startWith(app, { attemptNumber: 1, deliveredQuestionIds: ["q9"] });
+
+    expect(storageMock.createScormAttempt).not.toHaveBeenCalled();
+    expect(storageMock.updateScormAttempt.mock.calls[0][1]).not.toHaveProperty("deliveredQuestionIds");
+  });
+
   it("продолжение существующего прохождения счётчик НЕ двигает", async () => {
     storageMock.getScormAttemptBySession.mockResolvedValue(dbScormAttempt);
 

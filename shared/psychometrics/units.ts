@@ -61,6 +61,8 @@ export interface UnitStats {
   reference: string | null;
   /** У пропуска — фраза вокруг него, пропуски в ней заменены прочерком. */
   context?: string;
+  /** How many answers have this unit right. */
+  count: number;
   /** Доля ответивших на задание, у кого единица верна, 0–1. */
   share: number;
   /** Та же доля внутри слабой и сильной крайних групп; `null` — групп нет (без способностей или мала выборка). */
@@ -79,6 +81,9 @@ export interface UnitAnalysis {
   units: UnitStats[];
   /** Сколько ответов вошло в разбор. */
   observations: number;
+  /** Right units over all answers and how many units were judged: «655 из 964». */
+  correctUnits: number;
+  totalUnits: number;
   /** Доля верных единиц по всем ответам, 0–1. */
   share: number;
   /** Ранжирование: средний сдвиг элемента от верного места по всем элементам. */
@@ -269,6 +274,7 @@ export function analyseUnits(
       index,
       label: spec.label,
       reference: spec.reference,
+      count: correct,
       share: correct / answered.length,
       bottomShare: shareIn(bottom, spec),
       topShare: shareIn(top, spec),
@@ -289,6 +295,8 @@ export function analyseUnits(
     type: question.type,
     units,
     observations: answered.length,
+    correctUnits,
+    totalUnits: answered.length * specs.length,
     share: correctUnits / (answered.length * specs.length),
   };
   if (question.type === "ranking") {

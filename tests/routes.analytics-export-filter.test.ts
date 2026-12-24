@@ -48,6 +48,8 @@ const { storageMock } = vi.hoisted(() => ({
     selectOrgSpellings: vi.fn(),
     // Ответы LMS теста — общий сбор ответов (`loadTestAnswerFacts`).
     selectAnswersForTest: vi.fn(),
+    // Выданный состав импорта — итог по темам добирает по нему баллы неотвеченных заданий.
+    selectDeliveredQuestionIds: vi.fn().mockResolvedValue(new Map()),
     // Реестр в том же приложении: справочники порции (сбой — в лог, строки остаются).
     getGroup: vi.fn(), getUserGroups: vi.fn(), selectAttemptOrder: vi.fn(),
   },
@@ -450,5 +452,22 @@ describe("POST /api/export/excel — состав строк задаёт фил
 
     const rows = await sheetRows(res.body, "Прохождения");
     expect(rows.map(r => r[1]).sort()).toEqual(["lms-2", "web-1"]);
+  });
+
+  it("правило попыток фильтра сильнее галочки «только лучшая», и сводка его называет", async () => {
+    storageMock.getAllScormAttempts.mockResolvedValue([
+      IMPORTED,
+      { ...IMPORTED, id: "lms-2", startedAt: new Date("2026-09-13T09:00:00Z"), finishedAt: new Date("2026-09-13T09:30:00Z"), resultPercent: 20, resultPassed: false },
+    ]);
+    const rule = async (body: Record<string, unknown>) =>
+      (await sheetRows((await exportWith({ testIds: ["test1"], ...body })).body, "Сводка"))
+        .find(row => row[0] === "Попытки")?.[1];
+
+    const res = await exportWith({ testIds: ["test1"], attempts: "last", bestAttemptOnly: true });
+    expect((await sheetRows(res.body, "Прохождения")).map(r => r[1]).sort()).toEqual(["lms-2", "web-1"]);
+
+    expect(await rule({ attempts: "last", bestAttemptOnly: true })).toBe("Только последняя попытка");
+    expect(await rule({ bestAttemptOnly: true })).toBe("Только лучшая попытка");
+    expect(await rule({})).toBe("Все");
   });
 });

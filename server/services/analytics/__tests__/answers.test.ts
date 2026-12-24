@@ -98,6 +98,24 @@ describe("summariseAnswers", () => {
     expect(stats[0].bySource).toEqual({ web: 1, telemetry: 2, import: 0 });
   });
 
+  it("пропуск не считает ответом, но оставляет в трудности нулём", () => {
+    // Выгрузка LMS несёт строку и по вопросу без ответа. Ответа не было — в «ответов» ей не
+    // место; а в доле верных пропуск остаётся нулём, как в психометрике (PRD-66 OQ-07).
+    const stats = summariseAnswers([
+      fact({ source: "import", answer: 1 }),
+      fact({ source: "import", answer: null, result: "incorrect", earnedPoints: 0 }),
+    ]);
+
+    expect(stats[0]).toMatchObject({ answered: 1, graded: 2, correct: 1, correctPercent: 50 });
+    expect(stats[0].bySource.import).toBe(1);
+  });
+
+  it("верный ответ с неразобранным содержимым остаётся ответом", () => {
+    const stats = summariseAnswers([fact({ source: "import", answer: null, result: "correct" })]);
+
+    expect(stats[0].answered).toBe(1);
+  });
+
   it("ничего не выдумывает на пустом списке", () => {
     expect(summariseAnswers([])).toEqual([]);
   });

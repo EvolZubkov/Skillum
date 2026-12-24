@@ -8,43 +8,48 @@
  * a field fire the scenario's key bindings.
  */
 import { describe, it, expect, afterEach } from "vitest";
-import type { Scenario } from "@shared/sim/contract";
+import { SCENARIO_FORMAT, type Scenario } from "@shared/sim/contract";
 import { mountPlayer, type MountedPlayer } from "@shared/sim/player";
 
 /** One scene: a form with an editable field, a hidden notice, and two key bindings showing it. */
-const scenario = {
-  format: "skillum.sim-scenario",
-  version: 1,
+const scenario: Scenario = {
+  format: SCENARIO_FORMAT,
+  version: 3,
+  kind: "control",
   meta: { title: "Форма", task: "Заполните поле" },
   media: [
-    { id: "form", file: "form.png", w: 400, h: 200 },
-    { id: "note", file: "note.png", w: 100, h: 20 },
+    { id: "form", title: "form", file: "form.png", w: 400, h: 200 },
+    { id: "note", title: "note", file: "note.png", w: 100, h: 20 },
   ],
   fields: [
     {
       id: "name",
       title: "имя",
+      kind: "text",
       fill: "keyboard",
-      check: { answerKind: "text", join: "any", rules: [{ kind: "text", match: "wildcard", value: "Пётр" }] },
+      correct: { answerKind: "text", join: "any", rules: [{ kind: "text", match: "wildcard", value: "Пётр" }] },
     },
   ],
-  start: "form",
-  scenes: [
-    {
-      id: "form",
-      elements: [
-        { id: "bg", media: "form", x: 0, y: 0 },
-        { id: "note", media: "note", x: 0, y: 0, hidden: true },
-      ],
-      fields: [{ field: "name", x: 10, y: 10, w: 200, h: 40, editable: true }],
-      keys: [
-        { id: "letter", keys: "A", effects: [{ show: "note" }] },
-        { id: "save", keys: "Ctrl+S", effects: [{ show: "note" }] },
-      ],
-      zones: [],
-    },
-  ],
-} as unknown as Scenario;
+  goal: { checks: [{ when: { filled: ["name"] } }] },
+  variants: [{
+    id: "d", title: "Монитор", preset: "custom", type: "desktop", screen: { w: 400, h: 200 }, start: "form",
+    scenes: [
+      {
+        id: "form",
+        elements: [
+          { id: "bg", media: "form", x: 0, y: 0 },
+          { id: "note", media: "note", x: 0, y: 0, hidden: true },
+        ],
+        fields: [{ field: "name", x: 10, y: 10, w: 200, h: 40 }],
+        keys: [
+          { id: "letter", keys: "A", branches: [{ effects: [{ show: "note" }] }] },
+          { id: "save", keys: "Ctrl+S", branches: [{ effects: [{ show: "note" }] }] },
+        ],
+        zones: [],
+      },
+    ],
+  }],
+} as Scenario;
 
 let mounted: MountedPlayer | null = null;
 let host: HTMLElement | null = null;

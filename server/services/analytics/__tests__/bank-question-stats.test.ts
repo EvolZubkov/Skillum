@@ -26,7 +26,7 @@ vi.mock("../test-psychometrics", () => ({
   correctIndexesOf: () => [0],
   cutRatioOf: () => 0.7,
 }));
-vi.mock("../review-inputs", () => ({ exposureWindowStart: () => new Date("2025-10-01T00:00:00Z") }));
+vi.mock("../../../utils/exposure-window", () => ({ exposureWindowStart: () => new Date("2025-10-01T00:00:00Z") }));
 
 // eslint-disable-next-line import/first -- must import AFTER vi.mock
 import { bankQuestionStats } from "../bank-question-stats";
@@ -45,12 +45,13 @@ function inTest(over: Record<string, unknown> = {}) {
 /** Разбор вопроса в тесте: редакции и мёртвые варианты. */
 function breakdown(versions: Array<{ psychoHash: string | null; observations: number; firstAt: string; lastAt: string }>, difficulty = 0.58) {
   return {
-    item: { observations: 214, difficulty, difficultyConfidence: "reliable", itemRest: -0.21, coefficientConfidence: "reliable" },
+    item: { observations: 214, difficulty, difficultyConfidence: "reliable", itemRest: -0.21, itemRestPassages: 180, itemRestGap: null, coefficientConfidence: "reliable" },
     versions,
     options: [
-      { label: "Сувенир", dead: false, share: 0.6 },
-      { label: "Скидка партнёру", dead: true, share: 0 },
+      { label: "Сувенир", dead: false, count: 120, share: 0.6 },
+      { label: "Скидка партнёру", dead: true, count: 3, share: 0.015 },
     ],
+    optionAnswers: 200,
   };
 }
 
@@ -72,12 +73,17 @@ beforeEach(() => {
   }]);
   mocks.storage.getTopics.mockResolvedValue([{ id: "tp1", name: "Право и комплаенс" }]);
   mocks.storage.getTest.mockImplementation(async (id: string) => ({ id, title: `Тест ${id}`, overallPassRuleJson: null }));
-  mocks.storage.getAttemptsByTests.mockResolvedValue([
-    { resultJson: {}, variantJson: { sections: [{ questionIds: ["q1"] }] }, answersJson: { q1: 0 } },
-    { resultJson: {}, variantJson: { sections: [{ questionIds: ["q1"] }] }, answersJson: {} },
-  ]);
   mocks.storage.getLatencyStats.mockResolvedValue(new Map([["q1", { medianMs: 41_000, sampleSize: 50 }]]));
-  mocks.testPsychometrics.mockResolvedValue({ responses: [], questionById: new Map() });
+  mocks.testPsychometrics.mockResolvedValue({
+    observations: ["a1", "a2"].map(id => ({ id, source: "web", outcome: "failed", adaptive: false })),
+    // Two passages were given the question, one of them left it blank: half is skipped.
+    responses: [
+      { observationId: "a1", questionId: "q1", source: "web", outcome: "correct", score: 1, maxScore: 1, latencyMs: null, answer: 0, psychoHash: "h-cur" },
+      { observationId: "a2", questionId: "q1", source: "web", outcome: "incorrect", score: 0, maxScore: 1, latencyMs: null, answer: undefined, psychoHash: "h-cur" },
+    ],
+    delivered: new Map(),
+    questionById: new Map(),
+  });
   mocks.loadTestScoringContext.mockResolvedValue({ difficultyOf: () => 30 });
   mocks.computeItemBreakdown.mockReturnValue(breakdown([OLD, CUR]));
 });
@@ -90,10 +96,10 @@ describe("bankQuestionStats", () => {
     const t1 = stats!.rows.find(r => r.testId === "t1")!;
     expect(t1).toMatchObject({
       title: "Тест t1", delivered: 214, sharePercent: 44, expectedPercent: 40, drawMode: "quota",
-      difficulty: 0.58, itemRest: -0.21, declared: 30, hardness: 42, skipShare: 50, latencyMedianMs: 41_000,
+      difficulty: 0.58, itemRest: -0.21, itemRestPassages: 180, itemRestGap: null, declared: 30, hardness: 42, skipShare: 50, latencyMedianMs: 41_000,
       flag: KEY,
     });
-    expect(t1.deadOptions).toEqual([{ label: "Скидка партнёру", chosen: 0, of: 214 }]);
+    expect(t1.deadOptions).toEqual([{ label: "Скидка партнёру", chosen: 3, of: 200 }]);
     expect(stats!.rows.find(r => r.testId === "t2")!.flag).toBeNull();
     expect(stats!.question).toMatchObject({ topicName: "Право и комплаенс", tags: ["Антикоррупция"] });
   });

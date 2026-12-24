@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getQueryFn } from "@/lib/queryClient";
 import { ExportDialog } from "../export-dialog";
-import { EMPTY_FILTER } from "../filter-state";
+import { EMPTY_FILTER, type RegistryFilter } from "../filter-state";
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -34,13 +34,18 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-function renderDialog() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, queryFn: getQueryFn({ on401: "throw" }) } } });
-  return render(
+function dialog(filter: RegistryFilter = EMPTY_FILTER, client = new QueryClient({
+  defaultOptions: { queries: { retry: false, queryFn: getQueryFn({ on401: "throw" }) } },
+})) {
+  return (
     <QueryClientProvider client={client}>
-      <ExportDialog open onClose={() => {}} filter={EMPTY_FILTER} />
-    </QueryClientProvider>,
+      <ExportDialog open onClose={() => {}} filter={filter} />
+    </QueryClientProvider>
   );
+}
+
+function renderDialog(filter?: RegistryFilter) {
+  return render(dialog(filter));
 }
 
 /** Тело запроса выгрузки. */
@@ -110,6 +115,21 @@ describe("ExportDialog — только лучшая попытка", () => {
     await waitFor(() => expect(exportBody()).toMatchObject({
       organizations: ["АО"], units: ["Отдел продаж"], positions: ["Кладовщик"],
     }));
+  });
+
+  it("при правиле попыток в фильтре галочки нет, и включённая раньше на выгрузку не влияет", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, queryFn: getQueryFn({ on401: "throw" }) } } });
+    const { rerender } = render(dialog(EMPTY_FILTER, client));
+    await userEvent.click(await screen.findByRole("checkbox", { name: /Только лучшая попытка участника/ }));
+
+    rerender(dialog({ ...EMPTY_FILTER, attempts: "last" }, client));
+    expect(screen.queryByRole("checkbox", { name: /Только лучшая попытка участника/ })).toBeNull();
+    expect(screen.queryByText("Лучшая — по")).toBeNull();
+    expect(screen.getByText("Только последняя попытка")).toBeTruthy();
+
+    await waitFor(() => expect(screen.getByText(/12 прохождений/)).toBeTruthy());
+    await userEvent.click(screen.getByRole("button", { name: "Скачать книгу" }));
+    await waitFor(() => expect(exportBody()).toMatchObject({ attempts: "last", bestAttemptOnly: false }));
   });
 
   it("без галочки правило не передаётся включённым", async () => {

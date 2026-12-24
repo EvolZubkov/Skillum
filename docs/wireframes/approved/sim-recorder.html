@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      Wireframe: рекордер прохода для «Сценария в ИС» — выбор цели записи и плавающая панель записи.
+      Рекордер — отдельная программа на машине автора (Python, окна рисуются средствами ОС: Win32 и GDI,
+      Xlib), а не экран веб-приложения. ДС здесь задаёт внешний вид, а не код: цвета, шрифты и размеры
+      выписываются из токенов в код рекордера (таблица DS Mapping).
+      Спецификация: docs/specs/sim-scenario/recorder.md, раздел 6. Карточки состояний:
+      docs/specs/sim-scenario/recorder-screens.md. Согласован владельцем 2026-12-23.
+    -->
+    <title>Рекордер прохода — выбор цели и панель записи</title>
+    <link rel="stylesheet" href="/vendor/ui-kit/css/skillum-ds.css" />
+    <style>
+      /* Каркас ТОЛЬКО эскиза: переключатель состояний, макет рабочего стола, страница пояснений. */
+      body { margin: 0; background: var(--ou-bg-page); }
+      .wf-nav {
+        position: sticky; top: 0; z-index: 300;
+        display: flex; flex-wrap: wrap; align-items: center; gap: var(--ou-space-1);
+        padding: var(--ou-space-1) var(--ou-space-4);
+        background: var(--ou-bg-elevated);
+        border-bottom: 1px solid var(--ou-border-soft);
+        font: var(--ou-text-body-s);
+      }
+      .wf-nav button { font: inherit; padding: var(--ou-space-1) var(--ou-space-2); cursor: pointer; }
+      .wf-nav button.active { font-weight: 600; }
+      .wf-nav__sep { flex: 1; }
+      .wf-state { display: none; padding: var(--ou-space-6); }
+      .wf-state.active { display: block; }
+
+      /* Макет рабочего стола: экран 1920 x 1080, показан в масштабе 7 : 12. */
+      .wf-screen {
+        position: relative; width: 1120px; height: 630px; margin: 0 auto; overflow: hidden;
+        background: var(--ou-bg-surface-3); border: 1px solid var(--ou-border-strong);
+      }
+      .wf-taskbar { position: absolute; left: 0; right: 0; bottom: 0; height: 28px; background: var(--ou-bg-surface-4); }
+      .wf-win {
+        position: absolute; display: flex; flex-direction: column;
+        background: var(--ou-bg-elevated); border: 1px solid var(--ou-border-default); box-shadow: var(--ou-shadow-md);
+      }
+      .wf-win__title {
+        display: flex; align-items: center; height: 28px; padding: 0 var(--ou-space-2);
+        background: var(--ou-bg-surface-2); border-bottom: 1px solid var(--ou-border-soft);
+        font: var(--ou-text-body-xs); color: var(--ou-fg-muted);
+      }
+      .wf-win__body { flex: 1; display: flex; gap: var(--ou-space-4); padding: var(--ou-space-4); }
+      .wf-win__side { width: 140px; display: flex; flex-direction: column; gap: var(--ou-space-1); }
+      .wf-win__main { flex: 1; display: flex; flex-direction: column; gap: var(--ou-space-1); }
+      .wf-at { position: absolute; z-index: 20; }
+      .wf-at--center { left: 50%; transform: translateX(-50%); }
+
+      /* Слой самого рекордера. В программе рисуется средствами ОС, значения — из токенов ДС. */
+      .wf-dim { position: absolute; inset: 0; z-index: 10; background: var(--ou-bg-backdrop); }
+      .wf-hl {
+        position: absolute; z-index: 10;
+        outline: 2px solid var(--ou-accent-default);
+        box-shadow: 0 0 0 2000px var(--ou-bg-backdrop);
+      }
+      .wf-hl--drag { outline-style: dashed; }
+      .wf-hl__label { position: absolute; top: var(--ou-space-1); left: var(--ou-space-1); white-space: nowrap; }
+      .wf-recframe { position: absolute; z-index: 10; outline: 2px dashed var(--ou-error-default); outline-offset: 2px; pointer-events: none; }
+      .wf-recframe--screen { inset: 2px; outline-offset: -2px; }
+
+      .wf-notes { max-width: 1120px; margin: 0 auto; font: var(--ou-text-body-m); }
+      .wf-notes table { border-collapse: collapse; width: 100%; margin-bottom: var(--ou-space-6); }
+      .wf-notes td, .wf-notes th { padding: var(--ou-space-1) var(--ou-space-2); border-bottom: 1px solid var(--ou-border-soft); text-align: left; vertical-align: top; }
+    </style>
+  </head>
+  <body class="ou ou--light ou--normal">
+    <nav class="wf-nav" aria-label="Состояния эскиза">
+      <span>Рекордер:</span>
+      <button type="button" data-state="pick-window" class="active">1. Цель: окно</button>
+      <button type="button" data-state="pick-busy">1а. Сочетания заняты</button>
+      <button type="button" data-state="pick-region">2. Цель: область</button>
+      <button type="button" data-state="pick-screen">3. Цель: весь экран</button>
+      <button type="button" data-state="params">4. Параметры</button>
+      <button type="button" data-state="rec">5. Запись</button>
+      <button type="button" data-state="rec-warn">5а. Окно перекрыто</button>
+      <button type="button" data-state="pause">6. Пауза</button>
+      <button type="button" data-state="strip">7. Полоска</button>
+      <button type="button" data-state="saving">8. Сохранение</button>
+      <button type="button" data-state="saved">9. Сохранено</button>
+      <button type="button" data-state="failed">10. Не сохранено</button>
+      <button type="button" data-state="notes">Пояснения</button>
+      <span class="wf-nav__sep"></span>
+      <button type="button" onclick="toggleTheme()">Dark</button>
+      <button type="button" onclick="toggleDensity()">Compact</button>
+    </nav>
+
+    <!-- Общий макет рабочего стола: два окна и панель задач. Копируется в каждое состояние скриптом. -->
+    <template id="wf-desktop">
+      <div class="wf-win" style="left: 560px; top: 200px; width: 440px; height: 300px;">
+        <div class="wf-win__title">Документы — Проводник</div>
+        <div class="wf-win__body"><div class="wf-win__main"><span class="ou-skel ou-skel--line ou-skel--static"></span><span class="ou-skel ou-skel--line ou-skel--static"></span><span class="ou-skel ou-skel--line ou-skel--static"></span></div></div>
+      </div>
+      <div class="wf-win" style="left: 140px; top: 132px; width: 760px; height: 420px;">
+        <div class="wf-win__title">Входящие — СЭД</div>
+        <div class="wf-win__body">
+          <div class="wf-win__side"><span class="ou-skel ou-skel--line ou-skel--static"></span><span class="ou-skel ou-skel--line ou-skel--static"></span><span class="ou-skel ou-skel--line ou-skel--static"></span><span class="ou-skel ou-skel--line ou-skel--static"></span></div>
+          <div class="wf-win__main"><span class="ou-skel ou-skel--line ou-skel--static"></span><span class="ou-skel ou-skel--line ou-skel--static"></span><span class="ou-skel ou-skel--line ou-skel--static"></span><span class="ou-skel ou-skel--line ou-skel--static"></span><span class="ou-skel ou-skel--line ou-skel--static"></span><span class="ou-skel ou-skel--line ou-skel--static"></span></div>
+        </div>
+      </div>
+      <div class="wf-taskbar"></div>
+    </template>
+
+    <!-- Панель режимов выбора цели; режим отмечается скриптом по data-mode состояния. -->
+    <template id="wf-modes">
+      <div class="ou-card ou-card--sm">
+        <div class="ou-card__body ou-stack ou-stack--row ou-stack--gap-4 ou-stack--ai-center">
+          <div class="ou-seg ou-seg--s" role="group" aria-label="Что записывать">
+            <button type="button" class="ou-seg__item" data-mode="window" data-go="pick-window" aria-pressed="false"><span>Окно</span></button>
+            <button type="button" class="ou-seg__item" data-mode="region" data-go="pick-region" aria-pressed="false"><span>Область</span></button>
+            <button type="button" class="ou-seg__item" data-mode="screen" data-go="pick-screen" aria-pressed="false"><span>Весь экран</span></button>
+          </div>
+          <div class="ou-stack ou-stack--row ou-stack--gap-1">
+            <button type="button" class="ou-btn ou-btn--ghost ou-btn--s" data-go="params">Параметры</button>
+            <button type="button" class="ou-btn ou-btn--ghost ou-btn--s">Отмена</button>
+          </div>
+        </div>
+      </div>
+    </template>
+
+    <!-- 1. Выбор цели, режим «Окно»: окно под курсором подсвечено. -->
+    <div class="wf-state active" data-state="pick-window" data-mode="window">
+      <div class="wf-screen" data-desktop>
+        <div class="wf-hl" style="left: 140px; top: 132px; width: 760px; height: 420px;">
+          <span class="wf-hl__label ou-tag ou-tag--accent ou-tag--solid ou-tag--s">Входящие — СЭД · 1303 × 806</span>
+        </div>
+        <div class="wf-at wf-at--center ou-stack ou-stack--gap-1 ou-stack--ai-center" style="top: 8px;" data-modes>
+          <span class="ou-tag ou-tag--neutral ou-tag--s">Наведите курсор на окно и кликните</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 1а. Выбор цели: горячие клавиши заняты другой программой. -->
+    <div class="wf-state" data-state="pick-busy" data-mode="window">
+      <div class="wf-screen" data-desktop>
+        <div class="wf-hl" style="left: 140px; top: 132px; width: 760px; height: 420px;">
+          <span class="wf-hl__label ou-tag ou-tag--accent ou-tag--solid ou-tag--s">Входящие — СЭД · 1303 × 806</span>
+        </div>
+        <div class="wf-at wf-at--center ou-stack ou-stack--gap-1 ou-stack--ai-center" style="top: 8px; width: 520px;" data-modes>
+          <div class="ou-banner ou-banner--warning ou-banner--subtle ou-banner--sm">
+            <div class="ou-banner__body">
+              <div class="ou-banner__title">Сочетания Ctrl+Shift+Alt+S и Ctrl+Shift+Alt+D заняты другой программой</div>
+              <div class="ou-banner__desc">Снять кадр и закончить запись можно кнопками панели записи.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Выбор цели, режим «Область»: автор тянет прямоугольник. -->
+    <div class="wf-state" data-state="pick-region" data-mode="region">
+      <div class="wf-screen" data-desktop>
+        <div class="wf-hl wf-hl--drag" style="left: 180px; top: 172px; width: 520px; height: 340px;">
+          <span class="wf-hl__label ou-tag ou-tag--accent ou-tag--solid ou-tag--s">892 × 583</span>
+        </div>
+        <div class="wf-at wf-at--center ou-stack ou-stack--gap-1 ou-stack--ai-center" style="top: 8px;" data-modes>
+          <span class="ou-tag ou-tag--neutral ou-tag--s">Обведите область мышью</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Выбор цели, режим «Весь экран»: монитор под курсором подсвечен. -->
+    <div class="wf-state" data-state="pick-screen" data-mode="screen">
+      <div class="wf-screen" data-desktop>
+        <div class="wf-hl" style="left: 2px; top: 2px; right: 2px; bottom: 2px;">
+          <span class="ou-tag ou-tag--accent ou-tag--solid ou-tag--s wf-at" style="left: 8px; bottom: 36px;">Экран 1 · 1920 × 1080</span>
+        </div>
+        <div class="wf-at wf-at--center ou-stack ou-stack--gap-1 ou-stack--ai-center" style="top: 8px;" data-modes>
+          <span class="ou-tag ou-tag--neutral ou-tag--s">Кликните по экрану, который нужно записывать</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. Параметры раскрыты под панелью режимов. -->
+    <div class="wf-state" data-state="params" data-mode="window">
+      <div class="wf-screen" data-desktop>
+        <div class="wf-dim"></div>
+        <div class="wf-at wf-at--center ou-stack ou-stack--gap-1 ou-stack--ai-center" style="top: 8px;" data-modes>
+          <div class="ou-card ou-card--sm" style="width: 360px;">
+            <div class="ou-card__body ou-stack ou-stack--gap-4">
+              <label class="ou-switch-field">
+                <span class="ou-switch ou-switch--m is-on" role="switch" aria-checked="true"><input type="checkbox" class="ou-switch__input" checked /><span class="ou-switch__track"><span class="ou-switch__thumb"></span></span></span>
+                <span class="ou-switch-field__text">
+                  <span class="ou-switch-field__label">Записывать набранный текст</span>
+                  <span class="ou-switch-field__desc">Пароли тоже попадут в запись. Вводите только тестовые данные.</span>
+                </span>
+              </label>
+              <div class="ou-stack ou-stack--gap-1">
+                <span class="ou-text ou-text--body-s ou-text--w-medium">Снимок по таймеру</span>
+                <div class="ou-seg ou-seg--s" role="group" aria-label="Снимок по таймеру">
+                  <button type="button" class="ou-seg__item is-active" aria-pressed="true"><span>Выключен</span></button>
+                  <button type="button" class="ou-seg__item" aria-pressed="false"><span>1 с</span></button>
+                  <button type="button" class="ou-seg__item" aria-pressed="false"><span>2 с</span></button>
+                  <button type="button" class="ou-seg__item" aria-pressed="false"><span>5 с</span></button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Плавающая панель записи: один образец, варианты — в состояниях ниже. -->
+
+    <!-- 5. Запись идёт. -->
+    <div class="wf-state" data-state="rec">
+      <div class="wf-screen" data-desktop>
+        <div class="wf-recframe" style="left: 140px; top: 132px; width: 760px; height: 420px;"></div>
+        <div class="wf-at wf-at--center" style="top: 8px;">
+          <div class="ou-card ou-card--sm">
+            <div class="ou-card__body ou-stack ou-stack--row ou-stack--gap-4 ou-stack--ai-center">
+              <div class="ou-stack ou-stack--row ou-stack--gap-1 ou-stack--ai-center">
+                <span class="ou-tag ou-tag--error ou-tag--s"><span class="ou-tag__dot"></span>Запись 00:42</span>
+                <span class="ou-text ou-text--body-s ou-text--tone-muted ou-text--truncate">14 кадров</span>
+              </div>
+              <div class="ou-stack ou-stack--row ou-stack--gap-1">
+                <button type="button" class="ou-btn ou-btn--secondary ou-btn--s">Снять</button>
+                <button type="button" class="ou-btn ou-btn--ghost ou-btn--s" data-go="pause">Пауза</button>
+                <button type="button" class="ou-btn ou-btn--ghost ou-btn--s" data-go="pick-window">Сменить цель</button>
+                <button type="button" class="ou-btn ou-btn--primary ou-btn--s" data-go="saving">Готово</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5а. Запись идёт, поверх цели легло чужое окно. -->
+    <div class="wf-state" data-state="rec-warn">
+      <div class="wf-screen" data-desktop>
+        <div class="wf-recframe" style="left: 140px; top: 132px; width: 760px; height: 420px;"></div>
+        <div class="wf-win" style="left: 640px; top: 420px; width: 300px; height: 120px; z-index: 5;">
+          <div class="wf-win__title">Уведомление</div>
+          <div class="wf-win__body"><div class="wf-win__main"><span class="ou-skel ou-skel--line ou-skel--static"></span><span class="ou-skel ou-skel--line ou-skel--static"></span></div></div>
+        </div>
+        <div class="wf-at wf-at--center" style="top: 8px;">
+          <div class="ou-card ou-card--sm">
+            <div class="ou-card__body ou-stack ou-stack--row ou-stack--gap-4 ou-stack--ai-center">
+              <div class="ou-stack ou-stack--row ou-stack--gap-1 ou-stack--ai-center">
+                <span class="ou-tag ou-tag--error ou-tag--s"><span class="ou-tag__dot"></span>Запись 01:05</span>
+                <span class="ou-text ou-text--body-s ou-text--tone-muted ou-text--truncate">17 кадров</span>
+                <span class="ou-tip" data-placement="bottom" tabindex="0">
+                  <span class="ou-tag ou-tag--warning ou-tag--s">Окно перекрыто</span>
+                  <span class="ou-tip__bubble ou-tip__bubble--wrap">Поверх записи лежит другое окно. Кадры 15–17 помечены как перекрытые.</span>
+                </span>
+              </div>
+              <div class="ou-stack ou-stack--row ou-stack--gap-1">
+                <button type="button" class="ou-btn ou-btn--secondary ou-btn--s">Снять</button>
+                <button type="button" class="ou-btn ou-btn--ghost ou-btn--s" data-go="pause">Пауза</button>
+                <button type="button" class="ou-btn ou-btn--ghost ou-btn--s" data-go="pick-window">Сменить цель</button>
+                <button type="button" class="ou-btn ou-btn--primary ou-btn--s" data-go="saving">Готово</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 6. Пауза. -->
+    <div class="wf-state" data-state="pause">
+      <div class="wf-screen" data-desktop>
+        <div class="wf-recframe" style="left: 140px; top: 132px; width: 760px; height: 420px;"></div>
+        <div class="wf-at wf-at--center" style="top: 8px;">
+          <div class="ou-card ou-card--sm">
+            <div class="ou-card__body ou-stack ou-stack--row ou-stack--gap-4 ou-stack--ai-center">
+              <div class="ou-stack ou-stack--row ou-stack--gap-1 ou-stack--ai-center">
+                <span class="ou-tag ou-tag--neutral ou-tag--s"><span class="ou-tag__dot"></span>Пауза 00:42</span>
+                <span class="ou-text ou-text--body-s ou-text--tone-muted ou-text--truncate">14 кадров</span>
+              </div>
+              <div class="ou-stack ou-stack--row ou-stack--gap-1">
+                <button type="button" class="ou-btn ou-btn--secondary ou-btn--s" disabled>Снять</button>
+                <button type="button" class="ou-btn ou-btn--ghost ou-btn--s" data-go="rec">Продолжить</button>
+                <button type="button" class="ou-btn ou-btn--ghost ou-btn--s" data-go="pick-window">Сменить цель</button>
+                <button type="button" class="ou-btn ou-btn--primary ou-btn--s" data-go="saving">Готово</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 7. Полоска: Linux X11, цель — весь экран, панели негде встать вне цели. -->
+    <div class="wf-state" data-state="strip">
+      <div class="wf-screen" data-desktop>
+        <div class="wf-recframe wf-recframe--screen"></div>
+        <div class="wf-at wf-at--center" style="top: 0;">
+          <span class="ou-tag ou-tag--error ou-tag--s" role="button" tabindex="0" data-go="rec"><span class="ou-tag__dot"></span>01:12</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 8. Сохранение: бандл собирается. -->
+    <div class="wf-state" data-state="saving">
+      <div class="wf-screen" data-desktop>
+        <div class="wf-at wf-at--center" style="top: 8px;">
+          <div class="ou-card ou-card--sm">
+            <div class="ou-card__body ou-stack ou-stack--row ou-stack--gap-4 ou-stack--ai-center">
+              <span class="ou-text ou-text--body-s">Сохраняю запись: 23 кадра</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 9. Сохранено. -->
+    <div class="wf-state" data-state="saved">
+      <div class="wf-screen" data-desktop>
+        <div class="wf-at wf-at--center" style="top: 8px;">
+          <div class="ou-card ou-card--sm">
+            <div class="ou-card__body ou-stack ou-stack--row ou-stack--gap-4 ou-stack--ai-center">
+              <div class="ou-stack ou-stack--gap-1 ou-stack--ai-start">
+                <span class="ou-tag ou-tag--success ou-tag--s">Сохранено</span>
+                <span class="ou-text ou-text--body-s ou-text--truncate">запись-2026-12-23-1405.recording.zip</span>
+                <span class="ou-text ou-text--body-xs ou-text--tone-muted">23 кадра · 3 мин 12 с · 6,4 МБ</span>
+              </div>
+              <div class="ou-stack ou-stack--row ou-stack--gap-1">
+                <button type="button" class="ou-btn ou-btn--primary ou-btn--s">Показать в папке</button>
+                <button type="button" class="ou-btn ou-btn--ghost ou-btn--s" data-go="pick-window">Новая запись</button>
+                <button type="button" class="ou-btn ou-btn--ghost ou-btn--s">Закрыть</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 10. Не сохранено. -->
+    <div class="wf-state" data-state="failed">
+      <div class="wf-screen" data-desktop>
+        <div class="wf-at wf-at--center" style="top: 8px;">
+          <div class="ou-card ou-card--sm">
+            <div class="ou-card__body ou-stack ou-stack--row ou-stack--gap-4 ou-stack--ai-center">
+              <div class="ou-stack ou-stack--gap-1 ou-stack--ai-start">
+                <span class="ou-tag ou-tag--error ou-tag--s">Не сохранено</span>
+                <span class="ou-text ou-text--body-s ou-text--truncate">На диске не хватает места: нужно 6,4 МБ</span>
+                <span class="ou-text ou-text--body-xs ou-text--tone-muted">23 кадра остались в папке записи</span>
+              </div>
+              <div class="ou-stack ou-stack--row ou-stack--gap-1">
+                <button type="button" class="ou-btn ou-btn--primary ou-btn--s" data-go="saving">Повторить</button>
+                <button type="button" class="ou-btn ou-btn--ghost ou-btn--s">Показать папку записи</button>
+                <button type="button" class="ou-btn ou-btn--ghost ou-btn--s">Закрыть</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Пояснения: задача, преамбулы состояний, условия и привязка к ДС. -->
+    <div class="wf-state" data-state="notes">
+      <div class="wf-notes">
+        <h2>Задача и клиентский путь</h2>
+        <p>Автор сценария «Сценарий в ИС» — сотрудник команды или внешний автор заказчика — должен
+          получить скриншоты прохода задания в информационной системе вместе с кликами и нажатиями
+          клавиш. Раньше он снимал скриншоты по одному и раскладывал их руками. Теперь он запускает
+          рекордер ярлыком на своей машине (Windows или Альт Линукс с KDE в сеансе «Plasma»), выбирает,
+          что записывать, проходит задание как обычно и нажимает «Готово». Уходит он с файлом
+          <code>.recording.zip</code>, который загружает в редактор сценария, где кадры становятся
+          сценами, а клики — заготовками зон. Рекордер не задаёт вопросов: имя и папка файла
+          выбираются сами.</p>
+
+        <h2>Преамбулы состояний</h2>
+        <table>
+          <tr><th>Состояние</th><th>Откуда пришёл</th><th>Что делает здесь</th><th>Куда дальше</th></tr>
+          <tr><td>1. Цель: окно</td><td>Запустил рекордер ярлыком; или «Сменить цель» и «Новая запись» с панели; или Ctrl+Shift+Alt+S, когда рекордер запущен и не пишет. Экран затемнён застывшим снимком, режим — последний выбранный, впервые — «Окно»</td><td>Ведёт курсор по окнам: окно под курсором подсвечено и подписано заголовком и размером. Кликает по окну ИС</td><td>Клик — запись начинается, состояние 5. Другой режим — 2 или 3. «Параметры» — 4. «Отмена» или Esc — рекордер закрывается (при смене цели — возврат к записи без смены)</td></tr>
+          <tr><td>1а. Сочетания заняты</td><td>Как состояние 1, но при запуске часть горячих клавиш не удалось занять</td><td>Видит, какие сочетания недоступны; выбирает цель как в состоянии 1</td><td>Как у состояния 1; во время записи недоступные действия выполняются только кнопками панели</td></tr>
+          <tr><td>2. Цель: область</td><td>Состояние 1 или 3, режим «Область» (или клавиша 2)</td><td>Нажимает кнопку мыши и тянет прямоугольник; рядом виден размер в пикселях экрана</td><td>Отпустил кнопку — область становится целью, состояние 5. Esc во время протяжки — сброс прямоугольника, повторный Esc — как «Отмена»</td></tr>
+          <tr><td>3. Цель: весь экран</td><td>Состояние 1 или 2, режим «Весь экран» (или клавиша 3)</td><td>Монитор под курсором подсвечен; кликает по нужному монитору</td><td>Клик — запись всего монитора, состояние 5; на Linux X11 — сразу состояние 7, потому что панели негде встать вне цели</td></tr>
+          <tr><td>4. Параметры</td><td>Состояния 1–3, кнопка «Параметры»</td><td>Включает запись набранного текста (видит предупреждение про пароли) и снимок по таймеру</td><td>Клик мимо списка или повторно «Параметры» — список закрывается, остаётся выбранный режим. Параметры запоминаются до следующего запуска</td></tr>
+          <tr><td>5. Запись</td><td>Выбрал цель в состояниях 1–3; «Продолжить» в состоянии 6; клик по полоске в состоянии 7</td><td>Проходит задание в ИС; панель показывает время и число кадров. При необходимости нажимает «Снять», «Пауза», «Сменить цель»</td><td>«Готово» или Ctrl+Shift+Alt+D — состояние 8. «Пауза» — 6. «Сменить цель» — состояние 1 без потери записи. Помеха — 5а</td></tr>
+          <tr><td>5а. Окно перекрыто</td><td>Во время записи поверх цели легло чужое окно (уведомление, другая программа)</td><td>Видит предупреждение; наведением читает причину и номера кадров</td><td>Убирает помеху — предупреждение гаснет через 5 с без помех; дальше как в состоянии 5</td></tr>
+          <tr><td>6. Пауза</td><td>Состояние 5, «Пауза» или Ctrl+Shift+Alt+P</td><td>Делает в ИС что-то, что не должно попасть в запись (вход под учётной записью, подготовка данных)</td><td>«Продолжить» — состояние 5. «Готово» — 8. «Сменить цель» — 1</td></tr>
+          <tr><td>7. Полоска</td><td>Linux X11, цель — весь экран</td><td>Видит только узкую полоску у верхнего края со временем записи; работает в ИС во весь экран</td><td>Клик по полоске — панель записи раскрывается (состояние 5) и сворачивается обратно через 3 с без наведения. Горячие клавиши — как в состоянии 5</td></tr>
+          <tr><td>8. Сохранение</td><td>«Готово» в состояниях 5–7 или «Повторить» в 10</td><td>Ждёт, пока бандл соберётся; обычно меньше секунды на десяток кадров</td><td>Успех — состояние 9, ошибка — 10</td></tr>
+          <tr><td>9. Сохранено</td><td>Состояние 8, бандл собран</td><td>Видит имя файла, число кадров, длительность и размер</td><td>«Показать в папке» — открывается проводник с выделенным файлом, дальше автор загружает его в редактор сценария. «Новая запись» — состояние 1. «Закрыть» — рекордер закрывается</td></tr>
+          <tr><td>10. Не сохранено</td><td>Состояние 8, сборка не удалась (нет места, нет прав на папку)</td><td>Читает причину; кадры не потеряны, они в рабочей папке записи</td><td>«Повторить» — состояние 8. «Показать папку записи» — проводник. «Закрыть» — рекордер закрывается, при следующем запуске предложит собрать бандл из папки</td></tr>
+        </table>
+
+        <h2>Пояснения — Wireframe</h2>
+        <table>
+          <tr><th>Элемент</th><th>Условие или данные</th><th>Примечание</th></tr>
+          <tr><td>Затемнение и подсветка</td><td>Застывший снимок экрана на момент открытия выбора цели</td><td>Подсвеченная цель показывается без затемнения, рамка — акцентный цвет. Окно под курсором ищется по списку окон в порядке Z на момент снимка</td></tr>
+          <tr><td>Подпись окна</td><td>Заголовок окна и его размер в физических пикселях с рамкой KWin или Windows</td><td>У области — только размер, у экрана — номер монитора и размер</td></tr>
+          <tr><td>Режим по умолчанию</td><td>Последний выбранный; впервые — «Окно»</td><td>Клавиши 1, 2, 3 переключают режим, Esc — отмена</td></tr>
+          <tr><td>Записывать набранный текст</td><td>Ключ <code>--text</code>, <code>capture.text</code> бандла</td><td>По умолчанию выключено; описание под переключателем показывается только во включённом состоянии</td></tr>
+          <tr><td>Снимок по таймеру</td><td>Ключ <code>--every</code></td><td>Сигналы «Экран успокоился», клик и клавиша работают всегда, их в параметрах нет</td></tr>
+          <tr><td>Рамка записи</td><td>Прямоугольник цели</td><td>Пунктир снаружи цели, в кадр не попадает. На Windows окно рамки скрыто от съёмки, на X11 рамка рисуется за краем цели</td></tr>
+          <tr><td>Место панели</td><td>Windows: вверху по центру экрана, скрыта от съёмки <code>WDA_EXCLUDEFROMCAPTURE</code>. X11: у ближайшего свободного края вне цели</td><td>Панель перетаскивается, место запоминается</td></tr>
+          <tr><td>Число кадров</td><td>Сохранённые кадры без повторов</td><td>Склонение по числу: 1 кадр, 2 кадра, 5 кадров</td></tr>
+          <tr><td>Окно перекрыто</td><td><code>frames[].obscured</code> не пуст</td><td>Тот же значок для <code>overflow</code> («Меню выходит за край записи») и чёрного кадра («Окно снимается чёрным»); несколько причин — одна подсказка списком</td></tr>
+          <tr><td>Снять</td><td>Сигнал «Горячая клавиша» (<code>trigger: hotkey</code>)</td><td>На паузе недоступна</td></tr>
+          <tr><td>Полоска</td><td>Linux X11 и цель — весь экран</td><td>Место полоски в каждом кадре закрашивается снимком того же места из предыдущего кадра</td></tr>
+          <tr><td>Имя файла</td><td><code>запись-&lt;дата&gt;-&lt;время&gt;.recording.zip</code> в «Документы/Skillum записи»</td><td>Вопроса об имени нет</td></tr>
+          <tr><td>Wayland</td><td><code>XDG_SESSION_TYPE=wayland</code></td><td>Ни выбора цели, ни панели нет: рекордер работает в терминале и пишет весь экран. Не нарисовано</td></tr>
+        </table>
+
+        <h2>DS Mapping</h2>
+        <table>
+          <tr><th>Элемент</th><th>Образец в ДС</th><th>Примечание</th></tr>
+          <tr><td>Панель режимов, панель записи, список параметров</td><td><code>Card size="sm"</code></td><td>В программе — окно ОС без рамки; фон, радиус, тень и отступы выписываются из токенов ДС</td></tr>
+          <tr><td>Режимы, таймер</td><td><code>SegmentedControl size="s"</code></td><td></td></tr>
+          <tr><td>Кнопки</td><td><code>Button</code> primary / secondary / ghost, size s</td><td>Без значков: значков lucide средствами GDI и Xlib не нарисовать</td></tr>
+          <tr><td>Время записи, «Сохранено», «Не сохранено», «Окно перекрыто», подписи цели и подсказки режима</td><td><code>Tag</code> error / neutral / success / warning / accent solid, size s, с точкой у времени</td><td></td></tr>
+          <tr><td>Причина предупреждения</td><td><code>Tooltip</code></td><td></td></tr>
+          <tr><td>Занятые сочетания</td><td><code>Banner tone="warning" subtle</code></td><td></td></tr>
+          <tr><td>Записывать набранный текст</td><td><code>SwitchField</code> с описанием</td><td></td></tr>
+          <tr><td>Затемнение, подсветка, рамка записи</td><td>—</td><td>Рисуются рекордером: затемнение — <code>--ou-bg-backdrop</code>, подсветка — <code>--ou-accent-default</code>, рамка записи — <code>--ou-error-default</code></td></tr>
+          <tr><td>Рабочий стол, окна, переключатель состояний</td><td>—</td><td>Каркас эскиза (<code>wf-*</code>), в код не идёт</td></tr>
+        </table>
+      </div>
+    </div>
+
+    <script>
+      var desktop = document.getElementById('wf-desktop');
+      var modes = document.getElementById('wf-modes');
+      document.querySelectorAll('[data-desktop]').forEach(function (screen) {
+        screen.insertBefore(desktop.content.cloneNode(true), screen.firstChild);
+      });
+      document.querySelectorAll('[data-modes]').forEach(function (slot) {
+        var mode = slot.closest('.wf-state').getAttribute('data-mode');
+        var bar = modes.content.cloneNode(true);
+        bar.querySelectorAll('.ou-seg__item').forEach(function (item) {
+          var on = item.getAttribute('data-mode') === mode;
+          item.classList.toggle('is-active', on);
+          item.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+        slot.insertBefore(bar, slot.firstChild);
+      });
+      function showState(s) {
+        document.querySelectorAll('.wf-nav button[data-state]').forEach(function (x) { x.classList.toggle('active', x.getAttribute('data-state') === s); });
+        document.querySelectorAll('.wf-state').forEach(function (el) { el.classList.toggle('active', el.getAttribute('data-state') === s); });
+      }
+      function toggleTheme() { document.body.classList.toggle('ou--dark'); document.body.classList.toggle('ou--light'); }
+      function toggleDensity() { document.body.classList.toggle('ou--compact'); document.body.classList.toggle('ou--normal'); }
+      document.querySelectorAll('.wf-nav button[data-state]').forEach(function (b) {
+        b.addEventListener('click', function () { showState(b.getAttribute('data-state')); });
+      });
+      document.addEventListener('click', function (e) {
+        var t = e.target.closest('[data-go]');
+        if (t) { showState(t.getAttribute('data-go')); }
+      });
+      var initial = new URLSearchParams(location.search).get('state');
+      if (initial) { showState(initial); }
+    </script>
+  </body>
+</html>

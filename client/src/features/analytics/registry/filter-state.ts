@@ -11,6 +11,13 @@
  * Модуль чистый — ни React, ни истории браузера: так его можно проверить без DOM, а страница
  * решает сама, когда писать адрес.
  */
+import {
+  ATTEMPT_PICK_CHIP_LABEL,
+  attemptPickFromQuery,
+  DEFAULT_ATTEMPT_PICK,
+  isAttemptPick,
+  type AttemptPick,
+} from "@shared/analytics/attempt-pick";
 import { NO_GROUP_ID, NO_GROUP_LABEL } from "@shared/analytics/no-group";
 
 /** Источник прохождения. Совпадает с `ObservationSource` сервера. */
@@ -48,6 +55,12 @@ export interface RegistryFilter {
    * незачем о нём знать.
    */
   wrongQuestionIds?: string[];
+  /**
+   * Which attempt of a participant is taken (PRD-66 FR-51, delta 2026-12-11): the same condition on
+   * every tab, in the registry and in a slice. Absent means every attempt; `all` is accepted as the
+   * same thing, so conditions saved before the field existed keep their meaning.
+   */
+  attempts?: AttemptPick;
   /** Границы периода в формате `ГГГГ-ММ-ДД`; каждая необязательна. */
   from?: string;
   to?: string;
@@ -68,6 +81,11 @@ export const ORG_CONDITIONS = [
 
 const SOURCES: readonly string[] = ["web", "telemetry", "import"];
 const OUTCOMES: readonly string[] = ["passed", "failed", "completed", "incomplete"];
+
+/** Attribute `attempts` of a filter: present only when it narrows the selection. */
+function attemptsOf(pick: unknown): Pick<RegistryFilter, "attempts"> {
+  return isAttemptPick(pick) && pick !== DEFAULT_ATTEMPT_PICK ? { attempts: pick } : {};
+}
 
 /** Пустой фильтр — то, что видит пользователь, открывший реестр без ссылки. */
 export const EMPTY_FILTER: RegistryFilter = {
@@ -124,6 +142,10 @@ export function parseFilter(search: string): RegistryFilter {
     units: repeatedOf(params, "unit"),
     positions: repeatedOf(params, "position"),
     ...(wrongQuestionIds.length ? { wrongQuestionIds } : {}),
+    ...attemptsOf(attemptPickFromQuery({
+      attempts: params.get("attempts") ?? undefined,
+      firstAttemptOnly: params.get("firstAttemptOnly") ?? undefined,
+    }, DEFAULT_ATTEMPT_PICK)),
     ...(from ? { from } : {}),
     ...(to ? { to } : {}),
   };
@@ -147,6 +169,8 @@ export function filterToSearch(filter: Partial<RegistryFilter>): string {
     for (const value of filter[key] ?? []) params.append(param, value);
   }
   for (const id of filter.wrongQuestionIds ?? []) params.append("wrongQuestionId", id);
+  const { attempts } = attemptsOf(filter.attempts);
+  if (attempts) params.set("attempts", attempts);
   if (filter.from) params.set("from", filter.from);
   if (filter.to) params.set("to", filter.to);
 
@@ -164,6 +188,7 @@ export function isEmptyFilter(filter: RegistryFilter): boolean {
     && filter.outcomes.length === 0
     && ORG_CONDITIONS.every(({ key }) => (filter[key] ?? []).length === 0)
     && (filter.wrongQuestionIds ?? []).length === 0
+    && !attemptsOf(filter.attempts).attempts
     && !filter.from
     && !filter.to;
 }
@@ -240,6 +265,8 @@ export function describeConditions(
   for (const source of filter.sources) {
     items.push({ id: `source:${source}`, label: `Источник: ${SOURCE_LABEL[source] ?? source}` });
   }
+  const { attempts } = attemptsOf(filter.attempts);
+  if (attempts && attempts !== "all") items.push({ id: "attempts", label: ATTEMPT_PICK_CHIP_LABEL[attempts] });
   for (const outcome of filter.outcomes) {
     items.push({ id: `outcome:${outcome}`, label: `Исход: ${OUTCOME_LABEL[outcome] ?? outcome}` });
   }
@@ -259,6 +286,84 @@ export function describeConditions(
     items.push({ id: "period", label: `Период: ${filter.from ?? "…"} — ${filter.to ?? "…"}` });
   }
   return items;
+}
+
+/**
+ * The filter without one condition — what the cross of a chip does.
+ *
+ * Lives beside {@link describeConditions} because the two share the chip ids: each screen used to
+ * parse them on its own, and a condition forgotten in one of the copies got a dead cross.
+ *
+ * @param filter current conditions
+ * @param id chip id given by {@link describeConditions}
+ * @returns the remaining conditions; an unknown id changes nothing
+ */
+export function withoutCondition(filter: RegistryFilter, id: string): RegistryFilter {
+  if (id === "period") {
+    const { from: _from, to: _to, ...rest } = filter;
+    return rest;
+  }
+  if (id === "attempts") {
+    const { attempts: _attempts, ...rest } = filter;
+    return rest;
+  }
+  // An organisation value is kept as typed and may contain «:», so only the first one splits.
+  const at = id.indexOf(":");
+  const kind = id.slice(0, at);
+  const value = id.slice(at + 1);
+  const without = <T extends string>(list: readonly T[]): T[] => list.filter(item => item !== value);
+  switch (kind) {
+    case "test": return { ...filter, testIds: without(filter.testIds) };
+    case "group": return { ...filter, groupIds: without(filter.groupIds) };
+    case "form": return { ...filter, formIds: without(filter.formIds) };
+    case "snapshot": return { ...filter, snapshotIds: without(filter.snapshotIds) };
+    case "source": return { ...filter, sources: without(filter.sources) };
+    case "outcome": return { ...filter, outcomes: without(filter.outcomes) };
+    case "wrongQuestion": return { ...filter, wrongQuestionIds: without(filter.wrongQuestionIds ?? []) };
+    default: {
+      const org = ORG_CONDITIONS.find(condition => condition.param === kind);
+      return org ? { ...filter, [org.key]: without(filter[org.key]) } : filter;
+    }
+  }
+}
+
+/**
+ * Conditions of a slice as the server stores them.
+ *
+ * @param filter conditions from the filter panel
+ * @param testIds test of the slice: the panel does not show it, so it is kept by the caller
+ * @returns conditions without the absent optional ones
+ */
+export function sliceConditionsOf(filter: RegistryFilter, testIds: readonly string[]): Record<string, unknown> {
+  return {
+    ...(testIds.length > 0 ? { testIds: [...testIds] } : {}),
+    groupIds: filter.groupIds,
+    sources: filter.sources,
+    outcomes: filter.outcomes,
+    formIds: filter.formIds,
+    snapshotIds: filter.snapshotIds,
+    organizations: filter.organizations,
+    units: filter.units,
+    positions: filter.positions,
+    ...(filter.wrongQuestionIds?.length ? { wrongQuestionIds: filter.wrongQuestionIds } : {}),
+    ...attemptsOf(filter.attempts),
+    ...(filter.from ? { from: filter.from } : {}),
+    ...(filter.to ? { to: filter.to } : {}),
+  };
+}
+
+/**
+ * Conditions of the filter in the words of the book export (`POST /api/export/excel`).
+ *
+ * One function for both export windows: a condition added to the filter and forgotten in one of
+ * them would make the book wider than the number of passages the window has just named.
+ *
+ * @param filter conditions of the page
+ * @returns the part of the request body that chooses the passages
+ */
+export function exportConditionsOf(filter: RegistryFilter): Record<string, unknown> {
+  const { testIds = [], from = "", to = "", ...conditions } = sliceConditionsOf(filter, filter.testIds);
+  return { ...conditions, testIds, dateFrom: from, dateTo: to };
 }
 
 /**
@@ -288,6 +393,7 @@ export function conditionsToFilter(raw: unknown): RegistryFilter {
     ...(strings(source.wrongQuestionIds).length
       ? { wrongQuestionIds: strings(source.wrongQuestionIds) }
       : {}),
+    ...attemptsOf(source.attempts),
     ...(date(source.from) ? { from: date(source.from) } : {}),
     ...(date(source.to) ? { to: date(source.to) } : {}),
   };
@@ -303,5 +409,6 @@ export function countConditions(filter: RegistryFilter): number {
     + filter.outcomes.length
     + ORG_CONDITIONS.reduce((sum, { key }) => sum + (filter[key] ?? []).length, 0)
     + (filter.wrongQuestionIds ?? []).length
+    + (attemptsOf(filter.attempts).attempts ? 1 : 0)
     + (filter.from || filter.to ? 1 : 0);
 }

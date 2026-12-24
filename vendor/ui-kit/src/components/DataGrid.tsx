@@ -123,6 +123,12 @@ export interface DataGridProps<T> extends Omit<React.HTMLAttributes<HTMLDivEleme
    * user actually pressed is the bug this guard exists for.
    */
   onRowClick?: (row: T, index: number) => void;
+
+  /**
+   * Extra attributes of the row element: a class that sets one row apart (a total), a data
+   * attribute, a description for assistive tools.
+   */
+  rowProps?: (row: T, index: number) => React.HTMLAttributes<HTMLTableRowElement>;
 }
 
 /** Whether the click landed on something that handles it itself. */
@@ -167,6 +173,7 @@ export function DataGrid<T>({
   emptyMessage = 'Нет данных',
   fill,
   onRowClick,
+  rowProps,
   className, style, ...rest
 }: DataGridProps<T>) {
   const sentinel = useRef<HTMLDivElement | null>(null);
@@ -395,13 +402,15 @@ export function DataGrid<T>({
               const isSel = selected.includes(id);
               const canExp = expandable ? (canExpand ? canExpand(row, idx) : true) : false;
               const isExp = canExp && expanded.has(id);
+              const extra = rowProps?.(row, idx);
               return (
                 <React.Fragment key={id}>
                   <tr
-                    className={cn(isSel && 'is-selected', onRowClick && 'is-clickable')}
+                    {...extra}
+                    className={cn(isSel && 'is-selected', onRowClick && 'is-clickable', extra?.className)}
                     onClick={onRowClick
                       ? (e) => { if (!isInteractiveTarget(e.target)) onRowClick(row, idx); }
-                      : undefined}
+                      : extra?.onClick}
                   >
                     {expandable && (
                       <td className="ou-grid__control-cell">

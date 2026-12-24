@@ -9,7 +9,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useLocation } from "wouter";
-import { useRegistryFilter } from "../use-registry-filter";
+import { EMPTY_FILTER } from "../filter-state";
+import { mergeFilterIntoSearch, useRegistryFilter } from "../use-registry-filter";
 
 afterEach(() => window.history.replaceState(null, "", "/"));
 
@@ -22,5 +23,11 @@ describe("useRegistryFilter", () => {
     act(() => result.current.navigate("/author/analytics/tests/t1?wrongQuestionId=q1&tab=passages"));
 
     expect(result.current.filter.wrongQuestionIds).toEqual(["q1"]);
+  });
+
+  it("смена условий сохраняет вкладку и набор колонок: это вид, а не выборка", () => {
+    const search = mergeFilterIntoSearch("?tab=questions&cols=psychometrics&outcome=passed", { ...EMPTY_FILTER, attempts: "first" });
+    expect(Object.fromEntries(new URLSearchParams(search)))
+      .toEqual({ attempts: "first", tab: "questions", cols: "psychometrics" });
   });
 });

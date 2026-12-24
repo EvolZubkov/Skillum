@@ -22,6 +22,7 @@
  * Tokens: --ou-* из Skillum DS (см. ds/skillum-ds.css).
  * ───────────────────────────────────────────────────────────────────────── */
 
+@import "../features/tests/review/approval-marks.css";
 /* ── Local tb-* literal-token aliases ─────────────────────────────────── */
 /* Product-specific values without a DS equivalent: fixed widths for Settings
    form-controls, accent-rail hairline, sub-DS half-step spacing. Aliasing
@@ -758,55 +759,13 @@
   min-width: 0;
 }
 
-/* ── RTE (Rich Text Editor, execCommand-based toolbar) ───────────────────
-   Used in FeedbackEditorModal when format === "richText". No external RTE
-   library — only browser execCommand for bold/italic/link. */
-.tb-rte {
-  border: var(--wf-border-w, 1px) solid var(--ou-border-default);
-  border-radius: var(--ou-radius-m);
-  overflow: hidden;
-  background: var(--ou-bg-elevated);
-}
-.tb-rte__toolbar {
-  display: flex;
-  align-items: center;
-  gap: var(--ou-space-1);
-  padding: var(--ou-space-1) var(--ou-space-2);
-  border-bottom: var(--wf-border-w, 1px) solid var(--ou-border-soft);
-  background: var(--ou-bg-subtle);
-}
-.tb-rte__sep {
-  width: var(--wf-border-w, 1px);
-  height: var(--ou-space-4);
-  background: var(--ou-border-default);
-  margin: 0 var(--ou-space-1);
-  flex-shrink: 0;
-  display: inline-block;
-}
-.tb-rte__area {
-  min-height: 120px;
-  padding: var(--ou-space-3);
-  font: var(--ou-text-body-m);
-  color: var(--ou-fg-default);
-  line-height: 1.5;
-  outline: none;
-}
-.tb-rte__area:focus { outline: none; }
-.tb-rte__area p { margin: 0 0 var(--ou-space-2); }
-.tb-rte__area p:last-child { margin-bottom: 0; }
-.tb-rte__area strong { font-weight: 700; }
-.tb-rte__area em { font-style: italic; }
-.tb-rte__area a { color: var(--ou-accent-default); text-decoration: underline; }
-.tb-rte__area ul,
-.tb-rte__area ol { margin: 0 0 var(--ou-space-2); padding-left: var(--ou-space-5); }
-/* preflight.css (@layer base) drops list markers from every ul/ol, and nothing
-   in the cascade puts them back: the rule above only restores the indent. The
-   RTE shows the RESULT, so the author must see the same bullets and numbers the
-   learner gets. Values mirror the browser defaults used on the render side. */
-.tb-rte__area ul { list-style: disc outside; }
-.tb-rte__area ul ul { list-style-type: circle; }
-.tb-rte__area ul ul ul { list-style-type: square; }
-.tb-rte__area ol { list-style: decimal outside; }
+/* ── Paragraph sizes in the formatted editor (`RTE_BLOCK_STYLES`) ─────────
+   The headings are styled by the design system itself (`.ou-rte__area h2..h4`);
+   the two sizes are product classes, so their look in the field lives here. It is
+   one step below the learner's scale, like the headings, and without a template's
+   colour. Wireframe: docs/wireframes/approved/rte-paragraph-styles.html. */
+.ou-rte__area .tb-text-l { font: var(--ou-text-body-m); }
+.ou-rte__area .tb-text-s { font: var(--ou-text-body-xs); color: var(--ou-fg-muted); }
 
 /* Inline status dot for tabs / list rows (per prd7-editor-drawer.html
    и prd7-structure-*.html wireframes). Smaller than .tb-status-dot —
@@ -1167,7 +1126,7 @@
 .tb-feedback-preview__rich p:last-child { margin-bottom: 0; }
 .tb-feedback-preview__rich ul,
 .tb-feedback-preview__rich ol { margin: 0; padding-left: 1.25em; }
-/* Same preflight reset as in .tb-rte__area: the preview shows authored HTML, so
+/* Same preflight reset as in the editor field (.ou-rte__area): the preview shows authored HTML, so
    it needs the markers back or the card disagrees with both the editor and the
    published text. */
 .tb-feedback-preview__rich ul { list-style: disc outside; }
@@ -3213,6 +3172,9 @@
    НЕ различаются, различают их колонки и подписи (FR-26c). */
 .tb-psy-scale { display: flex; align-items: center; gap: var(--ou-space-2); }
 .tb-psy-scale__value { min-width: 44px; text-align: right; }
+/* «26 (65 %)» перед полосой: место под число одно на все строки, иначе полосы начинались бы с
+   разных мест и их длины нельзя было бы сравнить глазом. */
+.tb-psy-scale--count .tb-psy-scale__value { min-width: 88px; white-space: nowrap; }
 .tb-psy-scale__track {
   flex: 1;
   height: var(--ou-space-2);
@@ -3343,6 +3305,8 @@
    - Пузырёк выводится поверх страницы (`FloatingHint`, ниже): внутри таблицы его
      обрезала рамка, а скрытый он раздувал прокрутку. */
 .tb-term-hint__tail { white-space: nowrap; }
+/* Предупреждение у термина (PRD-66 FR-51): тот же размер, что у значка подсказки, тон — предупреждения. */
+.tb-term-hint__warning { display: inline-block; vertical-align: -0.15em; color: var(--ou-warning-on-soft); }
 .tb-term-hint__icon {
   display: inline-block;
   vertical-align: -0.15em;
@@ -3353,8 +3317,116 @@
 .ou-grid__th .tb-term-hint { display: inline; }
 /* The grid's `.ou-grid__th svg` rule sizes and dims the SORT glyph; the hint icon
    keeps the size given to the lucide component, in the header as on a tile. */
-.ou-grid__th .tb-term-hint__icon { width: 14px; height: 14px; opacity: 1; }
+.ou-grid__th .tb-term-hint__icon,
+.ou-grid__th .tb-term-hint__warning { width: 14px; height: 14px; opacity: 1; }
 .ou-grid__th > svg { flex-shrink: 0; }
+
+/* ─── «Темы и подтемы» на «Обзоре» теста (`TopicBreakdown`) ──────────────────
+   Column widths are fixed: the plots of all rows share one scale, and a long topic name must
+   wrap instead of squeezing it. Below the minimal width the table scrolls in its frame. */
+.tb-topics .ou-grid__table { table-layout: fixed; min-width: 880px; }
+.tb-topics .ou-grid__th { white-space: normal; cursor: default; }
+.tb-topics .ou-grid__table tbody td { white-space: normal; }
+/* The outer labels of the scale are centred on its ends and need room on both sides. */
+.tb-topics .ou-grid__table th:nth-child(2),
+.tb-topics .ou-grid__table td:nth-child(2) { padding-inline: var(--ou-space-6); }
+.tb-topics .ou-grid__table th:nth-child(2) .ou-grid__th { padding-inline: 0; }
+.tb-topics__axis { display: flex; flex-direction: column; gap: var(--ou-space-2); width: 100%; text-align: center; }
+.tb-topics__topic { display: flex; align-items: center; gap: var(--ou-space-1); }
+.tb-topics__pad { flex: none; width: 28px; }
+.tb-topics__subtopic { display: block; padding-left: calc(28px + var(--ou-space-5)); color: var(--ou-fg-muted); }
+
+/* ─── Сравнение срезов «Результат и темы» (approved/analytics-slices-compare.html) ── */
+.tb-slice-name { display: inline-flex; align-items: center; gap: var(--ou-space-2); text-align: left; }
+.tb-slice-name__dot {
+  flex: none;
+  width: var(--ou-space-3);
+  height: var(--ou-space-3);
+  border-radius: var(--ou-radius-pill);
+  background: var(--ou-boxplot-color);
+}
+/* Карточки выбора срезов и «Добавить срез» одного размера — и на новой строке тоже, поэтому строки
+   сетки равной высоты. Ширину не меняют ни длинное название, ни строка под ним. */
+.tb-slice-slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, min(280px, 100%));
+  grid-auto-rows: 1fr;
+  gap: var(--ou-space-4);
+}
+.tb-slice-slots__add { display: grid; place-content: center; text-align: center; }
+/* Таблицы стоят на странице друг под другом: своей прокрутки по высоте у них нет. */
+.tb-compare .ou-grid__scroll { max-height: none; }
+.tb-compare .ou-grid__th { white-space: normal; cursor: default; }
+.tb-compare .ou-grid__table tbody td { white-space: normal; }
+.tb-compare .ou-grid__cell-strong { font: var(--ou-text-body-s); font-weight: 600; }
+/* В легенде цвет среза — та же точка, что в выборе и в заголовках таблиц. */
+.tb-compare-legend .ou-boxplot__swatch { width: var(--ou-space-3); height: var(--ou-space-3); border-radius: var(--ou-radius-pill); }
+.tb-compare--spread .ou-grid__table { table-layout: fixed; min-width: 640px; }
+/* Крайние подписи шкалы стоят по центру её концов, им нужно место с обеих сторон. */
+.tb-compare--spread .ou-grid__table th:nth-child(2),
+.tb-compare--spread .ou-grid__table td:nth-child(2) { padding-inline: var(--ou-space-6); }
+.tb-compare--spread .ou-grid__table th:nth-child(2) .ou-grid__th { padding-inline: 0; }
+/* Итог по тесту — первая строка графика и сводки. */
+.tb-compare--spread .ou-grid__table tbody tr:first-child td,
+.tb-compare--summary .ou-grid__table tbody tr:first-child td { background: var(--ou-bg-muted); font-weight: 600; }
+.tb-compare--spread tbody tr:first-child .ou-boxplot__note { background: var(--ou-bg-muted); }
+.tb-compare--summary .ou-grid__table th:not(.col-stick) .ou-grid__th,
+.tb-compare--summary .ou-grid__table tbody td:not(.col-stick) { padding-inline: var(--ou-space-1); }
+.tb-compare--summary .ou-grid__table tbody td:not(.col-stick) { min-width: 44px; white-space: nowrap; }
+.tb-compare--summary .ou-grid__table th.col-stick .ou-grid__th { padding-inline: var(--ou-space-4); }
+.tb-compare--summary .ou-grid__table .col-stick { min-width: 220px; max-width: 240px; }
+.tb-compare--summary .is-group-start { border-left: 1px solid var(--ou-border-soft); }
+.tb-compare__max { padding-left: calc(28px + var(--ou-space-1)); }
+.tb-compare__max--sub { padding-left: calc(28px + var(--ou-space-5)); }
+.tb-compare--matrix .ou-grid__table { table-layout: fixed; }
+.tb-compare--matrix .ou-grid__table th:not(:first-child) .ou-grid__th { padding-inline: var(--ou-space-1); }
+/* ─── «Контроль прохождения по группам» (`AssignmentProgressCard`) ───────────
+   Column widths are fixed, as in the approved wireframe: the progress bars of all rows share one
+   scale, and a long group name wraps instead of squeezing them. */
+.tb-assignment .ou-grid__scroll { max-height: none; }
+.tb-assignment .ou-grid__table { table-layout: fixed; min-width: 640px; }
+.tb-assignment .ou-grid__th,
+.tb-assignment .ou-grid__table tbody td { white-space: normal; }
+.tb-assignment .ou-grid__th--center { padding-inline: var(--ou-space-1); }
+/* On a narrow screen «Начали, не завершили» with its sort mark needs the width of the outer columns. */
+@media (max-width: 1200px) {
+  .tb-assignment .ou-grid__table th:first-child,
+  .tb-assignment .ou-grid__table th:last-child { width: 22%; }
+}
+.tb-assignment tbody tr.is-total > td { background: var(--ou-bg-muted); font-weight: 600; }
+.tb-assignment tbody tr:focus-visible { outline: 2px solid var(--ou-accent-default); outline-offset: -2px; }
+.tb-assignment__progress { display: flex; align-items: center; gap: var(--ou-space-3); }
+.tb-assignment__progress > .ou-text { flex: none; width: 52px; font-variant-numeric: tabular-nums; }
+.tb-assignment__progress > .ou-progress { flex: 1; min-width: 0; }
+.tb-assignment__note > svg { flex: none; }
+.tb-assignment-people .ou-grid__table { table-layout: fixed; }
+.tb-assignment-people .ou-grid__table tbody td { white-space: normal; }
+.tb-assignment-people .ou-grid__scroll { max-height: 280px; }
+/* Ступень разницы — доля цвета из настроек установки поверх фона темы. */
+.tb-diff { --tb-diff-color: var(--tb-diff-higher); background-color: var(--ou-bg-muted); }
+.tb-diff--lower-1, .tb-diff--lower-2, .tb-diff--lower-3 { --tb-diff-color: var(--tb-diff-lower); }
+.tb-diff--higher-1, .tb-diff--lower-1 { background-color: color-mix(in oklab, var(--tb-diff-color) 14%, var(--ou-bg-elevated)); }
+.tb-diff--higher-2, .tb-diff--lower-2 { background-color: color-mix(in oklab, var(--tb-diff-color) 28%, var(--ou-bg-elevated)); }
+.tb-diff--higher-3, .tb-diff--lower-3 { background-color: color-mix(in oklab, var(--tb-diff-color) 46%, var(--ou-bg-elevated)); }
+.tb-diff-ramp { display: grid; grid-template-columns: repeat(7, 1fr); gap: 1px; }
+.tb-diff-ramp > span { height: var(--ou-space-4); }
+.tb-diff-grid { align-items: start; }
+.tb-diff-note { flex: none; color: var(--ou-fg-muted); }
+
+/* ─── «Как читать график» (`HowToReadBoxPlot`) ──────────────────────────────── */
+.tb-howplot { padding: var(--ou-space-3) var(--ou-space-6) 0; }
+.tb-howplot svg { display: block; overflow: visible; }
+.tb-howplot__parts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--ou-space-2) var(--ou-space-4);
+  margin: 0;
+  font: var(--ou-text-body-s);
+  color: var(--ou-fg-default);
+}
+.tb-howplot__part { display: contents; }
+.tb-howplot__part dt { font-weight: 600; }
+.tb-howplot__part dd { margin: 0; }
 
 /* ─── PRD-66: подсказка поверх страницы (`FloatingHint`) ─────────────────────
    Пузырь подсказки дизайн-системы живёт внутри триггера, и в таблице его обрезает
@@ -3379,28 +3451,14 @@
 }
 .tb-float-hint__title { display: block; font-weight: 600; margin-bottom: 2px; }
 
-/* ─── Э4а: распределение ответов (approved/e4a-answer-distribution.html) ─────
-   Сжатый вид в ячейке: подпись не длиннее двух строк, полоса на всю ширину. Легенда
-   подсказки — разметка ChartLegendList (как у DonutChart): на тёмном пузыре подписи
-   наследуют его цвет, базовая высота легенды кольца (flex 200px) снята — в столбике
-   она растягивала пузырь на 200 px пустоты. */
-.tb-dist { display: block; width: 100%; outline-offset: 2px; }
+/* ─── Распределение ответов (approved/analytics-questions.html) ──────────────
+   Сжатый вид в ячейке: подпись и «число (процент)» строкой, под ними полоса на всю ширину. */
+.tb-dist { width: 100%; }
 /* Горизонтальные полосы ячейки (решение владельца 2026-10-04): подпись ответа обрезается
    многоточием, доля справа не переносится. */
 .tb-hbar__head { min-width: 0; }
 .tb-hbar__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tb-hbar__value { flex-shrink: 0; font-variant-numeric: tabular-nums; }
-.tb-clamp-2 {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  white-space: normal;
-}
-.tb-float-hint--legend { width: 300px; max-width: 300px; }
-.tb-float-hint--legend .ou-donut__legend { flex: none; gap: var(--ou-space-1); }
-.tb-float-hint--legend .ou-donut__legend-item,
-.tb-float-hint--legend .ou-donut__legend-name { color: inherit; white-space: normal; }
 .tb-no-value { display: inline-flex; text-align: center; overflow-wrap: normal; }
 /* Метка цвета ответа в полном виде — та же, что в легенде полосы (размер метки легенды DS). */
 .tb-dist-dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: var(--ou-space-2); vertical-align: 0; }
@@ -3409,6 +3467,9 @@
    в 8 % он вылезал на соседний заголовок (приёмка Э4а). */
 .tb-qtable .ou-grid__th.ou-grid__th--center { display: block; text-align: center; }
 .tb-qtable .ou-grid__th.ou-grid__th--center > svg { display: inline-block; vertical-align: -2px; margin-left: var(--ou-space-1); }
+/* Доли рассчитаны на широкий экран. В узком окне таблица не сжимается, а прокручивается вбок
+   (первая колонка закреплена): сжатые, числа и заголовки налезали на соседние колонки. */
+.tb-qtable .ou-grid__table { min-width: 1040px; }
 /* Колонки чисел в 8 % (1440 px — около 85 px): слово «Трудность» со значком и «применимо»
    не помещались в ячейку с отступами по 8 px. Боковой отступ — 4 px, сетка 4 px. */
 .tb-qtable .ou-grid__th.ou-grid__th--center,
@@ -3475,3 +3536,8 @@
 .tb-miss-dot { position: absolute; width: var(--ou-space-3); height: var(--ou-space-3); margin: calc(var(--ou-space-3) / -2) 0 0 calc(var(--ou-space-3) / -2); border-radius: 50%; background: var(--ou-error-default); opacity: 0.55; box-shadow: 0 0 0 1px var(--ou-bg-page); pointer-events: none; }
 .tb-miss-body { display: flex; align-items: flex-start; gap: var(--ou-space-4); }
 .tb-miss-body > .tb-miss-map { flex: 1; min-width: 0; }
+/* К1, решение 136: строка консоли в «Типичных ошибках» — пробелы как набраны; исходная строка — с отступом под рядом. */
+.tb-sim-cmdline { white-space: pre-wrap; word-break: break-all; }
+.tb-sim-cmdline--sub { display: block; padding-left: var(--ou-space-8); }
+
+/* PRD-52 «Согласовано»: правила бейджа на точке карты вопросов лежат в features/tests/review/approval-marks.css (подключены @import в начале файла). */

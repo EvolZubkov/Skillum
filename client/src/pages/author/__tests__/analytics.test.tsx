@@ -289,6 +289,19 @@ describe("<AnalyticsPage /> — состав экрана", () => {
     expect(screen.getByText(/Иван Петров/)).toBeInTheDocument();
   });
 
+  it("«Вопросы под подозрением» открывают тест по первой попытке — по ней они и посчитаны", async () => {
+    Object.assign(state.attention, { suspiciousTests: [{ testId: "test1", title: "Тест", count: 2, items: 10, passages: 50 }] });
+    try {
+      await renderLoaded();
+      fireEvent.click(screen.getByRole("tab", { name: /Требует внимания/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Открыть" }));
+      expect(`${window.location.pathname}${window.location.search}`)
+        .toBe("/author/analytics/tests/test1?attempts=first&tab=questions");
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("при отборе ровно по одному тесту в шапке — «Аналитика теста», ведёт на его уровень (Э2)", async () => {
     window.history.replaceState(null, "", "/author/analytics?testId=test1&groupId=g1");
     try {

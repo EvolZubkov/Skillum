@@ -32,7 +32,7 @@ import {
   describeConditions,
   filterToSearch,
   EMPTY_FILTER,
-  ORG_CONDITIONS,
+  withoutCondition,
   type RegistryFilter,
   type RegistryOutcome,
   type RegistrySource,
@@ -218,29 +218,7 @@ export function PassageRegistry({
   );
 
   /** Снять одно условие: чип удаляется поштучно, остальные остаются (FR-02). */
-  const removeCondition = (id: string) => {
-    const [kind, value] = [id.slice(0, id.indexOf(":")), id.slice(id.indexOf(":") + 1)];
-    if (kind === "test") onFilterChange({ ...filter, testIds: filter.testIds.filter(x => x !== value) });
-    else if (kind === "group") onFilterChange({ ...filter, groupIds: filter.groupIds.filter(x => x !== value) });
-    else if (kind === "source") onFilterChange({ ...filter, sources: filter.sources.filter(x => x !== value) });
-    else if (kind === "outcome") onFilterChange({ ...filter, outcomes: filter.outcomes.filter(x => x !== value) });
-    else if (kind === "form") onFilterChange({ ...filter, formIds: filter.formIds.filter(x => x !== value) });
-    else if (kind === "snapshot") {
-      onFilterChange({ ...filter, snapshotIds: filter.snapshotIds.filter(x => x !== value) });
-    }
-    else if (kind === "wrongQuestion") {
-      onFilterChange({ ...filter, wrongQuestionIds: (filter.wrongQuestionIds ?? []).filter(x => x !== value) });
-    }
-    else if (ORG_CONDITIONS.some(condition => condition.param === kind)) {
-      // Оргусловие: префикс чипа — параметр адреса, значение — имя как есть (в нём бывают «:»).
-      const { key } = ORG_CONDITIONS.find(condition => condition.param === kind)!;
-      onFilterChange({ ...filter, [key]: filter[key].filter(x => x !== value) });
-    }
-    else if (id === "period") {
-      const { from: _from, to: _to, ...rest } = filter;
-      onFilterChange({ ...rest });
-    }
-  };
+  const removeCondition = (id: string) => onFilterChange(withoutCondition(filter, id));
 
   const columns = [
     {

@@ -104,7 +104,7 @@ export function passages(): Passage[] {
         { do: "checkFinal", what: "тема А провалена, тема Б пройдена", test: (f) => f.items[0]?.passed === false && f.items[2]?.passed === true },
       ],
     },
-    ...(["success", "partial", "fail", "exited", "timeout"] as SimRunKind[]).map((run) => ({
+    ...(["success", "partial", "fail", "exited", "timeout", "scroll"] as SimRunKind[]).map((run) => ({
       name: `3. сценарий: ${run}`,
       options: {},
       steps: [
@@ -115,6 +115,8 @@ export function passages(): Passage[] {
         { do: "finish" },
         run === "success"
           ? scenarioResult("полное выполнение засчитано целиком", (s) => s.earned === 1 && s.passed === true)
+          : run === "scroll"
+            ? scenarioResult("выполнение с прокруткой списка засчитано целиком", (s) => s.earned === 1 && s.passed === true)
           : run === "partial"
             ? scenarioResult("частичное засчитано долей и ниже порога 80%", (s) => s.earned > 0 && s.earned < 1 && s.passed === false)
             : scenarioResult(`исход «${run}» не даёт баллов и не проходит порог`, (s) => s.earned === 0 && s.passed === false),
@@ -289,6 +291,20 @@ export function passages(): Passage[] {
         { do: "finish" },
       ],
     },
+    ...(["keyboard", "menu"] as SimRunKind[]).map((run) => ({
+      // Stage Э6: focus steps, menu levels and keyed values travel through both hosts — the web
+      // replays the posted protocol, the package encodes it for the LMS — and grade the same.
+      name: `11. сценарий ${run === "keyboard" ? "только с клавиатуры" : "через меню «Файл»"}: засчитан целиком`,
+      options: {},
+      steps: [
+        { do: "start" },
+        ...topic("A", true),
+        ...scenario(run),
+        ...topic("B", true),
+        { do: "finish" },
+        scenarioResult("прогон засчитан целиком", (s) => s.earned === 1 && s.passed === true),
+      ] as Step[],
+    })),
   ];
 }
 

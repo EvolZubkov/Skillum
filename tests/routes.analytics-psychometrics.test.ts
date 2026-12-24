@@ -40,6 +40,8 @@ const { storageMock } = vi.hoisted(() => ({
   },
 }));
 
+// The storage mock does not model the test folder tree: folders give no right here.
+vi.mock("../server/services/test-folder-access", () => import("./helpers/no-folder-rights"));
 vi.mock("../server/storage", () => ({ storage: storageMock }));
 vi.mock("../server/db", () => ({ db: {} }));
 // Расчёт идёт настоящий; обёртка нужна одному тесту, которому признаки проще подставить, чем
@@ -122,11 +124,10 @@ beforeEach(() => {
   storageMock.getAttemptsByIds.mockResolvedValue(ATTEMPTS);
   storageMock.selectAnswersForAttempts.mockResolvedValue([]);
   storageMock.selectGroupsOfUsers.mockResolvedValue(new Map());
-  storageMock.selectObservations.mockResolvedValue({
-    web: ATTEMPTS,
-    lms: [],
-    order: ATTEMPTS.map(a => ({ id: a.id, source: "web" })),
-    total: ATTEMPTS.length,
+  // Как у настоящего хранилища: поимённый отбор (правило попыток) сужает выборку.
+  storageMock.selectObservations.mockImplementation(async (query: { attemptIds?: string[] } = {}) => {
+    const rows = ATTEMPTS.filter(a => !query.attemptIds || query.attemptIds.includes(a.id));
+    return { web: rows, lms: [], order: rows.map(a => ({ id: a.id, source: "web" })), total: rows.length };
   });
 });
 
@@ -275,10 +276,24 @@ describe("GET /analytics/psychometrics/:testId", () => {
     }
   });
 
-  it("по умолчанию берёт ТОЛЬКО первую попытку участника", async () => {
+  it("по умолчанию берёт все попытки (решение Р2, 2026-12-11)", async () => {
+    const res = await ask();
+
+    expect(res.body.attempts).toBe("all");
+    expect(res.body.items[0].difficulty).toBe(0.5);
+    expect(res.body.sample.respondents).toBe(2);
+  });
+
+  it("называет повторные попытки выборки — и молчит, когда их нет", async () => {
+    // The ground of the warning beside discrimination: how many people are counted several times.
+    expect((await ask()).body.repeated).toEqual({ participants: 1, passages: 2, total: 2 });
+    expect((await ask("?attempts=first")).body.repeated).toBeNull();
+  });
+
+  it("«только первая» оставляет первую попытку участника", async () => {
     // Повторная попытка не независима: человек помнит задания. Первая — верная, значит
     // трудность равна единице; учти ручка обе, вышло бы 0,5.
-    const res = await ask();
+    const res = await ask("?attempts=first");
 
     expect(res.body.attempts).toBe("first");
     expect(res.body.items[0].difficulty).toBe(1);
@@ -318,9 +333,39 @@ describe("GET /analytics/psychometrics/:testId", () => {
     expect(res.body.sample.responses).toBe(1);
   });
 
+  describe("условие исхода", () => {
+    /** Выборка с отбором по исходу — как у настоящего хранилища; первая попытка сдана, вторая нет. */
+    const byOutcome = () => storageMock.selectObservations.mockImplementation(async (query: { outcomes?: string[]; attemptIds?: string[] }) => {
+      const rows = ATTEMPTS.filter((a, index) => (!query.outcomes?.length
+        || query.outcomes.includes(index === 0 ? "passed" : "failed"))
+        && (!query.attemptIds || query.attemptIds.includes(a.id)));
+      return { web: rows, lms: [], order: rows.map(a => ({ id: a.id, source: "web" })), total: rows.length };
+    });
+
+    it("сужает выборку", async () => {
+      byOutcome();
+      const res = await ask("?attempts=all&outcome=failed");
+
+      expect(res.body.sample.responses).toBe(1);
+      expect(res.body.items[0].difficulty).toBe(0);
+      expect(res.body.observations).toBe(1);
+    });
+
+    it("применяется ПОСЛЕ выбора попытки: несданная вторая не подменяет первую", async () => {
+      // «Первая попытка» — первая у участника, а не первая среди несданных: иначе «Не сдал» с
+      // умолчанием «первая» показал бы вторую попытку человека, который сдал с первого раза.
+      byOutcome();
+      const failed = await ask("?attempts=first&outcome=failed");
+      expect(failed.body.sample.responses).toBe(0);
+
+      const last = await ask("?attempts=last&outcome=failed");
+      expect(last.body.sample.responses).toBe(1);
+    });
+  });
+
   it("называет состав выборки по источникам", async () => {
     const res = await ask();
-    expect(res.body.sample.bySource).toEqual({ web: 1 });
+    expect(res.body.sample.bySource).toEqual({ web: 2 });
   });
 
   it("на пустой выборке отвечает пустотой, а не ошибкой", async () => {
@@ -367,6 +412,11 @@ describe("GET /analytics/psychometrics/:testId", () => {
       });
     });
 
+    it("a blank in the question is a line, not its id — as in the other column sets", async () => {
+      storageMock.getQuestionsByIds.mockResolvedValue([Q("q1", { prompt: "Срок — {{days}} дней" })]);
+      expect((await ask()).body.items[0].prompt).toBe("Срок — ______ дней");
+    });
+
     /** Строки листа книги, пришедшей файлом. */
     async function sheetOf(path: string, sheet: string): Promise<unknown[][]> {
       const res = await request(makeApp())
@@ -405,10 +455,11 @@ describe("GET /analytics/psychometrics/:testId", () => {
         [Q("q1"), Q("q2")].filter(q => ids.includes(q.id)));
 
       const rows = await sheetOf("/api/analytics/psychometrics/test1/matrix", "Матрица ответов");
-      const header = rows.find(row => row[0] === "Респондент");
+      // Колонки подписаны текстами вопросов, строка заголовка открывается идентификаторами участника (FR-54e).
+      const header = rows.find(row => row[0] === "Идентификатор LMS");
 
-      expect(header).toContain("q1");
-      expect(header).not.toContain("q2");
+      expect(header).toContain("Вопрос q1");
+      expect(header).not.toContain("Вопрос q2");
     });
 
     it("исключённый из выдачи вопрос в пул не входит", async () => {
@@ -490,18 +541,18 @@ describe("GET /analytics/psychometrics/:testId", () => {
   });
 
   it("фоновый расчёт теста берёт расчёт экрана из общего кэша (PRD-70 FR-02)", async () => {
-    await ask();
+    await ask("?attempts=first");
     const callsAfterScreen = storageMock.selectObservations.mock.calls.length;
-    const core = await testPsychometrics(TEST as never, { testIds: ["test1"] }, "first");
+    const core = await testPsychometrics(TEST as never, { testIds: ["test1"], attempts: "first" });
 
     expect(core.psychometrics.items).toHaveLength(1);
     expect(storageMock.selectObservations.mock.calls.length).toBe(callsAfterScreen);
   });
 
   it("экран после фонового расчёта тест заново не считает (PRD-70 FR-02)", async () => {
-    await testPsychometrics(TEST as never, { testIds: ["test1"] }, "first");
+    await testPsychometrics(TEST as never, { testIds: ["test1"], attempts: "first" });
     const callsAfterCount = storageMock.selectObservations.mock.calls.length;
-    const res = await ask();
+    const res = await ask("?attempts=first");
 
     expect(res.status).toBe(200);
     expect(storageMock.selectObservations.mock.calls.length).toBe(callsAfterCount);
@@ -623,6 +674,21 @@ describe("GET /analytics/psychometrics/:testId", () => {
     expect(filter.to.toISOString()).toBe("2026-07-31T23:59:59.999Z");
   });
 
+  it("the attempt rule of the frame replaces the rule of the slice", async () => {
+    // One person with two attempts: the first is right, the second is wrong.
+    storageMock.getSlices.mockResolvedValue([{ id: "s1", name: "Первая", conditionsJson: { attempts: "first" } }]);
+    const difficulties = async (query: string) => {
+      const res = await request(makeApp())
+        .get(`/api/analytics/psychometrics/test1/slices?withWhole=1${query}`)
+        .set("x-test-user", "a1");
+      return res.body.slices.map((slice: { items: Array<{ difficulty: number }> }) => slice.items[0].difficulty);
+    };
+
+    expect(await difficulties("")).toEqual([0.5, 1]);
+    expect(await difficulties("&attempts=last")).toEqual([0, 0]);
+    expect(await difficulties("&attempts=all")).toEqual([0.5, 0.5]);
+  });
+
   it("сравнение берёт только срезы этого теста (Э3)", async () => {
     await request(makeApp())
       .get("/api/analytics/psychometrics/test1/slices?withWhole=1")
@@ -658,6 +724,9 @@ describe("GET /analytics/psychometrics/:testId", () => {
       expect(res.body.topicName).toBe("Тема");
       expect(res.body.tags).toEqual(["Антикоррупция"]);
       expect(res.body.currentVersion).toBe("hash-1");
+      // Block 4: the subtitle names presentations and answers, the r tile its sample and reason.
+      expect(res.body.presentation).toEqual({ presentations: 2, answers: 2, skipShare: 0, unknownPassages: 0 });
+      expect(res.body.item).toMatchObject({ itemRest: null, itemRestPassages: 0, itemRestGap: "shortTopic" });
       // Редакция одна — выбирать нечего, и карточка считается по всей выборке.
       expect(res.body).not.toHaveProperty("selectedVersion");
     });

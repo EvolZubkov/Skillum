@@ -14,19 +14,29 @@
  *   - без таймера прерванный прогон восстанавливается с того же вопроса;
  *   - с таймером — только если якорь активного времени PRD-20 позволяет восстановить остаток;
  *   - адаптивный режим прогон не восстанавливает никогда, показывает последнюю попытку;
- *   - протухший (старше суток) прогон приравнивается к отсутствующему;
+ *   - возраст прогона судит только срок возврата теста (PRD-74): без срока прогон живёт, пока
+ *     действует назначение; просроченный прогон и прогон, который нельзя возобновить, ЗАКРЫВАЮТСЯ
+ *     (close_attempt), а не стираются; счётная попытка без следа закрывается нулём;
  *   - режим маршрутизатора восстанавливает секционный чекпоинт, а не позицию в вопросах.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it, expect } from "vitest";
+import { isReturnTermExpired } from "../shared/attempt/return-term";
+import { aggregateStandardResult } from "../shared/scoring/aggregate";
 
 const src = readFileSync(
   resolve(process.cwd(), "server/scorm/template/app/utils/scorm/sessionRecovery.js"),
   "utf8",
 );
 
-type Recovery = { action: string; session?: any; attempt?: any };
+type Recovery = {
+  action: string;
+  reason: string;
+  noProgress?: boolean;
+  session?: any;
+  attempt?: any;
+};
 
 interface RuntimeEnv {
   /** `suspend_data` as the runtime would have parsed it. */
@@ -37,6 +47,10 @@ interface RuntimeEnv {
   anchor?: unknown;
   /** `cmi.total_time` in seconds, or null when unreadable. */
   totalSec?: number | null;
+  /** Portal clock of the runtime (`nowIso`); absent = the runtime has none and uses the machine's. */
+  now?: string;
+  /** Receives the console lines the runtime writes. */
+  log?: (line: string) => void;
 }
 
 function determineRecoveryIn(env: RuntimeEnv): Recovery {
@@ -48,6 +62,7 @@ function determineRecoveryIn(env: RuntimeEnv): Recovery {
     "readTimerAnchor",
     "readTotalTimeSec",
     "writeSuspendObj",
+    "nowIso",
     "console",
     `${src}\nreturn determineRecovery;`,
   );
@@ -58,7 +73,8 @@ function determineRecoveryIn(env: RuntimeEnv): Recovery {
     () => env.anchor ?? null,
     () => (env.totalSec === undefined ? null : env.totalSec),
     () => undefined,
-    { log: () => undefined },
+    env.now ? () => env.now : undefined,
+    { log: (...a: unknown[]) => env.log?.(a.join(" ")) },
   )() as Recovery;
 }
 
@@ -111,13 +127,14 @@ describe("determineRecovery: линейный режим без таймера",
     expect(r.session.i).toBe(1);
   });
 
-  it("протухший прогон не восстанавливается", () => {
-    const stale = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
+  it("прогон возрастом в месяц без срока возврата восстанавливается (PRD-74 FR-02)", () => {
+    const old = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
     const r = determineRecoveryIn({
-      suspend: { v: 2, attemptsUsed: 1, best: null, currentSession: session({ at: stale }) },
+      suspend: { v: 2, attemptsUsed: 1, best: null, currentSession: session({ at: old }) },
       TEST_DATA: LINEAR,
     });
-    expect(r.action).toBe("start_fresh");
+    expect(r.action).toBe("restore");
+    expect(r.reason).toBe("restored");
   });
 
   it("прогон без выданных вопросов равносилен его отсутствию", () => {
@@ -126,11 +143,14 @@ describe("determineRecovery: линейный режим без таймера",
       TEST_DATA: LINEAR,
     });
     expect(r.action).toBe("start_fresh");
+    expect(r.reason).toBe("no-session");
   });
 
   it("без прогона и без попыток тест начинается заново", () => {
     const r = determineRecoveryIn({ suspend: { v: 2, attemptsUsed: 0, best: null }, TEST_DATA: LINEAR });
     expect(r.action).toBe("start_fresh");
+    expect(r.reason).toBe("no-session");
+    expect(r.noProgress).toBeUndefined();
   });
 });
 
@@ -145,14 +165,15 @@ describe("determineRecovery: тест с ограничением времени
     expect(r.action).toBe("restore");
   });
 
-  it("без якоря прогон не восстанавливается — показывается последняя попытка", () => {
+  it("без якоря прогон закрывается, а не стирается (PRD-74 FR-05)", () => {
     const r = determineRecoveryIn({
       suspend: withAttempt(70, { currentSession: session() }),
       TEST_DATA: TIMED,
       anchor: null,
     });
-    expect(r.action).toBe("show_last_attempt");
-    expect(r.attempt.pc).toBe(70);
+    expect(r.action).toBe("close_attempt");
+    expect(r.reason).toBe("anchor-lost");
+    expect(r.session.i).toBe(1);
   });
 
   it("якорь от ДРУГОГО лимита времени не годится: ученик не получает лимит заново", () => {
@@ -162,7 +183,8 @@ describe("determineRecovery: тест с ограничением времени
       anchor: { limitMinutes: 45, baselineTotalSec: 120 },
       totalSec: 300,
     });
-    expect(r.action).toBe("start_fresh");
+    expect(r.action).toBe("close_attempt");
+    expect(r.reason).toBe("anchor-lost");
   });
 });
 
@@ -173,6 +195,7 @@ describe("determineRecovery: адаптивный режим", () => {
       TEST_DATA: ADAPTIVE,
     });
     expect(r.action).toBe("show_last_attempt");
+    expect(r.reason).toBe("adaptive");
     expect(r.attempt.pc).toBe(50);
   });
 
@@ -197,6 +220,7 @@ describe("determineRecovery: режим маршрутизатора", () => {
       TEST_DATA: ROUTER,
     });
     expect(r.action).toBe("restore_router");
+    expect(r.reason).toBe("router");
   });
 
   it("чекпоинт линейного прогона в маршрутизаторе не годится", () => {
@@ -205,6 +229,140 @@ describe("determineRecovery: режим маршрутизатора", () => {
       TEST_DATA: ROUTER,
     });
     expect(r.action).toBe("start_fresh");
+    expect(r.reason).toBe("router");
+  });
+});
+
+const HOUR = 60 * 60 * 1000;
+const ago = (hours: number) => new Date(Date.now() - hours * HOUR).toISOString();
+
+describe("determineRecovery: срок возврата к начатой попытке (PRD-74)", () => {
+  const WITH_TERM = (extra: Record<string, unknown> = {}) => ({ ...LINEAR, attemptReturnTermHours: 24, ...extra });
+
+  it("возраст в пределах срока: прогон восстанавливается", () => {
+    const r = determineRecoveryIn({
+      suspend: { v: 2, attemptsUsed: 1, best: null, currentSession: session({ at: ago(23) }) },
+      TEST_DATA: WITH_TERM(),
+    });
+    expect(r.action).toBe("restore");
+  });
+
+  it("возраст больше срока: попытка закрывается по сроку, прогон передаётся ветке закрытия", () => {
+    const r = determineRecoveryIn({
+      suspend: { v: 2, attemptsUsed: 1, best: null, currentSession: session({ at: ago(25) }) },
+      TEST_DATA: WITH_TERM(),
+    });
+    expect(r.action).toBe("close_attempt");
+    expect(r.reason).toBe("term-expired");
+    expect(r.session.dl).toBe("0.0,0.1");
+  });
+
+  it("срок побеждает возобновимый таймер: закрытие, а не восстановление", () => {
+    const r = determineRecoveryIn({
+      suspend: { v: 2, attemptsUsed: 1, best: null, currentSession: session({ at: ago(30) }) },
+      TEST_DATA: { ...TIMED, attemptReturnTermHours: 24 },
+      anchor: { limitMinutes: 30, baselineTotalSec: 120 },
+      totalSec: 300,
+    });
+    expect(r.reason).toBe("term-expired");
+  });
+
+  it("возраст считается по часам портала, когда они есть", () => {
+    const at = "2026-12-01T10:00:00.000Z";
+    const near = determineRecoveryIn({
+      suspend: { v: 2, attemptsUsed: 1, best: null, currentSession: session({ at }) },
+      TEST_DATA: WITH_TERM(),
+      now: "2026-12-02T09:00:00.000Z",
+    });
+    const far = determineRecoveryIn({
+      suspend: { v: 2, attemptsUsed: 1, best: null, currentSession: session({ at }) },
+      TEST_DATA: WITH_TERM(),
+      now: "2026-12-02T11:00:00.000Z",
+    });
+    expect(near.action).toBe("restore");
+    expect(far.action).toBe("close_attempt");
+  });
+
+  it("нечитаемое время прогона срок не применяет: нет факта, нет закрытия", () => {
+    const r = determineRecoveryIn({
+      suspend: { v: 2, attemptsUsed: 1, best: null, currentSession: session({ at: "не дата" }) },
+      TEST_DATA: WITH_TERM(),
+    });
+    expect(r.action).toBe("restore");
+  });
+
+  it("маршрутизатор: просроченный чекпоинт тоже закрывается", () => {
+    const r = determineRecoveryIn({
+      suspend: {
+        v: 2, attemptsUsed: 1, best: null,
+        currentSession: session({ fm: "router_by_topics", at: ago(50) }),
+      },
+      TEST_DATA: { ...ROUTER, attemptReturnTermHours: 24 },
+    });
+    expect(r.action).toBe("close_attempt");
+    expect(r.reason).toBe("term-expired");
+  });
+
+  it("решение с причиной пишется в консоль", () => {
+    const lines: string[] = [];
+    determineRecoveryIn({
+      suspend: { v: 2, attemptsUsed: 1, best: null, currentSession: session({ at: ago(25) }) },
+      TEST_DATA: WITH_TERM(),
+      log: (l) => lines.push(l),
+    });
+    expect(lines).toContain("Recovery decision: close_attempt (term-expired)");
+  });
+});
+
+describe("determineRecovery: попытка без прогресса (PRD-74 §3.4)", () => {
+  const LIMITED = { ...LINEAR, maxAttempts: 1 };
+
+  it("учтённая попытка без следа при лимите попыток закрывается нулём", () => {
+    const r = determineRecoveryIn({
+      suspend: { v: 2, attemptsUsed: 1, best: null, currentSession: null },
+      TEST_DATA: LIMITED,
+    });
+    expect(r.action).toBe("start_fresh");
+    expect(r.reason).toBe("no-progress");
+    expect(r.noProgress).toBe(true);
+  });
+
+  it("то же в тесте с таймером: состояние из консоли учащегося (якорь pending, сессии нет)", () => {
+    const r = determineRecoveryIn({
+      suspend: {
+        v: 2, attemptsUsed: 1, best: null, currentSession: null,
+        timer: { limitMinutes: 40, baselineTotalSec: null, pending: true },
+      },
+      TEST_DATA: { ...TIMED, timeLimitMinutes: 40, maxAttempts: 1 },
+      anchor: { limitMinutes: 40, baselineTotalSec: null, pending: true },
+    });
+    expect(r.noProgress).toBe(true);
+  });
+
+  it("без лимита попыток терять нечего: обычный новый старт", () => {
+    const r = determineRecoveryIn({
+      suspend: { v: 2, attemptsUsed: 1, best: null, currentSession: null },
+      TEST_DATA: LINEAR,
+    });
+    expect(r.reason).toBe("no-session");
+    expect(r.noProgress).toBeUndefined();
+  });
+
+  it("есть завершённая попытка: это не потеря, а обычный повтор", () => {
+    const r = determineRecoveryIn({
+      suspend: withAttempt(70, { currentSession: null }),
+      TEST_DATA: LIMITED,
+    });
+    expect(r.reason).toBe("no-session");
+  });
+
+  it("адаптивный режим прогон не сохраняет: потерей это не считается", () => {
+    const r = determineRecoveryIn({
+      suspend: { v: 2, attemptsUsed: 1, best: null, currentSession: null },
+      TEST_DATA: { ...ADAPTIVE, maxAttempts: 1 },
+    });
+    expect(r.reason).toBe("adaptive");
+    expect(r.noProgress).toBeUndefined();
   });
 });
 
@@ -306,5 +464,150 @@ describe("прогон в работе: сохранение и восстано
 
   it("положение в прогоне сохраняется", () => {
     expect(roundTrip().restored.currentIndex).toBe(2);
+  });
+});
+
+describe("паритет срока возврата: рантайм пакета и общий модуль (PRD-74)", () => {
+  const TERM = 24;
+  const AT = "2026-12-01T10:00:00.000Z";
+  const atMs = new Date(AT).getTime();
+
+  /** Whether the shipped runtime reads the session as past its term at `nowMs`. */
+  const runtimeExpired = (nowMs: number, at: string = AT) =>
+    determineRecoveryIn({
+      suspend: { v: 2, attemptsUsed: 1, best: null, currentSession: session({ at }) },
+      TEST_DATA: { ...LINEAR, attemptReturnTermHours: TERM },
+      now: new Date(nowMs).toISOString(),
+    }).action === "close_attempt";
+
+  it.each([
+    ["ровно срок - ещё не просрочено", TERM * HOUR],
+    ["срок плюс миллисекунда - просрочено", TERM * HOUR + 1],
+    ["срок минус миллисекунда", TERM * HOUR - 1],
+    ["через неделю", 7 * 24 * HOUR],
+    ["часы назад (запись из будущего)", -5 * HOUR],
+  ])("%s", (_name, delta) => {
+    expect(runtimeExpired(atMs + delta)).toBe(isReturnTermExpired(AT, atMs + delta, TERM));
+  });
+
+  it("нечитаемое время: обе копии не закрывают попытку", () => {
+    expect(runtimeExpired(atMs + 999 * HOUR, "не дата")).toBe(false);
+    expect(isReturnTermExpired("не дата", atMs + 999 * HOUR, TERM)).toBe(false);
+  });
+});
+
+describe("закрытие попытки при запуске (PRD-74 §6.2, §6.3)", () => {
+  const PACKAGE = {
+    mode: "standard",
+    maxAttempts: 1,
+    timeLimitMinutes: null,
+    attemptReturnTermHours: 72,
+    flowPolicy: { mode: "linear_flat" },
+    sections: [
+      { topicId: "t1", topicName: "Первая", questions: [{ id: "a1", type: "single" }, { id: "a2", type: "single" }] },
+    ],
+  };
+
+  /** Load the shipped closing helpers over recording stubs. */
+  function api(over: { attemptsUsed?: number; session?: any } = {}) {
+    const calls: string[] = [];
+    const toasts: Array<{ text: string; kind: string }> = [];
+    const state: any = { flatQuestions: [], answers: { stale: 1 } };
+    const stored: any = { v: 2, attemptsUsed: over.attemptsUsed ?? 1, best: null };
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval
+    const factory = new Function(
+      "TEST_DATA", "state", "readSuspendObj", "writeSuspendObj", "TBRunState", "console",
+      "showToast", "submit", "generateVariant", "rebuildPageSequence", "goToPageSequenceIndex",
+      "getAttemptsUsed",
+      `${src}\nreturn { closeAttemptOnLoad, closeAttemptWithoutProgress, closeAttemptNotice };`,
+    );
+    const fns = factory(
+      PACKAGE, state, () => stored, () => undefined, RS, { log: () => undefined },
+      (text: string, kind: string) => toasts.push({ text, kind }),
+      (force: boolean) => calls.push(`submit:${force}`),
+      () => {
+        calls.push("generateVariant");
+        state.flatQuestions = [
+          { question: PACKAGE.sections[0].questions[0], topicId: "t1", topicName: "Первая" },
+          { question: PACKAGE.sections[0].questions[1], topicId: "t1", topicName: "Первая" },
+        ];
+      },
+      () => calls.push("rebuild"),
+      (i: number) => calls.push(`goto:${i}`),
+      () => stored.attemptsUsed,
+    );
+    return { fns, calls, toasts, state };
+  }
+
+  it("просроченная попытка: прогон восстановлен, сообщение показано, сдача как при истечении времени", () => {
+    const { fns, calls, toasts, state } = api();
+    fns.closeAttemptOnLoad({
+      action: "close_attempt",
+      reason: "term-expired",
+      session: session({ dl: "0.0,0.1", an: "0,", st: "au", sh: ",", i: 1 }),
+    });
+    expect(state.flatQuestions).toHaveLength(2);
+    expect(calls[calls.length - 1]).toBe("submit:true");
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0].text).toBe(
+      "Срок возврата к попытке истёк. Попытка завершена. Засчитаны ответы, данные до выхода. " +
+        "Срок возврата — 72 ч.",
+    );
+  });
+
+  it("сессию нельзя возобновить: другой заголовок, без срока", () => {
+    const { fns } = api();
+    expect(fns.closeAttemptNotice({ reason: "anchor-lost" })).toBe(
+      "Продолжить попытку не удалось. Попытка завершена. Засчитаны ответы, данные до выхода.",
+    );
+  });
+
+  it("попытка без прогресса: свежий вариант, пустые ответы, сообщение, сдача", () => {
+    const { fns, calls, toasts, state } = api({ attemptsUsed: 1 });
+    fns.closeAttemptWithoutProgress();
+    expect(calls[0]).toBe("generateVariant");
+    expect(calls[calls.length - 1]).toBe("submit:true");
+    expect(state.answers).toEqual({});
+    expect(toasts[0].kind).toBe("warn");
+    expect(toasts[0].text).toBe(
+      "Прогресс начатой попытки не найден. Попытка засчитана как использованная. " +
+        "Использовано попыток: 1 из 1.",
+    );
+  });
+
+  it("свежий вариант без ответов даёт 0 из N, а не пустой отчёт", () => {
+    const resultsSrc = readFileSync(
+      resolve(process.cwd(), "server/scorm/template/app/render/resultsPage.js"),
+      "utf8",
+    );
+    const fnSrc = (name: string) => {
+      const m = resultsSrc.match(new RegExp(`function ${name}\\([\\s\\S]*?\\n\\}`));
+      if (!m) throw new Error(`${name} not found`);
+      return m[0];
+    };
+    const state = {
+      flatQuestions: [
+        { question: { id: "a1", type: "single", correct: { correctIndex: 0 }, points: 1 }, topicId: "t1", topicName: "Первая" },
+        { question: { id: "a2", type: "single", correct: { correctIndex: 1 }, points: 1 }, topicId: "t1", topicName: "Первая" },
+      ],
+      answers: {},
+      questionStatuses: {},
+    };
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval
+    const calculate = new Function(
+      "TEST_DATA", "state", "window", "deliveredFormId",
+      `${fnSrc("gradedAnswerFor")}\n${fnSrc("calculateResults")}\nreturn calculateResults;`,
+    )(
+      { sections: [{ topicId: "t1", topicPassRule: null }], overallPassRule: { type: "percent", value: 60 } },
+      state,
+      { TBTemplate: { aggregateStandardResult } },
+      () => null,
+    );
+    const r = calculate();
+    expect(r.totalQuestions).toBe(2);
+    expect(r.correct).toBe(0);
+    expect(r.earnedPoints).toBe(0);
+    expect(r.percent).toBe(0);
+    expect(r.passed).toBe(false);
   });
 });

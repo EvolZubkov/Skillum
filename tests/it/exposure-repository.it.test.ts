@@ -137,6 +137,20 @@ describe("экспозиция импорта (FR-08)", () => {
     expect(counts.get("q1")).toBe(2);
   });
 
+  it("состав живого прохождения в пересчёт импорта не попадает: его показы уже посчитаны", async () => {
+    const { scormAttempts } = await import("@shared/schema");
+    const at = recent();
+    await repo.recordDeliveries(["q1"], "t1", at);
+    await h.current!.db.insert(scormAttempts).values({
+      id: "live", testId: "t1", origin: "telemetry", startedAt: at, lastActivityAt: at, deliveredQuestionIds: ["q1"],
+    });
+
+    await repo.rebuildImportExposure("t1");
+
+    const counts = await repo.getDeliveryCountsForTest(["q1"], "t1", new Date("2000-01-01"));
+    expect(counts.get("q1")).toBe(1);
+  });
+
   it("исчезнувшее прохождение (откат партии) вычитается следующим пересчётом", async () => {
     const { scormAttempts } = await import("@shared/schema");
     const { eq } = await import("drizzle-orm");

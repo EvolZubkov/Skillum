@@ -4,6 +4,7 @@ import { storage } from "../storage";
 import { requirePermission } from "../middleware/auth";
 import { logger } from "../logger";
 import { parseTestVersion } from "@shared/lms-export/meta";
+import { participantKey } from "../utils/crypto";
 
 const router = Router();
 
@@ -62,6 +63,34 @@ async function linkedUserId(learnerId: unknown): Promise<string | null> {
     return user?.id ?? null;
   } catch (error) {
     logger.warn("Связывание прохождения по learner_id не выполнено — " + (error as Error).message, "scorm");
+    return null;
+  }
+}
+
+/**
+ * Who a passage belongs to when the package is the one served under a public test link
+ * (spec `docs/specs/public-link/spec-stage2.md`), or `null` for any other package.
+ *
+ * The visitor has no account: the passage gets the link's group, a pseudonym computed from the
+ * browser's random learner id by the same HMAC the LMS import uses (a separate «organisation»
+ * keeps the two pseudonym spaces apart), no user and no name — analytics then labels it
+ * «Участник xxxxxxxx», so two browsers stay distinguishable. A failed lookup degrades to an
+ * ordinary telemetry passage: losing the group must not cost the visitor the attempt.
+ */
+async function publicLinkIdentity(
+  packageId: string,
+  learnerId: unknown,
+): Promise<{ groupId: string | null; participantKey: string | null } | null> {
+  try {
+    const link = await storage.getTestPublicLinkByPackage(packageId);
+    if (!link) return null;
+    const id = typeof learnerId === "string" ? learnerId.trim() : "";
+    return {
+      groupId: link.groupId ?? null,
+      participantKey: id ? participantKey(id, "public-link", "", "") : null,
+    };
+  } catch (error) {
+    logger.warn("Публичная ссылка пакета не прочитана — " + (error as Error).message, "scorm");
     return null;
   }
 }
@@ -210,6 +239,12 @@ router.post("/scorm-telemetry/start", async (req: Request, res: Response) => {
       // попытки — пакет сообщает их вместе со стартом, как и состав выдачи (PRD-55).
       const snapshotId = await resolveSnapshotId(pkg.testId, data?.publicationVersion);
       const formsJson = readDeliveredForms(data?.deliveredForms);
+      // The delivered set arrives only here: `answer` tells what was answered, not what was shown.
+      const deliveredIds: string[] = Array.isArray(data?.deliveredQuestionIds)
+        ? data.deliveredQuestionIds.filter((id: unknown): id is string => typeof id === "string")
+        : [];
+      // Public link (stage 2): an anonymous visitor — the link's group and a pseudonym, no account.
+      const anonymous = await publicLinkIdentity(pkg.id, data?.lmsUserId);
 
       // Создаём новую попытку
       attempt = await storage.createScormAttempt({
@@ -225,13 +260,18 @@ router.post("/scorm-telemetry/start", async (req: Request, res: Response) => {
         // Псевдоним здесь не считается и считаться не может: подразделения и должности
         // рантайм LMS не сообщает, а `learner_id` строго лучше — он не меняется ни при
         // переводе человека, ни при смене секрета инстанса.
-        userId: await linkedUserId(data?.lmsUserId),
+        userId: anonymous ? null : await linkedUserId(data?.lmsUserId),
         lmsUserId: data?.lmsUserId || null,
-        lmsUserName: data?.lmsUserName || null,
+        lmsUserName: anonymous ? null : data?.lmsUserName || null,
+        ...(anonymous ? { groupId: anonymous.groupId, participantKey: anonymous.participantKey } : {}),
         lmsUserEmail: data?.lmsUserEmail || null,
         lmsUserOrg: data?.lmsUserOrg || null,
         snapshotId,
         formsJson,
+        // Kept with the passage: without it a skipped question is invisible, and the result of its
+        // topic comes out too high. NULL is «unknown» — a package that does not send the field, or
+        // one that could not name the set.
+        deliveredQuestionIds: deliveredIds.length > 0 ? deliveredIds : null,
         startedAt: new Date(),
         lastActivityAt: new Date(),
       });
@@ -241,9 +281,6 @@ router.post("/scorm-telemetry/start", async (req: Request, res: Response) => {
       // `answer` описывает отвеченное, а экспозиция это показ. Инкремент привязан к СОЗДАНИЮ
       // прохождения: продолжение той же попытки счётчик не двигает. Пакеты, собранные до
       // появления поля, его не шлют — по ним экспозиция просто не считается.
-      const deliveredIds: string[] = Array.isArray(data?.deliveredQuestionIds)
-        ? data.deliveredQuestionIds.filter((id: unknown): id is string => typeof id === "string")
-        : [];
       if (pkg.testId && deliveredIds.length > 0) {
         try {
           await storage.recordDeliveries(deliveredIds, pkg.testId, new Date());

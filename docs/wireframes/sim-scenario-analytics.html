@@ -844,7 +844,7 @@
             <header class="ou-card__header">
               <div class="ou-card__heading">
                 <h2 class="ou-card__title">Типичные ошибки</h2>
-                <p class="ou-card__subtitle">Ловушки, неверные значения, недоступные действия и шаги в сторону · по доле прогонов с протоколом</p>
+                <p class="ou-card__subtitle">Ловушки, неверные значения и команды, недоступные действия и шаги в сторону · по доле прогонов с протоколом</p>
               </div>
             </header>
             <div class="ou-card__body">
@@ -857,7 +857,7 @@
                         <th class="col-stick col-stick--shadow"><div class="ou-grid__th">Ошибка</div></th>
                         <th class="wf-c"><div class="ou-grid__th">Вид</div></th>
                         <th><div class="ou-grid__th">Где</div></th>
-                        <th class="wf-c"><div class="ou-grid__th"><span class="ou-tip" data-placement="bottom" tabindex="0">Прогонов&#8288;<svg class="wf-tip-ico" width="12" height="12" aria-hidden="true"><use href="#i-info" /></svg><span class="ou-tip__bubble ou-tip__bubble--wrap wf-tip-wide">Доля прогонов с протоколом, где ошибка случилась хотя бы раз.</span></span></div></th>
+                        <th class="wf-c"><div class="ou-grid__th"><span class="ou-tip wf-tip-end" data-placement="bottom" tabindex="0">Прогонов&#8288;<svg class="wf-tip-ico" width="12" height="12" aria-hidden="true"><use href="#i-info" /></svg><span class="ou-tip__bubble ou-tip__bubble--wrap wf-tip-wide">Доля прогонов с протоколом, где ошибка случилась хотя бы раз.</span></span></div></th>
                       </tr>
                     </thead>
                     <tbody>
@@ -866,6 +866,37 @@
                         <td class="wf-c"><span class="ou-tag ou-tag--warning ou-tag--s">Неверное значение</span></td>
                         <td>поле «рег. номер» · Карточка документа</td>
                         <td class="wf-c"><span class="wf-scale"><span class="wf-scale__value ou-text ou-text--body-s">18 %</span><span class="wf-scale__track"><span class="wf-scale__fill" style="width: 18%"></span></span></span></td>
+                      </tr>
+                      <!-- К0, решения 133 и 136: неверные строки консоли сведены по нормализованной строке; раскрытие — исходные строки с числом участников. -->
+                      <tr>
+                        <td class="ou-grid__cell-strong col-stick col-stick--shadow"><span class="ou-stack ou-stack--row ou-stack--gap-1 ou-stack--ai-center"><button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Свернуть исходные строки" aria-expanded="true"><span class="ou-iconbtn__ico"><svg width="14" height="14"><use href="#i-chevron-down" /></svg></span></button><span class="ou-text ou-text--mono-s">journalctl -u sed-mail -n все</span></span></td>
+                        <td class="wf-c"><span class="ou-tag ou-tag--warning ou-tag--s">Неверная команда</span></td>
+                        <td>консоль «Консоль администратора» · Рабочий стол</td>
+                        <td class="wf-c"><span class="wf-scale"><span class="wf-scale__value ou-text ou-text--body-s">16 %</span><span class="wf-scale__track"><span class="wf-scale__fill" style="width: 16%"></span></span></span></td>
+                      </tr>
+                      <tr>
+                        <td class="col-stick col-stick--shadow" style="padding-left: var(--ou-space-8)"><span class="ou-text ou-text--mono-s">journalctl -n все -u sed-mail</span></td>
+                        <td class="wf-c"></td>
+                        <td class="is-muted">участников 18</td>
+                        <td class="wf-c"></td>
+                      </tr>
+                      <tr>
+                        <td class="col-stick col-stick--shadow" style="padding-left: var(--ou-space-8)"><span class="ou-text ou-text--mono-s">journalctl --unit=sed-mail -n все</span></td>
+                        <td class="wf-c"></td>
+                        <td class="is-muted">участников 9</td>
+                        <td class="wf-c"></td>
+                      </tr>
+                      <tr>
+                        <td class="col-stick col-stick--shadow" style="padding-left: var(--ou-space-8)"><span class="ou-text ou-text--mono-s">journalctl  -u sed-mail   -n все</span></td>
+                        <td class="wf-c"></td>
+                        <td class="is-muted">участников 7</td>
+                        <td class="wf-c"></td>
+                      </tr>
+                      <tr>
+                        <td class="ou-grid__cell-strong col-stick col-stick--shadow"><span class="ou-stack ou-stack--row ou-stack--gap-1 ou-stack--ai-center"><button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Показать исходные строки" aria-expanded="false"><span class="ou-iconbtn__ico"><svg width="14" height="14"><use href="#i-chevron-right" /></svg></span></button><span class="ou-text ou-text--mono-s">systemclt status sed-mail</span></span></td>
+                        <td class="wf-c"><span class="ou-tag ou-tag--warning ou-tag--s">Неверная команда</span></td>
+                        <td>консоль «Консоль администратора» · Рабочий стол</td>
+                        <td class="wf-c"><span class="wf-scale"><span class="wf-scale__value ou-text ou-text--body-s">12 %</span><span class="wf-scale__track"><span class="wf-scale__fill" style="width: 12%"></span></span></span></td>
                       </tr>
                       <tr>
                         <td class="ou-grid__cell-strong col-stick col-stick--shadow">Сохранение без исполнителя</td>
@@ -930,9 +961,17 @@
               <tr><td>Плитки</td><td>исход, доля цены, длительность, счётчики</td><td>«Довели до цели» = полностью + частично. Дискриминативность — корреляция доли цены с остальным баллом, как у прочих вопросов (PRD-66)</td></tr>
               <tr><td>Исходы</td><td><code>SimResult.outcome</code></td><td>Пять исходов контракта: цель достигнута, частично, цель не достигнута, вышли досрочно, время вышло</td></tr>
               <tr><td>По сценам</td><td>события <code>enter</code>, <code>miss</code>, <code>hint</code> протокола</td><td>Порядок — основной путь сценария (действия роли <code>path</code>); сцены вне пути — в конце с пометкой. «Узкое место» — сцена с наибольшей долей промахов теста; «Бросают» — сцена, где чаще всего вышли досрочно; «Частая подсказка» — доля подсказок выше 20 %</td></tr>
-              <tr><td>Типичные ошибки</td><td>ловушки (<code>traps</code>), события <code>value</code> с <code>correct: false</code>, <code>blocked</code>, действия роли <code>detour</code></td><td>Неверные значения сгруппированы по полю и по самому значению после нормализации; показаны самые частые. Сортировка — по доле прогонов</td></tr>
+              <tr><td>Типичные ошибки</td><td>ловушки (<code>traps</code>), события <code>value</code> с <code>correct: false</code>, <code>blocked</code>, действия роли <code>detour</code>; с версии 4 результата — события <code>command</code> с <code>error</code></td><td>Неверные значения сгруппированы по полю и по самому значению после нормализации; показаны самые частые. Сортировка — по доле прогонов. Неверные команды консоли (К0, решения 133 и 136) — строки с ошибкой разбора, сведённые по консоли и нормализованной строке: имя команды, подкоманды, флаги по порядку объявления, аргументы, пробелы сжаты. Раскрытие ряда — исходные строки с числом участников. Нормализованная строка не хранится: её даёт разбор при переигрывании протокола. Ответы на скрытые запросы не показываются</td></tr>
               <tr><td>Карта промахов</td><td>события <code>miss</code> с координатами сцены</td><td>Сцена — одно состояние интерфейса: скриншот и слои, видимые с её начала (меню, диалог). Промах — щелчок мимо всех действий сцены; точки всех прогонов ложатся на изображение в координатах сценария, поэтому размер экрана участника не важен. Подложка — ровно то, что было на экране в момент промаха: сервер переигрывает протокол тем же движком и знает, какие слои сцены были открыты (меню, диалоги, сообщения). Промахи при разном наборе открытых слоёв — разные состояния: у сцены всегда есть вид при входе, под ним — состояния с другими слоями, где промахивались («+ «Ошибка сохранения»»). Значения, введённые в поля, у каждого участника свои и на общей подложке не рисуются. Слева — рейл всех сцен: основной путь по порядку, затем вне его; у сцены — число промахов, «нет» — промахов не было. Открыта сцена с наибольшим числом промахов</td></tr>
               <tr><td>Аналитика банка</td><td>экспозиция и медиана времени (PRD-55 FR-31 — FR-32)</td><td>Сценарий стоит в таблицах банка как прочие вопросы; отдельного экрана не нужно</td></tr>
+            </tbody>
+          </table>
+          <h3 class="ou-text ou-text--heading-s">Состояния эскиза: задача экрана и путь пользователя</h3>
+          <table class="tb-table">
+            <thead><tr><th>Состояние</th><th>Задача экрана</th><th>Откуда</th><th>Что делает здесь</th><th>Куда дальше</th></tr></thead>
+            <tbody>
+              <tr><td>Вопросы теста: строка сценария</td><td>Найти сценарий среди вопросов теста и оценить его по тем же колонкам, что прочие вопросы</td><td>Аналитика теста, вкладка «Вопросы»</td><td>Сравнивает трудность и исходы; сортирует и фильтрует таблицу</td><td>Клик по строке — «Страница сценария»</td></tr>
+              <tr><td>Страница сценария</td><td>Понять, где участники ошибаются в сценарии: исходы, сцены, типичные ошибки, карта промахов. С К0 — и какие команды консоли вводят неверно: ряд «Неверная команда» сводит строки по нормализованной форме, раскрытие показывает, как именно их писали</td><td>Строка сценария в «Вопросах теста»; «Предыдущий» и «Следующий»</td><td>Читает плитки и таблицы; раскрывает ряд неверной команды; выбирает сцену на карте промахов</td><td>Назад к вопросам теста; правка сценария в редакторе — по меню вопроса</td></tr>
             </tbody>
           </table>
           <h3 class="ou-text ou-text--heading-s">Соответствие компонентам дизайн-системы</h3>

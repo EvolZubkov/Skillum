@@ -22,6 +22,12 @@ describe("две копии DS-таблицы", () => {
   });
 });
 
+describe("a long value of Select", () => {
+  it("stays in one line with an ellipsis instead of leaving the frame of the field", () => {
+    expect(vendorCss).toMatch(/\n\.ou-select__value\s*\{[^}]*-webkit-line-clamp:\s*1[^}]*overflow:\s*hidden/);
+  });
+});
+
 describe("маркеры списков в поле форматированного ввода", () => {
   /**
    * Глобальный сброс веб-хоста гасит маркеры у ВСЕХ списков
@@ -151,5 +157,13 @@ describe("движок перетаскивания", () => {
     // Прежний дефолт указывал на разметку, живущую только в легаси-превью.
     expect(sel).not.toContain(".rank-item");
     expect(sel).not.toContain(".match-tile");
+  });
+});
+
+describe("labels of the fields in one row", () => {
+  it("stand at one distance from the field in DatePicker and in Select", () => {
+    const gapOf = (selector: string) =>
+      vendorCss.match(new RegExp(`\\n\\${selector}\\s*\\{[^}]*\\bgap:\\s*([^;]+);`))?.[1];
+    expect(gapOf(".ou-datepicker")).toBe(gapOf(".ou-select"));
   });
 });

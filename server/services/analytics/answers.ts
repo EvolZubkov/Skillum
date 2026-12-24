@@ -43,9 +43,12 @@ export type AnswersBySource = Record<ObservationSource, number>;
 /** Статистика ответов на один вопрос. */
 export interface QuestionAnswerStats {
   questionId: string;
-  /** Сколько раз на вопрос ответили — включая ответы без оценивания. */
+  /** Сколько раз на вопрос ответили — включая ответы без оценивания, но БЕЗ пропусков. */
   answered: number;
-  /** Сколько из них оценивалось: только по ним законна доля верных. */
+  /**
+   * Сколько раз вопрос оценён: только по ним законна доля верных. Пропуск сюда входит нулём
+   * (PRD-66 OQ-07), поэтому число бывает больше `answered`.
+   */
   graded: number;
   correct: number;
   /** Доля верных среди оценённых; `null`, когда оценивать было нечего. */
@@ -139,6 +142,34 @@ export async function loadAnswerFacts(
 }
 
 /**
+ * Is there nothing in the answer?
+ *
+ * Zero and `false` are real answers (the first option, an allocation of nothing is an empty
+ * object), so only absence, an empty string and an empty collection count as blank.
+ *
+ * @param answer raw answer of either source
+ */
+export function isBlankAnswer(answer: unknown): boolean {
+  if (answer === null || answer === undefined) return true;
+  if (typeof answer === "string") return answer.trim() === "";
+  if (Array.isArray(answer)) return answer.length === 0;
+  return typeof answer === "object" && Object.keys(answer).length === 0;
+}
+
+/**
+ * Was the question skipped?
+ *
+ * An LMS export carries a row for every DELIVERED question, so a skip arrives as an answer row
+ * with no content. An answer that earned something is never a skip: its content may be empty
+ * only because the export could not be decoded.
+ *
+ * @param fact one answer row
+ */
+export function isSkip(fact: AnswerFact): boolean {
+  return isBlankAnswer(fact.answer) && fact.result !== "correct" && !((fact.earnedPoints ?? 0) > 0);
+}
+
+/**
  * Свести ответы в статистику по вопросам.
  *
  * Порядок вопросов — в котором они впервые встретились: сортировка принадлежит экрану, а не
@@ -157,8 +188,10 @@ export function summariseAnswers(facts: readonly AnswerFact[]): QuestionAnswerSt
       bySource: { web: 0, telemetry: 0, import: 0 },
     };
 
-    stats.answered += 1;
-    stats.bySource[fact.source] += 1;
+    if (!isSkip(fact)) {
+      stats.answered += 1;
+      stats.bySource[fact.source] += 1;
+    }
     if (fact.result !== "neutral") {
       stats.graded += 1;
       if (fact.result === "correct") stats.correct += 1;

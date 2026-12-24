@@ -130,45 +130,40 @@ describe("RegistryFilterPanel", () => {
     expect(onApply).toHaveBeenCalledWith(EMPTY);
   });
 
-  describe("«Попытки» (PRD-66 FR-51, дельта 2026-10-07)", () => {
-    it("без правила попыток группы нет — на «Обзоре» считаются все попытки", async () => {
+  describe("«Попытки» (PRD-66 FR-51, дельта 2026-12-11)", () => {
+    it("группа есть всегда и без условия стоит на «Все»", async () => {
       render(<Panel open filter={EMPTY} onApply={() => {}} onClose={() => {}} />);
 
-      await screen.findByLabelText("Веб");
-      expect(screen.queryByRole("radio")).toBeNull();
+      expect(await screen.findByLabelText("Все")).toBeChecked();
+      expect(screen.getAllByRole("radio").map(radio => radio.closest("label")?.textContent))
+        .toEqual(["Все", "Только первая", "Только лучшая", "Только последняя"]);
     });
 
-    it("выбранное правило уходит одним значением вместе с остальными условиями", async () => {
-      const onAttempts = vi.fn();
-      render(
-        <Panel
-          open
-          filter={EMPTY}
-          onApply={() => {}}
-          onClose={() => {}}
-          attempts={{ value: "first", onApply: onAttempts }}
-        />,
-      );
+    it("выбранное правило уходит вместе с остальными условиями", async () => {
+      const onApply = vi.fn();
+      render(<Panel open filter={{ ...EMPTY, attempts: "first" }} onApply={onApply} onClose={() => {}} />);
 
-      await userEvent.click(await screen.findByLabelText("Только последняя"));
-      expect(screen.getByLabelText("Только первая")).not.toBeChecked();
+      expect(await screen.findByLabelText("Только первая")).toBeChecked();
+      await userEvent.click(screen.getByLabelText("Только последняя"));
+      await userEvent.click(screen.getByLabelText("Не сдал"));
       await userEvent.click(screen.getByRole("button", { name: "Применить" }));
 
-      expect(onAttempts).toHaveBeenCalledWith("last");
+      expect(onApply).toHaveBeenCalledWith({ ...EMPTY, outcomes: ["failed"], attempts: "last" });
     });
 
-    it("у измерительного теста «Только лучшая» недоступна: общего балла нет", async () => {
-      render(
-        <Panel
-          open
-          filter={EMPTY}
-          onApply={() => {}}
-          onClose={() => {}}
-          attempts={{ value: "first", onApply: () => {}, bestUnavailable: true }}
-        />,
-      );
+    it("«Сбросить» возвращает «Все»", async () => {
+      render(<Panel open filter={{ ...EMPTY, attempts: "last" }} onApply={() => {}} onClose={() => {}} />);
 
-      expect(await screen.findByLabelText("Только лучшая")).toBeDisabled();
+      await userEvent.click(await screen.findByRole("button", { name: "Сбросить" }));
+
+      expect(screen.getByLabelText("Все")).toBeChecked();
+    });
+
+    it("у измерительного теста «Только лучшая» недоступна, и причина подписана", async () => {
+      render(<Panel open filter={EMPTY} onApply={() => {}} onClose={() => {}} bestAttemptUnavailable />);
+
+      expect(await screen.findByLabelText(/^Только лучшая/)).toBeDisabled();
+      expect(screen.getByText("у теста нет общего балла")).toBeInTheDocument();
       expect(screen.getByLabelText("Только последняя")).toBeEnabled();
     });
   });

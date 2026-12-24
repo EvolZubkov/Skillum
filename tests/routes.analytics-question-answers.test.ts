@@ -159,6 +159,20 @@ describe("GET /tests/:testId/questions/:questionId/answers — фильтр ст
     expect(res.body.rows.map((r: { attemptId: string }) => r.attemptId)).toEqual(["web-2"]);
   });
 
+  it("исход сужает ответы, но попытку выбирает правило, а не исход", async () => {
+    const passed = webAttempt("web-1", "2026-09-01T10:00:00Z", "Первая попытка");
+    const failed = webAttempt("web-2", "2026-09-03T10:00:00Z", "Вторая попытка");
+    (passed.resultJson as { overallPassed?: boolean }).overallPassed = true;
+    (failed.resultJson as { overallPassed?: boolean }).overallPassed = false;
+    storageMock.getAllAttempts.mockResolvedValue([passed, failed]);
+
+    const ids = async (query: string) =>
+      (await answers(query)).body.rows.map((r: { attemptId: string }) => r.attemptId);
+    expect(await ids("source=web&outcome=failed&attempts=all")).toEqual(["web-2"]);
+    expect(await ids("source=web&outcome=failed&attempts=first")).toEqual([]);
+    expect(await ids("source=web&outcome=failed&attempts=last")).toEqual(["web-2"]);
+  });
+
   it("условия отбора уходят в выборку прохождений теста", async () => {
     await answers("source=web&groupId=g1&from=2026-09-01&to=2026-09-02");
 

@@ -51,12 +51,15 @@ import { resolveEffectiveScoring } from "@shared/scoring/effective-scoring";
 // PRD-31: the clamp is shared with the mapper so the field and a value read back
 // from the server can never disagree about the valid range.
 import { clampIntervalHours } from "../test-editor.mappers";
+import { RETURN_TERM_MIN_HOURS, RETURN_TERM_MAX_HOURS } from "@shared/attempt/return-term";
+import { describeReturnTerm } from "../return-term-hint";
 import {
   FeedbackEditorModal,
   type FeedbackEditorValue,
 } from "./feedback-editor-modal";
 import { FeedbackPreview } from "./feedback-preview";
 import { stripPastedPresentation } from "./rte-paste";
+import { RTE_BLOCK_STYLES } from "./rte-block-styles";
 import { FoldAllButtons, useSectionFold } from "./section-fold";
 import type {
   AdaptiveLevelConfig,
@@ -76,6 +79,7 @@ import { EMPTY_FIELD_ERRORS, type FieldErrorIndex } from "../field-errors";
 import type { UseDesignSettingsResult } from "../use-design-settings";
 import { useContentPages } from "../use-content-pages";
 import { ReportSettingsCard } from "./report-settings-card";
+import { resolveOverallRule } from "@shared/scoring/pass-rule";
 
 // ─── Public API ───────────────────────────────────────────────────────────────
 
@@ -162,6 +166,7 @@ export function MainPane({
           }}
           sanitize={(html) => sanitizeContentHtml(html, { scope: DESCRIPTION_SCOPE })}
           transformPaste={stripPastedPresentation}
+          blockStyles={RTE_BLOCK_STYLES}
           onChange={(value) =>
             updateModel((m) => ({ ...m, basic: { ...m.basic, description: value } }))
           }
@@ -368,6 +373,19 @@ export function DuringTestPane({ model, updateModel }: SettingsSectionProps) {
 // ─── Панель «Обратная связь» (тексты после теста) ─────────────────────────────
 
 /**
+ * Может ли тест вынести вердикт: задан общий порог либо хотя бы одна тема судится своим
+ * правилом. Только подсказка редактору — печать отчёта решает по факту прогона
+ * (`report.outcome`), где учтено и то, есть ли что оценивать.
+ *
+ * @param passRules Правила прохождения черновика.
+ * @returns `false` — у теста нет ни одного порога, и исход не выносится никогда.
+ */
+function testCanPronounceVerdict(passRules: { overall: unknown; byTopic?: Record<string, { source?: string }> }): boolean {
+  if (resolveOverallRule(passRules.overall) !== null) return true;
+  return Object.values(passRules.byTopic ?? {}).some((r) => r.source === "custom" || r.source === "by_variant");
+}
+
+/**
  * ОБЩЕЕ ВСТУПЛЕНИЕ ветви выдачи — без текстов исхода (PRD-61).
  *
  * Триггер правит ОДИН текст, а ветвь несёт три, поэтому её приходится разбирать. Пустое
@@ -557,6 +575,10 @@ export function ReportContentPane({ model, updateModel, design }: SettingsSectio
         // PRD-51: документ ветви текущего режима. Сохранённые строки и черновик разведены:
         // из первых разрешается начальный вид документа, второй появляется с первой правкой
         // и только он уходит на сервер.
+        // Содержимое блоков по исходу имеет смысл, только если тест выносит вердикт: есть
+        // общий порог или хотя бы одна тема судится своим правилом. Это подсказка редактора;
+        // печать решает по факту прогона (`report.outcome`).
+        verdictPossible={testCanPronounceVerdict(model.passRules)}
         savedDocument={model.reportDocument?.saved?.[model.mode === "adaptive" ? "adaptive" : "standard"]}
         document={model.reportDocument?.draft?.[model.mode === "adaptive" ? "adaptive" : "standard"]}
         onDocumentChange={(next) =>
@@ -604,7 +626,7 @@ export function ReportContentPane({ model, updateModel, design }: SettingsSectio
  * the in-attempt ones (attempt count, time) and the between-attempts retake
  * block, which lives here instead of a rail item of its own.
  */
-export function LimitsPane({ model, updateModel }: SettingsSectionProps) {
+export function LimitsPane({ model, updateModel, fieldErrors = EMPTY_FIELD_ERRORS }: SettingsSectionProps) {
   // Срок прохождения автор нередко набирает таймером: две недели превращаются в
   // 20160 минут, и без расшифровки ни поле, ни обложка не говорят, что это за
   // число. Раскладку даёт ТОТ ЖЕ построитель, что печатает лимит ученику, поэтому
@@ -643,6 +665,7 @@ export function LimitsPane({ model, updateModel }: SettingsSectionProps) {
         </div>
         <PerTopicLimitsBlock model={model} updateModel={updateModel} />
         <CloseSectionOnLeaveField model={model} updateModel={updateModel} />
+        <AttemptReturnTermField model={model} updateModel={updateModel} fieldErrors={fieldErrors} />
       </FormSection>
 
       <FormSection title="Ограничения повторных попыток" stacked>
@@ -666,6 +689,54 @@ export function LimitsPane({ model, updateModel }: SettingsSectionProps) {
         <RetakeBlock model={model} updateModel={updateModel} />
       </FormSection>
     </>
+  );
+}
+
+// ─── PRD-73: «Требовать ответ на все вопросы перед завершением» ──────────────
+
+/**
+ * PRD-73 switch, right under «Разрешить возврат к неотвеченным вопросам» in «Навигация»
+ * (wireframe `approved/prd73-finish-requires-all-answers.html`, states `s-on` and
+ * `s-no-return`). Without returning nothing can be skipped, so the switch is dimmed, shown
+ * off and explained by the same banner as its sibling dependants; the description of the
+ * live switch says what happens to the finish button and that time still ends a section.
+ */
+function RequireAllAnsweredField({ model, updateModel }: SettingsSectionProps) {
+  const disabled = !model.runtime.allowReturnToUnanswered;
+  const checked = model.runtime.requireAllAnsweredToFinish === true && !disabled;
+  return (
+    <div className="ou-formfield">
+      <label className={disabled ? "ou-switch-field is-disabled" : "ou-switch-field"}>
+        <Switch
+          size="m"
+          checked={checked}
+          disabled={disabled}
+          aria-label="Требовать ответ на все вопросы перед завершением"
+          onChange={(e) => {
+            const next = e.target.checked;
+            updateModel((m) => ({ ...m, runtime: { ...m.runtime, requireAllAnsweredToFinish: next } }));
+          }}
+          data-testid="settings-require-all-answered-switch"
+        />
+        <span className="ou-switch-field__text">
+          <span className="ou-switch-field__label">Требовать ответ на все вопросы перед завершением</span>
+          {!disabled && (
+            <span className="ou-switch-field__desc">
+              Кнопка «Завершить раздел» или «Завершить тест» станет активной, когда ответ дан на каждый
+              вопрос. Когда истекает время, раздел или тест завершается как обычно.
+            </span>
+          )}
+        </span>
+      </label>
+      {disabled && (
+        <Banner
+          tone="warning"
+          size="sm"
+          icon={false}
+          description="Доступно только при включённом возврате к неотвеченным."
+        />
+      )}
+    </div>
   );
 }
 
@@ -705,6 +776,68 @@ function CloseSectionOnLeaveField({ model, updateModel }: SettingsSectionProps) 
         </span>
       </label>
     </div>
+  );
+}
+
+// ─── PRD-74: «Срок возврата к начатой попытке» ───────────────────────────────
+
+/** Hours seeded into the field when the author switches the term on (wireframe `s-on`). */
+const RETURN_TERM_SEED_HOURS = 72;
+
+/**
+ * PRD-74 block, the last one of «Ограничения попытки» (wireframe
+ * `approved/prd74-attempt-return-term.html`, states `s-off` / `s-on` / `s-invalid`).
+ *
+ * Unlike the other limits it is shown ALWAYS: an attempt can be abandoned in a test with no
+ * time limit at all. The switch is derived from the value (`null` = off), so switching off
+ * clears the term. The field deliberately does NOT clamp: the wireframe shows an
+ * out-of-range value together with its error, so the range is judged by the central
+ * validation (`runtime.attemptReturnTermHours`) and surfaced through `fieldErrors`.
+ */
+function AttemptReturnTermField({ model, updateModel, fieldErrors = EMPTY_FIELD_ERRORS }: SettingsSectionProps) {
+  const hours = model.runtime.attemptReturnTermHours ?? null;
+  const on = hours !== null;
+  const spelled = on ? describeReturnTerm(hours) : null;
+  const rangeHint = `От ${RETURN_TERM_MIN_HOURS} до ${RETURN_TERM_MAX_HOURS} часов (до года).`;
+  const setHours = (next: number | null) =>
+    updateModel((m) => ({ ...m, runtime: { ...m.runtime, attemptReturnTermHours: next } }));
+  return (
+    <>
+      <div className="ou-formfield">
+        <label className="ou-switch-field">
+          <Switch
+            size="m"
+            checked={on}
+            aria-label="Ограничить срок возврата к начатой попытке"
+            onChange={(e) => setHours(e.target.checked ? RETURN_TERM_SEED_HOURS : null)}
+            data-testid="settings-attempt-return-term-switch"
+          />
+          <span className="ou-switch-field__text">
+            <span className="ou-switch-field__label">Ограничить срок возврата к начатой попытке</span>
+            <span className="ou-switch-field__desc">
+              {on
+                ? "Если ученик не вернулся к начатой попытке за этот срок, она завершается с теми ответами, что были, и результат уходит в LMS."
+                : "Выключено — начатая попытка ждёт ученика, пока действует назначение."}
+            </span>
+          </span>
+        </label>
+      </div>
+      {on && (
+        <div className="ou-formfield">
+          <NumberInput
+            id="settings-attempt-return-term"
+            size="m"
+            label="Срок возврата, часов"
+            hint={spelled ? `${rangeHint} Сейчас это ${spelled}.` : rangeHint}
+            error={fieldErrors.get("runtime.attemptReturnTermHours")}
+            value={hours}
+            min={0}
+            data-testid="settings-attempt-return-term-input"
+            onChange={(next) => setHours(next)}
+          />
+        </div>
+      )}
+    </>
   );
 }
 
@@ -1231,12 +1364,17 @@ export function NavigationPane({ model, updateModel }: SettingsSectionProps) {
                 allowFreeSectionNavigation: checked
                   ? m.runtime.allowFreeSectionNavigation
                   : false,
+                // PRD-73: без возврата пропустить вопрос нельзя — запрещать нечего.
+                requireAllAnsweredToFinish: checked
+                  ? m.runtime.requireAllAnsweredToFinish
+                  : false,
               },
             }));
           }}
           data-testid="settings-allow-return-checkbox"
         />
       </div>
+      <RequireAllAnsweredField model={model} updateModel={updateModel} />
       <div className="ou-formfield">
         <Switch
           label="Свободная навигация внутри раздела"

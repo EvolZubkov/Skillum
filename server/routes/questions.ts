@@ -122,6 +122,9 @@ function shortAnswerConfigError(type: string | undefined, dataJson: unknown): st
  */
 function scenarioConfigError(type: string | undefined, dataJson: unknown): string | null {
   if (!isSimulation(type ?? "")) return null;
+  // Plan Э2, Э2-17 (owner, 2026-12-13): a «Сценарий» question is saved without a scenario too — it is begun in the
+  // editor window, and until it is published the participant sees «Задание недоступно».
+  if (!dataJson || typeof dataJson !== "object" || (dataJson as { scenario?: unknown }).scenario === undefined) return null;
   const errors = storedScenarioErrors(dataJson);
   return errors.length ? errors.join("; ") : null;
 }
@@ -632,7 +635,7 @@ router.put(
         // PRD-57 FR-07: готовые SVG формул кладутся В ЗАДАНИЕ. Требование прямое: при
         // переносе теста между установками картинка едет вместе с вопросом, а не
         // пересчитывается на приёмнике — иначе её вид зависит от версии библиотеки там.
-        dataJson: withFormulas(normalizeQuestionData(storedDataJson), canonicalEdit ?? ""),
+        dataJson: withFormulas(normalizeQuestionData(storedDataJson), canonicalEdit ?? "", existing.dataJson),
         correctJson,
         difficulty,
         mediaUrl,
@@ -780,6 +783,16 @@ router.post(
   requirePermission("questions.manage"),
   async (req: Request, res: Response) => {
     try {
+      const original = await storage.getQuestion(req.params.id);
+      if (!original) {
+        return res.status(404).json({ error: "Question not found" });
+      }
+      // The copy lands in the SAME topic, so duplicating is a write into that topic
+      // (role-model.md 6.6) — the same gate as creating a question there.
+      if (!(await canManageQuestion(req, original.topicId))) {
+        respondForbiddenContent(res);
+        return;
+      }
       const result = await storage.duplicateQuestion(req.params.id);
       if (!result) {
         return res.status(404).json({ error: "Question not found" });

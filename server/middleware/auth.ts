@@ -3,6 +3,7 @@ import { storage } from "../storage";
 import { getEffectiveRoles } from "../services/access";
 import { hasPermission, type Capability, type Role } from "@shared/access";
 import type { User } from "@shared/schema";
+import { isBlockedStatus } from "@shared/users/deleted-user";
 
 declare module "express-session" {
   interface SessionData {
@@ -44,7 +45,7 @@ export async function requireUserContext(req: Request, res: Response, next: Next
   }
   try {
     const user = await storage.getUser(req.session.userId);
-    if (!user || user.status === "inactive") {
+    if (!user || isBlockedStatus(user.status)) {
       return res.status(403).json({ error: "Forbidden" });
     }
     req.currentUser = user;
@@ -85,7 +86,7 @@ export function requireAnyPermission(capabilities: readonly Capability[]) {
     }
     try {
       const user = await storage.getUser(req.session.userId);
-      if (!user || user.status === "inactive") {
+      if (!user || isBlockedStatus(user.status)) {
         return res.status(403).json({ error: "Forbidden" });
       }
       const roles = await getEffectiveRoles(user);

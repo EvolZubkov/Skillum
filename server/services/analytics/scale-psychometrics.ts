@@ -245,13 +245,12 @@ export function computeScalePsychometrics(
   responses: readonly ResponseFact[],
   ctx: ScaleContext,
 ): ScalePsychometrics[] {
-  const identified = responses.filter(r => r.respondentId !== null);
   const scalesByQuestion = scalesMeasuredBy(ctx.measurements);
 
   // Вклад ответа в каждую шкалу: одна единица измерения — одна запись, поэтому ответ с
   // несколькими выбранными вариантами законно двигает шкалу несколько раз.
   const byScale = new Map<string, ScaleResponse[]>();
-  for (const response of identified) {
+  for (const response of responses) {
     const info = ctx.itemById.get(response.questionId);
     const contributions = computeAnswerContributions(
       ctx.measurements,
@@ -279,7 +278,9 @@ export function computeScalePsychometrics(
     for (const [scaleKey, value] of summed) {
       const list = byScale.get(scaleKey) ?? [];
       list.push({
-        respondentId: response.respondentId!,
+        // The unit is a passage, as in the item metrics: with every attempt in the selection a
+        // person's later answers must not overwrite the earlier ones.
+        respondentId: response.observationId,
         itemId: response.questionId,
         grade: gradeOf(info?.type ?? "", response.answer) ?? -1,
         value,

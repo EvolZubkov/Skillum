@@ -11,13 +11,14 @@
  * страница и дерево не должны расходиться.
  */
 import { config } from "../../config";
+import { exposureWindowStart } from "../../utils/exposure-window";
 import { storage } from "../../storage";
+import type { ItemRestGap } from "@shared/psychometrics/item-rest-gap";
 import type { QuestionFlag } from "@shared/psychometrics/question-flag";
 import { loadTestScoringContext } from "../effective-scoring";
 import { computeItemBreakdown, type ItemBreakdown } from "./psychometrics";
 import type { DrawMode, TestQuality } from "./question-quality";
-import { exposureWindowStart } from "./review-inputs";
-import { variantQuestionIds } from "./test-answer-facts";
+import { questionPresentation } from "./question-presentation";
 import { correctIndexesOf, cutRatioOf, testPsychometrics } from "./test-psychometrics";
 
 /** Мёртвый вариант ответа: его не выбирает почти никто. */
@@ -40,9 +41,10 @@ export interface BankQuestionTestRow {
   observations: number;
   difficulty: number | null;
   difficultyConfidence: string;
-  /** Корреляция вопрос-остаток (дискриминативность). */
+  /** Discrimination inside the topic, its sample and the reason when there is none. */
   itemRest: number | null;
-  coefficientConfidence: string;
+  itemRestPassages: number;
+  itemRestGap: ItemRestGap | null;
   /** Сложность, заданная в этом тесте (переопределение или банк); `null` — не задана. */
   declared: number | null;
   /** Наблюдаемая сложность в шкале редактора; `null` — данных мало. */
@@ -126,7 +128,7 @@ export async function bankQuestionStats(
   for (const { quality, item } of entries) {
     const test = await storage.getTest(quality.testId);
     if (!test) continue;
-    const core = await testPsychometrics(test, { testIds: [test.id] }, "first");
+    const core = await testPsychometrics(test, { testIds: [test.id], attempts: "first" });
     const ctx = { questionById: core.questionById, minObservations, cutRatio: cutRatioOf(test.overallPassRuleJson) };
     const all = computeItemBreakdown(core.responses, ctx, questionId, correctIndexesOf(question.correctJson), undefined);
     loaded.push({ test, item, core, ctx, all });
@@ -164,18 +166,10 @@ export async function bankQuestionStats(
       ? all
       : computeItemBreakdown(core.responses, ctx, questionId, correctIndexesOf(question.correctJson), selected);
     const psycho = breakdown?.item;
-    const [scoring, attempts, latency] = await Promise.all([
+    const [scoring, latency] = await Promise.all([
       loadTestScoringContext(test.id, storage),
-      storage.getAttemptsByTests([test.id]),
       storage.getLatencyStats([questionId], test.id, windowStart),
     ]);
-    let delivered = 0;
-    let skipped = 0;
-    for (const attempt of attempts) {
-      if (attempt.resultJson === null || !variantQuestionIds(attempt.variantJson).includes(questionId)) continue;
-      delivered += 1;
-      if (!(questionId in ((attempt.answersJson ?? {}) as Record<string, unknown>))) skipped += 1;
-    }
     const fewForDifficulty = !psycho || psycho.difficulty === null || psycho.difficultyConfidence === "insufficient";
     rows.push({
       testId: test.id,
@@ -188,10 +182,12 @@ export async function bankQuestionStats(
       difficulty: psycho?.difficulty ?? null,
       difficultyConfidence: psycho?.difficultyConfidence ?? "insufficient",
       itemRest: psycho?.itemRest ?? null,
-      coefficientConfidence: psycho?.coefficientConfidence ?? "insufficient",
+      itemRestPassages: psycho?.itemRestPassages ?? 0,
+      itemRestGap: psycho ? psycho.itemRestGap : "fewPassages",
       declared: scoring.difficultyOf(question),
       hardness: fewForDifficulty ? null : Math.round((1 - (psycho.difficulty as number)) * 100),
-      skipShare: delivered > 0 ? (skipped / delivered) * 100 : null,
+      // The same rule as the test's own table, over the passages this row is counted by.
+      skipShare: questionPresentation(questionId, core, selected).skipShare,
       // Время — из разбора вопроса (ответы выборки, как плитка «Время, медиана» на странице вопроса
       // в тесте); счётчик телеметрии — запасной источник, когда разбор времени не знает.
       latencyMedianMs: psycho?.timing?.medianMs ?? latency.get(questionId)?.medianMs ?? null,
@@ -200,8 +196,8 @@ export async function bankQuestionStats(
         .filter(option => option.dead)
         .map(option => ({
           label: option.label,
-          chosen: Math.round(option.share * (psycho?.observations ?? 0)),
-          of: psycho?.observations ?? 0,
+          chosen: option.count,
+          of: breakdown?.optionAnswers ?? 0,
         })),
     });
   }

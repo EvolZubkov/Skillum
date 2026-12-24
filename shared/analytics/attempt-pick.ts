@@ -1,6 +1,6 @@
 /**
  * @module shared/analytics/attempt-pick
- * @description Какую попытку участника берёт психометрика: все, первую, лучшую или последнюю
+ * @description Какую попытку участника берёт аналитика: все, первую, лучшую или последнюю
  * (PRD-66 FR-51, дельта 2026-10-07).
  *
  * Это ОДНО правило с четырьмя значениями, а не независимые флажки: каждое значение, кроме «все»,
@@ -19,10 +19,14 @@ export type AttemptPick = "all" | "first" | "best" | "last";
 export const ATTEMPT_PICKS: readonly AttemptPick[] = ["all", "first", "best", "last"];
 
 /**
- * Умолчание — первая попытка: повторные попытки одного человека не независимы, он помнит
- * задания, а лучшая отобрана по самому результату и смещает статистику.
+ * Default: every attempt — the absence of a condition (owner's decision Р2, 2026-12-11).
+ *
+ * One filter acts on every tab of the analytics, and an unset filter must not narrow anything.
+ * Repeated attempts of one person still distort psychometrics, so the screens warn about them
+ * ({@link repeatedAttempts}) instead of dropping them silently. Computations that have no filter
+ * and no place for a warning (question bank, background flags) ask for `first` explicitly.
  */
-export const DEFAULT_ATTEMPT_PICK: AttemptPick = "first";
+export const DEFAULT_ATTEMPT_PICK: AttemptPick = "all";
 
 /** Подпись правила в окне фильтра — заголовок группы уже говорит «Попытки». */
 export const ATTEMPT_PICK_OPTION_LABEL: Record<AttemptPick, string> = {
@@ -45,6 +49,16 @@ export const ATTEMPT_PICK_CHIP_LABEL: Record<Exclude<AttemptPick, "all">, string
 /** Проверка значения из адреса или из сохранённого состояния. */
 export function isAttemptPick(value: unknown): value is AttemptPick {
   return typeof value === "string" && (ATTEMPT_PICKS as readonly string[]).includes(value);
+}
+
+/**
+ * Attempt rule of saved conditions of a slice.
+ *
+ * @param conditions conditions in the language of the registry
+ * @returns the rule; the default one when the conditions name none
+ */
+export function attemptPickOf(conditions: Record<string, unknown> | null | undefined): AttemptPick {
+  return isAttemptPick(conditions?.attempts) ? conditions.attempts : DEFAULT_ATTEMPT_PICK;
 }
 
 /**
@@ -73,6 +87,11 @@ export function attemptPickFromQuery(
 export interface AttemptCandidate {
   /** Идентификатор прохождения. */
   id: string;
+  /**
+   * Test of the passage: the choice is made inside a test, so in the registry one person keeps
+   * one passage per test. Absent or `null` — the passages are taken as one test.
+   */
+  testId?: string | null;
   /** Кем опознан участник; `null` — опознать нечем, участник в отбор не входит. */
   participantId: string | null;
   /** Когда прохождение началось, мс от эпохи. */
@@ -88,7 +107,43 @@ export interface AttemptCandidate {
 }
 
 /**
- * Выбрать прохождения по правилу.
+ * Key the choice is made by: the pair «test and participant».
+ *
+ * @param candidate passage
+ * @returns the key, or `null` for an unidentified participant
+ */
+function pickKey(candidate: AttemptCandidate): string | null {
+  return candidate.participantId ? JSON.stringify([candidate.testId ?? null, candidate.participantId]) : null;
+}
+
+/** How many participants of a selection have several passages. */
+export interface RepeatedAttempts {
+  /** Participants with more than one passage of the same test. */
+  participants: number;
+  /** All the passages of those participants. */
+  passages: number;
+}
+
+/**
+ * Repeated attempts of a selection — the ground for the warning beside discrimination.
+ *
+ * @param candidates passages of the selection
+ * @returns the counts, or `null` when nobody has more than one passage
+ */
+export function repeatedAttempts(candidates: Iterable<AttemptCandidate>): RepeatedAttempts | null {
+  const counts = new Map<string, number>();
+  for (const candidate of candidates) {
+    const key = pickKey(candidate);
+    if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const repeated = [...counts.values()].filter(count => count > 1);
+  return repeated.length === 0
+    ? null
+    : { participants: repeated.length, passages: repeated.reduce((sum, count) => sum + count, 0) };
+}
+
+/**
+ * Выбрать прохождения по правилу — одно у участника ВНУТРИ теста.
  *
  * - `first` — самое раннее по началу; при равном времени — встреченное первым.
  * - `last` — самое позднее по началу; при равном времени — встреченное последним.
@@ -114,10 +169,11 @@ export function pickAttemptIds(
   if (pick === "all") return null;
   const chosen = new Map<string, AttemptCandidate>();
   for (const candidate of candidates) {
-    if (!candidate.participantId) continue;
+    const key = pickKey(candidate);
+    if (!key) continue;
     if (pick === "best" && candidate.percent === null) continue;
-    const seen = chosen.get(candidate.participantId);
-    if (!seen || beats(candidate, seen, pick)) chosen.set(candidate.participantId, candidate);
+    const seen = chosen.get(key);
+    if (!seen || beats(candidate, seen, pick)) chosen.set(key, candidate);
   }
   const kept = [...chosen.values()].filter(candidate =>
     pick !== "first" || candidate.reportedAttempt == null || candidate.reportedAttempt <= 1);

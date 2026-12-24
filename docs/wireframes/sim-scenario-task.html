@@ -21,7 +21,7 @@
       ed-input      — редактор: шаг «ввод значения», правило проверки;
       ed-check      — редактор: проверка автором, протокол справа;
       learn         — участник: промах подсвечен и засчитан;
-      learn-hint    — участник: подсказка после N промахов;
+      learn-hint    — участник: подсказка после N промахов; × закрывает её, не считается действием;
       learn-input   — участник: ввод значения в поле поверх скриншота;
       learn-narrow  — участник: экран уже допустимого;
       scoring       — редактор теста, «Оценка»: штрафы задания-сценария;
@@ -133,7 +133,8 @@
     .tb-sim-miss { position: absolute; width: var(--ou-space-6); height: var(--ou-space-6); margin: calc(-1 * var(--ou-space-3)) 0 0 calc(-1 * var(--ou-space-3)); border-radius: 50%; border: 2px solid var(--ou-error-default); background: color-mix(in srgb, var(--ou-error-default) 18%, transparent); pointer-events: none; }
     /* Подсказка: цель обводится пульсирующей рамкой. */
     .tb-sim-zone--hint { border-color: var(--ou-warning-default); background: color-mix(in srgb, var(--ou-warning-default) 18%, transparent); box-shadow: 0 0 0 var(--ou-space-1) color-mix(in srgb, var(--ou-warning-default) 30%, transparent); }
-    .tb-sim-hint { position: absolute; width: var(--wf-size-240); }
+    /* As the player: up to 520 px of a 1920 × 1200 stage, under the target with a 16 px gap. */
+    .tb-sim-hint { position: absolute; width: 27.08%; }
     /* Поле ввода участника поверх скриншота: настоящий input, геометрия зоны. */
     .tb-sim-input { position: absolute; box-sizing: border-box; display: flex; align-items: center; padding-left: 1%; border: 2px solid var(--ou-accent-default); border-radius: var(--ou-radius-s); background: var(--ou-bg-elevated); font: var(--ou-text-caption); color: var(--ou-fg-default); }
     .tb-sim-input::after { content: ""; width: 1px; height: 60%; margin-left: 1px; background: var(--ou-fg-default); }
@@ -165,6 +166,7 @@
     .wf-live .tb-sim-miss { animation: wf-miss 600ms ease-out forwards; }
     @keyframes wf-miss { from { opacity: 1; transform: scale(.6); } to { opacity: 0; transform: scale(1.4); } }
     .wf-live .tb-sim-hint { pointer-events: none; }
+    .wf-live .tb-sim-hint .ou-popover__close { pointer-events: auto; }
     /* Номер шага у участника — параметр сценария, переключается в навбаре эскиза. */
     [id^="wf-learn"] [data-stepnum], #wf-demo [data-stepnum] { display: none; }
     body.wf-stepnum-on [id^="wf-learn"] [data-stepnum], body.wf-stepnum-on #wf-demo [data-stepnum] { display: inline; }
@@ -700,10 +702,10 @@
       <aside class="wf-simed__right">
         <span class="wf-simed__sec">Зона · экран «Входящие»</span>
         <div class="ou-formfield"><label class="ou-formfield__lbl" for="z-name">Название</label><div class="ou-field ou-field--m"><div class="ou-field__box"><input class="ou-field__input" id="z-name" type="text" value="кнопка «+ Создать»" /></div></div><span class="qd-hint">Видят автор и аналитика</span></div>
-        <div class="ou-formfield"><label class="ou-formfield__lbl" for="z-act">Действие</label><span class="wf-annot-wrap wf-annot-wrap--block"><span class="wf-annot">все обычные действия</span><select class="ou-select ou-field--m" id="z-act"><option selected>Клик</option><option>Двойной клик</option><option>Правый клик</option><option>Наведение</option><option>Перетаскивание сюда → в другую зону</option><option>Прокрутка области</option><option>Сочетание клавиш</option></select></span><span class="qd-hint">Ввод с клавиатуры, Tab и вставка — у полей; флажки и переключатели — слоями-состояниями с эффектом «переключить»</span></div>
+        <div class="ou-formfield"><label class="ou-formfield__lbl" for="z-act">Действие</label><span class="wf-annot-wrap wf-annot-wrap--block"><span class="wf-annot">все обычные действия</span><select class="ou-select ou-field--m" id="z-act"><option selected>Клик</option><option>Двойной клик</option><option>Правый клик</option><option>Наведение</option><option>Перетаскивание сюда → в другую зону</option><option>Прокрутка области</option><option>Сочетание клавиш</option></select></span><span class="qd-hint">Ввод с клавиатуры, Tab и вставка — у полей; флажки и переключатели — слоями-состояниями с реакцией «переключить»</span></div>
         <div class="ou-formfield"><span class="ou-formfield__lbl">Что происходит</span>
-          <span class="wf-annot-wrap wf-annot-wrap--block"><span class="wf-annot">эффекты по порядку</span><div class="qd-stack qd-stack--tight"><div class="wf-fx"><select class="ou-select ou-field--s" aria-label="Эффект"><option selected>Перейти на экран</option><option>Перейти на экран</option><option>Показать слой</option><option>Скрыть слой</option><option>Вписать значение в поле</option></select><select class="ou-select ou-field--s" aria-label="Куда"><option selected>4 · Карточка документа</option></select><button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Убрать эффект"><span class="ou-iconbtn__ico"><svg width="14" height="14"><use href="#i-x"/></svg></span></button></div></div></span>
-          <button type="button" class="ou-btn ou-btn--ghost ou-btn--s"><span class="ou-btn__ico"><svg width="14" height="14"><use href="#i-plus"/></svg></span><span>Добавить эффект</span></button>
+          <span class="wf-annot-wrap wf-annot-wrap--block"><span class="wf-annot">реакции по порядку</span><div class="qd-stack qd-stack--tight"><div class="wf-fx"><select class="ou-select ou-field--s" aria-label="Реакция"><option selected>Перейти на экран</option><option>Перейти на экран</option><option>Показать слой</option><option>Скрыть слой</option><option>Вписать значение в поле</option></select><select class="ou-select ou-field--s" aria-label="Куда"><option selected>4 · Карточка документа</option></select><button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Убрать реакцию"><span class="ou-iconbtn__ico"><svg width="14" height="14"><use href="#i-x"/></svg></span></button></div></div></span>
+          <button type="button" class="ou-btn ou-btn--ghost ou-btn--s"><span class="ou-btn__ico"><svg width="14" height="14"><use href="#i-plus"/></svg></span><span>Добавить реакцию</span></button>
         </div>
         <div class="ou-formfield"><span class="ou-formfield__lbl">Роль перехода</span><div class="ou-seg ou-seg--s ou-seg--stretch" role="group" aria-label="Роль перехода"><button type="button" class="ou-seg__item is-active" aria-pressed="true">Основной путь</button><button type="button" class="ou-seg__item" aria-pressed="false">Другой путь</button><button type="button" class="ou-seg__item" aria-pressed="false">В сторону</button></div><span class="qd-hint">«В сторону» — допустимое действие мимо цели: штрафуется как лишнее, не как ошибка</span></div>
         <div class="ou-formfield"><label class="ou-formfield__lbl" for="z-hint">Подсказка, если участник застрял на экране</label><div class="ou-textarea ou-textarea--m ou-textarea--full"><div class="ou-textarea__box"><textarea class="ou-textarea__input" id="z-hint" rows="2">Новый документ создаётся кнопкой «+ Создать» на панели инструментов</textarea></div></div></div>
@@ -755,7 +757,7 @@
       <aside class="wf-simed__right">
         <span class="wf-simed__sec">Поле · экран «Карточка документа»</span>
         <div class="ou-formfield"><label class="ou-formfield__lbl" for="f-name">Название поля</label><div class="ou-field ou-field--m"><div class="ou-field__box"><input class="ou-field__input" id="f-name" type="text" value="рег. номер" /></div></div></div>
-        <div class="ou-formfield"><span class="ou-formfield__lbl">Как заполняется</span><div class="ou-seg ou-seg--s ou-seg--stretch" role="group" aria-label="Как заполняется"><button type="button" class="ou-seg__item is-active" aria-pressed="true">Ввод с клавиатуры</button><button type="button" class="ou-seg__item" aria-pressed="false">Действием зоны</button></div><span class="qd-hint">Корреспондент и исполнитель заполняются эффектом «вписать значение» из справочника и списка</span></div>
+        <div class="ou-formfield"><span class="ou-formfield__lbl">Как заполняется</span><div class="ou-seg ou-seg--s ou-seg--stretch" role="group" aria-label="Как заполняется"><button type="button" class="ou-seg__item is-active" aria-pressed="true">Ввод с клавиатуры</button><button type="button" class="ou-seg__item" aria-pressed="false">Действием зоны</button></div><span class="qd-hint">Корреспондент и исполнитель заполняются реакцией «вписать значение» из справочника и списка</span></div>
         <div class="ou-formfield"><label class="ou-formfield__lbl" for="f-rule">Проверка значения</label><span class="wf-annot-wrap wf-annot-wrap--block"><span class="wf-annot">правила PRD-57</span><select class="ou-select ou-field--m" id="f-rule"><option selected>Совпадение с одним из значений</option><option>Число</option><option>Шаблон</option><option>Любое непустое</option></select></span></div>
         <div class="ou-formfield"><span class="ou-formfield__lbl">Верные значения</span><div class="qd-row"><span class="ou-chip ou-chip--removable ou-chip--s"><button type="button" class="ou-chip__action">ВХ-1183</button><button type="button" class="ou-chip__close" aria-label="Удалить значение"><svg width="10" height="10"><use href="#i-x"/></svg></button></span><span class="ou-chip ou-chip--removable ou-chip--s"><button type="button" class="ou-chip__action">ВХ 1183</button><button type="button" class="ou-chip__close" aria-label="Удалить значение"><svg width="10" height="10"><use href="#i-x"/></svg></button></span></div></div>
         <div class="ou-formfield"><span class="ou-formfield__lbl">Когда проверяется</span><div class="ou-seg ou-seg--s ou-seg--stretch" role="group" aria-label="Когда проверяется"><button type="button" class="ou-seg__item is-active" aria-pressed="true">При вводе (Enter, Tab)</button><button type="button" class="ou-seg__item" aria-pressed="false">Только в цели</button></div><span class="qd-hint">«При вводе» — неверное значение сразу считается ошибкой. «Только в цели» — система принимает любое, ошибка всплывёт в итоге, как в жизни</span></div>
@@ -764,8 +766,8 @@
         <span class="wf-annot-wrap wf-annot-wrap--block"><span class="wf-annot">ветвление по состоянию</span>
         <div class="qd-stack qd-stack--tight">
           <div class="wf-fx"><span class="ou-text ou-text--body-s">Если</span><select class="ou-select ou-field--s" aria-label="Условие"><option selected>заполнены все поля</option><option>заполнено поле…</option><option>поле равно…</option></select></div>
-          <div class="wf-fx"><span class="ou-text ou-text--body-s">то</span><select class="ou-select ou-field--s" aria-label="Эффект"><option selected>Показать слой</option></select><select class="ou-select ou-field--s" aria-label="Слой"><option selected>подтверждение</option></select></div>
-          <div class="wf-fx"><span class="ou-text ou-text--body-s">иначе</span><select class="ou-select ou-field--s" aria-label="Эффект"><option selected>Показать слой</option></select><select class="ou-select ou-field--s" aria-label="Слой"><option selected>ошибка сохранения</option></select></div>
+          <div class="wf-fx"><span class="ou-text ou-text--body-s">то</span><select class="ou-select ou-field--s" aria-label="Реакция"><option selected>Показать слой</option></select><select class="ou-select ou-field--s" aria-label="Слой"><option selected>подтверждение</option></select></div>
+          <div class="wf-fx"><span class="ou-text ou-text--body-s">иначе</span><select class="ou-select ou-field--s" aria-label="Реакция"><option selected>Показать слой</option></select><select class="ou-select ou-field--s" aria-label="Слой"><option selected>ошибка сохранения</option></select></div>
         </div></span>
         <span class="qd-hint">Ветка «иначе» считается ошибкой участника: система не дала выполнить действие</span>
       </aside>
@@ -1029,7 +1031,7 @@
     <div class="ou-modal__backdrop"></div>
     <div class="ou-modal ou-modal--m">
       <div class="ou-modal__head"><div class="ou-modal__head-text"><p class="ou-modal__title" id="rules-t">Практическое задание</p><p class="ou-modal__desc">Работа в СЭД · регистрация входящего документа</p></div></div>
-      <div class="ou-modal__body"><ul class="ou-list--bulleted tb-sim-rules"><li>Задание откроется на весь экран. Выполните действия в окне системы так, как делаете это в работе.</li><li>На задание отводится 5 минут. Таймер — на панели над окном системы; когда время выйдет, задание завершится.</li><li>Ошибочные клики и превышение нормы времени снижают балл.</li><li>После трёх ошибок на одном шаге появится подсказка. Подсказка тоже снижает балл.</li><li>Выйти досрочно можно кнопкой на панели. Задание тогда будет засчитано как невыполненное.</li></ul></div>
+      <div class="ou-modal__body"><ul class="ou-list--bulleted tb-sim-rules"><li>Задание откроется на весь экран. Выполните действия в окне системы так, как делаете это в работе.</li><li>На задание отводится 5 минут. Таймер — на панели над окном системы; когда время выйдет, задание завершится.</li><li>Ошибочные клики и превышение нормы времени снижают балл.</li><li>После трёх лишних шагов подряд появится подсказка. Подсказка тоже снижает балл.</li><li>Выйти досрочно можно кнопкой на панели. Задание тогда будет засчитано как невыполненное.</li></ul></div>
       <div class="ou-modal__foot"><button type="button" class="ou-btn ou-btn--secondary ou-btn--m" onclick="showState(null,'learn-start')">Отмена</button><span class="wf-annot-wrap"><span class="wf-annot">полный экран + таймер</span><button type="button" class="ou-btn ou-btn--primary ou-btn--m" onclick="restartSims(); showState(null,'demo')"><span class="ou-btn__ico"><svg width="16" height="16"><use href="#i-maximize-2"/></svg></span><span>Старт</span></button></span></div>
     </div>
   </div>
@@ -1119,9 +1121,9 @@
     <div class="tb-sim-stage">
       <div class="wf-shot" data-shot="form">
         <div class="tb-sim-zone tb-sim-zone--hint" style="left:72.5%;top:20%;width:4.5%;height:6%"></div>
-        <div class="tb-sim-hint" style="left:58%;top:29%">
+        <div class="tb-sim-hint" style="left:71.92%;top:27.33%">
           <div class="ou-popover ou-popover--sm ou-popover--no-arrow" role="status" aria-live="polite">
-            <div class="ou-popover__header"><div class="ou-popover__header-text"><p class="ou-popover__title">Подсказка</p></div></div>
+            <div class="ou-popover__header"><div class="ou-popover__header-text"><p class="ou-popover__title">Подсказка</p></div><button type="button" class="ou-popover__close" aria-label="Закрыть подсказку" title="Закрыть подсказку"><svg width="16" height="16" aria-hidden="true"><use href="#i-x"/></svg></button></div>
             <div class="ou-popover__body">Корреспондента выбирают из справочника — кнопка справа от поля.</div>
           </div>
         </div>
@@ -1920,7 +1922,7 @@
           var el = document.createElement('div');
           el.className = 'tb-sim-zone' + (z.role === 'neutral' ? ' tb-sim-zone--neutral' : z.role === 'detour' ? ' tb-sim-zone--alt' : '');
           pos(el, z.rect);
-          el.innerHTML = z.role === 'neutral' ? '' : '<span class="tb-sim-zone__tag ou-tag ou-tag--' + (z.role === 'detour' ? 'neutral' : 'accent') + ' ou-tag--s">' + ({ path: 'путь', alt: 'другой путь', detour: 'в сторону' }[z.role]) + '</span>';
+          el.innerHTML = z.role === 'neutral' ? '' : '<span class="tb-sim-zone__tag ou-tag ou-tag--' + (z.role === 'detour' ? 'neutral' : 'accent') + ' ou-tag--s">' + ({ path: 'Основной путь', alt: 'Дополнительный путь', detour: 'Лишний шаг' }[z.role]) + '</span>';
           shot.appendChild(el);
         });
         if (this.hintOn) {
@@ -1928,10 +1930,20 @@
           if (hz) {
             var z = document.createElement('div'); z.className = 'tb-sim-zone tb-sim-zone--hint'; pos(z, hz.rect); shot.appendChild(z);
             var h = document.createElement('div'); h.className = 'tb-sim-hint';
-            pos(h, { l: Math.min(hz.rect.l, 66), t: hz.rect.t + hz.rect.h > 70 ? Math.max(hz.rect.t - 22, 2) : hz.rect.t + hz.rect.h + 2 });
+            // As the player: left at the target, not past the right edge (520 of 1920); 16 of 1200 below,
+            // or above when 160 px more do not fit.
+            var below = hz.rect.t + hz.rect.h + 1.33;
+            h.style.left = Math.min(hz.rect.l, 71.92) + '%';
+            if (below + 13.33 < 100) h.style.top = below + '%'; else h.style.bottom = (100 - hz.rect.t + 1.33) + '%';
             h.innerHTML = '<div class="ou-popover ou-popover--sm ou-popover--no-arrow" role="status" aria-live="polite">'
-              + '<div class="ou-popover__header"><div class="ou-popover__header-text"><p class="ou-popover__title">Подсказка</p></div></div>'
+              + '<div class="ou-popover__header"><div class="ou-popover__header-text"><p class="ou-popover__title">Подсказка</p></div>'
+              + '<button type="button" class="ou-popover__close" aria-label="Закрыть подсказку" title="Закрыть подсказку"><svg width="16" height="16" aria-hidden="true"><use href="#i-x"/></svg></button></div>'
               + '<div class="ou-popover__body">' + hz.hint + '</div></div>';
+            // The close is not an action: it is not counted and does not reach the protocol as one;
+            // the hint returns after as many errors again.
+            h.querySelector('.ou-popover__close').addEventListener('click', function (e) {
+              e.stopPropagation(); self.hintOn = false; self.localMiss = 0; self.record('подсказка закрыта', ''); self.render();
+            });
             shot.appendChild(h);
           }
         }

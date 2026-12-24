@@ -30,7 +30,6 @@ import {
   type QuestionAnswerRow,
 } from "../../services/analytics/question-answers";
 import { readTestFilterQuery } from "./observation-query";
-import { pickAttemptIds, type AttemptPick } from "@shared/analytics/attempt-pick";
 import { buildSimulationStats } from "../../services/analytics/simulation-stats";
 import { isSimulation } from "@shared/questions/question-type";
 import { scenarioOf } from "@shared/sim/upgrade";
@@ -53,58 +52,19 @@ const RESULT_TITLE: Record<string, string> = {
 };
 
 /**
- * Условия страницы, если они переданы в адресе.
+ * Conditions of the page, when the address carries any.
  *
- * Без единого параметра отбора ответ — прежний: все прохождения теста, все попытки. Так старые
- * ссылки и прежние читатели получают то же, что получали. С параметрами — разбор тот же, что у
- * психометрики (`readTestFilterQuery`), но правило выбора попытки действует, лишь когда его
- * назвали явно: молчаливое умолчание сузило бы прежний ответ.
+ * Without a single condition the answer is every passage of the test. With conditions the reading
+ * is the common one (`readTestFilterQuery`), the attempt rule included.
  *
- * @param req запрос
- * @param testId тест маршрута
- * @returns отбор и режим попыток; `null` — условий нет
+ * @param req request
+ * @param testId the test of the route
+ * @returns the filter, or `null` when there are no conditions
  */
-function readSelection(req: Request, testId: string): { filter: ObservationFilter; attempts: AttemptPick } | null {
+function readSelection(req: Request, testId: string): ObservationFilter | null {
   const paging = new Set(["offset", "limit"]);
   const named = Object.keys(req.query).some(name => !paging.has(name));
-  return named ? readTestFilterQuery(req, testId, "all") : null;
-}
-
-/**
- * Попытки, выбранные правилом, — среди тех, где на тест вообще отвечали.
- *
- * Правило психометрики (FR-51): «первая» и «последняя» — по дате начала, «лучшая» — по проценту
- * результата; участник без опознания (ни учётной записи, ни псевдонима, ни идентификатора LMS) в
- * выборку не входит, потому что одной его попытки не выбрать. Отсчёт идёт по прохождениям С
- * ОТВЕТАМИ, как в матрице откликов: начатая и брошенная попытка без ответов не должна заслонять
- * следующую.
- *
- * Как и в психометрике (PRD-54, решение 13): самая ранняя строка участника, о которой пакет
- * сообщил номер попытки больше 1, — не первая; первой у такого участника в данных нет
- * (`reportedAttempt` кандидата).
- *
- * @param observations прохождения выборки
- * @param answered идентификаторы прохождений, в которых есть хотя бы один ответ
- * @param attempts правило выбора попытки
- * @returns идентификаторы оставленных прохождений; `null` — правило «все», отбора нет
- */
-function pickAnswered(
-  observations: ReadonlyArray<{ id: string; participantId: string | null; startedAt: Date; percent: number | null; reportedAttempt?: number | null }>,
-  answered: ReadonlySet<string>,
-  attempts: AttemptPick,
-): Set<string> | null {
-  return pickAttemptIds(
-    observations
-      .filter(observation => answered.has(observation.id))
-      .map(observation => ({
-        id: observation.id,
-        participantId: observation.participantId,
-        at: observation.startedAt.getTime(),
-        percent: observation.percent,
-        reportedAttempt: observation.reportedAttempt ?? null,
-      })),
-    attempts,
-  );
+  return named ? readTestFilterQuery(req, testId) : null;
 }
 
 /**
@@ -117,12 +77,12 @@ function pickAnswered(
 async function selectFacts(
   testId: string,
   questionId: string,
-  selection: { filter: ObservationFilter; attempts: AttemptPick } | null,
+  selection: ObservationFilter | null,
 ) {
   // Область видимости уже проверена гейтом маршрута, поэтому здесь она открыта — ровно как
   // на странице теста.
   const observations = await loadObservations(
-    selection?.filter ?? { testIds: [testId] },
+    selection ?? { testIds: [testId] },
     { all: true, ids: new Set([testId]) },
   );
 
@@ -138,9 +98,8 @@ async function selectFacts(
   // одинаково. Без условий — прежнее поведение: все ответы теста.
   let selected = facts;
   if (selection) {
-    const ids = pickAnswered(observations.rows, new Set(facts.map((fact) => fact.attemptId)), selection.attempts)
-      ?? new Set(observations.rows.map((row) => row.id));
-    selected = facts.filter((fact) => ids.has(fact.attemptId));
+    const inScope = new Set(observations.rows.map((row) => row.id));
+    selected = facts.filter((fact) => inScope.has(fact.attemptId));
   }
 
   return { question, selected: selected.filter((fact) => fact.questionId === questionId), observations };
@@ -152,7 +111,7 @@ async function selectFacts(
 async function collect(
   testId: string,
   questionId: string,
-  selection: { filter: ObservationFilter; attempts: AttemptPick } | null,
+  selection: ObservationFilter | null,
 ): Promise<{
   question: { id: string; type: string; prompt: string };
   rows: QuestionAnswerRow[];
@@ -191,7 +150,10 @@ router.get(
       if (!isSimulation(found.question.type) || !scenario) {
         return res.status(422).json({ error: "Задание не сценарий" });
       }
-      res.json(buildSimulationStats(scenario, found.selected));
+      // К1, решение 136: «участников N» у исходных строк неверной команды — по участнику прохождения.
+      const participantOf = new Map(found.observations.rows.map((row) => [row.id, row.participantId ?? row.id]));
+      const facts = found.selected.map((fact) => ({ ...fact, participant: participantOf.get(fact.attemptId) ?? fact.attemptId }));
+      res.json(buildSimulationStats(scenario, facts));
     } catch (error) {
       logger.error("GET question simulation error: " + (error as Error).message);
       res.status(500).json({ error: "Не удалось собрать аналитику сценария" });

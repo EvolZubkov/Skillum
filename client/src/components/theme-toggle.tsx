@@ -18,7 +18,7 @@ export function ThemeToggle() {
   return (
     <IconButton
       variant="ghost"
-      onClick={toggleTheme}
+      onClick={() => toggleTheme()}
       data-testid="button-theme-toggle"
       aria-label={label}
       title={label}

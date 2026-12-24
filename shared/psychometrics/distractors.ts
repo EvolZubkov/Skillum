@@ -14,6 +14,10 @@
  * Разрез по крайним группам — не украшение: именно он показывает, ЧЕМ дистрактор привлекателен.
  * Доли в нём считаются ОТ СВОЕЙ ГРУППЫ (FR-26b), а не от всей выборки: иначе колонка сильных у
  * трудного задания выглядела бы пустой просто потому, что сильных меньше.
+ *
+ * Every share is taken of the ANSWERS received (customer document, 6.2): a skipped presentation
+ * chose nothing, and counting it made this table disagree with the «Что отвечали» column. The
+ * groups themselves are still formed from all observations, as the discrimination index does.
  */
 
 import { mean, pearson } from "./stats";
@@ -36,9 +40,11 @@ export interface OptionStats {
   index: number;
   /** Верен ли вариант по эталону задания. */
   correct: boolean;
-  /** Доля ВСЕХ наблюдений, где вариант выбрали. */
+  /** How many answers chose the option. */
+  count: number;
+  /** Share of the received answers that chose it, 0-1. */
   share: number;
-  /** Доля выбравших внутри слабой и сильной крайних групп; `null` — группа пуста. */
+  /** Доля выбравших среди ответивших слабой и сильной групп; `null` — в группе никто не ответил. */
   bottomShare: number | null;
   topShare: number | null;
   /**
@@ -68,8 +74,10 @@ export interface OptionFlags {
 
 export interface DistractorAnalysis {
   options: OptionStats[];
-  /** Сколько наблюдений вошло в разбор. */
+  /** Сколько наблюдений вошло в разбор, считая пропуски. */
   observations: number;
+  /** Observations with at least one option chosen: the base of every share. */
+  answered: number;
 }
 
 /** Порог «мёртвого» варианта: доля выбора, ниже которой вариант считается неработающим. */
@@ -91,7 +99,9 @@ export function analyseOptions(
 ): DistractorAnalysis {
   const correct = new Set(correctIndexes);
   const observations = responses.length;
-  if (observations === 0 || optionCount < 1) return { options: [], observations };
+  const didAnswer = (r: ChoiceResponse) => r.chosen.some(index => index >= 0 && index < optionCount);
+  const answered = responses.filter(didAnswer);
+  if (answered.length === 0 || optionCount < 1) return { options: [], observations, answered: 0 };
 
   // Крайние 27 % — те же группы, по которым считается индекс дискриминации: два разных деления
   // выборки дали бы два разных ответа на один вопрос «кто здесь сильный».
@@ -100,8 +110,8 @@ export function analyseOptions(
     .filter((row): row is { response: ChoiceResponse; ability: number } => row.ability !== undefined)
     .sort((a, b) => a.ability - b.ability);
   const groupSize = Math.floor(ranked.length * 0.27);
-  const bottom = groupSize >= 1 ? ranked.slice(0, groupSize).map(r => r.response) : null;
-  const top = groupSize >= 1 ? ranked.slice(ranked.length - groupSize).map(r => r.response) : null;
+  const bottom = groupSize >= 1 ? ranked.slice(0, groupSize).map(r => r.response).filter(didAnswer) : null;
+  const top = groupSize >= 1 ? ranked.slice(ranked.length - groupSize).map(r => r.response).filter(didAnswer) : null;
 
   const options: OptionStats[] = [];
   for (let index = 0; index < optionCount; index += 1) {
@@ -116,14 +126,15 @@ export function analyseOptions(
     options.push({
       index,
       correct: correct.has(index),
-      share: picked(responses) / observations,
-      bottomShare: bottom ? picked(bottom) / bottom.length : null,
-      topShare: top ? picked(top) / top.length : null,
+      count: picked(answered),
+      share: picked(answered) / answered.length,
+      bottomShare: bottom?.length ? picked(bottom) / bottom.length : null,
+      topShare: top?.length ? picked(top) / top.length : null,
       restCorrelation: pearson(withAbility.map(r => r.chose), withAbility.map(r => r.ability)),
     });
   }
 
-  return { options, observations };
+  return { options, observations, answered: answered.length };
 }
 
 /**

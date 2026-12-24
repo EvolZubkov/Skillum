@@ -28,6 +28,7 @@ import { resolveEffectiveScoring } from "@shared/scoring/effective-scoring";
 import { normalizeTag, tagKey, TAG_MAX_LENGTH } from "@shared/tags";
 import { findUnlockCycle, isConditionalUnlockMode } from "@shared/flow/unlock-rules";
 import { scenarioEntryKey } from "./sections/composition-items";
+import { isReturnTermValid, RETURN_TERM_MIN_HOURS, RETURN_TERM_MAX_HOURS } from "@shared/attempt/return-term";
 
 const VALID_PASS_DECISION_POLICIES: PassDecisionPolicy[] = [
   "overall_only",
@@ -152,6 +153,17 @@ export function validateTestEditor(
           });
         }
       });
+    });
+  }
+
+  // PRD-74: the return term is a whole number of hours inside the allowed range; `null` = no term.
+  const returnTerm = model.runtime.attemptReturnTermHours ?? null;
+  if (returnTerm !== null && !isReturnTermValid(returnTerm)) {
+    errors.push({
+      field: "runtime.attemptReturnTermHours",
+      code: "range",
+      message: `Допустимо от ${RETURN_TERM_MIN_HOURS} до ${RETURN_TERM_MAX_HOURS} часов.`,
+      severity: "error",
     });
   }
 

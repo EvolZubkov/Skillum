@@ -1,413 +1,1233 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://skillum.local/schemas/sim-scenario/v2/scenario.schema.json",
-  "title": "Сценарий в информационной системе (формат обмена, версия 2)",
-  "description": "Содержимое файла scenario.json в архиве обмена. Описание и семантика — exchange-format.md рядом. Сценарий — общая часть (вид, задание, библиотека изображений, поля, цель, этапы) и варианты по устройствам; вариант — граф сцен: сцена — холст с элементами-изображениями, зоны ведут к другим сценам.",
+  "$id": "https://skillum.local/schemas/sim-scenario/v3/scenario.schema.json",
+  "title": "Сценарий в информационной системе (контракт, версия 3)",
+  "description": "Содержимое файла scenario.json. Описание и смысл — exchange-format.md рядом. Неизвестное поле — ошибка. Ссылки между объектами, геометрию и правила, которые схема не выражает, проверяет shared/sim/validate.ts.",
   "type": "object",
   "required": ["format", "version", "kind", "meta", "media", "variants"],
+  "additionalProperties": false,
   "properties": {
-    "$schema": { "type": "string" },
-    "format": { "const": "skillum.sim-scenario" },
-    "version": { "const": 2 },
-    "kind": { "enum": ["control", "research"], "description": "control — контрольный: судится целью и ролями действий; research — исследовательский: поведение без вердикта, концы — финалы." },
-    "meta": { "$ref": "#/$defs/meta" },
-    "settings": { "$ref": "#/$defs/settings" },
-    "media": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/media" }, "description": "Библиотека изображений сценария." },
-    "fields": { "type": "array", "items": { "$ref": "#/$defs/field" }, "description": "Поля: значения, общие на весь сценарий. Где поле стоит на сцене, задаёт сама сцена." },
-    "goal": { "$ref": "#/$defs/goal", "description": "Только контрольный сценарий: проверки полей цели, общие для всех вариантов." },
-    "stages": { "type": "array", "items": { "$ref": "#/$defs/stageDef" }, "description": "Этапы задания: именованные группы сцен, одни для всех вариантов." },
-    "variants": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/variant" }, "description": "Варианты по устройствам, не более одного на устройство." }
+    "$schema": {"type": "string"},
+    "format": {"const": "skillum.sim-scenario"},
+    "version": {"const": 3},
+    "kind": {"enum": ["control", "research"]},
+    "meta": {"$ref": "#/$defs/meta"},
+    "settings": {"$ref": "#/$defs/settings"},
+    "look": {"$ref": "#/$defs/look"},
+    "fonts": {"type": "array", "items": {"$ref": "#/$defs/font"}},
+    "media": {"type": "array", "items": {"$ref": "#/$defs/media"}, "minItems": 1},
+    "mediaFolders": {"type": "array", "items": {"$ref": "#/$defs/mediaFolder"}},
+    "fields": {"type": "array", "items": {"$ref": "#/$defs/field"}},
+    "operations": {"type": "array", "items": {"$ref": "#/$defs/operation"}},
+    "menus": {"type": "array", "items": {"$ref": "#/$defs/menu"}},
+    "consoles": {"type": "array", "items": {"$ref": "#/$defs/console"}},
+    "goal": {"$ref": "#/$defs/goal"},
+    "stages": {"type": "array", "items": {"$ref": "#/$defs/stage"}},
+    "variants": {"type": "array", "items": {"$ref": "#/$defs/variant"}, "minItems": 1}
   },
+  "allOf": [
+    {
+      "if": {"properties": {"kind": {"const": "control"}}},
+      "then": {"required": ["goal"]},
+      "else": {"not": {"anyOf": [{"required": ["goal"]}, {"required": ["operations"]}]}}
+    }
+  ],
   "$defs": {
     "id": {
       "type": "string",
-      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
-      "description": "Идентификатор: латиница в нижнем регистре, цифры и дефис. Сцены, изображения библиотеки, поля, зоны и сочетания клавиш уникальны в сценарии; элементы — в своей сцене."
+      "pattern": "^[A-Za-z0-9_-]{1,64}$",
+      "description": "Идентификатор: латиница, цифры, дефис и подчёркивание. Сцены, элементы, зоны, сочетания, поля, операции, меню, консоли, этапы, изображения и маршруты уникальны в сценарии; вехи — в маршруте; пункты — в меню; команды и режимы — в консоли."
     },
-    "box": {
-      "type": "object",
-      "description": "Прямоугольник в пикселях сцены: x и y — левый верхний угол.",
-      "required": ["x", "y", "w", "h"],
-      "properties": {
-        "x": { "type": "integer" },
-        "y": { "type": "integer" },
-        "w": { "type": "integer", "minimum": 1 },
-        "h": { "type": "integer", "minimum": 1 }
-      }
+    "target": {
+      "type": "string",
+      "pattern": "^((zone|field|console):)?[A-Za-z0-9_-]{1,64}$",
+      "description": "Объект текущей сцены: элемент — <id>, зона — zone:<id>, место поля — field:<поле>, место консоли — console:<консоль>."
     },
-    "point": {
+    "rect4": {
       "type": "array",
-      "description": "Точка в пикселях сцены: [x, y].",
-      "prefixItems": [{ "type": "integer" }, { "type": "integer" }],
-      "minItems": 2,
-      "maxItems": 2
+      "prefixItems": [{"type": "integer"}, {"type": "integer"}, {"type": "integer", "minimum": 1}, {"type": "integer", "minimum": 1}],
+      "minItems": 4,
+      "maxItems": 4,
+      "description": "Рамка [x, y, w, h] в пикселях сцены."
     },
-    "zoneShape": {
-      "description": "Форма зоны. Прямоугольник по умолчанию (x, y, w, h; radius — скругление углов), ellipse — эллипс, вписанный в x, y, w, h (круг при w = h), polygon — многоугольник по points без x, y, w, h.",
-      "oneOf": [
-        {
-          "allOf": [{ "$ref": "#/$defs/box" }],
-          "properties": {
-            "shape": { "const": "rect" },
-            "radius": { "type": "integer", "minimum": 0, "description": "Радиус скругления углов; больше половины меньшей стороны — ошибка импорта." }
-          },
-          "not": { "required": ["points"] }
-        },
-        {
-          "allOf": [{ "$ref": "#/$defs/box" }],
-          "required": ["shape"],
-          "properties": { "shape": { "const": "ellipse" } },
-          "not": { "anyOf": [{ "required": ["points"] }, { "required": ["radius"] }] }
-        },
-        {
-          "required": ["shape", "points"],
-          "properties": {
-            "shape": { "const": "polygon" },
-            "points": { "type": "array", "items": { "$ref": "#/$defs/point" }, "minItems": 3, "description": "Вершины по порядку обхода; стороны не пересекаются, вершины не повторяются." }
-          },
-          "not": { "anyOf": [{ "required": ["x"] }, { "required": ["y"] }, { "required": ["w"] }, { "required": ["h"] }, { "required": ["radius"] }] }
-        }
-      ]
-    },
-    "size": {
-      "type": "object",
-      "required": ["w", "h"],
-      "additionalProperties": false,
-      "properties": { "w": { "type": "integer", "minimum": 1 }, "h": { "type": "integer", "minimum": 1 } }
-    },
+    "point": {"type": "array", "prefixItems": [{"type": "integer"}, {"type": "integer"}], "minItems": 2, "maxItems": 2},
+    "delayMs": {"type": "integer", "minimum": 0, "maximum": 60000, "description": "Задержка реакции, мс."},
     "meta": {
       "type": "object",
       "required": ["title", "task"],
       "properties": {
-        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
-        "task": { "type": "string", "minLength": 1, "description": "Текст задания для участника, простой текст." },
-        "language": { "type": "string", "pattern": "^[a-z]{2}(-[A-Z]{2})?$" },
-        "system": { "type": "string", "description": "Информационная система, к которой относится сценарий." },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "tool": { "type": "object", "properties": { "name": { "type": "string" }, "version": { "type": "string" } } }
-      }
+        "title": {"type": "string", "minLength": 1, "maxLength": 200},
+        "task": {"type": "string", "minLength": 1, "description": "Текст задания для участника."},
+        "language": {"type": "string", "pattern": "^[a-z]{2}(-[A-Z]{2})?$"},
+        "system": {"type": "string", "description": "Информационная система, в которой разыгран сценарий."},
+        "createdAt": {"type": "string", "format": "date-time"},
+        "tool": {
+          "type": "object",
+          "properties": {"name": {"type": "string"}, "version": {"type": "string"}},
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "costs": {
+      "type": "object",
+      "description": "Стоимость действия по виду, exchange-format.md раздел 7; нет вида — умолчание системы.",
+      "properties": {
+        "click": {"type": "number", "minimum": 0},
+        "rightclick": {"type": "number", "minimum": 0},
+        "dblclick": {"type": "number", "minimum": 0},
+        "hover": {"type": "number", "minimum": 0},
+        "drag": {"type": "number", "minimum": 0},
+        "key": {"type": "number", "minimum": 0},
+        "focus": {"type": "number", "minimum": 0},
+        "field": {"type": "number", "minimum": 0},
+        "fieldKey": {"type": "number", "minimum": 0},
+        "command": {"type": "number", "minimum": 0, "description": "Строка, отправленная в консоль, и ответ на запрос (решение 130)."},
+        "scroll": {"type": "number", "minimum": 0, "description": "Серия прокрутки (шаг 10): цена серии, за каждый экран пути — её половина."}
+      },
+      "additionalProperties": false
     },
     "settings": {
       "type": "object",
       "properties": {
-        "normSeconds": { "type": "integer", "minimum": 1, "description": "Норма времени: превышение штрафуется по правилам оценки в тесте." },
-        "limitSeconds": { "type": ["integer", "null"], "minimum": 1, "description": "Жёсткий лимит: по его истечении сценарий завершается как невыполненный. null — без лимита." },
+        "normSeconds": {"type": "integer", "minimum": 1},
+        "limitSeconds": {"type": ["integer", "null"], "minimum": 1},
         "hints": {
           "type": "object",
-          "properties": { "enabled": { "type": "boolean" }, "afterMisses": { "type": "integer", "minimum": 1 } }
+          "properties": {"enabled": {"type": "boolean"}, "afterStalls": {"type": "integer", "minimum": 1}},
+          "additionalProperties": false
         },
         "counters": {
           "type": "object",
-          "description": "Какие счётчики видит участник. Решает разработчик сценария; по умолчанию все выключены.",
-          "additionalProperties": false,
-          "properties": { "actions": { "type": "boolean" }, "misses": { "type": "boolean" }, "detours": { "type": "boolean" } }
+          "description": "Какие счётчики видит участник: действия, ошибки (отказы системы и неверные значения), лишние шаги (шаги без продвижения), exchange-format.md 3.1.",
+          "properties": {"actions": {"type": "boolean"}, "errors": {"type": "boolean"}, "idle": {"type": "boolean"}},
+          "additionalProperties": false
         },
-        "finishButton": { "type": "boolean", "default": true, "description": "Только исследовательский сценарий: участник может закончить кнопкой «Я закончил»." },
-        "costs": { "$ref": "#/$defs/actionCosts", "description": "Стоимость действий по умолчанию для сценария; нет — умолчания системы." },
-        "otherRouteRating": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "Оценка прогона вне всех объявленных маршрутов; нет — оценка относительно оптимума." }
-      }
+        "finishButton": {"type": "boolean", "description": "Только research: кнопка «Я закончил»."},
+        "costs": {"$ref": "#/$defs/costs"},
+        "otherRouteRating": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "minEfficiency": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "description": "Порог прохождения по оси «Эффективность»: прогон ниже порога не засчитывается в тесте, exchange-format.md 3.1."
+        }
+      },
+      "additionalProperties": false
     },
-    "actionCosts": {
+    "textStyle": {
       "type": "object",
-      "description": "Стоимость действия по его виду, в шагах. Нет вида — умолчание системы.",
-      "additionalProperties": false,
+      "description": "Вид текста в месте поля.",
       "properties": {
-        "click": { "type": "number", "minimum": 0 },
-        "dblclick": { "type": "number", "minimum": 0 },
-        "rightclick": { "type": "number", "minimum": 0 },
-        "hover": { "type": "number", "minimum": 0 },
-        "drag": { "type": "number", "minimum": 0 },
-        "tap": { "type": "number", "minimum": 0 },
-        "doubletap": { "type": "number", "minimum": 0 },
-        "longpress": { "type": "number", "minimum": 0 },
-        "swipe-left": { "type": "number", "minimum": 0 },
-        "swipe-right": { "type": "number", "minimum": 0 },
-        "swipe-up": { "type": "number", "minimum": 0 },
-        "swipe-down": { "type": "number", "minimum": 0 },
-        "key": { "type": "number", "minimum": 0 },
-        "field": { "type": "number", "minimum": 0 }
-      }
+        "font": {"type": "string"},
+        "fallbackFont": {"type": "string"},
+        "size": {"type": "number", "exclusiveMinimum": 0},
+        "bold": {"type": "boolean"},
+        "italic": {"type": "boolean"},
+        "color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+        "align": {"enum": ["left", "center", "right"]},
+        "indent": {"type": "number", "minimum": 0},
+        "placeholderColor": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "Цвет текста в пустом поле (решение 144)."}
+      },
+      "additionalProperties": false
     },
-    "stageDef": {
+    "frameState": {
+      "type": "object",
+      "description": "Рамка и фон поля в одном состоянии; цвет — #RRGGBB или transparent.",
+      "properties": {
+        "borderColor": {"type": "string", "pattern": "^(#[0-9A-Fa-f]{6}|transparent)$"},
+        "borderWidth": {"type": "number", "minimum": 0},
+        "background": {"type": "string", "pattern": "^(#[0-9A-Fa-f]{6}|transparent)$"}
+      },
+      "additionalProperties": false
+    },
+    "frameStyle": {
+      "type": "object",
+      "description": "Рамка и фон поля обычные и в фокусе.",
+      "properties": {
+        "normal": {"$ref": "#/$defs/frameState"},
+        "focus": {"$ref": "#/$defs/frameState"}
+      },
+      "additionalProperties": false
+    },
+    "placeFrame": {
+      "type": "object",
+      "description": "Рамка и фон места поля: те же, что frameStyle, и ещё cover и trailing (решение 144).",
+      "properties": {
+        "normal": {"$ref": "#/$defs/frameState"},
+        "focus": {"$ref": "#/$defs/frameState"},
+        "cover": {"type": "boolean", "description": "Только список: рисовать рамку и фон закрытого поля."},
+        "trailing": {"type": "number", "minimum": 0, "description": "Полоса у правого края в px сцены, которую фон не закрывает."}
+      },
+      "additionalProperties": false
+    },
+    "look": {
+      "type": "object",
+      "description": "Вид внутри кадра (решение 48).",
+      "properties": {
+        "text": {"$ref": "#/$defs/textStyle"},
+        "frame": {"$ref": "#/$defs/frameStyle"},
+        "caret": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+        "selection": {
+          "type": "object",
+          "properties": {
+            "background": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+            "color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"}
+          },
+          "additionalProperties": false
+        },
+        "focusRing": {
+          "type": "object",
+          "properties": {
+            "color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+            "width": {"type": "number", "minimum": 0},
+            "offset": {"type": "number"}
+          },
+          "additionalProperties": false
+        },
+        "shadow": {
+          "type": "object",
+          "properties": {
+            "color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+            "opacity": {"type": "number", "minimum": 0, "maximum": 1},
+            "dx": {"type": "number"},
+            "dy": {"type": "number"},
+            "blur": {"type": "number", "minimum": 0}
+          },
+          "additionalProperties": false
+        },
+        "console": {"$ref": "#/$defs/consoleLook"}
+      },
+      "additionalProperties": false
+    },
+    "consoleLook": {
+      "type": "object",
+      "description": "Вид консоли: шрифт, размер, фон и текст, цвета разметки вывода, курсор (решение 132).",
+      "properties": {
+        "font": {"type": "string"},
+        "size": {"type": "number", "exclusiveMinimum": 0},
+        "background": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+        "color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+        "ok": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+        "warn": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+        "err": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+        "accent": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+        "caret": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"}
+      },
+      "additionalProperties": false
+    },
+    "font": {
+      "type": "object",
+      "required": ["id", "family", "file"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "family": {"type": "string", "minLength": 1},
+        "weight": {"enum": [400, 700]},
+        "style": {"enum": ["normal", "italic"]},
+        "file": {"type": "string", "pattern": "^fonts/[^/\\\\:*?\"<>|]+\\.(woff2|woff|ttf|otf)$"}
+      },
+      "additionalProperties": false
+    },
+    "mediaFolder": {
       "type": "object",
       "required": ["id", "title"],
-      "additionalProperties": false,
-      "properties": {
-        "id": { "$ref": "#/$defs/id" },
-        "title": { "type": "string", "minLength": 1 }
-      }
-    },
-    "variant": {
-      "type": "object",
-      "description": "Граф сцен для одного устройства.",
-      "required": ["device", "start", "scenes"],
-      "properties": {
-        "device": { "enum": ["desktop", "phone"] },
-        "stage": { "$ref": "#/$defs/size", "description": "Размер сцены по умолчанию в пикселях. Полный экран масштабирует сцену целиком." },
-        "minViewportWidth": { "type": "integer", "minimum": 320, "description": "Самое узкое окно участника, в котором играет вариант; на десктопе по умолчанию 1280." },
-        "start": { "$ref": "#/$defs/id", "description": "Сцена, с которой начинается вариант." },
-        "scenes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/scene" } },
-        "routes": { "type": "array", "items": { "$ref": "#/$defs/route" }, "description": "Объявленные пути к цели с оценкой автора." }
-      }
-    },
-    "route": {
-      "type": "object",
-      "description": "Объявленный путь к цели с оценкой автора.",
-      "required": ["id", "title", "rating", "keys"],
-      "properties": {
-        "id": { "$ref": "#/$defs/id" },
-        "title": { "type": "string", "minLength": 1 },
-        "rating": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "1 — лучший путь." },
-        "keys": {
-          "type": "array",
-          "minItems": 1,
-          "description": "Ключевые действия по порядку; другие действия между ними маршрут не прерывают.",
-          "items": {
-            "type": "object",
-            "required": ["scene", "action"],
-            "additionalProperties": false,
-            "properties": { "scene": { "$ref": "#/$defs/id" }, "action": { "$ref": "#/$defs/id", "description": "Зона или сочетание клавиш этой сцены." } }
-          }
-        }
-      }
+      "properties": {"id": {"$ref": "#/$defs/id"}, "title": {"type": "string", "minLength": 1}, "parent": {"$ref": "#/$defs/id"}},
+      "additionalProperties": false
     },
     "media": {
       "type": "object",
-      "required": ["id", "file", "w", "h"],
+      "required": ["id", "title", "file", "w", "h"],
       "properties": {
-        "id": { "$ref": "#/$defs/id" },
-        "title": { "type": "string" },
-        "file": { "type": "string", "pattern": "^media/[A-Za-z0-9._-]+\\.(png|jpg|jpeg|webp)$" },
-        "w": { "type": "integer", "minimum": 1, "description": "Ширина изображения в пикселях." },
-        "h": { "type": "integer", "minimum": 1 }
-      }
-    },
-    "appear": {
-      "type": "object",
-      "description": "Появление элемента при входе на сцену, если на прошлой сцене его не было. Только простые эффекты.",
-      "properties": {
-        "mode": { "enum": ["with-previous", "after-previous"], "default": "with-previous" },
-        "delayMs": { "type": "integer", "minimum": 0, "default": 0 },
-        "effect": { "enum": ["none", "fade"], "default": "none" },
-        "durationMs": { "type": "integer", "minimum": 0, "maximum": 2000, "default": 200 }
-      }
-    },
-    "element": {
-      "type": "object",
-      "description": "Изображение из библиотеки на сцене. Порядок в массиве — порядок слоёв: последний сверху.",
-      "required": ["id", "media", "x", "y"],
-      "properties": {
-        "id": { "$ref": "#/$defs/id" },
-        "media": { "$ref": "#/$defs/id" },
-        "x": { "type": "integer" },
-        "y": { "type": "integer" },
-        "w": { "type": "integer", "minimum": 1, "description": "Нет — ширина изображения." },
-        "h": { "type": "integer", "minimum": 1 },
-        "hidden": { "type": "boolean", "default": false, "description": "Скрыт при первом появлении; показывается эффектом show или toggle." },
-        "autoHideMs": { "type": "integer", "minimum": 100, "description": "Показанный элемент скрывается сам через это время — сообщения системы." },
-        "appear": { "$ref": "#/$defs/appear" },
-        "scroll": {
-          "type": "object",
-          "description": "Элемент прокручивается внутри своей рамки w × h: длинный список, таблица. Зоны с полем in лежат в координатах изображения.",
-          "properties": { "direction": { "enum": ["vertical", "horizontal", "both"], "default": "vertical" } }
-        }
-      }
-    },
-    "field": {
-      "type": "object",
-      "required": ["id", "fill"],
-      "properties": {
-        "id": { "$ref": "#/$defs/id" },
-        "title": { "type": "string" },
-        "fill": { "enum": ["keyboard", "effect"], "description": "keyboard — участник набирает; effect — значение вписывает эффект set." },
-        "initial": { "type": "string" },
-        "check": { "$ref": "#/$defs/ruleSet" },
-        "checkWhen": { "enum": ["input", "goal"], "description": "input — неверное значение при вводе сразу ошибка; goal — проверка только в цели." },
-        "tabIndex": { "type": "integer", "minimum": 0 },
-        "allowPaste": { "type": "boolean", "default": true },
-        "hint": { "type": "string" }
-      }
-    },
-    "fieldPlacement": {
-      "type": "object",
-      "description": "Где поле стоит на этой сцене и можно ли его здесь редактировать.",
-      "required": ["field", "x", "y", "w", "h"],
-      "properties": {
-        "field": { "$ref": "#/$defs/id" },
-        "x": { "type": "integer" },
-        "y": { "type": "integer" },
-        "w": { "type": "integer", "minimum": 1 },
-        "h": { "type": "integer", "minimum": 1 },
-        "editable": { "type": "boolean", "default": false }
-      }
-    },
-    "action": {
-      "type": "object",
-      "description": "Общая часть зоны и сочетания клавиш: роль, условие, эффекты.",
-      "properties": {
-        "title": { "type": "string", "description": "Название для автора и аналитики; участнику не показывается." },
-        "role": {
-          "enum": ["path", "alt", "detour", "trap", "neutral"],
-          "description": "path — основной путь; alt — другой верный путь; detour — допустимое лишнее действие; trap — правдоподобная ошибка с последствиями; neutral — ни действие, ни ошибка. Обязательна в контрольном сценарии, в исследовательском необязательна: действие без роли — просто действие."
-        },
-        "error": { "type": "string", "description": "Только для trap: название ошибки для протокола и аналитики." },
-        "when": { "$ref": "#/$defs/condition" },
-        "effects": { "type": "array", "items": { "$ref": "#/$defs/effect" } },
-        "otherwise": { "type": "array", "items": { "$ref": "#/$defs/effect" }, "description": "Если when не выполнено. Такое действие — ошибка." },
-        "hint": { "type": "string" },
-        "cost": { "type": "number", "minimum": 0, "description": "Стоимость действия в шагах; нет — умолчание сценария или системы по виду действия." }
-      }
-    },
-    "zone": {
-      "type": "object",
-      "allOf": [
-        { "$ref": "#/$defs/zoneShape" },
-        { "$ref": "#/$defs/action" },
-        { "if": { "required": ["role"], "properties": { "role": { "const": "neutral" } } }, "then": { "not": { "anyOf": [{ "required": ["effects"] }, { "required": ["when"] }] } } },
-        { "if": { "required": ["role"], "properties": { "role": { "enum": ["path", "alt", "detour", "trap"] } } }, "then": { "required": ["effects"] } },
-        { "if": { "required": ["role"], "properties": { "role": { "const": "trap" } } }, "then": { "required": ["error"] } },
-        { "if": { "required": ["otherwise"] }, "then": { "required": ["when"] } },
-        { "if": { "required": ["copyText"] }, "then": { "required": ["role"], "properties": { "role": { "const": "neutral" } } } },
-        { "if": { "properties": { "action": { "const": "drag" } }, "required": ["action"] }, "then": { "required": ["drop"] } }
-      ],
-      "required": ["id"],
-      "properties": {
-        "id": { "$ref": "#/$defs/id" },
-        "shape": { "enum": ["rect", "ellipse", "polygon"], "default": "rect" },
-        "action": { "enum": ["click", "dblclick", "rightclick", "hover", "drag", "tap", "doubletap", "longpress", "swipe-left", "swipe-right", "swipe-up", "swipe-down"], "default": "click", "description": "Мышь в десктопном варианте, жесты в телефонном." },
-        "hoverMs": { "type": "integer", "minimum": 0, "default": 400 },
-        "drop": { "$ref": "#/$defs/box", "description": "Только для drag: куда отпустить." },
-        "in": { "$ref": "#/$defs/id", "description": "Элемент с прокруткой, в координатах изображения которого лежит зона." },
-        "copyText": { "type": "string", "minLength": 1, "description": "Копируемый текст нейтральной зоны." }
-      }
-    },
-    "keyBinding": {
-      "type": "object",
-      "allOf": [
-        { "$ref": "#/$defs/action" },
-        { "if": { "required": ["role"], "properties": { "role": { "const": "trap" } } }, "then": { "required": ["error"] } }
-      ],
-      "required": ["id", "keys", "effects"],
-      "properties": {
-        "id": { "$ref": "#/$defs/id" },
-        "keys": {
-          "type": "string",
-          "pattern": "^((Ctrl|Alt|Shift|Meta)\\+)*([A-Z0-9]|F([1-9]|1[0-2])|Enter|Escape|Tab|Delete|Backspace|Space|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End|PageUp|PageDown)$",
-          "description": "Сочетание: Ctrl+S, Shift+F10, Escape. Буква — физическая клавиша, независимо от раскладки."
-        }
-      }
-    },
-    "scene": {
-      "type": "object",
-      "required": ["id", "title", "elements"],
-      "properties": {
-        "id": { "$ref": "#/$defs/id" },
-        "title": { "type": "string", "minLength": 1 },
-        "size": { "$ref": "#/$defs/size", "description": "Нет — stage варианта." },
-        "elements": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/element" } },
-        "fields": { "type": "array", "items": { "$ref": "#/$defs/fieldPlacement" } },
-        "zones": { "type": "array", "items": { "$ref": "#/$defs/zone" } },
-        "keys": { "type": "array", "items": { "$ref": "#/$defs/keyBinding" } },
-        "onMissGoto": { "$ref": "#/$defs/id", "description": "Клик мимо всех зон — ошибка и переход сюда: так закрывается раскрытое меню." },
-        "stage": { "type": "string", "description": "Этап задания, к которому относится сцена (id из stages)." },
-        "end": { "$ref": "#/$defs/sceneEnd" }
-      }
-    },
-    "sceneEnd": {
-      "description": "Конец прогона: вход на сцену с концом завершает сценарий.",
-      "oneOf": [
-        {
-          "type": "object",
-          "required": ["outcome"],
-          "additionalProperties": false,
-          "properties": { "outcome": { "const": "success" }, "message": { "type": "string", "description": "Только контрольный сценарий: исход решают проверки цели." } }
-        },
-        {
-          "type": "object",
-          "required": ["outcome"],
-          "additionalProperties": false,
-          "properties": { "outcome": { "const": "fail" }, "message": { "type": "string", "description": "Что случилось — для окна результата и протокола." } }
-        },
-        {
-          "type": "object",
-          "required": ["outcome", "title"],
-          "additionalProperties": false,
-          "properties": {
-            "outcome": { "const": "finale" },
-            "title": { "type": "string", "minLength": 1, "description": "Название финала: по нему аналитика группирует прогоны." },
-            "message": { "type": "string" },
-            "target": { "type": "boolean", "description": "Целевой финал: до него измеряется эффективность." }
-          }
-        }
-      ]
-    },
-    "effect": {
-      "description": "Эффект действия. Выполняются по порядку.",
-      "oneOf": [
-        { "type": "object", "required": ["goto"], "additionalProperties": false, "properties": { "goto": { "$ref": "#/$defs/id" } } },
-        { "type": "object", "required": ["show"], "additionalProperties": false, "properties": { "show": { "$ref": "#/$defs/id" } } },
-        { "type": "object", "required": ["hide"], "additionalProperties": false, "properties": { "hide": { "$ref": "#/$defs/id" } } },
-        { "type": "object", "required": ["toggle"], "additionalProperties": false, "properties": { "toggle": { "$ref": "#/$defs/id" } } },
-        { "type": "object", "required": ["set", "value"], "additionalProperties": false, "properties": { "set": { "$ref": "#/$defs/id" }, "value": { "type": "string" } } },
-        { "type": "object", "required": ["clear"], "additionalProperties": false, "properties": { "clear": { "$ref": "#/$defs/id" } } }
-      ]
-    },
-    "condition": {
-      "oneOf": [
-        { "type": "object", "required": ["filled"], "additionalProperties": false, "properties": { "filled": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/id" } } } },
-        { "type": "object", "required": ["field", "check"], "additionalProperties": false, "properties": { "field": { "$ref": "#/$defs/id" }, "check": { "$ref": "#/$defs/ruleSet" } } },
-        { "type": "object", "required": ["visible"], "additionalProperties": false, "properties": { "visible": { "$ref": "#/$defs/id" } } },
-        { "type": "object", "required": ["all"], "additionalProperties": false, "properties": { "all": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/condition" } } } },
-        { "type": "object", "required": ["any"], "additionalProperties": false, "properties": { "any": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/condition" } } } },
-        { "type": "object", "required": ["not"], "additionalProperties": false, "properties": { "not": { "$ref": "#/$defs/condition" } } }
-      ]
-    },
-    "goalCheck": {
-      "type": "object",
-      "required": ["field"],
-      "additionalProperties": false,
-      "properties": {
-        "field": { "$ref": "#/$defs/id" },
-        "check": { "$ref": "#/$defs/ruleSet", "description": "Нет — проверка самого поля." },
-        "critical": { "type": "boolean", "default": true },
-        "weight": { "type": "number", "exclusiveMinimum": 0, "default": 1 }
-      }
-    },
-    "goal": {
-      "type": "object",
-      "description": "Цель контрольного сценария: проверки полей, общие для всех вариантов. Исход судится по ним при входе на сцену с концом success.",
-      "required": ["checks"],
-      "additionalProperties": false,
-      "properties": { "checks": { "type": "array", "items": { "$ref": "#/$defs/goalCheck" } } }
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string", "minLength": 1, "description": "Имя без расширения, оно же имя файла."},
+        "folder": {"$ref": "#/$defs/id"},
+        "file": {"type": "string", "pattern": "^media/([^/\\\\:*?\"<>|]+/)*[^/\\\\:*?\"<>|]+\\.(png|jpg|jpeg|webp)$"},
+        "w": {"type": "integer", "minimum": 1, "maximum": 3840},
+        "h": {"type": "integer", "minimum": 1, "maximum": 3840}
+      },
+      "additionalProperties": false
     },
     "ruleSet": {
       "type": "object",
-      "description": "Набор правил ответа PRD-57 (AnswerRuleSet в shared/answer-check/rules.ts).",
+      "description": "Блок правил ответа PRD-57 (AnswerRuleSet в shared/answer-check/rules.ts).",
       "required": ["answerKind", "join", "rules"],
+      "additionalProperties": false,
       "properties": {
-        "answerKind": { "enum": ["text", "number"] },
-        "join": { "enum": ["any", "all"] },
-        "unit": { "type": "string" },
+        "answerKind": {"enum": ["text", "number"]},
+        "join": {"enum": ["any", "all"]},
+        "unit": {"type": "string"},
         "rules": {
           "type": "array",
           "minItems": 1,
           "items": {
             "oneOf": [
-              { "type": "object", "required": ["kind", "match", "value"], "properties": { "kind": { "const": "text" }, "match": { "enum": ["wildcard", "regex"] }, "value": { "type": "string" }, "slow": { "type": "boolean" } } },
+              {
+                "type": "object",
+                "required": ["kind", "match", "value"],
+                "properties": {
+                  "kind": {"const": "text"},
+                  "match": {"enum": ["wildcard", "regex"]},
+                  "value": {"type": "string"},
+                  "slow": {"type": "boolean"}
+                },
+                "additionalProperties": false
+              },
               {
                 "type": "object",
                 "required": ["kind", "op", "value"],
                 "properties": {
-                  "kind": { "const": "number" },
-                  "op": { "enum": ["eq", "ne", "gt", "gte", "lt", "lte"] },
-                  "value": { "type": "number" },
-                  "tolerance": { "type": "object", "required": ["unit", "value"], "properties": { "unit": { "enum": ["abs", "pct"] }, "value": { "type": "number", "minimum": 0 } } }
-                }
+                  "kind": {"const": "number"},
+                  "op": {"enum": ["eq", "ne", "gt", "gte", "lt", "lte"]},
+                  "value": {"type": "number"},
+                  "tolerance": {
+                    "type": "object",
+                    "required": ["unit", "value"],
+                    "properties": {"unit": {"enum": ["abs", "pct"]}, "value": {"type": "number", "minimum": 0}},
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
               }
             ]
           }
         }
       }
+    },
+    "field": {
+      "type": "object",
+      "required": ["id", "kind"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string"},
+        "kind": {"enum": ["text", "check", "choice"]},
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["label", "value"],
+            "properties": {"label": {"type": "string", "minLength": 1}, "value": {"type": "string", "minLength": 1}},
+            "additionalProperties": false
+          },
+          "minItems": 2
+        },
+        "fill": {"enum": ["keyboard", "effect"]},
+        "initial": {"type": ["string", "boolean"], "description": "Текст; у флажка true / false; у выбора — value варианта."},
+        "correct": {
+          "oneOf": [{"$ref": "#/$defs/ruleSet"}, {"type": "boolean"}, {"type": "string"}],
+          "description": "Верное значение: у text — правила PRD-57, у check — true / false, у choice — value варианта."
+        },
+        "inputFault": {"type": "boolean"},
+        "mask": {"type": "string"},
+        "allowPaste": {"type": "boolean"},
+        "hint": {"type": "string"},
+        "placeholder": {"type": "string", "minLength": 1, "maxLength": 100, "description": "Текст в пустом поле (решение 144): только text и choice."}
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {"properties": {"kind": {"const": "choice"}}},
+          "then": {"required": ["options"]},
+          "else": {"not": {"required": ["options"]}}
+        },
+        {
+          "if": {"properties": {"kind": {"not": {"const": "text"}}}},
+          "then": {"not": {"anyOf": [{"required": ["fill"]}, {"required": ["mask"]}]}}
+        },
+        {"if": {"required": ["inputFault"]}, "then": {"required": ["correct"]}},
+        {
+          "if": {"properties": {"kind": {"const": "check"}}},
+          "then": {"not": {"required": ["placeholder"]}}
+        }
+      ]
+    },
+    "operation": {
+      "type": "object",
+      "required": ["id", "title"],
+      "properties": {"id": {"$ref": "#/$defs/id"}, "title": {"type": "string", "minLength": 1}},
+      "additionalProperties": false
+    },
+    "stage": {
+      "type": "object",
+      "required": ["id", "title"],
+      "properties": {"id": {"$ref": "#/$defs/id"}, "title": {"type": "string", "minLength": 1}},
+      "additionalProperties": false
+    },
+    "conditionAtom": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["filled"],
+          "properties": {"filled": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 1}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["empty"],
+          "properties": {"empty": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 1}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["field", "check"],
+          "properties": {"field": {"$ref": "#/$defs/id"}, "check": {"$ref": "#/$defs/ruleSet"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["field", "is"],
+          "properties": {"field": {"$ref": "#/$defs/id"}, "is": {"type": ["boolean", "string"]}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["visible"],
+          "properties": {"visible": {"$ref": "#/$defs/target"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["hidden"],
+          "properties": {"hidden": {"$ref": "#/$defs/target"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["operation", "done"],
+          "properties": {"operation": {"$ref": "#/$defs/id"}, "done": {"type": "boolean"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Только onCommit и веха поля.",
+          "required": ["valid"],
+          "properties": {"valid": {"type": "boolean"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Только onCommit и веха поля.",
+          "required": ["matches"],
+          "properties": {"matches": {"$ref": "#/$defs/ruleSet"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Только onCommit и ветки запроса ask.",
+          "required": ["blank"],
+          "properties": {"blank": {"type": "boolean"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Консоль сейчас в этом режиме (решение 140).",
+          "required": ["console", "mode"],
+          "properties": {"console": {"$ref": "#/$defs/id"}, "mode": {"$ref": "#/$defs/id"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Только команды консоли и вехи на них: флаг дан.",
+          "required": ["flag"],
+          "properties": {"flag": {"$ref": "#/$defs/id"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Только команды консоли и вехи на них: значение аргумента или флага проходит правила PRD-57.",
+          "required": ["arg", "check"],
+          "properties": {"arg": {"$ref": "#/$defs/id"}, "check": {"$ref": "#/$defs/ruleSet"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Только команды консоли и вехи на них: вся строка совпала с регулярным выражением.",
+          "required": ["line"],
+          "properties": {"line": {"type": "string", "minLength": 1}},
+          "additionalProperties": false
+        }
+      ]
+    },
+    "when": {
+      "description": "Условие проверки цели и вехи: одно условие или all / any одного уровня, exchange-format.md 6.2.",
+      "oneOf": [
+        {"$ref": "#/$defs/conditionAtom"},
+        {
+          "type": "object",
+          "required": ["all"],
+          "properties": {"all": {"type": "array", "items": {"$ref": "#/$defs/conditionAtom"}, "minItems": 1}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["any"],
+          "properties": {"any": {"type": "array", "items": {"$ref": "#/$defs/conditionAtom"}, "minItems": 1}},
+          "additionalProperties": false
+        }
+      ]
+    },
+    "term": {
+      "description": "Строка условия реакции: условие или его отрицание («не»), exchange-format.md 6.2.",
+      "oneOf": [
+        {"$ref": "#/$defs/conditionAtom"},
+        {
+          "type": "object",
+          "required": ["not"],
+          "properties": {"not": {"$ref": "#/$defs/conditionAtom"}},
+          "additionalProperties": false
+        }
+      ]
+    },
+    "termsAll": {
+      "type": "object",
+      "required": ["all"],
+      "properties": {"all": {"type": "array", "items": {"$ref": "#/$defs/term"}, "minItems": 2}},
+      "additionalProperties": false
+    },
+    "reactionWhen": {
+      "description": "Условие ветки реакции и ловушки маршрута: строки с «не», между строками «и» / «или», «и» сильнее «или» (решения 32, 33): одна строка, all из строк или any из строк и групп all, exchange-format.md 6.2.",
+      "oneOf": [
+        {"$ref": "#/$defs/term"},
+        {"$ref": "#/$defs/termsAll"},
+        {
+          "type": "object",
+          "required": ["any"],
+          "properties": {
+            "any": {
+              "type": "array",
+              "items": {"oneOf": [{"$ref": "#/$defs/term"}, {"$ref": "#/$defs/termsAll"}]},
+              "minItems": 2
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "effect": {
+      "description": "Реакция, exchange-format.md 6.1.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["goto"],
+          "properties": {"goto": {"$ref": "#/$defs/id"}, "delayMs": {"$ref": "#/$defs/delayMs"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["show"],
+          "properties": {"show": {"$ref": "#/$defs/target"}, "delayMs": {"$ref": "#/$defs/delayMs"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["hide"],
+          "properties": {"hide": {"$ref": "#/$defs/target"}, "delayMs": {"$ref": "#/$defs/delayMs"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["toggle"],
+          "properties": {"toggle": {"$ref": "#/$defs/target"}, "delayMs": {"$ref": "#/$defs/delayMs"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["set", "value"],
+          "properties": {
+            "set": {"$ref": "#/$defs/id"},
+            "value": {"type": ["string", "boolean"], "description": "Текст — шаблон с {{поле}} и, в командах консоли, {{arg.<аргумент>}}; у флажка true / false; у выбора — value варианта."},
+            "delayMs": {"$ref": "#/$defs/delayMs"}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["clear"],
+          "properties": {
+            "clear": {
+              "type": "string",
+              "pattern": "^(console:)?[A-Za-z0-9_-]{1,64}$",
+              "description": "Поле или атрибут; console:<консоль> — экран консоли, история остаётся."
+            },
+            "delayMs": {"$ref": "#/$defs/delayMs"}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["operation"],
+          "properties": {"operation": {"$ref": "#/$defs/id"}, "delayMs": {"$ref": "#/$defs/delayMs"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["finish"],
+          "properties": {
+            "finish": {
+              "type": "object",
+              "properties": {"message": {"type": "string"}, "finale": {"type": "string"}, "target": {"type": "boolean"}},
+              "additionalProperties": false
+            },
+            "delayMs": {"$ref": "#/$defs/delayMs"}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["fail"],
+          "properties": {
+            "fail": {
+              "type": "object",
+              "properties": {"error": {"type": "string"}, "message": {"type": "string"}},
+              "additionalProperties": false
+            },
+            "delayMs": {"$ref": "#/$defs/delayMs"}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Вывести текст в консоль; console — вне команды консоли.",
+          "required": ["print"],
+          "properties": {
+            "print": {"type": "string"},
+            "stream": {"enum": ["out", "err"]},
+            "console": {"$ref": "#/$defs/id"},
+            "delayMs": {"$ref": "#/$defs/delayMs"}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Запрос в консоли; console — вне команды консоли.",
+          "required": ["ask"],
+          "properties": {
+            "ask": {
+              "type": "object",
+              "required": ["text"],
+              "properties": {
+                "text": {"type": "string", "minLength": 1},
+                "secret": {"type": "boolean"},
+                "default": {"type": "string"},
+                "field": {"$ref": "#/$defs/id"},
+                "branches": {"type": "array", "items": {"$ref": "#/$defs/branch"}},
+                "otherwise": {"type": "array", "items": {"$ref": "#/$defs/effect"}},
+                "cancel": {"type": "array", "items": {"$ref": "#/$defs/effect"}}
+              },
+              "additionalProperties": false
+            },
+            "console": {"$ref": "#/$defs/id"},
+            "delayMs": {"$ref": "#/$defs/delayMs"}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Перевести консоль в режим её графа (решение 140); console — вне команды консоли.",
+          "required": ["mode"],
+          "properties": {
+            "mode": {"$ref": "#/$defs/id"},
+            "console": {"$ref": "#/$defs/id"},
+            "delayMs": {"$ref": "#/$defs/delayMs"}
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "branch": {
+      "type": "object",
+      "description": "Ветка: необязательное условие и реакции. Ветка без условия — одна и последней.",
+      "required": ["effects"],
+      "properties": {"when": {"$ref": "#/$defs/reactionWhen"}, "effects": {"type": "array", "items": {"$ref": "#/$defs/effect"}}},
+      "additionalProperties": false
+    },
+    "reactions": {
+      "type": "object",
+      "description": "Реакции события: ветки сверху вниз, ни одна — otherwise.",
+      "properties": {
+        "branches": {"type": "array", "items": {"$ref": "#/$defs/branch"}},
+        "otherwise": {"type": "array", "items": {"$ref": "#/$defs/effect"}}
+      },
+      "additionalProperties": false
+    },
+    "menuItem": {
+      "type": "object",
+      "required": ["id", "title"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string", "minLength": 1},
+        "key": {"type": "string", "minLength": 1, "maxLength": 1, "description": "Клавиша доступа."},
+        "submenu": {"$ref": "#/$defs/id"},
+        "branches": {"type": "array", "items": {"$ref": "#/$defs/branch"}},
+        "otherwise": {"type": "array", "items": {"$ref": "#/$defs/effect"}}
+      },
+      "additionalProperties": false
+    },
+    "menu": {
+      "type": "object",
+      "required": ["id", "kind", "items"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string"},
+        "kind": {"enum": ["bar", "drop", "context"]},
+        "items": {"type": "array", "items": {"$ref": "#/$defs/menuItem"}, "minItems": 1},
+        "wrap": {"type": "boolean"},
+        "look": {
+          "type": "object",
+          "properties": {
+            "recolor": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["from", "to"],
+                "properties": {
+                  "from": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+                  "to": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"}
+                },
+                "additionalProperties": false
+              },
+              "minItems": 1,
+              "maxItems": 2
+            },
+            "tolerance": {"type": "number", "minimum": 0}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "menuPlace": {
+      "type": "object",
+      "required": ["menu"],
+      "properties": {
+        "menu": {"$ref": "#/$defs/id"},
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["item", "x", "y", "w", "h"],
+            "properties": {
+              "item": {"$ref": "#/$defs/id"},
+              "x": {"type": "integer"},
+              "y": {"type": "integer"},
+              "w": {"type": "integer", "minimum": 1},
+              "h": {"type": "integer", "minimum": 1}
+            },
+            "additionalProperties": false
+          }
+        },
+        "levels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["item", "media", "x", "y", "items"],
+            "properties": {
+              "item": {"$ref": "#/$defs/id"},
+              "media": {"$ref": "#/$defs/id"},
+              "x": {"type": "integer"},
+              "y": {"type": "integer"},
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["item", "x", "y", "w", "h"],
+                  "properties": {
+                    "item": {"$ref": "#/$defs/id"},
+                    "x": {"type": "integer"},
+                    "y": {"type": "integer"},
+                    "w": {"type": "integer", "minimum": 1},
+                    "h": {"type": "integer", "minimum": 1}
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "on": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^(scene|(zone|field|element):[A-Za-z0-9_-]{1,64})$"},
+          "minItems": 1
+        },
+        "override": {
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/id"},
+          "additionalProperties": {"$ref": "#/$defs/reactions"}
+        },
+        "close": {"$ref": "#/$defs/reactions"}
+      },
+      "additionalProperties": false
+    },
+    "element": {
+      "type": "object",
+      "required": ["id", "x", "y"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "media": {"$ref": "#/$defs/id"},
+        "x": {"type": "integer"},
+        "y": {"type": "integer"},
+        "w": {"type": "integer", "minimum": 1},
+        "h": {"type": "integer", "minimum": 1},
+        "hidden": {"type": "boolean"},
+        "shadow": {"type": "boolean"},
+        "scroll": {"enum": ["y", "x"]},
+        "tiles": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 1},
+        "start": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {"required": ["scroll"]},
+          "then": {"required": ["tiles", "w", "h"], "not": {"required": ["media"]}},
+          "else": {"required": ["media"], "not": {"anyOf": [{"required": ["tiles"]}, {"required": ["start"]}]}}
+        }
+      ]
+    },
+    "zone": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string"},
+        "shape": {"enum": ["rect", "ellipse", "polygon"]},
+        "x": {"type": "integer"},
+        "y": {"type": "integer"},
+        "w": {"type": "integer", "minimum": 1},
+        "h": {"type": "integer", "minimum": 1},
+        "radius": {"type": "integer", "minimum": 0},
+        "points": {"type": "array", "items": {"$ref": "#/$defs/point"}, "minItems": 3},
+        "action": {"enum": ["click", "dblclick", "rightclick", "hover", "drag"]},
+        "hoverMs": {"type": "integer", "minimum": 0},
+        "drop": {"$ref": "#/$defs/id"},
+        "element": {"$ref": "#/$defs/id"},
+        "in": {"$ref": "#/$defs/id"},
+        "hidden": {"type": "boolean"},
+        "copyText": {"type": "string"},
+        "cost": {"type": "number", "minimum": 0},
+        "focusMedia": {"$ref": "#/$defs/id"},
+        "hint": {"type": "string"},
+        "branches": {"type": "array", "items": {"$ref": "#/$defs/branch"}},
+        "otherwise": {"type": "array", "items": {"$ref": "#/$defs/effect"}}
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {"properties": {"shape": {"const": "polygon"}}, "required": ["shape"]},
+          "then": {
+            "required": ["points"],
+            "not": {
+              "anyOf": [
+                {"required": ["x"]},
+                {"required": ["y"]},
+                {"required": ["w"]},
+                {"required": ["h"]},
+                {"required": ["radius"]}
+              ]
+            }
+          },
+          "else": {"required": ["x", "y", "w", "h"], "not": {"required": ["points"]}}
+        },
+        {
+          "if": {"properties": {"shape": {"const": "ellipse"}}, "required": ["shape"]},
+          "then": {"not": {"required": ["radius"]}}
+        },
+        {
+          "if": {"required": ["copyText"]},
+          "then": {"not": {"anyOf": [{"required": ["branches"]}, {"required": ["otherwise"]}]}}
+        },
+        {"not": {"required": ["in", "element"]}}
+      ]
+    },
+    "key": {
+      "type": "object",
+      "required": ["id", "keys"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string"},
+        "keys": {"type": "string", "minLength": 1},
+        "cost": {"type": "number", "minimum": 0},
+        "hint": {"type": "string"},
+        "branches": {"type": "array", "items": {"$ref": "#/$defs/branch"}},
+        "otherwise": {"type": "array", "items": {"$ref": "#/$defs/effect"}}
+      },
+      "additionalProperties": false
+    },
+    "fieldPlace": {
+      "type": "object",
+      "required": ["field"],
+      "properties": {
+        "field": {"$ref": "#/$defs/id"},
+        "x": {"type": "integer"},
+        "y": {"type": "integer"},
+        "w": {"type": "integer", "minimum": 1},
+        "h": {"type": "integer", "minimum": 1},
+        "editable": {"type": "boolean"},
+        "hidden": {"type": "boolean"},
+        "element": {"$ref": "#/$defs/id"},
+        "view": {"enum": ["options", "list"]},
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["value", "mark", "hit"],
+            "properties": {"value": {"type": "string"}, "mark": {"$ref": "#/$defs/rect4"}, "hit": {"$ref": "#/$defs/rect4"}},
+            "additionalProperties": false
+          }
+        },
+        "mark": {"$ref": "#/$defs/rect4"},
+        "hit": {"$ref": "#/$defs/rect4"},
+        "list": {
+          "type": "object",
+          "required": ["media", "x", "y", "rows"],
+          "properties": {
+            "media": {"$ref": "#/$defs/id"},
+            "x": {"type": "integer"},
+            "y": {"type": "integer"},
+            "w": {"type": "integer", "minimum": 1},
+            "h": {"type": "integer", "minimum": 1},
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["value", "x", "y", "w", "h"],
+                "properties": {
+                  "value": {"type": "string"},
+                  "x": {"type": "integer"},
+                  "y": {"type": "integer"},
+                  "w": {"type": "integer", "minimum": 1},
+                  "h": {"type": "integer", "minimum": 1}
+                },
+                "additionalProperties": false
+              },
+              "minItems": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "marks": {
+          "type": "object",
+          "properties": {"checked": {"$ref": "#/$defs/id"}, "unchecked": {"$ref": "#/$defs/id"}},
+          "additionalProperties": false
+        },
+        "style": {"$ref": "#/$defs/textStyle"},
+        "frame": {"$ref": "#/$defs/placeFrame"},
+        "onCommit": {"$ref": "#/$defs/reactions"}
+      },
+      "additionalProperties": false
+    },
+    "focus": {
+      "type": "object",
+      "properties": {
+        "order": {"type": "array", "items": {"type": "string", "pattern": "^(zone|field|console):[A-Za-z0-9_-]{1,64}$"}},
+        "initial": {"type": "string", "pattern": "^(zone|field|console):[A-Za-z0-9_-]{1,64}$"},
+        "default": {"$ref": "#/$defs/id"}
+      },
+      "additionalProperties": false
+    },
+    "scene": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string"},
+        "stage": {"$ref": "#/$defs/id"},
+        "elements": {"type": "array", "items": {"$ref": "#/$defs/element"}},
+        "zones": {"type": "array", "items": {"$ref": "#/$defs/zone"}},
+        "keys": {"type": "array", "items": {"$ref": "#/$defs/key"}},
+        "fields": {"type": "array", "items": {"$ref": "#/$defs/fieldPlace"}},
+        "menus": {"type": "array", "items": {"$ref": "#/$defs/menuPlace"}},
+        "consoles": {"type": "array", "items": {"$ref": "#/$defs/consolePlace"}},
+        "focus": {"$ref": "#/$defs/focus"},
+        "onEnter": {"$ref": "#/$defs/reactions"}
+      },
+      "additionalProperties": false
+    },
+    "eventRef": {
+      "description": "Событие сцены: вход, зона, сочетание, поле, пункт меню или команда консоли.",
+      "oneOf": [
+        {"const": "enter"},
+        {
+          "type": "object",
+          "required": ["zone"],
+          "properties": {"zone": {"$ref": "#/$defs/id"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["key"],
+          "properties": {"key": {"$ref": "#/$defs/id"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["field"],
+          "properties": {"field": {"$ref": "#/$defs/id"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["menu", "item"],
+          "properties": {"menu": {"$ref": "#/$defs/id"}, "item": {"$ref": "#/$defs/id"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Команда консоли; mode — данная в этом режиме, нет — в любом.",
+          "required": ["console", "command"],
+          "properties": {
+            "console": {"$ref": "#/$defs/id"},
+            "command": {"$ref": "#/$defs/commandRef"},
+            "mode": {"$ref": "#/$defs/id"}
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "milestone": {
+      "type": "object",
+      "required": ["id", "on"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "scene": {"$ref": "#/$defs/id"},
+        "on": {"$ref": "#/$defs/eventRef"},
+        "when": {
+          "description": "Условие вехи. У вехи команды консоли — как у ветки реакции: строки с «не», группы all внутри any (решение владельца 2026-12-23); у прочих вех — как у проверки цели, exchange-format.md 6.2.",
+          "anyOf": [{"$ref": "#/$defs/when"}, {"$ref": "#/$defs/reactionWhen"}]
+        },
+        "via": {"enum": ["pointer", "keyboard", "type", "paste"]}
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {"required": ["on"], "properties": {"on": {"type": "object", "required": ["console"]}}},
+          "else": {
+            "if": {"properties": {"when": {"$ref": "#/$defs/reactionWhen"}}},
+            "then": {"properties": {"when": {"$ref": "#/$defs/when"}}}
+          }
+        }
+      ]
+    },
+    "route": {
+      "type": "object",
+      "required": ["id", "title", "rating", "milestones"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string", "minLength": 1},
+        "rating": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "milestones": {"type": "array", "items": {"$ref": "#/$defs/milestone"}},
+        "links": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["from", "to"],
+            "properties": {
+              "from": {"type": "string", "pattern": "^((in|out):)?[A-Za-z0-9_-]{1,64}$"},
+              "to": {"type": "string", "pattern": "^((in|out):)?[A-Za-z0-9_-]{1,64}$"},
+              "error": {"type": "string"},
+              "message": {"type": "string"}
+            },
+            "additionalProperties": false
+          }
+        },
+        "traps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["scene", "on", "error"],
+            "properties": {
+              "scene": {"$ref": "#/$defs/id"},
+              "on": {"$ref": "#/$defs/eventRef"},
+              "when": {"$ref": "#/$defs/reactionWhen"},
+              "error": {"type": "string", "minLength": 1},
+              "message": {"type": "string"}
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "variant": {
+      "type": "object",
+      "required": ["id", "title", "preset", "type", "screen", "start", "scenes"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string", "minLength": 1},
+        "preset": {"type": "string", "minLength": 1, "description": "Ключ предустановки или custom."},
+        "type": {"const": "desktop", "description": "tablet и phone — с шага 9."},
+        "screen": {
+          "type": "object",
+          "required": ["w", "h"],
+          "properties": {"w": {"type": "integer", "minimum": 1}, "h": {"type": "integer", "minimum": 1}},
+          "additionalProperties": false
+        },
+        "dpr": {"type": "number", "exclusiveMinimum": 0},
+        "scale": {
+          "type": "object",
+          "properties": {
+            "min": {"type": ["number", "null"], "exclusiveMinimum": 0},
+            "max": {"type": ["number", "null"], "exclusiveMinimum": 0}
+          },
+          "additionalProperties": false
+        },
+        "start": {"$ref": "#/$defs/id"},
+        "scenes": {"type": "array", "items": {"$ref": "#/$defs/scene"}, "minItems": 1},
+        "routes": {"type": "array", "items": {"$ref": "#/$defs/route"}}
+      },
+      "additionalProperties": false
+    },
+    "commandRef": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}(/[A-Za-z0-9_-]{1,64})*$",
+      "description": "Команда словаря консоли: id, у подкоманды — <команда>/<подкоманда>."
+    },
+    "consoleRequired": {
+      "description": "Обязательность флага или аргумента: всегда или при подкомандах из списка.",
+      "oneOf": [{"type": "boolean"}, {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 1}]
+    },
+    "consoleFlag": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "short": {"type": "string", "pattern": "^[A-Za-z0-9]$", "description": "Буква: l для -l."},
+        "long": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*$", "description": "Слово: all для --all."},
+        "value": {"type": "boolean", "description": "Флаг со значением: -n 5, -n5, --count=5."},
+        "choices": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1},
+        "rule": {"$ref": "#/$defs/ruleSet"},
+        "required": {"$ref": "#/$defs/consoleRequired"}
+      },
+      "additionalProperties": false
+    },
+    "consoleArg": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string", "description": "Имя в usage: <путь>."},
+        "required": {"$ref": "#/$defs/consoleRequired"},
+        "rule": {"$ref": "#/$defs/ruleSet"},
+        "capture": {"$ref": "#/$defs/id"},
+        "rest": {"type": "boolean", "description": "У последнего аргумента: забирает остаток строки."}
+      },
+      "additionalProperties": false
+    },
+    "consoleCommand": {
+      "type": "object",
+      "description": "Команда словаря консоли: как она пишется; что делает — задают режимы (exchange-format.md 3.9).",
+      "required": ["id", "name"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "name": {"type": "string", "pattern": "^\\S+$"},
+        "aliases": {"type": "array", "items": {"type": "string", "pattern": "^\\S+$"}},
+        "summary": {"type": "string"},
+        "sub": {"type": "array", "items": {"$ref": "#/$defs/consoleCommand"}},
+        "flags": {"type": "array", "items": {"$ref": "#/$defs/consoleFlag"}},
+        "args": {"type": "array", "items": {"$ref": "#/$defs/consoleArg"}},
+        "conflicts": {
+          "type": "array",
+          "items": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 2, "maxItems": 2}
+        },
+        "pattern": {"type": "string", "minLength": 1, "description": "Запасной путь: регулярное выражение по всей строке."},
+        "capture": {
+          "type": "object",
+          "description": "Только с pattern: именованная группа — поле или атрибут.",
+          "propertyNames": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"},
+          "additionalProperties": {"$ref": "#/$defs/id"}
+        }
+      },
+      "additionalProperties": false
+    },
+    "consoleModeCommand": {
+      "type": "object",
+      "description": "Команда, доступная в режиме: ветки и otherwise — как у события; режим меняет реакция mode.",
+      "required": ["command"],
+      "properties": {
+        "command": {"$ref": "#/$defs/commandRef"},
+        "branches": {"type": "array", "items": {"$ref": "#/$defs/branch"}},
+        "otherwise": {"type": "array", "items": {"$ref": "#/$defs/effect"}}
+      },
+      "additionalProperties": false
+    },
+    "consoleMode": {
+      "type": "object",
+      "description": "Режим консоли — узел графа сессии (решение 140).",
+      "required": ["id", "title"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string", "minLength": 1},
+        "prompt": {"type": "string"},
+        "start": {"type": "boolean"},
+        "commands": {"type": "array", "items": {"$ref": "#/$defs/consoleModeCommand"}},
+        "unavailable": {
+          "type": "object",
+          "description": "Ловушка режима: реакции на команду словаря, недоступную здесь (решение 142).",
+          "required": ["effects"],
+          "properties": {"effects": {"type": "array", "items": {"$ref": "#/$defs/effect"}}},
+          "additionalProperties": false
+        },
+        "at": {
+          "type": "object",
+          "description": "Место карточки на графе редактора; плеер не читает.",
+          "required": ["x", "y"],
+          "properties": {"x": {"type": "number"}, "y": {"type": "number"}},
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "console": {
+      "type": "object",
+      "description": "Описание консоли, общее для сцен и устройств (exchange-format.md 3.9).",
+      "required": ["id", "modes"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string"},
+        "prompt": {"type": "string"},
+        "banner": {"type": "string"},
+        "caseSensitive": {"type": "boolean"},
+        "parseFault": {"type": "boolean"},
+        "completion": {"enum": ["off", "commands", "all"]},
+        "look": {"$ref": "#/$defs/consoleLook"},
+        "commands": {"type": "array", "items": {"$ref": "#/$defs/consoleCommand"}},
+        "modes": {"type": "array", "items": {"$ref": "#/$defs/consoleMode"}, "minItems": 1},
+        "everywhere": {"type": "array", "items": {"$ref": "#/$defs/consoleModeCommand"}},
+        "unavailable": {"type": "string", "description": "Текст на команду, недоступную в текущем режиме."}
+      },
+      "additionalProperties": false
+    },
+    "consolePlace": {
+      "type": "object",
+      "description": "Место консоли на сцене — окно без своих реакций (exchange-format.md 5.6).",
+      "required": ["console", "x", "y", "w", "h"],
+      "properties": {
+        "console": {"$ref": "#/$defs/id"},
+        "x": {"type": "integer"},
+        "y": {"type": "integer"},
+        "w": {"type": "integer", "minimum": 1},
+        "h": {"type": "integer", "minimum": 1},
+        "editable": {"type": "boolean"},
+        "hidden": {"type": "boolean"},
+        "element": {"$ref": "#/$defs/id"}
+      },
+      "additionalProperties": false
+    },
+    "goalCheck": {
+      "type": "object",
+      "required": ["when"],
+      "properties": {
+        "title": {"type": "string"},
+        "when": {"$ref": "#/$defs/when"},
+        "critical": {"type": "boolean"},
+        "weight": {"type": "number", "exclusiveMinimum": 0}
+      },
+      "additionalProperties": false
+    },
+    "goal": {
+      "type": "object",
+      "required": ["checks"],
+      "properties": {"checks": {"type": "array", "items": {"$ref": "#/$defs/goalCheck"}, "minItems": 1}},
+      "additionalProperties": false
     }
   }
 }

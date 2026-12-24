@@ -1029,6 +1029,62 @@ describe("Attempts routes — save-progress, resume", () => {
     expect(res.body.attempt.testTitle).toBe("Test 1");
   });
 
+  it("POST /attempts/:id/save-progress — stamps the last activity (PRD-74)", async () => {
+    storageMock.getAttempt.mockResolvedValue(dbAttempt);
+    storageMock.updateAttempt.mockResolvedValue(dbAttempt);
+    await asLearner(request(app).post("/api/attempts/atmp1/save-progress").send({ answers: { q1: 0 }, currentIndex: 1 }));
+    const patch = storageMock.updateAttempt.mock.calls[0][1];
+    expect(patch.lastActivityAt).toBeInstanceOf(Date);
+  });
+
+  describe("GET /tests/:testId/resume — return term (PRD-74)", () => {
+    const HOUR = 60 * 60 * 1000;
+    const resumeWith = async (attempt: object, test: object) => {
+      storageMock.getTest.mockResolvedValue(test);
+      storageMock.getAttemptsByUserAndTest.mockResolvedValue([attempt]);
+      storageMock.getQuestionsByIds.mockResolvedValue([dbQuestion]);
+      return asLearner(request(app).get("/api/tests/test1/resume"));
+    };
+
+    it("past the term: the answer carries closedByTerm and the activity is NOT moved", async () => {
+      const res = await resumeWith(
+        { ...dbAttempt, lastActivityAt: new Date(Date.now() - 80 * HOUR) },
+        { ...dbTest, attemptReturnTermHours: 72 },
+      );
+      expect(res.body.hasInProgress).toBe(true);
+      expect(res.body.closedByTerm).toEqual({ hours: 72 });
+      expect(res.body.attempt.id).toBe("atmp1");
+      expect(storageMock.updateAttempt).not.toHaveBeenCalled();
+    });
+
+    it("within the term: resumes and stamps the activity", async () => {
+      const res = await resumeWith(
+        { ...dbAttempt, lastActivityAt: new Date(Date.now() - 10 * HOUR) },
+        { ...dbTest, attemptReturnTermHours: 72 },
+      );
+      expect(res.body.closedByTerm).toBeUndefined();
+      expect(res.body.attempt.testTitle).toBe("Test 1");
+      expect(storageMock.updateAttempt.mock.calls[0][1].lastActivityAt).toBeInstanceOf(Date);
+    });
+
+    it("no term: an old attempt resumes as before", async () => {
+      const res = await resumeWith(
+        { ...dbAttempt, lastActivityAt: new Date(Date.now() - 900 * HOUR) },
+        { ...dbTest, attemptReturnTermHours: null },
+      );
+      expect(res.body.closedByTerm).toBeUndefined();
+      expect(res.body.attempt.testTitle).toBe("Test 1");
+    });
+
+    it("an attempt without last activity counts from its start", async () => {
+      const res = await resumeWith(
+        { ...dbAttempt, lastActivityAt: null, startedAt: new Date(Date.now() - 80 * HOUR) },
+        { ...dbTest, attemptReturnTermHours: 72 },
+      );
+      expect(res.body.closedByTerm).toEqual({ hours: 72 });
+    });
+  });
+
   it("GET /tests/:testId/resume — returns hasInProgress: false when no in-progress", async () => {
     storageMock.getTest.mockResolvedValue(dbTest);
     storageMock.getAttemptsByUserAndTest.mockResolvedValue([finishedAttempt]);
@@ -1067,6 +1123,56 @@ describe("Attempts routes — finish attempt", () => {
     expect(res.body.success).toBe(true);
     expect(res.body.result.totalQuestions).toBe(1);
     expect(res.body.result.overallPassed).toBe(true);
+  });
+
+  // PRD-74: an attempt left longer than the test's return term is handed in on the answers
+  // SAVED before the leave; the body of the finishing request is ignored.
+  describe("POST .../finish — return term (PRD-74)", () => {
+    const HOUR = 60 * 60 * 1000;
+    const stored = { q1: 0 };
+    const finishWith = async (attempt: object, test: object) => {
+      storageMock.getAttempt.mockResolvedValue(attempt);
+      storageMock.getTest.mockResolvedValue(test);
+      storageMock.getTestSections.mockResolvedValue([{ topicId: "t1", topicPassRuleJson: { type: "percent", value: 70 } }]);
+      storageMock.getQuestionsByIds.mockResolvedValue([dbQuestion]);
+      storageMock.getTopicCourses.mockResolvedValue([]);
+      storageMock.updateAttempt.mockResolvedValue(finishedAttempt);
+      // The body carries a WRONG answer: only the frozen, saved one may be graded.
+      return asLearner(request(app).post("/api/attempts/atmp1/finish").send({ answers: { q1: 1 } }));
+    };
+
+    it("past the term: the saved answers are graded, the body is ignored", async () => {
+      const res = await finishWith(
+        { ...dbAttempt, answersJson: stored, lastActivityAt: new Date(Date.now() - 80 * HOUR) },
+        { ...dbTest, attemptReturnTermHours: 72 },
+      );
+      expect(res.status).toBe(200);
+      expect(res.body.result.totalCorrect ?? res.body.result.correct).toBe(1);
+    });
+
+    it("within the term: the body is graded as before", async () => {
+      const res = await finishWith(
+        { ...dbAttempt, answersJson: stored, lastActivityAt: new Date(Date.now() - 10 * HOUR) },
+        { ...dbTest, attemptReturnTermHours: 72 },
+      );
+      expect(res.body.result.totalCorrect ?? res.body.result.correct).toBe(0);
+    });
+
+    it("no term: an old attempt is graded on the body as before", async () => {
+      const res = await finishWith(
+        { ...dbAttempt, answersJson: stored, lastActivityAt: new Date(Date.now() - 900 * HOUR) },
+        { ...dbTest, attemptReturnTermHours: null },
+      );
+      expect(res.body.result.totalCorrect ?? res.body.result.correct).toBe(0);
+    });
+
+    it("an attempt without last activity counts from its start", async () => {
+      const res = await finishWith(
+        { ...dbAttempt, answersJson: stored, lastActivityAt: null, startedAt: new Date(Date.now() - 80 * HOUR) },
+        { ...dbTest, attemptReturnTermHours: 72 },
+      );
+      expect(res.body.result.totalCorrect ?? res.body.result.correct).toBe(1);
+    });
   });
 
   // PRD-24: a topic in variants mode is gated by the threshold of the variant the

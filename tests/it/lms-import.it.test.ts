@@ -12,9 +12,11 @@
  * нет вовсе, не должны конфликтовать ни между собой, ни с ней.
  */
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vitest";
 import { sql } from "drizzle-orm";
-import { scormAnswers, scormAttempts, scormPackages, users } from "@shared/schema";
+import { lmsImportBatchAttempts, scormAnswers, scormAttempts, scormPackages, users } from "@shared/schema";
 import { createHarness, type Harness } from "./db-harness";
 
 const h = vi.hoisted(() => ({ current: null as Harness | null }));
@@ -254,6 +256,85 @@ describe("deleteLmsImportBatch", () => {
   });
 });
 
+describe("откат загрузки, чьи прохождения есть и в другой (BR-54-47)", () => {
+  /** Вторая загрузка того же теста. */
+  async function secondBatch(groupId: string | null = null): Promise<string> {
+    const id = randomUUID();
+    await repo.createLmsImportBatch({
+      id, testId, groupId, fileName: "повтор.xlsx", fileHash: "b".repeat(64),
+      anonymized: true, sourceAnonymized: false, linkUsers: false, importedBy: randomUUID(),
+      importedAt: new Date(Date.now() + 60_000),
+    });
+    return id;
+  }
+  const attemptsLeft = () => h.current!.db.select().from(scormAttempts);
+
+  it("откат повтора оставляет прохождения первой загрузке", async () => {
+    await repo.upsertImportedAttempt(importedRow());
+    const again = await secondBatch();
+    await repo.upsertImportedAttempt(importedRow({ batchId: again }));
+
+    await repo.deleteLmsImportBatch(again);
+
+    const left = await attemptsLeft();
+    expect(left).toHaveLength(1);
+    expect(left[0].batchId).toBe(batchId);
+  });
+
+  it("откат первой загрузки оставляет прохождения повтору, а откат обеих удаляет их", async () => {
+    await repo.upsertImportedAttempt(importedRow());
+    const again = await secondBatch();
+    await repo.upsertImportedAttempt(importedRow({ batchId: again }));
+
+    await repo.deleteLmsImportBatch(batchId);
+    expect((await attemptsLeft())[0].batchId).toBe(again);
+
+    await repo.deleteLmsImportBatch(again);
+    expect(await attemptsLeft()).toHaveLength(0);
+    expect(await h.current!.db.select().from(lmsImportBatchAttempts)).toHaveLength(0);
+  });
+
+  it("удаляет только то, чего нет в другой загрузке; группа возвращается от оставшейся", async () => {
+    await repo.upsertImportedAttempt(importedRow());
+    const again = await secondBatch("g-2");
+    await repo.upsertImportedAttempt(importedRow({ batchId: again, groupId: "g-2" }));
+    await repo.upsertImportedAttempt(importedRow({ batchId: again, groupId: "g-2", participantKey: "e".repeat(64) }));
+
+    await repo.deleteLmsImportBatch(again);
+
+    const left = await attemptsLeft();
+    expect(left.map(a => a.participantKey)).toEqual(["a".repeat(64)]);
+    expect(left[0].groupId).toBeNull();
+  });
+
+  it("называет заранее, сколько удалит откат и сколько останется", async () => {
+    await repo.upsertImportedAttempt(importedRow());
+    const again = await secondBatch();
+    await repo.upsertImportedAttempt(importedRow({ batchId: again }));
+    await repo.upsertImportedAttempt(importedRow({ batchId: again, participantKey: "e".repeat(64) }));
+
+    const impact = await repo.getLmsRollbackImpact(testId);
+
+    expect(impact.get(batchId)).toEqual({ removed: 0, kept: 1 });
+    expect(impact.get(again)).toEqual({ removed: 1, kept: 1 });
+  });
+
+  it("миграция возвращает прохождения прежней загрузке того же файла", async () => {
+    const again = await secondBatch();
+    await repo.upsertImportedAttempt(importedRow({ batchId: again }));
+    // Состояние до миграции: строки партий связи ещё не имеют.
+    await h.current!.db.delete(lmsImportBatchAttempts);
+
+    const statements = readFileSync(
+      path.resolve(import.meta.dirname, "../../drizzle/0071_lms_import_batch_attempts.sql"), "utf8",
+    ).split("--> statement-breakpoint").filter(s => s.includes("INSERT INTO"));
+    for (const statement of statements) await h.current!.db.execute(sql.raw(statement));
+
+    const links = await h.current!.db.select().from(lmsImportBatchAttempts);
+    expect(links.map(l => l.batchId).sort()).toEqual([batchId, again].sort());
+  });
+});
+
 describe("внешний ключ пользователя", () => {
   it("доходит до базы через белый список и находится поиском", async () => {
     // Модульный тест `normalizeExternalKey` этого НЕ ловит: колонку легко забыть в белом списке
@@ -318,5 +399,14 @@ describe("replaceImportedAnswers — пропущенное задание", () 
     const rows = await h.current!.db.select().from(scormAnswers);
     expect(rows).toHaveLength(1);
     expect(rows[0].userAnswerJson).toBeNull();
+  });
+
+  it("доля цены задания пишется дробью, а не роняет загрузку (миграция 0064)", async () => {
+    const { id } = await repo.upsertImportedAttempt(importedRow());
+    await repo.replaceImportedAnswers(id, [{ ...answer(id, sql`'[0,2]'::jsonb`), points: 0.75, maxPoints: 1 }]);
+
+    const rows = await h.current!.db.select().from(scormAnswers);
+    expect(rows[0].points).toBe(0.75);
+    expect(rows[0].maxPoints).toBe(1);
   });
 });

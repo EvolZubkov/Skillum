@@ -23,7 +23,10 @@ export type TestAnalyticsTab = (typeof TEST_ANALYTICS_TABS)[number];
  * @param testId тест
  * @param questionId вопрос
  * @returns относительный адрес уровня вопроса
+ *
+ * Opens by the first attempt (owner's decision 2026-12-11): the places that hold this link have no
+ * filter and show numbers of the first attempt, and the breakdown must show the same ones.
  */
 export function questionAnalyticsHref(testId: string, questionId: string): string {
-  return questionHref(testId, questionId);
+  return questionHref(testId, questionId, { attempts: "first" });
 }

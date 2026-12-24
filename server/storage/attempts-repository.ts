@@ -51,6 +51,8 @@ export class AttemptsRepository {
       answersJson: attempt.answersJson || null,
       resultJson: attempt.resultJson || null,
       startedAt: new Date(attempt.startedAt),
+      // PRD-74: the first activity is the start itself. The app clock, like `startedAt`.
+      lastActivityAt: attempt.lastActivityAt ? new Date(attempt.lastActivityAt) : new Date(attempt.startedAt),
       finishedAt: attempt.finishedAt ? new Date(attempt.finishedAt) : null,
     }).returning();
     return newAttempt;
@@ -68,6 +70,8 @@ export class AttemptsRepository {
       // `sectionTimerJson` is progress too: the server-owned remaining time of each
       // section (see services/section-timer), moved here off the learner's browser.
       "variantJson", "answersJson", "resultJson", "sectionTimerJson", "finishedAt",
+      // PRD-74: when the learner last touched the attempt (the return term counts from it).
+      "lastActivityAt",
     ] as const);
     if (Object.keys(set).length === 0) return this.getAttempt(id);
     const [updated] = await db.update(attempts).set(set).where(eq(attempts.id, id)).returning();

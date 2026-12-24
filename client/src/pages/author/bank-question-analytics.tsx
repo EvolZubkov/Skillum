@@ -26,12 +26,14 @@ import { LoadingState } from "@/components/loading-state";
 import { AnalyticsHeader } from "@/features/analytics/levels/analytics-header";
 import { ANALYTICS_ROUTE, questionHref } from "@/features/analytics/levels/analytics-routes";
 import { currentHref, stateForDive, trailOf } from "@/features/analytics/levels/trail";
+import { ItemRestValue } from "@/features/analytics/test/item-rest";
 import { NoValue } from "@/features/analytics/test/no-value";
-import { COEFFICIENT_MIN, num } from "@/features/analytics/test/psychometrics-format";
+import { num } from "@/features/analytics/test/psychometrics-format";
 import { TermHint } from "@/features/analytics/test/term-hint";
 import { questionInTopicHref } from "@/features/content/question-link";
 import { QuestionTypeIcon } from "@/features/tests/editor/sections/question-type-icon";
 import { renderBlanksText } from "@shared/questions/blanks-render";
+import type { ItemRestGap } from "@shared/psychometrics/item-rest-gap";
 import type { QuestionType } from "@shared/questions/question-type";
 
 /** Признак вопроса в тесте. */
@@ -53,7 +55,9 @@ interface TestRowView {
   difficulty: number | null;
   difficultyConfidence: string;
   itemRest: number | null;
-  coefficientConfidence: string;
+  /** N of the discrimination and the reason when there is none. */
+  itemRestPassages: number;
+  itemRestGap: ItemRestGap | null;
   declared: number | null;
   hardness: number | null;
   skipShare: number | null;
@@ -159,7 +163,8 @@ export default function BankQuestionAnalyticsPage() {
   const pathCrumbs = arrivedBy ?? [{ label: "Аналитика", href: ANALYTICS_ROUTE }];
   /** Перейти на вопрос в тесте, унося путь: его крошки вернут сюда. */
   const openInTest = (testId: string) => {
-    const target = questionHref(testId, question.id);
+    // The rows of the bank are counted by the first attempt, so the test opens the same way.
+    const target = questionHref(testId, question.id, { attempts: "first" });
     navigate(target, {
       // Шаг называется ролью, а не текстом: текст вопроса стоит последней крошкой вопроса в тесте.
       state: stateForDive(arrivedBy, { label: "Вопрос банка", href: currentHref(), state: window.history.state }, target),
@@ -222,9 +227,7 @@ export default function BankQuestionAnalyticsPage() {
       header: <TermHint entry="bankQItemRest" term={"Дискрими­нативность"} />,
       align: "center" as const,
       numeric: true,
-      render: (row: TestRowView) => (row.itemRest === null || row.coefficientConfidence === "insufficient"
-        ? <NoValue kind="insufficient" need={COEFFICIENT_MIN} have={row.observations} />
-        : num(row.itemRest)),
+      render: (row: TestRowView) => <ItemRestValue view={row} />,
     },
     {
       key: "intent",

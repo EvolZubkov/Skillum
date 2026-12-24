@@ -38,8 +38,7 @@ router.get(
       const test = await storage.getTest(testId);
       if (!test) return res.status(404).json({ error: "Test not found" });
 
-      // Every attempt counts here: the attempt rule (PRD-66 FR-51) belongs to psychometrics.
-      const { filter } = readTestFilterQuery(req, testId, "all");
+      const filter = readTestFilterQuery(req, testId);
       const [scales, indicators, scaleRows, indicatorRows] = await Promise.all([
         storage.getScales(testId),
         storage.getResultVariables(testId),

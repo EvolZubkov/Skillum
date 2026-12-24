@@ -39,6 +39,8 @@ export interface FlagSource {
   timingFlags: { rushed: boolean; slow: boolean };
   /** Вопрос пула, которого в выборке нет ни у кого: не подозрителен и не здоров. */
   neverDelivered?: boolean;
+  /** Nothing to grade (a free-text answer, a questionnaire): no number will ever appear. */
+  notGraded?: boolean;
 }
 
 /**
@@ -107,11 +109,19 @@ export function heuristicFlag(heuristic: ReviewHeuristic | undefined): QuestionF
   return null;
 }
 
-/** Числа дискриминативности подписью: `r = 0,11, D = 0,08`; без `D` — только `r`. */
+/**
+ * Числа дискриминативности подписью: `r = 0,11 по теме, D = 0,08 по всему тесту`.
+ *
+ * Each number names its basis: the two are computed over different sets of questions, and side by side
+ * they read as one measurement.
+ * A number that does not exist is left out: `r` is inside the topic and `D` is over the whole test,
+ * so either of them may be missing on its own.
+ */
 function discriminationDetail(row: FlagSource): string {
-  return row.discrimination === null
-    ? `r = ${num(row.itemRest)}`
-    : `r = ${num(row.itemRest)}, D = ${num(row.discrimination)}`;
+  return [
+    row.itemRest === null ? null : `r = ${num(row.itemRest)} по теме`,
+    row.discrimination === null ? null : `D = ${num(row.discrimination)} по всему тесту`,
+  ].filter(Boolean).join(", ");
 }
 
 /**
@@ -127,7 +137,7 @@ export function questionFlag(row: FlagSource, heuristic?: ReviewHeuristic): Ques
       tone: "error",
       title: "Сильные ошибаются чаще",
       // FR-16a: заголовок — симптом, подпись — вероятная причина и числа, на которых она стоит.
-      detail: `вероятна ошибка в ключе: r = ${num(row.itemRest)}, D = ${num(row.discrimination)}`,
+      detail: `вероятна ошибка в ключе: ${discriminationDetail(row)}`,
     };
   }
   if (row.flags.atChanceLevel) {
@@ -148,7 +158,7 @@ export function questionFlag(row: FlagSource, heuristic?: ReviewHeuristic): Ques
   if (row.timingFlags.slow) {
     return { tone: "warning", title: "Тормозит прогон", detail: "время заметно выше медианы теста" };
   }
-  if (row.coefficientConfidence === "insufficient") {
+  if (row.coefficientConfidence === "insufficient" && !row.notGraded) {
     // Сколько СОБРАНО и сколько НУЖНО — оба числа, иначе «мало данных» не подсказывает действия.
     const needed = COEFFICIENT_MIN - row.observations;
     return {
@@ -175,9 +185,13 @@ export function isSuspicious(row: FlagSource, heuristic?: ReviewHeuristic): bool
   return flag !== null && flag.tone !== "info";
 }
 
-/** Попадает ли вопрос в «Мало данных»: коэффициенты не считаются или вопрос не выдавался. */
+/**
+ * Попадает ли вопрос в «Мало данных»: коэффициенты не считаются или вопрос не выдавался.
+ *
+ * A question without grading is not there: collecting more passages would not change anything.
+ */
 export function isThin(row: FlagSource): boolean {
-  return row.neverDelivered === true || row.coefficientConfidence === "insufficient";
+  return row.neverDelivered === true || (row.coefficientConfidence === "insufficient" && !row.notGraded);
 }
 
 /** Ранг вопроса «мало данных» без эвристики: последние в любом порядке (FR-48a). */

@@ -7,6 +7,7 @@ import questionDeliveryRouter from "./question-delivery";
 import questionCardRouter from "./question-card";
 import questionAnswersRouter from "./question-answers";
 import deliveryRouter from "./delivery";
+import assignmentProgressRouter from "./assignment-progress";
 import scalesRouter from "./scales";
 import answerSlicesRouter from "./answer-slices";
 import registryRouter from "./registry";
@@ -50,6 +51,9 @@ router.use("/", questionAnswersRouter);
 
 // PRD-56 FR-18 - FR-20: вкладка «Выдача» — GET /api/analytics/tests/:testId/delivery
 router.use("/", deliveryRouter);
+
+// PRD-56 FR-09, FR-23: контроль прохождения — GET /api/analytics/tests/:testId/assignment-progress
+router.use("/", assignmentProgressRouter);
 
 // PRD-56 FR-21: вкладка «Шкалы» — GET /api/analytics/tests/:testId/scales
 router.use("/", scalesRouter);

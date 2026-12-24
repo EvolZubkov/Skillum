@@ -213,6 +213,35 @@ describe("FR-14: overall percent value in [0, 100]", () => {
   });
 });
 
+// ─── PRD-74: срок возврата к начатой попытке ──────────────────────────────────
+
+describe("PRD-74: срок возврата в диапазоне 1-8760 часов", () => {
+  const withTerm = (hours: number | null) =>
+    baseModel({ runtime: { ...baseModel().runtime, attemptReturnTermHours: hours } });
+  const termErrors = (hours: number | null) =>
+    validateTestEditor(withTerm(hours)).errors.filter((e) => e.field === "runtime.attemptReturnTermHours");
+
+  it("без срока и со сроком внутри диапазона ошибок нет", () => {
+    expect(termErrors(null)).toHaveLength(0);
+    expect(termErrors(1)).toHaveLength(0);
+    expect(termErrors(72)).toHaveLength(0);
+    expect(termErrors(8760)).toHaveLength(0);
+  });
+
+  it("срок вне диапазона и нецелый - ошибка с текстом из эскиза", () => {
+    for (const bad of [0, -3, 8761, 9000, 1.5]) {
+      expect(termErrors(bad), String(bad)).toEqual([
+        expect.objectContaining({
+          field: "runtime.attemptReturnTermHours",
+          code: "range",
+          severity: "error",
+          message: "Допустимо от 1 до 8760 часов.",
+        }),
+      ]);
+    }
+  });
+});
+
 // ─── FR-15a: valid passDecisionPolicy ─────────────────────────────────────────
 
 describe("FR-15a: valid passDecisionPolicy", () => {

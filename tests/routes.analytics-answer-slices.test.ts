@@ -147,6 +147,24 @@ describe("GET /analytics/tests/:testId/answer-slices", () => {
     expect(res.body.slices[0].respondents).toBe(2);
   });
 
+  it("the attempt rule of the frame replaces the rule of every slice", async () => {
+    storageMock.getSlices.mockResolvedValue([
+      { id: "s-first", name: "Первая", conditionsJson: { groupIds: ["g1"], attempts: "first" } },
+    ]);
+    const rules = () => loadObservations.mock.calls.map(([filter]) => filter.attempts);
+
+    await ask("?withWhole=1&sliceId=s-first&attempts=last");
+    expect(rules()).toEqual(["last", "last"]);
+
+    loadObservations.mockClear();
+    await ask("?withWhole=1&sliceId=s-first&attempts=all");
+    expect(rules()).toEqual([undefined, undefined]);
+
+    loadObservations.mockClear();
+    await ask("?withWhole=1&sliceId=s-first");
+    expect(rules()).toEqual([undefined, "first"]);
+  });
+
   it("вопросы — в порядке теста, с подписью темы и минимумом наблюдений", async () => {
     const res = await ask("?withWhole=1");
 

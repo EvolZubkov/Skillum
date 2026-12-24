@@ -14,11 +14,11 @@
  */
 import { useMemo, useState } from "react";
 
-import { Ban } from "lucide-react";
+import { Ban, TriangleAlert } from "lucide-react";
 import { useLocation } from "wouter";
 
 import {
-  Banner, Button, Card, CardBody, CardHeader, DataGrid, SegmentedControl, Stack, Tag, Text,
+  Banner, Card, CardBody, CardHeader, DataGrid, SegmentedControl, Stack, Tag, Text,
 } from "@skillum/ui-kit";
 
 import type { QuestionType } from "@shared/questions/question-type";
@@ -26,22 +26,18 @@ import { questionInTopicHref } from "@/features/content/question-link";
 import { QuestionTypeIcon } from "@/features/tests/editor/sections/question-type-icon";
 import { pluralize } from "@/lib/i18n";
 
-import { percent } from "../format";
+import { NBSP, percent } from "../format";
 import { DeliveryExclusionDialog, type ExclusionTarget } from "./delivery-exclusion-dialog";
-import { CompactDistribution, compactModel, type UnitsView } from "./answer-distribution";
+import {
+  CompactDistribution, compactModel, type SpreadView, type UnitsView,
+} from "./answer-distribution";
+import { ItemRestValue, type ItemRestView } from "./item-rest";
 import { NoValue } from "./no-value";
 import { COEFFICIENT_MIN, num } from "./psychometrics-format";
 import { QuestionRowMenu } from "./question-row-menu";
 import { TermHint } from "./term-hint";
-import { DEFAULT_ATTEMPT_PICK, type AttemptPick } from "@shared/analytics/attempt-pick";
-
-/** Какие попытки взяты в расчёт трудности — словами для подписи под таблицей (FR-51). */
-const ATTEMPTS_PHRASE: Record<AttemptPick, string> = {
-  all: "во всех попытках участников",
-  first: "в первой попытке участника",
-  best: "в лучшей попытке участника",
-  last: "в последней попытке участника",
-};
+import { FloatingHint } from "./floating-hint";
+import { repeatedHint, type RepeatedAttemptsView } from "./repeated-attempts";
 
 /**
  * Толкования терминов в заголовках колонок (FR-14b) — дословно из эскиза prd66-item-quality,
@@ -63,12 +59,14 @@ export interface QuestionRow {
   topicName: string;
   /** Сложность, заданная автором; `null` — не задана (Э4а). */
   difficulty: number | null;
+  /** Finished passages the question was delivered in; a lower bound when `unknownDelivery` > 0. */
+  presentations: number;
   totalAnswers: number;
   gradedAnswers: number;
   correctAnswers: number;
   /** `null` — оценивать было нечего (измерительное задание). */
   correctPercent: number | null;
-  /** Доля пропусков; `null` — состав выдачи неизвестен (прохождения только из LMS). */
+  /** Доля предъявлений без ответа; `null` — состав выдачи неизвестен у всех прохождений. */
   skipShare: number | null;
   exposurePercent: number | null;
   /** В скольких ДРУГИХ тестах задание выдавалось за окно экспозиции (PRD-55 FR-32). */
@@ -84,7 +82,7 @@ export interface QuestionRow {
    * PRD-56 FR-22: разброс ответов измерительного задания — то, чем у него заменена доля
    * верных. `null` — задание оценивается либо разбрасывать нечего.
    */
-  spread?: { options: Array<{ label: string; share: number; correct?: boolean }>; answered: number } | null;
+  spread?: SpreadView | null;
   /**
    * PRD-57 FR-32: сводка свободного текста — сколько написали и как длинно. Частотная
    * таблица развёрнутому ответу не годится: двух одинаковых ответов не бывает.
@@ -108,8 +106,8 @@ export interface QuestionTableProps {
   measurement?: boolean;
   /** Порог наблюдений: ниже него разброс не печатается, потому что он шум (FR-06d). */
   minObservations?: number;
-  /** По какой попытке участника посчитана психометрика (FR-51): её называет подпись под таблицей. */
-  attempts?: AttemptPick;
+  /** People counted several times (FR-51, delta 2026-12-11): a warning at «Дискриминативность». */
+  repeated?: RepeatedAttemptsView | null;
   /** Уйти в реестр к прохождениям, где на этом задании ошиблись (FR-17). */
   onOpenRegistry?: (questionId: string) => void;
   /** Переключить состояние «исключён из выдачи» (FR-17a). Без него действие не предлагается. */
@@ -118,6 +116,13 @@ export interface QuestionTableProps {
   testId?: string;
   /** Завершённых прохождений — объём, по которому считана таблица (эскиз: подзаголовок). */
   passages?: number;
+  /**
+   * Finished passages whose delivered set was not kept (LMS telemetry before 2026-12-11). Positive —
+   * «Предъявлений» is a lower bound, and the cell says «не меньше N».
+   */
+  unknownDelivery?: number;
+  /** Length of the exposure window of the instance, in months. */
+  exposureWindowMonths?: number;
   /**
    * PRD-66 FR-02, FR-03: трудность и дискриминативность задания, посчитанные движком
    * психометрики.
@@ -154,34 +159,32 @@ export interface QuestionTableProps {
 export type QuestionColumnSet = "full" | "main" | "delivery";
 
 /**
- * Колонки наборов и их доли (эскиз approved/e4b-questions-table.html). Колонок в наборе меньше,
- * чем было в общей таблице, поэтому «Вопрос» широкий и длинный текст не идёт столбцом.
+ * Колонки наборов и их доли (эскиз approved/analytics-questions.html). Время и цена стоят в «Показах и
+ * пропусках» (решение владельца 2026-12-11); у опросника время остаётся в «Основном».
  */
 const SET_WIDTHS: Record<"main" | "delivery", { graded: Record<string, string>; measurement: Record<string, string> }> = {
   main: {
-    graded: { question: "26%", spread: "23%", difficulty: "9%", itemRest: "10%", declared: "12%", latency: "9%", points: "7%", rowActions: "4%" },
-    measurement: { question: "36%", spread: "40%", answers: "10%", latency: "10%", rowActions: "4%" },
+    graded: { question: "22%", spread: "26%", presentations: "9%", answers: "8%", difficulty: "9%", itemRest: "12%", declared: "10%", rowActions: "4%" },
+    measurement: { question: "32%", spread: "36%", presentations: "10%", answers: "9%", latency: "9%", rowActions: "4%" },
   },
   delivery: {
-    graded: { question: "43%", skip: "12%", exposure: "14%", otherTests: "12%", latency: "13%", rowActions: "6%" },
-    measurement: { question: "44%", skip: "16%", answers: "18%", latency: "16%", rowActions: "6%" },
+    graded: { question: "31%", presentations: "12%", answers: "9%", skip: "9%", exposure: "11%", otherTests: "8%", latency: "8%", points: "8%", rowActions: "4%" },
+    measurement: { question: "46%", presentations: "14%", answers: "11%", skip: "12%", latency: "13%", rowActions: "4%" },
   },
 };
 
-/** Психометрика одного задания — ровно то, что нужно строке таблицы. */
-export interface QuestionPsychometrics {
+/**
+ * Психометрика одного задания — ровно то, что нужно строке таблицы. The coefficient comes with its own
+ * sample (`itemRestPassages`): passages with fewer than three questions of the topic are left out.
+ */
+export interface QuestionPsychometrics extends ItemRestView {
   /** Доля набранного балла: 0 — не решил никто, 1 — решили все. */
   difficulty: number | null;
-  /** Корреляция задание-остаток; `null` — считать не на чем. */
-  itemRest: number | null;
-  observations: number;
   /**
    * `insufficient` — наблюдений меньше порога трудности (`analytics.minObservations`). Число
    * движок всё равно отдаёт, но на шести ответах оно случайно, и таблица его не печатает (Э4а).
    */
   difficultyConfidence?: "insufficient" | "tentative" | "reliable";
-  /** `insufficient` — наблюдений меньше порога коэффициентов (FR-38a). */
-  coefficientConfidence: "insufficient" | "tentative" | "reliable";
 }
 
 /** Вид таблицы «Вопросы». */
@@ -199,20 +202,34 @@ function duration(ms: number | null): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
-/** Значение для сортировки: отсутствующее всегда уезжает в конец. */
-function sortValue(row: QuestionRow, key: string, psycho?: QuestionPsychometrics): number {
-  const byKey: Record<string, number | null> = {
-    difficulty: psycho?.difficulty ?? null,
-    itemRest: psycho?.itemRest ?? null,
-    skip: row.skipShare,
-    exposure: row.exposurePercent,
-    otherTests: row.otherTestsCount ?? null,
-    points: row.points ?? null,
-    latency: row.latencyMedianMs,
-    declared: row.difficulty,
-  };
-  const value = key in byKey ? byKey[key] : row.totalAnswers;
-  return value ?? Number.POSITIVE_INFINITY;
+/** Трудность, которую печатает ячейка; `null` — её нет или выборка мала. */
+function shownDifficulty(psycho: QuestionPsychometrics | undefined): number | null {
+  return !psycho || psycho.difficultyConfidence === "insufficient" ? null : psycho.difficulty;
+}
+
+/** Число, по которому сортируется колонка; `null` — в ячейке прочерк или «мало данных». */
+function sortValue(row: QuestionRow, key: string, minObservations: number, psycho?: QuestionPsychometrics): number | null {
+  switch (key) {
+    case "difficulty": return shownDifficulty(psycho);
+    case "itemRest": return psycho?.itemRest ?? null;
+    case "skip": return row.skipShare;
+    case "exposure": return row.exposurePercent;
+    case "otherTests": return row.otherTestsCount ?? null;
+    case "points": return row.points ?? null;
+    case "latency": return row.latencySampleSize < minObservations ? null : row.latencyMedianMs;
+    case "declared": return row.difficulty;
+    case "presentations": return row.presentations;
+    default: return row.totalAnswers;
+  }
+}
+
+/**
+ * Сравнить две строки. Прочерки — в конце при ЛЮБОМ направлении: пустое не меньше и не больше числа,
+ * и по убыванию таблица не должна открываться столбцом прочерков.
+ */
+function compareRows(a: number | null, b: number | null, dir: SortDir): number {
+  if (a === null || b === null) return a === b ? 0 : a === null ? 1 : -1;
+  return dir === "asc" ? a - b : b - a;
 }
 
 /** Э4а: расхождение больше стольких пунктов — вопрос оказался легче или труднее заданного. */
@@ -260,6 +277,15 @@ function IntentCell({ declared, hardness, missing }: {
   );
 }
 
+/**
+ * Оценивать в вопросе нечего. У вопроса, который ещё не выдавался, доли верных тоже нет, но это не
+ * свойство вопроса: данные появятся, и ячейка говорит «мало данных».
+ */
+function notGraded(row: QuestionRow): boolean {
+  return row.correctPercent === null
+    && (row.presentations > 0 || ["long", "scale", "allocation"].includes(row.questionType));
+}
+
 /** Почему у вопроса нет трудности: оценивать нечего (развёрнутый ответ, опросник). */
 function notGradedReason(row: QuestionRow): string | undefined {
   return row.questionType === "long"
@@ -268,7 +294,8 @@ function notGradedReason(row: QuestionRow): string | undefined {
 }
 
 export function QuestionTable({
-  questions, onOpenRegistry, onDeliveryChange, testId, measurement, minObservations = 10, attempts = DEFAULT_ATTEMPT_PICK,
+  questions, onOpenRegistry, onDeliveryChange, testId, measurement, minObservations = 10, repeated,
+  unknownDelivery = 0, exposureWindowMonths = 12,
   psychometrics, onOpenQuality, passages, initialView = "all", columnSet = "full", bare = false, flags,
 }: QuestionTableProps) {
   const [view, setView] = useState<View>(initialView);
@@ -320,12 +347,14 @@ export function QuestionTable({
 
   const rows = useMemo(() => {
     const shown = view === "review" ? flagged : view === "excluded" ? excludedRows : questions;
-    return [...shown].sort((a, b) => {
-      const diff = sortValue(a, sortKey, psychometrics?.[a.questionId])
-        - sortValue(b, sortKey, psychometrics?.[b.questionId]);
-      return sortDir === "asc" ? diff : -diff;
-    });
-  }, [questions, flagged, excludedRows, view, sortKey, sortDir, psychometrics]);
+    return [...shown].sort((a, b) => (sortKey === "question"
+      ? (sortDir === "asc" ? 1 : -1) * a.questionPrompt.localeCompare(b.questionPrompt, "ru")
+      : compareRows(
+        sortValue(a, sortKey, minObservations, psychometrics?.[a.questionId]),
+        sortValue(b, sortKey, minObservations, psychometrics?.[b.questionId]),
+        sortDir,
+      )));
+  }, [questions, flagged, excludedRows, view, sortKey, sortDir, psychometrics, minObservations]);
 
   const columns = [
     {
@@ -334,6 +363,7 @@ export function QuestionTable({
       // «задание» — термин психометрики и живёт на вкладке «Качество вопросов» (PRD-66).
       header: "Вопрос",
       frozen: true,
+      sortable: true,
       // У опросника колонка ограничена: рядом с ней стоит разброс ответов, и текст вопроса,
       // растянувший её по себе, вытолкнул бы за край экрана всё, что правее.
       ...share(measurement ? "33%" : "15%"),
@@ -388,7 +418,7 @@ export function QuestionTable({
         if (row.totalAnswers < minObservations) {
           return <NoValue kind="insufficient" need={minObservations} have={row.totalAnswers} align="start" />;
         }
-        const model = compactModel(row, measurement);
+        const model = compactModel(row);
         // Ответы есть, а распределения сервер не посчитал (например, ответы в незнакомом виде):
         // «мало данных» при сотне ответов было бы неправдой.
         return model
@@ -396,7 +426,26 @@ export function QuestionTable({
           : <NoValue kind="notApplicable" reason="Распределение ответов для этого вопроса не посчитано." />;
       },
     },
-    ...(measurement ? [{
+    // Предъявления и ответы — рядом и у любого теста (документ заказчика, 6.1): доля без них не
+    // говорит, на скольких прохождениях она стоит.
+    {
+      key: "presentations",
+      ...share("9%"),
+      // Мягкий перенос: в колонке 9 % термин не помещается одной строкой.
+      header: <TermHint entry="presentations" term={"Предъяв\u00adлений"} />,
+      align: "center" as const,
+      numeric: true,
+      sortable: true,
+      render: (row: QuestionRow) => (unknownDelivery > 0 && row.presentations > 0 ? (
+        <FloatingHint
+          content={`В ${unknownDelivery} ${pluralize(unknownDelivery, "прохождении", "прохождениях", "прохождениях")} из LMS не сохранился список выданных вопросов. В них учтены только вопросы с ответом, поэтому предъявлений могло быть больше.`}
+          className="tb-no-value"
+        >
+          {`не${NBSP}меньше ${row.presentations}`}
+        </FloatingHint>
+      ) : row.presentations),
+    },
+    {
       key: "answers",
       ...share("9%"),
       header: <TermHint entry="answers" />,
@@ -404,7 +453,8 @@ export function QuestionTable({
       numeric: true,
       sortable: true,
       render: (row: QuestionRow) => row.totalAnswers,
-    }] : [
+    },
+    ...(measurement ? [] : [
       // PRD-66 FR-02: место доли верных заняла трудность. Доля верных схлопывала верность к
       // «ровно максимум» и у задания с частичным кредитом была просто неверна; держать обе
       // колонки значило бы закрепить неверное число рядом с верным.
@@ -417,11 +467,11 @@ export function QuestionTable({
         sortable: true,
         render: (row: QuestionRow) => {
           const psycho = psychometrics?.[row.questionId];
-          if (row.correctPercent === null) return <NoValue kind="notApplicable" reason={notGradedReason(row)} />;
-          if (!psycho || psycho.difficulty === null || psycho.difficultyConfidence === "insufficient") {
-            return <NoValue kind="insufficient" need={minObservations} have={psycho?.observations ?? row.totalAnswers} />;
-          }
-          return num(psycho.difficulty);
+          if (notGraded(row)) return <NoValue kind="notApplicable" reason={notGradedReason(row)} />;
+          const difficulty = shownDifficulty(psycho);
+          return difficulty === null
+            ? <NoValue kind="insufficient" need={minObservations} have={psycho?.observations ?? row.totalAnswers} />
+            : num(difficulty);
         },
       },
       // FR-03: главное психометрическое число обязано быть видно там, где автор работает, —
@@ -430,30 +480,28 @@ export function QuestionTable({
         key: "itemRest",
         ...share("9%"),
         // Мягкий перенос: в колонке 9 % термин не помещается одной строкой (эскиз Э4а).
-        header: <TermHint entry="itemRest" term={"Дискрими\u00adнативность"} />,
+        header: (
+          <>
+            <TermHint entry="itemRest" term={"Дискрими\u00adнативность"} />
+            {repeated ? (
+              <>
+                {" "}
+                <FloatingHint content={repeatedHint(repeated)} className="tb-term-hint">
+                  <TriangleAlert size={14} aria-hidden="true" className="tb-term-hint__warning" />
+                </FloatingHint>
+              </>
+            ) : null}
+          </>
+        ),
         numeric: true,
         align: "center" as const,
         sortable: true,
         render: (row: QuestionRow) => {
           const psycho = psychometrics?.[row.questionId];
-          // FR-38a: у коэффициента свой порог, и он ВЫШЕ порога трудности. Строка, где
-          // трудность есть, а дискриминативности нет, — это не сбой, и сказать об этом надо
-          // словами: прочерк читался бы как «ноль» или «сломалось».
-          if (row.correctPercent === null) return <NoValue kind="notApplicable" reason={notGradedReason(row)} />;
-          if (!psycho || psycho.itemRest === null || psycho.coefficientConfidence === "insufficient") {
-            return <NoValue kind="insufficient" need={COEFFICIENT_MIN} have={psycho?.observations ?? row.totalAnswers} />;
-          }
-          if (!onOpenQuality) return num(psycho.itemRest);
-          return (
-            <Button
-              variant="ghost"
-              size="s"
-              aria-label={`Разбор вопроса: ${row.questionPrompt}`}
-              onClick={() => onOpenQuality(row.questionId, rows.map(item => item.questionId))}
-            >
-              {num(psycho.itemRest)}
-            </Button>
-          );
+          if (notGraded(row)) return <NoValue kind="notApplicable" reason={notGradedReason(row)} />;
+          // Расчёт приходит отдельным запросом, позже строк таблицы.
+          if (!psycho) return <NoValue kind="insufficient" need={COEFFICIENT_MIN} have={row.totalAnswers} />;
+          return <ItemRestValue view={psycho} />;
         },
       },
     ]),
@@ -465,7 +513,9 @@ export function QuestionTable({
       align: "center" as const,
       sortable: true,
       render: (row: QuestionRow) => (row.skipShare === null
-        ? <NoValue kind="notApplicable" reason="Пропуски считаются по веб-прохождениям, а их в выборке нет: состав выданной формы пакет SCORM не сообщает." />
+        ? row.presentations === 0
+          ? <NoValue kind="reason" value="—" caption="ещё не выдавался" hint="Вопрос не выдан ни в одном отобранном прохождении: пропускать его было некому." />
+          : <NoValue kind="reason" value="—" caption="состав выдачи неизвестен" hint="В прохождениях из LMS не сохранился список выданных вопросов, и неизвестно, кому вопрос выдали, а он не ответил." />
         : percent(row.skipShare)),
     },
     // Экспозиция — свойство ВЫДАЧИ, и у опросника она есть, но эскиз её в этой таблице не
@@ -507,7 +557,9 @@ export function QuestionTable({
       // Время не измерялось — пакеты до 2026-09-12 его не сообщают (PRD-55): это не ноль.
       render: (row: QuestionRow) => (row.latencyMedianMs === null
         ? <NoValue kind="notApplicable" reason="Время на вопрос не измерялось: пакеты SCORM до 12.09.2026 его не сообщают." />
-        : duration(row.latencyMedianMs)),
+        : row.latencySampleSize < minObservations
+          ? <NoValue kind="insufficient" need={minObservations} have={row.latencySampleSize} />
+          : duration(row.latencyMedianMs)),
     },
     // Авторская трудность у опросника бессмысленна: трудным бывает задание с верным ответом,
     // а здесь верного ответа нет вовсе.
@@ -523,14 +575,12 @@ export function QuestionTable({
       sortable: true,
       render: (row: QuestionRow) => {
         const psycho = psychometrics?.[row.questionId];
-        const p = row.correctPercent === null || psycho?.difficultyConfidence === "insufficient"
-          ? null
-          : psycho?.difficulty ?? null;
+        const p = notGraded(row) ? null : shownDifficulty(psycho);
         return (
           <IntentCell
             declared={row.difficulty}
             hardness={p === null ? null : Math.round((1 - p) * 100)}
-            missing={row.correctPercent === null ? "notApplicable" : "insufficient"}
+            missing={notGraded(row) ? "notApplicable" : "insufficient"}
           />
         );
       },
@@ -611,17 +661,21 @@ export function QuestionTable({
     />
   );
   /*
-    PRD-66 FR-04, FR-38a: два порога сосуществуют в одной строке, и экран обязан сказать, какой к
-    какому числу относится. Выборка названа там же: трудность считается по попытке участника,
-    выбранной правилом фильтра (по умолчанию — первой), а пропуски и время — по всем ответам.
+    PRD-66 FR-04, FR-38a: у величин разные пороги, и экран обязан сказать, какой к какой относится.
+    В «Показах и пропусках» вместо порогов — что не подчиняется фильтру и по чему считаны пропуски.
   */
-  const footnote = !measurement ? (
-    <Text variant="body-xs" tone="muted">
-      Трудность и дискриминативность считаются по доле балла {ATTEMPTS_PHRASE[attempts]} ·
-      доли ответов, пропуски, экспозиция и время — от {minObservations} наблюдений,
-      дискриминативность — от {COEFFICIENT_MIN}
-    </Text>
-  ) : null;
+  const skipNote = unknownDelivery > 0 ? "пропуски — по прохождениям, где список выданных вопросов известен" : null;
+  const note = columnSet === "delivery"
+    ? measurement
+      ? skipNote && `П${skipNote.slice(1)}`
+      : [
+        `Экспозиция и другие тесты — за ${exposureWindowMonths} ${pluralize(exposureWindowMonths, "месяц", "месяца", "месяцев")}, от фильтра не зависят`,
+        skipNote,
+      ].filter(Boolean).join(" · ")
+    : measurement
+      ? `Доли ответов и время — от ${minObservations} наблюдений`
+      : `Трудность, доли ответов и время — от ${minObservations} наблюдений, дискриминативность — от ${COEFFICIENT_MIN} прохождений, в которых выдано не меньше трёх вопросов темы`;
+  const footnote = note ? <Text variant="body-xs" tone="muted">{note}</Text> : null;
   /* FR-17b: исключение подтверждается отдельным окном — тем же, что у «Качества вопросов». */
   const exclusionDialog = (
     <DeliveryExclusionDialog
@@ -665,7 +719,7 @@ export function QuestionTable({
       <Card>
       <CardHeader
         title="Вопросы теста"
-        subtitle={`${questions.length} ${pluralize(questions.length, "вопрос", "вопроса", "вопросов")} в выдаче${excludedRows.length > 0 ? `, ${excludedRows.length} ${pluralize(excludedRows.length, "исключён", "исключено", "исключено")} из выдачи` : ""}${passages !== undefined ? ` · ${passages} ${pluralize(passages, "прохождение", "прохождения", "прохождений")}` : ""} · доля пропусков считается по веб-прохождениям: состав выданной формы пакет не сообщает`}
+        subtitle={`${questions.length} ${pluralize(questions.length, "вопрос", "вопроса", "вопросов")} в выдаче${excludedRows.length > 0 ? `, ${excludedRows.length} ${pluralize(excludedRows.length, "исключён", "исключено", "исключено")} из выдачи` : ""}${passages !== undefined ? ` · ${passages} ${pluralize(passages, "прохождение", "прохождения", "прохождений")}` : ""}`}
         trail={
           <SegmentedControl
             size="s"

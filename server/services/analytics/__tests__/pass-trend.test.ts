@@ -7,8 +7,9 @@
  * ничего. Месяц — та единица, в которой об обучении и говорят («после мартовской правки стали
  * сдавать хуже»).
  *
- * Месяц без прохождений в линии не рисуется вовсе: ноль сдавших там, где никто не проходил,
- * читается как провал, которого не было.
+ * Месяц без прохождений между двумя непустыми назван: прохождений ноль, а доли нет. Пропусти его —
+ * и ось выглядит сплошной там, где был перерыв; нарисуй ноль сдавших — и выйдет провал, которого
+ * не было.
  */
 
 import { describe, expect, it } from "vitest";
@@ -55,7 +56,7 @@ describe("passTrendByMonth", () => {
       observation({ passed: null, outcome: "incomplete" }),
     ]);
 
-    expect(trend[0]).toMatchObject({ attempts: 3, judged: 1, passRate: 100 });
+    expect(trend[0]).toMatchObject({ attempts: 3, judged: 1, passed: 1, passRate: 100 });
   });
 
   it("говорит «неприменимо», когда в месяце судить было нечего", () => {
@@ -65,13 +66,16 @@ describe("passTrendByMonth", () => {
     expect(trend[0].passRate).toBeNull();
   });
 
-  it("не выдумывает месяцев, в которых ничего не было", () => {
+  it("называет пустые месяцы между непустыми, доли у них нет", () => {
     const trend = passTrendByMonth([
-      observation({ startedAt: new Date("2026-07-03T10:00:00Z") }),
-      observation({ startedAt: new Date("2026-09-03T10:00:00Z") }),
+      observation({ startedAt: new Date("2025-11-03T10:00:00Z") }),
+      observation({ startedAt: new Date("2026-02-03T10:00:00Z") }),
     ]);
 
-    expect(trend.map(point => point.key)).toEqual(["2026-07", "2026-09"]);
+    expect(trend.map(point => point.key)).toEqual(["2025-11", "2025-12", "2026-01", "2026-02"]);
+    expect(trend[1]).toEqual({
+      key: "2025-12", label: "декабрь 2025", attempts: 0, judged: 0, passed: 0, passRate: null,
+    });
   });
 
   it("ничего не выдумывает на пустой выборке", () => {

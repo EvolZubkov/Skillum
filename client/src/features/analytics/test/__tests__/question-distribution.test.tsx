@@ -20,19 +20,21 @@ afterEach(() => vi.unstubAllGlobals());
 describe("UnitsCard", () => {
   it("сопоставление: пара, верный ответ, слабые и сильные, частая ошибка", () => {
     render(<UnitsCard units={{
-      type: "matching", observations: 302, share: 0.64,
-      units: [{ index: 0, label: "Приказы", reference: "75 лет", share: 0.64, bottomShare: 0.38, topShare: 0.88, mistake: { label: "50 лет", share: 0.21 } }],
+      type: "matching", observations: 302, share: 0.64, correctUnits: 193, totalUnits: 302,
+      units: [{ index: 0, label: "Приказы", reference: "75 лет", count: 193, share: 0.64, bottomShare: 0.38, topShare: 0.88, mistake: { label: "50 лет", share: 0.21 } }],
     }} />);
     expect(screen.getByText("Пары")).toBeTruthy();
     expect(screen.getByText("верно: 75 лет")).toBeTruthy();
     expect(screen.getByText(termOrText("50 лет — 21 %"))).toBeTruthy();
     expect(screen.getByText(termOrText("38 %"))).toBeTruthy();
+    expect(screen.getByText("193 (64 %)")).toBeTruthy();
+    expect(screen.getByText("Сколько раз каждую пару сопоставили верно · 302 ответа")).toBeTruthy();
   });
 
   it("ранжирование: среднее место и сдвиг", () => {
     render(<UnitsCard units={{
-      type: "ranking", observations: 10, share: 0.5, meanShift: 0.5,
-      units: [{ index: 0, label: "Запрос", reference: "1", place: 1, share: 0.5, bottomShare: null, topShare: null, mistake: null, meanPlace: 1.5, meanShift: 0.5 }],
+      type: "ranking", observations: 10, share: 0.5, correctUnits: 5, totalUnits: 10, meanShift: 0.5,
+      units: [{ index: 0, label: "Запрос", reference: "1", place: 1, count: 5, share: 0.5, bottomShare: null, topShare: null, mistake: null, meanPlace: 1.5, meanShift: 0.5 }],
     }} />);
     expect(screen.getByText("верное место: 1")).toBeTruthy();
     expect(screen.getByText("1,5")).toBeTruthy();
@@ -42,18 +44,27 @@ describe("UnitsCard", () => {
 describe("SpreadCard", () => {
   it("короткий ответ: написания с пометкой «засчитано» и выгрузка", () => {
     render(<SpreadCard questionType="short" testId="t1" questionId="q1" spread={{
-      answered: 286, options: [{ label: "декларация", share: 46, correct: true }, { label: "уведомление", share: 18, correct: false }],
+      answered: 286, options: [{ label: "декларация", count: 132, share: 46, correct: true }, { label: "уведомление", count: 51, share: 18, correct: false }],
     }} />);
     expect(screen.getByText("Что писали")).toBeTruthy();
+    expect(screen.getByText("132 (46 %)")).toBeTruthy();
     expect(screen.getByText("засчитано")).toBeTruthy();
     expect(screen.getByText("не засчитано")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Выгрузить ответы в Excel/ })).toBeTruthy();
   });
 
   it("шкала: градации без оценки", () => {
-    render(<SpreadCard questionType="scale" testId="t1" questionId="q1" spread={{ answered: 10, options: [{ label: "Согласен", share: 60 }] }} />);
+    render(<SpreadCard questionType="scale" testId="t1" questionId="q1" spread={{ answered: 10, options: [{ label: "Согласен", count: 6, share: 60 }] }} />);
     expect(screen.getByText("Разброс ответов")).toBeTruthy();
     expect(screen.queryByText("засчитано")).toBeNull();
+  });
+});
+
+describe("SpreadCard — распределение баллов", () => {
+  it("число — баллы, отданные утверждению", () => {
+    render(<SpreadCard questionType="allocation" testId="t1" questionId="q1" spread={{ answered: 209, options: [{ label: "Задачи", count: 711, share: 34 }] }} />);
+    expect(screen.getByText("711 б. (34 %)")).toBeTruthy();
+    expect(screen.getByText("Сколько баллов отдали каждому утверждению и какая это доля от всех розданных · 209 ответов")).toBeTruthy();
   });
 });
 

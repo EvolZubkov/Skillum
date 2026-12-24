@@ -7,8 +7,8 @@ import { describe, expect, it } from "vitest";
 import { questionAnalyticsHref, TEST_ANALYTICS_TABS } from "../question-analytics-link";
 
 describe("questionAnalyticsHref", () => {
-  it("points at the question level of the test (E2)", () => {
-    expect(questionAnalyticsHref("t 1", "q/2")).toBe("/author/analytics/tests/t%201/questions/q%2F2");
+  it("points at the question level of the test, by the first attempt the link's numbers stand on", () => {
+    expect(questionAnalyticsHref("t 1", "q/2")).toBe("/author/analytics/tests/t%201/questions/q%2F2?attempts=first");
   });
 });
 
