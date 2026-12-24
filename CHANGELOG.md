@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.75.0](https://github.com/vvlad1973/Fullstack-MVP-testing/compare/v2.74.1...v2.75.0)
+
+### Features
+
+- **feat**(sim-scenario): контекстное меню строк прокрутки в редакторе (18.10) (2026-12-25) [`2ec52585553f28652ea2ccd0c4863c25de6f76f9`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/2ec52585553f28652ea2ccd0c4863c25de6f76f9)
+  Переопределения строк живут в том же месте меню полем rows
+  (зона -&gt; пункт -&gt; реакции), второго места на зоне нет (решение 111).
+  Плеер, оптимум, карта, маршрут и проверки учитывают строку; вкладка
+  «Реакции» получила событие строки, панель места - «Своё у строк»,
+  меню выбора объекта и «Переопределить у строки». Протокол называет
+  строку её названием.
+
+### Documentation
+
+- **docs**(sim-scenario): карточка 18.10 - поле rows, проблемы сверки, эскиз по приложению (2026-12-25) [`887c0957e4f75486947dca1bdb60c7ea0c6851d5`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/887c0957e4f75486947dca1bdb60c7ea0c6851d5)
+
 ## [2.74.1](https://github.com/vvlad1973/Fullstack-MVP-testing/compare/v2.74.0...v2.74.1)
 
 ### Fixes
