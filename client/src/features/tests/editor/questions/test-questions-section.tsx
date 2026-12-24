@@ -15,16 +15,24 @@
  * Вопросы приходят из {@link useEditorQuestions}: банк плюс вопросы тем, которые тест даёт
  * читать сам (role-model.md 6.5.1). У темы, содержимое которой читателю править нельзя, панель
  * не предлагает перехода в ящик вопроса и кнопки «Добавить вопрос» — остаётся просмотр.
+ *
+ * Строка вопроса-сценария (эскиз `sim-scenario-test-editor.html`, состояние
+ * `composition-questions-scenario`, карточка 5.5): вместо просмотра глазами участника —
+ * «Запустить» (сценарий виден участнику только в прогоне) и «Открыть в редакторе» в новой
+ * вкладке. Список перечитывается при возврате на вкладку: сценарий могли поправить в редакторе.
  */
 import { useMemo, useState } from "react";
 import type * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3, CircleDot, Eye, Pencil, Plus, Search } from "lucide-react";
+import { BarChart3, CircleDot, Eye, ExternalLink, Pencil, Play, Plus, Search } from "lucide-react";
 import { Button, EmptyState, FormSection, IconButton, Input, Tag } from "@skillum/ui-kit";
 import type { Question } from "@shared/schema";
-import type { QuestionType } from "@shared/questions/question-type";
+import { isSimulation, type QuestionType } from "@shared/questions/question-type";
+import { scenarioOf, type ScenarioInput } from "@shared/sim/upgrade";
 import { questionLabel } from "@shared/questions/question-label";
 import { QuestionPreviewModal } from "@/features/questions/question-preview-modal";
+import { ScenarioRun, requestScenarioFullscreen } from "@/features/questions/scenario/scenario-run";
+import { openScenarioEditor } from "@/features/questions/scenario/scenario-editor-link";
 import { useOptionalAuth } from "@/lib/auth";
 import {
   reviewHeuristicsOf,
@@ -76,6 +84,7 @@ export function TestQuestionsSection({
 }: TestQuestionsSectionProps): React.JSX.Element | null {
   const { data: allQuestions, isLoading, readOnlyTopicIds } = useEditorQuestions<QuestionRow>(
     testId ?? model.id,
+    { refreshOnFocus: true },
   );
   // role-model.md 6.5.1: a topic read only in the context of this test offers no way into the
   // question editor — the server would refuse the save. The preview stays.
@@ -112,6 +121,7 @@ export function TestQuestionsSection({
   const heuristics = useMemo(() => reviewHeuristicsOf(overview?.questionStats), [overview]);
   const [query, setQuery] = useState("");
   const [preview, setPreview] = useState<QuestionRow | null>(null);
+  const [playing, setPlaying] = useState<ScenarioInput | null>(null);
 
   const index = model.sections.findIndex((s) => s.topicId === topicId);
   const section = index >= 0 ? model.sections[index] : undefined;
@@ -228,6 +238,9 @@ export function TestQuestionsSection({
               );
               const qType = q.type as QuestionType;
               const TypeIcon = QUESTION_TYPE_ICON[qType] ?? CircleDot;
+              const label = questionLabel(q);
+              const simulation = isSimulation(q.type);
+              const scenario = simulation ? scenarioOf(q.dataJson) : null;
               return (
                 <tr
                   key={q.id}
@@ -294,14 +307,44 @@ export function TestQuestionsSection({
                           data-testid={`test-questions-analytics-${q.id}`}
                         />
                       )}
-                      <IconButton
-                        icon={<Eye width={14} height={14} aria-hidden="true" />}
-                        variant="ghost"
-                        size="s"
-                        aria-label="Посмотреть глазами участника"
-                        onClick={() => setPreview(q)}
-                        data-testid={`test-questions-preview-${q.id}`}
-                      />
+                      {simulation ? (
+                        <>
+                          {scenario && (
+                            <IconButton
+                              icon={<Play width={14} height={14} aria-hidden="true" />}
+                              variant="ghost"
+                              size="s"
+                              aria-label={`Запустить «${label}»`}
+                              title="Запустить"
+                              onClick={() => {
+                                requestScenarioFullscreen();
+                                setPlaying(scenario);
+                              }}
+                              data-testid={`test-questions-play-${q.id}`}
+                            />
+                          )}
+                          {!readOnly && (
+                            <IconButton
+                              icon={<ExternalLink width={14} height={14} aria-hidden="true" />}
+                              variant="ghost"
+                              size="s"
+                              aria-label={`Открыть в редакторе «${label}»`}
+                              title="Откроется в новой вкладке"
+                              onClick={() => openScenarioEditor(q.id)}
+                              data-testid={`test-questions-editor-${q.id}`}
+                            />
+                          )}
+                        </>
+                      ) : (
+                        <IconButton
+                          icon={<Eye width={14} height={14} aria-hidden="true" />}
+                          variant="ghost"
+                          size="s"
+                          aria-label="Посмотреть глазами участника"
+                          onClick={() => setPreview(q)}
+                          data-testid={`test-questions-preview-${q.id}`}
+                        />
+                      )}
                       {onOpenQuestion && (
                         <IconButton
                           icon={<Pencil width={14} height={14} aria-hidden="true" />}
@@ -319,6 +362,15 @@ export function TestQuestionsSection({
             })}
           </tbody>
         </table>
+      )}
+
+      {playing && (
+        <ScenarioRun
+          scenario={playing}
+          caption="Проверка сценария · результат не сохраняется"
+          onClose={() => setPlaying(null)}
+          closeOnFullscreenExit
+        />
       )}
 
       {preview && (

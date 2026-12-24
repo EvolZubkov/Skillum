@@ -124,7 +124,7 @@ export interface SimRules {
 }
 
 const PENALTY_WORDS: Array<[keyof SimPenalties, string]> = [
-  ["miss", "щелчки мимо действий экрана"],
+  ["miss", "клики мимо действий экрана"],
   ["blocked", "действия, которые система не даёт выполнить"],
   ["wrongValue", "неверные значения в полях"],
   ["detour", "лишние действия в стороне от задания"],

@@ -14,7 +14,7 @@ import type { SimScoringSettings } from "@shared/schema";
 
 /** Подписи штрафов — в порядке эскиза. */
 export const SIM_PENALTY_LABEL: Record<keyof SimPenalties, string> = {
-  miss: "Промах — щелчок мимо действий экрана",
+  miss: "Промах — клик мимо действий экрана",
   blocked: "Недоступное действие — условие действия не выполнено",
   wrongValue: "Неверное значение в поле",
   detour: "Шаг в сторону — действие мимо основного и других путей",

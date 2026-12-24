@@ -237,7 +237,7 @@ export function QuestionScoringModal(props: QuestionScoringModalProps) {
           <b>{questionLabel(question)}</b>
           <br />
           {scenarioFacts(question)}Базовая сложность вопроса: {question.difficulty ?? "не задана"}. Сцены,
-          действия и проверки правятся в архиве сценария; здесь — только оценка для этого теста.
+          действия и проверки правятся в редакторе сценария; здесь — только оценка для этого теста.
         </div>
       ) : (
       <div className="tb-qscoring__recap">

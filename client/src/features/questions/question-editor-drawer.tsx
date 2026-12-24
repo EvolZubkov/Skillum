@@ -21,6 +21,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { isAllocationFeasible } from "@shared/questions/allocation";
 import { isSimulation, isTextEntry } from "@shared/questions/question-type";
 import { ScenarioBlock, type ScenarioData, type ScenarioDraftInfo } from "./scenario/scenario-block";
+import { scenarioEditorHref } from "./scenario/scenario-editor-link";
 import { scenarioOf, unreadableScenarioReason } from "@shared/sim/upgrade";
 import { AnswerRulesBlock } from "./answer-rules/answer-rules-block";
 import { BlanksBlock } from "./answer-rules/blanks-block";
@@ -737,8 +738,6 @@ export function QuestionEditorDrawer({
 
   /** The saved question of the drawer: the edited one, or the one this drawer created. */
   const savedQuestionId = (question ?? createdQuestion)?.id ?? null;
-  /** The editor window of a question (plan Э2, Э2-1). */
-  const scenarioEditorHref = (id: string) => `/author/questions/${encodeURIComponent(id)}/scenario`;
 
   /**
    * The editor's draft of a saved «Сценарий» question; re-read when the author comes back to this tab
@@ -774,7 +773,7 @@ export function QuestionEditorDrawer({
   }, [scenarioDraftView]);
 
   /**
-   * «Открыть редактор сценария» (s-sim-new): a saved question opens the window in a new tab; a new one is
+   * «Открыть в редакторе» (s-sim-new): a saved question opens the window in a new tab; a new one is
    * checked and saved as «Сохранить» saves it, the drawer stays open on it, then the window opens.
    */
   const openScenarioEditor = () => {

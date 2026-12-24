@@ -4,13 +4,19 @@
  * переходы в ящик вопроса и просмотр глазами участника; группа тем в рейле «Состава».
  */
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { render as rtlRender, screen, fireEvent, within } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render as rtlRender, screen, fireEvent, within, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
 import { TestQuestionsSection, searchableText } from "../test-questions-section";
 import { testContextQuestionsKey } from "../test-context-questions";
 import { CompositionTab } from "../../sections/editor-tabs";
 import { defaultRetakePolicy } from "../../test-editor.mappers";
 import type { TestEditorModel } from "../../test-editor.types";
+
+// Прогон сценария рисует плеер; здесь важен только факт открытия.
+vi.mock("@/features/questions/scenario/scenario-run", () => ({
+  ScenarioRun: ({ caption }: { caption?: string }) => <div data-testid="scenario-run">{caption}</div>,
+  requestScenarioFullscreen: vi.fn(),
+}));
 
 // Просмотр глазами участника рисует экран шаблона; здесь важен только факт открытия.
 vi.mock("@/features/questions/question-preview-modal", () => ({
@@ -305,5 +311,85 @@ describe("<TestQuestionsSection /> — тема в контексте теста
     expect(screen.getByTestId("test-questions-preview-q1")).toBeTruthy();
     expect(screen.queryByTestId("test-questions-open-q1")).toBeNull();
     expect(screen.queryByTestId("test-questions-add")).toBeNull();
+  });
+});
+
+describe("<TestQuestionsSection /> — строка-сценарий (5.5)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    focusManager.setFocused(undefined);
+  });
+
+  const PUBLISHED = { scenario: { format: "skillum.sim-scenario", version: 3 } };
+  const SCENARIO_ROW = {
+    id: "s1", topicId: "law", type: "simulation", orderIndex: 3,
+    prompt: "Регистрация входящего письма", tags: [], dataJson: PUBLISHED,
+  };
+  const STUB_ROW = { ...SCENARIO_ROW, id: "s2", orderIndex: 4, prompt: "Новый сценарий", dataJson: {} };
+
+  it("«Запустить» и «Открыть в редакторе» вместо глаза; у обычного вопроса глаз остаётся", () => {
+    const open = vi.fn();
+    vi.stubGlobal("open", open);
+    renderSection(model(), { onOpenQuestion: vi.fn() }, [...QUESTIONS, SCENARIO_ROW]);
+    expect(screen.queryByTestId("test-questions-preview-s1")).toBeNull();
+    expect(screen.getByTestId("test-questions-preview-q1")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Запустить «Регистрация входящего письма»" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Открыть в редакторе «Регистрация входящего письма»" }));
+    expect(open).toHaveBeenCalledWith("/author/questions/s1/scenario", "_blank", "noopener");
+    expect(screen.getByTestId("test-questions-open-s1")).toBeTruthy();
+  });
+
+  it("«Запустить» открывает прогон, а не ящик вопроса", () => {
+    const onOpen = vi.fn();
+    renderSection(model(), { onOpenQuestion: onOpen }, [...QUESTIONS, SCENARIO_ROW]);
+    fireEvent.click(screen.getByRole("button", { name: "Запустить «Регистрация входящего письма»" }));
+    expect(screen.getByTestId("scenario-run")).toHaveTextContent("Проверка сценария · результат не сохраняется");
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("сценарий без опубликованной версии: без «Запустить», редактор есть", () => {
+    renderSection(model(), { onOpenQuestion: vi.fn() }, [...QUESTIONS, STUB_ROW]);
+    expect(screen.queryByTestId("test-questions-play-s2")).toBeNull();
+    expect(screen.getByTestId("test-questions-editor-s2")).toBeTruthy();
+  });
+
+  it("тема только для чтения: ни карандаша, ни «Открыть в редакторе»", () => {
+    const payload = { questions: [SCENARIO_ROW], readOnlyTopicIds: ["law"] };
+    const c = client(QUESTIONS.filter((q) => q.topicId !== "law"));
+    c.setQueryData(testContextQuestionsKey("test-1"), payload);
+    c.setQueryData(["tests", "test-1", "review-comments"], []);
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => payload })));
+    rtlRender(
+      <QueryClientProvider client={c}>
+        <TestQuestionsSection model={model()} topicId="law" testId="test-1" onOpenQuestion={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByTestId("test-questions-play-s1")).toBeTruthy();
+    expect(screen.queryByTestId("test-questions-editor-s1")).toBeNull();
+    expect(screen.queryByTestId("test-questions-open-s1")).toBeNull();
+  });
+
+  it("список перечитывается при возврате на вкладку", async () => {
+    const queryFn = vi.fn(async (_ctx: { queryKey: readonly unknown[] }) => [...QUESTIONS, SCENARIO_ROW]);
+    // The app's defaults (`lib/queryClient`): the cache never goes stale and focus re-reads nothing.
+    const c = new QueryClient({
+      defaultOptions: { queries: { retry: false, queryFn, staleTime: Infinity, refetchOnWindowFocus: false } },
+    });
+    c.setQueryData(["/api/questions"], [...QUESTIONS, SCENARIO_ROW]);
+    c.setQueryData(["/api/topics"], []);
+    rtlRender(
+      <QueryClientProvider client={c}>
+        <TestQuestionsSection model={model()} topicId="law" />
+      </QueryClientProvider>,
+    );
+    const bankCalls = () => queryFn.mock.calls.filter(([ctx]) => ctx.queryKey[0] === "/api/questions").length;
+    // The mount re-reads the list too; the focus is checked once that read has settled.
+    await waitFor(() => expect(c.isFetching()).toBe(0));
+    const before = bankCalls();
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await waitFor(() =>
+      expect(bankCalls()).toBeGreaterThan(before),
+    );
   });
 });

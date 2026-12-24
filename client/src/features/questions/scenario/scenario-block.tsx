@@ -5,7 +5,7 @@
  * s-sim-loaded, s-sim-errors; and, for the editor window of plan Э2, s-sim-new, s-sim-unpublished,
  * s-sim-draft, s-sim-replace-draft, approved 2026-12-13).
  *
- * The scenario is made in the editor window («Открыть редактор сценария», a new tab) or uploaded as
+ * The scenario is made in the editor window («Открыть в редакторе», a new tab) or uploaded as
  * a ready archive. A question is saved without a scenario too; until a scenario is published the
  * block warns that the participant sees «Задание недоступно». When the editor holds a saved draft
  * the block says who saved it and when; replacing or deleting the scenario then asks first, because
@@ -61,7 +61,7 @@ export interface ScenarioBlockProps {
   unreadable?: string | null;
   /** The saved question; `null` — a new one, not saved yet. */
   questionId?: string | null;
-  /** «Открыть редактор сценария»: the drawer saves a new question first, then opens the window in a new tab. */
+  /** «Открыть в редакторе»: the drawer saves a new question first, then opens the window in a new tab. */
   onOpenEditor?: () => void;
   /** The editor's saved draft of the question, if any. */
   draft?: ScenarioDraftInfo | null;
@@ -192,7 +192,7 @@ export function ScenarioBlock({
       onClick={onOpenEditor}
       data-testid="scenario-open-editor"
     >
-      Открыть редактор сценария
+      Открыть в редакторе
     </Button>
   ) : null;
   const draftBy = draft?.savedBy?.trim();
@@ -307,7 +307,7 @@ export function ScenarioBlock({
               tone="info"
               variant="subtle"
               title="Есть неопубликованные изменения"
-              description={`${["Черновик сохранён", draftBy ? `автором ${draftBy}` : "", draftAt].filter(Boolean).join(" ")}. Участники получают ${publishedAt ? `версию от ${publishedAt}` : "опубликованную версию"} — её показывают сводка и «Тестовый прогон».`}
+              description={`${["Черновик сохранён", draftAt].filter(Boolean).join(" ")}${draftBy ? `, автор — ${draftBy}` : ""}. Участники получают ${publishedAt ? `версию от ${publishedAt}` : "опубликованную версию"} — её показывают сводка и «Тестовый прогон».`}
               role="status"
               data-testid="scenario-draft"
             />

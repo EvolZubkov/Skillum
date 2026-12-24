@@ -316,7 +316,7 @@ export function SimulationAnalytics({ testId, questionId, search, itemRest, topi
       <Card variant="outlined">
         <CardHeader
           title="Карта промахов"
-          subtitle={`Где щёлкали мимо действий экрана · ${totalMisses} ${pluralize(totalMisses, "промах", "промаха", "промахов")} в ${missRuns} ${pluralize(missRuns, "прогоне", "прогонах", "прогонах")}`}
+          subtitle={`Где кликали мимо действий экрана · ${totalMisses} ${pluralize(totalMisses, "промах", "промаха", "промахов")} в ${missRuns} ${pluralize(missRuns, "прогоне", "прогонах", "прогонах")}`}
         />
         <CardBody>
           {map && totalMisses > 0 ? (

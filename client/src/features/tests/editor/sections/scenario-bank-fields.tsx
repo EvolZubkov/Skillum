@@ -1,21 +1,28 @@
 /**
  * @module features/tests/editor/sections/scenario-bank-fields
  * @description Поля пункта-сценария: тема-банк, выдача (случайный сценарий темы или
- * фиксированный), сводка банка или сценария, ожидаемая экспозиция, «Сыграть» —
- * согласованный эскиз `docs/wireframes/sim-scenario-test-editor.html`.
+ * фиксированный), сводка банка или сценария, ожидаемая экспозиция, список «Сценарии банка» с
+ * «Запустить» и «Открыть в редакторе», «Создать сценарий в банке» — согласованный эскиз
+ * `docs/wireframes/sim-scenario-test-editor.html` (разделы 2–5, карточки 5.1–5.4).
+ *
+ * Править банк из ящика можно, только если сервер разрешает править вопросы темы
+ * (`ScenarioBank.editable`); иначе остаётся «Запустить» (карточка 5.3).
  *
  * Одни и те же поля стоят во вкладке «Задание» теста «Сценарий» и в карточке пункта-сценария
  * роутера: два разных набора полей для одного пункта однажды разошлись бы.
  */
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Play } from "lucide-react";
-import { Banner, Button, Cluster, SegmentedControl, Select, Tag } from "@skillum/ui-kit";
+import { ExternalLink, Play, Plus } from "lucide-react";
+import { Banner, Button, Cluster, SegmentedControl, Select, Tag, useToast } from "@skillum/ui-kit";
 import { expectedExposure, type ExpectedExposure } from "@shared/draw/expected-exposure";
 import type { ScenarioInput } from "@shared/sim/upgrade";
 import type { ScenarioSummary } from "@shared/sim/validate";
 import { megabytes, plural, summaryTags } from "@/features/questions/scenario/scenario-summary";
 import { ScenarioRun, requestScenarioFullscreen } from "@/features/questions/scenario/scenario-run";
+import { createBankScenario, openScenarioEditor } from "@/features/questions/scenario/scenario-editor-link";
+import { t } from "@/lib/i18n";
+import { ScenarioBankList } from "./scenario-bank-list";
 import type { ScenarioItemDraft } from "../test-editor.types";
 
 /** One scenario of a bank, as `GET /api/questions/scenario-banks` lists it. */
@@ -30,6 +37,8 @@ export interface BankScenario {
 export interface ScenarioBank {
   topicId: string;
   topicName: string;
+  /** The reader may edit the topic's questions: «Открыть в редакторе» and «Создать сценарий в банке». */
+  editable: boolean;
   scenarios: BankScenario[];
 }
 
@@ -135,9 +144,26 @@ export interface ScenarioBankFieldsProps {
 /** Поля пункта-сценария. */
 export function ScenarioBankFields({ item, onChange, banks, isLoading, loadError, beforeActions }: ScenarioBankFieldsProps) {
   const [playing, setPlaying] = useState<ScenarioInput | null>(null);
+  const [creating, setCreating] = useState(false);
+  const { push: toast } = useToast();
   const { bank, fixed, exposure } = scenarioItemFacts(item, banks);
   const mode: PickMode = item?.questionId ? "fixed" : "random";
   const bankOptions = useMemo(() => banks.map((b) => ({ value: b.topicId, label: b.topicName })), [banks]);
+
+  const play = (scenario: ScenarioInput) => {
+    requestScenarioFullscreen();
+    setPlaying(scenario);
+  };
+
+  /** «Создать сценарий в банке»: the tab opens at the click, inside `createBankScenario`. */
+  const createScenario = (topicId: string) => {
+    if (creating) return;
+    setCreating(true);
+    void createBankScenario(topicId).then((result) => {
+      setCreating(false);
+      if (result === "failed") toast({ tone: "error", title: t.common.error, description: t.questions.failedToCreate });
+    });
+  };
 
   return (
     <>
@@ -204,6 +230,21 @@ export function ScenarioBankFields({ item, onChange, banks, isLoading, loadError
               data-testid="scenario-exposure-banner"
             />
           )}
+          <ScenarioBankList bank={bank} onPlay={(s) => play(s.scenario)} />
+          {bank.editable && (
+            <Cluster gap={1}>
+              <Button
+                variant="ghost"
+                size="s"
+                leadingIcon={<Plus size={14} aria-hidden="true" />}
+                disabled={creating}
+                onClick={() => createScenario(bank.topicId)}
+                data-testid="scenario-bank-create"
+              >
+                Создать сценарий в банке
+              </Button>
+            </Cluster>
+          )}
         </>
       )}
 
@@ -244,14 +285,23 @@ export function ScenarioBankFields({ item, onChange, banks, isLoading, loadError
             variant="secondary"
             size="s"
             leadingIcon={<Play size={14} aria-hidden="true" />}
-            onClick={() => {
-              requestScenarioFullscreen();
-              setPlaying(fixed.scenario);
-            }}
+            onClick={() => play(fixed.scenario)}
             data-testid="scenario-fixed-play"
           >
-            Сыграть
+            Запустить
           </Button>
+          {bank?.editable && (
+            <Button
+              variant="ghost"
+              size="s"
+              leadingIcon={<ExternalLink size={14} aria-hidden="true" />}
+              title="Откроется в новой вкладке"
+              onClick={() => openScenarioEditor(fixed.questionId)}
+              data-testid="scenario-fixed-edit"
+            >
+              Открыть в редакторе
+            </Button>
+          )}
         </Cluster>
       )}
 
