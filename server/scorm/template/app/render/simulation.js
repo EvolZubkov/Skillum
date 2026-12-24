@@ -25,6 +25,10 @@
  * разделе прогон НЕ ставит статус «отвечен» и не шлёт телеметрию сам: это делает фиксация, а полный
  * результат с протоколом она берёт из `fullResultFor`.
  *
+ * Узкое окно (PLAN_sim_narrow_screen.md): плеер монтируется с `narrowScreen`, и если ни одно устройство
+ * сценария не помещается по ширине, вместо прогона рисуется заглушка `learn-narrow` (`narrowScreenFor`).
+ * Пропуск идёт штатным `skipQuestion`, плеер ничего не пишет.
+ *
  * Отладчик теста (PRD-18) читает действия прогона через `protocolFor`: идущий прогон — прямо из
  * плеера, завершённый — из полного результата этой сессии. В попытку и в отчёт LMS отсюда ничего
  * нового не идёт: после перезагрузки окна действий нет, остаются исход и счётчики.
@@ -227,6 +231,31 @@ var TBSimRun = (function () {
   }
 
   /**
+   * Заглушка узкого окна (PLAN_sim_narrow_screen.md, Н-6 — Н-10, Н-14), как на вебе. В разделе — «Вопрос N из M»
+   * и штатный «Пропустить» PRD-19 (`skipQuestion`), если тест его разрешает и вопрос не зафиксирован; иначе —
+   * «Вернуться к вопросу» к обложке, ничего не записав. В тесте «Сценарий» и в роутере кнопок нет: следующего
+   * вопроса нет, а выход из пункта роутера замораживает его.
+   */
+  function narrowScreenFor(fq, inSection) {
+    if (!inSection) return {};
+    var q = fq.question;
+    var canSkip = !!TEST_DATA.allowReturnToUnanswered && state.questionStatuses[q.id] !== 'answered' && !state.feedbackShown;
+    return {
+      subtitle: 'Вопрос ' + (state.currentIndex + 1) + ' из ' + state.flatQuestions.length,
+      onSkip: canSkip
+        ? function () {
+          unmount();
+          if (typeof skipQuestion === 'function') skipQuestion();
+        }
+        : undefined,
+      onBack: function () {
+        unmount();
+        redrawQuestionScreen();
+      },
+    };
+  }
+
+  /**
    * Смонтировать плеер. `inSection` — сценарий обычного раздела: окно результата возвращает к
    * экрану вопроса, а не ведёт дальше.
    */
@@ -242,6 +271,7 @@ var TBSimRun = (function () {
     var finished = null;
     var closeLabel = inSection ? 'Вернуться к вопросу' : (router ? 'Вернуться к разделам' : 'Перейти к итогам');
     var player = TBTemplate.mountPlayer(host, {
+      narrowScreen: narrowScreenFor(fq, inSection),
       scenario: playedScenario((q.data && q.data.scenario) || {}),
       // Адреса медиа уже переписаны упаковщиком на файлы внутри пакета.
       mediaUrl: function (file) { return file; },

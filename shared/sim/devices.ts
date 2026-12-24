@@ -15,10 +15,14 @@
  *    click (Э6-10).
  * 2. A device fits when its scale for the area lies within its limits.
  * 3. Of those that fit — the largest screen by area; on a tie — the first in the «Устройства» order.
- * 4. None fits. The stub «На такое устройство сценарий не рассчитан» is a step Р5 matter (Э6-12), so
- *    a device is played anyway: a device too small for the area, shown at its upper limit, is preferred
- *    (the largest of them) — nothing scrolls; otherwise the device that is least below its lower limit,
- *    shown at that limit with the player area scrolling (Э6-11).
+ * 4. None fits. A device is played anyway: a device too small for the area, shown at its upper limit,
+ *    is preferred (the largest of them) — nothing scrolls; otherwise the device that is least below its
+ *    lower limit, shown at that limit with the player area scrolling (Э6-11).
+ *
+ * The narrow window (PLAN_sim_narrow_screen.md, Н-1 — Н-3; player-screens.md, card 2.1): when the free
+ * width is below the lower limit of EVERY computer device, a participant's run would scroll sideways, so
+ * the player shows the stub «Это задание выполняется на большом экране» instead ({@link narrowScreen}).
+ * Only the width counts — a low window still scrolls vertically, as above.
  *
  * Pure and framework-free: the same choice in the web player and in the package.
  */
@@ -87,6 +91,36 @@ export function deviceFit(variant: Pick<Variant, "id" | "screen" | "scale">, are
   const high = max !== null && fit > max;
   const scale = low ? min! : high ? max! : fit;
   return { deviceId: variant.id, fit, scale, fits: !low && !high, scroll: low };
+}
+
+/** A window too narrow for every device of a scenario. */
+export interface NarrowScreen {
+  /** The free width under the scene the narrowest device needs, CSS pixels, rounded up. */
+  need: number;
+}
+
+/** Tolerance of the limit comparison: a width exactly at the limit fits. */
+const EPSILON = 1e-9;
+
+/**
+ * Whether the free width under the scene is too narrow for every computer device of a scenario.
+ *
+ * @param scenario  The scenario of version 3.
+ * @param areaWidth The free width under the scene: the player container without its padding.
+ * @returns The width needed, or `null` when some device fits, a device has no lower limit, the scenario
+ *          has no computer device or the width is not measured (0 — the container is not laid out).
+ */
+export function narrowScreen(scenario: Pick<Scenario, "variants">, areaWidth: number): NarrowScreen | null {
+  if (!(areaWidth > 0)) return null;
+  const devices = scenario.variants.filter((v) => v.type === "desktop");
+  if (!devices.length) return null;
+  let need = Infinity;
+  for (const v of devices) {
+    const { min } = limitsOf(v);
+    if (min === null) return null;
+    need = Math.min(need, v.screen.w * min);
+  }
+  return areaWidth + EPSILON >= need ? null : { need: Math.ceil(need - EPSILON) };
 }
 
 /**

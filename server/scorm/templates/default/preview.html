@@ -26321,6 +26321,19 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     const scale = low ? min : high ? max : fit;
     return { deviceId: variant.id, fit, scale, fits: !low && !high, scroll: low };
   }
+  var EPSILON = 1e-9;
+  function narrowScreen(scenario, areaWidth) {
+    if (!(areaWidth > 0)) return null;
+    const devices = scenario.variants.filter((v) => v.type === "desktop");
+    if (!devices.length) return null;
+    let need = Infinity;
+    for (const v of devices) {
+      const { min } = limitsOf(v);
+      if (min === null) return null;
+      need = Math.min(need, v.screen.w * min);
+    }
+    return areaWidth + EPSILON >= need ? null : { need: Math.ceil(need - EPSILON) };
+  }
   function chooseDevice(scenario, area) {
     const devices = scenario.variants.filter((v) => v.type === "desktop");
     if (!devices.length) return null;
@@ -26832,6 +26845,11 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
 .tbsim__kpi{padding:12px;border:1px solid #dfe3e8;border-radius:10px;display:flex;flex-direction:column;gap:4px;color:#5b6270;font-size:12px}
 .tbsim__kpi b{font-size:22px;color:#16181d;font-variant-numeric:tabular-nums}
 .tbsim__actions{display:flex;justify-content:flex-end;gap:8px}
+.tbsim--narrow{background:var(--ou-bg-elevated,#fff);color:var(--ou-fg-default,#16181d);user-select:text}
+.tbsim__narrowhead{flex:none;display:flex;flex-direction:column;gap:var(--ou-space-1,4px);padding:var(--ou-space-4,16px);border-bottom:1px solid var(--ou-border-soft,#dfe3e8)}
+.tbsim__narrowtitle{font:var(--ou-text-heading-s,600 16px/1.4 sans-serif);color:var(--ou-fg-default,#16181d)}
+.tbsim__narrowsub{font:var(--ou-text-body-s,13px/1.4 sans-serif);color:var(--ou-fg-muted,#5b6270)}
+.tbsim__narrowbody{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:var(--ou-space-6,24px) var(--ou-space-4,16px);overflow:auto}
 `;
   function scopeOf(root) {
     const node = root.getRootNode();
@@ -26959,6 +26977,91 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     declared: "\u0417\u0430\u0434\u0430\u043D\u0438\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043E"
   };
   function mountPlayer(root, options) {
+    if (!options.narrowScreen || !narrowWindow(root, options)) return startPlayer(root, options);
+    return mountNarrow(root, options);
+  }
+  function narrowWindow(root, options) {
+    if (isPlayable(options.scenario)) return null;
+    try {
+      const width = root.getBoundingClientRect().width;
+      const narrow = narrowScreen(asScenario(options.scenario), width - WRAP_PADDING);
+      return narrow ? { need: narrow.need + WRAP_PADDING, have: Math.round(width) } : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  var ICON_MONITOR = '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>';
+  function mountNarrow(root, options) {
+    var _a, _b;
+    const doc = root.ownerDocument;
+    ensureStyle2(scopeOf(root), doc);
+    const narrow = (_a = options.narrowScreen) != null ? _a : {};
+    let inner = null;
+    let shell = null;
+    function draw(need, have) {
+      var _a2;
+      shell == null ? void 0 : shell.remove();
+      shell = h(doc, "div", "tbsim tbsim--narrow");
+      const head = h(doc, "div", "tbsim__narrowhead");
+      head.append(h(doc, "span", "tbsim__narrowtitle", (_a2 = options.caption) != null ? _a2 : ""));
+      if (narrow.subtitle) head.append(h(doc, "span", "tbsim__narrowsub", narrow.subtitle));
+      const body = h(doc, "div", "tbsim__narrowbody");
+      const empty = h(doc, "div", "ou-empty");
+      const art = h(doc, "div", "ou-empty__art");
+      art.innerHTML = ICON_MONITOR;
+      const content = h(doc, "div", "ou-empty__content");
+      const advice = narrow.onSkip ? "\u041E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0442\u0435\u0441\u0442 \u043D\u0430 \u043A\u043E\u043C\u043F\u044C\u044E\u0442\u0435\u0440\u0435 \u0438\u043B\u0438 \u043F\u0440\u043E\u043F\u0443\u0441\u0442\u0438\u0442\u0435 \u0437\u0430\u0434\u0430\u043D\u0438\u0435 \u0438 \u0432\u0435\u0440\u043D\u0438\u0442\u0435\u0441\u044C \u043A \u043D\u0435\u043C\u0443 \u043F\u043E\u0437\u0436\u0435." : "\u041E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0442\u0435\u0441\u0442 \u043D\u0430 \u043A\u043E\u043C\u043F\u044C\u044E\u0442\u0435\u0440\u0435.";
+      content.append(
+        h(doc, "p", "ou-empty__title", "\u042D\u0442\u043E \u0437\u0430\u0434\u0430\u043D\u0438\u0435 \u0432\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F \u043D\u0430 \u0431\u043E\u043B\u044C\u0448\u043E\u043C \u044D\u043A\u0440\u0430\u043D\u0435"),
+        h(doc, "p", "ou-empty__desc", `\u041E\u043A\u043D\u0443 \u043D\u0443\u0436\u043D\u043E \u043D\u0435 \u043C\u0435\u043D\u044C\u0448\u0435 ${need} px \u0432 \u0448\u0438\u0440\u0438\u043D\u0443, \u0441\u0435\u0439\u0447\u0430\u0441 ${have} px. ${advice}`)
+      );
+      empty.append(art, content);
+      const action = narrow.onSkip ? { label: "\u041F\u0440\u043E\u043F\u0443\u0441\u0442\u0438\u0442\u044C \u0437\u0430\u0434\u0430\u043D\u0438\u0435", fn: narrow.onSkip } : narrow.onBack ? { label: "\u0412\u0435\u0440\u043D\u0443\u0442\u044C\u0441\u044F \u043A \u0432\u043E\u043F\u0440\u043E\u0441\u0443", fn: narrow.onBack } : null;
+      if (action) {
+        const actions = h(doc, "div", "ou-empty__actions");
+        const btn = h(doc, "button", "ou-btn ou-btn--secondary ou-btn--m", action.label);
+        btn.type = "button";
+        btn.addEventListener("click", () => action.fn());
+        actions.append(btn);
+        empty.append(actions);
+      }
+      body.append(empty);
+      shell.append(head, body);
+      root.append(shell);
+    }
+    const onResize = () => {
+      var _a2;
+      const now = narrowWindow(root, options);
+      if (now) {
+        draw(now.need, now.have);
+        return;
+      }
+      (_a2 = doc.defaultView) == null ? void 0 : _a2.removeEventListener("resize", onResize);
+      shell == null ? void 0 : shell.remove();
+      shell = null;
+      inner = startPlayer(root, options);
+    };
+    const first = narrowWindow(root, options);
+    draw(first.need, first.have);
+    (_b = doc.defaultView) == null ? void 0 : _b.addEventListener("resize", onResize);
+    return {
+      get run() {
+        var _a2;
+        return (_a2 = inner == null ? void 0 : inner.run) != null ? _a2 : null;
+      },
+      setShowZones(on) {
+        inner == null ? void 0 : inner.setShowZones(on);
+      },
+      destroy() {
+        var _a2;
+        (_a2 = doc.defaultView) == null ? void 0 : _a2.removeEventListener("resize", onResize);
+        shell == null ? void 0 : shell.remove();
+        shell = null;
+        inner == null ? void 0 : inner.destroy();
+      }
+    };
+  }
+  function startPlayer(root, options) {
     var _a, _b, _c, _d, _e, _f;
     const doc = root.ownerDocument;
     const scope = scopeOf(root);
@@ -28256,7 +28359,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     return `<div class="tb-sim-cover" data-testid="sim-cover" data-sim-state="${state}" style="${STYLE.cover}">${shot}<div class="tb-sim-cover__veil" style="${STYLE.veil}">${veil}</div></div>`;
   }
   var PENALTY_WORDS = [
-    ["miss", "\u0449\u0435\u043B\u0447\u043A\u0438 \u043C\u0438\u043C\u043E \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0439 \u044D\u043A\u0440\u0430\u043D\u0430"],
+    ["miss", "\u043A\u043B\u0438\u043A\u0438 \u043C\u0438\u043C\u043E \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0439 \u044D\u043A\u0440\u0430\u043D\u0430"],
     ["blocked", "\u0434\u0435\u0439\u0441\u0442\u0432\u0438\u044F, \u043A\u043E\u0442\u043E\u0440\u044B\u0435 \u0441\u0438\u0441\u0442\u0435\u043C\u0430 \u043D\u0435 \u0434\u0430\u0451\u0442 \u0432\u044B\u043F\u043E\u043B\u043D\u0438\u0442\u044C"],
     ["wrongValue", "\u043D\u0435\u0432\u0435\u0440\u043D\u044B\u0435 \u0437\u043D\u0430\u0447\u0435\u043D\u0438\u044F \u0432 \u043F\u043E\u043B\u044F\u0445"],
     ["detour", "\u043B\u0438\u0448\u043D\u0438\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u044F \u0432 \u0441\u0442\u043E\u0440\u043E\u043D\u0435 \u043E\u0442 \u0437\u0430\u0434\u0430\u043D\u0438\u044F"],
