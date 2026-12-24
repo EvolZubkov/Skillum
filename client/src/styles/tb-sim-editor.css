@@ -115,8 +115,9 @@
 .tb-simed-tileseam--x { border-top: 0; border-left: 2px dashed var(--ou-fg-muted); }
 .tb-simed-tileseam > span { position: absolute; left: var(--ou-space-2); top: var(--ou-space-1); white-space: nowrap; }
 .tb-simed-seen { border: 2px solid var(--ou-info-default); pointer-events: none; }
-/* The stitching windows (step 10, cards 18.6-18.8): the series, the panorama with its seams, the area on the first frame. */
-.tb-simed-stitch { display: grid; grid-template-columns: 240px minmax(0, 1fr) 280px; gap: var(--ou-space-6); align-items: start; }
+/* The stitching windows (step 10, cards 18.6-18.8): the series, the panorama with its seams, the area on the first frame.
+   264px keeps «1920 × 1200 · сдвиг 1200» on one line in Roboto beside a classic scrollbar of the list. */
+.tb-simed-stitch { display: grid; grid-template-columns: 264px minmax(0, 1fr) 280px; gap: var(--ou-space-6); align-items: start; }
 .tb-simed-shotlist { display: flex; flex-direction: column; gap: var(--ou-space-1); max-height: 240px; overflow: auto; }
 .tb-simed-shotlist--tall { max-height: 480px; }
 .tb-simed-shotlist [draggable="true"] { cursor: grab; }
