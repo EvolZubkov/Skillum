@@ -62,9 +62,11 @@
 
 | Эскиз | Экраны | Статус |
 | --- | --- | --- |
-| `docs/wireframes/sim-scenario-question.html` | 1 | Согласован, 2026-10-06 |
+| `docs/wireframes/sim-scenario-question.html`; карточки — [question-screens.md](question-screens.md) | 1 | Согласован, 2026-10-06 и 2026-12-13; актуализирован по продукту 2026-12-24; строка о черновике в 1.4 и 1.5 принята 2026-12-24 |
 | `docs/wireframes/sim-scenario-test-editor.html` | 2, 3 | Согласован, 2026-10-06 |
-| `docs/wireframes/sim-scenario-learner.html` | 4, 5 | Согласован, 2026-10-06 |
+| `docs/wireframes/sim-scenario-test-editor.html`, раздел 5 «Редактор из ящика»; карточки — [test-editor-screens.md](test-editor-screens.md) | 2, 3: редактор сценария из ящика теста | На согласовании, 2026-12-24; разделы 2–4 актуализированы по продукту |
+| `docs/wireframes/sim-scenario-learner.html`; карточки — [learner-screens.md](learner-screens.md) | 4, 5 | Согласован, 2026-10-06 и 2026-10-08; актуализирован по продукту 2026-12-24 |
+| `docs/wireframes/sim-scenario-task.html`; карточки — [player-screens.md](player-screens.md) | 4, 5: плеер на весь экран | На согласовании, 2026-12-24: черновик не согласовывался; черновые состояния удалены |
 
 ### Э1. Вопрос «Сценарий» и импорт архива
 
@@ -197,7 +199,7 @@
 ответа; для прогона его надо проектировать отдельно.
 
 Э5б сделан 2026-10-08, принят в браузере на dev-экземпляре (эскизы sim-questions, sim-question и
-sim-docs в `docs/wireframes/sim-scenario-analytics.html` согласованы):
+sim-docs в `docs/wireframes/sim-scenario-analytics.html` согласованы; карточки — [analytics-screens.md](analytics-screens.md)):
 
 - расчёт (`server/services/analytics/simulation-stats.ts`): прогон читается в трёх видах — полный
   результат веба, компактная ячейка, шаги `performance` из выгрузки LMS; исходы и плитки — по всем

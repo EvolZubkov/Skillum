@@ -130,7 +130,102 @@
       .wf-nav button.active { background: var(--ou-accent-default); color: var(--ou-fg-on-accent); border-color: var(--ou-accent-default); }
       .wf-nav-sep { width: var(--wf-border-w); height: var(--ou-space-5); background: var(--ou-border-soft); margin: 0 var(--ou-space-2); }
     </style>
-  </head>
+  <style>
+  /* Панель переключения состояний — образец эскиза редактора сценария (sim-scenario-editor.html):
+     разделы, номера карточек, «На рецензии / Приняты», поиск Ctrl+K, преамбула активного состояния. */
+.wf-nav {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  gap: var(--ou-space-2);
+  padding: var(--ou-space-2) var(--ou-space-4);
+  background: var(--ou-bg-elevated);
+  border-bottom: var(--wf-border-w) solid var(--ou-border-soft);
+  box-shadow: var(--ou-shadow-xs);
+}
+
+.wf-nav-title {
+  font: var(--ou-text-body-s);
+  font-weight: 600;
+  color: var(--ou-fg-muted);
+  margin-right: var(--ou-space-2);
+  white-space: nowrap;
+}
+
+.wf-nav button {
+  padding: var(--ou-space-1) var(--ou-space-3);
+  border: var(--wf-border-w) solid var(--ou-border-default);
+  border-radius: var(--ou-radius-s);
+  background: transparent;
+  color: var(--ou-fg-default);
+  font: var(--ou-text-body-s);
+  cursor: pointer;
+  transition: background 0.1s;
+}
+
+.wf-nav button:hover  { background: var(--ou-bg-hover); }
+.wf-nav button.active {
+  background: var(--ou-accent-default);
+  color: var(--ou-fg-on-accent);
+  border-color: var(--ou-accent-default);
+}
+
+.wf-nav-sep {
+  width: var(--wf-border-w); height: var(--ou-space-5);
+  background: var(--ou-border-soft);
+  margin: 0 var(--ou-space-2);
+}
+.wf-nav { position: fixed; top: 0; left: 0; right: 0; z-index: 9999; display: flex; align-items: center; gap: var(--ou-space-1); padding: var(--ou-space-1) var(--ou-space-4); background: var(--ou-bg-elevated); border-bottom: var(--wf-border-w) solid var(--ou-border-soft); box-shadow: var(--ou-shadow-xs); color: var(--ou-fg-default); flex-wrap: wrap; }
+.wf-nav-title { font: var(--ou-text-body-s); font-weight: 600; color: var(--ou-fg-muted); margin-left: var(--ou-space-1); white-space: nowrap; }
+.wf-nav { flex-direction: column; align-items: stretch; gap: var(--ou-space-1); }
+.wf-nav__row { display: flex; align-items: center; gap: var(--ou-space-1); flex-wrap: wrap; }
+.wf-nav__grow { flex: 1; }
+.wf-nav__states { padding-top: var(--ou-space-1); border-top: var(--wf-border-w) solid var(--ou-border-soft); }
+.wf-nav button.wf-nav-sec { border-color: transparent; font-weight: 600; }
+.wf-nav button.wf-nav-sec.active { background: transparent; color: var(--ou-accent-default); border-color: transparent; box-shadow: inset 0 calc(var(--wf-border-w) * -2) 0 var(--ou-accent-default); border-radius: 0; }
+.wf-nav-num { margin-right: var(--ou-space-1); font-variant-numeric: tabular-nums; font-weight: 600; }
+.wf-nav-step { margin-left: var(--ou-space-1); font: var(--ou-text-caption); color: var(--ou-fg-muted); }
+.wf-nav button.active .wf-nav-step { color: inherit; opacity: 0.8; }
+.wf-nav-found { display: none; color: var(--ou-fg-muted); }
+.wf-nav.is-searching .wf-nav-found { display: inline; }
+.wf-nav button.active .wf-nav-found { color: inherit; }
+.wf-nav-search { width: var(--wf-size-240); padding: var(--ou-space-1) var(--ou-space-2); border: var(--wf-border-w) solid var(--ou-border-soft); border-radius: var(--ou-radius-s); background: var(--ou-bg-page); color: var(--ou-fg-default); font: var(--ou-text-body-s); }
+.wf-nav-empty { font: var(--ou-text-body-s); color: var(--ou-fg-muted); }
+.wf-nav-cnt { margin-left: var(--ou-space-1); font: var(--ou-text-caption); font-weight: 400; color: var(--ou-fg-muted); font-variant-numeric: tabular-nums; }
+.wf-nav button.wf-nav-sec.active .wf-nav-cnt { color: inherit; opacity: 0.8; }
+.wf-nav-seg { display: inline-flex; gap: var(--ou-space-1); }
+.wf-nav-grp { flex-basis: 100%; font: var(--ou-text-caption); font-weight: 600; color: var(--ou-fg-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.wf-nav-grp[hidden] { display: none; }
+.wf-nav button[data-acc]:not(.active) { color: var(--ou-fg-muted); }
+.wf-nav-ok { display: inline-flex; margin-left: var(--ou-space-1); vertical-align: middle; color: var(--ou-success-default); }
+.wf-nav button.active .wf-nav-ok { color: inherit; }
+.wf-nav__pre { display: flex; align-items: flex-start; gap: var(--ou-space-4); padding: var(--ou-space-2) var(--ou-space-4); border-top: var(--wf-border-w) solid var(--ou-border-soft); background: var(--ou-bg-subtle); }
+.wf-nav__pre .wf-pre { flex: 1; min-width: 0; }
+.wf-nav__pre:not(:has(.wf-pre:not([hidden]))) { display: none; }
+.wf-pre__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ou-space-1) var(--ou-space-4); font: var(--ou-text-body-s); color: var(--ou-fg-muted); }
+.wf-pre__head b { color: var(--ou-fg-default); font-weight: 600; }
+.wf-pre__body { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--ou-space-1) var(--ou-space-4); margin: var(--ou-space-2) 0 0; font: var(--ou-text-body-s); }
+.wf-pre__body dt { color: var(--ou-fg-muted); }
+.wf-pre__body dd { margin: 0; color: var(--ou-fg-default); }
+.wf-pre code { font: var(--ou-text-mono-s); }
+.wf-nav.is-pre-folded .wf-pre__body { display: none; }
+.wf-pre__toggle { flex: none; }
+.wf-preamble { max-width: var(--wf-size-960); margin-bottom: var(--ou-space-8); }
+.wf-preamble h2 { font: var(--ou-text-heading-m); margin: 0 0 var(--ou-space-3); }
+.wf-preamble h3 { font: var(--ou-text-heading-s); margin: var(--ou-space-6) 0 var(--ou-space-1); }
+.wf-preamble p, .wf-preamble li { font: var(--ou-text-body-m); }
+.wf-pre--doc { padding: var(--ou-space-3) 0; border-bottom: var(--wf-border-w) solid var(--ou-border-soft); }
+.wf-pre__sec { color: var(--ou-fg-muted); margin: 0 0 var(--ou-space-2); }
+  .wf-nav, .wf-docs { --wf-border-w: thin; --wf-size-240: calc(var(--ou-space-6) * 10); --wf-size-960: calc(var(--ou-space-6) * 40); }
+  .wf-nav { position: fixed; top: 0; left: 0; right: 0; z-index: 9999; color: var(--ou-fg-default); }
+  .wf-state { display: none; }
+  .wf-state.active { display: block; }
+  .wf-docs ol { padding-left: var(--ou-space-6); }
+  .wf-docs { padding: var(--ou-space-6); padding-top: calc(var(--wf-nav-offset, var(--ou-space-12)) + var(--ou-space-6)); }
+</style>
+</head>
   <body class="ou ou--light ou--normal">
     <svg class="wf-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <symbol id="i-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></symbol>
@@ -223,15 +318,21 @@
     </svg>
 
 
-    <nav class="wf-nav" aria-label="Wireframe state switcher">
-      <button type="button" class="active" onclick="showState(this, 'sim-questions')">Вопросы теста: строка сценария</button>
-      <button type="button" onclick="showState(this, 'sim-question')">Страница сценария</button>
-      <span class="wf-nav-sep"></span>
-      <button type="button" onclick="showState(this, 'sim-docs')">Пояснения</button>
-      <span class="wf-nav-sep"></span>
-      <button type="button" onclick="toggleTheme(this)">Dark</button>
-      <button type="button" onclick="toggleDensity(this)">Compact</button>
-    </nav>
+    <svg class="wf-nav-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden"><symbol id="i-circle-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></symbol></svg>
+<nav class="wf-nav" aria-label="Wireframe state switcher">
+<div class="wf-nav__row"><button type="button" class="wf-nav-sec active" title="Приняты 2 из 2" onclick="showSection(0)">Аналитика сценария<span class="wf-nav-cnt">2/2</span></button>
+<span class="wf-nav__grow"></span><input class="wf-nav-search" type="search" placeholder="Найти состояние · Ctrl+K" aria-label="Найти состояние" oninput="searchStates(this.value)" />
+<span class="wf-nav-seg" role="group" aria-label="Показывать состояния"><button type="button" data-flt="review" onclick="setNavFilter('review')">На рецензии</button><button type="button" data-flt="accepted" onclick="setNavFilter('accepted')">Приняты</button><button type="button" data-flt="all" onclick="setNavFilter('all')">Все</button></span>
+<button type="button" onclick="showState(this,'docs')">Пояснения</button>
+<span class="wf-nav-sep"></span>
+<button type="button" onclick="toggleTheme(this)">Dark</button>
+<button type="button" onclick="toggleDensity(this)">Compact</button></div>
+<div class="wf-nav__row wf-nav__states"><span class="wf-nav-grp" data-sec="0" hidden>Приняты</span>
+<button type="button" class="active" data-sec="0" data-acc="1" data-name="1.1 вопросы теста: строка сценария аналитика сценария sim-questions" hidden onclick="showState(this,'sim-questions')"><span class="wf-nav-found">Аналитика сценария · </span><span class="wf-nav-num">1.1</span>Вопросы теста: строка сценария<span class="wf-nav-ok" title="Принято 2026-10-08"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button>
+<button type="button" data-sec="0" data-acc="1" data-name="1.2 страница сценария аналитика сценария sim-question" hidden onclick="showState(this,'sim-question')"><span class="wf-nav-found">Аналитика сценария · </span><span class="wf-nav-num">1.2</span>Страница сценария<span class="wf-nav-ok" title="Принято 2026-10-08"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button><span class="wf-nav-empty" hidden>Нет состояний: в этом разделе или в поиске таких нет</span></div>
+<div class="wf-nav__pre"><div class="wf-pre" data-for="sim-questions"><div class="wf-pre__head"><b>1.1 Вопросы теста: строка сценария</b><span>Шаг пути 2 из 3: Найти сценарий среди вопросов</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Сравнить сценарий с прочими вопросами теста по тем же мерам.</dd><dt>Откуда</dt><dd>«Аналитика» → тест → «Вопросы теста».</dd><dt>Что делает здесь</dt><dd>Читает в строке сценария исходы прогонов вместо распределения ответов, трудность — среднюю долю цены; кликает строку.</dd><dt>Куда дальше</dt><dd><a href="?state=sim-question" onclick="showState(null,'sim-question');return false">1.2 Страница сценария</a> — страница сценария.</dd><dt>Основание</dt><dd>Э5б плана (plan-tests.md); таблица — эскиз prd66-item-quality.html</dd></dl></div>
+<div class="wf-pre" data-for="sim-question" hidden><div class="wf-pre__head"><b>1.2 Страница сценария</b><span>Шаг пути 3 из 3: Разобрать сценарий</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Понять, где участники ошибаются и бросают сценарий.</dd><dt>Откуда</dt><dd><a href="?state=sim-questions" onclick="showState(null,'sim-questions');return false">1.1 Вопросы теста: строка сценария</a> → строка сценария.</dd><dt>Что делает здесь</dt><dd>Читает плитки и исходы; в «По сценам» ищет узкое место; в «Типичных ошибках» — частые неверные значения и команды; на карте промахов выбирает сцену в рейле.</dd><dt>Куда дальше</dt><dd>«Открыть вопрос в теме» — ящик вопроса; «Предыдущий» и «Следующий» — соседние вопросы; крошки — назад.</dd><dt>Основание</dt><dd>Э5б плана; расчёт — server/services/analytics/simulation-stats.ts</dd></dl></div><button type="button" class="wf-pre__toggle" onclick="togglePre(this)">Свернуть контекст</button></div>
+</nav>
 
 
     <!-- Шапка уровня теста (Э2): крошки, название, объём; кнопки «Прохождения теста» больше нет —
@@ -392,7 +493,8 @@
       </div>
     </template>
 
-    <div id="wf-sim-questions" class="wf-state active" data-tab="items">
+    <!-- 1.1 Вопросы теста: строка сценария -->
+<div id="wf-sim-questions" class="wf-state active" data-tab="items">
       <div class="ou-shell">
         <div class="ou-shell__side" data-wf-side></div>
         <header class="ou-shell__header" data-wf-header></header>
@@ -580,7 +682,8 @@
       </div>
     </div>
 
-    <div id="wf-sim-question" class="wf-state" data-tab="items">
+    <!-- 1.2 Страница сценария -->
+<div id="wf-sim-question" class="wf-state" data-tab="items">
       <div class="ou-shell">
         <div class="ou-shell__side" data-wf-side></div>
         <header class="ou-shell__header" data-wf-header></header>
@@ -683,7 +786,7 @@
             <div class="ou-card ou-card--outlined">
               <div class="ou-card__body ou-stack ou-stack--gap-1 ou-stack--ai-center">
                 <span class="ou-text ou-text--display-s ou-text--w-bold">4,2</span>
-                <span class="ou-text ou-text--body-s ou-text--tone-muted"><span class="ou-tip" data-placement="bottom" tabindex="0">Промахов на прогон&#8288;<svg class="wf-tip-ico" width="12" height="12" aria-hidden="true"><use href="#i-info" /></svg><span class="ou-tip__bubble ou-tip__bubble--wrap wf-tip-wide">Щелчки мимо действий экрана в среднем на прогон. Где их больше всего — в разборе по сценам и на карте промахов.</span></span></span>
+                <span class="ou-text ou-text--body-s ou-text--tone-muted"><span class="ou-tip" data-placement="bottom" tabindex="0">Промахов на прогон&#8288;<svg class="wf-tip-ico" width="12" height="12" aria-hidden="true"><use href="#i-info" /></svg><span class="ou-tip__bubble ou-tip__bubble--wrap wf-tip-wide">Клики мимо действий экрана в среднем на прогон. Где их больше всего — в разборе по сценам и на карте промахов.</span></span></span>
                 <span class="ou-text ou-text--body-xs ou-text--tone-subtle">медиана 3 · больше всего в «Карточке документа»</span>
               </div>
             </div>
@@ -932,7 +1035,7 @@
             <header class="ou-card__header">
               <div class="ou-card__heading">
                 <h2 class="ou-card__title">Карта промахов</h2>
-                <p class="ou-card__subtitle">Где щёлкали мимо действий экрана · 601 промах в 196 прогонах</p>
+                <p class="ou-card__subtitle">Где кликали мимо действий экрана · 601 промах в 196 прогонах</p>
               </div>
             </header>
             <div class="ou-card__body">
@@ -948,9 +1051,12 @@
         </main>
       </div>
     </div>
-
-    <div id="wf-sim-docs" class="wf-state">
-      <div class="wf-doc ou-stack ou-stack--gap-4">
+<div id="wf-docs" class="wf-state"><div class="wf-docs"><section class="wf-preamble"><h2>Сценарий в аналитике теста: задача и путь</h2>
+<p>Автор или аналитик видит сценарий в той же таблице «Вопросы теста», что и прочие вопросы, и разбирает его на отдельной странице. Источник прогонов — веб, телеметрия пакета и выгрузка LMS. Карточки состояний — <code>docs/specs/sim-scenario/analytics-screens.md</code>. Путь:</p>
+<ol><li><b>Открыть аналитику теста</b> — «Аналитика» → тест → вкладка «Вопросы теста».</li><li><b>Найти сценарий среди вопросов</b> — Строка сценария стоит в общей таблице вопросов с теми же колонками. Разделы эскиза: «Аналитика сценария».</li><li><b>Разобрать сценарий</b> — Страница сценария: плитки, исходы, сцены, типичные ошибки и карта промахов. Разделы эскиза: «Аналитика сценария».</li></ol>
+<h3>Аналитика сценария</h3><p class="wf-pre__sec">Сценарий в аналитике теста: строка в «Вопросах теста» и страница сценария.</p><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>1.1 Вопросы теста: строка сценария</b><span>Шаг пути 2 из 3: Найти сценарий среди вопросов</span><a href="?state=sim-questions" onclick="showState(null,'sim-questions');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Сравнить сценарий с прочими вопросами теста по тем же мерам.</dd><dt>Откуда</dt><dd>«Аналитика» → тест → «Вопросы теста».</dd><dt>Что делает здесь</dt><dd>Читает в строке сценария исходы прогонов вместо распределения ответов, трудность — среднюю долю цены; кликает строку.</dd><dt>Куда дальше</dt><dd><a href="?state=sim-question" onclick="showState(null,'sim-question');return false">1.2 Страница сценария</a> — страница сценария.</dd><dt>Основание</dt><dd>Э5б плана (plan-tests.md); таблица — эскиз prd66-item-quality.html</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>1.2 Страница сценария</b><span>Шаг пути 3 из 3: Разобрать сценарий</span><a href="?state=sim-question" onclick="showState(null,'sim-question');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Понять, где участники ошибаются и бросают сценарий.</dd><dt>Откуда</dt><dd><a href="?state=sim-questions" onclick="showState(null,'sim-questions');return false">1.1 Вопросы теста: строка сценария</a> → строка сценария.</dd><dt>Что делает здесь</dt><dd>Читает плитки и исходы; в «По сценам» ищет узкое место; в «Типичных ошибках» — частые неверные значения и команды; на карте промахов выбирает сцену в рейле.</dd><dt>Куда дальше</dt><dd>«Открыть вопрос в теме» — ящик вопроса; «Предыдущий» и «Следующий» — соседние вопросы; крошки — назад.</dd><dt>Основание</dt><dd>Э5б плана; расчёт — server/services/analytics/simulation-stats.ts</dd></dl></div>
+</section>
+<div class="wf-doc ou-stack ou-stack--gap-4">
         <section class="ou-card ou-card--outlined"><div class="ou-card__body ou-stack ou-stack--gap-4">
           <h3 class="ou-text ou-text--heading-s">Пояснения — аналитика сценария (Э5б)</h3>
           <table class="tb-table">
@@ -962,7 +1068,7 @@
               <tr><td>Исходы</td><td><code>SimResult.outcome</code></td><td>Пять исходов контракта: цель достигнута, частично, цель не достигнута, вышли досрочно, время вышло</td></tr>
               <tr><td>По сценам</td><td>события <code>enter</code>, <code>miss</code>, <code>hint</code> протокола</td><td>Порядок — основной путь сценария (действия роли <code>path</code>); сцены вне пути — в конце с пометкой. «Узкое место» — сцена с наибольшей долей промахов теста; «Бросают» — сцена, где чаще всего вышли досрочно; «Частая подсказка» — доля подсказок выше 20 %</td></tr>
               <tr><td>Типичные ошибки</td><td>ловушки (<code>traps</code>), события <code>value</code> с <code>correct: false</code>, <code>blocked</code>, действия роли <code>detour</code>; с версии 4 результата — события <code>command</code> с <code>error</code></td><td>Неверные значения сгруппированы по полю и по самому значению после нормализации; показаны самые частые. Сортировка — по доле прогонов. Неверные команды консоли (К0, решения 133 и 136) — строки с ошибкой разбора, сведённые по консоли и нормализованной строке: имя команды, подкоманды, флаги по порядку объявления, аргументы, пробелы сжаты. Раскрытие ряда — исходные строки с числом участников. Нормализованная строка не хранится: её даёт разбор при переигрывании протокола. Ответы на скрытые запросы не показываются</td></tr>
-              <tr><td>Карта промахов</td><td>события <code>miss</code> с координатами сцены</td><td>Сцена — одно состояние интерфейса: скриншот и слои, видимые с её начала (меню, диалог). Промах — щелчок мимо всех действий сцены; точки всех прогонов ложатся на изображение в координатах сценария, поэтому размер экрана участника не важен. Подложка — ровно то, что было на экране в момент промаха: сервер переигрывает протокол тем же движком и знает, какие слои сцены были открыты (меню, диалоги, сообщения). Промахи при разном наборе открытых слоёв — разные состояния: у сцены всегда есть вид при входе, под ним — состояния с другими слоями, где промахивались («+ «Ошибка сохранения»»). Значения, введённые в поля, у каждого участника свои и на общей подложке не рисуются. Слева — рейл всех сцен: основной путь по порядку, затем вне его; у сцены — число промахов, «нет» — промахов не было. Открыта сцена с наибольшим числом промахов</td></tr>
+              <tr><td>Карта промахов</td><td>события <code>miss</code> с координатами сцены</td><td>Сцена — одно состояние интерфейса: скриншот и слои, видимые с её начала (меню, диалог). Промах — клик мимо всех действий сцены; точки всех прогонов ложатся на изображение в координатах сценария, поэтому размер экрана участника не важен. Подложка — ровно то, что было на экране в момент промаха: сервер переигрывает протокол тем же движком и знает, какие слои сцены были открыты (меню, диалоги, сообщения). Промахи при разном наборе открытых слоёв — разные состояния: у сцены всегда есть вид при входе, под ним — состояния с другими слоями, где промахивались («+ «Ошибка сохранения»»). Значения, введённые в поля, у каждого участника свои и на общей подложке не рисуются. Слева — рейл всех сцен: основной путь по порядку, затем вне его; у сцены — число промахов, «нет» — промахов не было. Открыта сцена с наибольшим числом промахов</td></tr>
               <tr><td>Аналитика банка</td><td>экспозиция и медиана времени (PRD-55 FR-31 — FR-32)</td><td>Сценарий стоит в таблицах банка как прочие вопросы; отдельного экрана не нужно</td></tr>
             </tbody>
           </table>
@@ -987,7 +1093,10 @@
           </table>
         </div></section>
       </div>
-    </div>
+</div></div>
+
+
+    
 
     <script>
       (function () {
@@ -1039,5 +1148,109 @@
         btn.classList.toggle('active', compact);
       };
     </script>
-  </body>
+  <script>
+  (function () {
+    function navOffset() {
+      var nav = document.querySelector('.wf-nav');
+      if (nav) document.body.style.setProperty('--wf-nav-offset', nav.offsetHeight + 'px');
+    }
+    window.addEventListener('resize', navOffset);
+    document.addEventListener('DOMContentLoaded', function () {
+      navOffset();
+      var want = new URLSearchParams(location.search).get('state');
+      var cur = document.querySelector('.wf-state.active');
+      showState(null, want || (cur ? cur.id.slice(3) : 'docs'));
+      if (new URLSearchParams(location.search).get('theme') === 'dark') toggleTheme(null);
+    });
+  }());
+  function navStates() { return document.querySelectorAll('.wf-nav__states button'); }
+  // Which states the row shows: the active section, narrowed by the status filter; a search looks through everything.
+  var navFilter = 'review';
+  try { navFilter = localStorage.getItem('wf-nav-filter') || 'review'; } catch (err) { /* storage is blocked */ }
+  function refreshNav() {
+    var nav = document.querySelector('.wf-nav');
+    var search = document.querySelector('.wf-nav-search');
+    var words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    var cur = document.querySelector('.wf-nav-sec.active');
+    var idx = String(Array.prototype.indexOf.call(document.querySelectorAll('.wf-nav-sec'), cur));
+    var shown = 0;
+    nav.classList.toggle('is-searching', words.length > 0);
+    navStates().forEach(function (b) {
+      var hit;
+      if (words.length) {
+        var name = b.getAttribute('data-name');
+        hit = words.every(function (w) { return name.indexOf(w) >= 0; });
+      } else {
+        hit = b.getAttribute('data-sec') === idx && (navFilter === 'all' || (navFilter === 'accepted') === b.hasAttribute('data-acc'));
+      }
+      b.hidden = !hit;
+      if (hit) shown += 1;
+    });
+    document.querySelectorAll('.wf-nav-grp').forEach(function (g) { g.hidden = words.length > 0 || navFilter !== 'all' || g.getAttribute('data-sec') !== idx; });
+    document.querySelectorAll('.wf-nav-seg button').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-flt') === navFilter); });
+    document.querySelector('.wf-nav-empty').hidden = shown > 0;
+    document.body.style.setProperty('--wf-nav-offset', nav.offsetHeight + 'px');
+  }
+  window.setNavFilter = function setNavFilter(value, keep) {
+    navFilter = value;
+    if (keep !== false) { try { localStorage.setItem('wf-nav-filter', value); } catch (err) { /* storage is blocked */ } }
+    refreshNav();
+  };
+  window.showSection = function showSection(i) {
+    var search = document.querySelector('.wf-nav-search');
+    if (search && search.value) search.value = '';
+    document.querySelectorAll('.wf-nav-sec').forEach(function (b, k) { b.classList.toggle('active', k === i); });
+    refreshNav();
+  };
+  window.searchStates = function searchStates() { refreshNav(); };
+  document.addEventListener('keydown', function (e) {
+    var search = document.querySelector('.wf-nav-search');
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'л')) { e.preventDefault(); search.focus(); search.select(); }
+    if (e.key === 'Escape' && document.activeElement === search) { search.value = ''; searchStates(''); search.blur(); }
+  });
+  window.showState = function showState(btn, id) {
+    var target = document.getElementById('wf-' + id);
+    if (!target) return;
+    document.querySelectorAll('.wf-state').forEach(function (el) { el.classList.toggle('active', el === target); });
+    var own = null;
+    document.querySelectorAll('.wf-nav button[onclick*="showState"]').forEach(function (b) {
+      var on = btn ? b === btn : (b.getAttribute('onclick') || '').indexOf("'" + id + "'") >= 0;
+      b.classList.toggle('active', on);
+      if (on && b.hasAttribute('data-sec')) own = b;
+    });
+    // Opened by address or found by search: the state's own section becomes the active one.
+    var search = document.querySelector('.wf-nav-search');
+    if (own && navFilter !== 'all' && (navFilter === 'accepted') !== own.hasAttribute('data-acc')) navFilter = 'all';
+    if (own && !(search && search.value)) showSection(Number(own.getAttribute('data-sec')));
+    else if (own && btn) { var sec = Number(own.getAttribute('data-sec')); search.value = ''; searchStates(''); showSection(sec); }
+    try { history.replaceState(null, '', '?state=' + id + location.hash); } catch (err) { /* file: or sandbox */ }
+    document.querySelectorAll('.wf-nav__pre .wf-pre').forEach(function (p) { p.hidden = p.getAttribute('data-for') !== id; });
+    var nav = document.querySelector('.wf-nav');
+    if (nav) document.body.style.setProperty('--wf-nav-offset', nav.offsetHeight + 'px');
+    window.scrollTo(0, 0);
+  };
+  // The preamble folds to its title line; the choice is kept in the browser.
+  window.togglePre = function togglePre(btn) {
+    var nav = document.querySelector('.wf-nav');
+    var folded = nav.classList.toggle('is-pre-folded');
+    if (btn) btn.textContent = folded ? 'Развернуть контекст' : 'Свернуть контекст';
+    try { localStorage.setItem('wf-pre-folded', folded ? '1' : ''); } catch (err) { /* storage is blocked */ }
+    document.body.style.setProperty('--wf-nav-offset', nav.offsetHeight + 'px');
+  };
+  try { if (localStorage.getItem('wf-pre-folded')) document.addEventListener('DOMContentLoaded', function () { togglePre(document.querySelector('.wf-pre__toggle')); }); } catch (err) { /* storage is blocked */ }
+  window.toggleTheme = function toggleTheme(btn) {
+    var dark = document.body.classList.toggle('ou--dark');
+    document.body.classList.toggle('ou--light', !dark);
+    document.documentElement.classList.toggle('dark', dark);
+    document.documentElement.classList.toggle('light', !dark);
+    if (btn) { btn.textContent = dark ? 'Light' : 'Dark'; btn.classList.toggle('active', dark); }
+  };
+  window.toggleDensity = function toggleDensity(btn) {
+    var compact = document.body.classList.toggle('ou--compact');
+    document.body.classList.toggle('ou--normal', !compact);
+    btn.textContent = compact ? 'Normal' : 'Compact';
+    btn.classList.toggle('active', compact);
+  };
+</script>
+</body>
 </html>
