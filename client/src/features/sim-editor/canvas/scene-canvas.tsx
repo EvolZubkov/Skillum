@@ -847,6 +847,13 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
     const own = selected && single?.kind === "element" && hasHandles(scene, single) ? <span style={boxStyle(f)}>{handles(f)}</span> : null;
     const host = scrollers.get(el.id);
     if (host) {
+      // The selected scrolling element carries its tag above the frame, outside the frame's clip (card 18.2).
+      const ownScroll = own ? (
+        <span style={boxStyle(f)}>
+          <span className="tb-simed-zone__tag"><Tag tone="accent" size="s">{`${el.id} · прокрутка`}</Tag></span>
+          {handles(f)}
+        </span>
+      ) : null;
       return (
         <Fragment key={el.id}>
           <ScrollFrame
@@ -858,7 +865,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
             ghost={selected && !panoShown}
             onScroll={panoShown ? undefined : (pos) => setSview((v) => scrollView(v, sceneId, host, pos))}
           />
-          {own}
+          {ownScroll}
         </Fragment>
       );
     }
@@ -1038,8 +1045,9 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
   // The scroll of the selected element, or of the element the selected zone lies in, under the canvas (card 18.2).
   const capHost = panoShown ? undefined : single?.kind === "element" ? scrollers.get(single.id) : singleZone?.in !== undefined ? scrollers.get(singleZone.in) : undefined;
   const capY = capHost?.el.scroll === "y";
+  // It stands in the row of the scene's summary, right after it, as in the sketch.
   const scrollCaption = capHost ? (
-    <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
+    <span className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
       <Icon name={capY ? "arrow-down-up" : "arrow-left-right"} size={14} />
       <Text variant="body-s" tone="muted">{`Прокрутка «${capHost.el.id}»: ${positionText(capHost)}`}</Text>
       <IconButton
@@ -1053,7 +1061,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
       <Button variant="ghost" size="s" leadingIcon={<Icon name={capY ? "unfold-vertical" : "unfold-horizontal"} />} onClick={() => setPanoEl(capHost.el.id)}>
         Развернуть панораму
       </Button>
-    </div>
+    </span>
   ) : null;
 
   // The panorama laid whole (card 18.5): the seams of its tiles and the frame of what the canvas shows.
@@ -1223,8 +1231,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
           </div>
         )}
       </div>
-      {scrollCaption}
-      <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
+      <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2 ou-stack--wrap">
         {panoHost ? (
           <Text variant="body-s" tone="muted">
             {`Панорама ${panoHost.pano.w} × ${panoHost.pano.h} · плиток ${panoHost.pano.tiles.length} · рамкой отмечено, что видно на холсте · зоны рисуются здесь в координатах панорамы`}
@@ -1234,6 +1241,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
             {caption.title} · <span className="ou-text ou-text--mono-s">{caption.id}</span>{caption.rest}
           </Text>
         )}
+        {scrollCaption}
         {p.pipette ? <><span className="ou-grow" /><Text variant="body-s" tone="muted">{PIPETTE_STATUS}</Text></>
           : p.note && <><span className="ou-grow" /><Text variant="body-s" tone="muted" role="status">{p.note}</Text></>}
       </div>

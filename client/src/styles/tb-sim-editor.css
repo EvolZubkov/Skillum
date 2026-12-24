@@ -100,7 +100,8 @@
 .tb-simed-scroll.is-hidden-el { opacity: .45; outline: 2px dashed var(--ou-fg-muted); }
 .tb-simed-scroll.is-droptarget { outline: 2px dashed var(--ou-accent-default); outline-offset: -1px; }
 .tb-simed-scroll__tile { display: block; pointer-events: none; }
-.tb-simed-scroll__ghost { opacity: .3; pointer-events: none; }
+/* The panorama beyond the frame of the selected element: pale, with a dashed outline of its full extent (card 18.2). */
+.tb-simed-scroll__ghost { opacity: .3; pointer-events: none; outline: 2px dashed var(--ou-fg-muted); }
 .tb-simed-scroll__bar { position: absolute; z-index: 1; background: #eef0f3; cursor: pointer; }
 .tb-simed-scroll__bar--y { right: 0; top: 0; height: 100%; }
 .tb-simed-scroll__bar--x { left: 0; bottom: 0; width: 100%; }
