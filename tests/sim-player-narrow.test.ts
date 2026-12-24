@@ -3,7 +3,9 @@
  * @description The narrow-window stub of the player (`shared/sim/player`, option `narrowScreen`;
  * PLAN_sim_narrow_screen.md, task 2; player-screens.md, card 2.1 `learn-narrow`): drawn instead of the run when
  * no device of the scenario fits the window width, with «Пропустить задание» or «Вернуться к вопросу» as the host
- * allows, taken down when the window grows wide enough, and never shown without the option.
+ * allows, taken down when the window grows wide enough, and never shown without the option. A container of width 0
+ * makes the player wait for the first real measure, neither stub nor run (PLAN_sim_narrow_screen.md, section 7, Н-16 —
+ * Н-18).
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { mountPlayer, type MountedPlayer, type PlayerOptions } from "@shared/sim/player";
@@ -15,7 +17,33 @@ let mounted: MountedPlayer | null = null;
 let root: HTMLElement;
 let size = { w: 390, h: 844 };
 
+/** A controllable `ResizeObserver`: remembers its callback and targets, {@link fire} calls it. */
+class FakeResizeObserver {
+  static all: FakeResizeObserver[] = [];
+  targets: Element[] = [];
+  disconnected = false;
+  constructor(private readonly cb: ResizeObserverCallback) {
+    FakeResizeObserver.all.push(this);
+  }
+  observe(target: Element): void {
+    this.targets.push(target);
+  }
+  unobserve(): void {}
+  disconnect(): void {
+    this.disconnected = true;
+  }
+}
+
+/** Tell every live observer of the player container that its size changed. */
+function fire(): void {
+  for (const ro of FakeResizeObserver.all) {
+    if (!ro.disconnected && ro.targets.includes(root)) (ro as unknown as { cb: ResizeObserverCallback }).cb([], ro as never);
+  }
+}
+
 beforeEach(() => {
+  FakeResizeObserver.all = [];
+  vi.stubGlobal("ResizeObserver", FakeResizeObserver);
   vi.useFakeTimers();
   root = document.createElement("div");
   root.getBoundingClientRect = () =>
@@ -29,6 +57,7 @@ afterEach(() => {
   mounted = null;
   root.remove();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 const $ = (sel: string) => root.querySelector<HTMLElement>(sel);
@@ -103,12 +132,6 @@ describe("заглушка узкого экрана", () => {
     expect($(".ou-empty")).toBeNull();
   });
 
-  it("ширина не измерена — заглушки нет", () => {
-    size = { w: 0, h: 0 };
-    const p = mount({ narrowScreen: {} });
-    expect(p.run).not.toBeNull();
-    expect($(".ou-empty")).toBeNull();
-  });
 
   it("окно развернули под заглушкой — заглушка снята, прогон начат один раз", () => {
     const p = mount({ narrowScreen: {} });
@@ -138,5 +161,105 @@ describe("заглушка узкого экрана", () => {
     mounted = mountPlayer(root, { scenario: { version: 99 } as never, mediaUrl: (f) => f, narrowScreen: {} });
     expect(root.textContent).toContain("Задание недоступно");
     expect($(".ou-empty")).toBeNull();
+  });
+});
+
+describe("ширина 0: ждать замера (Н-16 — Н-18)", () => {
+  it("ширина 0 — ни заглушки, ни прогона, хост ничего не получает", () => {
+    size = { w: 0, h: 0 };
+    const onFinish = vi.fn();
+    const onClose = vi.fn();
+    const p = mount({ narrowScreen: {}, onFinish, onClose });
+    expect($(".tbsim--narrow")).toBeNull();
+    expect($(".tbsim__bar")).toBeNull();
+    expect(p.run).toBeNull();
+    vi.advanceTimersByTime(10_000);
+    expect(onFinish).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("контейнер получил 390 px — заглушка с настоящей шириной", () => {
+    size = { w: 0, h: 0 };
+    const p = mount({ narrowScreen: {} });
+    size = { w: 390, h: 844 };
+    fire();
+    expect($(".ou-empty__desc")!.textContent).toContain("сейчас 390 px");
+    expect(p.run).toBeNull();
+  });
+
+  it("контейнер получил 1600 px — прогон начат один раз", () => {
+    size = { w: 0, h: 0 };
+    const p = mount({ narrowScreen: {} });
+    size = { w: 1600, h: 900 };
+    fire();
+    expect(p.run).not.toBeNull();
+    const run = p.run;
+    fire();
+    resize(1700, 900);
+    expect(p.run).toBe(run);
+    expect(root.querySelectorAll(".tbsim__bar")).toHaveLength(1);
+    expect($(".ou-empty")).toBeNull();
+  });
+
+  it("рамку расширили — хватает resize окна, без наблюдателя", () => {
+    size = { w: 0, h: 0 };
+    const p = mount({ narrowScreen: {} });
+    resize(1600, 900);
+    expect(p.run).not.toBeNull();
+    expect(root.querySelectorAll(".tbsim__bar")).toHaveLength(1);
+  });
+
+  it("сигнал при ширине 0 — ожидание продолжается", () => {
+    size = { w: 0, h: 0 };
+    const p = mount({ narrowScreen: {} });
+    fire();
+    resize(0, 0);
+    expect(p.run).toBeNull();
+    expect(root.children).toHaveLength(0);
+  });
+
+  it("под заглушкой ширина стала 0 — заглушка остаётся", () => {
+    const p = mount({ narrowScreen: {} });
+    size = { w: 0, h: 0 };
+    fire();
+    expect($(".ou-empty__desc")!.textContent).toContain("сейчас 390 px");
+    expect(p.run).toBeNull();
+  });
+
+  it("под заглушкой контейнер расширился без resize окна — прогон", () => {
+    const p = mount({ narrowScreen: {} });
+    size = { w: 1600, h: 900 };
+    fire();
+    expect($(".ou-empty")).toBeNull();
+    expect(p.run).not.toBeNull();
+  });
+
+  it("destroy в ожидании отключает наблюдатель и слушатель", () => {
+    size = { w: 0, h: 0 };
+    const p = mount({ narrowScreen: {} });
+    p.destroy();
+    mounted = null;
+    expect(FakeResizeObserver.all.every((ro) => ro.disconnected)).toBe(true);
+    size = { w: 1600, h: 900 };
+    fire();
+    resize(1600, 900);
+    expect(root.children).toHaveLength(0);
+    expect(p.run).toBeNull();
+  });
+
+  it("без опции narrowScreen ширина 0 играется сразу, как раньше", () => {
+    size = { w: 0, h: 0 };
+    const p = mount();
+    expect(p.run).not.toBeNull();
+    expect($(".tbsim__bar")).not.toBeNull();
+  });
+
+  it("без ResizeObserver в среде ожидание будит resize окна", () => {
+    vi.stubGlobal("ResizeObserver", undefined);
+    size = { w: 0, h: 0 };
+    const p = mount({ narrowScreen: {} });
+    expect(p.run).toBeNull();
+    resize(1600, 900);
+    expect(p.run).not.toBeNull();
   });
 });
