@@ -191,7 +191,7 @@ function runState(o) {
   const bar = `<div class="wf-runplayer__bar">${txt(o.task ?? TASK, 'body-s')}${grow}${row(`${ic('clock', 16)}${txt(o.clock ?? '0:52', 'body-s w-semibold')}`)}${o.research ? btn('Я закончил', { s: 's', icon: 'flag' }) : ''}${btn('Выйти досрочно', { v: 'ghost', s: 's', icon: 'log-out' })}</div>`;
   const player = `<div class="wf-runplayer">${bar}<div class="wf-runplayer__stage wf-simed__view">${canvas(o.scene, { zones: false, ...(o.canvasOpts ?? {}), extra: values(o.scene, vals) + (o.canvasOpts?.extra ?? '') + (o.extra ?? '') })}</div></div>`;
   const prot = grid(['Время', 'Действие', 'Способ', 'Цена'], (o.protocolRows ?? protocol(o.rows)).map(([a, b, c, d, e]) => [a, row(b + c, 'ou-stack--wrap'), d, e]), { center: [0, 3] });
-  const right = `${o.result ?? ''}${row(`<h2 class="ou-text ou-text--heading-s">Протокол</h2>${grow}${txt(`действий ${o.actions ?? Math.max(0, o.rows - 2)}`, 'body-s tone-muted')}${ibtn('file-spreadsheet', 'Выгрузить протокол в Excel', { s: 'm' })}`)}${prot}<div class="ou-lgrid ou-lgrid--cols-3 ou-lgrid--gap-1">${kpi('время', o.clock ?? '0:52')}${kpi('промахов', o.misses ?? '1')}${kpi('подсказок', '0')}</div>`;
+  const right = `${o.result ?? ''}${row(`<h2 class="ou-text ou-text--heading-s">Протокол</h2>${grow}${txt(`действий ${o.actions ?? Math.max(0, o.rows - 2)}`, 'body-s tone-muted')}${ibtn('file-spreadsheet', 'Выгрузить протокол в Excel', { s: 'm' })}`)}${prot}<div class="ou-lgrid ou-lgrid--cols-3 ou-lgrid--gap-1">${kpi('время', o.clock ?? '0:52')}${kpi('промахов', o.misses ?? '1')}${kpi('подсказок', o.hints ?? '0')}</div>`;
   return `<div id="wf-${o.id}" class="wf-state"><div class="wf-simed">${head}<div class="wf-simed__body wf-simed__body--run"><section class="wf-simed__center">${player}</section><aside class="wf-simed__right">${right}</aside></div></div></div>`;
 }
 
@@ -3180,7 +3180,8 @@ ${ff('Открытие и закрытие', txt('Правый клик — 1; S
   }));
   const hintBox = `<div class="tb-simed-runhint" style="${box(...PANO.frame)}" aria-hidden="true"></div><div class="tb-simed-runhint__bubble" style="${box(1430, PANO.frame[1], 460, 220)}"><b>Подсказка</b><span>${SZONES[0].hint}. Строка ниже — прокрутите список</span></div>`;
   add('run-scroll-hint', 'Ш10', 'прогон: подсказка к строке за прокруткой', runState({
-    id: 'run-scroll-hint', scene: SCN, vals: {}, clock: '0:34', actions: 8, misses: '3',
+    // Misses and the hint are not actions (`isRunAction`): four steps of the path and «Поиск»; two misses in the rows (card 18.13).
+    id: 'run-scroll-hint', scene: SCN, vals: {}, clock: '0:34', actions: 5, misses: '2', hints: '1',
     protocolRows: [...RUN_ROWS.slice(0, 5), ['0:19', 'Мимо зон', tag('промах', 'error'), 'мышь', '1'], ['0:24', '«Поиск»', tag('лишний шаг', 'neutral'), 'мышь', '1'], ['0:30', 'Мимо зон', tag('промах', 'error'), 'мышь', '1'], ['0:30', 'Подсказка', tag('подсказка', 'warning'), '', '']],
     canvasOpts: scrollCanvas(0, { zones: false }), extra: hintBox,
   }));
