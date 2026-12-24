@@ -158,7 +158,10 @@ export function checkDescription(description: unknown): DescriptionCheck {
 
 type SchemaObj = Record<string, unknown>;
 
-const DOC = schema as unknown as SchemaDoc & { properties: Record<string, SchemaObj>; $defs: Record<string, SchemaObj> };
+const DOC = schema as unknown as SchemaDoc & {
+  properties: Record<string, SchemaObj>;
+  $defs: Record<string, SchemaObj>;
+};
 
 /** The branches of `$defs.event.oneOf`. */
 const EVENT_BRANCHES = DOC.$defs.event.oneOf as SchemaObj[];

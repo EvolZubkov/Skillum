@@ -45,7 +45,7 @@ function paint(px: Pixels, x: number, y: number, w: number, h: number, rgb: [num
 describe("difference", () => {
   it("одинаковые кадры не отличаются", () => {
     const d = difference(fingerprint(screen()), fingerprint(screen()));
-    expect(d).toEqual({ sameSize: true, regions: [], many: false, share: 0 });
+    expect(d).toEqual({ sameSize: true, regions: [], many: false, share: 0, bounds: null });
   });
 
   it("область отличия — прямоугольник по клеткам 8 px", () => {
@@ -84,6 +84,7 @@ describe("difference", () => {
     const d = difference(fingerprint(screen()), fingerprint(px));
     expect(d.many).toBe(true);
     expect(d.regions).toEqual([]);
+    expect(d.bounds).toEqual({ x: 0, y: 96, w: 248, h: 16 });
   });
 
   it("отличие больше четверти кадра — не кандидат; другой размер — тоже", () => {
@@ -91,13 +92,13 @@ describe("difference", () => {
     expect(big.share).toBeGreaterThan(0.25);
     expect(isCandidate(big)).toBe(false);
     const other = difference(fingerprint(screen()), fingerprint(screen(320, 208)));
-    expect(other).toEqual({ sameSize: false, regions: [], many: false, share: 1 });
+    expect(other).toEqual({ sameSize: false, regions: [], many: false, share: 1, bounds: null });
     expect(isCandidate(other)).toBe(false);
   });
 
   it("предел доли обрывает сравнение без областей", () => {
     const d = difference(fingerprint(screen()), fingerprint(paint(screen(), 0, 0, 320, 120, [0, 0, 0])), 0.25);
-    expect(d).toEqual({ sameSize: true, regions: [], many: true, share: 1 });
+    expect(d).toEqual({ sameSize: true, regions: [], many: true, share: 1, bounds: null });
   });
 
   it("край кадра, не кратный клетке, режется по кадру", () => {

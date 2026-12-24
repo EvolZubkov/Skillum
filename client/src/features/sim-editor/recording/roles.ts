@@ -1,0 +1,486 @@
+/**
+ * @module features/sim-editor/recording/roles
+ * @description The roles the analysis proposes for the frames of a recording, plan of the recording import, stage И1,
+ * task Р6 (decisions 3 and 4, cards 19.19–19.21, 19.24, 19.29, 19.38). Only roles and rectangles: the layer and the
+ * scrolled element themselves are made by stages И3 and И4.
+ *
+ * Every frame gets one role at its first visit, in the order of the pass (`./visits`); a return keeps the role of its
+ * frame. The rules, first that applies:
+ *
+ * 1. **Пропустить** — the frame has no file in the archive or is not a PNG (decision 10).
+ * 2. **Прокрутка** — a frame of a wheel series: frames shot by `scroll` right after a `wheel` of the previous visit.
+ *    The series with the frame it started on goes through the stitching core of step 10 (`media/stitch.ts`); a series
+ *    whose frames do not move is no series, and its frames are skipped (card 19.38).
+ * 3. **Новая сцена** with a report line — a window of the target reached out of the frame (`overflow`, card 19.24).
+ * 4. **Кандидат на замену** in the scene of the previous frame — a foreign window covers the frame (`obscured`): the
+ *    foreign window does not go into the scenario (card 19.24).
+ * 5. **Фрагмент на сцену** by the window — the recorder passed a `menu`, `popup` or `dialog` wholly inside the frame,
+ *    and the rest of the frame is the screen it opened over (card 19.24). A `tooltip` gives no fragment.
+ * 6. **Кандидат на замену** — the same size as an earlier scene and a difference of no more than a quarter of the frame
+ *    (decision 4, `./compare`).
+ * 7. **Фрагмент на сцену** by the dimming — outside one closed frame the frame is the previous screen darkened by one
+ *    share, inside it is new content: a window drawn inside the page (decision 3, card 19.29).
+ * 8. **Новая сцена** otherwise.
+ *
+ * Candidates and fragments belong only to scenes started earlier, of the same size; on an import into an existing
+ * scenario also to the scenes of its device, passed in by the caller.
+ */
+import { analyseSeries, type Seam } from "../media/stitch";
+import type { ScrollAxis } from "@shared/sim/contract";
+import {
+  CELL,
+  cellRegions,
+  closestScene,
+  defaultImage,
+  difference,
+  fingerprint,
+  type Difference,
+  type Fingerprint,
+  type Pixels,
+  type Rect,
+  type SceneSample,
+} from "./compare";
+import type { RecFrame, Recording } from "./schema";
+import type { Passage, Visit } from "./visits";
+
+/** A scene a frame can belong to: one the recording starts, or one of the existing scenario. */
+export type SceneRef = { kind: "new"; index: number } | { kind: "existing"; key: string };
+
+/** Where the frame of a fragment comes from (card 19.29: window, then dimming, then the difference). */
+export type FragmentSource = "window" | "dim" | "difference" | "center";
+
+/** The role of one frame. */
+export type FrameRole =
+  /** The frame starts the scene `index` of {@link Roles.scenes}. */
+  | { kind: "scene"; index: number }
+  /** The frame is another shot of an earlier scene; `difference` is from the scene's frame it is closest to. */
+  | { kind: "candidate"; scene: SceneRef; difference: Difference; obscured: boolean }
+  /** A part of the frame is a layer over an earlier scene. */
+  | { kind: "fragment"; scene: SceneRef; rect: Rect; source: FragmentSource }
+  /** The frame is part of the wheel series `series` of {@link Roles.series}. */
+  | { kind: "scroll"; series: number }
+  /** The frame does not go into the scenario. */
+  | { kind: "skip"; reason: "broken" | "no-scroll" };
+
+/** A scene of the recording. */
+export interface RecScene {
+  index: number;
+  /** The frame that starts it. */
+  first: number;
+  /** Its frames: the first, then the candidates, in the order of the pass. */
+  frames: number[];
+  /** The frame its image is taken from by default (card 19.21). */
+  image: number;
+}
+
+/** A wheel series that stitches (card 19.38). */
+export interface RecSeries {
+  index: number;
+  /** The frame the series started on: it keeps its own role. */
+  start: number;
+  /** The frames of the series after the start, in the order of the pass. */
+  frames: number[];
+  axis: ScrollAxis;
+  /** The scrolled area on the start frame. */
+  area: Rect;
+  seams: Seam[];
+  /** A seam no shift fits: the panorama has a gap. */
+  gap: boolean;
+}
+
+/** Facts for the report. */
+export type RoleNote =
+  /** A window reached out of the frame: the frame is a new scene. */
+  | { kind: "overflow"; frame: number }
+  /** The frame has no file or is not a PNG. */
+  | { kind: "broken"; frame: number }
+  /** The wheel did not move anything: the series frames are skipped. */
+  | { kind: "no-scroll"; frames: number[] };
+
+/** The result of {@link assignRoles}. */
+export interface Roles {
+  /** The role of every frame by id. */
+  roles: Map<number, FrameRole>;
+  scenes: RecScene[];
+  series: RecSeries[];
+  notes: RoleNote[];
+  /** The scene each visit shows, by visit index; null before the first scene (a skipped first frame). */
+  visitScene: (SceneRef | null)[];
+}
+
+/** An existing scene of the scenario a frame may be a candidate or a fragment of. */
+export interface ExistingScene {
+  key: string;
+  print: Fingerprint;
+  /** Its image, for the edges of a dimmed window. */
+  pixels: () => Promise<Pixels | null>;
+}
+
+/** The input of {@link assignRoles}. */
+export interface RolesInput {
+  rec: Recording;
+  passage: Passage;
+  /** The pixels of a frame, null when it has no file or does not decode. Called at most a few times a frame. */
+  pixels: (frame: number) => Promise<Pixels | null>;
+  /** The scenes of the device the frames go into, on an import into an existing scenario. */
+  existing?: readonly ExistingScene[];
+}
+
+/** Windows of the target that make a fragment (card 19.24). */
+const FRAGMENT_WINDOWS: ReadonlySet<string> = new Set(["menu", "popup", "dialog"]);
+
+/** The share of the frame small changes outside a window may cover and still leave «the rest of the frame the same». */
+const OUTSIDE_SLACK = 0.01;
+
+/** The darkening a dimmed page may have: the share of brightness left. */
+const DIM_RANGE = { min: 0.25, max: 0.92 };
+
+/** How far a channel may stray from the darkened scene and still fit, in levels. */
+const DIM_TOLERANCE = 3;
+
+/**
+ * Propose a role for every frame of a recording.
+ *
+ * @param input - The description, its pass, access to the pixels and the existing scenes.
+ * @returns Roles, scenes, wheel series, the scene of every visit and the report facts.
+ */
+export async function assignRoles(input: RolesInput): Promise<Roles> {
+  const { rec, passage } = input;
+  const frames = new Map(rec.frames.map((f) => [f.id, f]));
+  const roles = new Map<number, FrameRole>();
+  const scenes: RecScene[] = [];
+  const series: RecSeries[] = [];
+  const notes: RoleNote[] = [];
+  const visitScene: (SceneRef | null)[] = [];
+  const prints = new Map<number, Fingerprint | null>();
+
+  const printOf = async (id: number): Promise<Fingerprint | null> => {
+    if (!prints.has(id)) {
+      const px = await input.pixels(id);
+      prints.set(id, px ? fingerprint(px) : null);
+    }
+    return prints.get(id)!;
+  };
+  const sceneOfRole = (role: FrameRole | undefined): SceneRef | null => {
+    if (!role) return null;
+    if (role.kind === "scene") return { kind: "new", index: role.index };
+    if (role.kind === "candidate" || role.kind === "fragment") return role.scene;
+    if (role.kind === "scroll") return sceneOfRole(roles.get(series[role.series].start));
+    return null;
+  };
+  const scrollOf = await scrollSeries(input, frames, notes, series);
+
+  for (const v of passage.visits) {
+    if (v.first) roles.set(v.frame, await roleOf(v));
+    const scene = sceneOfRole(roles.get(v.frame));
+    visitScene.push(scene ?? (v.index > 0 ? visitScene[v.index - 1] : null));
+  }
+  chooseImages(rec, scenes);
+  return { roles, scenes, series, notes, visitScene };
+
+  /** The role of a frame at its first visit. */
+  async function roleOf(v: Visit): Promise<FrameRole> {
+    const frame = frames.get(v.frame)!;
+    const print = await printOf(v.frame);
+    if (!print) {
+      notes.push({ kind: "broken", frame: v.frame });
+      return { kind: "skip", reason: "broken" };
+    }
+    const inSeries = scrollOf.get(v.frame);
+    if (inSeries !== undefined) {
+      if (inSeries === null) return { kind: "skip", reason: "no-scroll" };
+      return { kind: "scroll", series: inSeries };
+    }
+    if (frame.overflow) {
+      notes.push({ kind: "overflow", frame: v.frame });
+      return newScene(frame);
+    }
+
+    const before = previousScreen(v);
+    if (frame.obscured.length && before && before.print && sameSize(before.print, print)) {
+      const ref = before.scene;
+      if (ref.kind === "new") scenes[ref.index].frames.push(v.frame);
+      return { kind: "candidate", scene: ref, difference: difference(before.print, print), obscured: true };
+    }
+    if (before && before.print) {
+      const win = windowFragment(frame, before.print, print);
+      if (win) return { kind: "fragment", scene: before.scene, rect: win, source: "window" };
+    }
+
+    const samples: SceneSample<SceneRef>[] = [];
+    for (const s of scenes) {
+      const ps = (await Promise.all(s.frames.map(printOf))).filter((p): p is Fingerprint => p !== null);
+      samples.push({ key: { kind: "new", index: s.index }, prints: ps });
+    }
+    for (const e of input.existing ?? []) samples.push({ key: { kind: "existing", key: e.key }, prints: [e.print] });
+    const close = closestScene(print, samples);
+    if (close) {
+      if (close.key.kind === "new") scenes[close.key.index].frames.push(v.frame);
+      return { kind: "candidate", scene: close.key, difference: close.difference, obscured: false };
+    }
+
+    if (before && before.print && sameSize(before.print, print)) {
+      const dim = dimmedWindow(before.print, print);
+      if (dim) {
+        const behind = await before.pixels();
+        const own = await input.pixels(v.frame);
+        const rect = behind && own ? refineDimmed(behind, own, dim.box, dim.k) : dim.box;
+        return { kind: "fragment", scene: before.scene, rect, source: "dim" };
+      }
+    }
+    return newScene(frame);
+  }
+
+  /** Start a scene with this frame. */
+  function newScene(frame: RecFrame): FrameRole {
+    const index = scenes.length;
+    scenes.push({ index, first: frame.id, frames: [frame.id], image: frame.id });
+    return { kind: "scene", index };
+  }
+
+  /**
+   * The screen before a visit: the scene the nearest earlier visit showed, and the frame to compare with — the frame of
+   * that visit when it is the scene's own shot, else the scene's first frame.
+   */
+  function previousScreen(
+    v: Visit,
+  ): { scene: SceneRef; print: Fingerprint | null; pixels: () => Promise<Pixels | null> } | null {
+    for (let i = v.index - 1; i >= 0; i--) {
+      const scene = visitScene[i];
+      if (!scene) continue;
+      const prevFrame = passage.visits[i].frame;
+      const role = roles.get(prevFrame);
+      if (scene.kind === "existing") {
+        const e = (input.existing ?? []).find((x) => x.key === scene.key)!;
+        if (role?.kind === "candidate") {
+          return { scene, print: prints.get(prevFrame) ?? null, pixels: () => input.pixels(prevFrame) };
+        }
+        return { scene, print: e.print, pixels: e.pixels };
+      }
+      const own = role?.kind === "scene" || role?.kind === "candidate";
+      const id = own ? prevFrame : scenes[scene.index].first;
+      return { scene, print: prints.get(id) ?? null, pixels: () => input.pixels(id) };
+    }
+    return null;
+  }
+}
+
+/**
+ * Set the default image of each scene (card 19.21). {@link assignRoles} calls it; a caller that changes the frames of
+ * a scene recomputes the image the same way.
+ *
+ * @param rec - The description.
+ * @param scenes - The scenes; their `image` is set.
+ */
+export function chooseImages(rec: Recording, scenes: RecScene[]): void {
+  const frames = new Map(rec.frames.map((f) => [f.id, f]));
+  for (const s of scenes) s.image = defaultImage(s.frames.map((id) => frames.get(id)!));
+}
+
+/** Whether two fingerprints are of frames of one size. */
+function sameSize(a: Fingerprint, b: Fingerprint): boolean {
+  return a.width === b.width && a.height === b.height;
+}
+
+/**
+ * Find the wheel series of a recording and stitch-check them.
+ *
+ * @param input - The input of the analysis.
+ * @param frames - The frames by id.
+ * @param notes - Report facts; a series that does not move adds one.
+ * @param out - The series that stitch, filled here.
+ * @returns For every frame of a series after its start: the index of its series, or null when the series does not
+ *   move.
+ */
+async function scrollSeries(
+  input: RolesInput,
+  frames: Map<number, RecFrame>,
+  notes: RoleNote[],
+  out: RecSeries[],
+): Promise<Map<number, number | null>> {
+  const { rec, passage } = input;
+  const result = new Map<number, number | null>();
+  const isScroll = (v: Visit) =>
+    v.first &&
+    frames.get(v.frame)!.trigger === "scroll" &&
+    v.cause.kind === "action" &&
+    rec.events[v.cause.event].type === "wheel";
+  for (let i = 1; i < passage.visits.length; i++) {
+    if (!isScroll(passage.visits[i]) || isScroll(passage.visits[i - 1])) continue;
+    const start = passage.visits[i - 1].frame;
+    const run: number[] = [];
+    for (let j = i; j < passage.visits.length && isScroll(passage.visits[j]); j++) run.push(passage.visits[j].frame);
+    const px = await Promise.all([start, ...run].map(input.pixels));
+    // A frame that does not decode leaves the series; the rest is checked without it.
+    const usable = run.filter((_, k) => px[k + 1] !== null);
+    const pixels = px.filter((p): p is Pixels => p !== null);
+    const a = px[0] && usable.length ? analyseSeries(pixels) : { kind: "few" as const };
+    if (a.kind === "ok") {
+      const index = out.length;
+      out.push({
+        index,
+        start,
+        frames: usable,
+        axis: a.axis,
+        area: a.area,
+        seams: a.seams,
+        gap: a.seams.some((s) => s.gap),
+      });
+      for (const f of usable) result.set(f, index);
+    } else {
+      notes.push({ kind: "no-scroll", frames: usable });
+      for (const f of usable) result.set(f, null);
+    }
+  }
+  return result;
+}
+
+/**
+ * The rectangle of a window the recorder passed, when the frame is a fragment by it: a `menu`, `popup` or `dialog`
+ * wholly inside the frame, and outside it the frame is the screen it opened over, but for small spots (a clock).
+ *
+ * @param frame - The frame.
+ * @param behind - The fingerprint of the screen before it.
+ * @param print - The fingerprint of the frame.
+ * @returns The window rectangle, or null.
+ */
+function windowFragment(frame: RecFrame, behind: Fingerprint, print: Fingerprint): Rect | null {
+  if (!sameSize(behind, print)) return null;
+  const inside = frame.windows.filter(
+    (w) =>
+      FRAGMENT_WINDOWS.has(w.kind) &&
+      w.rect.x >= 0 &&
+      w.rect.y >= 0 &&
+      w.rect.x + w.rect.w <= frame.size.w &&
+      w.rect.y + w.rect.h <= frame.size.h &&
+      w.rect.w > 0 &&
+      w.rect.h > 0,
+  );
+  if (!inside.length) return null;
+  const d = difference(behind, print);
+  if (!d.sameSize || d.share === 0) return null;
+  // The largest window that holds the difference; small spots elsewhere are tolerated.
+  for (const w of [...inside].sort((a, b) => b.rect.w * b.rect.h - a.rect.w * a.rect.h)) {
+    const grown = { x: w.rect.x - CELL, y: w.rect.y - CELL, w: w.rect.w + 2 * CELL, h: w.rect.h + 2 * CELL };
+    const out = d.many ? Infinity : d.regions.filter((r) => !within(r, grown)).reduce((s, r) => s + r.w * r.h, 0);
+    if (out <= OUTSIDE_SLACK * frame.size.w * frame.size.h) return { ...w.rect };
+  }
+  return null;
+}
+
+/** Whether a rectangle lies inside another. */
+function within(r: Rect, box: Rect): boolean {
+  return r.x >= box.x && r.y >= box.y && r.x + r.w <= box.x + box.w && r.y + r.h <= box.y + box.h;
+}
+
+/**
+ * Find a window drawn inside the page by the dimming around it (card 19.29), at the resolution of the fingerprint.
+ *
+ * The share of brightness left, `k`, is the median of the cell ratios; a cell fits when every channel is the scene's
+ * times `k` within the tolerance. The cells that do not fit must make one region — its box is the window — and small
+ * spots elsewhere (a clock that also changed) are tolerated.
+ *
+ * @param scene - The fingerprint of the screen behind.
+ * @param print - The fingerprint of the frame.
+ * @returns The box in pixels and `k`, or null when the frame is not a dimmed copy around one window.
+ */
+export function dimmedWindow(scene: Fingerprint, print: Fingerprint): { box: Rect; k: number } | null {
+  const n = scene.cols * scene.rows;
+  const ratios: number[] = [];
+  for (let c = 0; c < n; c++) {
+    const s = scene.cells[c * 3] + scene.cells[c * 3 + 1] + scene.cells[c * 3 + 2];
+    if (s > 48) ratios.push((print.cells[c * 3] + print.cells[c * 3 + 1] + print.cells[c * 3 + 2]) / s);
+  }
+  if (ratios.length < n / 4) return null;
+  ratios.sort((a, b) => a - b);
+  const k = ratios[Math.floor(ratios.length / 2)];
+  if (k < DIM_RANGE.min || k > DIM_RANGE.max) return null;
+
+  const off = new Uint8Array(n);
+  let any = false;
+  for (let c = 0; c < n; c++) {
+    for (let ch = 0; ch < 3; ch++) {
+      if (Math.abs(print.cells[c * 3 + ch] - scene.cells[c * 3 + ch] * k) > DIM_TOLERANCE) {
+        off[c] = 1;
+        any = true;
+        break;
+      }
+    }
+  }
+  if (!any) return null;
+  const regions = cellRegions(off, scene).sort((a, b) => b.w * b.h - a.w * a.h);
+  const box = regions[0];
+  const rest = regions.slice(1).reduce((s, r) => s + r.w * r.h, 0);
+  const frameArea = scene.width * scene.height;
+  if (rest > OUTSIDE_SLACK * frameArea || box.w * box.h > 0.9 * frameArea) return null;
+  return { box, k };
+}
+
+/**
+ * Bring the box of a dimmed window to its exact edges: near each side of the box, the first line of pixels that is not
+ * the scene darkened by `k` is the window's edge.
+ *
+ * @param scene - The screen behind.
+ * @param frame - The frame.
+ * @param box - The box at the resolution of the fingerprint.
+ * @param k - The share of brightness left.
+ * @returns The window in pixels.
+ */
+export function refineDimmed(scene: Pixels, frame: Pixels, box: Rect, k: number): Rect {
+  const fits = (x: number, y: number): boolean => {
+    const i = (y * frame.width + x) * 4;
+    for (let ch = 0; ch < 3; ch++) {
+      if (Math.abs(frame.data[i + ch] - scene.data[i + ch] * k) > DIM_TOLERANCE + 1) return false;
+    }
+    return true;
+  };
+  // A line belongs to the dimmed page when nearly all its pixels across the box fit.
+  const colDim = (x: number) => lineShare(box.y, box.y + box.h, (y) => fits(x, y)) >= 0.95;
+  const rowDim = (y: number) => lineShare(box.x, box.x + box.w, (x) => fits(x, y)) >= 0.95;
+  let x0 = Math.max(0, box.x - CELL);
+  while (x0 < box.x + CELL && colDim(x0)) x0++;
+  let x1 = Math.min(frame.width, box.x + box.w + CELL);
+  while (x1 > box.x + box.w - CELL && colDim(x1 - 1)) x1--;
+  let y0 = Math.max(0, box.y - CELL);
+  while (y0 < box.y + CELL && rowDim(y0)) y0++;
+  let y1 = Math.min(frame.height, box.y + box.h + CELL);
+  while (y1 > box.y + box.h - CELL && rowDim(y1 - 1)) y1--;
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/** The share of positions from `a` to `b` (exclusive) for which `test` holds. */
+function lineShare(a: number, b: number, test: (p: number) => boolean): number {
+  if (b <= a) return 1;
+  let n = 0;
+  for (let p = a; p < b; p++) if (test(p)) n++;
+  return n / (b - a);
+}
+
+/**
+ * The frame of a fragment when the author gives a frame the role «Фрагмент на сцену» or presses «Вырезать элемент»
+ * (cards 19.29 and 19.43): the window the recorder passed; else the dimmed window; else the box of the difference from
+ * the scene's image; without a difference, the centre of the frame in a quarter of its size.
+ *
+ * @param frame - The frame.
+ * @param scene - The image of the scene the fragment goes on, its fingerprint and pixels.
+ * @param own - The pixels of the frame.
+ * @returns The rectangle and where it came from.
+ */
+export function fragmentRect(
+  frame: RecFrame,
+  scene: { print: Fingerprint; pixels: Pixels },
+  own: Pixels,
+): { rect: Rect; source: FragmentSource } {
+  const print = fingerprint(own);
+  const win = windowFragment(frame, scene.print, print);
+  if (win) return { rect: win, source: "window" };
+  if (sameSize(scene.print, print)) {
+    const dim = dimmedWindow(scene.print, print);
+    if (dim) return { rect: refineDimmed(scene.pixels, own, dim.box, dim.k), source: "dim" };
+    const d = difference(scene.print, print);
+    if (d.bounds) return { rect: d.bounds, source: "difference" };
+  }
+  const w = Math.round(own.width / 2);
+  const h = Math.round(own.height / 2);
+  return { rect: { x: Math.round((own.width - w) / 2), y: Math.round((own.height - h) / 2), w, h }, source: "center" };
+}

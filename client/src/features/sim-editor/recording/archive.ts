@@ -14,9 +14,9 @@
  *   frames (decision 10). A description that does not fit the schema is refused with its first problem (card 19.56,
  *   task Р3, `./schema`).
  *
- * The frames are not unpacked up front: {@link RecordingArchive.frame} reads one on demand. A frame named in the description but absent from the archive, or
- * whose bytes are not a PNG, is not a refusal — the import takes the recording, the frame gets the role «Пропустить»
- * and a line in the report (decision 10, cards 19.56 and 19.57).
+ * The frames are not unpacked up front: {@link RecordingArchive.frame} reads one on demand. A frame named in the
+ * description but absent from the archive, or whose bytes are not a PNG, is not a refusal — the import takes the
+ * recording, the frame gets the role «Пропустить» and a line in the report (decision 10, cards 19.56 and 19.57).
  */
 import JSZip from "jszip";
 import { checkDescription, type Recording } from "./schema";
@@ -163,7 +163,11 @@ export async function openRecording(data: Blob | ArrayBuffer | Uint8Array): Prom
   if (d.version !== RECORDING_VERSION) {
     return {
       ok: false,
-      refusal: { kind: "other-version", version: d.version, recorder: typeof d.recorder === "string" ? d.recorder : null },
+      refusal: {
+        kind: "other-version",
+        version: d.version,
+        recorder: typeof d.recorder === "string" ? d.recorder : null,
+      },
     };
   }
   // A list that is not an array is a schema error, not «no frames».

@@ -16,8 +16,8 @@
  *   dialog counts as its whole box, not as the cells that happen to differ in it.
  * - **Groups of one difference.** Frames that differ from the first frame of a scene in the same places are named
  *   together: «Кадры 4, 6, 7 … только одним: часы в углу» (card 19.35).
- * - **Default image** of a scene: its first frame, unless a foreign window covers it (`obscured`) or it shows a tooltip;
- *   then the first frame without either (card 19.21).
+ * - **Default image** of a scene: its first frame, unless a foreign window covers it (`obscured`) or it shows a
+ *   tooltip; then the first frame without either (card 19.21).
  */
 import type { Pixels } from "../fragment/cut";
 import type { RecFrame } from "./schema";
@@ -66,6 +66,11 @@ export interface Difference {
   many: boolean;
   /** The share of the frame covered by the union of all regions, 0…1; 1 when the sizes differ. */
   share: number;
+  /**
+   * The box around every region, also when there are {@link many}: the frame of a fragment «по отличию» (card 19.29).
+   * Null when nothing changed, the sizes differ or the comparison gave up past its share.
+   */
+  bounds: Rect | null;
 }
 
 /**
@@ -133,13 +138,40 @@ function changedCells(a: Fingerprint, b: Fingerprint, limit = Infinity): Uint8Ar
  * @returns Where and how much they differ.
  */
 export function difference(a: Fingerprint, b: Fingerprint, maxShare = 1): Difference {
-  if (a.width !== b.width || a.height !== b.height) return { sameSize: false, regions: [], many: false, share: 1 };
+  if (a.width !== b.width || a.height !== b.height) {
+    return { sameSize: false, regions: [], many: false, share: 1, bounds: null };
+  }
   const changed = changedCells(a, b, maxShare < 1 ? Math.floor(maxShare * a.cols * a.rows) : Infinity);
-  if (!changed) return { sameSize: true, regions: [], many: true, share: 1 };
-  const boxes = mergeOverlapping(components(changed, a.cols, a.rows).map((r) => toPixels(r, a)));
+  if (!changed) return { sameSize: true, regions: [], many: true, share: 1, bounds: null };
+  const boxes = cellRegions(changed, a);
   const share = unionArea(boxes) / (a.width * a.height);
   const many = boxes.length > MAX_REGIONS;
-  return { sameSize: true, regions: many ? [] : boxes, many, share };
+  return { sameSize: true, regions: many ? [] : boxes, many, share, bounds: boundsOf(boxes) };
+}
+
+/**
+ * The regions of marked cells as rectangles in pixels of the frame: cells closer than one empty cell are one region,
+ * overlapping boxes are merged.
+ *
+ * @param marked - One byte a cell of the fingerprint, non-zero where marked.
+ * @param f - The fingerprint the cells belong to.
+ * @returns The merged boxes, top to bottom, left to right.
+ */
+export function cellRegions(marked: Uint8Array, f: Fingerprint): Rect[] {
+  return mergeOverlapping(components(marked, f.cols, f.rows).map((r) => toPixels(r, f)));
+}
+
+/** The box around rectangles, or null for none. */
+function boundsOf(rects: readonly Rect[]): Rect | null {
+  if (!rects.length) return null;
+  const x = Math.min(...rects.map((r) => r.x));
+  const y = Math.min(...rects.map((r) => r.y));
+  return {
+    x,
+    y,
+    w: Math.max(...rects.map((r) => r.x + r.w)) - x,
+    h: Math.max(...rects.map((r) => r.y + r.h)) - y,
+  };
 }
 
 /**
