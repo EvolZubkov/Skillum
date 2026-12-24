@@ -31,6 +31,7 @@ import homeRouter from "./home";
 import reportRouter from "./report";
 import mediaRouter from "./media";
 import docsRouter from "./docs";
+import simRecorderRouter from "./sim-recorder";
 
 export {
   foldersRouter,
@@ -94,6 +95,8 @@ export const routerConfig = [
   // Скачивание руководств («Материалы» на главной); право проверяется на каждый
   // документ отдельно. Префиксно — до общих "/api".
   { path: "/api/docs", router: docsRouter },
+  // «Сценарий в ИС», импорт записи: рекордер прохода раздаёт сама платформа (решение 9).
+  { path: "/api/sim-recorder", router: simRecorderRouter },
   // Сохранённые фильтры списков (банк, «Тесты», «Пользователи»). Префиксно — до общих "/api".
   { path: "/api/saved-filters", router: savedFiltersRouter },
   { path: "/api/users", router: usersRouter },

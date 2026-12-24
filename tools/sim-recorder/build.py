@@ -7,7 +7,10 @@ What is built (spec ``docs/specs/sim-scenario/recorder.md``, section 3):
 - ``skillum-recorder-win-X.Y.Z.zip`` — the Windows delivery without an installed Python:
   the official embeddable Python (amd64), trimmed, plus ``recorder.pyz`` and ``record.cmd``.
   Only this file carries the recorder's version in its name: the Linux launcher looks for
-  ``recorder.pyz`` by that exact name.
+  ``recorder.pyz`` by that exact name;
+- ``manifest.json`` — what the platform hands out (plan of the recording import, decision 9): the
+  recorder's version, the recording format it writes and, for every file built, its kind, size and
+  SHA-256. At a release the files and the manifest go to ``server/assets/sim-recorder/`` as they are.
 
 The embeddable runtime comes from the Python Install Manager (``py install --target``),
 which checks the signature of the python.org index; it is cached in
@@ -38,6 +41,8 @@ from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -48,7 +53,7 @@ import zipapp
 import zipfile
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
-from skillum_recorder import __version__
+from skillum_recorder import FORMAT_ID, FORMAT_VERSION, __version__
 from skillum_recorder.shortcut import desktop_text
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -331,6 +336,42 @@ def win_zip_name(version: str = __version__) -> str:
     return "skillum-recorder-win-%s.zip" % version
 
 
+#: The kinds of the delivered files, in the order the platform lists them.
+FILE_KINDS = ("windows", "pyz", "desktop")
+
+
+def file_kind(name: str) -> Optional[str]:
+    """The kind of a delivered file by its name, or ``None`` for anything else in the build folder."""
+    if re.fullmatch(r"skillum-recorder-win-\d+\.\d+\.\d+\.zip", name):
+        return "windows"
+    return {"recorder.pyz": "pyz", "skillum-recorder.desktop": "desktop"}.get(name)
+
+
+def sha256(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def write_manifest(out_dir: str, version: str = __version__) -> str:
+    """Describe the delivered files of ``out_dir`` in ``manifest.json``; return its path."""
+    files = []
+    for name in os.listdir(out_dir):
+        kind = file_kind(name)
+        path = os.path.join(out_dir, name)
+        if kind and os.path.isfile(path):
+            files.append({"name": name, "kind": kind, "size": os.path.getsize(path), "sha256": sha256(path)})
+    files.sort(key=lambda f: (FILE_KINDS.index(f["kind"]), f["name"]))
+    manifest = {"recorder": version, "format": {"id": FORMAT_ID, "version": FORMAT_VERSION}, "files": files}
+    path = os.path.join(out_dir, "manifest.json")
+    with open(path, "w", encoding="utf-8", newline="\n") as stream:
+        json.dump(manifest, stream, ensure_ascii=False, indent=2)
+        stream.write("\n")
+    return path
+
+
 def main(argv: Optional[Iterable[str]] = None) -> int:
     """Build the delivery and print what was built and how large it is."""
     parser = argparse.ArgumentParser(description="Сборка поставки рекордера прохода")
@@ -344,6 +385,10 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
     print("%s  %s" % (pyz, kb(os.path.getsize(pyz))))
     print(desktop)
     if args.no_win:
+        for old in os.listdir(args.out):  # a manifest must not name an archive of an earlier build
+            if file_kind(old) == "windows":
+                os.remove(os.path.join(args.out, old))
+        print(write_manifest(args.out))
         return 0
     embed = args.embed or fetch_embed(os.path.join(args.out, "cache"))
     keep = needed_modules(embed)
@@ -368,6 +413,7 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
     print("  стандартная библиотека: %d из %d файлов" % (kept, total))
     print("  без урезания: %s" % kb(folder_size(embed)))
     print("%s  %s, после распаковки %s" % (archive, kb(os.path.getsize(archive)), kb(folder_size(runtime))))
+    print(write_manifest(args.out))
     return 0
 
 

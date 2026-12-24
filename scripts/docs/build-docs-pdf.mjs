@@ -14,7 +14,9 @@
  * script stays portable across machines. Run with `npm run docs:pdf`.
  *
  * Output: `docs/dist/*.pdf` (committed, so the prod server ships them without
- * needing Chrome at runtime).
+ * needing Chrome at runtime). Names given after the script build only those
+ * documents, by the basename of their PDF: `npm run docs:pdf -- sim-recorder-guide`
+ * leaves the other committed PDFs untouched.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -48,6 +50,11 @@ const DOCS = [
     src: path.join(REPO_ROOT, "docs", "guides", "test-authoring-guide.md"),
     out: path.join(OUT_DIR, "test-authoring-guide.pdf"),
     title: "Как создать тест. Руководство автора",
+  },
+  {
+    src: path.join(REPO_ROOT, "docs", "guides", "sim-recorder-guide.md"),
+    out: path.join(OUT_DIR, "sim-recorder-guide.pdf"),
+    title: "Как записать проход задания для сценария",
   },
 ];
 
@@ -188,7 +195,15 @@ function main() {
   console.log("Chrome:", chrome);
   mkdirSync(OUT_DIR, { recursive: true });
 
-  for (const doc of DOCS) {
+  const only = process.argv.slice(2);
+  const unknown = only.filter((name) => !DOCS.some((d) => path.basename(d.out, ".pdf") === name));
+  if (unknown.length) {
+    console.error("Нет такого документа:", unknown.join(", "));
+    process.exit(1);
+  }
+  const chosen = only.length ? DOCS.filter((d) => only.includes(path.basename(d.out, ".pdf"))) : DOCS;
+
+  for (const doc of chosen) {
     if (!existsSync(doc.src)) {
       console.error("Пропущено (нет источника):", doc.src);
       process.exitCode = 1;

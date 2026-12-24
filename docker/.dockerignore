@@ -35,6 +35,11 @@ server/*
 !server/scorm
 server/scorm/*
 !server/scorm/templates
+# The pass recorder the scenario editor hands out (plan of the recording import,
+# decision 9): its files and manifest are read from disk at runtime.
+!server/assets
+server/assets/*
+!server/assets/sim-recorder
 
 # ---- Runtime data (mounted as volumes at container start) ------------------
 uploads/
@@ -47,6 +52,8 @@ coverage/
 *.tar
 *.tar.gz
 *.zip
+# ...except the Windows delivery of the recorder (see server/assets above).
+!server/assets/sim-recorder/*.zip
 
 # ---- IDE and version control ------------------------------------------------
 .git/
