@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 import { createRun, type SimRun } from "@shared/sim/engine";
 import { decodeProtocol, encodeProtocol } from "@shared/sim/protocol-codec";
-import { protocolRows, screensWords } from "@shared/sim/protocol-rows";
+import { protocolRows, screensWords, scrollSeriesNote } from "@shared/sim/protocol-rows";
 import { replayRun } from "@shared/sim/replay";
 import { seenTiles, panoramaOf, isScrolling } from "@shared/sim/scroll";
 import { RESULT_VERSION_SCROLL, type Scenario, type SimEvent } from "@shared/sim/contract";
@@ -170,13 +170,17 @@ describe("прокрутка: протокол, кодек, переигрыва
     const rows = protocolRows(run.result().events, playable(withScrollList()));
     const sc = rows.filter((r) => r.action.startsWith("Прокрутка"));
     expect(sc.map((r) => [r.action, r.via, r.cost])).toEqual([
-      ["Прокрутка «dir-rows» вниз: 3,33 экрана", "колесо", "1,33"],
-      ["Прокрутка «dir-rows» вверх: 0,56 экрана", "клавиши", "0,64"],
+      ["Прокрутка «dir-rows» вниз · 3,3 экрана", "колесо", "1,33"],
+      ["Прокрутка «dir-rows» вверх · 0,6 экрана", "клавиатура", "0,64"],
     ]);
+    expect(sc.every((r) => r.tag?.text === "прокрутка" && r.tag.tone === "neutral")).toBe(true);
     expect(screensWords(1)).toBe("1 экран");
     expect(screensWords(3)).toBe("3 экрана");
     expect(screensWords(5)).toBe("5 экранов");
     expect(screensWords(12)).toBe("12 экранов");
+    expect(screensWords(1.04)).toBe("1 экран");
+    expect(scrollSeriesNote(undefined)).toBe("Колесо, полоса и клавиши до паузы 0,5 с или до другого действия. Цена — 0,5 за серию и 0,25 за экран пройденного пути");
+    expect(scrollSeriesNote({ scroll: 1 })).toContain("Цена — 1 за серию и 0,5 за экран");
   });
 
   it("кодек: s<элемент>=<конец>,<путь>,<способ> в версии 5; старой версии буква не по чину", () => {
