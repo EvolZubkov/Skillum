@@ -133,16 +133,16 @@ describe("проверки консоли: реакции и подстанов�
 
   it("очистка экрана консоли — допустима, неизвестной консоли — ошибка", () => {
     expect(errorsOf(() => {})).toEqual([]);
-    has(errorsOf((s) => { c0(s).everywhere![0].branches![0].effects = [{ clear: "console:other" }]; }), "консоли other нет");
+    has(errorsOf((s) => { c0(s).everywhere![0].branches![0].effects = [{ clear: "console:other" }]; }), "консоли «other» нет");
   });
 });
 
 describe("проверки консоли: места и граф сцен", () => {
   it("место консоли: консоли нет, выходит за сцену, дважды на сцене; объект реакции не на этой сцене", () => {
-    has(errorsOf((s) => { startOf(s).consoles!.push({ console: "nope", x: 0, y: 0, w: 10, h: 10 }); }), "консоли nope нет в описаниях консолей");
+    has(errorsOf((s) => { startOf(s).consoles!.push({ console: "nope", x: 0, y: 0, w: 10, h: 10 }); }), "стоит консоль «nope», а её нет в описаниях консолей");
     has(errorsOf((s) => { startOf(s).consoles![0].x = 5000; }), "выходит за пределы сцены");
-    has(errorsOf((s) => { startOf(s).consoles!.push({ console: "router", x: 0, y: 0, w: 10, h: 10 }); }), "консоль router стоит на сцене дважды");
-    has(errorsOf((s) => { c0(s).everywhere![0].branches![0].effects.push({ show: "zone:nope" }); }), "объект zone:nope, а на этой сцене его нет");
+    has(errorsOf((s) => { startOf(s).consoles!.push({ console: "router", x: 0, y: 0, w: 10, h: 10 }); }), "консоль «Консоль маршрутизатора» стоит дважды");
+    has(errorsOf((s) => { c0(s).everywhere![0].branches![0].effects.push({ show: "zone:nope" }); }), "объект «zone:nope», а на этой сцене его нет");
   });
 
   it("переход в реакциях команды консоли ведёт по графу сцен; сцены нет — ошибка", () => {
@@ -156,7 +156,7 @@ describe("проверки консоли: места и граф сцен", () 
       c0(s).everywhere![0].branches![0].effects.push({ goto: "cli-extra" });
     }));
     expect(linked.warnings.some((w) => w.includes("«Экстра» недостижима"))).toBe(false);
-    has(errorsOf((s) => { c0(s).everywhere![0].branches![0].effects.push({ goto: "nowhere" }); }), "переход на сцену nowhere, а её нет на устройстве");
+    has(errorsOf((s) => { c0(s).everywhere![0].branches![0].effects.push({ goto: "nowhere" }); }), "переход на сцену «nowhere», а её нет на устройстве");
   });
 
   it("консоль с переходом на сценах двух устройств — ошибка", () => {
@@ -171,7 +171,7 @@ describe("проверки консоли: места и граф сцен", () 
   });
 
   it("консоль в порядке обхода: есть на сцене и принимает ввод", () => {
-    has(errorsOf((s) => { startOf(s).focus = { order: ["console:other"] }; }), "в порядке обхода консоль other, а её на этой сцене нет");
+    has(errorsOf((s) => { startOf(s).focus = { order: ["console:other"] }; }), "Порядок обхода на сцене «Рабочий стол»: консоль «other», а её на этой сцене нет");
     has(errorsOf((s) => {
       startOf(s).consoles![0].editable = false;
       startOf(s).focus = { order: ["console:router"] };

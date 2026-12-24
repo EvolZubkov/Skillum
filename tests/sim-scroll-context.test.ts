@@ -127,12 +127,12 @@ describe("контекстное меню на прокручиваемом сп
   it("проверки: строка — зона внутри элемента меню, пункт из описания, без своего правого клика и второго меню", () => {
     const errs = (s: Scenario) => validateScenario(s, { mode: "archive", files: archiveFilesOf(s) }).errors.filter((m) => /строк|два контекстных/.test(m));
     expect(errs(withRowMenu())).toEqual([]);
-    expect(errs(withRowMenu((_s, p) => { p.rows = { nope: { "dir-pick-row": { otherwise: [] } } }; })).join(" ")).toContain("строки nope");
+    expect(errs(withRowMenu((_s, p) => { p.rows = { nope: { "dir-pick-row": { otherwise: [] } } }; })).join(" ")).toContain("строки «nope»");
     expect(errs(withRowMenu((x, p) => {
       dirScene(x).zones!.push({ id: "dir-out", title: "Вне списка", x: 10, y: 10, w: 10, h: 10 });
       p.rows = { "dir-out": { "dir-pick-row": { otherwise: [] } } };
     })).join(" ")).toContain("не строка элемента");
-    expect(errs(withRowMenu((_s, p) => { p.rows = { "dir-romashka": { ghost: { otherwise: [] } } }; })).join(" ")).toContain("пункт ghost");
+    expect(errs(withRowMenu((_s, p) => { p.rows = { "dir-romashka": { ghost: { otherwise: [] } } }; })).join(" ")).toContain("пункт «ghost»");
     expect(errs(withRowMenu((x) => { dirScene(x).zones!.find((z) => z.id === "dir-romashka")!.action = "rightclick"; })).join(" ")).toContain("своё действие «правый клик»");
   });
 });

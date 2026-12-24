@@ -90,22 +90,22 @@ describe("клавиатура, меню, устройства (Э6)", () => {
   });
 
   it.each<[string, Mutate, string]>([
-    ["порядок обхода: зоны нет на сцене", (s) => { scene(s, "home").focus!.order!.push("zone:nope"); }, "в порядке обхода зона nope, а её на этой сцене нет"],
+    ["порядок обхода: зоны нет на сцене", (s) => { scene(s, "home").focus!.order!.push("zone:nope"); }, "Порядок обхода на сцене «Рабочий стол»: зона «nope», а её на этой сцене нет"],
     ["порядок обхода: зона не по клику", (s) => { zone(s, "home", "home-outgoing").action = "hover"; }, "её не задействовать с клавиатуры"],
-    ["порядок обхода: поле не редактируется", (s) => { scene(s, "form").focus!.order!.push("field:corr"); }, "в порядке обхода поле corr, а оно не редактируется"],
-    ["порядок обхода: повтор", (s) => { scene(s, "home").focus!.order!.push("zone:home-inbox"); }, "zone:home-inbox в порядке обхода дважды"],
-    ["фокус при входе не из порядка", (s) => { scene(s, "home").focus!.initial = "zone:nope"; }, "фокус при входе zone:nope — не из порядка обхода"],
-    ["кнопка по умолчанию не из порядка", (s) => { scene(s, "form").focus!.default = "form-save"; }, "кнопка по умолчанию form-save — не из порядка обхода"],
-    ["изображения в фокусе нет", (s) => { zone(s, "home", "home-inbox").focusMedia = "nope"; }, "изображения в фокусе nope нет в библиотеке"],
+    ["порядок обхода: поле не редактируется", (s) => { scene(s, "form").focus!.order!.push("field:corr"); }, "Порядок обхода на сцене «Карточка документа»: поле «Корреспондент», а оно не редактируется"],
+    ["порядок обхода: повтор", (s) => { scene(s, "home").focus!.order!.push("zone:home-inbox"); }, "Порядок обхода на сцене «Рабочий стол»: зона «Входящие» в нём дважды"],
+    ["фокус при входе не из порядка", (s) => { scene(s, "home").focus!.initial = "zone:nope"; }, "На сцене «Рабочий стол» фокус при входе — зона «nope» — не из порядка обхода"],
+    ["кнопка по умолчанию не из порядка", (s) => { scene(s, "form").focus!.default = "form-save"; }, "На сцене «Карточка документа» кнопка по умолчанию — зона «Сохранить» — не из порядка обхода"],
+    ["изображения в фокусе нет", (s) => { zone(s, "home", "home-inbox").focusMedia = "nope"; }, "Зона «Входящие» на сцене «Рабочий стол»: изображения в фокусе «nope» нет в библиотеке"],
     ["клавиша доступа у двух пунктов", (s) => { const m = fileMenu(s); m.items[1].key = m.items[0].key!.toLowerCase(); }, "у двух пунктов"],
     ["подменю нет", (s) => { s.menus!.find((m) => m.id === "main")!.items[0].submenu = "nope"; }, "подменю nope нет"],
     ["подменю — не выпадающее", (s) => { s.menus!.find((m) => m.id === "main")!.items[0].submenu = "main"; }, "подменю — не выпадающее меню"],
     ["подменю по кругу", (s) => { fileMenu(s).items[1].submenu = "file"; }, "подменю вложены по кругу"],
     ["две строки меню на сцене", (s) => { scene(s, "list").menus!.push(structuredClone(listBar(s))); }, "больше одной строки меню"],
     ["нет рамки пункта строки меню", (s) => { listBar(s).items = []; }, "нет рамки пункта «Файл»"],
-    ["рамка пункта за картинкой уровня", (s) => { listBar(s).levels![0].items[0].w = 500; }, "рамка пункта create выходит за картинку уровня file"],
+    ["рамка пункта за картинкой уровня", (s) => { listBar(s).levels![0].items[0].w = 500; }, "уровень «Файл» — рамка пункта «Создать входящий» выходит за картинку"],
     ["пункт с подменю без уровня", (s) => { listBar(s).levels = []; }, "с подменю нет уровня"],
-    ["переопределён несуществующий пункт", (s) => { listBar(s).override = { nope: { branches: [{ effects: [{ goto: "form" }] }] } }; }, "переопределён пункт nope"],
+    ["переопределён несуществующий пункт", (s) => { listBar(s).override = { nope: { branches: [{ effects: [{ goto: "form" }] }] } }; }, "переопределён пункт «nope»"],
     ["веха на несуществующем пункте", (s) => { const on = s.variants[0].routes![1].milestones[0].on as { item: string }; on.item = "nope"; }, "нет пункта nope"],
     ["веха меню на сцене без меню", (s) => { s.variants[0].routes![1].milestones[0].scene = "home"; }, "нет меню «Файл»"],
     ["с клавиатуры — зона вне порядка обхода", (s) => {
@@ -116,8 +116,8 @@ describe("клавиатура, меню, устройства (Э6)", () => {
     ["контекстное меню на зоне с правым кликом", (s) => {
       zone(s, "list", "list-copy-number").action = "rightclick";
       contextMenu(s, "row", ["zone:list-copy-number"]);
-    }, "у зоны list-copy-number своё действие «правый клик»"],
-    ["два контекстных меню на одном объекте", (s) => { contextMenu(s, "row", ["scene"]); contextMenu(s, "row2", ["scene"]); }, "на объекте scene уже открывается другое контекстное меню"],
+    }, "у зоны «Номер ВХ-1182» своё действие «правый клик»"],
+    ["два контекстных меню на одном объекте", (s) => { contextMenu(s, "row", ["scene"]); contextMenu(s, "row2", ["scene"]); }, "вся сцена уже открывает другое контекстное меню"],
     ["три пары перекраски", (s) => {
       fileMenu(s).look = { recolor: [{ from: "#FFFFFF", to: "#000000" }, { from: "#000000", to: "#FFFFFF" }, { from: "#FF0000", to: "#00FF00" }] };
     }, "допустимо не больше 2, сейчас 3"],
@@ -137,11 +137,11 @@ describe("модель: ссылки и значения", () => {
   it.each<[string, Mutate, string]>([
     ["повтор зоны на разных сценах", (s) => { zone(s, "outgoing", "out-home").id = "home-inbox"; }, "Зона home-inbox: идентификатор повторяется"],
     ["повтор названия операции", (s) => { s.operations!.push({ id: "op-2", title: "Документ зарегистрирован" }); }, "Операция «Документ зарегистрирован»: название повторяется"],
-    ["переход на несуществующую сцену", (s) => { zone(s, "home", "home-inbox").branches = [{ effects: [{ goto: "nowhere" }] }]; }, "перехода на сцену nowhere нет"],
-    ["показать объект другой сцены", (s) => { zone(s, "home", "home-inbox").branches = [{ effects: [{ show: "save-error" }] }]; }, "на сцене нет объекта save-error"],
+    ["переход на несуществующую сцену", (s) => { zone(s, "home", "home-inbox").branches = [{ effects: [{ goto: "nowhere" }] }]; }, "перехода на сцену «nowhere» нет"],
+    ["показать объект другой сцены", (s) => { zone(s, "home", "home-inbox").branches = [{ effects: [{ show: "save-error" }] }]; }, "на сцене нет объекта «save-error»"],
     ["вписать во флажок текст", (s) => { zone(s, "home", "home-inbox").branches = [{ effects: [{ set: "urgent", value: "да" }, { goto: "list" }] }]; }, "ожидается true или false"],
     ["вписать в выбор чужое значение", (s) => { zone(s, "home", "home-inbox").branches = [{ effects: [{ set: "exec", value: "kozlov" }, { goto: "list" }] }]; }, "нет среди вариантов"],
-    ["отметить несуществующую операцию", (s) => { zone(s, "home", "home-inbox").branches = [{ effects: [{ operation: "op-9" }, { goto: "list" }] }]; }, "операции op-9 нет"],
+    ["отметить несуществующую операцию", (s) => { zone(s, "home", "home-inbox").branches = [{ effects: [{ operation: "op-9" }, { goto: "list" }] }]; }, "операции «op-9» нет"],
     ["условие по несуществующему полю", (s) => { zone(s, "home", "home-inbox").branches = [{ when: { filled: ["nope"] }, effects: [{ goto: "list" }] }]; }, "поля nope нет"],
     ["правила ответа у флажка", (s) => { s.goal!.checks[1].when = { field: "urgent", check: (s.goal!.checks[2].when as { check: never }).check }; }, "правила ответа бывают только у текстового поля"],
     ["начальное значение выбора не из вариантов", (s) => { s.fields!.find((f) => f.id === "exec")!.initial = "kozlov"; }, "начальное значение"],
@@ -296,16 +296,16 @@ describe("модель: конец прогона и достижимость", 
 
 describe("модель: геометрия и места", () => {
   it.each<[string, Mutate, string]>([
-    ["элемент за пределами сцены", (s) => { scene(s, "home").elements![0].x = 100; }, "элемент bg выходит за пределы сцены"],
+    ["элемент за пределами сцены", (s) => { scene(s, "home").elements![0].x = 100; }, "Элемент «bg» на сцене «Рабочий стол» выходит за пределы сцены"],
     ["вырожденный многоугольник", (s) => {
       scene(s, "home").zones!.push({ id: "poly", shape: "polygon", points: [[0, 0], [50, 50], [100, 100]], branches: [{ effects: [{ goto: "list" }] }] });
     }, "вершины лежат на одной прямой"],
     ["перетаскивание без drop", (s) => { zone(s, "home", "home-inbox").action = "drag"; }, "перетаскивание без места"],
     ["сочетание не по шаблону", (s) => { scene(s, "list").keys![0].keys = "ctrl+n"; }, "запись не по шаблону"],
-    ["поле дважды на сцене", (s) => { const f = scene(s, "form").fields!; f.push({ ...f[1] }); }, "поле num стоит на сцене дважды"],
+    ["поле дважды на сцене", (s) => { const f = scene(s, "form").fields!; f.push({ ...f[1] }); }, "На сцене «Карточка документа» поле «Рег. номер» стоит дважды"],
     ["поле реакции редактируется участником", (s) => { scene(s, "form").fields!.find((p) => p.field === "corr")!.editable = true; }, "не может редактироваться участником"],
     ["раскрываемый список без изображения", (s) => { delete scene(s, "form").fields!.find((p) => p.field === "exec")!.list; }, "не задано изображение раскрытого списка"],
-    ["зона принадлежит элементу другой сцены", (s) => { zone(s, "home", "home-inbox").element = "dialog"; }, "элемента dialog на этой сцене нет"],
+    ["зона принадлежит элементу другой сцены", (s) => { zone(s, "home", "home-inbox").element = "dialog"; }, "Зона «Входящие» на сцене «Рабочий стол»: элемента «dialog» на этой сцене нет"],
   ])("%s", (_name, mutate, text) => {
     expect(verdict(mutate).errors.join("\n")).toContain(text);
   });
