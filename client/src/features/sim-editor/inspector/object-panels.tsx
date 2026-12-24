@@ -486,7 +486,8 @@ export function ElementPanel(p: ElementPanelProps) {
               kind="img"
               thumb={first ? <img className="tb-simed-thumb" src={first.file} alt="" /> : undefined}
             />
-            <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1 ou-stack--wrap">
+            {/* One under the other (card 18.2): in Roboto the two do not fit the width of the panel. */}
+            <div className="ou-stack ou-stack--gap-1 ou-stack--ai-start">
               <Button
                 variant="secondary"
                 size="s"
