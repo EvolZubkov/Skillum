@@ -3079,7 +3079,8 @@ ${stitchBody({
     }),
   }));
 
-  // 18.15. A recorded series: file names do not follow the scroll, one frame was taken while the list was repainting.
+  // 18.15. A recorded series: file names do not follow the scroll, one frame was taken while the list was repainting —
+  // an extra frame between 0002 and 0004, which overlap without it. The window counts the frames in the stitch.
   // The list stands in the order the content gives; the torn frame keeps its found place but stays out of the stitch.
   const REC = [1, 2, 4, 6, 5, 7, 8, 9, 10, 11, 13, 12];
   const TORN = { after: 1, name: '0003.png' };
@@ -3090,11 +3091,11 @@ ${stitchBody({
     id: 'scroll-stitch-order', head: SCROLL_HEAD(), left: scrollLeft({ kind: 'el', id: PANO.id }),
     center: scrollCenter(0, { sel: true }), right: scrollElPanel(),
     overlay: dialog({
-      size: 'xl', title: 'Склейка панорамы', desc: `${SHOTS.length + 1} скриншотов · ${SCENE_TITLE[SCN]} · элемент «${PANO.id}»`,
+      size: 'xl', title: 'Склейка панорамы', desc: `${SHOTS.length} скриншотов · ${SCENE_TITLE[SCN]} · элемент «${PANO.id}»`,
       body: `<div class="ou-banner ou-banner--info ou-banner--sm" role="note"><span class="ou-banner__ico">${ic('info', 16)}</span><div class="ou-banner__body"><div class="ou-banner__desc">Кадры расставлены по содержимому: 0005 и 0006, 0012 и 0013 названы не в том порядке, в каком снимался список. Кадр 0003 снят посреди перерисовки — в склейку не взят</div></div></div>
 ${stitchBody({
         count: SHOTS.length + 1, frames: recFrames, seams: seamsOf(SHOTS, { names: REC.map((n) => `кадр ${recName(n).slice(0, 4)}`) }),
-        seam: ff(`Кадр ${TORN.name.slice(0, 4)}`, col(`${txt('Части кадра сдвинуты по-разному: левые колонки списка — на 360 px от кадра 0002, правая — на 324 px. Система перерисовывала список, пока снимался кадр, и в панораме строки разошлись бы', 'body-s')}${txt('Кадр не в склейке; отметка вернёт его, если он нужен', 'caption tone-muted')}`, 1)),
+        seam: ff(`Кадр ${TORN.name.slice(0, 4)}`, col(`${txt('Части кадра сдвинуты по-разному: слева — на 180 px от кадра 0002, справа — на 144 px. Система перерисовывала список, пока снимался кадр, и в панораме строки разошлись бы', 'body-s')}${txt('Кадр не в склейке; отметка вернёт его, если он нужен', 'caption tone-muted')}`, 1)),
         result: `Панорама ${PANO.w} × ${PANO.h} · плиток ${PANO.tiles.length} · около ${PANO.tiles.reduce((n, t) => n + t.kb, 0)} КБ`,
       })}`,
       foot: `${btn('Отмена', { go: 'scroll-element' })}${btn('Создать элемент', { v: 'primary', icon: 'check', go: 'scroll-element' })}`,
