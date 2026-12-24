@@ -24095,9 +24095,28 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     if (v.side !== "seen" && v.frame) {
       const words = scrollWords(v.side, (_c = v.axis) != null ? _c : "y");
       const hint = (_d = z.hint) == null ? void 0 : _d.trim();
-      return { target, box: { ...v.frame }, shape: { ...v.frame }, text: hint ? `${hint.replace(/[.!?…]+$/, "")}. ${words}` : words };
+      return { target, box: { ...v.frame }, shape: { ...v.frame }, text: hint ? `${hint.replace(/[.!?…]+$/, "")}. ${words}` : words, scrolled: true };
     }
     return { target, box: boundsOf(v.shape), shape: v.shape, text: (_e = z.hint) != null ? _e : "", ...v.frame ? { clip: { ...v.frame } } : {} };
+  }
+  var HINT_BUBBLE = { text: 520, padding: 40, height: 160, gap: 16, minText: 320 };
+  function hintBubblePlace(mark2, stage) {
+    const { text, padding, height, gap, minText } = HINT_BUBBLE;
+    if (!mark2) return { left: Math.max(0, stage.w / 2 - text / 2), top: 24, maxWidth: text };
+    const b = mark2.box;
+    if (mark2.scrolled) {
+      const top = Math.max(0, Math.min(b.y, stage.h - height));
+      const right = stage.w - gap - (b.x + b.w + gap);
+      const left2 = b.x - gap - gap;
+      if (right - padding >= minText) return { left: b.x + b.w + gap, top, maxWidth: Math.min(text, right - padding) };
+      if (left2 - padding >= minText) {
+        const w = Math.min(text, left2 - padding);
+        return { left: b.x - gap - (w + padding), top, maxWidth: w };
+      }
+    }
+    const below = b.y + b.h + gap;
+    const left = Math.max(0, Math.min(b.x, stage.w - (text + 20)));
+    return below + height < stage.h ? { left, top: below, maxWidth: text } : { left, bottom: stage.h - b.y + gap, maxWidth: text };
   }
   var zoneLive = (z, c) => c.isLive ? c.isLive(z) : c.isActive(z);
   function refreshHint(h2, c) {
@@ -27641,7 +27660,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       if (openList && !placed.has(openList.field)) closeList();
     }
     function drawOverlay() {
-      var _a2, _b2, _c2, _d2, _e2, _f2;
+      var _a2, _b2, _c2, _d2, _e2;
       overlay.querySelectorAll(".tbsim__hintbox,.tbsim__hint,.tbsim__sel,.tbsim__menu,.tbsim__menusel").forEach((n) => n.remove());
       zoneLayer.replaceChildren();
       const view = run.menuView();
@@ -27663,21 +27682,16 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
         bubble.append(h(doc, "b", "", "\u041F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0430"), h(doc, "span", "", hint.text), closeButton());
         const stage = run.stage();
         bubble.style.fontSize = `${Math.round(stage.h / 45)}px`;
-        const first = (_e2 = hint.marks[0]) == null ? void 0 : _e2.box;
-        if (first) {
-          const below = first.y + first.h + 16;
-          bubble.style.left = `${Math.max(0, Math.min(first.x, stage.w - 540))}px`;
-          if (below + 160 < stage.h) bubble.style.top = `${below}px`;
-          else bubble.style.bottom = `${stage.h - first.y + 16}px`;
-        } else {
-          bubble.style.left = `${Math.max(0, stage.w / 2 - 260)}px`;
-          bubble.style.top = "24px";
-        }
+        const at = hintBubblePlace(hint.marks[0], stage);
+        bubble.style.left = `${at.left}px`;
+        if (at.top !== void 0) bubble.style.top = `${at.top}px`;
+        else bubble.style.bottom = `${at.bottom}px`;
+        bubble.style.maxWidth = `${at.maxWidth}px`;
         overlay.append(bubble);
       }
       const sel = run.selection();
       if (sel) {
-        const z = ((_f2 = run.scene().zones) != null ? _f2 : []).find((x) => x.id === sel);
+        const z = ((_e2 = run.scene().zones) != null ? _e2 : []).find((x) => x.id === sel);
         if (z) overlay.append(clipped(doc, outline(doc, "tbsim__sel", run.stageShape(z)), run.clipOf(z)));
       }
       drawFocus();
