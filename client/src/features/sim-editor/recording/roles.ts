@@ -26,6 +26,7 @@
  * scenario also to the scenes of its device, passed in by the caller.
  */
 import { analyseSeries, type Seam } from "../media/stitch";
+import { boundaryAround } from "./actions";
 import type { ScrollAxis } from "@shared/sim/contract";
 import {
   CELL,
@@ -46,8 +47,14 @@ import type { Passage, Visit } from "./visits";
 /** A scene a frame can belong to: one the recording starts, or one of the existing scenario. */
 export type SceneRef = { kind: "new"; index: number } | { kind: "existing"; key: string };
 
-/** Where the frame of a fragment comes from (card 19.29: window, then dimming, then the difference). */
-export type FragmentSource = "window" | "dim" | "difference" | "center";
+/**
+ * Where the frame of a fragment comes from (card 19.29): the recorder's window, the dimming, a closed boundary inside a
+ * difference almost the whole frame, the whole difference, or the centre of the frame when nothing differs.
+ */
+export type FragmentSource = "window" | "dim" | "boundary" | "difference" | "center";
+
+/** A difference covering at least this share of the frame is «almost the whole frame» (card 19.29). */
+const WIDE_DIFFERENCE = 0.5;
 
 /** The role of one frame. */
 export type FrameRole =
@@ -459,7 +466,8 @@ function lineShare(a: number, b: number, test: (p: number) => boolean): number {
 /**
  * The frame of a fragment when the author gives a frame the role «Фрагмент на сцену» or presses «Вырезать элемент»
  * (cards 19.29 and 19.43): the window the recorder passed; else the dimmed window; else the box of the difference from
- * the scene's image; without a difference, the centre of the frame in a quarter of its size.
+ * the scene's image — when it is almost the whole frame (a page that moved), a closed boundary around its middle is
+ * searched first, as for buttons (decision 15); without a difference, the centre of the frame in a quarter of its size.
  *
  * @param frame - The frame.
  * @param scene - The image of the scene the fragment goes on, its fingerprint and pixels.
@@ -478,6 +486,12 @@ export function fragmentRect(
     const dim = dimmedWindow(scene.print, print);
     if (dim) return { rect: refineDimmed(scene.pixels, own, dim.box, dim.k), source: "dim" };
     const d = difference(scene.print, print);
+    if (d.bounds && d.share >= WIDE_DIFFERENCE) {
+      const b = d.bounds;
+      const mid = { x: Math.round(b.x + b.w / 2), y: Math.round(b.y + b.h / 2) };
+      const edge = boundaryAround(own, mid.x, mid.y, { w: b.w - 1, h: b.h - 1 });
+      if (edge) return { rect: edge, source: "boundary" };
+    }
     if (d.bounds) return { rect: d.bounds, source: "difference" };
   }
   const w = Math.round(own.width / 2);

@@ -1,0 +1,677 @@
+/**
+ * @module features/sim-editor/recording/actions
+ * @description Drafts of the actions of a recording, plan of the recording import, stage И1, task Р7 (decisions 5, 8,
+ * 13, 15; cards 19.9–19.18). Works on the pass (`./visits`), the roles (`./roles`) and the pixels of the frames.
+ *
+ * - **Zone of a click** (decisions 5 and 15). Around the point a closed boundary of a change of colour is searched —
+ *   the background of a button inside its border — no larger than three typical buttons a side; found, the zone takes
+ *   it, else a frame of a typical button, 80 × 28 CSS px times the DPR, centred on the point. Clicks of one owner whose
+ *   frames overlap by more than half of the smaller are one zone; every click stays its own step of the route. A double
+ *   click is `dblclick`, a right one `rightclick`; a click outside the target gives no zone and goes to the report, as
+ *   a click with the middle button, which the format does not know.
+ * - **Outcome** of a click or a key — by the visit it led to (decision 8): another scene — a transition; a fragment
+ *   over this scene — «Показать» it; leaving a fragment for its scene — «Скрыть» it; nothing — no reaction. A key
+ *   without an outcome gives no key draft: «ArrowDown × 3 на «Сцене N»…», «Tab × N на сцене…» in the report. A key
+ *   pressed on a fragment is a key of the scene with the condition that the fragment is visible.
+ * - **Field place of a text series** (decision 13): the region that changed between the frame before the first
+ *   character and the frame before the next action, brought to the field's edges by the same boundary search. A click
+ *   right before the series, inside the region or no farther than 16 px from it, is the focus: it gives no zone and
+ *   picks the region. No click, or a click away from every region — the largest region, or the nearest to the click;
+ *   such a click stays a zone draft (card 19.18). With `--text` the typed string is the right value.
+ * - **Autocompletion** (decision 13, card 19.11): a region that appeared after the series outside the field place and
+ *   is gone after the next click or key; a click into it chooses a value — no zone, a report line.
+ *
+ * Rectangles are in pixels of the frame, also for owners that are fragments: stage И3 moves them to the fragment.
+ */
+import {
+  CELL,
+  cellRegions,
+  changedMask,
+  difference,
+  fingerprint,
+  type Fingerprint,
+  type Pixels,
+  type Rect,
+} from "./compare";
+import type { FrameRole, Roles, SceneRef } from "./roles";
+import type { RecClick, RecKey, RecText, Recording } from "./schema";
+import type { Passage, Visit } from "./visits";
+
+/** A typical button, CSS px (decision 5). */
+export const BUTTON = { w: 80, h: 28 } as const;
+
+/** How many typical buttons a found zone may span a side (decision 15). */
+const MAX_BUTTONS = 3;
+
+/** How far a click may be from a changed region and still be the focus of the field, px (card 19.18). */
+export const FOCUS_REACH = 16;
+
+/** A channel may differ from the seed by this and still be the same background, levels. */
+const FILL_TOLERANCE = 24;
+
+/** The least side of a zone or a field place, px (card 19.13). */
+const MIN_SIDE = 8;
+
+/** Who a zone or a field belongs to: a scene, or a fragment over it (by the id of the fragment's frame). */
+export interface Owner {
+  scene: SceneRef;
+  /** The frame whose role is the fragment, when the action is inside the fragment's frame. */
+  fragment: number | null;
+}
+
+/** What an action led to. */
+export type Outcome =
+  | { kind: "goto"; scene: SceneRef }
+  | { kind: "show"; fragment: number }
+  | { kind: "hide"; fragment: number }
+  | { kind: "none" };
+
+/** One click of a zone. */
+export interface ZoneClick {
+  /** The index in `events`. */
+  event: number;
+  /** The visit it was made in. */
+  visit: number;
+  action: "click" | "dblclick" | "rightclick";
+  outcome: Outcome;
+}
+
+/** A zone draft. */
+export interface ZoneDraft {
+  index: number;
+  owner: Owner;
+  rect: Rect;
+  /** `image` — the boundary around the point; `button` — the typical button around it. */
+  found: "image" | "button";
+  clicks: ZoneClick[];
+}
+
+/** A key draft. */
+export interface KeyDraft {
+  index: number;
+  event: number;
+  visit: number;
+  keys: string;
+  /** The scene the key belongs to; `visible` — the fragment that must be shown for it. */
+  scene: SceneRef;
+  visible: number | null;
+  outcome: Exclude<Outcome, { kind: "none" }>;
+}
+
+/** A field place draft. */
+export interface FieldDraft {
+  index: number;
+  owner: Owner;
+  rect: Rect;
+  /** `click` — found around the focus click; `frame` — over the whole frame. */
+  source: "click" | "frame";
+  /** The text series. */
+  event: number;
+  visit: number;
+  /** The click that set the focus and gave no zone, if any. */
+  focus: number | null;
+  /** The click before the series that missed every changed region and stays a zone (card 19.18). */
+  missed: number | null;
+  /** How many changed regions there were to choose from. */
+  choices: number;
+  /** The typed string with `--text`, else null. */
+  value: string | null;
+  /** The autocompletion under the field, if one appeared (card 19.11). */
+  suggest: Rect | null;
+}
+
+/** A step of the pass that becomes a milestone, in the order of time. */
+export type Step =
+  | { kind: "zone"; zone: number; event: number }
+  | { kind: "key"; key: number; event: number }
+  | { kind: "field"; field: number; event: number };
+
+/** Facts for the report. */
+export type ActionNote =
+  | { kind: "outside"; event: number }
+  | { kind: "middle"; event: number }
+  | { kind: "on-skipped"; event: number; frame: number }
+  | { kind: "keys-no-place"; keys: string; count: number; scene: SceneRef; tab: boolean }
+  | { kind: "text-no-place"; event: number; length: number }
+  | { kind: "suggest-choice"; event: number; field: number };
+
+/** The drafts of a recording. */
+export interface Actions {
+  zones: ZoneDraft[];
+  keys: KeyDraft[];
+  fields: FieldDraft[];
+  steps: Step[];
+  notes: ActionNote[];
+  /** Frames that only show typing or an autocompletion: they serve the field and do not go into the scenario. */
+  absorbed: Map<number, "typing" | "suggest">;
+}
+
+/** The input of {@link draftActions}. */
+export interface ActionsInput {
+  rec: Recording;
+  passage: Passage;
+  roles: Roles;
+  /** The pixels of a frame, null when it does not decode. */
+  pixels: (frame: number) => Promise<Pixels | null>;
+  /** The scale of the frames; `capture.dpr` or what the author chose for a Wayland recording. */
+  dpr: number;
+}
+
+/**
+ * Draft the zones, keys and fields of a recording.
+ *
+ * @param input - The description, its pass and roles, the pixels and the scale.
+ * @returns The drafts, the steps of the route and the report facts.
+ */
+export async function draftActions(input: ActionsInput): Promise<Actions> {
+  const { rec, passage, roles } = input;
+  const out: Actions = { zones: [], keys: [], fields: [], steps: [], notes: [], absorbed: new Map() };
+  const visitOf = new Map<number, Visit>();
+  for (const v of passage.visits) for (const e of v.events) visitOf.set(e, v);
+  const role = (frame: number): FrameRole | undefined => roles.roles.get(frame);
+
+  // Fields first: they decide which clicks are a focus and which clicks choose from an autocompletion.
+  const focusClicks = new Set<number>();
+  const suggestClicks = new Map<number, number>();
+  for (let i = 0; i < rec.events.length; i++) {
+    const e = rec.events[i];
+    if (e.type !== "text" || e.frame === undefined) continue;
+    const v = visitOf.get(i)!;
+    if (role(v.frame)?.kind === "skip") continue;
+    const field = await fieldOf(input, i, e, v, out.fields.length);
+    if (!field) {
+      out.notes.push({ kind: "text-no-place", event: i, length: e.length });
+      continue;
+    }
+    out.fields.push(field.draft);
+    if (field.draft.focus !== null) focusClicks.add(field.draft.focus);
+    if (field.suggestClick !== null) {
+      suggestClicks.set(field.suggestClick, field.draft.index);
+      if (field.suggestFrame !== null) out.absorbed.set(field.suggestFrame, "suggest");
+    }
+    for (const f of field.typing) if (!out.absorbed.has(f)) out.absorbed.set(f, "typing");
+  }
+
+  const quiet: { keys: string; scene: SceneRef; event: number }[] = [];
+  for (let i = 0; i < rec.events.length; i++) {
+    const e = rec.events[i];
+    if (e.type !== "click" && e.type !== "key" && e.type !== "text") continue;
+    const v = visitOf.get(i)!;
+    const r = role(v.frame);
+    if (e.type === "text") {
+      const f = out.fields.find((x) => x.event === i);
+      if (f) out.steps.push({ kind: "field", field: f.index, event: i });
+      continue;
+    }
+    if (r?.kind === "skip") {
+      out.notes.push({ kind: "on-skipped", event: i, frame: v.frame });
+      continue;
+    }
+    const scene = roles.visitScene[v.index];
+    if (!scene) continue;
+    if (e.type === "click") {
+      if (!e.inside || e.frame === undefined) {
+        out.notes.push({ kind: "outside", event: i });
+        continue;
+      }
+      if (e.button === "middle") {
+        out.notes.push({ kind: "middle", event: i });
+        continue;
+      }
+      if (focusClicks.has(i)) continue;
+      const field = suggestClicks.get(i);
+      if (field !== undefined) {
+        out.notes.push({ kind: "suggest-choice", event: i, field });
+        continue;
+      }
+      const zone = await zoneFor(input, out.zones, e, v, scene, r);
+      zone.clicks.push({
+        event: i,
+        visit: v.index,
+        action: e.double ? "dblclick" : e.button === "right" ? "rightclick" : "click",
+        outcome: outcomeOf(passage, roles, v, i),
+      });
+      out.steps.push({ kind: "zone", zone: zone.index, event: i });
+      continue;
+    }
+    // A key.
+    const outcome = outcomeOf(passage, roles, v, i);
+    if (outcome.kind === "none") {
+      quiet.push({ keys: (e as RecKey).keys, scene, event: i });
+      continue;
+    }
+    const k: KeyDraft = {
+      index: out.keys.length,
+      event: i,
+      visit: v.index,
+      keys: (e as RecKey).keys,
+      scene,
+      visible: r?.kind === "fragment" ? v.frame : null,
+      outcome,
+    };
+    out.keys.push(k);
+    out.steps.push({ kind: "key", key: k.index, event: i });
+  }
+  out.notes.push(...quietNotes(quiet));
+  out.steps.sort((a, b) => rec.events[a.event].t - rec.events[b.event].t || a.event - b.event);
+  return out;
+}
+
+/**
+ * What an action led to: the visit it caused (`cause.event`), compared with the visit it was made in.
+ *
+ * @param passage - The pass.
+ * @param roles - The roles.
+ * @param v - The visit the action was made in.
+ * @param event - The index of the action.
+ * @returns The outcome.
+ */
+export function outcomeOf(passage: Passage, roles: Roles, v: Visit, event: number): Outcome {
+  const caused = passage.visits[v.index + 1];
+  if (!caused || caused.cause.kind !== "action" || caused.cause.event !== event) return { kind: "none" };
+  // A skipped frame was not there: the action led to the next frame of the pass (card 19.20).
+  let k = caused.index;
+  while (k < passage.visits.length && roles.roles.get(passage.visits[k].frame)?.kind === "skip") k++;
+  if (k >= passage.visits.length) return { kind: "none" };
+  const next = passage.visits[k];
+  const here = roles.visitScene[v.index];
+  const there = roles.visitScene[next.index];
+  if (!here || !there) return { kind: "none" };
+  const nextRole = roles.roles.get(next.frame);
+  const hereRole = roles.roles.get(v.frame);
+  if (!sameScene(here, there)) return { kind: "goto", scene: there };
+  if (nextRole?.kind === "fragment" && next.frame !== v.frame) return { kind: "show", fragment: next.frame };
+  if (hereRole?.kind === "fragment" && nextRole?.kind !== "fragment") return { kind: "hide", fragment: v.frame };
+  return { kind: "none" };
+}
+
+/** Whether two scene references name one scene. */
+export function sameScene(a: SceneRef, b: SceneRef): boolean {
+  if (a.kind === "new" && b.kind === "new") return a.index === b.index;
+  return a.kind === "existing" && b.kind === "existing" && a.key === b.key;
+}
+
+/**
+ * The zone a click goes to: an existing zone of the same owner whose frame overlaps the click's frame by more than
+ * half, or a new one.
+ */
+async function zoneFor(
+  input: ActionsInput,
+  zones: ZoneDraft[],
+  e: RecClick,
+  v: Visit,
+  scene: SceneRef,
+  r: FrameRole | undefined,
+): Promise<ZoneDraft> {
+  const px = await input.pixels(v.frame);
+  const frag = r?.kind === "fragment" && inside(r.rect, e.x, e.y) ? r : null;
+  const owner: Owner = { scene, fragment: frag ? v.frame : null };
+  let found: ZoneDraft["found"] = "button";
+  let rect: Rect | null = px ? boundaryAround(px, e.x, e.y, maxBox(input.dpr)) : null;
+  if (rect) found = "image";
+  else rect = buttonAround(e.x, e.y, input.dpr, frameSize(input.rec, v.frame));
+  if (frag) rect = intersect(rect, frag.rect) ?? rect;
+  const same = zones.find((z) => sameOwner(z.owner, owner) && overlapShare(z.rect, rect!) > 0.5);
+  if (same) return same;
+  const zone: ZoneDraft = { index: zones.length, owner, rect, found, clicks: [] };
+  zones.push(zone);
+  return zone;
+}
+
+/** Whether two owners are the same scene and the same fragment. */
+function sameOwner(a: Owner, b: Owner): boolean {
+  return sameScene(a.scene, b.scene) && a.fragment === b.fragment;
+}
+
+/** The size of a frame. */
+function frameSize(rec: Recording, id: number): { w: number; h: number } {
+  return rec.frames.find((f) => f.id === id)!.size;
+}
+
+/** The largest zone the image search may find (decision 15). */
+function maxBox(dpr: number): { w: number; h: number } {
+  return { w: BUTTON.w * MAX_BUTTONS * dpr, h: BUTTON.h * MAX_BUTTONS * dpr };
+}
+
+/**
+ * A typical button around a point, kept inside the frame (decision 5).
+ *
+ * @param x - The point.
+ * @param y - The point.
+ * @param dpr - The scale.
+ * @param size - The frame.
+ * @returns The rectangle.
+ */
+export function buttonAround(x: number, y: number, dpr: number, size: { w: number; h: number }): Rect {
+  const w = Math.min(size.w, Math.round(BUTTON.w * dpr));
+  const h = Math.min(size.h, Math.round(BUTTON.h * dpr));
+  return {
+    x: Math.max(0, Math.min(size.w - w, Math.round(x - w / 2))),
+    y: Math.max(0, Math.min(size.h - h, Math.round(y - h / 2))),
+    w,
+    h,
+  };
+}
+
+/**
+ * The closed boundary around a point (decision 15): the background the point lies on, filled while it stays within a
+ * tolerance of its colour; text and icons on it are holes and do not matter. The point may lie on a letter, so the
+ * colours near it are tried from the most common: the first fill of a sensible size wins. A fill that grows past the
+ * largest box is no closed boundary.
+ *
+ * @param px - The frame.
+ * @param x - The point.
+ * @param y - The point.
+ * @param max - The largest size the boundary may have.
+ * @returns The box of the fill, or null when there is no closed boundary of a sensible size.
+ */
+export function boundaryAround(px: Pixels, x: number, y: number, max: { w: number; h: number }): Rect | null {
+  if (x < 0 || y < 0 || x >= px.width || y >= px.height) return null;
+  for (const seed of seedsAround(px, x, y).slice(0, SEEDS)) {
+    const rect = fillBox(px, seed.start, seed.color, max);
+    if (rect === "open") return null;
+    if (rect && rect.w >= MIN_SIDE && rect.h >= MIN_SIDE) return rect;
+  }
+  return null;
+}
+
+/** How many colours near the point {@link boundaryAround} tries. */
+const SEEDS = 3;
+
+/**
+ * Fill from a pixel over the pixels of one colour.
+ *
+ * @returns The box of the fill; `open` when it grew past the largest box.
+ */
+function fillBox(
+  px: Pixels,
+  start: number,
+  color: [number, number, number],
+  max: { w: number; h: number },
+): Rect | "open" {
+  const fits = (p: number) => {
+    const i = p * 4;
+    return (
+      Math.abs(px.data[i] - color[0]) <= FILL_TOLERANCE &&
+      Math.abs(px.data[i + 1] - color[1]) <= FILL_TOLERANCE &&
+      Math.abs(px.data[i + 2] - color[2]) <= FILL_TOLERANCE
+    );
+  };
+  const seen = new Uint8Array(px.width * px.height);
+  const stack = [start];
+  seen[start] = 1;
+  let x0 = px.width, y0 = px.height, x1 = -1, y1 = -1;
+  while (stack.length) {
+    const p = stack.pop()!;
+    const cx = p % px.width;
+    const cy = (p - cx) / px.width;
+    if (cx < x0) x0 = cx;
+    if (cx > x1) x1 = cx;
+    if (cy < y0) y0 = cy;
+    if (cy > y1) y1 = cy;
+    if (x1 - x0 + 1 > max.w || y1 - y0 + 1 > max.h) return "open";
+    const near = [
+      cx > 0 ? p - 1 : -1,
+      cx < px.width - 1 ? p + 1 : -1,
+      cy > 0 ? p - px.width : -1,
+      cy < px.height - 1 ? p + px.width : -1,
+    ];
+    for (const n of near) {
+      if (n >= 0 && !seen[n] && fits(n)) {
+        seen[n] = 1;
+        stack.push(n);
+      }
+    }
+  }
+  return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+
+/** The colours within 3 px of a point, the most common first, each with its pixel nearest to the point. */
+function seedsAround(px: Pixels, x: number, y: number): { start: number; color: [number, number, number] }[] {
+  const counts = new Map<string, { n: number; color: [number, number, number]; start: number; dist: number }>();
+  for (let dy = -3; dy <= 3; dy++) {
+    for (let dx = -3; dx <= 3; dx++) {
+      const xx = x + dx;
+      const yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= px.width || yy >= px.height) continue;
+      const p = yy * px.width + xx;
+      const c: [number, number, number] = [px.data[p * 4], px.data[p * 4 + 1], px.data[p * 4 + 2]];
+      const key = c.map((v) => v >> 3).join(",");
+      const d = dx * dx + dy * dy;
+      const entry = counts.get(key);
+      if (!entry) counts.set(key, { n: 1, color: c, start: p, dist: d });
+      else {
+        entry.n++;
+        if (d < entry.dist) Object.assign(entry, { start: p, dist: d });
+      }
+    }
+  }
+  return [...counts.values()].sort((a, b) => b.n - a.n || a.dist - b.dist);
+}
+
+/** Whether a point is inside a rectangle. */
+function inside(r: Rect, x: number, y: number): boolean {
+  return x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
+}
+
+/** The common part of two rectangles, or null. */
+function intersect(a: Rect, b: Rect): Rect | null {
+  const x = Math.max(a.x, b.x);
+  const y = Math.max(a.y, b.y);
+  const w = Math.min(a.x + a.w, b.x + b.w) - x;
+  const h = Math.min(a.y + a.h, b.y + b.h) - y;
+  return w > 0 && h > 0 ? { x, y, w, h } : null;
+}
+
+/** The share of the smaller rectangle the common part covers. */
+function overlapShare(a: Rect, b: Rect): number {
+  const c = intersect(a, b);
+  return c ? (c.w * c.h) / Math.min(a.w * a.h, b.w * b.h) : 0;
+}
+
+/** The distance from a point to a rectangle, 0 inside it. */
+function distance(r: Rect, x: number, y: number): number {
+  const dx = Math.max(r.x - x, 0, x - (r.x + r.w - 1));
+  const dy = Math.max(r.y - y, 0, y - (r.y + r.h - 1));
+  return Math.hypot(dx, dy);
+}
+
+/** What {@link fieldOf} found. */
+interface FieldFound {
+  draft: FieldDraft;
+  /** The click into the autocompletion, if any. */
+  suggestClick: number | null;
+  /** The frame that shows the autocompletion. */
+  suggestFrame: number | null;
+  /** Frames that only show the typing. */
+  typing: number[];
+}
+
+/**
+ * The field place of a text series (decision 13).
+ *
+ * @param input - The input of the drafts.
+ * @param index - The index of the series in `events`.
+ * @param e - The series.
+ * @param v - The visit it was typed in.
+ * @param fieldIndex - The index the field gets.
+ * @returns The field and what it explains, or null when no place was found.
+ */
+async function fieldOf(
+  input: ActionsInput,
+  index: number,
+  e: RecText,
+  v: Visit,
+  fieldIndex: number,
+): Promise<FieldFound | null> {
+  const { rec, passage } = input;
+  const beforeId = e.frame!;
+  const next = nextAction(rec, index, e);
+  const afterId =
+    next !== null
+      ? (frameOfEvent(rec, next) ?? lastFrameBefore(passage, rec.events[next].t))
+      : lastFrameBefore(passage, Infinity);
+  if (afterId === null || afterId === beforeId) return null;
+  const [before, after] = await Promise.all([input.pixels(beforeId), input.pixels(afterId)]);
+  if (!before || !after || before.width !== after.width || before.height !== after.height) return null;
+  const fpBefore = fingerprint(before);
+  const fpAfter = fingerprint(after);
+  const d = difference(fpBefore, fpAfter);
+  if (d.many || !d.regions.length) return null;
+
+  // The click right before the series, in the same visit and on the same frame.
+  const prev = v.events.filter((i) => i !== index && rec.events[i].t <= e.t);
+  const lastIdx = prev.length ? prev[prev.length - 1] : null;
+  const last = lastIdx !== null ? rec.events[lastIdx] : null;
+  const click = last && last.type === "click" && last.frame === beforeId && last.inside ? (last as RecClick) : null;
+
+  let region: Rect;
+  let source: FieldDraft["source"] = "frame";
+  let focus: number | null = null;
+  let missed: number | null = null;
+  if (click) {
+    const byDistance = [...d.regions].sort((a, b) => distance(a, click.x, click.y) - distance(b, click.x, click.y));
+    region = byDistance[0];
+    if (distance(region, click.x, click.y) <= FOCUS_REACH) {
+      source = "click";
+      focus = lastIdx;
+    } else {
+      missed = lastIdx;
+    }
+  } else {
+    region = [...d.regions].sort((a, b) => b.w * b.h - a.w * a.h)[0];
+  }
+
+  // The empty field on the frame before the typing gives the edges: searched from the focus click, else from the
+  // middle of the region. An autocompletion right under the field joins the region; the field's own edges part them.
+  const maxField = { w: before.width, h: BUTTON.h * MAX_BUTTONS * input.dpr };
+  const from = focus !== null && click ? { x: click.x, y: click.y } : centre(region);
+  const edge = boundaryAround(before, from.x, from.y, maxField);
+  const rect = edge && intersect(edge, region) ? edge : region;
+
+  // An autocompletion: what changed outside the field and is gone after the next action.
+  let suggest: Rect | null = null;
+  let suggestClick: number | null = null;
+  let suggestFrame: number | null = null;
+  const outside = changedMask(fpBefore, fpAfter);
+  clearCells(outside, fpBefore, rect);
+  const others = cellRegions(outside, fpBefore);
+  if (others.length && next !== null) {
+    const nextVisit = passage.visits.find((x) => x.cause.kind === "action" && x.cause.event === next);
+    const later = nextVisit ? await input.pixels(nextVisit.frame) : null;
+    if (later && later.width === before.width && later.height === before.height) {
+      const left = changedMask(fpBefore, fingerprint(later));
+      clearCells(left, fpBefore, rect);
+      const gone = others.find((r) => !anyCell(left, fpBefore, r));
+      if (gone) {
+        suggest = gone;
+        suggestFrame = afterId;
+        const n = rec.events[next];
+        if (n.type === "click" && inside(gone, n.x, n.y)) suggestClick = next;
+      }
+    }
+  }
+
+  const draft: FieldDraft = {
+    index: fieldIndex,
+    owner: { scene: input.roles.visitScene[v.index]!, fragment: fragmentAt(input.roles, v.frame, rect) },
+    rect,
+    source,
+    event: index,
+    visit: v.index,
+    focus,
+    missed,
+    choices: d.regions.length,
+    value: rec.capture.text && typeof e.value === "string" ? e.value : null,
+    suggest,
+  };
+  // The frame that shows the typing serves the field; a frame of another screen keeps its role.
+  const afterRole = input.roles.roles.get(afterId);
+  const typing = suggestFrame === afterId || afterRole?.kind !== "candidate" ? [] : [afterId];
+  return { draft, suggestClick, suggestFrame, typing };
+}
+
+/** The fragment of a frame when a rectangle lies inside its frame. */
+function fragmentAt(roles: Roles, frame: number, rect: Rect): number | null {
+  const r = roles.roles.get(frame);
+  return r?.kind === "fragment" && contains(r.rect, rect) ? frame : null;
+}
+
+/** The first click or key after a text series. */
+function nextAction(rec: Recording, index: number, e: RecText): number | null {
+  let best: number | null = null;
+  rec.events.forEach((x, i) => {
+    if (i === index || (x.type !== "click" && x.type !== "key") || x.t < e.t) return;
+    if (best === null || x.t < rec.events[best].t) best = i;
+  });
+  return best;
+}
+
+/** The frame an event names. */
+function frameOfEvent(rec: Recording, i: number): number | null {
+  const e = rec.events[i];
+  return "frame" in e && typeof e.frame === "number" ? e.frame : null;
+}
+
+/** The frame of the last visit that began before a time. */
+function lastFrameBefore(passage: Passage, t: number): number | null {
+  let id: number | null = null;
+  for (const v of passage.visits) if (v.t < t) id = v.frame;
+  return id;
+}
+
+/** The middle of a rectangle. */
+function centre(r: Rect): { x: number; y: number } {
+  return { x: Math.round(r.x + r.w / 2), y: Math.round(r.y + r.h / 2) };
+}
+
+/** The range of cells of a fingerprint a rectangle touches. */
+function cellRange(f: Fingerprint, r: Rect): { c0: number; c1: number; r0: number; r1: number } {
+  return {
+    c0: Math.max(0, Math.floor(r.x / CELL)),
+    c1: Math.min(f.cols - 1, Math.floor((r.x + r.w - 1) / CELL)),
+    r0: Math.max(0, Math.floor(r.y / CELL)),
+    r1: Math.min(f.rows - 1, Math.floor((r.y + r.h - 1) / CELL)),
+  };
+}
+
+/** Unmark the cells a rectangle touches. */
+function clearCells(mask: Uint8Array, f: Fingerprint, r: Rect): void {
+  const { c0, c1, r0, r1 } = cellRange(f, r);
+  for (let y = r0; y <= r1; y++) for (let x = c0; x <= c1; x++) mask[y * f.cols + x] = 0;
+}
+
+/** Whether any cell a rectangle touches is marked. */
+function anyCell(mask: Uint8Array, f: Fingerprint, r: Rect): boolean {
+  const { c0, c1, r0, r1 } = cellRange(f, r);
+  for (let y = r0; y <= r1; y++) for (let x = c0; x <= c1; x++) if (mask[y * f.cols + x]) return true;
+  return false;
+}
+
+/** A rectangle grown by a margin on every side. */
+function grow(r: Rect, m: number): Rect {
+  return { x: r.x - m, y: r.y - m, w: r.w + 2 * m, h: r.h + 2 * m };
+}
+
+/** Whether a rectangle holds another. */
+function contains(outer: Rect, r: Rect): boolean {
+  return r.x >= outer.x && r.y >= outer.y && r.x + r.w <= outer.x + outer.w && r.y + r.h <= outer.y + outer.h;
+}
+
+/**
+ * The report lines of keys that changed nothing: runs of one key on one scene counted together (card 19.10).
+ *
+ * @param quiet - The keys, in order.
+ * @returns The notes.
+ */
+function quietNotes(quiet: { keys: string; scene: SceneRef; event: number }[]): ActionNote[] {
+  const out: ActionNote[] = [];
+  for (const q of quiet) {
+    const tab = q.keys === "Tab" || q.keys === "Shift+Tab";
+    const key = tab ? "Tab" : q.keys;
+    const last = out[out.length - 1];
+    if (last && last.kind === "keys-no-place" && last.keys === key && sameScene(last.scene, q.scene)) last.count++;
+    else out.push({ kind: "keys-no-place", keys: key, count: 1, scene: q.scene, tab });
+  }
+  return out;
+}

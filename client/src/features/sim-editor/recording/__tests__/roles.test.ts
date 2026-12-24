@@ -209,6 +209,20 @@ describe("fragmentRect", () => {
     });
     expect(fragmentRect(frame(), scene, form)).toEqual({ rect: { x: 100, y: 75, w: 200, h: 150 }, source: "center" });
   });
+
+  it("отличие почти во весь кадр — замкнутая граница вокруг середины; нет границы — вся область отличия", () => {
+    const page = paint(plain(0), { x: 0, y: 0, w: SCREEN.w, h: SCREEN.h }, [100, 140, 100]);
+    const border = paint(page, { x: 120, y: 90, w: 160, h: 120 }, [40, 40, 40]);
+    const dialog = paint(border, { x: 122, y: 92, w: 156, h: 116 }, [255, 255, 255]);
+    expect(fragmentRect(frame(), scene, dialog)).toEqual({
+      rect: { x: 122, y: 92, w: 156, h: 116 },
+      source: "boundary",
+    });
+    expect(fragmentRect(frame(), scene, page)).toEqual({
+      rect: { x: 0, y: 0, w: SCREEN.w, h: SCREEN.h },
+      source: "difference",
+    });
+  });
 });
 
 describe("chooseImages", () => {

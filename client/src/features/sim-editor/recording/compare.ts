@@ -128,6 +128,17 @@ function changedCells(a: Fingerprint, b: Fingerprint, limit = Infinity): Uint8Ar
 }
 
 /**
+ * The cells of two fingerprints of one size that changed.
+ *
+ * @param a - The first.
+ * @param b - The second.
+ * @returns One byte a cell, 1 where it changed.
+ */
+export function changedMask(a: Fingerprint, b: Fingerprint): Uint8Array {
+  return changedCells(a, b)!;
+}
+
+/**
  * Compare two frames.
  *
  * @param a - The fingerprint of one frame, usually the image of the scene.
