@@ -238,6 +238,13 @@
 /* Шеврон этой шапки — мишень разворота (клик висит на нём), поэтому курсор обязан об этом
    говорить: в ДС он лежит внутри кнопки и курсор достаётся ему от неё. */
 .tb-acc-head > .ou-acc__chev { cursor: pointer; }
+/* Шапка с ручкой перетаскивания (тема и пункт-сценарий «Состава»): ручка стоит внутри рамки
+   карточки, а не на ней, а название и тело раскрытой карточки начинаются с одной вертикали —
+   эскиз sim-scenario-test-editor.html, 3.1 и 5.4 (test-editor-screens.md, раздел 6, пункт 4). */
+.tb-acc-head:has(> .drag-handle) { padding-left: var(--ou-space-3); }
+.tb-acc-head > .drag-handle { width: var(--ou-space-4); justify-content: center; }
+.tb-acc-head:has(> .drag-handle) > .ou-acc__trigger { padding-left: 0; }
+.ou-acc__item:has(> .tb-acc-head > .drag-handle) > .ou-acc__body { padding-left: calc(var(--ou-space-3) + var(--ou-space-4) + var(--ou-space-1)); }
 .tb-topic-actions { display: inline-flex; align-items: center; gap: var(--ou-space-1); }
 
 /* Числовое поле имеет свою ширину; в группе-flex оно растягивалось на весь ящик.
@@ -2707,7 +2714,9 @@
 .tb-qlist__text .tb-qscoring__qtype { margin-right: var(--ou-space-1); }
 .tb-qlist__meta { font: var(--ou-text-body-s); color: var(--ou-fg-muted); }
 .tb-qlist__flags { display: flex; flex-wrap: wrap; gap: var(--ou-space-1); }
-.tb-qlist__actions { display: inline-flex; gap: var(--ou-space-1); justify-content: flex-end; }
+/* Block flex, not inline: the actions column is wider than its buttons, and only a block box lets
+   them stand at the right edge, as the wireframes draw them (sim-scenario-test-editor.html, 5.1, 5.5). */
+.tb-qlist__actions { display: flex; gap: var(--ou-space-1); justify-content: flex-end; }
 /* Recap вопроса в модале переопределения (read-only контекст). */
 .tb-qscoring__recap {
   padding: var(--ou-space-3) var(--ou-space-4);

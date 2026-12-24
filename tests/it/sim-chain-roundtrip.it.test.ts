@@ -88,13 +88,16 @@ const plainQuestion = (id: string, topicId: string) => ({
   correctJson: { index: 0 },
 });
 
-/** Scenario question of a bank topic: the contract is irrelevant to the chain. */
+/**
+ * Scenario question of a bank topic. The chain reads only that a scenario is published: the format
+ * and the contract version, which `scenarioPool` checks for a random draw.
+ */
 const scenarioQuestion = (id: string, topicId: string) => ({
   id,
   topicId,
   type: "simulation" as const,
   prompt: `Сценарий ${id}`,
-  dataJson: { scenario: {} },
+  dataJson: { scenario: { format: "skillum.sim-scenario", version: 3 } },
   correctJson: {},
 });
 

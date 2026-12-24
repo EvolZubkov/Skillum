@@ -25,6 +25,7 @@
  */
 
 import { isSimulation } from "@shared/questions/question-type";
+import { scenarioOf } from "@shared/sim/upgrade";
 import { orderTestItems, scenarioItemKey } from "@shared/test-items";
 import { resolveFlowPolicy } from "@shared/flow/flow-policy";
 import { storage } from "../storage";
@@ -182,11 +183,17 @@ export function deliverySections(test: Test, sections: TestSection[], scenarios:
 /**
  * Пул пункта-сценария: сценарии его темы; у фиксированной выдачи — только выбранный.
  * Прочие вопросы темы пункт не выдаёт (решение владельца, plan-tests.md раздел 1).
+ *
+ * Случайная выдача не берёт вопрос без опубликованного сценария: заготовку «Новый сценарий»,
+ * созданную из ящика теста, участник получил бы как «Задание недоступно» (решение владельца
+ * 2026-12-24, PLAN_sim_drawer_editor.md Р-3). Фиксированный сценарий автор выбрал сам — он
+ * остаётся в пуле, о нём говорит карточка пункта.
  */
 export function scenarioPool(item: TestScenario, topicQuestions: Question[]): Question[] {
-  return topicQuestions.filter(
-    (question) => isSimulation(question.type) && (!item.questionId || question.id === item.questionId),
-  );
+  if (item.questionId) {
+    return topicQuestions.filter((question) => isSimulation(question.type) && question.id === item.questionId);
+  }
+  return topicQuestions.filter((question) => isSimulation(question.type) && scenarioOf(question.dataJson) !== null);
 }
 
 /**

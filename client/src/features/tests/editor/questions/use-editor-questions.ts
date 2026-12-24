@@ -43,19 +43,23 @@ const NO_TOPICS: ReadonlySet<string> = new Set();
  *
  * @param testId - the saved test, or undefined for a test being created (then only the bank).
  * @param options.enabled - set false to keep both queries idle (default true).
+ * @param options.refreshOnFocus - re-read both lists when the author comes back to the tab, e.g.
+ *   from the scenario editor window (card 5.5); default false keeps the app-wide cache policy.
  * @returns the merged list, loading flags and the read-only topics.
  */
 export function useEditorQuestions<T extends { id?: string } = ContextQuestionRow>(
   testId: string | undefined,
-  options: { enabled?: boolean } = {},
+  options: { enabled?: boolean; refreshOnFocus?: boolean } = {},
 ): EditorQuestions<T> {
   const enabled = options.enabled ?? true;
   const withContext = enabled && Boolean(testId);
-  const bank = useQuery<T[]>({ queryKey: ["/api/questions"], enabled });
+  const refresh = options.refreshOnFocus ? { staleTime: 0, refetchOnWindowFocus: true } : {};
+  const bank = useQuery<T[]>({ queryKey: ["/api/questions"], enabled, ...refresh });
   const context = useQuery<TestContextQuestionsResponse<T>>({
     queryKey: testContextQuestionsKey(testId ?? ""),
     queryFn: () => fetchTestContextQuestions<T>(testId as string),
     enabled: withContext,
+    ...refresh,
   });
   const data = useMemo(
     () => mergeQuestionRows(bank.data, context.data?.questions),

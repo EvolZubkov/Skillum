@@ -15,7 +15,9 @@ const item = {
   id: "item-1", testId: "t", topicId: "bank", questionId: null, title: null,
   required: true, timeLimitMinutes: 10, sortOrder: 0,
 };
-const q = (id: string, type: string) => ({ id, type, topicId: "bank" });
+/** A published scenario is all `scenarioOf` reads: the format and the contract version. */
+const PUBLISHED = { scenario: { format: "skillum.sim-scenario", version: 3 } };
+const q = (id: string, type: string, dataJson: unknown = type === "simulation" ? PUBLISHED : {}) => ({ id, type, topicId: "bank", dataJson });
 const bankQuestions = [q("s1", "simulation"), q("x1", "single"), q("s2", "simulation"), q("x2", "long")];
 
 describe("пункт-сценарий в выдаче", () => {
@@ -30,6 +32,16 @@ describe("пункт-сценарий в выдаче", () => {
   it("пул — только сценарии темы; у фиксированной выдачи — только выбранный", () => {
     expect(scenarioPool(item as never, bankQuestions as never).map((x) => x.id)).toEqual(["s1", "s2"]);
     expect(scenarioPool({ ...item, questionId: "s2" } as never, bankQuestions as never).map((x) => x.id)).toEqual(["s2"]);
+  });
+
+  it("случайная выдача не берёт вопрос без опубликованного сценария (заготовку «Новый сценарий»)", () => {
+    const pool = [q("stub", "simulation", {}), q("s1", "simulation")];
+    expect(scenarioPool(item as never, pool as never).map((x) => x.id)).toEqual(["s1"]);
+  });
+
+  it("фиксированная выдача берёт выбранный вопрос и без сценария", () => {
+    const pool = [q("stub", "simulation", {}), q("s1", "simulation")];
+    expect(scenarioPool({ ...item, questionId: "stub" } as never, pool as never).map((x) => x.id)).toEqual(["stub"]);
   });
 
   it("снимок теста «Сценарий» отдаёт пункт разделом, а пул — сценариями", async () => {
