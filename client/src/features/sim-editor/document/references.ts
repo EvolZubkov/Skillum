@@ -56,7 +56,7 @@ export type RefPlace =
    * A menu item of the scenario's menus, or one overridden on a scene (`device` and `scene` given); no `item` — the
    * closing of the menu on the scene.
    */
-  | { kind: "menu"; menu: string; item?: string; branch: BranchAt; device?: string; scene?: string }
+  | { kind: "menu"; menu: string; item?: string; row?: string; branch: BranchAt; device?: string; scene?: string }
   /** A goal check, by its index. */
   | { kind: "goalCheck"; index: number }
   /** A milestone of a route. */
@@ -289,6 +289,15 @@ function sweepScene(v: Variant, sc: Scene, rule: Rule, refs: Reference[]): Scene
           return [item, swept ?? r];
         }));
         if (over) place = { ...place, override };
+      }
+      if (m.rows) {
+        let over = false;
+        const rows = Object.fromEntries(Object.entries(m.rows).map(([row, own]) => [row, Object.fromEntries(Object.entries(own).map(([item, r]) => {
+          const swept = sweepReactions({ r, at: (branch) => ({ kind: "menu", menu: m.menu, item, row, branch, device: v.id, scene: sc.id }) }, rule, refs);
+          if (swept) over = true;
+          return [item, swept ?? r];
+        }))]));
+        if (over) place = { ...place, rows };
       }
       if (m.close) {
         const swept = sweepReactions({ r: m.close, at: (branch) => ({ kind: "menu", menu: m.menu, branch, device: v.id, scene: sc.id }) }, rule, refs);

@@ -26,8 +26,15 @@ export function withContextRows(events: readonly SimEvent[], rows: readonly Prot
     const e = events[i];
     if (e?.type !== "menu" || !e.open || e.item !== undefined || e.on === undefined || menus.get(e.menu)?.kind !== "context") return r;
     const scene = scenario.scenes.find((s) => s.id === e.scene);
-    const zone = scene?.zones?.find((z) => z.id === e.on);
-    const target = `«${zone?.title ?? e.on}»`;
+    // The object is `zone:<id>`, `field:<field>`, `element:<id>` or `scene`; a row of a list is its zone (card 18.10).
+    const at = e.on.indexOf(":");
+    const kind = at < 0 ? e.on : e.on.slice(0, at);
+    const id = at < 0 ? e.on : e.on.slice(at + 1);
+    const name = kind === "scene" ? "вся сцена"
+      : kind === "field" ? (scenario.fields ?? []).find((f) => f.id === id)?.title ?? id
+        : kind === "element" ? id
+          : scene?.zones?.find((z) => z.id === id)?.title ?? id;
+    const target = `«${name}»`;
     return {
       ...r,
       action: `${e.via === "keyboard" ? "Shift+F10" : "Правый клик"}: ${target}`,

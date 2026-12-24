@@ -754,6 +754,15 @@
           "propertyNames": {"$ref": "#/$defs/id"},
           "additionalProperties": {"$ref": "#/$defs/reactions"}
         },
+        "rows": {
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/id"},
+          "additionalProperties": {
+            "type": "object",
+            "propertyNames": {"$ref": "#/$defs/id"},
+            "additionalProperties": {"$ref": "#/$defs/reactions"}
+          }
+        },
         "close": {"$ref": "#/$defs/reactions"}
       },
       "additionalProperties": false

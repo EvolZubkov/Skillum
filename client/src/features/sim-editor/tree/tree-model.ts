@@ -13,7 +13,7 @@
  * scene), then «Консоли» — each console with its «Режимы» and «Команды», the subcommands under their command. A scene
  * holds its console places in «Консоли» beside «Поля».
  */
-import type { ConsoleDef, FieldDef, FieldPlacement, Scenario, Scene, Variant } from "@shared/sim/contract";
+import type { ConsoleDef, FieldDef, FieldPlacement, Scenario, Scene, SceneElement, Variant } from "@shared/sim/contract";
 import { focusOrder } from "@shared/sim/focus";
 import { isShortScroll } from "@shared/sim/scroll";
 import { selectionKey, type Selection } from "../document/selection";
@@ -393,6 +393,33 @@ export function contextObjectTitle(s: Scenario, sc: Scene, on: string): string {
   if (on.startsWith("zone:")) return sc.zones?.find((z) => z.id === id)?.title ?? id;
   if (on.startsWith("field:")) return s.fields?.find((f) => f.id === id)?.title ?? id;
   return id;
+}
+
+/**
+ * The scrolling element a context menu object names, if it is one (decision 111): its menu acts on every row.
+ *
+ * @param sc - The scene.
+ * @param on - The object.
+ * @returns The element, or `undefined`.
+ */
+export function contextScroller(sc: Scene, on: string): SceneElement | undefined {
+  if (!on.startsWith("element:")) return undefined;
+  const e = (sc.elements ?? []).find((x) => x.id === on.slice(8));
+  return e?.scroll !== undefined ? e : undefined;
+}
+
+/**
+ * The label of an object a context menu opens on, as the chip and the canvas show it: a scrolling element is named
+ * with «все строки» (card 18.10), anything else by {@link contextObjectTitle}.
+ *
+ * @param s - The scenario.
+ * @param sc - The scene.
+ * @param on - The object.
+ * @returns The label.
+ */
+export function contextObjectLabel(s: Scenario, sc: Scene, on: string): string {
+  const title = contextObjectTitle(s, sc, on);
+  return contextScroller(sc, on) ? `${title} · все строки` : title;
 }
 
 /**

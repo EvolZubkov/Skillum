@@ -17,7 +17,7 @@ import { Tag } from "@skillum/ui-kit";
 import type { Box, MenuItemPlace, Scenario, Scene } from "@shared/sim/contract";
 import { levelItems } from "../document/menus";
 import { frameOf } from "../document/objects";
-import { contextObjectTitle } from "../tree/tree-model";
+import { contextObjectLabel } from "../tree/tree-model";
 import { Icon } from "../window/icons";
 
 /** What the layer shows: a place (`level` absent), a level, or the root of a context menu (`level` = its menu id). */
@@ -224,7 +224,7 @@ export function MenuLayer(p: MenuLayerProps) {
         if (!f) return null;
         return (
           <div key={o} className="tb-simed-group" style={p.boxStyle(f)}>
-            <span className="tb-simed-group__tag"><Tag tone="info" size="s">{`Открывается на: ${contextObjectTitle(s, scene, o)}`}</Tag></span>
+            <span className="tb-simed-group__tag"><Tag tone="info" size="s">{`Открывается на: ${contextObjectLabel(s, scene, o)}`}</Tag></span>
           </div>
         );
       })}

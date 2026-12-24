@@ -343,6 +343,20 @@ describe("прокрутка (шаг 10, решение 7 плана)", () => {
     expect(r.cost).toBeCloseTo(0.5 + 0.25 * 7.5 + 1);
   });
 
+  it("контекстное меню списка: своя реакция строки — только у строки, когда она видна (карточка 18.10)", () => {
+    const scene = listScene([{ id: "row", y: 800, effects: [] }, { id: "other", y: 40, effects: [] }], { focus: { order: [] } });
+    scene.menus = [{
+      menu: "m", on: ["element:rows"],
+      levels: [{ item: "m", media: "tile", x: 200, y: 200, items: [{ item: "pick", x: 200, y: 200, w: 100, h: 40 }] }],
+      rows: { row: { pick: { branches: [{ effects: [{ goto: "end" }] }] } } },
+    }];
+    const play = withList(scene, [{ id: "m1", scene: "list", on: { menu: "m", item: "pick" } }]);
+    play.menus.push({ id: "m", title: "Строка", kind: "context", items: [{ id: "pick", title: "Выбрать", branches: [{ effects: [{ fail: { message: "Не та строка" } }] }] }] });
+    const r = found(routeCost(play, play.routes[0]));
+    expect(r.steps.map((s) => s.action)).toEqual(["scroll:rows", "context:m@row", "menu:m/pick"]);
+    expect(r.cost).toBeCloseTo(0.5 + 0.25 * 7.5 + 1 + 1);
+  });
+
   it("положение `start` — начало счёта пути", () => {
     const play = withList(listScene([{ id: "row", y: 800, effects: [{ goto: "end" }] }], { start: 700, focus: { order: [] } }),
       [{ id: "m", scene: "list", on: { zone: "row" } }]);

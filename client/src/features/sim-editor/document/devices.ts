@@ -251,7 +251,13 @@ function renamed(node: unknown, rename: ReadonlyMap<string, string>, ref = false
   }
   if (Array.isArray(node)) return node.map((x) => renamed(x, rename, ref));
   if (node && typeof node === "object") {
-    return Object.fromEntries(Object.entries(node).map(([k, x]) => [k, renamed(x, rename, REFERENCES.has(k))]));
+    return Object.fromEntries(Object.entries(node).map(([k, x]) => {
+      // The rows of a context menu are keyed by their zones (decision 111): a copied zone takes its row along.
+      if (k === "rows" && typeof (node as { menu?: unknown }).menu === "string" && x && typeof x === "object" && !Array.isArray(x)) {
+        return [k, Object.fromEntries(Object.entries(x).map(([zone, own]) => [rename.get(zone) ?? zone, renamed(own, rename)]))];
+      }
+      return [k, renamed(x, rename, REFERENCES.has(k))];
+    }));
   }
   return node;
 }

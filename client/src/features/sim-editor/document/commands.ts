@@ -228,7 +228,11 @@ function remapZones(value: unknown, zones: ReadonlyMap<string, string>): unknown
   if (Array.isArray(value)) return value.map((x) => remapZones(x, zones));
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) out[k] = remapZones(v, zones);
+    for (const [k, v] of Object.entries(value)) {
+      // The rows of a context menu are keyed by their zones (decision 111).
+      const rows = k === "rows" && typeof (value as { menu?: unknown }).menu === "string" && v && typeof v === "object" && !Array.isArray(v);
+      out[k] = rows ? Object.fromEntries(Object.entries(v).map(([z, own]) => [zones.get(z) ?? z, remapZones(own, zones)])) : remapZones(v, zones);
+    }
     return out;
   }
   return value;

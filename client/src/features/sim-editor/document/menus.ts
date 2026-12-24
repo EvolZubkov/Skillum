@@ -10,9 +10,10 @@
  * рамки» and the checks read them the same way. Removing an item or a description takes every frame, level and
  * override that names it along, in the same edit: the checks then report only what the author has to decide.
  */
-import type { MenuDef, MenuItem, MenuItemPlace, MenuPlace, Reactions, Scenario, Scene } from "@shared/sim/contract";
+import type { MenuDef, MenuItem, MenuItemPlace, MenuPlace, Reactions, Scenario, Scene, Zone } from "@shared/sim/contract";
 import { maxSerial } from "./ids";
 import { withSceneOf } from "./objects";
+import { withRowReactions } from "./reactions";
 import { numberedTitle } from "./stages";
 
 /** A frame of an item without its item id. */
@@ -168,6 +169,13 @@ function dropItems(p: MenuPlace, items: ReadonlySet<string>, levels: ReadonlySet
     const o = Object.fromEntries(Object.entries(p.override).filter(([k]) => !items.has(k)));
     if (Object.keys(o).length) next.override = o;
     else delete next.override;
+  }
+  if (p.rows) {
+    const rows = Object.fromEntries(Object.entries(p.rows)
+      .map(([row, own]) => [row, Object.fromEntries(Object.entries(own).filter(([k]) => !items.has(k)))] as const)
+      .filter(([, own]) => Object.keys(own).length));
+    if (Object.keys(rows).length) next.rows = rows;
+    else delete next.rows;
   }
   return next;
 }
@@ -461,6 +469,59 @@ export function setOverride(
     else delete next.override;
     return next;
   });
+}
+
+/**
+ * Overrides the reactions of an item at one row of the scrolling element a context menu stands on (decision 111), or
+ * takes them away (`null`); a row left without items goes.
+ *
+ * @param s - The scenario.
+ * @param device - The device id.
+ * @param scene - The scene id.
+ * @param menu - The description of the place.
+ * @param row - The zone of the row: a zone inside an element the menu opens on.
+ * @param item - The item id.
+ * @param reactions - The reactions at the row, or `null`.
+ * @returns The new scenario or `null`.
+ */
+export function setRowOverride(
+  s: Scenario, device: string, scene: string, menu: string, row: string, item: string, reactions: Reactions | null,
+): Scenario | null {
+  return withPlace(s, device, scene, menu, (p) => (reactions === null && !p.rows?.[row]?.[item] ? null : withRowReactions(p, row, item, reactions)));
+}
+
+/**
+ * Takes every override of a row away (card 18.10, «Убрать переопределение»).
+ *
+ * @param s - The scenario.
+ * @param device - The device id.
+ * @param scene - The scene id.
+ * @param menu - The description of the place.
+ * @param row - The zone of the row.
+ * @returns The new scenario or `null`.
+ */
+export function removeRow(s: Scenario, device: string, scene: string, menu: string, row: string): Scenario | null {
+  return withPlace(s, device, scene, menu, (p) => {
+    if (!p.rows?.[row]) return null;
+    const { [row]: _drop, ...rest } = p.rows;
+    const next = { ...p };
+    if (Object.keys(rest).length) next.rows = rest;
+    else delete next.rows;
+    return next;
+  });
+}
+
+/**
+ * The rows a context place can override reactions at (decision 111): the zones inside the scrolling elements it opens
+ * on, in the order of the scene, that do not copy text.
+ *
+ * @param sc - The scene.
+ * @param place - The place.
+ * @returns The zones.
+ */
+export function rowZones(sc: Scene, place: MenuPlace): Zone[] {
+  const els = new Set((place.on ?? []).filter((o) => o.startsWith("element:")).map((o) => o.slice(8)));
+  return (sc.zones ?? []).filter((z) => z.in !== undefined && els.has(z.in) && z.copyText === undefined);
 }
 
 /**
