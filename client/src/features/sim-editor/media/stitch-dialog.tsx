@@ -38,7 +38,7 @@ import {
   type SeriesAnalysis, type TornBand,
 } from "./stitch";
 import {
-  applyFoundOrder, frameMeta, insertByName, moveInSeries, orderNote, resultLine, seamLabel, seriesName, seriesSize,
+  applyFoundOrder, frameLabels, frameMeta, insertByName, moveInSeries, orderNote, resultLine, seamLabel, seriesName, seriesSize,
   stitchProblems, tornNote, type SeriesFrame,
 } from "./stitch-series";
 
@@ -245,12 +245,16 @@ export function StitchDialog(p: StitchDialogProps) {
   const pairKey = (i: number) => `${incl[i]?.key}>${incl[i + 1]?.key}`;
   const shifts = seams.map((s, i) => manual[pairKey(i)] ?? s.shift);
   const shiftsKey = shifts.join(",");
+  const tornIncl = new Set(incl.flatMap((f, i) => (torn.has(f.key) ? [i] : [])));
+  const tornKey = [...tornIncl].join(",");
   const stitched = useMemo(
-    () => (ok && area && seams.length === pixels.length - 1 ? stitchSeries(pixels, area, axis, shifts) : null),
-    [ok, area?.x, area?.y, area?.w, area?.h, axis, shiftsKey, pixels], // eslint-disable-line react-hooks/exhaustive-deps
+    () => (ok && area && seams.length === pixels.length - 1 ? stitchSeries(pixels, area, axis, shifts, tornIncl) : null),
+    [ok, area?.x, area?.y, area?.w, area?.h, axis, shiftsKey, pixels, tornKey], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const unresolved = seams.flatMap((s, i) => (s.ambiguous && manual[pairKey(i)] === undefined ? [i] : []));
-  const numbers = incl.map((f) => frames.indexOf(f) + 1);
+  // Frames are called by the numbers of their files when every file has one, else by the place in the list.
+  const labels = frameLabels(frames.map((f) => f.name));
+  const numbers = incl.map((f) => labels[frames.indexOf(f)]);
   const problems = stitched ? stitchProblems(numbers, stitched.gaps, unresolved, stitched.spots) : null;
   const gapAfter = (i: number) => stitched?.gaps.find((g) => g.after === i);
   const panoName = name ?? seriesName(frames.map((f) => f.name));

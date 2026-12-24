@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  applyFoundOrder, frameMeta, insertByName, moveInSeries, orderNote, resultLine, seamLabel, seriesName, seriesSize,
+  applyFoundOrder, frameLabels, frameMeta, insertByName, moveInSeries, orderNote, resultLine, seamLabel, seriesName, seriesSize,
   stitchProblems, tornNote, type SeriesFrame,
 } from "../media/stitch-series";
 
@@ -106,5 +106,22 @@ describe("порядок по содержимому (карточка 18.15)", 
     );
     expect(tornNote([...bands, { at: 300, size: 100, shift: 9 }], "0072.png", "x")).toContain("сверху — на 9 px от кадра 0072, посередине — на 30 px, снизу — на 9 px");
     expect(tornNote([], undefined, "y")).toBe("Части кадра сдвинуты по-разному: система перерисовывала список, пока снимался кадр, и в панораме строки разошлись бы");
+  });
+});
+
+describe("номера кадров в подписях (карточки 18.7, 18.15)", () => {
+  it("файлы рекордера называются номером — он и подписывает кадр", () => {
+    expect(frameLabels(["0040.png", "0005.png", "0041.png"])).toEqual(["0040", "0005", "0041"]);
+  });
+  it("номер в конце имени — его значение", () => {
+    expect(frameLabels(["Справочник 07.png", "Справочник 09.png"])).toEqual(["7", "9"]);
+  });
+  it("без номера у какого-нибудь файла или с повтором — место в списке", () => {
+    expect(frameLabels(["a 1.png", "b.png", "c 3.png"])).toEqual(["1", "2", "3"]);
+    expect(frameLabels(["x 1.png", "y 1.png"])).toEqual(["1", "2"]);
+  });
+  it("подписи идут в шов и в сводку проблем", () => {
+    expect(seamLabel("0041", 9)).toBe("кадр 0041 · сдвиг 9");
+    expect(stitchProblems(["0072", "0066"], [{ after: 0, from: 500, length: 0 }], [], [])!.title).toBe("Кадры 0072 и 0066 не перекрываются: часть списка не снята");
   });
 });

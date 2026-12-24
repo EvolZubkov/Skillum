@@ -888,8 +888,18 @@ function arrangeIn(ls: Lum[], area: Rect): SeriesOrder & { linked: boolean } {
       .sort((x, y) => Math.abs(x.other - i) - Math.abs(y.other - i) || x.other - y.other)[0];
     if (!edge || edge.r.kind !== "torn") { torn.push({ frame: i, ref: -1, bands: [] }); continue; }
     const from = places[edge.other]!;
-    places[i] = { run: from.run, at: from.at - edge.sign * edge.r.shift };
+    const at = from.at - edge.sign * edge.r.shift;
+    places[i] = { run: from.run, at };
     torn.push({ frame: i, ref: edge.other, bands: edge.r.bands.map((x) => ({ ...x, shift: -edge.sign * x.shift })) });
+    // A torn frame that overlaps a frame of another run bridges the two: its neighbours may overlap only it, and the
+    // author who checks it back gets one panorama. The run is moved by the shift the torn frame found.
+    for (const e of edgesOf(i)) {
+      const other = places[e.other];
+      if (e.r.kind !== "torn" || !other || other.run === from.run || tornSet.has(e.other)) continue;
+      const { run } = other;
+      const move = at + e.sign * e.r.shift - other.at;
+      places.forEach((pl, k) => { if (pl && pl.run === run) places[k] = { run: from.run, at: pl.at + move }; });
+    }
   }
   // A run stands where the earliest of its frames was given; within it the frames stand by their places.
   const runKey = new Map<number, number>();
@@ -1047,7 +1057,7 @@ function blobsOf(mask: Uint8Array, w: number, h: number): Rect[] {
 }
 
 /** Vertical stitching of frames cropped to the area. */
-function stitchVertical(cut: Pixels[], shifts: readonly number[]): Stitched {
+function stitchVertical(cut: Pixels[], shifts: readonly number[], torn?: ReadonlySet<number>): Stitched {
   const { width: w, height: h } = cut[0];
   const offsets = [0];
   for (const s of shifts) offsets.push(offsets[offsets.length - 1] + s);
@@ -1065,7 +1075,8 @@ function stitchVertical(cut: Pixels[], shifts: readonly number[]): Stitched {
     seams.push(o + overlap);
     if (overlap === 0) gaps.push({ after: i - 1, from: offsets[i - 1] + h, length: shift - h });
     data.set(cut[i].data.subarray(overlap * w * 4), (o + overlap) * w * 4);
-    if (overlap === 0) continue;
+    // The rows of a torn frame disagree with its neighbours by design: no spot is looked for there (card 18.15).
+    if (overlap === 0 || torn?.has(i) || torn?.has(i - 1)) continue;
     const older = cut[i - 1];
     const newer = cut[i];
     const mask = new Uint8Array(w * overlap);
@@ -1112,13 +1123,14 @@ function stitchVertical(cut: Pixels[], shifts: readonly number[]): Stitched {
  * @param area - The scrolled area, screen pixels.
  * @param axis - The axis of the series.
  * @param shifts - The shift of every seam, `frames.length − 1` of them; a shift not shorter than the area is a gap.
+ * @param torn - The frames taken mid-repaint the author kept, by index: their overlaps are not searched for spots.
  * @returns The panorama — `area.w` wide for a vertical series, `area.h` high for a horizontal one — with its seams,
  * gaps and spots along the axis.
  */
-export function stitchSeries(frames: readonly Pixels[], area: Rect, axis: ScrollAxis, shifts: readonly number[]): Stitched {
-  if (axis === "y") return stitchVertical(frames.map((f) => crop(f, area)), shifts);
+export function stitchSeries(frames: readonly Pixels[], area: Rect, axis: ScrollAxis, shifts: readonly number[], torn?: ReadonlySet<number>): Stitched {
+  if (axis === "y") return stitchVertical(frames.map((f) => crop(f, area)), shifts, torn);
   const r = flip(area);
-  const st = stitchVertical(frames.map((f) => crop(transposePixels(f), r)), shifts);
+  const st = stitchVertical(frames.map((f) => crop(transposePixels(f), r)), shifts, torn);
   return { ...st, pixels: transposePixels(st.pixels), spots: st.spots.map((s) => ({ ...s, rect: flip(s.rect) })) };
 }
 
