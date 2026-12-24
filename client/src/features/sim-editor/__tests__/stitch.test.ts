@@ -3,11 +3,13 @@
  * @description The stitching core of step 10 (cards 18.7, 18.8) on synthetic screenshot series: a list with a fixed
  * header, the system's own scroll bar right of it and a clock that ticks outside it. The area is found by the shift of
  * the rows, the shift by the share of matching rows, a skipped position is a gap, a repeating list is ambiguous, a spot
- * in an overlap is taken from the clean frame, the screenshot of the scene is the majority of the frames.
+ * in an overlap is taken from the clean frame, the screenshot of the scene is the majority of the frames. The order of a
+ * series is found by its content (card 18.15): shuffled and reversed files stand where the list was, a frame taken
+ * while the list was repainting — its columns shifted differently — is told apart and kept out.
  */
 import { describe, expect, it } from "vitest";
 import {
-  analyseSeries, fitSeams, fitShift, matchAt, sceneShot, stitchSeries, transposePixels, type Pixels, type Rect,
+  analyseSeries, arrangeSeries, fitSeams, fitShift, matchAt, sceneShot, stitchSeries, transposePixels, type Pixels, type Rect,
 } from "../media/stitch";
 
 /** A seeded random number generator, so the series are the same on every run. */
@@ -62,7 +64,7 @@ const SCREEN = { w: 400, h: 300 };
 const AREA: Rect = { x: 20, y: 60, w: 340, h: 200 };
 
 /** One screenshot: the header, the list scrolled to `pos`, the scroll bar, the clock and optional noise. */
-function screenshot(list: Pixels, pos: number, o: { tick?: number; noise?: () => number; spot?: Rect } = {}): Pixels {
+function screenshot(list: Pixels, pos: number, o: { tick?: number; noise?: () => number; spot?: Rect; tear?: { x: number; pos: number } } = {}): Pixels {
   const p = blank(SCREEN.w, SCREEN.h, 236);
   // A fixed header of the table right above the list.
   fill(p, { x: AREA.x, y: 30, w: AREA.w, h: 30 }, 220);
@@ -71,6 +73,11 @@ function screenshot(list: Pixels, pos: number, o: { tick?: number; noise?: () =>
   for (let y = 0; y < AREA.h; y += 1) {
     const src = (pos + y) * list.width * 4;
     p.data.set(list.data.subarray(src, src + AREA.w * 4), ((AREA.y + y) * SCREEN.w + AREA.x) * 4);
+    // A frame taken mid-repaint: the columns from `tear.x` of the list still show another position.
+    if (o.tear) {
+      const t = (o.tear.pos + y) * list.width * 4;
+      p.data.set(list.data.subarray(t + o.tear.x * 4, t + AREA.w * 4), ((AREA.y + y) * SCREEN.w + AREA.x + o.tear.x) * 4);
+    }
   }
   // The system's scroll bar: the track and a thumb that moves with the list.
   fill(p, { x: 364, y: AREA.y, w: 12, h: AREA.h }, 238);
@@ -305,5 +312,116 @@ describe("sceneShot", () => {
     // The spot of one frame below the list is not in the shot.
     expect(maxDiff(shot, frames[0], { x: 0, y: 265, w: 30, h: 30 })).toBe(0);
     expect(cropOf(shot, { x: 0, y: 0, w: 10, h: 10 }).data[0]).toBe(236);
+  });
+});
+
+describe("arrangeSeries", () => {
+  const ORDERED = [0, 50, 100, 150, 200, 250, 300, 350, 400];
+
+  it("puts shuffled files where their content stands in the list", () => {
+    // The names say 0, 2, 1, 3, …: the second and the third file were taken the other way round, and so were the last two.
+    const given = [0, 2, 1, 3, 4, 5, 6, 8, 7];
+    const frames = given.map((k, i) => screenshot(LIST, ORDERED[k], { tick: i }));
+    const r = arrangeSeries(frames, AREA, "y");
+    expect(r.order.map((i) => given[i])).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(r.torn).toEqual([]);
+    expect(r.places.every((p) => p !== null)).toBe(true);
+  });
+
+  it("reads a series taken from the end of the list backwards", () => {
+    const frames = ORDERED.slice().reverse().map((pos, i) => screenshot(LIST, pos, { tick: i }));
+    const a = analyseSeries(frames);
+    expect(a.kind).toBe("ok");
+    if (a.kind !== "ok") return;
+    expect(a.order.order).toEqual([8, 7, 6, 5, 4, 3, 2, 1, 0]);
+  });
+
+  it("orders frames whose step is longer than half of the area: a swapped pair does not overlap its far neighbour", () => {
+    const given = [0, 150, 450, 300, 600, 750];
+    const frames = given.map((pos, i) => screenshot(LIST, pos, { tick: i }));
+    const r = arrangeSeries(frames, AREA, "y");
+    expect(r.order).toEqual([0, 1, 3, 2, 4, 5]);
+  });
+
+  it("tells a frame taken mid-repaint by the columns that moved differently and keeps it at its place", () => {
+    // Frame 3 shows position 150 in the left columns and 130 from x = 220 of the list on.
+    const frames = ORDERED.map((pos, i) => screenshot(LIST, pos, { tick: i, tear: i === 3 ? { x: 220, pos: 130 } : undefined }));
+    const r = arrangeSeries(frames, AREA, "y");
+    expect(r.torn.map((t) => t.frame)).toEqual([3]);
+    const t = r.torn[0];
+    expect([2, 4]).toContain(t.ref);
+    const shifts = t.bands.map((b) => Math.abs(b.shift));
+    expect(Math.max(...shifts) - Math.min(...shifts)).toBe(20);
+    expect(t.bands[0].at).toBeLessThan(t.bands[t.bands.length - 1].at);
+    expect(r.order).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(r.places[3]).not.toBeNull();
+  });
+
+  it("stitches the series without the torn frame and without a gap", () => {
+    const frames = ORDERED.map((pos, i) => screenshot(LIST, pos, { tick: i, tear: i === 3 ? { x: 220, pos: 130 } : undefined }));
+    const clean = frames.filter((_, i) => i !== 3);
+    const seams = fitSeams(clean, AREA, "y");
+    expect(seams.map((x) => x.shift)).toEqual([50, 50, 100, 50, 50, 50, 50]);
+    expect(seams.every((x) => !x.gap)).toBe(true);
+  });
+
+  it("joins a torn frame the author kept by its place, not as a gap", () => {
+    const frames = ORDERED.map((pos, i) => screenshot(LIST, pos, { tick: i, tear: i === 3 ? { x: 220, pos: 130 } : undefined }));
+    const r = arrangeSeries(frames, AREA, "y");
+    const seams = fitSeams(frames, AREA, "y", r.places);
+    expect(seams.every((x) => !x.gap)).toBe(true);
+    expect(seams[2].shift + seams[3].shift).toBe(100);
+  });
+
+  it("leaves a frame without a place where the author put it", () => {
+    const other = listOf(AREA.w, 1000, 99);
+    const frames = [0, 50, 100, 150].map((pos, i) => screenshot(LIST, pos, { tick: i }));
+    frames.splice(2, 0, screenshot(other, 400, { tick: 9 }));
+    const r = arrangeSeries(frames, AREA, "y");
+    expect(r.places[2]).toBeNull();
+    expect(r.torn).toEqual([]);
+    expect(r.order.indexOf(2)).toBeGreaterThan(r.order.indexOf(1));
+  });
+
+  it("joins a frame that shows the same rows as its neighbour at the shift 0", () => {
+    // The wheel moved, but the list had not repainted yet: two files show one position.
+    const frames = [0, 50, 50, 100].map((pos, i) => screenshot(LIST, pos, { tick: i }));
+    const r = arrangeSeries(frames, AREA, "y");
+    expect(r.order).toEqual([0, 1, 2, 3]);
+    const seams = fitSeams(frames, AREA, "y", r.places);
+    expect(seams.map((x) => x.shift)).toEqual([50, 0, 50]);
+    expect(seams.every((x) => !x.gap)).toBe(true);
+  });
+
+  it("follows the wheel back and forth: a frame joins the one it overlaps, however far apart they were taken", () => {
+    const given = [0, 50, 100, 300, 350, 150, 200, 250];
+    const frames = given.map((pos, i) => screenshot(LIST, pos, { tick: i }));
+    const r = arrangeSeries(frames, AREA, "y");
+    expect(r.order.map((i) => given[i])).toEqual([0, 50, 100, 150, 200, 250, 300, 350]);
+    expect(new Set(r.places.map((p) => p?.run)).size).toBe(1);
+  });
+
+  it("tells the shift of a grid of equal icons by the names under them", () => {
+    // Every 60 px the same picture, 48 px high, then a name of its own: the pictures alone fit a shift by any whole
+    // number of lines, only the names tell the true one.
+    const grid = blank(AREA.w, 1000);
+    const r = rng(3);
+    for (let k = 0; k * 60 < 1000; k += 1) {
+      for (let c = 0; c < 3; c += 1) {
+        for (let y = 0; y < 48; y += 1) fill(grid, { x: 20 + c * 110, y: k * 60 + y, w: 60, h: 1 }, 60 + ((y * 7) % 90));
+        fill(grid, { x: 20 + c * 110 + Math.floor(r() * 20), y: k * 60 + 50, w: 15 + Math.floor(r() * 40), h: 8 }, 30);
+      }
+    }
+    const frames = [0, 90, 180].map((pos, i) => screenshot(grid, pos, { tick: i }));
+    const seams = fitSeams(frames, AREA, "y");
+    expect(seams.map((x) => x.shift)).toEqual([90, 90]);
+    expect(seams.every((x) => !x.ambiguous)).toBe(true);
+  });
+
+  it("orders a horizontal series by its axis", () => {
+    const given = [0, 2, 1, 3, 4];
+    const frames = given.map((k, i) => transposePixels(screenshot(LIST, ORDERED[k], { tick: i })));
+    const r = arrangeSeries(frames, { x: AREA.y, y: AREA.x, w: AREA.h, h: AREA.w }, "x");
+    expect(r.order.map((i) => given[i])).toEqual([0, 1, 2, 3, 4]);
   });
 });
