@@ -711,7 +711,7 @@ class ModelCheck {
     for (const e of sc.elements ?? []) {
       const place: IssueWhere = { kind: "element", ...at, element: e.id };
       if (isScrolling(e)) {
-        const pano = this.checkScrollElement(e, size, where, place);
+        const pano = this.checkScrollElement(e, size, sc, place);
         if (pano) panoramas.set(e.id, { el: e, pano });
         continue;
       }
@@ -739,10 +739,10 @@ class ModelCheck {
 
     for (const z of sc.zones ?? []) this.within({ kind: "zone", ...at, zone: z.id }, () => {
       const what = `${where}: зона ${z.id}`;
-      if (z.in !== undefined) this.checkZoneIn(z, z.in, what, elements, panoramas);
+      if (z.in !== undefined) this.checkZoneIn(z, z.in, what, scrollName("Зона", z.title || z.id, sc), elements, panoramas);
       else {
         this.checkZoneShape(z, size, what);
-        this.checkZoneOverScroll(z, what, sc.elements ?? [], panoramas);
+        this.checkZoneOverScroll(z, scrollName("Зона", z.title || z.id, sc), sc.elements ?? [], panoramas);
       }
       if (z.element !== undefined && !elements.has(z.element)) this.err(`${what}: элемента ${z.element} на этой сцене нет`);
       if (z.action === "drag") {
@@ -779,12 +779,16 @@ class ModelCheck {
    * A scrolling element (step 10): its tiles in the library, of one cross size equal to the frame's,
    * the frame on the scene, the start within the panorama, and a panorama longer than the frame.
    *
+   * @param e - The element.
+   * @param size - The size of the scene.
+   * @param sc - The scene, named in the messages (card 18.11).
+   * @param place - The place of the problems: the element.
    * @returns The panorama, or `null` when a tile is missing (the zones inside are then not checked).
    */
-  private checkScrollElement(e: ScrollingElement, size: Size, where: string, place: IssueWhere): Panorama | null {
-    const what = `${where}: элемент ${e.id}`;
+  private checkScrollElement(e: ScrollingElement, size: Size, sc: Scene, place: IssueWhere): Panorama | null {
+    const what = scrollName("Элемент", e.id, sc);
     const missing = e.tiles.filter((t) => !this.media.has(t));
-    for (const t of new Set(missing)) this.err(`${what} — плитки ${t} нет в библиотеке`, place);
+    for (const t of new Set(missing)) this.err(`${what}: плитки «${t}» нет в библиотеке`, place);
     if (outside({ x: e.x, y: e.y, w: e.w, h: e.h }, size)) this.err(`${what} выходит за пределы сцены`, place);
     if (missing.length) return null;
     const pano = panoramaOf(e, new Map(this.s.media.map((m) => [m.id, m])))!;
@@ -806,19 +810,28 @@ class ModelCheck {
     return pano;
   }
 
-  /** A zone inside a scrolling element: the element exists and scrolls, the shape lies within its panorama. */
+  /**
+   * A zone inside a scrolling element: the element exists and scrolls, the shape lies within its panorama.
+   *
+   * @param z - The zone.
+   * @param owner - The element it lies in.
+   * @param what - The zone in the messages of its shape, as of every zone.
+   * @param named - The zone in the messages of scrolling (card 18.11): «Зона «title» на сцене «…»».
+   * @param elements - The elements of the scene.
+   * @param panoramas - The panoramas of its scrolling elements.
+   */
   private checkZoneIn(
-    z: Zone, owner: string, what: string, elements: Map<string, SceneElement>,
+    z: Zone, owner: string, what: string, named: string, elements: Map<string, SceneElement>,
     panoramas: Map<string, { el: ScrollingElement; pano: Panorama }>,
   ): void {
     const el = elements.get(owner);
-    if (!el) { this.err(`${what}: элемента ${owner} на этой сцене нет`); return; }
-    if (!isScrolling(el)) { this.err(`${what}: элемент ${owner} не прокручивается — in бывает только у зоны в прокручиваемом элементе`); return; }
+    if (!el) { this.err(`${named}: элемента «${owner}» на этой сцене нет`); return; }
+    if (!isScrolling(el)) { this.err(`${named}: элемент «${owner}» не прокручивается — in бывает только у зоны в прокручиваемом элементе`); return; }
     const pano = panoramas.get(owner)?.pano;
     // A missing tile is reported on the element: the panorama's size is then unknown.
     this.checkZoneShape(z, pano ?? null, what, (b) => {
       const end = pano!.axis === "y" ? b.y + b.h : b.x + b.w;
-      return `${what} выходит за край панорамы ${owner}: панорама ${pano!.w} × ${pano!.h}, зона до ${end}`;
+      return `${named} выходит за край панорамы «${owner}»: панорама ${pano!.w} × ${pano!.h}, зона до ${pano!.axis} ${end}`;
     });
   }
 
@@ -844,7 +857,7 @@ class ModelCheck {
       if (pano && panoramaLength(pano) <= frameLength(e)) return;
       if (cx < e.x || cx >= e.x + e.w || cy < e.y || cy >= e.y + e.h) return;
       this.warn(
-        `${what} лежит на прокручиваемом элементе ${e.id}, но не внутри него: список под ней прокрутится, а зона останется на месте. `
+        `${what} лежит на прокручиваемом элементе «${e.id}», но не внутри него: список под ней прокрутится, а зона останется на месте. `
         + "Положите её в прокрутку: «Принадлежит элементу» в свойствах зоны",
       );
     });
@@ -877,7 +890,9 @@ class ModelCheck {
     if (!f) { this.err(`${what}: поля ${p.field} нет в описаниях полей`); return; }
     if (p.element !== undefined && !elements.has(p.element)) this.err(`${what}: элемента ${p.element} на этой сцене нет`);
     const owner = p.element !== undefined ? elements.get(p.element) : undefined;
-    if (owner && isScrolling(owner)) this.err(`${what}: лежит в прокручиваемом элементе ${p.element} — внутри прокрутки бывают только зоны`);
+    if (owner && isScrolling(owner)) {
+      this.err(`${scrollName("Поле", f.title || p.field, scope.scene)} лежит в прокручиваемом элементе «${p.element}»: внутри прокрутки бывают только зоны`);
+    }
     const box = p.x !== undefined && p.y !== undefined && p.w !== undefined && p.h !== undefined ? { x: p.x, y: p.y, w: p.w, h: p.h } : null;
     const frames: number[][] = [];
     if (f.kind === "text") {
@@ -1703,7 +1718,7 @@ class ModelCheck {
     const what = `${where}: консоль «${consoleName(def)}»`;
     if (p.element !== undefined && !scope.elements.has(p.element)) this.err(`${what}: элемента ${p.element} на этой сцене нет`);
     if (p.element !== undefined && scope.scrolling.has(p.element)) {
-      this.err(`${what}: лежит в прокручиваемом элементе ${p.element} — внутри прокрутки бывают только зоны`);
+      this.err(`${scrollName("Консоль", consoleName(def), sc)} лежит в прокручиваемом элементе «${p.element}»: внутри прокрутки бывают только зоны`);
     }
     if (outside(p, size)) this.err(`${what} выходит за пределы сцены`);
     for (const e of consoleEffects(def)) {
@@ -1819,6 +1834,20 @@ function menuName(m: MenuDef): string {
 
 function sceneName(sc: Scene): string {
   return `«${sc.title?.trim() || sc.id}»`;
+}
+
+/**
+ * An object in the messages of the scrolling checks (card 18.11): its kind, its name in quotes and its scene —
+ * «Зона «Выбрать строку» на сцене «Карточка · справочник»». The name leads, as in the problems panel's sketch; the
+ * scene stays in the text, because the same messages reach an archive import, where no «Где» column names it.
+ *
+ * @param kind - The kind, capitalised: «Зона», «Элемент», «Поле», «Консоль».
+ * @param name - The title, or the id when there is none.
+ * @param sc - The scene.
+ * @returns The name.
+ */
+function scrollName(kind: string, name: string, sc: Scene): string {
+  return `${kind} «${name}» на сцене ${sceneName(sc)}`;
 }
 
 function sceneLabel(sc: Scene): string {

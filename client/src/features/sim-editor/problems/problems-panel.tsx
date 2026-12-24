@@ -61,7 +61,9 @@ export function ProblemsList(p: ProblemsListProps) {
   }
   const columns: DataGridColumn<Row>[] = [
     { key: "level", header: "", width: "36px", render: (r) => <Level level={r.issue.level} /> },
-    { key: "message", header: "Что не так", render: (r) => r.issue.message },
+    // A long message wraps in its cell (card 18.11): the grid keeps one line per cell, and a row wider than the panel
+    // would push «Где» past its edge behind a horizontal scrollbar. The place stays on one line.
+    { key: "message", header: "Что не так", render: (r) => <span className="ou-grid__cell-wrap">{r.issue.message}</span> },
     {
       key: "where",
       header: "Где",

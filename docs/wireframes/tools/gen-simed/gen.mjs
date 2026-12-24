@@ -208,7 +208,8 @@ const WARN_I = `<span role="img" aria-label="Предупреждение" title
 // not a button — it leads to the place, it does not act.
 const toGoto = (c) => c.replace(/<button type="button" class="ou-btn ou-btn--ghost ou-btn--s"( onclick="[^"]*")?><span>([\s\S]*?)<\/span><\/button>/g,
   (_, on = '', label) => `<a class="tb-simed-goto" href="#"${on ? on.replace(/\)"$/, ');return false"') : ' onclick="return false"'}>${label}${ic('arrow-right', 14)}</a>`);
-const problems = (rows) => grid(['', 'Что не так', 'Где'], rows.map((r) => r.map(toGoto)), { cols: ['var(--wf-size-36)', '', ''] });
+// A long message wraps in its cell, the place stays on one line (card 18.11): no horizontal scrollbar hides «Где».
+const problems = (rows) => grid(['', 'Что не так', 'Где'], rows.map(([lvl, msg, at]) => [lvl, `<span class="ou-grid__cell-wrap">${msg}</span>`, toGoto(at)]), { cols: ['var(--wf-size-36)', '', ''] });
 // Only checks of subsection 2.6 of the spec (owner, 2026-10-19). The goal checks «Отправить на согласование:
 // выполнена», but no reaction marks that operation (decision 86) — so no route can pass every goal check either.
 const ROUTE_GOAL_ERR = (r) => [ERR_I, `Маршрут «${r.title.replace(/«/g, '„').replace(/»/g, '“')}» не доходит до финала так, чтобы прошли все проверки цели`, btn(`Маршруты › ${r.title}`, { v: 'ghost', s: 's', go: 'routes' })];
@@ -3146,11 +3147,11 @@ ${ff('Открытие и закрытие', txt('Правый клик — 1; S
 
   // 18.11. Checks of scrolling.
   const SCROLL_PROBLEMS = problems([
-    [ERR_I, `Зона «${zt('dir-trade')}» выходит за край панорамы «${PANO.id}»: панорама ${PANO.w} × ${PANO.h}, зона до y ${PANO.h + 48}`, btn(`${SCENE_TITLE[SCN]} › ${zt('dir-trade')}`, { v: 'ghost', s: 's', go: 'scroll-zone' })],
-    [ERR_I, `Элемент «${PANO.id}»: плитка 2 шириной 880 px — у всех плиток панорамы одна ширина, ${PANO.w} px`, btn(`${SCENE_TITLE[SCN]} › ${PANO.id}`, { v: 'ghost', s: 's', go: 'scroll-element' })],
-    [ERR_I, `Поле «Корреспондент» лежит в прокручиваемом элементе «${PANO.id}»: внутри прокрутки бывают только зоны`, btn(`${SCENE_TITLE[SCN]} › Корреспондент`, { v: 'ghost', s: 's' })],
+    [ERR_I, `Зона «${zt('dir-trade')}» на сцене «${SCENE_TITLE[SCN]}» выходит за край панорамы «${PANO.id}»: панорама ${PANO.w} × ${PANO.h}, зона до y ${PANO.h + 48}`, btn(`${SCENE_TITLE[SCN]} › ${zt('dir-trade')}`, { v: 'ghost', s: 's', go: 'scroll-zone' })],
+    [ERR_I, `Элемент «${PANO.id}» на сцене «${SCENE_TITLE[SCN]}»: плитка 2 шириной 880 px — у всех плиток панорамы одна ширина, ${PANO.w} px`, btn(`${SCENE_TITLE[SCN]} › ${PANO.id}`, { v: 'ghost', s: 's', go: 'scroll-element' })],
+    [ERR_I, `Поле «Корреспондент» на сцене «${SCENE_TITLE[SCN]}» лежит в прокручиваемом элементе «${PANO.id}»: внутри прокрутки бывают только зоны`, btn(`${SCENE_TITLE[SCN]} › Корреспондент`, { v: 'ghost', s: 's' })],
     [WARN_I, `Элемент «list» на сцене «${SCENE_TITLE['form-exec']}»: изображение не длиннее рамки — прокручивать нечего`, btn(`${SCENE_TITLE['form-exec']} › list`, { v: 'ghost', s: 's', go: 'scroll-element-short' })],
-    [WARN_I, `Зона «Выбрать строку» лежит на прокручиваемом элементе «${PANO.id}», но не внутри него: список под ней прокрутится, а зона останется на месте. Положите её в прокрутку: «Принадлежит элементу» в свойствах зоны`, btn(`${SCENE_TITLE[SCN]} › Выбрать строку`, { v: 'ghost', s: 's' })],
+    [WARN_I, `Зона «Выбрать строку» на сцене «${SCENE_TITLE[SCN]}» лежит на прокручиваемом элементе «${PANO.id}», но не внутри него: список под ней прокрутится, а зона останется на месте. Положите её в прокрутку: «Принадлежит элементу» в свойствах зоны`, btn(`${SCENE_TITLE[SCN]} › Выбрать строку`, { v: 'ghost', s: 's' })],
   ]);
   add('scroll-checks', 'Ш10', 'прокрутка: проверки', state({
     id: 'scroll-checks', head: header({ sub: R2SUB, err: 3, warn: 2, save: 'dirty' }), left: scrollLeft({ kind: 'el', id: PANO.id }),
