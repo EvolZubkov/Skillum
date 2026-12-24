@@ -654,8 +654,8 @@ function rowVotes(pairs: Pair[], box: Rect, known: Rect, bg: number): Vote[] {
  * box of changes it goes as far as such lines go — up to the scroll bar next to the list — and beyond the box no further
  * than {@link MARGIN_REACH}, so a list on a background of its own colour does not swallow the window, unless the margin
  * ends in an edge of the list within {@link MARGIN_FAR} (the caller decides by the limits it gives). Along the axis
- * the area is not widened: a still blank row there cannot be told from the window below the list, and rows that do not
- * move would spoil every overlap.
+ * the area is not widened here: a still blank row there cannot be told from the window below the list, and rows that do
+ * not move would spoil every overlap; only the scroll bar tells such rows apart (see {@link alongBar}).
  */
 function widen(ls: Lum[], lo: number, hi: number, min: number, max: number, bg: number, line: (l: Lum, i: number) => Uint8Array | number[]): [number, number] {
   const blank = (i: number) => ls.every((l) => {
@@ -666,6 +666,60 @@ function widen(ls: Lum[], lo: number, hi: number, min: number, max: number, bg: 
   });
   while (lo > min && blank(lo - 1)) lo -= 1;
   while (hi < max && blank(hi)) hi += 1;
+  return [lo, hi];
+}
+
+/**
+ * Stretches a span along the axis to the reach of the scroll bar next to the area. The bar is a band of at most
+ * {@link MARGIN_REACH} columns right beside the area: it changes, yet does not move with the list, and its thumb runs
+ * the whole height of the list's window. A short step moves the thumb along few rows, so the bar may fall under the
+ * threshold of the box of changes; it is looked for beside the area, not in the box. When every frame starts the list at a blank stretch — a step that is a multiple of the row height —
+ * those rows never change and never vote, so the row votes stop short of the window; the bar still reaches its edge.
+ * The span is stretched only when every row between it and the bar's reach is blank in every frame (of the list's
+ * background over the whole width of the area): a header or a footer carries something and is never taken. Without a
+ * bar beside the area the span stays as it is.
+ *
+ * @param ls - Luminance planes of the frames.
+ * @param area - The area found so far.
+ * @param bg - Background luminance of the list.
+ * @returns The rows of the area, `[top, bottom)`.
+ */
+function alongBar(ls: Lum[], area: Rect, bg: number): [number, number] {
+  const { w, h } = ls[0];
+  const bands: Array<[number, number]> = [
+    [area.x + area.w, Math.min(w, area.x + area.w + MARGIN_REACH)],
+    [Math.max(0, area.x - MARGIN_REACH), area.x],
+  ];
+  let lo = area.y;
+  let hi = area.y + area.h;
+  let reachLo = lo;
+  let reachHi = hi;
+  for (const [x0, x1] of bands) {
+    const moved = (y: number) => {
+      for (let k = 1; k < ls.length; k += 1) {
+        const a = ls[k - 1];
+        const b = ls[k];
+        for (let x = x0; x < x1; x += 1) if (Math.abs(a.v[y * a.w + x] - b.v[y * b.w + x]) > PX_TOL) return true;
+      }
+      return false;
+    };
+    let y0 = -1;
+    let y1 = -1;
+    for (let y = 0; y < h; y += 1) if (moved(y)) { if (y0 < 0) y0 = y; y1 = y + 1; }
+    if (y0 < 0 || x1 <= x0) continue;
+    reachLo = Math.min(reachLo, y0);
+    reachHi = Math.max(reachHi, y1);
+  }
+  const blank = (y: number) => ls.every((l) => {
+    for (let x = area.x; x < area.x + area.w; x += 1) if (Math.abs(l.v[y * l.w + x] - bg) > MARGIN_TOL) return false;
+    return true;
+  });
+  const clear = (from: number, to: number) => {
+    for (let y = from; y < to; y += 1) if (!blank(y)) return false;
+    return true;
+  };
+  if (reachLo < lo && clear(reachLo, lo)) lo = reachLo;
+  if (reachHi > hi && clear(hi, reachHi)) hi = reachHi;
   return [lo, hi];
 }
 
@@ -706,6 +760,8 @@ function areaOf(ls: Lum[], box: Rect): { area: Rect; changing: Rect[]; fixed: Re
   if (x0 <= farMin) x0 = Math.max(x0, left - MARGIN_REACH);
   if (x1 >= farMax) x1 = Math.min(x1, right + MARGIN_REACH);
   area = { ...area, x: x0, w: x1 - x0 };
+  const [y0, y1] = alongBar(ls, area, bg);
+  area = { ...area, y: y0, h: y1 - y0 };
   if (area.h < MIN_OVERLAP * 2 || area.w < BIN) return null;
   const changing: Rect[] = [];
   if (box.x + box.w > area.x + area.w) changing.push({ x: area.x + area.w, y: box.y, w: box.x + box.w - area.x - area.w, h: box.h });
