@@ -70,11 +70,11 @@ describe("место проблемы", () => {
     ["условие проверки цели — проверка", (s) => { s.goal!.checks[1].when = { operation: "op-9", done: true }; }, "операции op-9 нет",
       { kind: "goalCheck", index: 1 }],
     ["нет стартовой сцены — устройство", (s) => { s.variants[0].start = "nowhere"; }, "стартовой сцены nowhere нет", { kind: "device", device }],
-    ["элемент за пределами — элемент", (s) => { scene(s, "home").elements![0].x = 100; }, "элемент bg выходит за пределы сцены",
+    ["элемент за пределами — элемент", (s) => { scene(s, "home").elements![0].x = 100; }, "Элемент «bg» на сцене «Рабочий стол» выходит за пределы сцены",
       { kind: "element", device, scene: "home", element: "bg" }],
     // Reactions belong to their event, the «Реакции» tab of the editor (decision Э4-12).
     ["переход в никуда — событие зоны", (s) => { zone(s, "home", "home-inbox").branches = [{ effects: [{ goto: "nowhere" }] }]; },
-      "перехода на сцену nowhere нет", { kind: "event", device, scene: "home", event: "zone:home-inbox" }],
+      "перехода на сцену «nowhere» нет", { kind: "event", device, scene: "home", event: "zone:home-inbox" }],
     ["недостижимая сцена — сцена", (s) => { zone(s, "list", "list-delete").branches = [{ effects: [{ goto: "list" }] }]; },
       "недостижима от старта", { kind: "scene", device, scene: "list-delete" }],
     ["операция из цели не отмечается — операция", (s) => { zone(s, "form-confirm", "confirm-ok").branches = [{ effects: [{ goto: "done" }] }]; },
