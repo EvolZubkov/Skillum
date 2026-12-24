@@ -284,3 +284,35 @@ export function scrollCost(costs: ActionCosts | undefined, screens: number): num
   const k = kindCost("scroll", costs);
   return k + (k / 2) * Math.max(0, screens);
 }
+
+/** A direct scroll to a zone from the position of the first show (card 18.14). */
+export interface DirectScroll {
+  /** The position of the first show. */
+  from: number;
+  /** The nearest position that shows the zone whole; `from` when it is seen there already. */
+  to: number;
+  /** The path in frame lengths. */
+  screens: number;
+  /** The cost of the series; 0 — no scroll is needed. */
+  cost: number;
+}
+
+/**
+ * What the optimum pays to scroll straight to a zone inside a scrolling element from the position of its first show
+ * (card 18.14): one series to the nearest position that shows the zone whole (`revealPos`), at `scroll` and half of it
+ * per screen of the path ({@link scrollCost}) — the move the optimum makes. A route reaching the zone from another
+ * position pays from there; this is the price of the row on its own.
+ *
+ * @param el - The scrolling element.
+ * @param pano - Its panorama.
+ * @param shape - The zone, panorama pixels.
+ * @param costs - `settings.costs` of the scenario.
+ * @returns The scroll.
+ */
+export function directScroll(el: ScrollingElement, pano: Panorama, shape: ZoneShape, costs: ActionCosts | undefined): DirectScroll {
+  const max = maxScroll(el, pano);
+  const from = clampScroll(el.start ?? 0, max);
+  const to = revealPos(shape, el, from, max);
+  const screens = Math.abs(to - from) / frameLength(el);
+  return { from, to, screens, cost: to === from ? 0 : scrollCost(costs, screens) };
+}
