@@ -1,0 +1,725 @@
+/**
+ * @module features/sim-editor/recording/plan
+ * @description The plan of an import, plan of the recording import, stage И1, task Р9 (decisions 6, 11, 12, 14, 16,
+ * 18; cards 19.6, 19.33, 19.34, 19.36, 19.40–19.42, 19.44, 19.49). Puts together what the pass (`./visits`), the
+ * roles (`./roles`) and the drafts (`./actions`) found into what the import would create, and words the summary and
+ * the report of the import window.
+ *
+ * - **Device** (decision 6): the screen of a part is its frame size divided by the DPR. A screen that fits a device of
+ *   the scenario goes into it; parts with one screen share one new device «Экран W × H».
+ * - **Rows** (cards 19.40, 19.41): the start, the final and the order of the milestones follow the order of the rows
+ *   given as a parameter; the transitions stay as recorded. The rows are keys: `scene:<index>`, `visit:<index>` (a
+ *   return made a scene by the author), `existing:<key>`, `element:<frame>`, `series:<index>`, `frame:<id>`
+ *   (candidates and skipped frames); {@link defaultRows} gives the order of the pass.
+ * - **Start and final** (decision 11): the start is the scene of the first row; the final — the last new scene of the
+ *   rows, or what the author marked: a scene (its first visit) or a return (it becomes a scene of its own with the
+ *   same image). A recording of one scene has no final. On an import into a scenario the start and the final are the
+ *   scenario's: the cut is the first visit of one of its final scenes. The actions on the final visit and after it
+ *   give no zones and no milestones: «После финала: N действий» in the report.
+ * - **Operation and goal** (decision 12): an operation named after the final scene with the goal check «операция
+ *   выполнена»; a field with the right value from `--text` — a check too, not critical, weight 1.
+ * - **Route** (decision 14): «Записанный проход», or «Записанный проход 2» and on when the name is taken; a milestone
+ *   per accepted action before the final. With rows moved, the milestones go by the row of each action and by time
+ *   within a row; a milestone after one whose transition does not lead to its scene gives the summary line «Маршрут:
+ *   после вехи N переход ведёт не на сцену строки M».
+ * - **Transitions by time** (decision 18): a visit that came by itself (`time`, `pause`) between two scenes gives the
+ *   scene before it a reaction on entry «Перейти» with the delay, not longer than 60 s (a report line); across a pause
+ *   the reaction is a draft. None from the final scene, none after the cut, none from a scene of the scenario (a
+ *   report line: the import does not change its reactions). One per scene: the first.
+ */
+import { sameScene } from "./actions";
+import type { Actions, Outcome, Step } from "./actions";
+import { nameOrTemplate, type NameBook } from "./names";
+import type { Roles, SceneRef } from "./roles";
+import type { Recording } from "./schema";
+import type { Passage } from "./visits";
+
+/** The longest delay of a transition by time, ms (decision 18). */
+export const MAX_TIME_DELAY_MS = 60_000;
+
+/** The name of the route an import makes (decision 14). */
+export const ROUTE_NAME = "Записанный проход";
+
+/** A device of the scenario a part may go into. */
+export interface ExistingDevice {
+  id: string;
+  name: string;
+  /** The size of its scene, CSS px. */
+  scene: { w: number; h: number };
+}
+
+/** The scenario a recording is imported into. */
+export interface ExistingScenario {
+  devices: readonly ExistingDevice[];
+  /** The keys of its scenes with «Завершить прогон» on entry. */
+  finals: readonly string[];
+  /** The names of its routes. */
+  routes: readonly string[];
+  /** The names of its scenes, by key. */
+  sceneNames: ReadonlyMap<string, string>;
+  /** How many fields it has: the new ones are numbered after them. */
+  fieldCount: number;
+}
+
+/** What the author marked as the final (cards 19.33, 19.34). */
+export type FinalMark = { kind: "scene"; index: number } | { kind: "visit"; visit: number };
+
+/** The input of {@link buildPlan}. */
+export interface PlanInput {
+  rec: Recording;
+  passage: Passage;
+  roles: Roles;
+  actions: Actions;
+  /** The book of names of the import window: it keeps the numbers through recomputations. */
+  names: NameBook;
+  /** The scale of the frames. */
+  dpr: number;
+  /** The rows in the order of the list; the order of the pass when omitted. */
+  rows?: readonly string[];
+  /** The author's names by row key. */
+  own?: ReadonlyMap<string, string>;
+  /** The author's final; the rule when omitted. */
+  finalMark?: FinalMark | null;
+  /** The scenario the recording goes into; a new scenario when omitted. */
+  existing?: ExistingScenario;
+}
+
+/** A device the frames go into. */
+export interface PlannedDevice {
+  /** The screen, CSS px. */
+  screen: { w: number; h: number };
+  /** The parts of the recording that go into it. */
+  parts: number[];
+  /** The id of the scenario's device, or null for a new one. */
+  existing: string | null;
+  name: string;
+}
+
+/** A scene the import creates. */
+export interface PlannedScene {
+  ref: SceneRef;
+  row: string;
+  name: string;
+  /** The visit it starts at. */
+  visit: number;
+  /** The frame of its image. */
+  image: number;
+  /** For a return made a scene: the scene it returned to. */
+  of: SceneRef | null;
+}
+
+/** An element the import creates: a layer of a fragment or a scrolled list of a series. */
+export interface PlannedElement {
+  kind: "layer" | "scroll";
+  row: string;
+  name: string;
+  /** The frame of the fragment, or the index of the series. */
+  source: number;
+}
+
+/** The final of the import. */
+export interface PlannedFinal {
+  scene: SceneRef;
+  /** The visit the run ends at: everything from it on goes to the report. */
+  visit: number;
+  /** `rule` — the last new scene of the rows; `author` — marked; `scenario` — a final scene of the scenario. */
+  source: "rule" | "author" | "scenario";
+  /** For a return made a scene: the scene it returned to. */
+  of: SceneRef | null;
+}
+
+/** A transition by time (decision 18). */
+export interface TimeTransition {
+  from: SceneRef;
+  to: SceneRef;
+  /** The visit that came by itself. */
+  visit: number;
+  delayMs: number;
+  /** Across a pause: a draft. */
+  draft: boolean;
+}
+
+/** A check of the goal (decision 12). */
+export type GoalCheck =
+  | { kind: "operation"; operation: string }
+  | { kind: "field"; field: number; name: string; value: string; critical: false; weight: 1 };
+
+/** The counts of the summary. */
+export interface PlanCounts {
+  /** New devices. */
+  devices: number;
+  scenes: number;
+  zones: number;
+  fields: number;
+  layers: number;
+  keys: number;
+  scrolls: number;
+  milestones: number;
+  times: number;
+}
+
+/** Facts of the plan for the report and the summary. */
+export type PlanNote =
+  /** Actions on the final visit and after it (decision 11). */
+  | { kind: "after-final"; actions: number; clicks: number; onFinal: boolean }
+  /** A screen stood longer than 60 s before it changed by itself. */
+  | { kind: "time-capped"; visit: number; delayMs: number }
+  /** A scene of the scenario changed by itself: the import does not give it a transition. */
+  | { kind: "time-existing"; visit: number; scene: string; delayMs: number }
+  /** After milestone `after` the transition does not lead to the scene of row `row` (both from 1). */
+  | { kind: "route-mismatch"; after: number; row: number };
+
+/** The plan of an import. */
+export interface ImportPlan {
+  /** A new scenario, or an import into an existing one. */
+  into: "new" | "scenario";
+  devices: PlannedDevice[];
+  /** The rows the plan was made by. */
+  rows: string[];
+  /** Whether the rows differ from the order of the pass. */
+  reordered: boolean;
+  /** The new scenes, kept ones only, in the order of the rows. */
+  scenes: PlannedScene[];
+  elements: PlannedElement[];
+  /** The start; null on an import into a scenario. */
+  start: SceneRef | null;
+  /** Where the route starts. */
+  routeStart: SceneRef | null;
+  final: PlannedFinal | null;
+  /** The scene of every visit, with a return made a scene. */
+  visitScene: (SceneRef | null)[];
+  /** The kept drafts, by index. */
+  zones: number[];
+  keys: number[];
+  fields: { index: number; name: string }[];
+  operation: { name: string } | null;
+  goal: GoalCheck[];
+  route: { name: string; steps: Step[] } | null;
+  times: TimeTransition[];
+  counts: PlanCounts;
+  notes: PlanNote[];
+  /** The name of a scene by reference. */
+  sceneName: (ref: SceneRef) => string;
+}
+
+/**
+ * The rows in the order of the pass: a row per thing at its first visit.
+ *
+ * @param passage - The pass.
+ * @param roles - The roles.
+ * @returns The row keys.
+ */
+export function defaultRows(passage: Passage, roles: Roles): string[] {
+  const rows: string[] = [];
+  const seen = new Set<string>();
+  const add = (k: string) => {
+    if (!seen.has(k)) {
+      seen.add(k);
+      rows.push(k);
+    }
+  };
+  for (const v of passage.visits) {
+    if (!v.first) continue;
+    const r = roles.roles.get(v.frame);
+    if (!r) continue;
+    if (r.kind === "scene") add(`scene:${r.index}`);
+    else if (r.kind === "fragment") add(`element:${v.frame}`);
+    else if (r.kind === "scroll") add(`series:${r.series}`);
+    else {
+      if (r.kind === "candidate" && r.scene.kind === "existing") add(`existing:${r.scene.key}`);
+      add(`frame:${v.frame}`);
+    }
+  }
+  return rows;
+}
+
+/**
+ * Put together the plan of an import.
+ *
+ * @param input - The analysis, the names, the scale, the rows and the author's marks.
+ * @returns The plan.
+ */
+export function buildPlan(input: PlanInput): ImportPlan {
+  const { rec, passage, roles, actions, names, existing } = input;
+  const passRows = defaultRows(passage, roles);
+  const rows = input.rows ? [...input.rows] : passRows;
+  const reordered = rows.length !== passRows.length || rows.some((r, i) => r !== passRows[i]);
+  const pos = new Map(rows.map((r, i) => [r, i]));
+  const at = (row: string) => pos.get(row) ?? rows.length;
+  const firstVisit = new Map<number, number>();
+  for (const v of passage.visits) if (v.first) firstVisit.set(v.frame, v.index);
+  const notes: PlanNote[] = [];
+
+  // Names: scenes in the order of the pass, then the elements; the book keeps the numbers.
+  const own = (row: string) => input.own?.get(row);
+  const newSceneNames = roles.scenes.map((s) =>
+    nameOrTemplate(own(`scene:${s.index}`), names.name("scene", String(s.first))),
+  );
+
+  // The final.
+  const mark = existing ? null : validMark(input.finalMark ?? null);
+  const visitScene = [...roles.visitScene];
+  let marked: PlannedScene | null = null;
+  if (mark?.kind === "visit") {
+    const v = passage.visits[mark.visit];
+    const ref: SceneRef = { kind: "new", index: roles.scenes.length };
+    const row = `visit:${v.index}`;
+    marked = {
+      ref,
+      row,
+      name: nameOrTemplate(own(row), names.name("scene", row)),
+      visit: v.index,
+      image: v.frame,
+      of: roles.visitScene[v.index],
+    };
+    visitScene[v.index] = ref;
+  }
+  const sceneName = (ref: SceneRef): string => {
+    if (ref.kind === "existing") return existing?.sceneNames.get(ref.key) ?? ref.key;
+    if (marked && sameScene(ref, marked.ref)) return marked.name;
+    return newSceneNames[ref.index];
+  };
+  const startIndex = (() => {
+    for (const r of rows) if (r.startsWith("scene:")) return Number(r.slice(6));
+    return roles.scenes.length ? 0 : null;
+  })();
+  const final = finalOf();
+  const cut = final ? final.visit : passage.visits.length;
+
+  // Scenes and elements kept: those reached before the cut, the final one included.
+  const scenes: PlannedScene[] = [];
+  for (const s of roles.scenes) {
+    const visit = firstVisit.get(s.first)!;
+    if (visit > cut) continue;
+    scenes.push({ ref: { kind: "new", index: s.index }, row: `scene:${s.index}`, name: newSceneNames[s.index], visit,
+      image: s.image, of: null });
+  }
+  if (marked) scenes.push(marked);
+  scenes.sort((a, b) => at(a.row) - at(b.row) || a.visit - b.visit);
+
+  const elements: PlannedElement[] = [];
+  const elementRows: { row: string; kind: PlannedElement["kind"]; source: number; visit: number }[] = [];
+  for (const [frame, r] of roles.roles) {
+    if (r.kind === "fragment") elementRows.push({ row: `element:${frame}`, kind: "layer", source: frame,
+      visit: firstVisit.get(frame)! });
+  }
+  for (const s of roles.series) {
+    elementRows.push({ row: `series:${s.index}`, kind: "scroll", source: s.index,
+      visit: firstVisit.get(s.frames[0] ?? s.start)! });
+  }
+  elementRows.sort((a, b) => a.visit - b.visit);
+  for (const e of elementRows) {
+    const name = nameOrTemplate(own(e.row), names.name("element", e.row));
+    if (e.visit < cut) elements.push({ kind: e.kind, row: e.row, name, source: e.source });
+  }
+  elements.sort((a, b) => at(a.row) - at(b.row));
+
+  // Drafts kept, steps of the route.
+  const stepVisit = (s: Step): number =>
+    s.kind === "zone"
+      ? actions.zones[s.zone].clicks.find((c) => c.event === s.event)!.visit
+      : s.kind === "key"
+        ? actions.keys[s.key].visit
+        : actions.fields[s.field].visit;
+  const before = actions.steps.filter((s) => stepVisit(s) < cut);
+  const after = actions.steps.filter((s) => stepVisit(s) >= cut);
+  if (after.length) {
+    notes.push({
+      kind: "after-final",
+      actions: after.length,
+      clicks: after.filter((s) => s.kind === "zone").length,
+      onFinal: after.every((s) => stepVisit(s) === cut),
+    });
+  }
+  const zones = [...new Set(before.filter((s) => s.kind === "zone").map((s) => (s as { zone: number }).zone))].sort(
+    (a, b) => a - b,
+  );
+  const keys = before.flatMap((s) => (s.kind === "key" ? [s.key] : []));
+  const fieldBase = existing?.fieldCount ?? 0;
+  const fields = before
+    .flatMap((s) => (s.kind === "field" ? [s.field] : []))
+    .map((index, k) => ({ index, name: `Поле ${fieldBase + k + 1}` }));
+
+  const rowOf = (s: Step): string => {
+    const v = stepVisit(s);
+    const fragment =
+      s.kind === "zone"
+        ? actions.zones[s.zone].owner.fragment
+        : s.kind === "key"
+          ? actions.keys[s.key].visible
+          : actions.fields[s.field].owner.fragment;
+    if (fragment !== null) return `element:${fragment}`;
+    const r = roles.roles.get(passage.visits[v].frame);
+    if (r?.kind === "scroll") return `series:${r.series}`;
+    return sceneRow(visitScene[v]);
+  };
+  const sceneRow = (ref: SceneRef | null): string => {
+    if (!ref) return "";
+    if (ref.kind === "existing") return `existing:${ref.key}`;
+    if (marked && sameScene(ref, marked.ref)) return marked.row;
+    return `scene:${ref.index}`;
+  };
+  const time = (s: Step) => rec.events[s.event].t;
+  const ordered = reordered
+    ? [...before].sort((a, b) => at(rowOf(a)) - at(rowOf(b)) || time(a) - time(b) || a.event - b.event)
+    : before;
+  if (reordered) {
+    for (let i = 0; i + 1 < ordered.length; i++) {
+      const lead = leadsTo(ordered[i]);
+      const next = visitScene[stepVisit(ordered[i + 1])];
+      if (lead && next && !sameScene(lead, next)) {
+        notes.push({ kind: "route-mismatch", after: i + 1, row: at(rowOf(ordered[i + 1])) + 1 });
+      }
+    }
+  }
+
+  const start: SceneRef | null = existing || startIndex === null ? null : { kind: "new", index: startIndex };
+  const routeStart = existing ? (visitScene.find((s) => s !== null) ?? null) : start;
+  const hasRoute = ordered.length > 0 && (existing !== undefined || final !== null);
+  const route = hasRoute ? { name: freeName(ROUTE_NAME, existing?.routes ?? []), steps: ordered } : null;
+
+  const operation = final && !existing ? { name: sceneName(final.scene) } : null;
+  const goal: GoalCheck[] = [];
+  if (operation) {
+    goal.push({ kind: "operation", operation: operation.name });
+    for (const f of fields) {
+      const value = actions.fields[f.index].value;
+      if (value !== null) goal.push({ kind: "field", field: f.index, name: f.name, value, critical: false, weight: 1 });
+    }
+  }
+
+  const times = timeTransitions();
+  const devices = devicesOf();
+  return {
+    into: existing ? "scenario" : "new",
+    devices,
+    rows,
+    reordered,
+    scenes,
+    elements,
+    start,
+    routeStart,
+    final,
+    visitScene,
+    zones,
+    keys,
+    fields,
+    operation,
+    goal,
+    route,
+    times,
+    counts: {
+      devices: devices.filter((d) => d.existing === null).length,
+      scenes: scenes.length,
+      zones: zones.length,
+      fields: fields.length,
+      layers: elements.filter((e) => e.kind === "layer").length,
+      keys: keys.length,
+      scrolls: elements.filter((e) => e.kind === "scroll").length,
+      milestones: route ? route.steps.length : 0,
+      times: times.length,
+    },
+    notes,
+    sceneName,
+  };
+
+  /** The author's mark when it names something that is there. */
+  function validMark(m: FinalMark | null): FinalMark | null {
+    if (!m) return null;
+    if (m.kind === "scene") return roles.scenes[m.index] ? m : null;
+    const v = passage.visits[m.visit];
+    if (!v) return null;
+    const r = roles.roles.get(v.frame);
+    if (v.first && r?.kind === "scene") return { kind: "scene", index: r.index };
+    return roles.visitScene[v.index] && r?.kind !== "skip" ? m : null;
+  }
+
+  /** The final by the mark, the scenario or the rule. */
+  function finalOf(): PlannedFinal | null {
+    if (existing) {
+      const finals = new Set(existing.finals);
+      for (const v of passage.visits) {
+        const s = visitScene[v.index];
+        if (s?.kind === "existing" && finals.has(s.key)) {
+          return { scene: s, visit: v.index, source: "scenario", of: null };
+        }
+      }
+      return null;
+    }
+    if (marked) return { scene: marked.ref, visit: marked.visit, source: "author", of: marked.of };
+    if (mark?.kind === "scene") {
+      const s = roles.scenes[mark.index];
+      return { scene: { kind: "new", index: s.index }, visit: firstVisit.get(s.first)!, source: "author", of: null };
+    }
+    const sceneRows = rows.filter((r) => r.startsWith("scene:")).map((r) => Number(r.slice(6)));
+    if (sceneRows.length < 2) return null;
+    const s = roles.scenes[sceneRows[sceneRows.length - 1]];
+    return { scene: { kind: "new", index: s.index }, visit: firstVisit.get(s.first)!, source: "rule", of: null };
+  }
+
+  /** Where a step leads: the scene of the visit it caused, or its own scene. */
+  function leadsTo(s: Step): SceneRef | null {
+    const v = stepVisit(s);
+    const outcome: Outcome =
+      s.kind === "zone"
+        ? actions.zones[s.zone].clicks.find((c) => c.event === s.event)!.outcome
+        : s.kind === "key"
+          ? actions.keys[s.key].outcome
+          : { kind: "none" };
+    if (outcome.kind !== "goto") return visitScene[v];
+    let k = v + 1;
+    while (k < passage.visits.length && roles.roles.get(passage.visits[k].frame)?.kind === "skip") k++;
+    return visitScene[k] ?? outcome.scene;
+  }
+
+  /** The transitions by time before the cut. */
+  function timeTransitions(): TimeTransition[] {
+    const out: TimeTransition[] = [];
+    const from = new Set<string>();
+    for (const v of passage.visits) {
+      if (v.index === 0 || v.index > cut) continue;
+      if (v.cause.kind !== "time" && v.cause.kind !== "pause") continue;
+      const a = visitScene[v.index - 1];
+      const b = visitScene[v.index];
+      if (!a || !b || sameScene(a, b)) continue;
+      if (final && sameScene(a, final.scene)) continue;
+      if (a.kind === "existing") {
+        notes.push({ kind: "time-existing", visit: v.index, scene: a.key, delayMs: v.cause.delayMs });
+        continue;
+      }
+      const key = sceneRow(a);
+      if (from.has(key)) continue;
+      from.add(key);
+      if (v.cause.delayMs > MAX_TIME_DELAY_MS) {
+        notes.push({ kind: "time-capped", visit: v.index, delayMs: v.cause.delayMs });
+      }
+      out.push({
+        from: a,
+        to: b,
+        visit: v.index,
+        delayMs: Math.min(v.cause.delayMs, MAX_TIME_DELAY_MS),
+        draft: v.cause.kind === "pause",
+      });
+    }
+    return out;
+  }
+
+  /** The devices of the parts. */
+  function devicesOf(): PlannedDevice[] {
+    const out: PlannedDevice[] = [];
+    for (const p of passage.parts) {
+      const screen = screenOf(p.size, input.dpr);
+      const match = existing?.devices.find(
+        (d) => Math.abs(d.scene.w - screen.w) <= 1 && Math.abs(d.scene.h - screen.h) <= 1,
+      );
+      const same = out.find((d) => d.screen.w === screen.w && d.screen.h === screen.h);
+      if (same) same.parts.push(p.index);
+      else {
+        out.push({
+          screen,
+          parts: [p.index],
+          existing: match ? match.id : null,
+          name: match ? match.name : `Экран ${screen.w} × ${screen.h}`,
+        });
+      }
+    }
+    return out;
+  }
+}
+
+/**
+ * The screen of frames: their size divided by the scale (decision 6).
+ *
+ * @param size - The size of the frames, px.
+ * @param dpr - The scale.
+ * @returns The size of the scene, CSS px.
+ */
+export function screenOf(size: { w: number; h: number }, dpr: number): { w: number; h: number } {
+  const k = dpr > 0 ? dpr : 1;
+  return { w: Math.round(size.w / k), h: Math.round(size.h / k) };
+}
+
+/**
+ * A name that is not taken: the name itself, else with « 2», « 3» and on.
+ *
+ * @param name - The wanted name.
+ * @param taken - The names there are.
+ * @returns The free name.
+ */
+export function freeName(name: string, taken: readonly string[]): string {
+  const set = new Set(taken.map((t) => t.trim()));
+  if (!set.has(name)) return name;
+  let n = 2;
+  while (set.has(`${name} ${n}`)) n++;
+  return `${name} ${n}`;
+}
+
+/**
+ * The Russian word for a count: one, few, many.
+ *
+ * @param n - The count.
+ * @param forms - «клик», «клика», «кликов».
+ * @returns The form for the count.
+ */
+export function plural(n: number, forms: readonly [string, string, string]): string {
+  const a = Math.abs(n) % 100;
+  const b = a % 10;
+  if (a > 10 && a < 20) return forms[2];
+  if (b === 1) return forms[0];
+  if (b >= 2 && b <= 4) return forms[1];
+  return forms[2];
+}
+
+/**
+ * A duration as the report says it: seconds under a minute, else minutes and seconds.
+ *
+ * @param ms - The duration.
+ * @returns «2 с», «1:20».
+ */
+export function durationText(ms: number): string {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s} с`;
+  return clock(s * 1000);
+}
+
+/**
+ * A moment of the recording as the list shows it.
+ *
+ * @param ms - Milliseconds from the start.
+ * @returns «0:04», «12:30».
+ */
+export function clock(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** «на «Сцене 003»» for a template name, «на сцене «Вход»» for the author's. */
+function onScene(name: string): string {
+  const m = /^Сцена (\d+)$/.exec(name);
+  return m ? `на «Сцене ${m[1]}»` : `на сцене «${name}»`;
+}
+
+/** The count of an action of the summary: «1 клик» when all are clicks, else «8 действий». */
+function actionCount(n: { actions: number; clicks: number }): string {
+  if (n.clicks === n.actions) return `${n.actions} ${plural(n.actions, ["клик", "клика", "кликов"])}`;
+  return `${n.actions} ${plural(n.actions, ["действие", "действия", "действий"])}`;
+}
+
+/**
+ * The summary of the import window (cards 19.6, 19.33, 19.34, 19.40, 19.42, 19.44).
+ *
+ * @param plan - The plan.
+ * @param folder - The gallery folder the frames go into: the name of the recording.
+ * @returns The lines: what will be created, the start, final, goal and route, then the route warnings.
+ */
+export function summaryLines(plan: ImportPlan, folder: string): string[] {
+  const c = plan.counts;
+  const created = [
+    ...(plan.into === "scenario" && c.devices
+      ? [c.devices === 1 ? "устройство 1" : `устройств ${c.devices}`]
+      : []),
+    `сцен ${c.scenes}`,
+    `зон ${c.zones}`,
+    `полей ${c.fields}`,
+    `слоёв ${c.layers}`,
+    `сочетаний ${c.keys}`,
+    ...(c.scrolls ? [`прокручиваемых элементов ${c.scrolls}`] : []),
+  ];
+  const lines = [`Будет создано: ${created.join(", ")} · кадры лягут в папку галереи „${folder}“`];
+
+  const parts: string[] = [];
+  if (plan.start) parts.push(`Старт «${plan.sceneName(plan.start)}»`);
+  if (plan.final && plan.final.source !== "scenario") {
+    const f = plan.final;
+    const name = plan.sceneName(f.scene);
+    let text = `финал «${name}»`;
+    if (f.source === "author" && f.of) text += ` — возврат на «${plan.sceneName(f.of)}», отмечен автором`;
+    else if (f.source === "author") text += " — отмечен автором";
+    else if (f.visit < plan.visitScene.length - 1) text += " по правилу — последняя новая сцена";
+    parts.push(text);
+    if (plan.operation) parts.push(`цель: операция «${plan.operation.name}» выполнена`);
+  }
+  if (plan.route) parts.push(`маршрут «${plan.route.name}», вех ${plan.route.steps.length}`);
+  const after = plan.notes.find((n) => n.kind === "after-final");
+  if (after && after.kind === "after-final") {
+    const where = after.onFinal ? "на финальной сцене" : "на финальной сцене и после неё";
+    parts.push(`${where} ${actionCount(after)} — в отчёт`);
+  }
+  if (!plan.final && !plan.route && !plan.times.length && plan.start) parts.push("Переходов в записи нет");
+  if (parts.length) {
+    const line = parts.join(" · ");
+    lines.push(line[0].toUpperCase() + line.slice(1));
+  }
+  for (const n of plan.notes) {
+    if (n.kind === "route-mismatch") {
+      lines.push(`Маршрут: после вехи ${n.after} переход ведёт не на сцену строки ${n.row}`);
+    }
+  }
+  return lines;
+}
+
+/** What {@link reportLines} words. */
+export interface ReportInput {
+  rec: Recording;
+  passage: Passage;
+  roles: Roles;
+  actions: Actions;
+  plan: ImportPlan;
+}
+
+/**
+ * The lines of the report of the import (decision 19): facts to read once, in the order the analysis found them.
+ *
+ * @param input - The analysis and the plan.
+ * @returns The lines.
+ */
+export function reportLines(input: ReportInput): string[] {
+  const { rec, passage, roles, actions, plan } = input;
+  const clickNo = (event: number) => rec.events.slice(0, event + 1).filter((e) => e.type === "click").length;
+  const actionName = (event: number) => {
+    const e = rec.events[event];
+    return e.type === "key" ? `Клавиши ${e.keys}` : e.type === "click" ? `Клик ${clickNo(event)}` : "Ввод текста";
+  };
+  const fieldName = (index: number) => plan.fields.find((f) => f.index === index)?.name ?? `Поле ${index + 1}`;
+  const lines: string[] = [];
+  for (const n of passage.notes) {
+    if (n.kind === "target-same-size") lines.push(`Цель сменилась в ${clock(n.t)}`);
+    else lines.push(`${actionName(n.event)}: кадра ${n.frame} в записи нет, событие отнесено к текущему кадру`);
+  }
+  for (const n of roles.notes) {
+    if (n.kind === "broken") lines.push(`Кадр ${n.frame} пропущен: файла нет или он не PNG`);
+    else if (n.kind === "overflow") lines.push(`Кадр ${n.frame}: окно системы вышло за кадр, кадр — новая сцена`);
+    else {
+      const last = n.frames[n.frames.length - 1];
+      const range = n.frames.length > 1 ? `Кадры ${n.frames[0]}–${last}` : `Кадр ${n.frames[0]}`;
+      lines.push(`${range}: колесо ничего не прокрутило, пропущено`);
+    }
+  }
+  for (const n of actions.notes) {
+    if (n.kind === "outside") lines.push(`Клик ${clickNo(n.event)} вне окна системы`);
+    else if (n.kind === "middle") lines.push(`Клик ${clickNo(n.event)} средней кнопкой: не импортируется`);
+    else if (n.kind === "on-skipped") {
+      lines.push(`${actionName(n.event)} на пропущенном кадре ${n.frame}: не импортируется`);
+    }
+    else if (n.kind === "keys-no-place") {
+      const why = n.tab ? "порядок обхода не импортируется" : "экран не изменился, сочетание не импортируется";
+      lines.push(`${n.keys} × ${n.count} ${onScene(plan.sceneName(n.scene))}: ${why}`);
+    } else if (n.kind === "text-no-place") {
+      const frame = passage.visits.find((v) => v.events.includes(n.event))?.frame;
+      const where = frame !== undefined ? `Кадр ${frame} — з` : "З";
+      lines.push(`${where}десь вводили текст: ${n.length} ${plural(n.length, ["символ", "символа", "символов"])}`);
+    } else {
+      lines.push(`После ввода в «${fieldName(n.field)}» — автодополнение, выбор из него не импортируется`);
+    }
+  }
+  for (const n of plan.notes) {
+    if (n.kind === "after-final") lines.push(`После финала: ${actionCount(n)}`);
+    else if (n.kind === "time-capped") {
+      lines.push(`Экран сменился сам через ${durationText(n.delayMs)}: задержка сокращена до 60 с`);
+    } else if (n.kind === "time-existing") {
+      const name = plan.sceneName({ kind: "existing", key: n.scene });
+      lines.push(`Сцена «${name}» сменилась сама через ${durationText(n.delayMs)}: в сценарии перехода нет`);
+    }
+  }
+  return lines;
+}
