@@ -114,12 +114,12 @@ export function frameMeta(f: Pick<SeriesFrame, "w" | "h">, before: { shift: numb
 /**
  * The label of a seam on the panorama: the frame whose new rows begin there and its shift, or the gap.
  *
- * @param n - The number of the frame in the list, from 1.
+ * @param n - The label of the frame: see {@link frameLabels}.
  * @param shift - The shift of the seam.
  * @param gap - The gap before the frame, when there is one.
  * @returns The words: «кадр 7 · сдвиг 360», «кадр 9 · разрыв 288 px».
  */
-export function seamLabel(n: number, shift: number, gap?: StitchGap): string {
+export function seamLabel(n: string | number, shift: number, gap?: StitchGap): string {
   return gap ? `кадр ${n} · разрыв${gap.length ? ` ${gap.length} px` : ""}` : `кадр ${n} · сдвиг ${shift}`;
 }
 
@@ -149,14 +149,14 @@ export interface StitchProblems {
 /**
  * What is wrong with a stitch: a gap stops it, an ambiguous seam and a spot only warn.
  *
- * @param numbers - The number in the list of every frame of the series, from 1.
+ * @param numbers - The label of every frame of the series: see {@link frameLabels}.
  * @param gaps - The gaps of the stitch.
  * @param unresolved - The seams that are ambiguous and not chosen, by index.
  * @param spots - The spots that reach out of an overlap.
  * @returns The banner, or `null` for a clean stitch.
  */
 export function stitchProblems(
-  numbers: readonly number[], gaps: readonly StitchGap[], unresolved: readonly number[], spots: readonly StitchSpot[],
+  numbers: readonly (string | number)[], gaps: readonly StitchGap[], unresolved: readonly number[], spots: readonly StitchSpot[],
 ): StitchProblems | null {
   const pair = (i: number) => `${numbers[i]} и ${numbers[i + 1]}`;
   const notes: string[] = [];
@@ -256,4 +256,23 @@ export function tornNote(bands: readonly TornBand[], ref: string | undefined, ax
   const [first, last] = axis === "y" ? ["слева", "справа"] : ["сверху", "снизу"];
   const words = parts.map((d, i) => `${i === 0 ? first : i === parts.length - 1 ? last : "посередине"} — на ${d} px${i === 0 ? ` от кадра ${bareName(ref)}` : ""}`);
   return `Части кадра сдвинуты по-разному: ${words.join(", ")}. ${why[0].toUpperCase()}${why.slice(1)}`;
+}
+
+/**
+ * The labels of the frames in the seams and the messages of the stitching window (cards 18.7, 18.15). Files named by a
+ * number — the recorder's «0040.png» — are called by it as written; a number at the end of a name — «Справочник 07.png»
+ * — by its value; when a file has no number, or two files share one, by the place in the list from 1.
+ *
+ * @param names - The names of the frames, as they stand in the list.
+ * @returns The labels, one for every name.
+ */
+export function frameLabels(names: readonly string[]): string[] {
+  const own = names.map((n) => {
+    const name = bareName(n).trim();
+    if (/^\d+$/.test(name)) return name;
+    const m = /(\d+)$/.exec(name);
+    return m ? String(Number(m[1])) : null;
+  });
+  const ok = own.every((x) => x !== null) && new Set(own).size === own.length;
+  return ok ? (own as string[]) : names.map((_, i) => String(i + 1));
 }
