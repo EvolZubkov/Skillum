@@ -315,6 +315,9 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
   const [panoEl, setPanoEl] = useState<string | null>(null);
   const panoRef = useRef(panoEl);
   panoRef.current = panoEl;
+  // The scale of the scene the author looked at last: the panorama laid whole opens at it (card 18.5).
+  const sceneScale = useRef<number | null>(null);
+  if (!panoEl && view) sceneScale.current = view.scale;
   /**
    * A change of the document made on the canvas: on the staged document, or on the panorama laid whole, and back to the
    * real one (`canvas/scroll-stage`). `adopt` — a new zone inside a frame lies in its panorama.
@@ -402,9 +405,10 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
     if (vp.w === 0 || vp.h === 0) return;
     fitted.current = true;
     if (panoRef.current) {
-      // The panorama laid whole is a column: it fits the width of the view and is scrolled by the wheel (card 18.5).
-      // It opens on what the frame shows on the canvas, marked there, as the browser keeps the place of a page.
-      const scale = Math.max(0.05, Math.min(vp.w / sceneW, 1));
+      // The panorama laid whole is a column at the scale of the canvas the author came from, no wider than the view, and
+      // is scrolled by the wheel (card 18.5): the rows keep their size. It opens on what the frame shows on the canvas,
+      // marked there, as the browser keeps the place of a page.
+      const scale = Math.max(0.05, Math.min(vp.w / sceneW, sceneScale.current ?? 1, 1));
       const host = realHostsRef.current.get(panoRef.current);
       const mid = host?.el.scroll === "y" ? (host.pos + host.el.h / 2) * scale : 0;
       const panY = mid ? Math.min(0, Math.max(vp.h - sceneH * scale, vp.h / 2 - mid)) : 0;
@@ -1075,7 +1079,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
         const seam: Box = panoHost.el.scroll === "y" ? { x: 0, y: t.offset, w: sceneW, h: 0 } : { x: t.offset, y: 0, w: 0, h: sceneH };
         return (
           <div key={t.offset} className={`tb-simed-tileseam${panoHost.el.scroll === "x" ? " tb-simed-tileseam--x" : ""}`} style={boxStyle(seam)}>
-            <span><Tag tone="neutral" size="s">{`Плитка ${i + 2}`}</Tag></span>
+            <span><Tag tone="neutral" size="s">{`плитка ${i + 1} · плитка ${i + 2}`}</Tag></span>
           </div>
         );
       })}
