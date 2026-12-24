@@ -247,7 +247,8 @@ export async function assignRoles(input: RolesInput): Promise<Roles> {
 
   /**
    * The screen before a visit: the scene the nearest earlier visit showed, and the frame to compare with — the frame of
-   * that visit when it is the scene's own shot, else the scene's first frame.
+   * that visit when it is the scene's own shot or a frame of its wheel series (the list stays scrolled), else the
+   * scene's first frame.
    */
   function previousScreen(
     v: Visit,
@@ -264,7 +265,7 @@ export async function assignRoles(input: RolesInput): Promise<Roles> {
         }
         return { scene, print: e.print, pixels: e.pixels };
       }
-      const own = role?.kind === "scene" || role?.kind === "candidate";
+      const own = role?.kind === "scene" || role?.kind === "candidate" || role?.kind === "scroll";
       const id = own ? prevFrame : scenes[scene.index].first;
       return { scene, print: prints.get(id) ?? null, pixels: () => input.pixels(id) };
     }

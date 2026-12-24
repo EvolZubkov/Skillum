@@ -328,7 +328,14 @@ export function buildPlan(input: PlanInput): ImportPlan {
       kind: "after-final",
       actions: after.length,
       clicks: after.filter((s) => s.kind === "zone").length,
-      onFinal: after.every((s) => stepVisit(s) === cut),
+      // On the final scene: no other scene between the cut and the action (a candidate of the final counts as it).
+      onFinal: after.every((s) => {
+        for (let k = cut; k <= stepVisit(s); k++) {
+          const here = visitScene[k];
+          if (!here || !final || !sameScene(here, final.scene)) return false;
+        }
+        return true;
+      }),
     });
   }
   const zones = [...new Set(before.filter((s) => s.kind === "zone").map((s) => (s as { zone: number }).zone))].sort(
@@ -628,6 +635,8 @@ export function summaryLines(plan: ImportPlan, folder: string): string[] {
   const lines = [`Будет создано: ${created.join(", ")} · кадры лягут в папку галереи „${folder}“`];
 
   const parts: string[] = [];
+  // The rule is named when it cut more than the final scene itself (card 19.33); else the final speaks for itself.
+  const cutOff = plan.notes.find((n): n is Extract<PlanNote, { kind: "after-final" }> => n.kind === "after-final");
   if (plan.start) parts.push(`Старт «${plan.sceneName(plan.start)}»`);
   if (plan.final && plan.final.source !== "scenario") {
     const f = plan.final;
@@ -635,15 +644,14 @@ export function summaryLines(plan: ImportPlan, folder: string): string[] {
     let text = `финал «${name}»`;
     if (f.source === "author" && f.of) text += ` — возврат на «${plan.sceneName(f.of)}», отмечен автором`;
     else if (f.source === "author") text += " — отмечен автором";
-    else if (f.visit < plan.visitScene.length - 1) text += " по правилу — последняя новая сцена";
+    else if (cutOff && !cutOff.onFinal) text += " по правилу — последняя новая сцена";
     parts.push(text);
     if (plan.operation) parts.push(`цель: операция «${plan.operation.name}» выполнена`);
   }
   if (plan.route) parts.push(`маршрут «${plan.route.name}», вех ${plan.route.steps.length}`);
-  const after = plan.notes.find((n) => n.kind === "after-final");
-  if (after && after.kind === "after-final") {
-    const where = after.onFinal ? "на финальной сцене" : "на финальной сцене и после неё";
-    parts.push(`${where} ${actionCount(after)} — в отчёт`);
+  if (cutOff) {
+    const where = cutOff.onFinal ? "на финальной сцене" : "на финальной сцене и после неё";
+    parts.push(`${where} ${actionCount(cutOff)} — в отчёт`);
   }
   if (!plan.final && !plan.route && !plan.times.length && plan.start) parts.push("Переходов в записи нет");
   if (parts.length) {
@@ -675,10 +683,11 @@ export interface ReportInput {
  */
 export function reportLines(input: ReportInput): string[] {
   const { rec, passage, roles, actions, plan } = input;
-  const clickNo = (event: number) => rec.events.slice(0, event + 1).filter((e) => e.type === "click").length;
+  // A click is named by its time: its number in the list counts only the clicks that became zones (И2).
+  const at = (event: number) => clock(rec.events[event].t);
   const actionName = (event: number) => {
     const e = rec.events[event];
-    return e.type === "key" ? `Клавиши ${e.keys}` : e.type === "click" ? `Клик ${clickNo(event)}` : "Ввод текста";
+    return e.type === "key" ? `Клавиши ${e.keys}` : e.type === "click" ? `Клик в ${at(event)}` : "Ввод текста";
   };
   const fieldName = (index: number) => plan.fields.find((f) => f.index === index)?.name ?? `Поле ${index + 1}`;
   const lines: string[] = [];
@@ -696,8 +705,8 @@ export function reportLines(input: ReportInput): string[] {
     }
   }
   for (const n of actions.notes) {
-    if (n.kind === "outside") lines.push(`Клик ${clickNo(n.event)} вне окна системы`);
-    else if (n.kind === "middle") lines.push(`Клик ${clickNo(n.event)} средней кнопкой: не импортируется`);
+    if (n.kind === "outside") lines.push(`Клик в ${at(n.event)} вне окна системы`);
+    else if (n.kind === "middle") lines.push(`Клик в ${at(n.event)} средней кнопкой: не импортируется`);
     else if (n.kind === "on-skipped") {
       lines.push(`${actionName(n.event)} на пропущенном кадре ${n.frame}: не импортируется`);
     }
