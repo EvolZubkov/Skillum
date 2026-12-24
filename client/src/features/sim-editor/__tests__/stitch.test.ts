@@ -222,6 +222,50 @@ describe("analyseSeries", () => {
     expect(a.area.x + a.area.w).toBeLessThanOrEqual(AREA.x + 290 + 24 + 4);
   });
 
+  it("finds the area when the thumb of the scroll bar keeps a third of the rows from matching (steps 240 and 300 of a 600 px list)", () => {
+    // A table of 72 px rows with a name and a line under it, in a 884 × 600 window; the thumb right of it is shaded, so
+    // its rows are as telling as the rows of words and fail the overlap: the thumb moves 33 px while the rows move 240.
+    const LW = 884;
+    const LH = 4320;
+    const AH = 600;
+    const list = blank(LW, LH, 255);
+    const r = rng(5);
+    for (let y = 0; y < LH; y += 72) {
+      fill(list, { x: 0, y: y + 71, w: LW, h: 1 }, 230);
+      for (const [x0, x1] of [[14, 500], [620, 800]]) {
+        for (let x = x0, k = 0; k < 40 && x < x1; k += 1) {
+          const w = 4 + Math.floor(r() * 9);
+          fill(list, { x, y: y + 16, w, h: 14 }, 60);
+          if (r() < 0.6) fill(list, { x, y: y + 40, w: Math.max(2, w - 2), h: 10 }, 120);
+          x += w + 2 + Math.floor(r() * 4);
+        }
+      }
+    }
+    const window: Rect = { x: 60, y: 120, w: LW, h: AH };
+    const frame = (q: number): Pixels => {
+      const f = blank(1040, 800, 233);
+      fill(f, { x: window.x, y: window.y - 56, w: LW, h: 56 }, 221);
+      fill(f, { x: window.x + 20, y: window.y - 34, w: 140, h: 14 }, 50);
+      for (let y = 0; y < AH; y += 1) f.data.set(list.data.subarray((q + y) * LW * 4, (q + y + 1) * LW * 4), ((window.y + y) * f.width + window.x) * 4);
+      fill(f, { x: window.x + LW + 6, y: window.y, w: 14, h: AH }, 238);
+      const top = window.y + Math.round((q * AH) / LH);
+      const th = Math.round((AH * AH) / LH);
+      for (let t = 0; t < th; t += 1) fill(f, { x: window.x + LW + 8, y: top + t, w: 10, h: 1 }, 110 + Math.round((t * 100) / th));
+      return f;
+    };
+    for (const step of [240, 300]) {
+      const pos: number[] = [];
+      for (let p = 0; ; p += step) { const q = Math.min(p, LH - AH); pos.push(q); if (q === LH - AH) break; }
+      const a = analyseSeries(pos.map(frame));
+      expect(a.kind, `step ${step}`).toBe("ok");
+      if (a.kind !== "ok") return;
+      // The area is the list without the scroll bar; every seam is the step, the last one what is left.
+      expect(a.area.x + a.area.w, `step ${step}`).toBeLessThanOrEqual(window.x + LW + 6);
+      expect(a.seams.slice(0, -1).map((s) => s.shift), `step ${step}`).toEqual(pos.slice(1, -1).map(() => step));
+      expect(a.seams.some((s) => s.gap), `step ${step}`).toBe(false);
+    }
+  });
+
   it("finds a horizontal series by its axis", () => {
     const frames = seriesOf(LIST, POS).map(transposePixels);
     const a = analyseSeries(frames);
