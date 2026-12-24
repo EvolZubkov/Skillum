@@ -133,8 +133,12 @@ docker exec simrec-kde python3 /w/tools/sim-recorder/acceptance/x11_gui_walkthro
 
 ```text
 python tools/sim-recorder/changelog.py --notes X.Y.Z > out/sim-recorder/notes.md
-gh release create sim-recorder/vX.Y.Z out/sim-recorder/recorder.pyz out/sim-recorder/skillum-recorder-win-X.Y.Z.zip out/sim-recorder/skillum-recorder.desktop --title "Рекордер прохода X.Y.Z" --notes-file out/sim-recorder/notes.md
+gh release create sim-recorder/vX.Y.Z -R vvlad1973/Fullstack-MVP-testing --verify-tag out/sim-recorder/recorder.pyz out/sim-recorder/skillum-recorder-win-X.Y.Z.zip out/sim-recorder/skillum-recorder.desktop --title "Рекордер прохода X.Y.Z" --notes-file out/sim-recorder/notes.md
 ```
+
+Ключ `-R` обязателен: у репозитория два удалённых, `origin` (`vvlad1973`) и `upstream` (`EvolZubkov`), и `gh` без
+ключа обращается к `upstream`, где тега рекордера нет, и отказывается. `--verify-tag` не даёт `gh` поставить тег заново, если он не
+отправлен.
 
 Версия стоит только в имени архива для Windows. `recorder.pyz` не переименовывается: ярлык Linux ищет файл с этим
 именем. `changelog.py --next X.Y.Z --print` показывает будущий раздел журнала до тега. Генератор журнала продукта
