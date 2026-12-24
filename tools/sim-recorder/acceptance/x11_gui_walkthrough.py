@@ -306,6 +306,19 @@ def run_window(out_dir: str, v: Dict[str, dict]) -> List[str]:
         print("  before %s, after %s, all now %s" % (before, after, recorder_windows(proc.pid)))
         notes.append(("the panel is dragged by its empty space", abs(moved - 240) <= 2 and after[1] == before[1]))
         notes.append(("a drag keeps the focus in the IS", conn.active_window() == window))
+        # Dragged against the right edge of its monitor, the card stays on it.
+        grip = (after[0] + int((L.SHADOW_MARGIN + 6) * SCALE), after[1] + after[3] // 2)
+        mon = next((m for m in conn.monitors() if m[0] <= grip[0] < m[0] + m[2]), conn.monitors()[0])
+        drag(grip, (mon[0] + mon[2] - 1, grip[1]))
+        time.sleep(0.8)
+        edge = recorder_windows(proc.pid)["panel"]
+        print("  dragged to the edge of %s: %s" % (mon, edge))
+        notes.append(("a drag to the edge keeps the panel on its monitor",
+                      edge[0] + edge[2] <= mon[0] + mon[2] + L.SHADOW_MARGIN * SCALE + 2))
+        # Back where it stood: the region run checks that this place is remembered.
+        back = (edge[0] + int((L.SHADOW_MARGIN + 6) * SCALE), edge[1] + edge[3] // 2)
+        drag(back, (back[0] + after[0] - edge[0], back[1]))
+        time.sleep(0.8)
         click(*ctl["combo"])
         time.sleep(1.0)
         key("Down")

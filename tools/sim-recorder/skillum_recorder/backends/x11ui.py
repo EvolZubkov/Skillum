@@ -45,7 +45,7 @@ from .. import layout as L
 from .. import raster as R
 from .. import style as S
 from .. import ttf
-from ..geometry import crop, free_place, grow as _grow, intersect, union, wait_for_image
+from ..geometry import Trail, crop, free_place, grow as _grow, intersect, keep_on, union, wait_for_image
 from ..gui import Controller, Surface
 from ..png import bgrx_to_rgb
 from ..ui_model import Settings
@@ -421,6 +421,7 @@ class Panel:
         self._kept: Optional[Tuple[int, int]] = None
         self._kept_near: Optional[Rect] = None
         self._drag: Optional[Tuple[int, int, int, int]] = None
+        self.trail = Trail(time.monotonic)
         self._key: Any = None
         self._focused = False
         self._held = 0.0
@@ -587,7 +588,12 @@ class Panel:
     def _follow(self, sx: int, sy: int) -> None:
         assert self._drag is not None
         px, py, cx, top = self._drag
-        self._place = (cx + sx - px, top + sy - py)
+        place = (cx + sx - px, top + sy - py)
+        if self.scene is not None:
+            s = self.ui.scale
+            area = self.ui.conn.work_area(self.ui.monitor_at(sx, sy))
+            place = keep_on(place[0], place[1], self.scene.card[0] * s, self.scene.card[1] * s, area)
+        self._place = place
         self.render()
 
     def _cursor(self) -> None:
@@ -632,12 +638,14 @@ class Panel:
             elif self.view is not None and not self.view.get("strip") and self.scene is not None:
                 cx, top = self.place(self.scene)
                 self._drag = (b.x_root, b.y_root, cx, top)
+                self.trail.start(self.rects())
             return
         if kind == X.ButtonRelease and ev.xbutton.button == 1:
             b = ev.xbutton
             if self._drag is not None:
                 self._follow(b.x_root, b.y_root)
                 self._drag = None
+                self.trail.end()
                 self.settings.panel = self._place
                 self._save(self.settings)
                 return
@@ -1125,6 +1133,8 @@ class X11Surface(Surface):
 
     def own_rects(self) -> List[Rect]:
         rects = self.holes()
+        if self.panel is not None:
+            rects += self.panel.trail.rects()
         if self.picker is not None and self.picker.visible:
             rects.append(self.picker.screen)
         return rects

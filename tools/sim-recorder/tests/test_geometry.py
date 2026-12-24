@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import unittest
 
-from skillum_recorder.geometry import StackWindow, compose, contains, crop, intersect, union, wait_for_image
+from skillum_recorder.geometry import StackWindow, Trail, compose, contains, crop, intersect, keep_on, union, wait_for_image
 
 MAIN = StackWindow(1, (100, 100, 800, 600), True)
 
@@ -81,6 +81,33 @@ class ComposeTest(unittest.TestCase):
         self.assertTrue(clipped.overflow)
         self.assertIsNone(compose([MAIN], 1, MAIN.rect, bounds=(2000, 0, 10, 10)))
 
+
+
+class TrailTest(unittest.TestCase):
+    def test_the_start_place_counts_while_dragging_and_a_while_after(self) -> None:
+        now = [10.0]
+        trail = Trail(lambda: now[0], linger_s=1.0)
+        self.assertEqual(trail.rects(), [])
+        trail.start([(0, 0, 50, 20)])
+        now[0] = 100.0  # a long drag: still counts
+        self.assertEqual(trail.rects(), [(0, 0, 50, 20)])
+        trail.end()
+        now[0] = 100.9
+        self.assertEqual(trail.rects(), [(0, 0, 50, 20)])
+        now[0] = 101.0
+        self.assertEqual(trail.rects(), [])
+        trail.end()  # a second release without a drag changes nothing
+        self.assertEqual(trail.rects(), [])
+
+
+class KeepOnTest(unittest.TestCase):
+    def test_a_card_stays_on_its_monitor(self) -> None:
+        area = (1532, 0, 1532, 1612)
+        self.assertEqual(keep_on(2000, 4, 504, 74, area), (2000, 4))  # inside: unchanged
+        self.assertEqual(keep_on(2900, 4, 504, 74, area), (3064 - 252, 4))  # beyond the right edge
+        self.assertEqual(keep_on(1600, -30, 504, 74, area), (1532 + 252, 0))  # left and top
+        self.assertEqual(keep_on(2000, 1600, 504, 74, area), (2000, 1612 - 74))  # bottom
+        self.assertEqual(keep_on(2000, 4, 2000, 74, area), (1532 + 1000, 4))  # wider than the area
 
 
 class PickerGoneTest(unittest.TestCase):

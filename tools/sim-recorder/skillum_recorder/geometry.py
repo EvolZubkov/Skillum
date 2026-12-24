@@ -8,7 +8,8 @@ metadata: the family windows visible in the frame, the ``overflow`` flag and the
 Two helpers serve X11, where the recorder's own windows cannot be hidden from capture:
 :func:`free_place` finds a place for the panel outside the target, and :func:`cover`
 paints the places of the recorder's windows in a frame with an earlier picture.
-:func:`crop` and :func:`wait_for_image` let the picker make sure the compositor took it
+:func:`keep_on` keeps a dragged panel on its monitor, and :class:`Trail` keeps the place the
+drag started from among the recorder's own until shortly after it ends. :func:`crop` and :func:`wait_for_image` let the picker make sure the compositor took it
 off the screen before the first frame: KWin fades a hidden window out.
 
 All rectangles are ``(x, y, w, h)`` in physical screen pixels unless said otherwise.
@@ -264,6 +265,61 @@ def cover(pixels: bytes, rect: Rect, holes: List[Rect], sources: List[Tuple[Rect
             src = ((row - sy) * sw + hx - sx) * 3
             out[dst:dst + n] = data[src:src + n]
     return bytes(out) if out is not None else pixels
+
+
+def keep_on(cx: float, top: float, width: float, height: float, area: Rect) -> Tuple[int, int]:
+    """Keep a card, given by the centre of its top edge, inside an area of the screen.
+
+    The panel is dragged by the pointer; without this it could be left beyond the edge of
+    the monitor, where neither its buttons nor its keys can be reached.
+
+    Args:
+        cx: Centre of the card's top edge.
+        top: Top edge.
+        width: Card width.
+        height: Card height.
+        area: The work area of the monitor under the pointer.
+
+    Returns:
+        The place moved the least to fit; a card larger than the area keeps its left and top
+        edges on the area's.
+    """
+    ax, ay, aw, ah = area
+    left = min(max(cx - width / 2.0, ax), ax + aw - width)
+    top = min(max(top, ay), ay + ah - height)
+    left, top = max(left, ax), max(top, ay)
+    return int(round(left + width / 2.0)), int(round(top))
+
+
+class Trail:
+    """The places a dragged window stood at when the drag started.
+
+    The input layer sees the press that starts a drag of the panel, and the click is checked
+    against the recorder's own windows only when it is dispatched, after the panel has moved
+    away from it. While the drag lasts and ``linger_s`` after it ends, the start places count
+    as the recorder's own, so that press never gets into the pass as a click on the system.
+    """
+
+    def __init__(self, clock: Callable[[], float], linger_s: float = 1.0) -> None:
+        self._clock = clock
+        self._linger_s = linger_s
+        self._rects: List[Rect] = []
+        self._until: Optional[float] = None
+
+    def start(self, rects: Sequence[Rect]) -> None:
+        """A drag starts from these places; they count until :meth:`end` and ``linger_s`` after."""
+        self._rects, self._until = list(rects), None
+
+    def end(self) -> None:
+        """The drag ended: the start places count ``linger_s`` more."""
+        if self._rects:
+            self._until = self._clock() + self._linger_s
+
+    def rects(self) -> List[Rect]:
+        """The start places that still count, empty when none."""
+        if self._until is not None and self._clock() >= self._until:
+            self._rects, self._until = [], None
+        return list(self._rects)
 
 
 def crop(pixels: bytes, width: int, rect: Rect, bpp: int = 3) -> bytes:
