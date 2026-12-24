@@ -11,7 +11,7 @@
  * Pure and framework-free.
  */
 import type { Reactions, Scenario, Scene, Variant } from "@shared/sim/contract";
-import { itemReactions, menuDefs, placeMenus } from "@shared/sim/menus";
+import { itemReactionSets, menuDefs, placeMenus } from "@shared/sim/menus";
 import { sceneTargets } from "../document/route-edit";
 
 /** A place of a card on the grid of the map. */
@@ -54,7 +54,7 @@ export function sceneFinishes(s: Scenario, scene: Scene): boolean {
   if ((scene.fields ?? []).some((f) => finishes(f.onCommit))) return true;
   const defs = menuDefs(s.menus);
   return (scene.menus ?? []).some((place) => placeMenus(defs, place)
-    .some((id) => defs.get(id)!.items.some((item) => finishes(itemReactions(place, item)))));
+    .some((id) => defs.get(id)!.items.some((item) => itemReactionSets(place, item).some((x) => finishes(x.reactions)))));
 }
 
 /**

@@ -16,7 +16,8 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useParams } from "wouter";
 import { Button, Chip, EmptyState, ModalDialog, Spinner, Text, useToast } from "@skillum/ui-kit";
-import type { Box, EventRef, Scenario } from "@shared/sim/contract";
+import type { Box, EventRef, MenuPlace, Reactions, Scenario } from "@shared/sim/contract";
+import { itemReactions } from "@shared/sim/menus";
 import { sameOn } from "@shared/sim/routes";
 import type { Point } from "@shared/sim/geometry";
 import { emptyScenario } from "@shared/sim/presets";
@@ -123,8 +124,10 @@ import type { Pipette } from "../inspector/look-fields";
 import { addKey, removeKey } from "../document/keys";
 import { addToFocus } from "../document/focus-order";
 import {
-  addMenuDef, framePick, framesBlocked, levelMenu, placeLevel, placeMenu, removeLevel, removeMenuDef, removeMenuPlace, setItemFrame, setLevel, setMenuDef,
+  addMenuDef, framePick, framesBlocked, levelMenu, placeLevel, placeMenu, placeOf as menuPlaceOf, removeLevel, removeMenuDef, removeMenuPlace, setContextOn, setItemFrame,
+  setLevel, setMenuDef, setRowOverride,
 } from "../document/menus";
+import { contextObjectItems, contextRowItems } from "./context-place-items";
 import {
   consoleAction, consoleRowMenu, hiddenAction, insertConsoleItems, isConsoleRow, modeCommandItems, renameAction, scopeModeItems, targetModeItems,
   type ConsoleAction,
@@ -307,6 +310,12 @@ export interface OpenedDocument {
  * @param html - The prompt.
  * @returns The text.
  */
+/** The place of a menu on a scene of a device, if it stands there. */
+const placeOfScene = (s: Scenario, device: string, scene: string, menu: string): MenuPlace | undefined => {
+  const sc = sceneOf(s, device, scene);
+  return sc ? menuPlaceOf(sc, menu) : undefined;
+};
+
 const plainText = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 
 /**
@@ -654,6 +663,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const [expanded, setExpanded] = useState<string[]>(() => defaultExpanded(buildTree(opened.scenario)));
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<OpenMenu | null>(null);
+  // «Переопределить у строки» opens the new override in the «Реакции» tab from inside the command runner (card 18.10).
+  const openEventRef = useRef<((where: Selection) => void) | null>(null);
   // A target clicked on the second level without a route chosen: the menu «Для какого маршрута» is open for it (card 10.23).
   const levelAsk = useRef<{ device: string; scene: string; on: EventRef } | null>(null);
   const [askDelete, setAskDelete] = useState<{ device: string; scene: string } | null>(null);
@@ -2389,6 +2400,31 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "addToFocus":
         if (cur?.kind === "focusOrder" && arg) apply("Добавить в обход", (d) => addToFocus(d, cur.device, cur.scene, arg));
         return;
+      // «Добавить объект» of a context menu place (card 7.12); «Вся сцена» takes the place of every other object.
+      case "contextAddObject":
+        if (cur?.kind === "menuPlace" && arg) {
+          apply("Добавить объект меню", (d) => {
+            const place = placeOfScene(d, cur.device, cur.scene, cur.menu);
+            return place ? setContextOn(d, cur.device, cur.scene, cur.menu, arg === "scene" ? ["scene"] : [...(place.on ?? []), arg]) : null;
+          });
+        }
+        return;
+      // «Переопределить у строки» (card 18.10): the row starts from the item's reactions on all rows, then the
+      // «Реакции» tab opens them.
+      case "contextAddRow": {
+        const slash = arg?.indexOf("/") ?? -1;
+        if (cur?.kind !== "menuPlace" || !arg || slash < 0) return;
+        const row = arg.slice(0, slash);
+        const item = arg.slice(slash + 1);
+        const place = placeOfScene(doc, cur.device, cur.scene, cur.menu);
+        const it = (doc.menus ?? []).flatMap((m) => m.items).find((x) => x.id === item);
+        if (!place || !it) return;
+        const base = itemReactions(place, it);
+        const own: Reactions = { branches: base.branches ?? [], ...(base.otherwise ? { otherwise: base.otherwise } : {}) };
+        apply("Переопределить у строки", (d) => setRowOverride(d, cur.device, cur.scene, cur.menu, row, item, own));
+        openEventRef.current?.(eventSelection(cur.device, cur.scene, { place: cur.menu, item, row }));
+        return;
+      }
       case "openFieldDef": if (cur?.kind === "fieldPlace") dispatch({ type: "select", where: { kind: "field", field: cur.field } }); return;
       // The rows of menus (card 3.24). A frame row brings its item: the menu was opened on it.
       // A level opens the description it shows — the submenu, as «Открыть описание» of its properties does.
@@ -2954,6 +2990,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     setLeftTab("reactions");
     dispatch({ type: "select", where });
   };
+  openEventRef.current = openEvent;
 
   /** «Убрать вариант» (decision 96): without references at once, else the dialog of card 5.9. */
   const onRemoveOption = (field: string, value: string) => {
@@ -3771,6 +3808,18 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
               }}
               onMenuPick={startMenuPick}
               onMenuImage={(level) => { if (sel?.kind === "menuPlace" || sel?.kind === "menuLevel") setLevelPick({ device: sel.device, scene: sel.scene, menu: sel.menu, level }); }}
+              onMenuAddObject={(at) => {
+                if (sel?.kind !== "menuPlace") return;
+                const sc = sceneOf(present, sel.device, sel.scene);
+                const place = sc && menuPlaceOf(sc, sel.menu);
+                if (sc && place) setMenu({ label: "Добавить объект", at, entries: contextObjectItems(sc, place) });
+              }}
+              onMenuAddRow={(at) => {
+                if (sel?.kind !== "menuPlace") return;
+                const sc = sceneOf(present, sel.device, sel.scene);
+                const place = sc && menuPlaceOf(sc, sel.menu);
+                if (sc && place) setMenu({ label: "Переопределить у строки", at, entries: contextRowItems(present, sc, place) });
+              }}
               onFocusAddMenu={(at, items) => setMenu({
                 label: "Добавить в обход",
                 at,

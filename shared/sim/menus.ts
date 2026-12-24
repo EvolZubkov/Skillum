@@ -20,6 +20,10 @@
  * Since levels and `override` are keyed by item ids, item ids are unique within the menus opened
  * from one place (a check of `./validate`).
  *
+ * A context menu on a scrolling element acts on every row of it (decision 111): a right click on a
+ * zone inside the element (`in`) opens the element's place «at the row», and `rows[<zone>]`
+ * overrides the reactions of the items there; the other rows and items behave by the place.
+ *
  * Pure and framework-free: the engine, the optimum search, the hints and the checks share it.
  */
 import type { MenuDef, MenuItem, MenuItemPlace, MenuPlace, Reactions, Scene } from "./contract";
@@ -65,9 +69,43 @@ export function placeMenus(defs: Map<string, MenuDef>, place: MenuPlace): string
   return out;
 }
 
-/** The reactions of an item on a place: the place's `override`, else the description's own. */
-export function itemReactions(place: MenuPlace, item: MenuItem): Reactions {
-  return place.override?.[item.id] ?? item;
+/**
+ * The reactions of an item on a place: at a row, the row's own (`rows`); else the place's `override`; else the
+ * description's own.
+ *
+ * @param place The place.
+ * @param item The item.
+ * @param row The zone of the row the menu opened at, if any.
+ */
+export function itemReactions(place: MenuPlace, item: MenuItem, row?: string): Reactions {
+  return (row !== undefined ? place.rows?.[row]?.[item.id] : undefined) ?? place.override?.[item.id] ?? item;
+}
+
+/**
+ * Every set of reactions an item can run on a place: by the place, and at each row with its own. For the checks, the
+ * map and the route, which see every way the item may go.
+ *
+ * @param place The place.
+ * @param item The item.
+ * @returns The place's set first, then the rows' in their order.
+ */
+export function itemReactionSets(place: MenuPlace, item: MenuItem): { row?: string; reactions: Reactions }[] {
+  const out: { row?: string; reactions: Reactions }[] = [{ reactions: itemReactions(place, item) }];
+  for (const [row, own] of Object.entries(place.rows ?? {})) if (own[item.id]) out.push({ row, reactions: own[item.id] });
+  return out;
+}
+
+/**
+ * The row a context place opens at for an object: a zone inside a scrolling element the place stands on.
+ *
+ * @param scene The scene.
+ * @param place The place.
+ * @param zone The zone id.
+ * @returns `true` when the zone is a row of an element in `on`.
+ */
+export function isRowOf(scene: Scene, place: MenuPlace, zone: string): boolean {
+  const z = (scene.zones ?? []).find((x) => x.id === zone);
+  return z?.in !== undefined && (place.on ?? []).includes(`element:${z.in}`);
 }
 
 /** The bar of a scene, if it has one. */

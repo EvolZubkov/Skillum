@@ -15,6 +15,8 @@ export type MenuCommand =
   | "revert" | "exportFile" | "loadFile" | "close"
   | "layerAll" | "layerRoute" | "levelRoute" | "transFilter" | "showExits" | "showMinimap"
   | "showFields" | "showZones" | "showOrder" | "showFocus" | "toggleChecks" | "toggleTheme" | "setTheme" | "addToFocus"
+  /** A context menu place (cards 7.12, 18.10): `arg` — the object, or `<zone>/<item>` of a row. */
+  | "contextAddObject" | "contextAddRow"
   | "newMenuBar" | "newMenuDrop" | "newMenuContext" | "placeMenu"
   | "insertElement" | "insertZone" | "insertFieldPlace" | "insertKey" | "insertMenu" | "insertPanorama"
   | "insertScene" | "insertStage" | "insertRoute" | "insertGoalCheck" | "insertDevice"

@@ -11,7 +11,7 @@
  * Every command is a pure function returning a new document, or `null` when it does not apply.
  */
 import type { EventRef, Milestone, Reactions, Route, RouteLink, Scenario, Scene, Variant } from "@shared/sim/contract";
-import { itemReactions, menuDefs, placeMenus } from "@shared/sim/menus";
+import { itemReactionSets, menuDefs, placeMenus } from "@shared/sim/menus";
 import type { PathStep } from "@shared/sim/optimum";
 import { sameOn } from "@shared/sim/routes";
 import { maxSerial } from "./ids";
@@ -78,7 +78,7 @@ export function sceneActions(s: Scenario, scene: Scene): SceneAction[] {
       const def = defs.get(id)!;
       for (const item of def.items) {
         if (item.submenu !== undefined) continue;
-        out.push({ on: { menu: id, item: item.id }, kind: "menu", title: `${def.title ?? id} › ${item.title}`, targets: reactionTargets(itemReactions(place, item)) });
+        out.push({ on: { menu: id, item: item.id }, kind: "menu", title: `${def.title ?? id} › ${item.title}`, targets: itemReactionSets(place, item).flatMap((x) => reactionTargets(x.reactions)) });
       }
     }
   }

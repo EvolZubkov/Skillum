@@ -412,6 +412,8 @@ interface OpenMenu {
   levels: OpenLevel[];
   /** The object a context menu was opened on. */
   on?: string;
+  /** The row a context menu of a scrolling element was opened at: a zone inside it (decision 111). */
+  row?: string;
 }
 
 /** Who acts: a zone, a key binding or a menu item. */
@@ -1004,8 +1006,8 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     if (combo === "Shift+F10" || combo === "ContextMenu") {
       for (const on of [focus, "scene"]) {
         if (on === null) continue;
-        const place = contextPlace(current, defs, on);
-        if (place) return openContext(place, on, cornerOf(on, place), "keyboard");
+        const ctx = contextFor(on);
+        if (ctx) return openContext(ctx.place, on, cornerOf(on, ctx.place), "keyboard", ctx.row);
       }
       return { kind: "none" };
     }
@@ -1090,15 +1092,28 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     return { kind: "menu", open: true };
   }
 
-  /** Open a context menu on an object, its root level at the point (decision 60). */
-  function openContext(place: MenuPlace, on: string, point: { x: number; y: number }, via: Via): Reaction {
+  /**
+   * The context place that opens on an object: its own, or — for a row, a zone inside a scrolling element — the place
+   * of the element, at that row (decision 111).
+   */
+  function contextFor(on: string): { place: MenuPlace; row?: string } | null {
+    const own = contextPlace(current, defs, on);
+    if (own) return { place: own };
+    if (!on.startsWith("zone:")) return null;
+    const z = (current.zones ?? []).find((x) => x.id === on.slice(5));
+    const place = z?.in !== undefined ? contextPlace(current, defs, `element:${z.in}`) : undefined;
+    return place ? { place, row: z!.id } : null;
+  }
+
+  /** Open a context menu on an object, its root level at the point (decision 60); `row` — at a row of a list. */
+  function openContext(place: MenuPlace, on: string, point: { x: number; y: number }, via: Via, row?: string): Reaction {
     const def = defs.get(place.menu);
     const level = levelOf(place, place.menu);
     if (!def || !level) return { kind: "none" };
     const img = mediaById.get(level.media);
     const at = placeAt(point, { w: img?.w ?? 0, h: img?.h ?? 0 }, scenario.stage);
     menu = {
-      place, root: null, on,
+      place, root: null, on, ...(row !== undefined ? { row } : {}),
       levels: [{ menu: def.id, item: def.id, dx: at.x - level.x, dy: at.y - level.y, highlight: via === "keyboard" ? def.items[0]?.id ?? null : null }],
     };
     cost += kindCost(via === "keyboard" ? "key" : "rightclick", costs);
@@ -1139,7 +1154,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     if (item.submenu !== undefined) return openLevel(menuId, itemId, via);
     menu = sceneMenu(current);
     return act({
-      id: itemId, on: { menu: menuId, item: itemId }, reactions: itemReactions(m.place, item),
+      id: itemId, on: { menu: menuId, item: itemId }, reactions: itemReactions(m.place, item, m.row),
       cost: kindCost(via === "keyboard" ? "key" : "click", costs), menu: menuId,
     }, via);
   }
@@ -1265,7 +1280,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
   }
 
   /** The object of a right click that has a context menu: a zone, a field place, an element, the scene. */
-  function contextAt(x: number, y: number): { place: MenuPlace; on: string } | null {
+  function contextAt(x: number, y: number): { place: MenuPlace; on: string; row?: string } | null {
     const objects: string[] = [];
     for (const z of current.zones ?? []) if (isActive(z) && hits(z, x, y)) objects.push(`zone:${z.id}`);
     for (const p of current.fields ?? []) {
@@ -1278,8 +1293,8 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     }
     objects.push("scene");
     for (const on of objects) {
-      const place = contextPlace(current, defs, on);
-      if (place) return { place, on };
+      const ctx = contextFor(on);
+      if (ctx) return { ...ctx, on };
     }
     return null;
   }
@@ -1474,7 +1489,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
       }
       if (kind === "rightclick") {
         const ctx = contextAt(x, y);
-        if (ctx) return openContext(ctx.place, ctx.on, { x, y }, "pointer");
+        if (ctx) return openContext(ctx.place, ctx.on, { x, y }, "pointer", ctx.row);
       }
       // The two clicks of a double click were already judged one by one; a click on a zone that
       // waits for another action (double click, hover, drag) is not a miss either.
@@ -1651,9 +1666,10 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
           return bar?.menu === menuId ? highlightBar(bar) : null;
         }
         if (def?.kind !== "context") return null;
-        const place = on !== undefined ? contextPlace(current, defs, on) : (current.menus ?? []).find((p) => p.menu === menuId);
+        const ctx = on !== undefined ? contextFor(on) : null;
+        const place = on !== undefined ? ctx?.place : (current.menus ?? []).find((p) => p.menu === menuId);
         if (!place || place.menu !== menuId) return null;
-        return openContext(place, on ?? place.on?.[0] ?? "scene", cornerOf("scene", place), via);
+        return openContext(place, on ?? place.on?.[0] ?? "scene", cornerOf("scene", place), via, ctx?.row);
       }
       if (!menu) {
         const bar = barPlace(current, defs);

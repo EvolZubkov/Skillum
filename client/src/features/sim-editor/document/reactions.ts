@@ -9,19 +9,20 @@
  * The commands keep that order and refuse what breaks it.
  *
  * A menu item is an event too (plan Э7, task 5): `{ menu, item }` — its reactions in the description, the same on every
- * scene; `{ place, item }` — the override of the item on this scene (`scene.menus[].override`).
+ * scene; `{ place, item }` — the override of the item on this scene (`scene.menus[].override`); `{ place, item, row }` —
+ * its override at one row of the scrolling element the context menu stands on (`scene.menus[].rows`, decision 111).
  *
  * An empty event is not written (decision Э4-3): the first reaction or condition creates `branches` / `otherwise`,
  * and the last one removed takes them away again.
  */
-import type { Branch, Effect, Reactions, ReactionWhen, Scenario, Scene } from "@shared/sim/contract";
+import type { Branch, Effect, MenuPlace, Reactions, ReactionWhen, Scenario, Scene } from "@shared/sim/contract";
 import { withSceneOf, sceneOf } from "./objects";
 import type { BranchAt } from "./references";
 
 /** An event of a scene the reactions tab edits: entering it, a zone, a key binding, a field place, a menu item. */
 export type SceneEvent =
   | "enter" | { zone: string } | { key: string } | { field: string }
-  | { menu: string; item: string } | { place: string; item: string };
+  | { menu: string; item: string } | { place: string; item: string; row?: string };
 
 /** The address of an event. */
 export interface EventAddr {
@@ -62,7 +63,7 @@ export function reactionsOfEvent(scene: Scene, event: SceneEvent, s?: Scenario):
   }
   if ("place" in event) {
     const p = scene.menus?.find((x) => x.menu === event.place);
-    return p && pick(p.override?.[event.item]);
+    return p && pick(event.row !== undefined ? p.rows?.[event.row]?.[event.item] : p.override?.[event.item]);
   }
   if ("zone" in event) {
     const z = scene.zones?.find((x) => x.id === event.zone);
@@ -101,6 +102,29 @@ export function normalizeReactions(r: Reactions): Reactions {
   if (branches.length) out.branches = branches;
   if (r.otherwise !== undefined && (branches.length || r.otherwise.length)) out.otherwise = r.otherwise;
   return out;
+}
+
+/**
+ * Writes the reactions of an item at a row of a place (decision 111), or takes them away (`null`); a row left without
+ * items goes, and so does `rows` left without rows.
+ *
+ * @param p - The place.
+ * @param row - The zone of the row.
+ * @param item - The item.
+ * @param r - The reactions, or `null`.
+ * @returns The new place.
+ */
+export function withRowReactions(p: MenuPlace, row: string, item: string, r: Reactions | null): MenuPlace {
+  const own = { ...(p.rows?.[row] ?? {}) };
+  if (r) own[item] = r;
+  else delete own[item];
+  const rows = { ...(p.rows ?? {}) };
+  if (Object.keys(own).length) rows[row] = own;
+  else delete rows[row];
+  const next = { ...p };
+  if (Object.keys(rows).length) next.rows = rows;
+  else delete next.rows;
+  return next;
 }
 
 /** Writes reactions into an object that carries them, removing what is not written. */
@@ -159,6 +183,7 @@ export function withEvent(s: Scenario, addr: ReactionsAddr, fn: (r: Reactions) =
         ...sc,
         menus: sc.menus!.map((p) => {
           if (p.menu !== ev.place) return p;
+          if (ev.row !== undefined) return withRowReactions(p, ev.row, ev.item, r.branches || r.otherwise ? r : null);
           const o = { ...(p.override ?? {}) };
           if (r.branches || r.otherwise) o[ev.item] = r;
           else delete o[ev.item];

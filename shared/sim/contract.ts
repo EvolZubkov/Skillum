@@ -400,6 +400,12 @@ export interface MenuPlace {
   on?: string[];
   /** Reactions of an item on this scene instead of the description's. */
   override?: Record<string, Reactions>;
+  /**
+   * Context menus on a scrolling element only (decision 111): reactions of items at one row — a zone inside the
+   * element (`in`) — instead of the place's: `{ "<zone>": { "<item>": reactions } }`. The other rows, and the other
+   * items of this row, behave by the place.
+   */
+  rows?: Record<string, Record<string, Reactions>>;
   close?: Reactions;
 }
 

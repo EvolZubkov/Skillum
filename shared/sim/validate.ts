@@ -72,7 +72,7 @@ import {
   type FontFormat,
   type ImageFormat,
 } from "./limits";
-import { isDouble, itemReactions, levelOf, menuOnScene, placeMenus } from "./menus";
+import { isDouble, itemReactions, itemReactionSets, levelOf, menuOnScene, placeMenus } from "./menus";
 import { atomsOf, fieldsOf } from "./conditions";
 import { modeCommand } from "./console/session";
 import { MAX_STATES, routeCost } from "./optimum";
@@ -1068,7 +1068,7 @@ class ModelCheck {
       for (const k of sc.keys ?? []) collect(k);
       for (const p of sc.fields ?? []) collect(p.onCommit);
       for (const place of sc.menus ?? []) {
-        for (const id of placeMenus(this.menus, place)) for (const i of this.menus.get(id)!.items) collect(itemReactions(place, i));
+        for (const id of placeMenus(this.menus, place)) for (const i of this.menus.get(id)!.items) for (const x of itemReactionSets(place, i)) collect(x.reactions);
         collect(place.close);
       }
     }
@@ -1439,6 +1439,26 @@ class ModelCheck {
     }
     for (const id of Object.keys(p.override ?? {})) {
       if (!items.some((x) => x.item.id === id)) this.err(`${what}: переопределён пункт ${id}, которого нет в описании меню`);
+    }
+    // Reactions at one row of a scrolling list (decision 111): the row is a zone inside an element the menu opens on.
+    for (const [row, own] of Object.entries(p.rows ?? {})) {
+      const z = (sc.zones ?? []).find((x) => x.id === row);
+      const name = z ? `«${z.title ?? z.id}»` : row;
+      if (def.kind !== "context") { this.err(`${what}: реакции у строки ${name} бывают только у контекстного меню`); continue; }
+      if (!z) { this.err(`${what}: строки ${row} — зоны на этой сцене — нет`); continue; }
+      if (z.in === undefined || !(p.on ?? []).includes(`element:${z.in}`)) {
+        this.err(`${what}: зона ${name} не строка элемента, на котором открывается меню — реакции у строки задают зоне внутри прокрутки`);
+        continue;
+      }
+      if (z.action === "rightclick") this.err(`${what}: у зоны ${name} своё действие «правый клик» — контекстное меню на ней не открыть`);
+      if ((sc.menus ?? []).some((o) => o !== p && this.menus.get(o.menu)?.kind === "context" && (o.on ?? []).includes(`zone:${row}`))) {
+        this.err(`${what}: зона ${name} открывает два контекстных меню — своё место и меню элемента «${z.in}»`);
+      }
+      for (const id of Object.keys(own)) {
+        const it = items.find((x) => x.item.id === id)?.item;
+        if (!it) { this.err(`${what}: у строки ${name} переопределён пункт ${id}, которого нет в описании меню`); continue; }
+        if (it.submenu === undefined) this.checkEventReactions(own[id], "action", `${what}: пункт «${it.title}» у строки ${name}`, scope, scenes, graph);
+      }
     }
     if (p.close !== undefined && !isDouble(def, p)) this.err(`${what}: реакции закрытия бывают только у сцены-дубля раскрытого меню`);
     // The reactions of an item are placed at the menu place: the «Реакции» tab learns menu items with stage Э7.

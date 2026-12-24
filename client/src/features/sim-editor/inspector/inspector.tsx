@@ -314,6 +314,10 @@ export interface InspectorProps {
   onMenuPick?: (level?: string) => void;
   /** «Выбрать картинку» or «Заменить» of a level of the selected menu place (card 7.4). */
   onMenuImage?: (level: string) => void;
+  /** «Добавить объект» of a context menu place (card 7.12): the list of the scene's objects at the point. */
+  onMenuAddObject?: (at: { x: number; y: number }) => void;
+  /** «Переопределить у строки» of a context menu on a scrolling element (card 18.10): the rows and their items. */
+  onMenuAddRow?: (at: { x: number; y: number }) => void;
   /** «Расставить рамки» is on: the inspector shows the items and their frames (cards 7.5, 7.9). */
   menuPick?: (MenuPick & { device: string; scene: string }) | null;
   onMenuPickRow?: (item: string, edit: boolean) => void;
@@ -430,7 +434,7 @@ export function Inspector(p: InspectorProps) {
     const place = scene?.menus?.find((x) => x.menu === sel.menu);
     const common = scene && place ? {
       scenario: p.scenario, device: sel.device, scene, place, apply: p.apply, onSelect: p.onSelect, onOpenEvent: p.onOpenEvent,
-      onPick: p.onMenuPick, onPickImage: p.onMenuImage,
+      onPick: p.onMenuPick, onPickImage: p.onMenuImage, onAddObject: p.onMenuAddObject, onAddRow: p.onMenuAddRow,
       onFragment: p.onFragment ? (level: string) => p.onFragment!({ kind: "level", device: sel.device, scene: sel.scene, menu: sel.menu, level }) : undefined,
     } : null;
     return (

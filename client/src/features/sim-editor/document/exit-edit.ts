@@ -49,7 +49,7 @@ export function eventOfTransition(t: Transition): SceneEvent | null {
     case "zone": return { zone: src.zone };
     case "key": return { key: src.key };
     case "field": return { field: src.field };
-    case "menu": return src.override ? { place: src.place, item: src.item } : { menu: src.menu, item: src.item };
+    case "menu": return src.override ? { place: src.place, item: src.item, ...(src.row !== undefined ? { row: src.row } : {}) } : { menu: src.menu, item: src.item };
     default: return null;
   }
 }
