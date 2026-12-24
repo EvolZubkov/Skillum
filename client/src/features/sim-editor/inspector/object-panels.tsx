@@ -233,7 +233,7 @@ export function ZonePanel(p: ZonePanelProps) {
           fullWidth
           aria-label={host ? "Лежит в элементе" : "Принадлежит элементу"}
           value={z.in ?? z.element ?? ""}
-          options={[{ value: "", label: "Сцене" }, ...elements.map((e) => ({ value: e.id, label: e.scroll !== undefined ? `${e.id} · прокрутка` : e.id }))]}
+          options={[{ value: "", label: "Сцене" }, ...elements.map((e) => ({ value: e.id, label: e.id }))]}
           onChange={(v) => {
             const into = elements.find((e) => e.id === v);
             const label = into?.scroll !== undefined ? "Положить в прокрутку" : host ? "Вынести из прокрутки" : v ? "Привязать к элементу" : "Отвязать от элемента";

@@ -970,16 +970,16 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
     />
   ));
 
-  // A zone of an element: the element framed with a dashed line and named (card 4.6); a zone inside a panorama names
-  // the element it lies in (card 18.4).
+  // A zone of an element: the element framed with a dashed line and named (card 4.6). A zone inside a panorama has no
+  // such frame: the frame of the scroll already shows where it lies, the properties name the element (card 18.4).
   let owner: ReactNode = null;
-  const ownerId = singleZone?.in ?? singleZone?.element;
+  const ownerId = singleZone?.in === undefined ? singleZone?.element : undefined;
   if (ownerId && !panoShown) {
     const f = frameOf(shownV, scene, { kind: "element", id: ownerId });
     if (f) {
       owner = (
         <div className="tb-simed-group" style={boxStyle({ x: f.x - 4, y: f.y - 4, w: f.w + 8, h: f.h + 8 })}>
-          <span className="tb-simed-group__tag"><Tag tone="info" size="s">{`${singleZone?.in ? "Внутри прокрутки" : "Элемент"}: ${ownerId}`}</Tag></span>
+          <span className="tb-simed-group__tag"><Tag tone="info" size="s">{`Элемент: ${ownerId}`}</Tag></span>
         </div>
       );
     }
