@@ -212,6 +212,14 @@ def layout_banner(toggle: str) -> Dict[str, str]:
     }
 
 
+#: The state 1a banner when the system gives no mouse and keyboard (no XRecord, Linux X11).
+NO_INPUT_BANNER = {
+    "title": "Мышь и клавиатура не записываются",
+    "desc": "В системе нет расширения XRecord (библиотека libXtst). Кадры снимаются по сигналам «Экран успокоился» "
+            "и «Таймер» и кнопкой «Снять» на панели записи.",
+}
+
+
 def layout_notice_terminal(toggle: str) -> str:
     """Return the terminal-mode notice when the layout switch eats a hotkey modifier."""
     return ("%s переключает раскладку, поэтому сочетания Ctrl+Shift+Alt не работают. "
