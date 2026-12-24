@@ -19,7 +19,7 @@
  *    is preferred (the largest of them) — nothing scrolls; otherwise the device that is least below its
  *    lower limit, shown at that limit with the player area scrolling (Э6-11).
  *
- * The narrow window (PLAN_sim_narrow_screen.md, Н-1 — Н-3; player-screens.md, card 2.1): when the free
+ * The narrow window (PLAN_sim_narrow_screen.md, Н-1, Н-2, Н-19; player-screens.md, card 2.1): when the free
  * width is below the lower limit of EVERY computer device, a participant's run would scroll sideways, so
  * the player shows the stub «Это задание выполняется на большом экране» instead ({@link narrowScreen}).
  * Only the width counts — a low window still scrolls vertically, as above.
@@ -108,7 +108,7 @@ const EPSILON = 1e-9;
  * @param scenario  The scenario of version 3.
  * @param areaWidth The free width under the scene: the player container without its padding.
  * @returns The width needed, or `null` when some device fits, a device has no lower limit, the scenario
- *          has no computer device or the width is not measured (0 — the container is not laid out).
+ *          has no computer device or the width is not measured (0: the player then waits, Н-16).
  */
 export function narrowScreen(scenario: Pick<Scenario, "variants">, areaWidth: number): NarrowScreen | null {
   if (!(areaWidth > 0)) return null;

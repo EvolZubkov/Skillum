@@ -53,11 +53,12 @@
  * scroll it through the run (`scroll`). A zone inside a scroll is drawn — outline, focus, hint — where it stands now
  * and clipped by the frame.
  *
- * Narrow window (PLAN_sim_narrow_screen.md; player-screens.md, card 2.1): with 
-arrowScreen the player first checks
- * the container width (shared/sim/devices, 
-arrowScreen); too narrow for every device — the stub learn-narrow`n * with «Пропустить задание» or «Вернуться к вопросу» as the host allows, and the run starts once the window grows
- * wide enough. A window narrowed during a run keeps the run (Э6-11).
+ * Narrow window (PLAN_sim_narrow_screen.md; player-screens.md, card 2.1): with `narrowScreen` the player first checks
+ * the container width (shared/sim/devices, `narrowScreen`); too narrow for every device — the stub `learn-narrow`
+ * with «Пропустить задание» or «Вернуться к вопросу» as the host allows, and the run starts once the window grows
+ * wide enough. A container of width 0 (hidden, not laid out, squeezed by a neighbour) makes the player wait for the
+ * first real measure, with neither stub nor run, so no task time is spent unseen (section 7, Н-16 — Н-18). A window
+ * narrowed during a run keeps the run (Э6-11).
  *
  * Fullscreen is the host's business: the host requests it on the element it mounts the player
  * into (it needs the participant's click), the player only fills its container.
@@ -431,11 +432,19 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   return mountNarrow(root, options);
 }
 
-/** How narrow the container is for the scenario, or `null` when it is wide enough (Н-1 — Н-3). */
-function narrowWindow(root: HTMLElement, options: PlayerOptions): { need: number; have: number } | null {
+/**
+ * How the container fits the scenario (Н-1, Н-2, Н-16, Н-19): `"wait"` while its width is not above 0, the width
+ * needed and the width now when it is too narrow, `null` when it is wide enough or the scenario cannot be read.
+ */
+function narrowWindow(root: HTMLElement, options: PlayerOptions): "wait" | { need: number; have: number } | null {
   if (isPlayable(options.scenario)) return null;
   try {
     const width = root.getBoundingClientRect().width;
+    if (!(width > 0)) {
+      // Readability first: an unreadable scenario gets its own window at once, not a wait.
+      asScenario(options.scenario);
+      return "wait";
+    }
     const narrow = narrowScreen(asScenario(options.scenario), width - WRAP_PADDING);
     return narrow ? { need: narrow.need + WRAP_PADDING, have: Math.round(width) } : null;
   } catch {
@@ -453,6 +462,11 @@ const ICON_MONITOR =
  * Н-4, Н-7 — Н-10, Н-14): the test title and the question number, the explanation with the width needed and
  * the width now, and «Пропустить задание» or «Вернуться к вопросу» as the host allows. No run, no timer, no
  * result. A resize that makes the window wide enough takes the stub down and starts the run.
+ *
+ * It may start with a wait instead (Н-16): the container is 0 px wide, so nothing is drawn until a measure above 0
+ * says stub or run. Both the wait and the stub listen to the window `resize` (a frame that was widened) and to a
+ * `ResizeObserver` on the container where the environment has one (a container shown or a neighbour collapsed
+ * without the window changing, Н-17).
  */
 function mountNarrow(root: HTMLElement, options: PlayerOptions): MountedPlayer {
   const doc = root.ownerDocument;
@@ -498,21 +512,39 @@ function mountNarrow(root: HTMLElement, options: PlayerOptions): MountedPlayer {
     root.append(shell);
   }
 
-  const onResize = () => {
+  const view = doc.defaultView;
+  const Observer = (view as (Window & { ResizeObserver?: typeof ResizeObserver }) | null)?.ResizeObserver;
+  let observer: ResizeObserver | null = null;
+  let destroyed = false;
+
+  function unwatch(): void {
+    view?.removeEventListener("resize", onResize);
+    observer?.disconnect();
+    observer = null;
+  }
+
+  function onResize(): void {
+    if (inner || destroyed) return;
     const now = narrowWindow(root, options);
+    // Width 0 again: keep waiting, and keep a stub already drawn rather than blink it away.
+    if (now === "wait") return;
     if (now) {
       draw(now.need, now.have);
       return;
     }
-    doc.defaultView?.removeEventListener("resize", onResize);
+    unwatch();
     shell?.remove();
     shell = null;
     inner = startPlayer(root, options);
-  };
+  }
 
-  const first = narrowWindow(root, options)!;
-  draw(first.need, first.have);
-  doc.defaultView?.addEventListener("resize", onResize);
+  const first = narrowWindow(root, options);
+  if (first && first !== "wait") draw(first.need, first.have);
+  view?.addEventListener("resize", onResize);
+  if (typeof Observer === "function") {
+    observer = new Observer(() => onResize());
+    observer.observe(root);
+  }
 
   return {
     get run() {
@@ -522,7 +554,8 @@ function mountNarrow(root: HTMLElement, options: PlayerOptions): MountedPlayer {
       inner?.setShowZones(on);
     },
     destroy() {
-      doc.defaultView?.removeEventListener("resize", onResize);
+      destroyed = true;
+      unwatch();
       shell?.remove();
       shell = null;
       inner?.destroy();

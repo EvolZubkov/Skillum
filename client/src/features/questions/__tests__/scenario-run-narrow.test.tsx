@@ -4,6 +4,7 @@
  * The web host of the narrow-window stub (PLAN_sim_narrow_screen.md, task 3): `ScenarioRun` hands the player
  * `narrowScreen` only when its owner asks for it (a participant's run), routes «Пропустить задание» to the
  * owner's latest callback without calling `onClose`, and leaves the author's run (no `narrowScreen`) unchecked.
+ * A host of width 0 makes the participant's player wait: neither stub nor run (section 7, Н-16, Н-20).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -49,6 +50,18 @@ describe("ScenarioRun и узкое окно", () => {
     render(<ScenarioRun scenario={scenario} onClose={onClose} narrowScreen={{ onBack }} />);
     fireEvent.click(screen.getByRole("button", { name: "Вернуться к вопросу" }));
     expect(onBack).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("участник, ширина хоста 0: ни заглушки, ни прогона, onClose не вызван", () => {
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue({
+      x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON: () => ({}),
+    } as DOMRect);
+    const onClose = vi.fn();
+    render(<ScenarioRun scenario={scenario} onClose={onClose} narrowScreen={{ onSkip: vi.fn() }} />);
+    const host = screen.getByTestId("scenario-player");
+    expect(host.querySelector(".tbsim__bar")).toBeNull();
+    expect(host.querySelector(".ou-empty")).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
   });
 
