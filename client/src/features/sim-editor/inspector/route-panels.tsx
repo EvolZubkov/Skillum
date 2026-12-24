@@ -23,6 +23,7 @@ import { CommitInput } from "./fields";
 import { decimalText, parseDecimal, SHARE_ERROR } from "./cost-fields";
 import type { ApplyEdit } from "./object-panels";
 import { Icon } from "../window/icons";
+import { milestoneScroll, optimumScrollText } from "../map/milestone-scroll";
 
 /** What is said while the numbers are computed. */
 const BUSY = "Считается…";
@@ -466,7 +467,9 @@ const VIA_FIELD = [{ value: "", label: "Любым способом" }, { value:
 
 /**
  * The properties of one milestone of a route (cards 10.7, 10.16, 10.17; decisions 98, 116): what it is, where, how it
- * is counted, what comes before and after it; «Убрать из маршрута» — Delete does the same.
+ * is counted, what comes before and after it; «Убрать из маршрута» — Delete does the same. A milestone on a zone inside
+ * a scrolling element (card 18.14) also says where it lies — inside the scroll of the list — and what the optimum pays
+ * to scroll straight to it.
  *
  * @param p - The route, the milestone and the actions.
  * @returns The panel.
@@ -495,6 +498,7 @@ export function MilestonePanel(p: MilestonePanelProps) {
     field: "Засчитана, если значение поля верно по его правилам",
     action: `Засчитана, когда участник сделал «${name}»`,
   }[kind];
+  const scroll = milestoneScroll(scenario, scene, on);
   const event = on === "enter" ? "enter" : "zone" in on ? `zone:${on.zone}` : "key" in on ? `key:${on.key}` : "field" in on ? `field:${on.field}` : null;
   const remove = () => {
     p.apply("Убрать веху из маршрута", (d) => removeMilestone(d, device.id, route.id, m.id));
@@ -517,7 +521,19 @@ export function MilestonePanel(p: MilestonePanelProps) {
         <dt>Когда</dt><dd>{counted}</dd>
         {before.length > 0 && <><dt>После</dt><dd>{before.join(", ")}</dd></>}
         {after.length > 0 && <><dt>Дальше</dt><dd>{after.join(", ")}</dd></>}
+        {scroll && (
+          <>
+            <dt>Где</dt><dd>{`Зона внутри прокрутки «${scroll.el.id}»`}</dd>
+            <dt>Цена в оптимуме</dt><dd>{optimumScrollText(scenario, scroll)}</dd>
+          </>
+        )}
       </dl>
+      {scroll && (
+        <Text variant="caption" tone="muted">
+          Рамка на карте прокручивается к вехе, когда её выделяют. Колесо над рамкой и полоса листают панораму, вехи других
+          строк видны при прокрутке
+        </Text>
+      )}
       {kind !== "enter" && (
         <FormField label="Способ">
           <Select<string>
