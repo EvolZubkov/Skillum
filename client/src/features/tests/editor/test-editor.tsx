@@ -61,6 +61,7 @@ import {
   ScoringTab,
 } from "./sections/editor-tabs";
 import { DesignSection } from "./sections/design-section";
+import { SIM_TRACE_RETENTION_DEFAULT_DAYS, SIM_TRACE_RETENTION_OPTIONS } from "@shared/sim/trace-retention";
 import { ScenarioTaskSection } from "./sections/scenario-task-section";
 import { describeFeasibilityState } from "@/features/content-protection/issue-text";
 import { ReviewPanel } from "../review/review-panel";
@@ -1506,6 +1507,13 @@ function collectChangesByTab(
       oldValue: fmtBool(snap.basic.telemetryEnabled),
       newValue: fmtBool(draft.basic.telemetryEnabled),
     },
+    {
+      tab: "main",
+      field: "simTraceRetentionDays",
+      label: "Хранить след прогонов сценария",
+      oldValue: retentionLabel(snap.basic.simTraceRetentionDays),
+      newValue: retentionLabel(draft.basic.simTraceRetentionDays),
+    },
   ];
 
   for (const c of candidates) {
@@ -1520,6 +1528,12 @@ function collectChangesByTab(
   }
 
   return result;
+}
+
+/** Steps П2 and П5: the trace retention period as the drawer list names it. */
+function retentionLabel(days: number | undefined): string {
+  const value = days ?? SIM_TRACE_RETENTION_DEFAULT_DAYS;
+  return SIM_TRACE_RETENTION_OPTIONS.find((o) => o.days === value)?.label ?? `${value} дн.`;
 }
 
 function CloseConfirmDialog(props: {

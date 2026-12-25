@@ -101,6 +101,7 @@ import { isPlayable, playable, type PlayableScenario } from "./variant";
 import { gradeSimRun, type BakedOptimum, type SimScoringInput } from "./grade";
 import { gradeView, type GradeRow } from "./grade-view";
 import { CONSOLE_CSS, mountConsole, type ConsoleWindow } from "./console-view";
+import { TraceRecorder, attachTraceInput, traceHead, traceStateKey, type PlayerTraceOptions } from "./trace";
 
 /** Options of a mounted player. */
 export interface PlayerOptions {
@@ -167,6 +168,12 @@ export interface PlayerOptions {
     /** No skip, but the question screen is behind the player: the button «Вернуться к вопросу». */
     onBack?: () => void;
   };
+  /**
+   * Steps П2 and П5 (PLAN_sim_trace.md, П2-1): write the full trace of the run — raw input in scene px — and hand
+   * each ready chunk to `send`. Absent — the compact profile: nothing is written and no listener is set. The
+   * trace never touches grading.
+   */
+  trace?: PlayerTraceOptions;
 }
 
 /** A mounted player. */
@@ -642,6 +649,28 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
   overlay.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:5";
   canvas.append(zoneLayer, overlay);
 
+  // ── Trace (steps П2 and П5) ──
+  const traceOpts = options.trace;
+  const recorder = traceOpts
+    ? new TraceRecorder({
+        run: run.result().startedAt,
+        head: traceHead(doc, {
+          startedAt: run.result().startedAt,
+          device: scenario.deviceId,
+          deviceType: scenario.device,
+          stage: run.stage(),
+          rules: traceOpts.rulesShown === true,
+        }),
+        now: () => clock() - startedAt,
+        send: (chunk) => traceOpts.send(chunk),
+      })
+    : null;
+  /** The last scene state, hint and choice values written, to write only changes. */
+  let tracedState = "";
+  let tracedHint = false;
+  const tracedValues = new Map<string, string>();
+  let tracedSize = "";
+
   // ── Scale ──
   let scale = 1;
   function fit(): void {
@@ -657,6 +686,12 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
     canvas.style.width = `${stage.w}px`;
     canvas.style.height = `${stage.h}px`;
     canvas.style.transform = `scale(${scale})`;
+    const view = doc.defaultView;
+    const size = `${view?.innerWidth ?? 0}x${view?.innerHeight ?? 0}x${Math.round(scale * 1000)}`;
+    if (recorder && size !== tracedSize) {
+      tracedSize = size;
+      recorder.record({ kind: "resize", a: view?.innerWidth ?? 0, b: view?.innerHeight ?? 0, c: scale * 1000 });
+    }
   }
   const onResize = () => fit();
   doc.defaultView?.addEventListener("resize", onResize);
@@ -758,6 +793,7 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
     if (r.kind !== "scroll") { react(r); return true; }
     const v = scrollViews.get(id);
     if (v) drawScroll(v);
+    recorder?.record({ kind: "scroll", a: id, b: run.scrollPos(id) });
     drawOverlay();
     armDue();
     return true;
@@ -908,6 +944,7 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
     const def = fieldDefs.get(p.field);
     const input = h(doc, "input", "tbsim__input");
     input.type = "text";
+    input.dataset.field = p.field;
     input.setAttribute("aria-label", def?.title ?? p.field);
     const mask = def?.kind === "text" ? def.mask : undefined;
     // «Текст в пустом поле» (decision 144): in focus a masked field shows the template of its mask instead; without
@@ -1447,7 +1484,34 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
     drawBar();
     syncFocus();
     armDue();
+    traceRender();
     options.onProtocol?.(run.result().events);
+  }
+
+  /** Write what the redraw changed: the scene state, the hint, the values of check and choice fields. */
+  function traceRender(): void {
+    if (!recorder || recorder.isClosed) return;
+    const scene = run.scene();
+    const state = `${scene.id}\n${traceStateKey((scene.elements ?? []).map((el) => el.id), (id) => run.isVisible(id))}`;
+    if (state !== tracedState) {
+      tracedState = state;
+      const [id, key] = state.split("\n");
+      recorder.record({ kind: "state", a: id, b: key });
+    }
+    const hintNow = run.hint() !== null;
+    if (hintNow !== tracedHint) {
+      tracedHint = hintNow;
+      recorder.panel(hintNow ? "hint-shown" : "hint-closed");
+    }
+    // Text fields are written as typed (the `input` listener); check and choice fields change by clicks.
+    for (const def of fieldDefs.values()) {
+      if (def.kind === "text") continue;
+      const value = run.value(def.id);
+      if (tracedValues.get(def.id) === value) continue;
+      const first = !tracedValues.has(def.id);
+      tracedValues.set(def.id, value);
+      if (!first) recorder.record({ kind: "value", a: def.id, b: value });
+    }
   }
 
   // ── Feedback ──
@@ -1471,6 +1535,10 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
       finishedShown = true;
       cancel(dueTimer);
       const result = gradedResult(run.result());
+      if (recorder) {
+        recorder.record({ kind: "end", a: result.outcome });
+        recorder.flush(true);
+      }
       options.onFinish?.(result);
       if (options.resultDialog !== false) showResult(result);
     }
@@ -1573,8 +1641,9 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
     const stay = h(doc, "button", "tbsim__btn", "Продолжить выполнение");
     const leave = h(doc, "button", "tbsim__btn tbsim__btn--danger", "Выйти");
     stay.type = leave.type = "button";
-    stay.addEventListener("click", () => veil.remove());
-    leave.addEventListener("click", () => { veil.remove(); react(run.exit()); });
+    recorder?.panel("exit-open");
+    stay.addEventListener("click", () => { recorder?.panel("exit-stay"); veil.remove(); });
+    leave.addEventListener("click", () => { recorder?.panel("exit-leave"); veil.remove(); react(run.exit()); });
     actions.append(stay, leave);
     box.append(actions);
     stay.focus();
@@ -1724,6 +1793,16 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
   };
   doc.addEventListener("keydown", onKey);
   doc.addEventListener("keyup", onKeyUp);
+  const detachTrace = recorder
+    ? attachTraceInput({
+        doc,
+        canvas,
+        shell,
+        scale: () => scale,
+        fieldOf: (el) => (el && (el as HTMLElement).classList?.contains("tbsim__input") ? (el as HTMLElement).dataset.field ?? null : null),
+        recorder,
+      })
+    : null;
 
   // ── Timer ──
   const tick = setInterval(() => {
@@ -1746,6 +1825,12 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
       drawOverlay();
     },
     destroy() {
+      // The host closes the player before the run ended (a closed tab, a left page): what is written goes out.
+      if (recorder && !recorder.isClosed) {
+        recorder.record({ kind: "end", a: "closed" });
+        recorder.flush(true);
+      }
+      detachTrace?.();
       clearInterval(tick);
       timers.forEach((id) => clearTimeout(id));
       timers.clear();

@@ -33,6 +33,7 @@ import { ELIGIBILITY_PLUGINS } from "@shared/eligibility/registry";
 // иначе книга показала бы автору не тот список, который увидит ученик.
 import { normalizeSectionGroups } from "@shared/scoring/section-groups";
 import { RETURN_TERM_MIN_HOURS, RETURN_TERM_MAX_HOURS } from "@shared/attempt/return-term";
+import { SIM_TRACE_RETENTION_OPTIONS } from "@shared/sim/trace-retention";
 
 /** Sheet headers. The sheet is a «параметр — значение» list, not a table of columns. */
 export const SETTINGS_HEADERS = ["Параметр", "Значение"];
@@ -368,6 +369,33 @@ function enumParam(
   };
 }
 
+/**
+ * Steps П2 and П5: the retention period of a scenario's trace (`tests.sim_trace_retention_days`). Reads as the
+ * label of the drawer list («1 год») and accepts the label or the number of days; anything else is a row error —
+ * the column takes only the periods of `shared/sim/trace-retention`.
+ */
+function simTraceRetentionParam(name: string): SettingParam {
+  return {
+    name,
+    read: (s) => {
+      const days = s.simTraceRetentionDays;
+      if (typeof days !== "number") return "";
+      return SIM_TRACE_RETENTION_OPTIONS.find((o) => o.days === days)?.label ?? String(days);
+    },
+    write: (raw, draft) => {
+      const cleaned = cleanCell(raw);
+      const byLabel = SIM_TRACE_RETENTION_OPTIONS.find((o) => normalizeCell(o.label) === normalizeCell(raw));
+      const byDays = SIM_TRACE_RETENTION_OPTIONS.find((o) => String(o.days) === cleaned);
+      const hit = byLabel ?? byDays;
+      if (!hit) {
+        return `недопустимое значение "${raw}"; ожидается одно из: ${SIM_TRACE_RETENTION_OPTIONS.map((o) => o.label).join(", ")}`;
+      }
+      draft.test.simTraceRetentionDays = hit.days;
+      return;
+    },
+  };
+}
+
 /** A branch of the source's JSON column, safe against `null` and against a foreign shape. */
 function branch(value: unknown, ...path: string[]): Record<string, unknown> {
   let cur: unknown = value;
@@ -642,6 +670,8 @@ export const SETTING_PARAMS: SettingParam[] = [
   // Действует только в SCORM-пакете: в вебе внешней системы нет, и попытки показываются
   // каждая сама по себе.
   enumParam("Результат для LMS при нескольких попытках", LMS_ATTEMPT_LABELS, (s) => s.lmsAttemptResult, "test", "lmsAttemptResult"),
+  // Steps П2 and П5: the drawer shows it only to a test with a scenario; the sheet carries it always, like the column.
+  simTraceRetentionParam("Хранить след прогонов сценария"),
 
   // ── Intro blocks of the results screen and of the report ──
   textParam("Вводный текст на экране итогов", (s) => branch(s.introJson, "results").text, "introResults", "text"),

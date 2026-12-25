@@ -34,7 +34,8 @@ export interface SimRulesDialogProps {
  * @returns модальное окно ДС
  */
 export function SimRulesDialog({ open, scenario, penalties, scoring, onCancel, onStart }: SimRulesDialogProps) {
-  const rules = simRules(scenario, penalties, scoring);
+  // Шаги П2 и П5: прогон участника на вебе всегда пишет полный след, и окно говорит об этом (эскиз 3.9).
+  const rules = simRules(scenario, penalties, scoring, { recorded: true });
   return (
     <ModalDialog
       open={open}

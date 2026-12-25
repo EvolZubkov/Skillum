@@ -5,6 +5,7 @@ import { requirePermission } from "../middleware/auth";
 import { logger } from "../logger";
 import { parseTestVersion } from "@shared/lms-export/meta";
 import { participantKey } from "../utils/crypto";
+import { isSimTraceRejection, readSimTraceChunk, storeSimTraceChunk } from "../services/sim-trace-intake";
 
 const router = Router();
 
@@ -369,6 +370,56 @@ router.post("/scorm-telemetry/answer", async (req: Request, res: Response) => {
   } catch (error) {
     logger.error("Telemetry answer error: " + (error as Error).message, "scorm");
     res.status(500).json({ error: "Failed to save answer" });
+  }
+});
+
+// ============================================
+// POST /api/scorm-telemetry/sim-trace — a chunk of a scenario run's full trace
+// ============================================
+/**
+ * Steps П2 and П5 (PLAN_sim_trace.md, П2-13): the package sends the full trace of a scenario run by telemetry
+ * (v2-design.md, 3.3). The same signature, freshness and rate limits as `answer` (the session's in a bucket
+ * of its own); `data` is the chunk
+ * `{ questionId, run, seq, final, truncated, enc, body }`. A repeated chunk answers 200 without a second row.
+ */
+router.post("/scorm-telemetry/sim-trace", async (req: Request, res: Response) => {
+  try {
+    const { packageId, sessionId, signature, timestamp, data } = req.body;
+    if (!packageId || !sessionId || !signature || !timestamp) {
+      return res.status(400).json({ error: "Missing required fields" });
+    }
+    const pkg = await storage.getScormPackage(packageId);
+    if (!pkg || !pkg.isActive) {
+      return res.status(404).json({ error: "Package not found or inactive" });
+    }
+    if (!verifyTelemetrySignature(pkg.secretKey, packageId, sessionId, timestamp, data, signature)) {
+      return res.status(401).json({ error: "Invalid signature or expired timestamp" });
+    }
+    if (!checkRateLimit("package", packageId, 1000)) {
+      return res.status(429).json({ error: "Package rate limit exceeded" });
+    }
+    // Its own session bucket: trace chunks must never push the session's answers into a 429, which halts the
+    // package's telemetry for good.
+    if (!checkRateLimit("session", `${packageId}:${sessionId}:sim-trace`, 60)) {
+      return res.status(429).json({ error: "Session rate limit exceeded" });
+    }
+    const chunk = readSimTraceChunk(data);
+    if (isSimTraceRejection(chunk)) return res.status(chunk.status).json({ error: chunk.error });
+
+    const attemptNumber = data?.attemptNumber;
+    const attempt = attemptNumber
+      ? await storage.getScormAttemptBySession(packageId, sessionId, attemptNumber)
+      : await storage.getScormAttemptBySession(packageId, sessionId);
+    if (!attempt) return res.status(404).json({ error: "Attempt not found. Call /start first." });
+    const testId = attempt.testId ?? pkg.testId;
+    if (!testId) return res.status(422).json({ error: "Package has no test" });
+
+    const stored = await storeSimTraceChunk({ testId, scormAttemptId: attempt.id }, chunk, new Date());
+    if (typeof stored !== "string") return res.status(stored.status).json({ error: stored.error });
+    res.json({ success: true, stored: stored === "stored" });
+  } catch (error) {
+    logger.error("Telemetry sim-trace error: " + (error as Error).message, "scorm");
+    res.status(500).json({ error: "Failed to save the trace chunk" });
   }
 });
 

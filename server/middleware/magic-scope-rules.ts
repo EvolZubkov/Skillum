@@ -66,6 +66,8 @@ export const MAGIC_SCOPE_RULES: MagicScopeRule[] = [
   { method: "POST", pattern: "/api/attempts/:attemptId/section-timer", bind: "attempt" },
   { method: "POST", pattern: "/api/attempts/:attemptId/section-result", bind: "attempt" },
   { method: "POST", pattern: "/api/attempts/:attemptId/finish", bind: "attempt" },
+  // Steps П2 and П5: the web player sends the full trace of a scenario run of the same attempt.
+  { method: "POST", pattern: "/api/attempts/:attemptId/sim-trace", bind: "attempt" },
   { method: "POST", pattern: "/api/attempts/:attemptId/answer-adaptive", bind: "attempt" },
   { method: "POST", pattern: "/api/attempts/:attemptId/expire-topic-adaptive", bind: "attempt" },
   { method: "POST", pattern: "/api/attempts/:attemptId/finish-adaptive", bind: "attempt" },

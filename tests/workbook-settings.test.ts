@@ -97,6 +97,8 @@ const ROUND_TRIP_SOURCE = {
   // LMS, показ подытогов и блоки итогов.
   passDecisionPolicy: "required_topics_only" as const,
   lmsAttemptResult: "best" as const,
+  // Шаги П2 и П5: срок хранения следа сценария.
+  simTraceRetentionDays: 730,
   // PRD-50 §16 (FR-53): учитывать ли подтемы в вердикте темы.
   breakdownGateEnabled: true,
   breakdownDisplayJson: {
@@ -427,6 +429,7 @@ describe("реестр листа «Настройки»", () => {
       telemetryEnabled: true,
       passDecisionPolicy: "required_topics_only",
       lmsAttemptResult: "best",
+      simTraceRetentionDays: 730,
       breakdownGateEnabled: true,
     });
     expect(draft.breakdown).toEqual({
@@ -543,5 +546,24 @@ describe("«Сценарий в ИС»: режим «Сценарий» в кн�
     const { draft, errors } = parseSettingsSheet([cell as Record<string, unknown>]);
     expect(errors).toEqual([]);
     expect(draft.test.mode).toBe("scenario");
+  });
+});
+
+describe("«Хранить след прогонов сценария» (шаги П2 и П5)", () => {
+  const NAME = "Хранить след прогонов сценария";
+
+  it("выгружается подписью списка ящика", () => {
+    expect(cellOf(serializeSettingsRows({ simTraceRetentionDays: 365 } as SettingsSource), NAME)).toBe("1 год");
+  });
+
+  it("принимает подпись и число дней", () => {
+    expect(parseSettingsSheet([row(NAME, "6 месяцев")]).draft.test.simTraceRetentionDays).toBe(180);
+    expect(parseSettingsSheet([row(NAME, "1095")]).draft.test.simTraceRetentionDays).toBe(1095);
+  });
+
+  it("срок вне списка — ошибка строки, а не произвольное число в колонке", () => {
+    const parsed = parseSettingsSheet([row(NAME, "100")]);
+    expect(parsed.draft.test.simTraceRetentionDays).toBeUndefined();
+    expect(parsed.errors.length).toBeGreaterThan(0);
   });
 });

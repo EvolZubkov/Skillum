@@ -157,6 +157,9 @@ function duration(seconds: number): string {
   return `${minutes} мин ${rest} с`;
 }
 
+/** The last line of the rules in the full profile (sim-scenario-learner.html, 3.9). */
+export const SIM_RECORDED_LINE = "Ваши действия в задании записываются для анализа.";
+
 /**
  * The rules «Пройти» shows, built from the scenario's settings and the scoring of the question in
  * this test (path of the learner 5.2). Only what is true is said: no limit — no line about time,
@@ -171,11 +174,15 @@ function duration(seconds: number): string {
  * Step П4 (decision 2; sim-scenario-learner.html, 3.8): a research scenario is not graded — no line about
  * the score, the hint costs nothing and an early exit is not «counted as not done».
  *
+ * Steps П2 and П5 (PLAN_sim_trace.md, П2-10; sim-scenario-learner.html, 3.9): in the full profile — the web, or a
+ * package with telemetry — the player writes the trace, and the last line says so. No separate consent.
+ *
  * @param scenario the scenario of the question
  * @param penalties the resolved penalties of the question in this test; `null` — unknown, the
  *   line about the score is left out rather than guessed
  * @param scoring the resolved scoring of the question in this test; absent or penalties — the rules
  *   of the penalties model
+ * @param profile `recorded` — the run's actions are written (the full profile)
  * @returns The rules; for a scenario that cannot be read — its reason as the only line, so the
  *   host shows it instead of failing (the player then says the same).
  */
@@ -183,6 +190,7 @@ export function simRules(
   scenario: ScenarioInput | PlayableScenario,
   penalties: SimPenalties | null,
   scoring?: SimScoringInput | null,
+  profile?: { recorded?: boolean } | null,
 ): SimRules {
   let play: PlayableScenario;
   try {
@@ -220,6 +228,7 @@ export function simRules(
   items.push(graded
     ? "Выйти досрочно можно кнопкой на панели. Задание тогда будет засчитано как невыполненное."
     : "Выйти досрочно можно кнопкой на панели.");
+  if (profile?.recorded === true) items.push(SIM_RECORDED_LINE);
   return { title: "Практическое задание", description: play.meta?.title ?? "", items };
 }
 

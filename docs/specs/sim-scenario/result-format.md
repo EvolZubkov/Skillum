@@ -32,7 +32,7 @@
 | `scenario.title` | Название сценария |
 | `variant` | Тип сыгранного устройства: `desktop`; `tablet` и `phone` — с шага 9. Нет — результат версии 1, десктоп |
 | `device` | Новое в версии 3. Идентификатор сыгранного устройства сценария (`variants[].id`) |
-| `startedAt` | Начало, ISO 8601 |
+| `startedAt` | Начало, ISO 8601. С шагов П2 и П5 — ещё и ключ полного следа прогона: куски следа несут тот же `startedAt` ([trace-format.md](trace-format.md)) |
 | `durationMs` | Длительность до завершения, мс |
 | `outcome` | Исход (раздел 2) |
 | `goal` | Достигнутый конец `success` или `fail`, либо `null`: `scene`, `message`, `checks`, `share`; в версии 3 ещё `end` и `error` |
