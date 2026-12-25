@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.77.0](https://github.com/vvlad1973/Fullstack-MVP-testing/compare/v2.76.0...v2.77.0)
+
+### Features
+
+- **feat**(sim-scenario): полный след прогона сценария (шаги П2 и П5) (2026-12-25) [`32ea1d7964a4c47460e54489d325d90f82e81511`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/32ea1d7964a4c47460e54489d325d90f82e81511)
+  Веб и SCORM-пакет с телеметрией пишут сырой ввод участника в задании:
+  указатель, клавиатуру, значения полей, фокус и окно, панель плеера.
+  Куски по ходу прогона, gzip через CompressionStream, ключ прогона -
+  startedAt результата. На оценку след не влияет, в suspend_data не идёт.
+  
+  \- shared/sim/trace.ts и trace-codec.ts: запись и формат куска
+  \- маршрут POST /api/attempts/:attemptId/sim-trace и событие телеметрии
+    sim-trace со своим буфером и своим счётчиком частоты
+  \- таблица sim_traces (миграция 0076), срок хранения
+    tests.sim_trace_retention_days в ящике теста со сценарием,
+    удаление раз в сутки
+  \- строка о записи в окне правил (эскиз 3.9), поле срока (эскизы 6.1, 6.2)
+  \- документация: trace-format.md, v2-design, руководства, PDF,
+    анализы конкурентов, ROADMAP
+
 ## [2.76.0](https://github.com/vvlad1973/Fullstack-MVP-testing/compare/v2.75.0...v2.76.0)
 
 ### Features
