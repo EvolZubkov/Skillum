@@ -92,22 +92,28 @@ export function RoleField(p: { select: RoleSelect; desc: string | null; onPick: 
   );
 }
 
-/** The field «Сцена» of a candidate or a fragment (card 19.23): the scenes with their miniatures. */
+/**
+ * The field «Сцена» of a candidate or a fragment (card 19.23): the scenes with their miniatures; also the field
+ * «Элемент» of a candidate of an element (card 19.60), by `label`.
+ */
 export function SceneField(p: {
   value: SceneValue | null;
   options: SceneOption[];
   desc: string | null;
   image: (frame: number) => string | undefined;
   onPick: (scene: SceneValue) => void;
+  label?: string;
 }) {
   const thumb = (o: SceneOption) => o.src ?? (o.image !== null ? p.image(o.image) : undefined);
+  const label = p.label ?? "Сцена";
   return (
-    <Field label="Сцена" desc={p.desc}>
+    <Field label={label} desc={p.desc}>
       <Select
         size="s"
         fullWidth
         portal
-        aria-label="Сцена"
+        aria-label={label}
+        className="tb-simed-recrole"
         searchable={p.options.length > 10}
         value={p.value === null ? undefined : String(p.value)}
         onChange={(v) => {

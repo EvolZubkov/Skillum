@@ -344,7 +344,8 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
     const p = placementOf(passage.visits[firstVisit.get(e.source) ?? 0]?.part ?? 0);
     const rect = p ? onScene(r.rect, p) : null;
     const word = r.found.window === "menu" ? "меню" : "окно";
-    const mediaId = rect ? imageOf(e.source, `Кадр ${e.source} · ${word}`) : null;
+    const from = e.image ?? e.source;
+    const mediaId = rect ? imageOf(from, `Кадр ${from} · ${word}`) : null;
     if (!rect || !mediaId) continue;
     const id = elementId(e.row);
     const sc = editable(at);

@@ -108,6 +108,7 @@ import {
   sceneKeyOf,
   sceneOfKey,
   sceneSelect,
+  elementSelect,
   selectedVisit,
   visitsOf,
   skipBlocked,
@@ -151,7 +152,7 @@ import {
   Visits,
 } from "./import-side";
 import { NameBook } from "./names";
-import type { RecSeries, RoleChoice, SeriesEdit } from "./roles";
+import { elementOf, type RecSeries, type RoleChoice, type SeriesEdit } from "./roles";
 import { clock, screenOf, summaryLines, type ExistingDevice, type PartChoice } from "./plan";
 import { useFrameImages, type ImportPhase } from "./use-recording-import";
 
@@ -386,7 +387,7 @@ export function ImportWindow(props: ImportWindowProps) {
     const cuts = new Map<number, Rect>();
     for (const e of plan.elements) {
       const r = e.kind === "layer" && !e.existing ? fragmentRect(model, session, e.source) : null;
-      if (r) cuts.set(e.source, r);
+      if (r) cuts.set(e.image ?? e.source, r);
     }
     const cut = uploadDeps?.cut ?? (async (f: number, r: Rect) => {
       const px = await analysis.pixels(f);
@@ -654,6 +655,8 @@ export function ImportWindow(props: ImportWindowProps) {
     : visit?.frame ?? current?.frame ?? 0;
   const frame = analysis.rec.frames.find((f) => f.id === frameId);
   const block = current ? sceneBlock(model, current.key, frameId) : null;
+  // The block of an element only compares its frames: its properties are those of a fragment (card 19.60).
+  const sceneBlk = block?.of === "scene" ? block : null;
   const imageFrame = block ? analysis.rec.frames.find((f) => f.id === block.image) : undefined;
   const diff = block && block.kind === "candidate" ? frameDifference(model, block.image, frameId) : null;
   const compare = onPart === null && !!(block && block.kind === "candidate" && imageFrame && frame);
@@ -661,7 +664,7 @@ export function ImportWindow(props: ImportWindowProps) {
   const surface = current ? surfaceOf(model, current.key) : null;
   // A fragment (task Р21): cut or on the whole frame, beside its scene on «Сравнить со сценой».
   const fv = current && !extra.length && onPart === null && current.role === "fragment" && frame
-    ? fragmentView(model, plan, session, frameId) : null;
+    ? fragmentView(model, plan, session, elementOf(frameId, analysis.roles.roles.get(frameId))) : null;
   const fragCmp = fv && cmpRow === current?.key ? fragmentCompare(model, fv) : null;
   // A wheel series (task Р25): its first frame with the area, the panorama beside it.
   const sv = current && !extra.length && onPart === null && current.role === "scroll"
@@ -865,7 +868,9 @@ export function ImportWindow(props: ImportWindowProps) {
     const field = nameField(model, session, plan, current);
     const r = model.analysis.roles.roles.get(frameId);
     const sceneKind = r?.kind === "candidate" || r?.kind === "fragment" ? r.kind : null;
-    const scenes = sceneKind && !isReturn ? sceneSelect(model, plan, frameId, sceneKind) : null;
+    // A candidate of an element names its element, not a scene (card 19.60).
+    const ofElement = !isReturn ? elementSelect(model, plan, frameId) : null;
+    const scenes = sceneKind && !isReturn && !ofElement ? sceneSelect(model, plan, frameId, sceneKind) : null;
     const layer = layerFields(model, plan, frameId);
     const sceneDesc = sceneKind === "fragment"
         ? "Фрагмент станет скрытым элементом этой сцены, клик, открывший его, — реакцией «Показать»"
@@ -893,7 +898,7 @@ export function ImportWindow(props: ImportWindowProps) {
     );
     const props = (
       <div className="ou-stack ou-stack--gap-4">
-        <Head head={head} path={!block} />
+        <Head head={head} path={!sceneBlk} />
         {own ? (
           <Field label="Роль" desc={own.desc}><Text variant="body-s">{own.text}</Text></Field>
         ) : ret ? (
@@ -905,7 +910,8 @@ export function ImportWindow(props: ImportWindowProps) {
               ? CROP_ROLE_NOTE : roleDesc(model, plan, current)}
             onPick={(value) => {
               const target = value === "candidate" || value === "fragment"
-                ? (scenes?.value ?? earlierScenes(model, roles.frames[0]).slice(-1)[0]?.first ?? null) : null;
+                ? (scenes?.value ?? ofElement?.scene ?? earlierScenes(model, roles.frames[0]).slice(-1)[0]?.first
+                  ?? null) : null;
               pick(roles.frames, value, target);
             }}
           />
@@ -957,14 +963,40 @@ export function ImportWindow(props: ImportWindowProps) {
             onPick={(firstFrame) => pick([frameId], sceneKind!, firstFrame)}
           />
         )}
+        {ofElement && (
+          <SceneField
+            label="Элемент"
+            value={ofElement.value}
+            options={ofElement.options}
+            desc={ofElement.desc}
+            image={image}
+            onPick={(first) => {
+              if (typeof first !== "number") return;
+              dispatch({ type: "role",
+                choices: [[frameId, choiceOf(baseModel, frameId, "candidate", ofElement.scene, first)]] });
+            }}
+          />
+        )}
         {fv && <CompareButton on={fragCompare} onToggle={() => setCmpRow(fragCompare ? null : current.key)} />}
-        {!block && lines.length <= 1 && (
-          <Field label="События" desc={skipped ? "Действия на пропущенном кадре — в отчёт" : null}>
+        {!sceneBlk && lines.length <= 1 && (
+          <Field label="События" desc={skipped ? "Действия на пропущенном кадре — в отчёт"
+            : ofElement ? ELEMENT_EVENTS_NOTE : null}>
             <div className="ou-stack ou-stack--gap-2">
               <Events lines={events} />
               {under}
             </div>
           </Field>
+        )}
+        {block?.of === "element" && block.kind === "candidate" && (
+          <div className="ou-stack ou-stack--gap-2">
+            <div className="ou-stack ou-stack--row">
+              <Button variant="secondary" size="s" leadingIcon={<Icon name="image" />}
+                onClick={() => dispatch({ type: "image", first: block.first, frame: frameId })}>
+                Использовать в элементе
+              </Button>
+            </div>
+            <Text variant="caption" tone="muted">{block.tip}</Text>
+          </div>
         )}
       </div>
     );
@@ -972,16 +1004,13 @@ export function ImportWindow(props: ImportWindowProps) {
       dispatch({ type: "visit", visit: l.visit.index, row: l.row });
       setPicked(null);
     };
-    const visits = block || lines.length > 1
+    const visits = sceneBlk || lines.length > 1
       ? <Visits lines={lines} current={visit?.index ?? null} events={events} actions={under} onVisit={onVisit} />
       : null;
-    const scene = block ? (
+    const scene = sceneBlk ? (
       <ScenePart
-        block={block}
-        onUse={() => {
-          const sc = sceneOfKey(model, current.key);
-          if (sc) dispatch({ type: "image", first: sc.first, frame: frameId });
-        }}
+        block={sceneBlk}
+        onUse={() => dispatch({ type: "image", first: sceneBlk.first, frame: frameId })}
         onCrop={() => cropRow(`frame:${frameId}`)}
       />
     ) : null;
@@ -1119,11 +1148,14 @@ export function ImportWindow(props: ImportWindowProps) {
                   frame && <FrameView frame={frame} url={image(frame.id)} dim={false} />
                 ) : compare ? (
                   <CompareView
-                    left={frameSide(imageFrame!, image(imageFrame!.id), "в сцене")}
+                    left={frameSide(imageFrame!, image(imageFrame!.id), sceneBlk ? "в сцене" : "в элементе")}
                     right={frameSide(frame!, image(frame!.id), "кандидат")}
                     rects={differenceRects(diff)}
-                    notes={[compareNote(diff), `Пока не использован в сцене, в ней остаётся кадр ${imageFrame!.id}; `
-                      + `кадр ${frame!.id} в сценарий не попадёт`]}
+                    notes={[compareNote(diff), sceneBlk
+                      ? `Пока не использован в сцене, в ней остаётся кадр ${imageFrame!.id}; `
+                        + `кадр ${frame!.id} в сценарий не попадёт`
+                      : `Пока не использован в элементе, в нём остаётся кадр ${imageFrame!.id}; `
+                        + `кадр ${frame!.id} в сценарий не попадёт`]}
                     loupe={loupe}
                     onLoupe={setLoupe}
                   />
@@ -1156,7 +1188,7 @@ export function ImportWindow(props: ImportWindowProps) {
                       />
                       <Text variant="body-s" tone="muted">
                         {hint && obj ? hint : fv.cut
-                          ? `Вырезано из кадра ${fv.frame} · ${fv.rect.w} × ${fv.rect.h} · зоны и поля — от угла `
+                          ? `Вырезано из кадра ${frame.id} · ${fv.rect.w} × ${fv.rect.h} · зоны и поля — от угла `
                             + "вырезанной части"
                           : "Вырезка отменена · Рамка фрагмента · тяните — сдвинуть · маркеры — размер · стрелки — "
                             + "1 px, Shift — 10 px"}
@@ -1265,6 +1297,10 @@ export function ImportWindow(props: ImportWindowProps) {
     </>
   );
 }
+
+/** Under the events of a candidate of an element: where what was done on it goes (card 19.60). */
+const ELEMENT_EVENTS_NOTE = "Зоны, места полей и клик, закрывший окно, с кадра-кандидата ложатся на элемент: "
+  + "своего элемента кандидат не даёт";
 
 /** The line under the role of a candidate that «Вырезать элемент» made a fragment (card 19.43). */
 const CROP_ROLE_NOTE = "Роль сменила кнопка «Вырезать элемент»; вернуть кадр в кандидаты — роль «Кандидат на замену» "

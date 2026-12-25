@@ -15,6 +15,9 @@
  * 3. **Новая сцена** with a report line — a window of the target reached out of the frame (`overflow`, card 19.24).
  * 4. **Кандидат на замену** in the scene of the previous frame — a foreign window covers the frame (`obscured`): the
  *    foreign window does not go into the scenario (card 19.24).
+ * 4a. **Кандидат элемента** — the previous visit showed a window over a scene (a fragment or a candidate of one) and
+ *    the frame differs from it only inside that window: the window stayed open, only its content changed (typing, a
+ *    selected row). The frame makes no element of its own, it is a candidate of the element (card 19.60).
  * 5. **Фрагмент на сцену** by the window — the recorder passed a `menu`, `popup` or `dialog` wholly inside the frame,
  *    and the rest of the frame is the screen it opened over (card 19.24). A `tooltip` gives no fragment.
  * 6. **Кандидат на замену** — the same size as an earlier scene and a difference of no more than a quarter of the frame
@@ -100,6 +103,11 @@ export type FrameRole =
     kind: "fragment"; scene: SceneRef; rect: Rect; source: FragmentSource; found: FoundFrame;
     /** The hidden element of a scene of the scenario that shows the same: no new element (task Р23). */
     layer?: string;
+    /**
+     * The first frame of the element whose window the frame shows, open since then over the same scene: the frame is
+     * a candidate of that element and makes none of its own; its frame and scene are the element's (card 19.60).
+     */
+    element?: number;
   }
   /** The frame is part of the wheel series `series` of {@link Roles.series}. */
   | { kind: "scroll"; series: number }
@@ -114,6 +122,16 @@ export interface RecScene {
   /** Its frames: the first, then the candidates, in the order of the pass. */
   frames: number[];
   /** The frame its image is taken from by default (card 19.21). */
+  image: number;
+}
+
+/** An element made of a fragment, with its candidates (card 19.60). */
+export interface RecElement {
+  /** The frame of the fragment: the element is named by it. */
+  first: number;
+  /** Its frames: the first, then the candidates, in the order of the pass. */
+  frames: number[];
+  /** The frame its image is cut from: the first, unless the author used another («Использовать в элементе»). */
   image: number;
 }
 
@@ -171,6 +189,8 @@ export interface Roles {
   /** The role of every frame by id. */
   roles: Map<number, FrameRole>;
   scenes: RecScene[];
+  /** The elements made of fragments, in the order of the pass (card 19.60). */
+  elements: RecElement[];
   series: RecSeries[];
   notes: RoleNote[];
   /** The scene each visit shows, by visit index; null before the first scene (a skipped first frame). */
@@ -303,7 +323,7 @@ export interface RolesInput {
   existing?: readonly ExistingScene[];
   /** The roles the author chose, by frame. */
   choices?: ReadonlyMap<number, RoleChoice>;
-  /** The frame used in a scene, by the frame that starts the scene. */
+  /** The frame used in a scene, by the frame that starts the scene; also of an element, by its first frame. */
   images?: ReadonlyMap<number, number>;
   /** The scrolled areas the author set, by the frame a wheel series starts on (task Р25, card 19.38). */
   areas?: ReadonlyMap<number, Rect>;
@@ -319,7 +339,8 @@ export type SceneKey = { kind: "new"; first: number } | { kind: "existing"; key:
 /** A role the author chose for a frame (card 19.19). */
 export type RoleChoice =
   | { kind: "scene" }
-  | { kind: "candidate"; scene: SceneKey }
+  /** `element` — a candidate of the element of that first frame, over the same scene (card 19.60). */
+  | { kind: "candidate"; scene: SceneKey; element?: number }
   | { kind: "fragment"; scene: SceneKey; rect?: Rect }
   | { kind: "scroll" }
   | { kind: "skip" };
@@ -398,7 +419,8 @@ export async function assignRoles(input: RolesInput): Promise<Roles> {
     const want = input.images?.get(s.first);
     if (want !== undefined && s.frames.includes(want)) s.image = want;
   }
-  return { roles, scenes, series, notes, visitScene };
+  const elements = elementsOf(passage, roles, input.images);
+  return { roles, scenes, elements, series, notes, visitScene };
 
   /** A fragment over a scene of the scenario that shows one of its hidden elements: that element (task Р23). */
   async function withLayer(frame: number, role: FrameRole): Promise<FrameRole> {
@@ -426,6 +448,10 @@ export async function assignRoles(input: RolesInput): Promise<Roles> {
       return { kind: "skip", reason: "author" };
     }
     if (c.kind === "scene") return newScene(frame);
+    if (c.kind === "candidate" && c.element !== undefined) {
+      const el = roles.get(c.element);
+      return el?.kind === "fragment" && el.element === undefined ? { ...el, element: c.element } : null;
+    }
     if (c.kind === "scroll") {
       const s = scrollOf.get(v.frame);
       return s === undefined || s === null ? null : { kind: "scroll", series: s };
@@ -489,6 +515,8 @@ export async function assignRoles(input: RolesInput): Promise<Roles> {
       if (ref.kind === "new") scenes[ref.index].frames.push(v.frame);
       return { kind: "candidate", scene: ref, difference: difference(before.print, print), obscured: true };
     }
+    const open = openWindow(v, print);
+    if (open) return open;
     if (before && before.print) {
       const win = windowFragment(frame, before.print, print);
       if (win) {
@@ -520,6 +548,22 @@ export async function assignRoles(input: RolesInput): Promise<Roles> {
       }
     }
     return newScene(frame);
+  }
+
+  /**
+   * A candidate of the element whose window the previous visit showed, when the frame differs from that visit only
+   * inside the window (rule 4a, card 19.60); null otherwise.
+   */
+  function openWindow(v: Visit, print: Fingerprint): FrameRole | null {
+    const prev = v.index > 0 ? passage.visits[v.index - 1] : null;
+    const was = prev ? roles.get(prev.frame) : undefined;
+    if (!prev || was?.kind !== "fragment") return null;
+    const first = was.element ?? prev.frame;
+    const el = roles.get(first);
+    const shown = prints.get(prev.frame);
+    if (el?.kind !== "fragment" || !shown || !sameSize(shown, print)) return null;
+    const d = difference(shown, print);
+    return d.bounds === null || within(d.bounds, el.rect, CELL) ? { ...el, element: first } : null;
   }
 
   /** Start a scene with this frame. */
@@ -556,6 +600,45 @@ export async function assignRoles(input: RolesInput): Promise<Roles> {
     }
     return null;
   }
+}
+
+/**
+ * The elements made of fragments, each with its candidates in the order of the pass and the frame its image is cut
+ * from (card 19.60).
+ *
+ * @param passage - The pass.
+ * @param roles - The role of every frame.
+ * @param images - The frame the author used in an element, by its first frame.
+ * @returns The elements in the order of the pass.
+ */
+export function elementsOf(
+  passage: Passage,
+  roles: ReadonlyMap<number, FrameRole>,
+  images?: ReadonlyMap<number, number>,
+): RecElement[] {
+  const out: RecElement[] = [];
+  for (const v of passage.visits) {
+    const r = v.first ? roles.get(v.frame) : undefined;
+    if (r?.kind !== "fragment") continue;
+    if (r.element === undefined) out.push({ first: v.frame, frames: [v.frame], image: v.frame });
+    else out.find((e) => e.first === r.element)?.frames.push(v.frame);
+  }
+  for (const e of out) {
+    const want = images?.get(e.first);
+    if (want !== undefined && e.frames.includes(want)) e.image = want;
+  }
+  return out;
+}
+
+/**
+ * The element a frame shows: the first frame of the element of a candidate, else the frame itself (card 19.60).
+ *
+ * @param frame - The frame.
+ * @param role - Its role.
+ * @returns The first frame of its element.
+ */
+export function elementOf(frame: number, role: FrameRole | undefined): number {
+  return role?.kind === "fragment" ? role.element ?? frame : frame;
 }
 
 /**
@@ -699,9 +782,10 @@ function windowFragment(frame: RecFrame, behind: Fingerprint, print: Fingerprint
   return null;
 }
 
-/** Whether a rectangle lies inside another. */
-function within(r: Rect, box: Rect): boolean {
-  return r.x >= box.x && r.y >= box.y && r.x + r.w <= box.x + box.w && r.y + r.h <= box.y + box.h;
+/** Whether a rectangle lies inside another, grown by `slack` px a side. */
+function within(r: Rect, box: Rect, slack = 0): boolean {
+  return r.x >= box.x - slack && r.y >= box.y - slack
+    && r.x + r.w <= box.x + box.w + slack && r.y + r.h <= box.y + box.h + slack;
 }
 
 /**

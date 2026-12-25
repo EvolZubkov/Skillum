@@ -159,6 +159,8 @@ export interface PlannedElement {
   name: string;
   /** The frame of the fragment, or the index of the series. */
   source: number;
+  /** A layer: the frame its image is cut from — the fragment's, or a candidate the author used (card 19.60). */
+  image?: number;
   /**
    * A layer that is a hidden element, or a series that is a scrolling element, of a scene of the scenario: its id — no
    * new element, no upload (tasks Р23, Р27).
@@ -204,6 +206,8 @@ export interface PlanCounts {
   fields: number;
   addedFields: number;
   layers: number;
+  /** The frames of the new layers other than their images, before the cut: candidates of elements (card 19.60). */
+  elementCandidates: number[];
   keys: number;
   scrolls: number;
   milestones: number;
@@ -283,7 +287,8 @@ export function defaultRows(passage: Passage, roles: Roles): string[] {
     const r = roles.roles.get(v.frame);
     if (!r) continue;
     if (r.kind === "scene") add(`scene:${r.index}`);
-    else if (r.kind === "fragment") add(`element:${v.frame}`);
+    // A candidate of an element stands under its element, as a candidate of a scene under its scene (card 19.60).
+    else if (r.kind === "fragment") add(r.element === undefined ? `element:${v.frame}` : `frame:${v.frame}`);
     else if (r.kind === "scroll") add(`series:${r.series}`);
     else {
       if (r.kind === "candidate" && r.scene.kind === "existing") add(`existing:${r.scene.key}`);
@@ -358,10 +363,13 @@ export function buildPlan(input: PlanInput): ImportPlan {
   scenes.sort((a, b) => at(a.row) - at(b.row) || a.visit - b.visit);
 
   const elements: PlannedElement[] = [];
-  const elementRows: { row: string; kind: PlannedElement["kind"]; source: number; visit: number; existing?: string }[]
-    = [];
+  const elementRows: {
+    row: string; kind: PlannedElement["kind"]; source: number; visit: number; existing?: string; image?: number;
+  }[] = [];
   for (const [frame, r] of roles.roles) {
-    if (r.kind === "fragment") elementRows.push({ row: `element:${frame}`, kind: "layer", source: frame,
+    if (r.kind !== "fragment" || r.element !== undefined) continue;
+    const image = roles.elements.find((e) => e.first === frame)?.image ?? frame;
+    elementRows.push({ row: `element:${frame}`, kind: "layer", source: frame, image,
       visit: firstVisit.get(frame)!, ...(r.layer ? { existing: r.layer } : {}) });
   }
   // A series with a gap or nothing moving in its area makes no panorama, so no element (task Р25, card 19.38).
@@ -375,7 +383,8 @@ export function buildPlan(input: PlanInput): ImportPlan {
     const name = e.existing ?? nameOrTemplate(own(e.row), names.name("element", e.row));
     if (e.visit < cut) {
       const existing = e.existing ? { existing: e.existing } : {};
-      elements.push({ kind: e.kind, row: e.row, name, source: e.source, ...existing });
+      const image = e.image !== undefined ? { image: e.image } : {};
+      elements.push({ kind: e.kind, row: e.row, name, source: e.source, ...image, ...existing });
     }
   }
   elements.sort((a, b) => at(a.row) - at(b.row));
@@ -533,6 +542,9 @@ export function buildPlan(input: PlanInput): ImportPlan {
       fields: fields.length + addedFields,
       addedFields,
       layers: elements.filter((e) => e.kind === "layer" && !e.existing).length,
+      elementCandidates: elements.filter((e) => e.kind === "layer" && !e.existing)
+        .flatMap((e) => roles.elements.find((x) => x.first === e.source)?.frames.filter((f) => f !== e.image) ?? [])
+        .filter((f) => (firstVisit.get(f) ?? Infinity) < cut).sort((a, b) => a - b),
       keys: keyBindings.size,
       scrolls: elements.filter((e) => e.kind === "scroll" && !e.existing).length,
       milestones: route ? route.steps.length : 0,
@@ -786,8 +798,15 @@ function actionCount(n: { actions: number; clicks: number }): string {
   return `${n.actions} ${plural(n.actions, ["действие", "действия", "действий"])}`;
 }
 
+/** «кадры 3, 4, 5 — кандидаты элементов, в сценарий не попадут» (card 19.60). */
+function elementCandidatesText(frames: readonly number[]): string {
+  const many = frames.length > 1;
+  return `${many ? "кадры" : "кадр"} ${frames.join(", ")} — ${many ? "кандидаты" : "кандидат"} элементов, `
+    + `в сценарий не ${many ? "попадут" : "попадёт"}`;
+}
+
 /**
- * The summary of the import window (cards 19.6, 19.33, 19.34, 19.40, 19.42, 19.44).
+ * The summary of the import window (cards 19.6, 19.33, 19.34, 19.40, 19.42, 19.44, 19.60).
  *
  * @param plan - The plan.
  * @param folder - The gallery folder the frames go into: the name of the recording.
@@ -811,7 +830,8 @@ export function summaryLines(plan: ImportPlan, folder: string): string[] {
   // Only the images of new scenes, layers and panoramas go to the gallery (card 19.42): none — no folder either.
   const gallery = c.scenes + c.layers + c.scrolls > 0 ? `кадры лягут в папку галереи „${folder}“`
     : "в галерею кадры не ложатся: ни один не использован в сцене";
-  const lines = [`Будет создано: ${created.join(", ")} · ${gallery}`];
+  const unused = c.elementCandidates.length ? ` · ${elementCandidatesText(c.elementCandidates)}` : "";
+  const lines = [`Будет создано: ${created.join(", ")}${unused} · ${gallery}`];
 
   const parts: string[] = [];
   // The rule is named when it cut more than the final scene itself (card 19.33); else the final speaks for itself.

@@ -6,7 +6,9 @@
  *
  * - **Tree of the list.** A scene row stands at the first visit of the scene and shows the frame used in it; under it
  *   hang its elements (a fragment over it, a wheel series begun on it) and its candidates — the other frames of the
- *   scene, «Кадр N» with the tag «Кандидат». A return is no row: the row of its scene or element carries «посещений N».
+ *   scene, «Кадр N» with the tag «Кандидат». An element made of a fragment holds its own candidates the same way: the
+ *   frames of its window open over the same scene (card 19.60). A return is no row: the row of its scene or element
+ *   carries «посещений N».
  * - **«Посещения».** Every visit of the scene of the row, or of its element, in the order of the pass: time, «сцена»,
  *   «возврат» or «кандидат · кадр N», what was done; the selected visit opens its events and what each becomes.
  * - **Scene block.** Which frame gives the image of the scene and what tells the selected frame from it; «Использовать
@@ -20,7 +22,7 @@ import type { ImportModel, ImportSession } from "./import-session";
 import { blocksOf, frameRow, nameOfKey } from "./import-session";
 import { nameOrTemplate, titleHints } from "./names";
 import { clock, plural, type ImportPlan } from "./plan";
-import type { FrameRole, RecScene, RoleChoice, SceneKey, SceneRef } from "./roles";
+import type { FrameRole, RecElement, RecScene, RoleChoice, SceneKey, SceneRef } from "./roles";
 import type { RecFrame, Recording } from "./schema";
 import { sceneImage } from "./import-target";
 import type { Visit } from "./visits";
@@ -148,6 +150,23 @@ export function sceneOfKey(m: ImportModel, key: string): RecScene | null {
   return null;
 }
 
+/**
+ * The element of a fragment a stable key belongs to: its row, or the row of one of its candidates (card 19.60).
+ *
+ * @param m - The model.
+ * @param key - The stable key.
+ * @returns The element, or null.
+ */
+export function elementOfKey(m: ImportModel, key: string): RecElement | null {
+  const [kind, id] = splitKey(key);
+  const { roles } = m.analysis;
+  if (kind === "element") return roles.elements.find((e) => e.first === Number(id)) ?? null;
+  if (kind !== "frame") return null;
+  const r = roles.roles.get(Number(id));
+  return r?.kind === "fragment" && r.element !== undefined
+    ? roles.elements.find((e) => e.first === r.element) ?? null : null;
+}
+
 /** The frames of a wheel series, the start first. */
 const seriesFrames = (m: ImportModel, i: number) => {
   const s = m.analysis.roles.series[i];
@@ -181,6 +200,9 @@ export function visitsOf(m: ImportModel, key: string): Visit[] {
     const s = m.analysis.roles.series[Number(id)];
     return s ? visits.filter((v) => s.frames.includes(v.frame)) : [];
   }
+  // An element stands for the visits of its candidates too, as a scene does (card 19.60).
+  const el = kind === "element" ? elementOfKey(m, key) : null;
+  if (el) return visits.filter((v) => el.frames.includes(v.frame));
   if (kind === "element" || kind === "frame") return visits.filter((v) => v.frame === Number(id));
   return [];
 }
@@ -196,8 +218,9 @@ export function visitsOf(m: ImportModel, key: string): Visit[] {
  */
 export function rowOfVisit(m: ImportModel, key: string, v: Visit): string {
   const sc = sceneOfKey(m, key);
-  if (!sc) return key;
-  return v.frame === sc.image ? `scene@${sc.first}` : `frame:${v.frame}`;
+  if (sc) return v.frame === sc.image ? `scene@${sc.first}` : `frame:${v.frame}`;
+  const el = key.startsWith("element:") ? elementOfKey(m, key) : null;
+  return el && v.frame !== el.image ? `frame:${v.frame}` : key;
 }
 
 /** The frame a row shows: the image of a scene, the frame of a candidate or a fragment, the first of a series. */
@@ -207,6 +230,7 @@ export function frameOfKey(m: ImportModel, key: string): number {
   if (kind === "existing") return 0;
   if (kind === "series") return seriesFrames(m, Number(id))[0] ?? 0;
   if (kind === "visit") return m.analysis.passage.visits[Number(id)]?.frame ?? 0;
+  if (kind === "element") return elementOfKey(m, key)?.image ?? Number(id);
   return Number(id);
 }
 
@@ -261,7 +285,8 @@ export function treeRows(
 
   const element = (key: string): TreeRow => {
     const [kind, id] = splitKey(key);
-    const visits = visitsOf(m, key);
+    // An element counts the visits of its own frame: its candidates are rows of their own (card 19.60).
+    const visits = visitsOf(m, key).filter((v) => kind !== "element" || v.frame === Number(id));
     const count = visits.length > 1 ? visits.length : 0;
     if (kind === "series") {
       const all = seriesFrames(m, Number(id));
@@ -274,8 +299,14 @@ export function treeRows(
       return { ...base(key), role: "scroll", name: elementName(key), files: `${files} · ${time}`, frame: first,
         visits: 0, ...(s && (s.gap || s.still) ? { warn: true } : {}) };
     }
-    const frame = Number(id);
-    return { ...base(key), role: "fragment", name: elementName(key), files: at(frame), frame, visits: count };
+    // An element shows the frame used in it; its other frames hang under it as candidates (card 19.60).
+    const el = elementOfKey(m, key);
+    const frame = el?.image ?? Number(id);
+    const kids = (el?.frames ?? []).filter((f) => f !== frame).map((f): TreeRow => ({ ...base(`frame:${f}`),
+      role: "candidate", name: `Кадр ${f}`, files: at(f), frame: f, scene: key,
+      fixed: `Кадр ${f} — кандидат элемента «${elementName(key)}»: он стоит под ним` }));
+    return { ...base(key), role: "fragment", name: elementName(key), files: at(frame), frame, visits: count, kids,
+      ...(kids.length ? { scene: key, imageMark: true } : {}) };
   };
 
   const sceneRow = (key: string, elements: readonly string[]): TreeRow => {
@@ -354,8 +385,13 @@ export function treeRows(
 /** The keys of the blocks and of their candidates in the order of the list. */
 function flatKeys(m: ImportModel, order: readonly string[] | null): string[] {
   const out: string[] = [];
+  const candidates = (key: string) => {
+    const el = elementOfKey(m, key);
+    return el ? el.frames.filter((f) => f !== el.image).map((f) => `frame:${f}`) : [];
+  };
   for (const b of blocksOf(m, order)) {
-    out.push(b.top, ...b.elements);
+    out.push(b.top, ...candidates(b.top));
+    for (const e of b.elements) out.push(e, ...candidates(e));
     const sc = b.top.startsWith("scene@") ? sceneOfKey(m, b.top) : null;
     if (sc) out.push(...sc.frames.filter((f) => f !== sc.image).map((f) => `frame:${f}`));
   }
@@ -676,8 +712,12 @@ export function doneOn(rec: Recording, v: Visit): string {
  */
 export function visitLines(m: ImportModel, key: string): VisitLine[] {
   const sc = sceneOfKey(m, key);
+  // An element of several frames: its candidates are named as those of a scene (card 19.60).
+  const el = key.startsWith("element:") ? elementOfKey(m, key) : null;
   return visitsOf(m, key).map((v) => {
-    const tag = !v.first ? "возврат" : !sc ? "первое" : v.frame === sc.image ? "сцена" : `кандидат · кадр ${v.frame}`;
+    const cand = `кандидат · кадр ${v.frame}`;
+    const tag = !v.first ? "возврат" : sc ? (v.frame === sc.image ? "сцена" : cand)
+      : el && v.frame !== el.image ? cand : "первое";
     return { visit: v, time: clock(v.t), tag, tone: tag === "сцена" ? "accent" : "neutral",
       done: doneOn(m.analysis.rec, v), row: rowOfVisit(m, key, v) };
   });
@@ -855,8 +895,10 @@ export function differenceRects(d: Difference | null): Rect[] {
   return d.bounds ? [d.bounds] : [];
 }
 
-/** The part «В сцене» of the scene block (cards 19.21, 19.22, 19.35). */
+/** The part «В сцене» of the scene block (cards 19.21, 19.22, 19.35), «В элементе» of an element (card 19.60). */
 export interface SceneBlock {
+  /** Whose frames: a scene's, or an element's. */
+  of: "scene" | "element";
   /** «В сцене — кадр 6 · 0:05». */
   title: string;
   /** `single` — one image; `image` — the selected frame gives it; `candidate` — another frame is selected. */
@@ -875,6 +917,8 @@ export interface SceneBlock {
   image: number;
   /** Whether «Вырезать элемент» applies: only at a frame whose role is a candidate. */
   canCrop: boolean;
+  /** The first frame of the scene or of the element: «Использовать» names it. */
+  first: number;
 }
 
 /**
@@ -886,15 +930,19 @@ export interface SceneBlock {
  * @returns The part.
  */
 export function sceneBlock(m: ImportModel, key: string, frame: number): SceneBlock | null {
-  const sc = sceneOfKey(m, key);
+  // An element has the block only with candidates: alone, its fragment says everything (card 19.60).
+  const el = elementOfKey(m, key);
+  const sc = sceneOfKey(m, key) ?? (el && el.frames.length > 1 ? el : null);
   if (!sc) return null;
+  const of = el ? "element" : "scene";
   const f = m.analysis.rec.frames.find((x) => x.id === sc.image);
-  const title = `В сцене — кадр ${sc.image} · ${clock(f?.t ?? 0)}`;
+  const title = `${of === "element" ? "В элементе" : "В сцене"} — кадр ${sc.image} · ${clock(f?.t ?? 0)}`;
   const candidates = sc.frames.filter((x) => x !== sc.image);
-  const tip = `Кадр ${frame} станет кадром сцены, кадр ${sc.image} — кандидатом`
-    + " · или часть кадра станет элементом сцены";
+  const tip = of === "element" ? `Кадр ${frame} станет изображением элемента, кадр ${sc.image} — кандидатом`
+    : `Кадр ${frame} станет кадром сцены, кадр ${sc.image} — кандидатом · или часть кадра станет элементом сцены`;
   const canCrop = m.analysis.roles.roles.get(frame)?.kind === "candidate";
-  const base = { title, candidates, tip, frame, image: sc.image, canCrop, others: [] as string[] };
+  const base = { of, title, candidates, tip, frame, image: sc.image, canCrop, first: sc.first,
+    others: [] as string[] } as const;
   if (frame === sc.image) {
     if (!candidates.length) {
       const text = "У сцены одно изображение: возвраты показывают тот же экран, выбирать нечего";
@@ -919,7 +967,8 @@ export function sceneBlock(m: ImportModel, key: string, frame: number): SceneBlo
   }
   const others = [...groups.values()].filter((g) => g.length > 1).map((g) => {
     const d = diffs.get(g[0])!;
-    return `Кадры ${g.join(", ")} отличаются от кадра сцены, кадра ${sc.image}, только одним: ${differenceWords(d)}`;
+    const whose = of === "element" ? "элемента" : "сцены";
+    return `Кадры ${g.join(", ")} отличаются от кадра ${whose}, кадра ${sc.image}, только одним: ${differenceWords(d)}`;
   });
   return { ...base, kind: "candidate", text, others };
 }
@@ -951,6 +1000,11 @@ function kindOf(m: ImportModel, frame: number): RoleKind {
   }
   if (r.kind === "candidate" && r.scene.kind === "new" && m.analysis.roles.scenes[r.scene.index]?.image === frame) {
     return "scene";
+  }
+  // A frame of an element other than the one used in it is its candidate (card 19.60).
+  if (r.kind === "fragment") {
+    const el = m.analysis.roles.elements.find((e) => e.first === (r.element ?? frame));
+    return el && el.image !== frame ? "candidate" : "fragment";
   }
   return r.kind;
 }
@@ -1028,6 +1082,7 @@ export function roleSelect(m: ImportModel, base: ImportModel, key: string): Role
  * @param frame - The frame.
  * @param value - The role picked.
  * @param scene - The scene of a candidate or a fragment, by its first frame.
+ * @param element - A candidate of an element: the first frame of the element (card 19.60).
  * @returns The choice, or null.
  */
 export function choiceOf(
@@ -1035,6 +1090,7 @@ export function choiceOf(
   frame: number,
   value: RoleKind,
   scene: SceneValue | null,
+  element?: number,
 ): RoleChoice | null {
   const r: FrameRole | undefined = base.analysis.roles.roles.get(frame);
   const key: SceneKey | null = scene === null ? null : sceneKeyOf(scene);
@@ -1042,8 +1098,56 @@ export function choiceOf(
   if (value === "scroll") return r?.kind === "scroll" ? null : { kind: "scroll" };
   if (value === "skip") return r?.kind === "skip" && r.reason !== "author" ? null : { kind: "skip" };
   if (!key) return null;
-  if (r && r.kind === value && sameKey(r.scene, key)) return null;
+  // The rules made the frame a candidate of an element: «Фрагмент на сцену» makes an element of its own.
+  const ofElement = r?.kind === "fragment" ? r.element : undefined;
+  if (value === "candidate" && element !== undefined) {
+    return ofElement === element ? null : { kind: "candidate", scene: key, element };
+  }
+  if (r && r.kind === value && sameKey(r.scene, key) && ofElement === undefined) return null;
   return value === "candidate" ? { kind: "candidate", scene: key } : { kind: "fragment", scene: key };
+}
+
+/**
+ * The field «Элемент» of a candidate of an element (card 19.60): the element, the others of the same scene begun
+ * before the frame, and how the window stayed open.
+ *
+ * @param m - The model.
+ * @param plan - The plan.
+ * @param frame - The frame of the candidate.
+ * @returns The field, or null for a frame that is no candidate of an element.
+ */
+export function elementSelect(
+  m: ImportModel,
+  plan: ImportPlan,
+  frame: number,
+): { value: number; scene: SceneValue | null; options: SceneOption[]; desc: string } | null {
+  const { roles, passage, rec } = m.analysis;
+  const r = roles.roles.get(frame);
+  const el = elementOfKey(m, `frame:${frame}`);
+  if (r?.kind !== "fragment" || !el) return null;
+  const firstAt = (id: number) => passage.visits.find((v) => v.frame === id && v.first)?.index ?? Infinity;
+  const at = firstAt(frame);
+  const sceneName = plan.sceneName(r.scene);
+  const nameOf = (first: number) => plan.elements.find((e) => e.row === `element:${first}`)?.name ?? `Кадр ${first}`;
+  const options = roles.elements.filter((e) => {
+    const er = roles.roles.get(e.first);
+    return er?.kind === "fragment" && sameRef(er.scene, r.scene) && firstAt(e.first) < at;
+  }).map((e): SceneOption => {
+    // A long list of candidates does not fit the select: past three, their count.
+    const rest = e.frames.filter((f) => f !== e.first);
+    const cands = !rest.length ? "" : rest.length > 3 ? ` · кандидатов ${rest.length}`
+      : ` · ${rest.length > 1 ? "кадры" : "кадр"} ${rest.join(", ")} — ${rest.length > 1 ? "кандидаты" : "кандидат"}`;
+    return { value: e.first, name: nameOf(e.first), image: e.image,
+      caption: `кадр ${e.first} · окно над «${sceneName}»${cands}` };
+  });
+  const v = passage.visits.find((x) => x.frame === el.first && x.first);
+  const event = v?.cause.kind === "action" ? v.cause.event : null;
+  const e = event === null ? null : rec.events[event];
+  const no = e?.type === "click" ? rec.events.slice(0, event! + 1).filter((x) => x.type === "click").length : 0;
+  const how = e?.type === "click" ? ` кликом ${no}` : e?.type === "key" ? ` клавишей ${e.keys}` : "";
+  return { value: el.first, scene: sceneValueOf(m, r.scene), options,
+    desc: `Окно открыто${how} на кадре ${el.first} и до кадра ${frame} не закрывалось, `
+      + `сцена под ним — «${sceneName}»` };
 }
 
 /**

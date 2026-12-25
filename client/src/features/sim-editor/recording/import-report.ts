@@ -107,6 +107,14 @@ export function importReport(input: ImportReportInput): ImportReport {
     if (existing && result.folder === null) detail.push("в галерею кадры не легли");
     lines.push({ text: `${framesText(candidates)} — ${what}`, detail: detail.join(", ") });
   }
+  // The frames of an element other than its image (card 19.60): the element took one of them.
+  const ofElements = model.analysis.roles.elements.flatMap((e) => e.frames.filter((f) => f !== e.image))
+    .sort((a, b) => a - b);
+  if (ofElements.length) {
+    const one = ofElements.length === 1;
+    lines.push({ text: `${framesText(ofElements)} — ${one ? "кандидат" : "кандидаты"} элементов`,
+      detail: `в элементах не ${one ? "использован" : "использованы"}` });
+  }
   for (const m of result.mixed) {
     const v = s.variants.find((x) => x.id === m.device);
     const zone = v?.scenes.find((x) => x.id === m.scene)?.zones?.find((z) => z.id === m.zone);

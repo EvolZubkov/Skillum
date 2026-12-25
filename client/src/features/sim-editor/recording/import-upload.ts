@@ -129,7 +129,7 @@ export async function prepareFrame(
 export function framesToUpload(plan: ImportPlan, order: readonly number[]): number[] {
   const need = new Set<number>([
     ...plan.scenes.map((s) => s.image),
-    ...plan.elements.filter((e) => e.kind === "layer" && !e.existing).map((e) => e.source),
+    ...plan.elements.filter((e) => e.kind === "layer" && !e.existing).map((e) => e.image ?? e.source),
   ]);
   return order.filter((f) => need.has(f));
 }

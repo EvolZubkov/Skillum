@@ -386,7 +386,12 @@ export function frameRow(roles: Roles, frame: number): string {
   const r = roles.roles.get(frame);
   if (!r) return `frame:${frame}`;
   if (r.kind === "scene") return `scene@${roles.scenes[r.index].first}`;
-  if (r.kind === "fragment") return `element:${frame}`;
+  if (r.kind === "fragment") {
+    // A candidate of an element stands in the element row while its frame gives the image (card 19.60).
+    if (r.element === undefined) return `element:${frame}`;
+    const el = roles.elements.find((e) => e.first === r.element);
+    return el?.image === frame ? `element:${r.element}` : `frame:${frame}`;
+  }
   if (r.kind === "scroll") return `series:${r.series}`;
   const sc = r.kind === "candidate" && r.scene.kind === "new" ? roles.scenes[r.scene.index] : null;
   if (sc && sc.image === frame) return `scene@${sc.first}`;
@@ -420,11 +425,21 @@ export function ownerOf(roles: Roles, key: string): string | null {
   return null;
 }
 
-/** Whether a plan row is a candidate of a scene of the recording: it stands under its scene, not in the order. */
+/**
+ * Whether a plan row is a candidate of a scene of the recording or of an element: it stands under its scene or element,
+ * not in the order.
+ */
 function isCandidateRow(roles: Roles, row: string): boolean {
   if (!row.startsWith("frame:")) return false;
   const r = roles.roles.get(Number(row.slice(6)));
-  return r?.kind === "candidate" && r.scene.kind === "new";
+  return (r?.kind === "candidate" && r.scene.kind === "new") || (r?.kind === "fragment" && r.element !== undefined);
+}
+
+/** The rows of the candidates of an element, by its row: `element:5` — `frame:6`, `frame:7` (card 19.60). */
+function elementCandidates(roles: Roles, row: string): string[] {
+  if (!row.startsWith("element:")) return [];
+  const el = roles.elements.find((e) => e.first === Number(row.slice(8)));
+  return el ? el.frames.filter((f) => f !== el.first).map((f) => `frame:${f}`) : [];
 }
 
 /** A block of the list: a top row with the elements under it. */
@@ -496,7 +511,11 @@ export function planRows(m: ImportModel, s: Pick<ImportSession, "order">): strin
   const rows: string[] = [];
   for (const b of blocksOf(m, s.order)) {
     const top = rowOf(roles, b.top);
-    rows.push(top, ...b.elements.map((k) => rowOf(roles, k)));
+    rows.push(top, ...elementCandidates(roles, top));
+    for (const k of b.elements) {
+      const row = rowOf(roles, k);
+      rows.push(row, ...elementCandidates(roles, row));
+    }
     if (top.startsWith("scene:")) {
       const index = Number(top.slice(6));
       rows.push(...candidates.filter((r) => {
@@ -694,20 +713,20 @@ export function closeText(e: SessionEdits): string {
 }
 
 /**
- * The roles with the frames the author used in scenes, without a new analysis: «Использовать в сцене» changes no
- * role, only the frame a scene takes its image from (card 19.22).
+ * The roles with the frames the author used in scenes and elements, without a new analysis: «Использовать в сцене»
+ * and «Использовать в элементе» change no role, only the frame the image is taken from (cards 19.22, 19.60).
  *
  * @param roles - The roles.
- * @param images - The frame used in a scene, by the frame that starts it.
+ * @param images - The frame used in a scene, by the frame that starts it; in an element, by its first frame.
  * @returns The roles with those images.
  */
 export function withImages(roles: Roles, images: ReadonlyMap<number, number>): Roles {
   if (!images.size) return roles;
-  const scenes = roles.scenes.map((sc) => {
-    const want = images.get(sc.first);
-    return want !== undefined && sc.frames.includes(want) && want !== sc.image ? { ...sc, image: want } : sc;
-  });
-  return { ...roles, scenes };
+  const pick = <T extends { first: number; frames: number[]; image: number }>(x: T): T => {
+    const want = images.get(x.first);
+    return want !== undefined && x.frames.includes(want) && want !== x.image ? { ...x, image: want } : x;
+  };
+  return { ...roles, scenes: roles.scenes.map(pick), elements: roles.elements.map(pick) };
 }
 
 /** Whether two maps of choices name the same roles; also two maps of scrolled areas (task Р25). */

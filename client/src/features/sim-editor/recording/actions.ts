@@ -27,6 +27,10 @@
  *   carries the zone and its frame. Text typed into a place of a text field of such a scene is that field (Р20). On a
  *   fragment that is a hidden element of the scenario, a zone of that element (task Р23).
  *
+ * - **A candidate of an element** (card 19.60): a frame whose window was already open is the element — its clicks,
+ *   keys and typing go to the element of its first frame; a click on it that leaves the window open shows nothing, a
+ *   key that only changed the inside of the window has no outcome.
+ *
  * Rectangles are in pixels of the frame, also for owners that are fragments: stage И3 moves them to the fragment.
  */
 import {
@@ -39,7 +43,8 @@ import {
   type Pixels,
   type Rect,
 } from "./compare";
-import type { ExistingScene, FrameRole, Roles, SceneRef, ScenarioField, ScenarioZone } from "./roles";
+import { elementOf, type ExistingScene, type FrameRole, type Roles, type SceneRef, type ScenarioField,
+  type ScenarioZone } from "./roles";
 import type { RecClick, RecKey, RecText, Recording } from "./schema";
 import type { Passage, Visit } from "./visits";
 
@@ -258,7 +263,7 @@ export async function draftActions(input: ActionsInput): Promise<Actions> {
       visit: v.index,
       keys: (e as RecKey).keys,
       scene,
-      visible: r?.kind === "fragment" ? v.frame : null,
+      visible: r?.kind === "fragment" ? elementOf(v.frame, r) : null,
       outcome,
     };
     out.keys.push(k);
@@ -292,8 +297,11 @@ export function outcomeOf(passage: Passage, roles: Roles, v: Visit, event: numbe
   const nextRole = roles.roles.get(next.frame);
   const hereRole = roles.roles.get(v.frame);
   if (!sameScene(here, there)) return { kind: "goto", scene: there };
-  if (nextRole?.kind === "fragment" && next.frame !== v.frame) return { kind: "show", fragment: next.frame };
-  if (hereRole?.kind === "fragment" && nextRole?.kind !== "fragment") return { kind: "hide", fragment: v.frame };
+  // A candidate of the element shown here is the same window: nothing is shown or hidden (card 19.60).
+  const shown = hereRole?.kind === "fragment" ? elementOf(v.frame, hereRole) : null;
+  const shows = nextRole?.kind === "fragment" ? elementOf(next.frame, nextRole) : null;
+  if (shows !== null && shows !== shown) return { kind: "show", fragment: shows };
+  if (shown !== null && shows === null) return { kind: "hide", fragment: shown };
   return { kind: "none" };
 }
 
@@ -317,7 +325,7 @@ async function zoneFor(
 ): Promise<ZoneDraft> {
   const px = await input.pixels(v.frame);
   const frag = r?.kind === "fragment" && inside(r.rect, e.x, e.y) ? r : null;
-  const owner: Owner = { scene, fragment: frag ? v.frame : null };
+  const owner: Owner = { scene, fragment: frag ? elementOf(v.frame, frag) : null };
   let found: ZoneDraft["found"] = "button";
   let rect: Rect | null = px ? boundaryAround(px, e.x, e.y, maxBox(input.dpr)) : null;
   if (rect) found = "image";
@@ -622,7 +630,8 @@ async function fieldOf(
   };
   // The frame that shows the typing serves the field; a frame of another screen keeps its role.
   const afterRole = input.roles.roles.get(afterId);
-  const typing = suggestFrame === afterId || afterRole?.kind !== "candidate" ? [] : [afterId];
+  const shows = afterRole?.kind === "candidate" || (afterRole?.kind === "fragment" && afterRole.element !== undefined);
+  const typing = suggestFrame === afterId || !shows ? [] : [afterId];
   return { draft, suggestClick, suggestFrame, typing };
 }
 
@@ -686,7 +695,7 @@ export function keepsBackground(before: Pixels, after: Pixels, r: Rect): boolean
 /** The fragment of a frame when a rectangle lies inside its frame. */
 function fragmentAt(roles: Roles, frame: number, rect: Rect): number | null {
   const r = roles.roles.get(frame);
-  return r?.kind === "fragment" && contains(r.rect, rect) ? frame : null;
+  return r?.kind === "fragment" && contains(r.rect, rect) ? elementOf(frame, r) : null;
 }
 
 /** The first click or key after a text series. */

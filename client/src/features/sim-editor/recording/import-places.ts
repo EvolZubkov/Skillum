@@ -25,7 +25,7 @@ import {
   type ImportSession,
 } from "./import-session";
 import { fragmentRect, inside, placeSurface } from "./import-fragment";
-import { placeHow, sceneOfKey, splitKey } from "./import-rows";
+import { elementOfKey, placeHow, sceneOfKey, splitKey } from "./import-rows";
 import { clock, plural, type ImportPlan } from "./plan";
 import type { SceneRef } from "./roles";
 import type { Visit } from "./visits";
@@ -67,6 +67,9 @@ export interface FramePoint {
 export function surfaceOf(m: ImportModel, key: string): string | null {
   const sc = sceneOfKey(m, key);
   if (sc) return `scene@${sc.first}`;
+  // A candidate of an element lies on its element (card 19.60).
+  const el = elementOfKey(m, key);
+  if (el) return `element:${el.first}`;
   const [kind] = splitKey(key);
   return kind === "element" || kind === "visit" ? key : null;
 }
