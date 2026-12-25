@@ -1,0 +1,606 @@
+/**
+ * @module features/sim-editor/recording/import-apply
+ * @description The import of a recording as one edit, plan of the recording import, stage И2, task Р18 (decisions 5–7,
+ * 11–16, 18; cards 19.47–19.49): what the plan of the window says becomes the scenario at once — one entry of the
+ * history, so Ctrl+Z takes the whole import back, its gallery folder included. Pure: the frames are already stored,
+ * their addresses come in.
+ *
+ * - **Gallery** (decision 7): a new folder named after the recording, «имя 2» when the name is taken, the frames in it
+ *   as «Кадр N»; one image per frame, also when two scenes show it (a return made a scene).
+ * - **Devices** (decision 6, cards 19.44–19.46): a device of the scenario, or a new one by the screen of its part. A
+ *   frame of another screen fitted into a device stands as its background with margins or cropped, as an image of
+ *   another size does (card 12.12); the zones and places follow it. The scenes of a part with another density are
+ *   brought to the scale of the device. A new scenario loses the empty devices that got nothing.
+ * - **Scenes** (decisions 11, 16): a scene per new scene of the plan, named as there, its frame as the background; on
+ *   an import into a scenario at the end of the chosen stage. Until stage И3 a fragment is a scene of its own: the click
+ *   that opened it leads to it, the one that closed it back. Until stage И4 a scrolled list is not made.
+ * - **Zones** (decisions 5, 15): a zone per draft kept, «Клик N» after its first click, the reaction «Перейти» to the
+ *   scene of the next visit; clicks of one zone that led to different scenes take the transition of the last one, the
+ *   pass went on from it. A click left outside the fitted frame of its zone is a zone of its own around the click.
+ *   A zone the author drew comes without a reaction, «Зона N». A transition to another device is not made.
+ * - **Keys, fields** (decision 13): a key binding per combination and scene; a field «Поле N» of kind «Текст» per text
+ *   series kept, the typed string with `--text` as its right value; the places the author drew are new fields too.
+ * - **Transitions by time** (decision 18): «Перейти» with the delay on entry to the scene before.
+ * - **Start, final, goal** (decisions 11, 12): on a new scenario the start of the device, the operation named after the
+ *   final scene with «Завершить прогон» on entry to it, the goal check «операция выполнена» and a check per field
+ *   with a right value, not critical, weight 1.
+ * - **Route** (decision 14): «Записанный проход» with rating 1, a milestone per step of the plan and an arrow between
+ *   each two in their order; a field milestone with a right value counts «Значение верное». A step whose transition
+ *   the scenario does not make (a zone of the scenario leads elsewhere, the clicks of one zone led to different
+ *   scenes) and the steps after it up to the next one on the same scene are no milestones: the arrows would
+ *   contradict the transitions.
+ * - **Draft marks** (task Р12): a zone or a field place the author neither fitted nor confirmed in the window, a
+ *   field without a right value, a transition across a pause, a scene of the scenario that changed by itself.
+ * - **A frame not stored** (decision 7): its scenes are not made; what led to them leads to the scene of the next
+ *   visit that is there.
+ */
+import type {
+  Effect, FieldDef, KeyBinding, Milestone, Reactions, Route, RouteLink, Scenario, Scene, SceneElement, Variant, Zone,
+} from "@shared/sim/contract";
+import { DEFAULT_SCALE } from "@shared/sim/presets";
+import { BACKGROUND_ELEMENT_ID } from "../document/commands";
+import { allSceneIds, maxSerial, nextMediaId, suffixedId } from "../document/ids";
+import { numberedTitle } from "../document/stages";
+import { fitFrame } from "../media/replace";
+import { buttonAround, type Outcome } from "./actions";
+import type { Rect } from "./compare";
+import { stageField } from "./import-parts";
+import { clickNumbers } from "./import-places";
+import { fieldKey, rowOf, zoneKey, type ImportModel, type SessionEditsState } from "./import-session";
+import { enterPin, placePin, zonePin, type ImportMark } from "./marks";
+import type { ImportPlan, PlannedDevice } from "./plan";
+import type { SceneRef } from "./roles";
+
+/** A frame stored in the media library. */
+export interface StoredFrame {
+  /** Its address. */
+  file: string;
+  w: number;
+  h: number;
+}
+
+/** The input of {@link applyImport}. */
+export interface ApplyInput {
+  model: ImportModel;
+  session: Pick<SessionEditsState, "rects" | "confirmed" | "added" | "stage">;
+  plan: ImportPlan;
+  /** The stored frames, by frame id. */
+  stored: ReadonlyMap<number, StoredFrame>;
+  /** The largest scene number issued in the editor's session. */
+  serial?: number;
+}
+
+/** What {@link applyImport} gives. */
+export interface ApplyResult {
+  scenario: Scenario;
+  /** The draft marks of the import. */
+  marks: ImportMark[];
+  /** The device and the scene to select: the start of the recording, or the first scene made. */
+  device: string;
+  scene: string | null;
+  /** The gallery folder the frames went into. */
+  folder: string;
+  /** The scenes not made because their frame was not stored, by frame. */
+  dropped: number[];
+  /** Zones whose clicks led to different scenes: the reaction leads where the last one did. */
+  mixed: { device: string; scene: string; zone: string; to: string }[];
+  /** The steps of the pass that are no milestones: the pass left the way of the scenario there. */
+  routeCut: number;
+}
+
+/** The right value of a text field: the typed string, compared as the author's ordinary rule does. */
+function rightValue(value: string): FieldDef["correct"] {
+  return { answerKind: "text", join: "any", rules: [{ kind: "text", match: "wildcard", value }] };
+}
+
+/** The scene reactions lead to without a condition: the branch without one or «Иначе»; null — none. */
+function gotoIn(r: Reactions): string | null {
+  const open = r.branches?.find((b) => b.when === undefined)?.effects ?? r.otherwise;
+  for (const e of open ?? []) if ("goto" in e) return e.goto;
+  return null;
+}
+
+/** Where the frames of a part stand on the scenes of their device: the scale and the offset. */
+interface Placement {
+  device: string;
+  k: number;
+  x: number;
+  y: number;
+  /** The scene, in its pixels. */
+  scene: { w: number; h: number };
+  /** The frame of the background element when it differs from the image. */
+  frame: { x: number; y: number; w: number; h: number } | null;
+}
+
+/** A scene key: `new:<i>`, `existing:<key>`, `frag:<frame>`. */
+const refKey = (r: SceneRef) => (r.kind === "new" ? `new:${r.index}` : `existing:${r.key}`);
+
+/**
+ * Makes the scenario of an import, as one edit.
+ *
+ * @param s - The scenario of the editor.
+ * @param input - The model, the session, the plan and the stored frames.
+ * @returns The new scenario, its draft marks and what to select.
+ */
+export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
+  const { model, session, plan, stored } = input;
+  const { rec, passage, roles, actions, dpr } = model.analysis;
+  const intoScenario = plan.into === "scenario";
+  const frameOf = new Map(rec.frames.map((f) => [f.id, f]));
+  const cut = plan.final ? plan.final.visit : passage.visits.length;
+  const marks: ImportMark[] = [];
+
+  // The gallery folder: the name of the recording, numbered when taken among the folders of the root.
+  const folders = s.mediaFolders ?? [];
+  const folderId = `folder-${maxSerial(folders.map((f) => f.id), "folder-") + 1}`;
+  const rootFolders = new Set(folders.filter((f) => f.parent === undefined).map((f) => f.title));
+  const folderTitle = numberedTitle(rec.name, rootFolders);
+  const added: { frame: number; item: Scenario["media"][number] }[] = [];
+  const mediaOf = new Map<number, string>();
+  const issued: string[] = [];
+  const imageOf = (frame: number): string | null => {
+    const got = mediaOf.get(frame);
+    if (got) return got;
+    const file = stored.get(frame);
+    if (!file) return null;
+    const id = nextMediaId(s, issued);
+    issued.push(id);
+    const item = { id, title: `Кадр ${frame}`, folder: folderId, file: file.file, w: file.w, h: file.h };
+    added.push({ frame, item });
+    mediaOf.set(frame, id);
+    return id;
+  };
+
+  // Devices.
+  const variants = s.variants.map((v) => ({ ...v, scenes: v.scenes.slice() }));
+  const deviceId = new Map<string, string>();
+  const madeDevices = new Set<string>();
+  const taken = new Set(variants.map((v) => v.id));
+  for (const d of plan.devices) {
+    if (d.existing !== null && variants.some((v) => v.id === d.existing)) {
+      deviceId.set(d.key, d.existing);
+      continue;
+    }
+    deviceId.set(d.key, newDevice(d));
+  }
+  const variantOf = (id: string) => variants.find((v) => v.id === id)!;
+  const partDevice = new Map<number, PlannedDevice>();
+  for (const d of plan.devices) for (const p of d.parts) partDevice.set(p, d);
+  const placements = new Map<number, Placement>();
+  const placementOf = (part: number): Placement | null => {
+    const known = placements.get(part);
+    if (known) return known;
+    const d = partDevice.get(part);
+    if (!d) return null;
+    const v = variantOf(deviceId.get(d.key)!);
+    const k0 = v.dpr ?? 1;
+    const scene = { w: Math.round(v.screen.w * k0), h: Math.round(v.screen.h * k0) };
+    const size = passage.parts[part].size;
+    const fit = d.fit.find((f) => f.part === part);
+    let p: Placement;
+    if (fit) {
+      const f = fitFrame({ x: 0, y: 0, ...scene }, size, fit.how === "pad" ? "fit" : "fill");
+      p = { device: v.id, k: f.w / size.w, x: f.x, y: f.y, scene, frame: f };
+    } else {
+      const k = scene.w / size.w;
+      const same = Math.abs(k - 1) < 0.01;
+      p = { device: v.id, k: same ? 1 : k, x: 0, y: 0, scene, frame: same ? null : { x: 0, y: 0, ...scene } };
+    }
+    placements.set(part, p);
+    return p;
+  };
+  /** A rectangle of a frame on the scene, kept inside it; null when nothing of it is left. */
+  const onScene = (r: Rect, p: Placement): Rect | null => {
+    const x1 = Math.max(0, Math.round(p.x + r.x * p.k));
+    const y1 = Math.max(0, Math.round(p.y + r.y * p.k));
+    const x2 = Math.min(p.scene.w, Math.round(p.x + (r.x + r.w) * p.k));
+    const y2 = Math.min(p.scene.h, Math.round(p.y + (r.y + r.h) * p.k));
+    return x2 - x1 >= 1 && y2 - y1 >= 1 ? { x: x1, y: y1, w: x2 - x1, h: y2 - y1 } : null;
+  };
+
+  // Scenes: those of the plan, then the fragments of stage И2.
+  let serial = Math.max(input.serial ?? 0, maxSerial(allSceneIds(s), "scene-"));
+  const made = new Map<string, { device: string; id: string; scene: Scene }>();
+  const dropped: number[] = [];
+  // The stage of the new scenes: the author's, else the default of the window (card 19.42).
+  const stage = intoScenario ? stageField(model, plan, session.stage)?.value ?? null : null;
+  const makeScene = (key: string, title: string, image: number, visit: number) => {
+    const part = passage.visits[visit]?.part ?? 0;
+    const p = placementOf(part);
+    const mediaId = imageOf(image);
+    if (!p || !mediaId) {
+      if (!mediaId) dropped.push(image);
+      return;
+    }
+    serial += 1;
+    const bg: SceneElement = { id: BACKGROUND_ELEMENT_ID, media: mediaId, x: 0, y: 0 };
+    if (p.frame) Object.assign(bg, { x: Math.round(p.frame.x), y: Math.round(p.frame.y), w: Math.round(p.frame.w),
+      h: Math.round(p.frame.h) });
+    const scene: Scene = { id: `scene-${serial}`, title, elements: [bg] };
+    if (stage) scene.stage = stage;
+    made.set(key, { device: p.device, id: scene.id, scene });
+  };
+  for (const sc of plan.scenes) makeScene(refKey(sc.ref), sc.name, sc.image, sc.visit);
+  const firstVisit = new Map<number, number>();
+  for (const v of passage.visits) if (v.first) firstVisit.set(v.frame, v.index);
+  for (const e of plan.elements) {
+    if (e.kind !== "layer") continue;
+    makeScene(`frag:${e.source}`, e.name, e.source, firstVisit.get(e.source) ?? 0);
+  }
+
+  /** The scene a reference names: a scene made, or a scene of the scenario. */
+  const sceneAt = (key: string): { device: string; id: string } | null => {
+    const m = made.get(key);
+    if (m) return m;
+    if (!key.startsWith("existing:")) return null;
+    const id = key.slice("existing:".length);
+    const v = variants.find((x) => x.scenes.some((sc) => sc.id === id));
+    return v ? { device: v.id, id } : null;
+  };
+  const sceneOfRef = (r: SceneRef | null) => (r ? sceneAt(refKey(r)) : null);
+  /** The scene shown on a visit or after it: a scene not made gives way to the next one that is. */
+  const sceneFrom = (visit: number): { device: string; id: string } | null => {
+    for (let k = visit; k < passage.visits.length; k++) {
+      const got = sceneOfRef(plan.visitScene[k]);
+      if (got) return got;
+    }
+    return null;
+  };
+  /** The scene a zone or key lies on: its scene, or the scene of its fragment. */
+  const ownerScene = (scene: SceneRef, fragment: number | null) =>
+    fragment !== null ? sceneAt(`frag:${fragment}`) : sceneOfRef(scene);
+  /** Where an action leads: the scene of the visit after it, the fragment it opened, the scene under the closed one. */
+  const leadOf = (o: Outcome, visit: number, from: { device: string }): string | null => {
+    let to: { device: string; id: string } | null = null;
+    if (o.kind === "goto") to = sceneFrom(visit + 1);
+    else if (o.kind === "show") to = sceneAt(`frag:${o.fragment}`);
+    else if (o.kind === "hide") {
+      const r = roles.roles.get(o.fragment);
+      to = r?.kind === "fragment" ? sceneOfRef(r.scene) : sceneFrom(visit + 1);
+    }
+    return to && to.device === from.device ? to.id : null;
+  };
+
+  /** A scene to write into: a scene made, or a copy of a scene of the scenario. */
+  const editable = (at: { device: string; id: string }): Scene => {
+    const m = [...made.values()].find((x) => x.id === at.id);
+    if (m) return m.scene;
+    const v = variantOf(at.device);
+    const i = v.scenes.findIndex((x) => x.id === at.id);
+    const copy = { ...v.scenes[i] };
+    v.scenes[i] = copy;
+    return copy;
+  };
+  const goto = (to: string | null): Reactions => (to ? { branches: [{ effects: [{ goto: to }] }] } : {});
+
+  // Zones.
+  const allScenes = s.variants.flatMap((v) => v.scenes);
+  const zoneSerial = { n: maxSerial(allScenes.flatMap((x) => (x.zones ?? []).map((z) => z.id)), "zone-") };
+  const nextZone = () => `zone-${++zoneSerial.n}`;
+  const clickNo = clickNumbers(model);
+  const eventZone = new Map<number, { scene: string; zone: string }>();
+  const mixed: ApplyResult["mixed"] = [];
+  const addZone = (at: { device: string; id: string }, zone: Zone) => {
+    const sc = editable(at);
+    sc.zones = [...(sc.zones ?? []), zone];
+  };
+  for (const zi of plan.zones) {
+    const z = actions.zones[zi];
+    const at = ownerScene(z.owner.scene, z.owner.fragment);
+    const kept = z.clicks.filter((c) => c.visit < cut);
+    const first = kept[0];
+    if (!at || !first) continue;
+    const p = placementOf(passage.visits[first.visit].part);
+    if (!p) continue;
+    const key = zoneKey(model, zi);
+    const fitted = session.rects.get(key);
+    const rect = onScene(fitted ?? z.rect, p);
+    if (!rect) continue;
+    const inside = (c: (typeof kept)[number]) => {
+      const e = rec.events[c.event];
+      if (!fitted || e.type !== "click") return true;
+      return !(e.x < fitted.x || e.y < fitted.y || e.x > fitted.x + fitted.w || e.y > fitted.y + fitted.h);
+    };
+    const own = kept.filter(inside);
+    const lead = own[0] ?? first;
+    // Clicks of one zone that led to different scenes: the reaction is that of the last one — the pass went on from
+    // it; the report names the zone.
+    const targets = (own.length ? own : [first]).map((c) => leadOf(c.outcome, c.visit, at));
+    const to = targets[targets.length - 1];
+    const id = nextZone();
+    const zone: Zone = { id, title: `Клик ${clickNo.get(lead.event) ?? 1}`, ...rect,
+      ...(lead.action !== "click" ? { action: lead.action } : {}), ...goto(to) };
+    addZone(at, zone);
+    if (new Set(targets).size > 1 && to) mixed.push({ device: at.device, scene: at.id, zone: id, to });
+    for (const c of own) eventZone.set(c.event, { scene: at.id, zone: id });
+    if (!fitted && !session.confirmed.has(key)) {
+      marks.push({ kind: "zone", device: at.device, scene: at.id, zone: id, pin: zonePin(zone) });
+    }
+    // A click left outside the fitted frame: a zone of its own around it, a draft too.
+    for (const c of kept.filter((x) => !inside(x))) {
+      const e = rec.events[c.event];
+      if (e.type !== "click") continue;
+      const size = passage.parts[passage.visits[c.visit].part].size;
+      const r = onScene(buttonAround(e.x, e.y, dpr, size), p);
+      if (!r) continue;
+      const own2: Zone = { id: nextZone(), title: `Клик ${clickNo.get(c.event) ?? 1}`, ...r,
+        ...(c.action !== "click" ? { action: c.action } : {}), ...goto(leadOf(c.outcome, c.visit, at)) };
+      addZone(at, own2);
+      eventZone.set(c.event, { scene: at.id, zone: own2.id });
+      marks.push({ kind: "zone", device: at.device, scene: at.id, zone: own2.id, pin: zonePin(own2) });
+    }
+  }
+  // A click on a zone of the scenario: that zone.
+  for (const z of actions.zones) {
+    if (!z.scenario) continue;
+    const at = sceneOfRef(z.owner.scene);
+    if (at) for (const c of z.clicks) eventZone.set(c.event, { scene: at.id, zone: z.scenario.id });
+  }
+
+  // Key bindings: one per combination and scene.
+  let keySerial = maxSerial(allScenes.flatMap((x) => (x.keys ?? []).map((k) => k.id)), "key-");
+  const keyOf = new Map<number, { scene: string; key: string }>();
+  for (const ki of plan.keys) {
+    const k = actions.keys[ki];
+    const at = ownerScene(k.scene, k.visible);
+    if (!at) continue;
+    const sc = editable(at);
+    const same = (sc.keys ?? []).find((b) => b.keys === k.keys);
+    if (same) {
+      // Pressed again: the reaction is that of the last press, as with the clicks of a zone.
+      const to = leadOf(k.outcome, k.visit, at);
+      if (to) sc.keys = (sc.keys ?? []).map((b) => (b.id === same.id ? { id: b.id, keys: b.keys, ...goto(to) } : b));
+      keyOf.set(ki, { scene: at.id, key: same.id });
+      continue;
+    }
+    const binding: KeyBinding = { id: `key-${++keySerial}`, keys: k.keys, ...goto(leadOf(k.outcome, k.visit, at)) };
+    sc.keys = [...(sc.keys ?? []), binding];
+    keyOf.set(ki, { scene: at.id, key: binding.id });
+  }
+
+  // Fields: those of the text series, then the places the author drew.
+  const fields: FieldDef[] = (s.fields ?? []).slice();
+  let fieldSerial = maxSerial(fields.map((f) => f.id), "field-");
+  const fieldTitles = new Set(fields.map((f) => f.title ?? ""));
+  const newField = (name: string, value: string | null): FieldDef => {
+    const title = numberedTitle(name, fieldTitles);
+    fieldTitles.add(title);
+    const def: FieldDef = { id: `field-${++fieldSerial}`, title, kind: "text", fill: "keyboard" };
+    if (value !== null) def.correct = rightValue(value);
+    fields.push(def);
+    return def;
+  };
+  const fieldOf = new Map<number, { scene: string; field: FieldDef }>();
+  for (const f of plan.fields) {
+    const d = actions.fields[f.index];
+    const at = ownerScene(d.owner.scene, d.owner.fragment);
+    const p = placementOf(passage.visits[d.visit].part);
+    if (!at || !p) continue;
+    const key = fieldKey(model, f.index);
+    const rect = onScene(session.rects.get(key) ?? d.rect, p);
+    if (!rect) continue;
+    const def = newField(f.name, d.value);
+    const sc = editable(at);
+    const place = { field: def.id, ...rect };
+    sc.fields = [...(sc.fields ?? []), place];
+    fieldOf.set(f.index, { scene: at.id, field: def });
+    const checked = session.rects.has(key) || session.confirmed.has(key);
+    if (!checked || d.value === null) {
+      const pin = checked ? null : placePin(place);
+      marks.push({ kind: "field", device: at.device, scene: at.id, field: def.id, pin });
+    }
+  }
+  let addedNo = plan.fieldBase + plan.fields.length;
+  let addedZoneNo = 0;
+  for (const a of session.added) {
+    const row = rowKeyOf(model, a.owner);
+    const at = row ? sceneAt(row) : null;
+    const p = placementOf(passage.visits[a.visit]?.part ?? 0);
+    const rect = p ? onScene(a.rect, p) : null;
+    if (!at || !rect) continue;
+    const sc = editable(at);
+    if (a.kind === "zone") {
+      const titles = new Set((sc.zones ?? []).map((z) => z.title ?? ""));
+      do addedZoneNo += 1; while (titles.has(`Зона ${addedZoneNo}`));
+      addZone(at, { id: nextZone(), title: `Зона ${addedZoneNo}`, ...rect });
+    } else {
+      addedNo += 1;
+      const def = newField(`Поле ${addedNo}`, null);
+      sc.fields = [...(sc.fields ?? []), { field: def.id, ...rect }];
+    }
+  }
+
+  // Transitions by time.
+  const pauses: { device: string; scene: string }[] = [];
+  for (const t of plan.times) {
+    const from = sceneOfRef(t.from);
+    const to = sceneFrom(t.visit);
+    if (!from || !to || to.device !== from.device || to.id === from.id) continue;
+    const sc = editable(from);
+    const effect: Effect = t.delayMs > 0 ? { goto: to.id, delayMs: t.delayMs } : { goto: to.id };
+    sc.onEnter = { branches: [{ effects: [effect] }] };
+    if (t.draft) pauses.push({ device: from.device, scene: from.id });
+  }
+
+  // The final, the operation and the goal.
+  let operations = s.operations;
+  let goal = s.goal;
+  const final = plan.final ? sceneOfRef(plan.final.scene) : null;
+  if (final && plan.operation && !intoScenario) {
+    const opId = `op-${maxSerial((s.operations ?? []).map((o) => o.id), "op-") + 1}`;
+    operations = [...(s.operations ?? []), { id: opId, title: plan.operation.name }];
+    const sc = editable(final);
+    const effects: Effect[] = [{ operation: opId }, { finish: {} }];
+    sc.onEnter = { branches: [{ effects: [...(sc.onEnter?.branches?.[0]?.effects ?? []), ...effects] }] };
+    const checks = (s.goal?.checks ?? []).slice();
+    checks.push({ when: { operation: opId, done: true } });
+    for (const g of plan.goal) {
+      if (g.kind !== "field") continue;
+      const f = fieldOf.get(g.field);
+      if (f?.field.correct && typeof f.field.correct === "object") {
+        checks.push({ when: { field: f.field.id, check: f.field.correct }, critical: false, weight: 1 });
+      }
+    }
+    goal = { checks };
+  }
+
+  // Put the scenes made into their devices: at the end, or at the end of the chosen stage.
+  for (const m of made.values()) {
+    const v = variantOf(m.device);
+    if (stage) {
+      const last = v.scenes.map((x) => x.stage).lastIndexOf(stage);
+      if (last >= 0) {
+        v.scenes.splice(last + 1, 0, m.scene);
+        continue;
+      }
+    }
+    v.scenes.push(m.scene);
+  }
+
+  // The route.
+  let routeCut = 0;
+  const startRef = plan.start ?? plan.routeStart;
+  const start = startRef ? sceneOfRef(startRef) : null;
+  if (plan.route) {
+    const dev = start?.device ?? [...made.values()][0]?.device;
+    const v = dev ? variantOf(dev) : null;
+    if (v) {
+      const milestones: Milestone[] = [];
+      const sceneById = (id: string) => v.scenes.find((x) => x.id === id);
+      // Where the scenario leads from the step, and where the pass went. A zone of the scenario that leads elsewhere
+      // keeps its milestone (card 19.42), but no arrow goes from it. The clicks of one zone that led to different
+      // scenes: the pass left the way of the scenario there, the step and the steps up to the next one on the same
+      // scene are no milestones — their arrows would contradict the transitions.
+      let away: string | null = null;
+      let open = true;
+      const links: RouteLink[] = [];
+      for (const st of plan.route.steps) {
+        let m: (Omit<Milestone, "id"> & { scene: string }) | null = null;
+        let went: string | null = null;
+        let leads: string | null = null;
+        let theirs = false;
+        if (st.kind === "zone") {
+          const z = eventZone.get(st.event);
+          const c = actions.zones[st.zone].clicks.find((x) => x.event === st.event);
+          theirs = !!actions.zones[st.zone].scenario;
+          if (z && c) {
+            m = { scene: z.scene, on: { zone: z.zone } };
+            went = leadOf(c.outcome, c.visit, { device: v.id });
+            const zone = sceneById(z.scene)?.zones?.find((x) => x.id === z.zone);
+            leads = zone ? gotoIn(zone) : null;
+          }
+        } else if (st.kind === "key") {
+          const k = keyOf.get(st.key);
+          if (k) {
+            m = { scene: k.scene, on: { key: k.key } };
+            const d = actions.keys[st.key];
+            went = leadOf(d.outcome, d.visit, { device: v.id });
+            const b = sceneById(k.scene)?.keys?.find((x) => x.id === k.key);
+            leads = b ? gotoIn(b) : null;
+          }
+        } else {
+          const f = fieldOf.get(st.field);
+          const right = f?.field.correct ? { when: { valid: true } } : {};
+          if (f) m = { scene: f.scene, on: { field: f.field.id }, ...right };
+        }
+        if (!m || !sceneById(m.scene)) continue;
+        if (away !== null && m.scene !== away) {
+          routeCut += 1;
+          continue;
+        }
+        away = null;
+        if (went !== leads && !theirs) {
+          away = m.scene;
+          routeCut += 1;
+          continue;
+        }
+        const id = `m${milestones.length + 1}`;
+        const prev = milestones[milestones.length - 1];
+        if (prev && open) links.push({ from: prev.id, to: id });
+        milestones.push({ id, ...m });
+        open = went === leads;
+      }
+      const routeSerial = maxSerial(s.variants.flatMap((x) => (x.routes ?? []).map((r) => r.id)), "route-");
+      const route: Route = { id: `route-${routeSerial + 1}`, title: plan.route.name, rating: 1, milestones, links,
+        traps: [] };
+      if (milestones.length) v.routes = [...(v.routes ?? []), route];
+    }
+  }
+
+  // The start of a new scenario, and of each device made.
+  for (const v of variants) {
+    if (!intoScenario && start && v.id === start.device) v.start = start.id;
+    else if (madeDevices.has(v.id) || !v.scenes.some((x) => x.id === v.start)) v.start = v.scenes[0]?.id ?? v.start;
+  }
+  // A new scenario keeps no empty device the recording did not use.
+  const used = new Set(deviceId.values());
+  const kept = intoScenario ? variants : variants.filter((v) => used.has(v.id) || v.scenes.length > 0);
+
+  // The marks that pin the entry of a scene, once it is final.
+  for (const p of pauses) {
+    const sc = kept.find((v) => v.id === p.device)?.scenes.find((x) => x.id === p.scene);
+    if (sc) marks.push({ kind: "pause", device: p.device, scene: p.scene, pin: enterPin(sc) });
+  }
+  for (const n of plan.notes) {
+    if (n.kind !== "time-existing") continue;
+    const v = kept.find((x) => x.scenes.some((sc) => sc.id === n.scene));
+    const sc = v?.scenes.find((x) => x.id === n.scene);
+    if (v && sc) {
+      const seconds = Math.round(n.delayMs / 1000);
+      marks.push({ kind: "no-time", device: v.id, scene: sc.id, seconds, pin: enterPin(sc) });
+    }
+  }
+
+  // The frames lie in the folder by their numbers.
+  const media = [...s.media, ...added.sort((a, b) => a.frame - b.frame).map((x) => x.item)];
+  const scenario: Scenario = {
+    ...s,
+    media,
+    mediaFolders: [...folders, { id: folderId, title: folderTitle }],
+    fields,
+    variants: kept,
+    ...(operations !== undefined ? { operations } : {}),
+    ...(goal !== undefined ? { goal } : {}),
+  };
+  const firstMade = [...made.values()][0];
+  return {
+    scenario,
+    marks,
+    device: start?.device ?? firstMade?.device ?? kept[0]?.id ?? "",
+    scene: (start && made.has(refKey(startRef!)) ? start.id : null) ?? firstMade?.id ?? null,
+    folder: folderId,
+    dropped,
+    mixed,
+    routeCut,
+  };
+
+  /** Adds a new device for a device of the plan. */
+  function newDevice(d: PlannedDevice): string {
+    const id = suffixedId("custom", taken);
+    taken.add(id);
+    const v: Variant & { scenes: Scene[] } = {
+      id, title: d.name, preset: "custom", type: "desktop", screen: { ...d.screen },
+      ...(dpr !== 1 ? { dpr } : {}), scale: { ...DEFAULT_SCALE }, start: "", scenes: [],
+    };
+    variants.push(v);
+    madeDevices.add(id);
+    return id;
+  }
+}
+
+/**
+ * The scene key of the row a place was drawn on: a scene, a return made a scene, a fragment, a scene of the scenario.
+ *
+ * @param m - The model.
+ * @param owner - The stable key of the row: `scene@<frame>`, `visit:<i>`, `element:<frame>`, `existing:<key>`.
+ * @returns The key `new:<i>`, `frag:<frame>`, `existing:<key>`, or null.
+ */
+function rowKeyOf(m: ImportModel, owner: string): string | null {
+  const { roles } = m.analysis;
+  const row = rowOf(roles, owner);
+  if (row.startsWith("scene:")) return `new:${row.slice(6)}`;
+  if (row.startsWith("element:")) return `frag:${row.slice(8)}`;
+  if (row.startsWith("existing:")) return row;
+  if (row.startsWith("visit:") && m.finalVisit === Number(row.slice(6))) return `new:${roles.scenes.length}`;
+  return null;
+}

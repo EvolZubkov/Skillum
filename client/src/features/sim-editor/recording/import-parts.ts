@@ -60,16 +60,17 @@ export interface PartNode {
   rows: string[];
 }
 
+/** The devices of the scenario: of the one imported into, or of a new one. */
+const modelDevices = (m: ImportModel) => m.target?.scenario.devices ?? m.devices ?? [];
+
 /** The name of a device of the plan or the scenario by key. */
 function deviceName(m: ImportModel, plan: ImportPlan, key: string): string {
-  return plan.devices.find((d) => d.key === key)?.name
-    ?? m.target?.scenario.devices.find((d) => d.id === key)?.name ?? key;
+  return plan.devices.find((d) => d.key === key)?.name ?? modelDevices(m).find((d) => d.id === key)?.name ?? key;
 }
 
 /** The size of a device of the plan or the scenario by key. */
 function deviceScreen(m: ImportModel, plan: ImportPlan, key: string): { w: number; h: number } | null {
-  return plan.devices.find((d) => d.key === key)?.screen
-    ?? m.target?.scenario.devices.find((d) => d.id === key)?.scene ?? null;
+  return plan.devices.find((d) => d.key === key)?.screen ?? modelDevices(m).find((d) => d.id === key)?.scene ?? null;
 }
 
 /**
@@ -190,7 +191,7 @@ export function partOptions(m: ImportModel, plan: ImportPlan, index: number): Pa
   const same = (a: { w: number; h: number }) => Math.abs(a.w - screen.w) <= 1 && Math.abs(a.h - screen.h) <= 1;
   // The devices to go into: those of the scenario and the new ones of the other parts.
   const devices = [
-    ...(m.target?.scenario.devices ?? []).map((d) => ({ key: d.id, name: d.name, screen: d.scene })),
+    ...modelDevices(m).map((d) => ({ key: d.id, name: d.name, screen: d.scene })),
     ...plan.devices.filter((d) => d.existing === null && d.key !== `new:${index}`)
       .map((d) => ({ key: d.key, name: d.name, screen: d.screen })),
   ];

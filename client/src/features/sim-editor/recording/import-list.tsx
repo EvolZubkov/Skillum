@@ -9,13 +9,15 @@
  * follows from the order and returns the order of the recording. Task Р16 (cards 19.11, 19.34, 19.36, 19.37): the tags
  * «сам · N с», «после паузы», «автодополнение», the row of a return made the final, the line of a pause of the
  * recording after the row it began on. Task Р17 (cards 19.44, 19.46): the rows grouped under the parts of the
- * recording, each part with the device its frames go into.
+ * recording, each part with the device its frames go into. Task Р18 (cards 19.47, 19.48): during the upload of the
+ * frames a row shows only where its frame is.
  */
 import { useState, type DragEvent, type MouseEvent } from "react";
 import { IconButton, Tag } from "@skillum/ui-kit";
 import { CommitInput } from "../inspector/fields";
 import { Icon } from "../window/icons";
 import { ROLE_TEXT, type TreeRow } from "./import-rows";
+import type { UploadTag } from "./import-upload-view";
 
 /** Props of {@link RowTree}. */
 export interface RowTreeProps {
@@ -45,6 +47,8 @@ export interface RowTreeProps {
   /** The selected part, or null. */
   selectedPart?: number | null;
   onPart?: (index: number) => void;
+  /** During the upload of the frames (task Р18, cards 19.47, 19.48): the tag of each frame replaces the others. */
+  upload?: ReadonlyMap<number, UploadTag> | null;
 }
 
 /** The marks of a row: the start, the final, the frame used in the scene, a moved row. */
@@ -83,7 +87,11 @@ function Marks({ row }: { row: TreeRow }) {
  * The tags of a row: how its frame came or what it is (cards 19.11, 19.36, 19.37), the role of a frame that is no
  * scene, «посещений N» of a row visited several times.
  */
-function RowTags({ row }: { row: TreeRow }) {
+function RowTags({ row, upload }: { row: TreeRow; upload?: ReadonlyMap<number, UploadTag> | null }) {
+  if (upload) {
+    const t = row.frame ? upload.get(row.frame) : undefined;
+    return t ? <Tag size="s" tone={t.tone}>{t.text}</Tag> : null;
+  }
   const tagged = row.role !== "scene" && row.role !== "visit";
   return (
     <>
@@ -187,7 +195,7 @@ export function RowTree(p: RowTreeProps) {
             )}
           </span>
           <Marks row={r} />
-          <RowTags row={r} />
+          <RowTags row={r} upload={p.upload} />
           {sel && r.key === p.selected && (
             <>
               <span

@@ -18,12 +18,13 @@ import {
   SquareTerminal, Database, Terminal, Workflow, Layers2, KeyRound, PenLine, Eraser, Text as TextIcon, CornerDownLeft, SquarePlus,
   Braces, Brackets, Highlighter, OctagonX, Moon, Sun, SunMoon, ScanEye,
   ArrowDownUp, ArrowLeftRight, ArrowUpToLine, ArrowLeftToLine, UnfoldVertical, UnfoldHorizontal, Film, PanelLeftOpen,
-  ArrowUpDown, ZoomIn, Mouse, Timer, CirclePause,
+  ArrowUpDown, ZoomIn, Mouse, Timer, CirclePause, RotateCw,
   type LucideProps,
 } from "lucide-react";
 
 const ICONS: Record<string, ComponentType<LucideProps>> = {
   "arrow-up-down": ArrowUpDown, "zoom-in": ZoomIn, mouse: Mouse, timer: Timer, "circle-pause": CirclePause,
+  "rotate-cw": RotateCw,
   moon: Moon, sun: Sun, "sun-moon": SunMoon, "scan-eye": ScanEye,
   "grip-vertical": GripVertical, "user-pen": UserPen, "align-start-vertical": AlignStartVertical,
   "align-center-vertical": AlignCenterVertical, "align-end-vertical": AlignEndVertical, "align-start-horizontal": AlignStartHorizontal,

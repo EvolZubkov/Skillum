@@ -14,11 +14,11 @@
  *   end of the stage the author picks, by default the stage of the last scene of the device.
  */
 import { boundsOf } from "@shared/sim/geometry";
-import type { Effect, Reactions, Scenario, Scene, Variant } from "@shared/sim/contract";
+import type { Reactions, Scenario, Scene, Variant } from "@shared/sim/contract";
 import { BACKGROUND_ELEMENT_ID } from "../document/commands";
 import { decodeInBrowser, type FrameDecoder } from "./analyse";
 import { fingerprint, type Pixels } from "./compare";
-import type { ExistingScenario } from "./plan";
+import type { ExistingDevice, ExistingScenario } from "./plan";
 import type { ExistingScene, ScenarioZone } from "./roles";
 
 /** The scenario a recording is imported into. */
@@ -38,9 +38,10 @@ export function sceneImage(scene: Scene): string | null {
   return scene.elements?.find((e) => e.id === BACKGROUND_ELEMENT_ID)?.media ?? null;
 }
 
-/** The first scene an effect list leads to, or null. */
-function gotoOf(effects: readonly Effect[] | undefined): string | null {
-  for (const e of effects ?? []) if ("goto" in e) return e.goto;
+/** The first scene reactions lead to without a condition: «Иначе» or the branch without one; null — none. */
+function gotoOf(r: Reactions): string | null {
+  const open = r.branches?.find((b) => b.when === undefined)?.effects ?? r.otherwise;
+  for (const e of open ?? []) if ("goto" in e) return e.goto;
   return null;
 }
 
@@ -79,6 +80,16 @@ export function importTarget(s: Scenario): ImportTarget | null {
     variants: s.variants,
     media: new Map(s.media.map((m) => [m.id, m.file])),
   };
+}
+
+/**
+ * The devices of a new scenario (task Р18): the empty device it starts with takes the frames of its screen.
+ *
+ * @param s - The scenario of the editor.
+ * @returns The devices.
+ */
+export function newScenarioDevices(s: Scenario): ExistingDevice[] {
+  return s.variants.map((v) => ({ id: v.id, name: v.title, scene: { ...v.screen } }));
 }
 
 /**
@@ -161,7 +172,7 @@ export async function existingScenes(
         id: z.id,
         name: z.title?.trim() || z.id,
         rect: { x: Math.round(b.x * k), y: Math.round(b.y * k), w: Math.round(b.w * k), h: Math.round(b.h * k) },
-        goto: gotoOf(z.otherwise),
+        goto: gotoOf(z),
       };
     });
     out.push({ key: scene.id, print: fingerprint(got), pixels: async () => got, zones });

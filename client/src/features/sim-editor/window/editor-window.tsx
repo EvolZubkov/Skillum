@@ -150,7 +150,8 @@ import { browserSystem, useRecorder } from "../recording/recorder-files";
 import { imagesOnly, startDrop, useRecordingEntry } from "../recording/use-recording-entry";
 import { useRecordingImport } from "../recording/use-recording-import";
 import { ImportWindow, ParsingDialog } from "../recording/import-window";
-import { importTarget } from "../recording/import-target";
+import { importTarget, newScenarioDevices } from "../recording/import-target";
+import { applyImport } from "../recording/import-apply";
 import {
   RecorderDialog, RecordingInput, RecordingRefusalDialog, RecordingStartCard,
 } from "../recording/recording-entry-view";
@@ -679,6 +680,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   // The analysis of the opened recording and the import window (task Р14).
   const recTarget = useMemo(() => importTarget(present), [present]);
   const recImport = useRecordingImport(recEntry.opened, recEntry.closeOpened, recTarget);
+  const recDevices = useMemo(() => (recTarget ? undefined : newScenarioDevices(present)), [recTarget, present]);
   const recorder = useRecorder();
   const system = useMemo(() => browserSystem(), []);
   const [recorderOpen, setRecorderOpen] = useState(false);
@@ -4314,7 +4316,18 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           file={recImport.phase.file}
           analysis={recImport.phase.analysis}
           target={recImport.phase.target}
+          devices={recDevices}
           onClose={recImport.close}
+          onImport={(ready) => {
+            // The whole import is one edit (task Р18): Ctrl+Z takes it back with its gallery folder.
+            const s = stRef.current;
+            const r = applyImport(s.history.present, { ...ready, serial: s.sceneSerial });
+            apply("Импорт записи прохода", () => r.scenario,
+              r.scene ? { kind: "scene", device: r.device, scene: r.scene } : undefined);
+            dispatch({ type: "marks", marks: [...s.marks, ...r.marks] });
+            setView("scene");
+            recImport.close();
+          }}
         />
       )}
       <SaveDialogs save={save} onPickFile={() => fileInput.current?.click()} />

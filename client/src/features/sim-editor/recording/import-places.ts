@@ -91,7 +91,7 @@ export const zoneNumber = (plan: ImportPlan, zone: number) => plan.zones.indexOf
 /** The name of a place the author drew: «Поле N» after the fields of the plan. */
 function addedFieldName(plan: ImportPlan, added: readonly AddedPlace[], id: number): string {
   const k = added.filter((p) => p.kind === "field").findIndex((p) => p.id === id);
-  return `Поле ${plan.fields.length + k + 1}`;
+  return `Поле ${plan.fieldBase + plan.fields.length + k + 1}`;
 }
 
 /**

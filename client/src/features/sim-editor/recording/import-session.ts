@@ -24,7 +24,9 @@
 import type { Analysis } from "./analyse";
 import { NameBook, nameOrTemplate } from "./names";
 import type { ImportTarget } from "./import-target";
-import { buildPlan, defaultRows, type FinalMark, type ImportPlan, type PartChoice } from "./plan";
+import {
+  buildPlan, defaultRows, type ExistingDevice, type FinalMark, type ImportPlan, type PartChoice,
+} from "./plan";
 import type { Rect } from "./compare";
 import type { FrameRole, RoleChoice, Roles, SceneKey } from "./roles";
 
@@ -128,6 +130,8 @@ export interface ImportModel {
   finalVisit?: number | null;
   /** The scenario the recording goes into (task Р17); absent — a new scenario. */
   target?: ImportTarget | null;
+  /** The devices of a new scenario (task Р18): the frames of their screen go into them. */
+  devices?: readonly ExistingDevice[];
 }
 
 /**
@@ -471,7 +475,7 @@ export function planOf(
   const finalMark = s.final ? finalMarkOf(m, s.final) : null;
   return buildPlan({
     rec, passage, roles, actions, names: m.names, dpr, own, rows, removedZones, zoneRects, added, finalMark,
-    existing: m.target?.scenario, parts: s.parts,
+    existing: m.target?.scenario, devices: m.target ? undefined : m.devices, parts: s.parts,
   });
 }
 

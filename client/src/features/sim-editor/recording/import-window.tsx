@@ -25,8 +25,14 @@
  *   in the list, its «Куда лягут кадры»; the scale of a Wayland recording in the strip; «Этап новых сцен» on an import
  *   into a scenario.
  *
- * A change of a role goes to the analysis again (`reanalyse`), the frame used in a scene is set at once. The import
- * itself is task Р18: «Импортировать» is unavailable until then.
+ * - **Import** (task Р18, cards 19.47, 19.48): «Импортировать» uploads the frames one request each (`./import-upload`);
+ *   the list shows where each frame is, the properties of the selected one what became of it, the progress stands
+ *   where the summary stood. The window is read-only meanwhile. A failure of the server stops it: «Повторить» goes on
+ *   from the frame, «Отменить загрузку» returns to the window with every edit kept. After the last frame the editor
+ *   makes the scenario in one edit (`./import-apply`).
+ *
+ * A change of a role goes to the analysis again (`reanalyse`), the frame used in a scene is set at once;
+ * «Импортировать» waits for it.
  */
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Button, IconButton, ModalDialog, ProgressBar, Tag, Text } from "@skillum/ui-kit";
@@ -35,7 +41,14 @@ import { item, type MenuCommand, type PopupEntry } from "../window/menus";
 import { PopupMenu } from "../window/popup-menu";
 import { leftText, progressLine, reanalyse, stageLine, type Analysis } from "./analyse";
 import type { Difference, Rect } from "./compare";
-import { CompareView } from "./import-center";
+import type { ApplyInput } from "./import-apply";
+import { CompareView, FrameView } from "./import-center";
+import {
+  browserFrameCodec, framesToUpload, prepareFrame, runUpload, startUpload, uploadDone, type UploadDeps,
+  type UploadState,
+} from "./import-upload";
+import { UploadPanel, UploadProgress, uploadTags } from "./import-upload-view";
+import { storeMedia } from "../start/start-view";
 import { Banners, PartPanel, ScaleLine, StageField } from "./import-device";
 import {
   choiceOfOption,
@@ -119,7 +132,7 @@ import {
   Visits,
 } from "./import-side";
 import { NameBook } from "./names";
-import { screenOf, summaryLines, type PartChoice } from "./plan";
+import { screenOf, summaryLines, type ExistingDevice, type PartChoice } from "./plan";
 import { useFrameImages, type ImportPhase } from "./use-recording-import";
 
 /** The width of the browser window under which the list folds to a rail (card 19.7, decided 2026-12-25). */
@@ -230,9 +243,18 @@ export interface ImportWindowProps {
   analysis: Analysis;
   /** The scenario the recording goes into, or null for a new one. */
   target?: ImportTarget | null;
+  /** The devices of a new scenario: the frames of their screen go into them. */
+  devices?: readonly ExistingDevice[];
   /** Closes the window without a trace. */
   onClose: () => void;
+  /** Every frame stored: the editor makes the scenario (task Р18). */
+  onImport?: (input: ImportReady) => void;
+  /** Preparing and storing the frames: the browser's and the server's by default. */
+  uploadDeps?: Partial<Pick<UploadDeps, "prepare" | "store" | "timeoutMs">>;
 }
+
+/** What the window hands over once the frames are stored. */
+export type ImportReady = Omit<ApplyInput, "serial"> & { upload: UploadState };
 
 /**
  * The window «Импорт записи прохода» (cards 19.6–19.8, 19.19–19.23, 19.26, 19.31, 19.35, 19.40, 19.41) and its question
@@ -241,9 +263,13 @@ export interface ImportWindowProps {
  * @param p - The file, the analysis and the close.
  * @returns The window.
  */
-export function ImportWindow({ file, analysis: first, target = null, onClose }: ImportWindowProps) {
+export function ImportWindow(props: ImportWindowProps) {
+  const { file, analysis: first, target = null, devices, onClose, onImport, uploadDeps } = props;
   const names = useMemo(() => new NameBook(), []);
-  const baseModel = useMemo<ImportModel>(() => ({ analysis: first, names, target }), [first, names, target]);
+  const baseModel = useMemo<ImportModel>(
+    () => ({ analysis: first, names, target, devices }),
+    [first, names, target, devices],
+  );
   const [analysis, setAnalysis] = useState(first);
   const [session, dispatch] = useReducer(sessionReducer, null, () => initialSession(firstRow(baseModel)));
   const effective = useMemo(
@@ -252,8 +278,8 @@ export function ImportWindow({ file, analysis: first, target = null, onClose }: 
   );
   const finalVisit = session.final?.kind === "visit" ? session.final.visit : null;
   const model = useMemo<ImportModel>(
-    () => ({ analysis: effective, names, finalVisit, target }),
-    [effective, names, finalVisit, target],
+    () => ({ analysis: effective, names, finalVisit, target, devices }),
+    [effective, names, finalVisit, target, devices],
   );
   const plan = useMemo(() => planOf(model, session), [model, session]);
   // The final the rule gives, named by the way back from the author's one.
@@ -279,6 +305,10 @@ export function ImportWindow({ file, analysis: first, target = null, onClose }: 
   const [partSel, setPartSel] = useState<number | null>(null);
   const dragged = useRef<string[]>([]);
   const seq = useRef(0);
+  // The upload of the frames (task Р18): its state, the frames stored by the attempts before, the cancel.
+  const [upload, setUpload] = useState<UploadState | null>(null);
+  const stored = useRef<UploadState | null>(null);
+  const halted = useRef(false);
 
   // A change of a role or of the scale goes to the analysis again; the latest change wins. Another scale is another
   // screen: the frames are compared with the scenes of the device of that screen.
@@ -309,6 +339,37 @@ export function ImportWindow({ file, analysis: first, target = null, onClose }: 
   const chosen = current ? [current.key, ...extra] : [];
 
   const requestClose = () => (hasEdits(edits) ? setConfirm(true) : onClose());
+  // The analysis catches up with a change of roles or of the scale: the plan waits for it.
+  const pending = !sameChoices(session.choices, analysis.choices) || (session.dpr ?? first.dpr) !== analysis.dpr;
+  /** «Импортировать», «Повторить»: the frames not yet stored go to the library, then the editor makes the scenario. */
+  const runImport = async () => {
+    const frozen = { model, session, plan };
+    const order = analysis.passage.visits.filter((v) => v.first).map((v) => v.frame);
+    const start = startUpload(framesToUpload(plan, order), stored.current);
+    halted.current = false;
+    setUpload(start);
+    const byId = new Map(analysis.rec.frames.map((f) => [f.id, f]));
+    const end = await runUpload(start, {
+      read: async (f) => {
+        const r = byId.get(f);
+        const got = r ? await analysis.archive.frame(r.file) : null;
+        return got?.ok ? got.bytes : null;
+      },
+      prepare: uploadDeps?.prepare ?? ((f, bytes) => prepareFrame(f, bytes, browserFrameCodec)),
+      store: uploadDeps?.store ?? ((f) => storeMedia(f)),
+      timeoutMs: uploadDeps?.timeoutMs,
+      cancelled: () => halted.current,
+    }, (s) => { if (!halted.current) setUpload(s); });
+    stored.current = end;
+    if (halted.current) return;
+    setUpload(end);
+    if (uploadDone(end)) onImport?.({ ...frozen, stored: end.stored, upload: end });
+  };
+  /** «Отменить загрузку»: back to the window, every edit and every frame stored kept. */
+  const haltUpload = () => {
+    halted.current = true;
+    setUpload(null);
+  };
   const select = (row: string, mode: "one" | "toggle" | "range" = "one") => {
     dispatch({ type: "select", row, mode, visible: visible.map((r) => r.key) });
     setPicked(null);
@@ -398,6 +459,8 @@ export function ImportWindow({ file, analysis: first, target = null, onClose }: 
       // A select of the properties open: its own keys.
       if (document.querySelector(".ou-select__menu")) return;
       const stop = () => { e.preventDefault(); e.stopPropagation(); };
+      // During the upload the window is read-only: only ↑↓ walk the rows.
+      if (upload && e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
       if (e.key === "Escape" && (tool || pickedKey)) {
         stop();
         if (tool) setTool(null);
@@ -539,6 +602,20 @@ export function ImportWindow({ file, analysis: first, target = null, onClose }: 
     }
   };
   const side = (() => {
+    if (upload && current && !part) {
+      const own = visitScene(model, plan, current);
+      const head = { ...rowHead(model, current, all, visit), ...(own ? { title: own.title } : {}) };
+      return {
+        props: (
+          <div className="ou-stack ou-stack--gap-4">
+            <Head head={head} path />
+            <UploadPanel upload={upload} frame={frameId} />
+          </div>
+        ),
+        visits: null,
+        scene: null,
+      };
+    }
     if (part) {
       const c = part.choice;
       return {
@@ -698,7 +775,7 @@ export function ImportWindow({ file, analysis: first, target = null, onClose }: 
     <>
       <ModalDialog
         open
-        onClose={requestClose}
+        onClose={upload ? haltUpload : requestClose}
         closeOnEsc={false}
         closeOnBackdrop={false}
         size="xl"
@@ -710,15 +787,35 @@ export function ImportWindow({ file, analysis: first, target = null, onClose }: 
         footerAlign="between"
         footer={(
           <>
-            <div className="ou-stack ou-stack--gap-0">
-              {summaryLines(plan, analysis.rec.name).map((l) => (
-                <Text key={l} variant="body-s" tone="muted">{l}</Text>
-              ))}
-            </div>
-            <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
-              <Button variant="secondary" onClick={requestClose}>Отмена</Button>
-              <Button variant="primary" leadingIcon={<Icon name="check" />} disabled>Импортировать</Button>
-            </div>
+            {upload ? <UploadProgress upload={upload} /> : (
+              <div className="ou-stack ou-stack--gap-0">
+                {summaryLines(plan, analysis.rec.name).map((l) => (
+                  <Text key={l} variant="body-s" tone="muted">{l}</Text>
+                ))}
+              </div>
+            )}
+            {upload ? (
+              <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
+                <Button variant="secondary" onClick={haltUpload}>Отменить загрузку</Button>
+                {upload.error && (
+                  <Button variant="primary" leadingIcon={<Icon name="rotate-cw" />} onClick={() => void runImport()}>
+                    Повторить
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
+                <Button variant="secondary" onClick={requestClose}>Отмена</Button>
+                <Button
+                  variant="primary"
+                  leadingIcon={<Icon name="check" />}
+                  disabled={pending || plan.scenes.length + plan.zones.length + plan.keys.length === 0}
+                  onClick={() => void runImport()}
+                >
+                  Импортировать
+                </Button>
+              </div>
+            )}
           </>
         )}
       >
@@ -778,10 +875,10 @@ export function ImportWindow({ file, analysis: first, target = null, onClose }: 
                   nameOf={nameOf}
                   onSelect={select}
                   onFold={(row, open) => dispatch({ type: "fold", row, open })}
-                  onMenu={(row, at) => setMenu({ row, at })}
-                  onRename={setRenaming}
+                  onMenu={(row, at) => { if (!upload) setMenu({ row, at }); }}
+                  onRename={(row) => { if (!upload) setRenaming(row); }}
                   onCommitName={commitName}
-                  onDrop={drop}
+                  onDrop={(row, after) => { if (!upload) drop(row, after); }}
                   onDragStart={(row) => {
                     const movable = (k: string) => all.find((r) => r.key === k)?.fixed === null;
                     dragged.current = chosen.includes(row) ? chosen.filter(movable) : [row];
@@ -790,10 +887,13 @@ export function ImportWindow({ file, analysis: first, target = null, onClose }: 
                   parts={parts}
                   selectedPart={part ? part.index : null}
                   onPart={(i) => { setPartSel(i); setPicked(null); setTool(null); }}
+                  upload={upload ? uploadTags(model, upload) : null}
                 />
               </div>
               <div className="tb-simed-recimport__frame">
-                {compare ? (
+                {upload ? (
+                  frame && <FrameView frame={frame} url={image(frame.id)} dim={false} />
+                ) : compare ? (
                   <CompareView
                     image={imageFrame!}
                     frame={frame!}

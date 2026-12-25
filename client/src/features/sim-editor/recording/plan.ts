@@ -10,7 +10,8 @@
  *   A later part that fits nothing is fitted into the device of the first part with margins, so the transition between
  *   the parts stays; the first part that fits nothing gets a new device. The author may choose for each part: a new
  *   device with its name, fit into a device (with margins or cropped), or skip the part. A transition between two
- *   devices is impossible: it goes to the report.
+ *   devices is impossible: it goes to the report. A new scenario has its devices too (task Р18): the empty device it
+ *   starts with takes the frames of its screen.
  * - **Zones of the scenario** (decision 6, card 19.42): a click on a zone of a scene of the scenario gives no new zone,
  *   only a milestone; a recorded transition the reaction of the zone does not make goes to the report.
  * - **Rows** (cards 19.40, 19.41): the start, the final and the order of the milestones follow the order of the rows
@@ -89,6 +90,8 @@ export interface PlanInput {
   finalMark?: FinalMark | null;
   /** The scenario the recording goes into; a new scenario when omitted. */
   existing?: ExistingScenario;
+  /** The devices of a new scenario (task Р18): a part with the same screen goes into one of them. */
+  devices?: readonly ExistingDevice[];
   /** Draft zones the author deleted, by index (card 19.18). */
   removedZones?: ReadonlySet<number>;
   /** Fitted frames of draft zones, by index: a click left outside its frame gets a zone of its own (card 19.13). */
@@ -240,6 +243,8 @@ export interface ImportPlan {
   zones: number[];
   keys: number[];
   fields: { index: number; name: string }[];
+  /** The fields the scenario has: the new ones are numbered after them. */
+  fieldBase: number;
   operation: { name: string } | null;
   goal: GoalCheck[];
   route: { name: string; steps: Step[] } | null;
@@ -487,6 +492,7 @@ export function buildPlan(input: PlanInput): ImportPlan {
     zones,
     keys,
     fields,
+    fieldBase,
     operation,
     goal,
     route,
@@ -595,10 +601,11 @@ export function buildPlan(input: PlanInput): ImportPlan {
     const planned: PlannedPart[] = [];
     const fits = (a: { w: number; h: number }, b: { w: number; h: number }) =>
       Math.abs(a.w - b.w) <= 1 && Math.abs(a.h - b.h) <= 1;
+    const scenarioDevices = existing?.devices ?? input.devices ?? [];
     const deviceOf = (key: string): PlannedDevice | null => {
       const known = out.find((d) => d.key === key);
       if (known) return known;
-      const d = existing?.devices.find((x) => x.id === key);
+      const d = scenarioDevices.find((x) => x.id === key);
       if (!d) return null;
       const made: PlannedDevice = { key, screen: d.scene, parts: [], existing: d.id, name: d.name, fit: [] };
       out.push(made);
@@ -631,7 +638,7 @@ export function buildPlan(input: PlanInput): ImportPlan {
         continue;
       }
       // The default.
-      const match = existing?.devices.find((d) => fits(d.scene, screen));
+      const match = scenarioDevices.find((d) => fits(d.scene, screen));
       const same = match ? deviceOf(match.id) : out.find((d) => fits(d.screen, screen)) ?? null;
       if (same) {
         same.parts.push(p.index);

@@ -394,7 +394,7 @@ describe("окно «Импорт записи прохода»", () => {
     expect(within(d).getByRole("heading", { name: "Кадр 1" })).toBeTruthy();
     expect(within(d).getByText("Старт — первая сцена записи")).toBeTruthy();
     expect(within(d).getByText(/^Будет создано: сцен 4, зон 5/)).toBeTruthy();
-    expect((within(d).getByRole("button", { name: "Импортировать" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(d).getByRole("button", { name: "Импортировать" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("↑↓ — соседняя строка; название из заголовка окна; закрыть с правкой — вопрос", () => {

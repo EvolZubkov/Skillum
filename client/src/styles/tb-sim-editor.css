@@ -311,6 +311,8 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 .tb-simed-recdot { position: absolute; top: calc(-1 * var(--ou-space-1)); left: calc(-1 * var(--ou-space-1)); width: var(--ou-space-2); height: var(--ou-space-2); border-radius: var(--ou-radius-pill); background: var(--ou-warning-default); box-shadow: 0 0 0 1px var(--ou-bg-elevated); }
 /* Р17: the scale of a Wayland recording in the strip — as wide as «175 %» needs, not the default width of a select. */
 .tb-simed-recscale { --ou-select-min-width: 120px; }
+/* The progress of the upload of the frames where the summary stands (task Р18, cards 19.47, 19.48). */
+.tb-simed-recprogress { width: 360px; }
 /* A pause of the recording in the list: a line between rows, not a frame. */
 .ou-tree__node.tb-simed-recpause > .ou-tree__row { color: var(--ou-fg-muted); cursor: default; }
 .tb-simed-recimg { inset: 0; width: 100%; height: 100%; }
