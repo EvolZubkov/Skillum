@@ -54,7 +54,6 @@ export const ACCEPTED = Object.freeze({
   'field-commit': '2026-12-12', // 6.7
   'reactions-choice': '2026-12-12', // 6.8
   'reactions-hover': '2026-12-12', // 6.9
-  'end-finish': '2026-12-12', // 6.10
   'end': '2026-12-12', // 6.11
   'end-cond': '2026-12-12', // 6.12
   'reactions-op': '2026-12-12', // 6.13
@@ -69,7 +68,6 @@ export const ACCEPTED = Object.freeze({
   'menu-context': '2026-12-12', // 7.8
   'menu-frame-edit': '2026-12-12', // 7.9
   'goal-check': '2026-12-12', // 8.4
-  'research': '2026-12-12', // 8.5
   'stage': '2026-12-12', // 8.6
   'look': '2026-12-12', // 8.7
   'look-pick': '2026-12-12', // 8.8
@@ -120,7 +118,6 @@ export const ACCEPTED = Object.freeze({
   'run': '2026-12-12', // 11.2
   'run-done': '2026-12-12', // 11.3
   'run-axes': '2026-12-12', // 11.4
-  'run-research': '2026-12-12', // 11.5
   'route-record': '2026-12-12', // 11.6
   'run-context': '2026-12-12', // 11.7
   'images-open': '2026-12-12', // 12.1
@@ -153,7 +150,6 @@ export const ACCEPTED = Object.freeze({
   'library-folder-synced': '2026-12-13', // 12.20
   'load-confirm': '2026-12-12', // 13.9
   'load-error': '2026-12-12', // 13.10
-  'scenario': '2026-12-12', // 8.1
   'scene-ms-fail': '2026-12-12', // 10.19
   'save-revert': '2026-12-12', // 13.5
   'empty': '2026-12-12', // 2.1
@@ -162,8 +158,6 @@ export const ACCEPTED = Object.freeze({
   'tree-menu-element': '2026-12-12', // 3.14
   'keys-help': '2026-12-12', // 3.18
   'canvas-menu-element': '2026-12-12', // 4.15
-  'scenario-settings': '2026-12-12', // 8.2
-  'scenario-settings-research': '2026-12-12', // 8.3
   'canvas-marquee': '2026-12-13', // 4.16
   'canvas-menu-insert': '2026-12-13', // 4.17
   'insert-gallery': '2026-12-13', // 4.18
@@ -204,4 +198,66 @@ export const ACCEPTED = Object.freeze({
   'fragment-mark': '2026-12-22', // 12.15
   'fragment-polygon': '2026-12-22', // 12.27
   'fragment-mark-size': '2026-12-22', // 12.28
+  'scenario': '2026-12-25', // 8.1
+  'scenario-settings': '2026-12-25', // 8.2
+  'scenario-settings-research': '2026-12-25', // 8.3
+  'research': '2026-12-25', // 8.5
+  'stage-delete': '2026-12-25', // 8.19
+  'research-finale-new': '2026-12-25', // 8.20
+  'toolbar-narrow': '2026-12-25', // 3.25
+  'toolbar-narrow-map': '2026-12-25', // 3.26
+  'toolbar-narrow-1280': '2026-12-25', // 3.27
+  'toolbar-more': '2026-12-25', // 3.28
+  'run-research': '2026-12-25', // 11.5
+  'end-finish': '2026-12-25', // 6.10
+  'scene-exit-drag': '2026-12-25', // 6.18
+  'focus-order-clicks': '2026-12-25', // 7.11
+  'menu-context-object': '2026-12-25', // 7.12
+  'device-custom': '2026-12-25', // 9.11
+  'map-transitions': '2026-12-25', // 10.31
+  'map-transitions-scene': '2026-12-25', // 10.32
+  'map-transitions-sel': '2026-12-25', // 10.33
+  'scene-ms-transitions': '2026-12-25', // 10.34
+  'map-transitions-filter': '2026-12-25', // 10.35
+  'map-transitions-filtered': '2026-12-25', // 10.36
+  'map-transitions-check': '2026-12-25', // 10.37
+  'map-mini-narrow': '2026-12-25', // 10.38
+  'scroll-paste-long': '2026-12-25', // 18.1
+  'scroll-element': '2026-12-25', // 18.2
+  'scroll-zone': '2026-12-25', // 18.4
+  'scroll-element-short': '2026-12-25', // 18.3
+  'scroll-panorama': '2026-12-25', // 18.5
+  'scroll-stitch-pick': '2026-12-25', // 18.6
+  'scroll-stitch-problem': '2026-12-25', // 18.8
+  'scroll-tiles': '2026-12-25', // 18.9
+  'scroll-stitch-order': '2026-12-25', // 18.15
+  'scene-ms-scroll': '2026-12-25', // 18.14
+  'run-scroll-hint': '2026-12-25', // 18.13
+  'run-scroll': '2026-12-25', // 18.12
+  'scroll-checks': '2026-12-25', // 18.11
+  'scroll-context': '2026-12-25', // 18.10
+  'scroll-stitch': '2026-12-25', // 18.7
+  'consoles': '2026-12-25', // 17.1
+  'console-commands': '2026-12-25', // 17.2
+  'console-command': '2026-12-25', // 17.3
+  'console-subcommand': '2026-12-25', // 17.4
+  'console-pattern': '2026-12-25', // 17.5
+  'console-dict': '2026-12-25', // 17.7
+  'console-graph-route': '2026-12-25', // 17.14
+  'console-checks': '2026-12-25', // 17.16
+  'console-place': '2026-12-25', // 17.15
+  'run-console': '2026-12-25', // 17.18
+  'run-console-usage': '2026-12-25', // 17.19
+  'run-console-graph': '2026-12-25', // 17.17
+  'run-console-tab': '2026-12-25', // 17.21
+  'run-console-busy': '2026-12-25', // 17.22
+  'console-graph-route-ms': '2026-12-25', // 17.23
+  'run-console-ask': '2026-12-25', // 17.20
+  'console-ask': '2026-12-25', // 17.13
+  'console-print': '2026-12-25', // 17.12
+  'console-attr': '2026-12-25', // 17.11
+  'console-graph-here': '2026-12-25', // 17.10
+  'console-graph-edge': '2026-12-25', // 17.9
+  'console-dict-scope': '2026-12-25', // 17.8
+  'console-graph': '2026-12-25', // 17.6
 });

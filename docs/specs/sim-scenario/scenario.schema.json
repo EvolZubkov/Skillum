@@ -4,13 +4,13 @@
   "title": "Сценарий в информационной системе (контракт, версия 3)",
   "description": "Содержимое файла scenario.json. Описание и смысл — exchange-format.md рядом. Неизвестное поле — ошибка. Ссылки между объектами, геометрию и правила, которые схема не выражает, проверяет shared/sim/validate.ts.",
   "type": "object",
-  "required": ["format", "version", "kind", "meta", "media", "variants"],
+  "required": ["format", "version", "meta", "media", "variants"],
   "additionalProperties": false,
   "properties": {
     "$schema": {"type": "string"},
     "format": {"const": "skillum.sim-scenario"},
     "version": {"const": 3},
-    "kind": {"enum": ["control", "research"]},
+    "kind": {"enum": ["control", "research"], "description": "Устарело с шага П4б: поле хранимых файлов, не читается и не пишется. Оценивать ли прогон, решает тест; цель — goal."},
     "meta": {"$ref": "#/$defs/meta"},
     "settings": {"$ref": "#/$defs/settings"},
     "look": {"$ref": "#/$defs/look"},
@@ -25,13 +25,6 @@
     "stages": {"type": "array", "items": {"$ref": "#/$defs/stage"}},
     "variants": {"type": "array", "items": {"$ref": "#/$defs/variant"}, "minItems": 1}
   },
-  "allOf": [
-    {
-      "if": {"properties": {"kind": {"const": "control"}}},
-      "then": {"required": ["goal"]},
-      "else": {"not": {"anyOf": [{"required": ["goal"]}, {"required": ["operations"]}]}}
-    }
-  ],
   "$defs": {
     "id": {
       "type": "string",
@@ -103,7 +96,7 @@
           "properties": {"actions": {"type": "boolean"}, "errors": {"type": "boolean"}, "idle": {"type": "boolean"}},
           "additionalProperties": false
         },
-        "finishButton": {"type": "boolean", "description": "Только research: кнопка «Я закончил»."},
+        "finishButton": {"type": "boolean", "description": "Кнопка «Я закончил» у прогона без оценки: тест использует сценарий как симуляцию или у сценария нет цели."},
         "costs": {"$ref": "#/$defs/costs"},
         "otherRouteRating": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
         "minEfficiency": {
@@ -1225,6 +1218,7 @@
       "type": "object",
       "required": ["when"],
       "properties": {
+        "id": {"$ref": "#/$defs/id", "description": "Ключ проверки: по нему тест переопределяет вес и критичность. Нет — читатель ставит check-1, check-2… по порядку."},
         "title": {"type": "string"},
         "when": {"$ref": "#/$defs/when"},
         "critical": {"type": "boolean"},

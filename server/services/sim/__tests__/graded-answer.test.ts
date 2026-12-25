@@ -40,6 +40,26 @@ describe("ответ сценария, оцененный сервером", () 
     expect(run).toMatchObject({ route: { id: "menu" }, optimum: 8.5 });
   });
 
+  it("П4б: суд цели решает тест, а не присланный `judged`", () => {
+    const posted = playRun("success");
+    // A forged «not judged» does not turn a graded run into an observed one.
+    const forged = gradedSimAnswer(question, { ...posted, judged: false }, AXES);
+    expect(forged.answer).toMatchObject({ outcome: "success", judged: true });
+    expect(forged.consistent).toBe(true);
+    // The test uses the scenario as a simulation: the same protocol replays without a verdict, no axes.
+    const simulation = resolveSimScoring({ model: "axes", graded: false }, null, REFERENCE_SCENARIO.settings);
+    const observed = gradedSimAnswer(question, posted, simulation);
+    expect(observed.answer).toMatchObject({ judged: false });
+    expect((observed.answer as SimResult).axes).toBeUndefined();
+    expect(observed.consistent).toBe(false);
+  });
+
+  it("П4б: переопределение критичности проверки из оценки вопроса — сервер судит с ним", () => {
+    const strict = resolveSimScoring(null, { checks: { "check-4": { critical: true } } });
+    const run = gradedSimAnswer(question, playRun("partial"), strict);
+    expect(run.answer).toMatchObject({ outcome: "fail" });
+  });
+
   it("вопрос без сценария — присланный ответ без изменений", () => {
     const posted = playRun("success");
     expect(gradedSimAnswer({ id: "x", dataJson: {} }, posted, AXES)).toEqual({ answer: posted, consistent: true });

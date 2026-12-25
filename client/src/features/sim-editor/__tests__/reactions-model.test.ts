@@ -21,7 +21,7 @@ import {
 } from "../document/reactions";
 import { addKey, keysTaken, removeKey, setKeyProps } from "../document/keys";
 import {
-  addGoalCheck, addOperation, deleteOperation, moveGoalCheck, operationTitleError, removeGoalCheck, renameOperation,
+  addGoalCheck, addOperation, deleteOperation, moveGoalCheck, operationTitleError, removeGoalCheck, renameOperation, withCheckIds,
   setGoalCheck, setGoalCheckWhen,
 } from "../document/goal";
 import { referencesTo } from "../document/references";
@@ -436,8 +436,10 @@ describe("проверки цели", () => {
     let s = example();
     const r = addGoalCheck(s, [{ filled: ["num"] }])!;
     expect(r.index).toBe(3);
+    // Шаг П4б (П4б-9): новая проверка получает ключ, проверки без ключа — по месту при первой правке цели.
+    expect(r.scenario.goal!.checks.map((c) => c.id)).toEqual(["check-1", "check-2", "check-3", "check-4"]);
     s = setGoalCheck(r.scenario, 3, { title: "  ", critical: false, weight: 2 })!;
-    expect(s.goal!.checks[3]).toEqual({ when: { filled: ["num"] }, critical: false, weight: 2 });
+    expect(s.goal!.checks[3]).toEqual({ id: "check-4", when: { filled: ["num"] }, critical: false, weight: 2 });
     expect(setGoalCheck(s, 3, { weight: 0 })).toBeNull();
     s = setGoalCheck(s, 3, { critical: true })!;
     expect(s.goal!.checks[3]).not.toHaveProperty("critical");
@@ -445,8 +447,22 @@ describe("проверки цели", () => {
     expect(s.goal!.checks[3].when).toEqual({ any: [{ filled: ["num"] }, { field: "urgent", is: true }] });
     s = moveGoalCheck(s, 3, 0)!;
     expect(s.goal!.checks[0].weight).toBe(2);
+    // Перестановка сохраняет ключ: переопределение теста остаётся на своей проверке.
+    expect(s.goal!.checks.map((c) => c.id)).toEqual(["check-4", "check-1", "check-2", "check-3"]);
     s = removeGoalCheck(s, 0)!;
     expect(s.goal!.checks).toHaveLength(3);
+    expect(addGoalCheck(s, [{ filled: ["num"] }])!.scenario.goal!.checks[3].id).toBe("check-4");
+  });
+
+  it("шаг П4б: у сценария без цели первая проверка создаёт цель; окно открывает файл с ключами проверок", () => {
+    const s = example();
+    delete (s as Partial<Scenario>).goal;
+    const r = addGoalCheck(s, [{ filled: ["num"] }])!;
+    expect(r.scenario.goal).toEqual({ checks: [{ id: "check-1", when: { filled: ["num"] } }] });
+    const keyed = withCheckIds(example());
+    expect(keyed.goal!.checks.map((c) => c.id)).toEqual(["check-1", "check-2", "check-3"]);
+    expect(withCheckIds(keyed)).toBe(keyed);
+    expect(withCheckIds(s)).toBe(s);
   });
 });
 

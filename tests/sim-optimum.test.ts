@@ -32,7 +32,9 @@ function mini(scenes: Scene[], extra: {
     ...(extra.settings ? { settings: extra.settings } : {}),
     media: [],
     fields: extra.fields ?? [],
-    ...(kind === "control" ? { operations: extra.operations ?? [], goal: extra.goal ?? { checks: [] } } : {}),
+    // Step П4б: a scenario is judged by its goal, and a goal without checks is no goal; «control» here is a
+    // scenario with a goal — by default one check that always holds, so any finale passes it.
+    ...(kind === "control" ? { operations: extra.operations ?? [], goal: extra.goal ?? { checks: [{ when: { all: [] } }] } } : {}),
     variants: [{
       id: "d", title: "Монитор", preset: "custom", type: "desktop", screen: { w: 800, h: 600 },
       start: scenes[0].id, scenes, routes: extra.routes ?? [],

@@ -14,6 +14,8 @@ import { KEY_GROUPS } from "../keymap";
 import { orderProblems, stepProblem, whereLabel } from "../problems/where";
 import { placeOf, runBatch, sizeLabel, titleOf } from "../start/batch";
 import { openDocument, initialSelection } from "../window/editor-window";
+import { scenarioSummary } from "../window/statusbar";
+import { exampleFull } from "../../../../../tests/helpers/sim-example";
 
 const file = (name: string, size = 1000) => ({ name, size } as File);
 const ok = (f: File): PreparedImage => ({ ok: true, file: f, width: 1920, height: 1200, compressed: null });
@@ -108,6 +110,23 @@ describe("открытие документа", () => {
     const o = openDocument({ ...view, scenario: s });
     expect(o.staged?.moved).toBe(1);
     expect(o.scenario.variants[0].scenes[0].stage).toBe("st-1");
+  });
+
+  it("шаг П4б: хранимый файл открывается без вида и с ключами проверок цели, документ не правлен", () => {
+    const s = { ...exampleFull(), kind: "control" as const };
+    const o = openDocument({ ...view, scenario: s });
+    expect(o.scenario).not.toHaveProperty("kind");
+    expect(o.scenario.goal!.checks.map((c) => c.id)).toEqual(s.goal!.checks.map((_, i) => `check-${i + 1}`));
+    const st = initEditorState(o.scenario, { saved: true });
+    expect(st.history.present).toBe(st.baseline);
+  });
+});
+
+describe("строка состояния (шаг П4б)", () => {
+  it("вида сценария нет; у сценария без цели — «Без цели» первым", () => {
+    expect(scenarioSummary(true, "Монитор WUXGA", 4)).toBe("Монитор WUXGA · 4 сцены");
+    expect(scenarioSummary(false, "Монитор WUXGA", 4)).toBe("Без цели · Монитор WUXGA · 4 сцены");
+    expect(scenarioSummary(true, "Монитор WUXGA", 0)).toBe("Монитор WUXGA · сцен нет");
   });
 });
 

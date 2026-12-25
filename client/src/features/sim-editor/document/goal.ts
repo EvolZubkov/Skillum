@@ -10,8 +10,14 @@
  *
  * A goal check is a list of conditions of one level joined by «Все условия» or «Любое условие», an optional title,
  * the critical flag and a weight.
+ *
+ * Step П4б (decisions П4б-9, П4б-13): the goal belongs to any scenario — a scenario without one gets it with its
+ * first check. Every check carries a key, `id`: a test overrides the weight and the criticality of a check by it. A
+ * new check gets `check-N`; the checks of a stored file without ids get them by position at the first edit of the
+ * goal (and when the window opens the document, `withCheckIds`), so moving a check keeps its key.
  */
 import type { ConditionAtom, GoalCheck, OperationDef, Scenario } from "@shared/sim/contract";
+import { goalCheckId } from "@shared/sim/goal";
 import { atomsOf, goalWhenOf, type GoalJoin } from "./conditions";
 import { patchObject } from "./fields";
 import { maxSerial } from "./ids";
@@ -199,10 +205,36 @@ export function deleteOperation(s: Scenario, id: string): Scenario | null {
   return clearReferences({ ...s, operations: s.operations.filter((o) => o.id !== id) }, { kind: "operation", id });
 }
 
+/** The prefix of the key of a goal check (decision П4б-9). */
+const CHECK_PREFIX = "check-";
+
+/**
+ * The checks of the goal, each with its key: a check of a stored file without one gets `check-<position>`.
+ *
+ * @param checks - The checks.
+ * @returns The same list when every check has its key, else a keyed copy.
+ */
+function keyedChecks(checks: readonly GoalCheck[]): GoalCheck[] {
+  if (checks.every((c) => typeof c.id === "string" && c.id)) return checks as GoalCheck[];
+  return checks.map((c, i) => (typeof c.id === "string" && c.id ? c : { ...c, id: goalCheckId(c, i) }));
+}
+
+/**
+ * The document with a key on every goal check (decision П4б-9): the window opens a stored file with it, so the
+ * first save writes the keys a test already overrides by.
+ *
+ * @param s - The scenario.
+ * @returns The same scenario when nothing is missing.
+ */
+export function withCheckIds(s: Scenario): Scenario {
+  if (!s.goal) return s;
+  const checks = keyedChecks(s.goal.checks);
+  return checks === s.goal.checks ? s : { ...s, goal: { ...s.goal, checks } };
+}
+
 function withChecks(s: Scenario, fn: (checks: GoalCheck[]) => GoalCheck[] | null): Scenario | null {
-  if (!s.goal) return null;
-  const checks = fn(s.goal.checks.slice());
-  return checks && { ...s, goal: { ...s.goal, checks } };
+  const checks = fn(keyedChecks(s.goal?.checks ?? []).slice());
+  return checks && { ...s, goal: { ...(s.goal ?? {}), checks } };
 }
 
 /**
@@ -211,13 +243,14 @@ function withChecks(s: Scenario, fn: (checks: GoalCheck[]) => GoalCheck[] | null
  * @param s - The scenario.
  * @param atoms - Its conditions.
  * @param join - How they join.
- * @returns The new scenario and the index of the check, or `null` for a scenario without a goal.
+ * @returns The new scenario and the index of the check. A scenario without a goal gets one (step П4б).
  */
 export function addGoalCheck(s: Scenario, atoms: readonly ConditionAtom[], join: GoalJoin = "all"): { scenario: Scenario; index: number } | null {
   let index = -1;
   const scenario = withChecks(s, (checks) => {
     index = checks.length;
-    return [...checks, { when: goalWhenOf(atoms, join) }];
+    const id = `${CHECK_PREFIX}${maxSerial(checks.map((c) => c.id ?? ""), CHECK_PREFIX) + 1}`;
+    return [...checks, { id, when: goalWhenOf(atoms, join) }];
   });
   return scenario && { scenario, index };
 }

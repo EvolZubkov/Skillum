@@ -11,17 +11,22 @@
  * Pure and framework-free.
  */
 import type {
-  ConsoleDef, Device, FieldDef, FontDef, Goal, Look, MediaItem, MenuDef, OperationDef, Route, Scenario, ScenarioKind, ScenarioMeta, Scene,
+  ConsoleDef, Device, FieldDef, FontDef, Goal, Look, MediaItem, MenuDef, OperationDef, Route, Scenario, ScenarioMeta, Scene,
   Settings, Size, StageDef, Variant,
 } from "./contract";
 import { asScenario, ScenarioReadError, type ScenarioInput } from "./upgrade";
+import { scenarioHasGoal } from "./goal";
 
 /** The device type every scenario of this version is laid out for. */
 export const DEFAULT_DEVICE: Device = "desktop";
 
 /** A scenario flattened to one device. */
 export interface PlayableScenario {
-  kind: ScenarioKind;
+  /**
+   * Step П4б: the scenario has a goal (`scenarioHasGoal`) — what a graded run is judged by. Whether
+   * a run IS judged is the test's decision (`RunOptions.judged`); the stored `kind` is not read.
+   */
+  hasGoal: boolean;
   /** The type of the device. */
   device: Device;
   /** The id of the device (`variants[].id`). */
@@ -86,7 +91,7 @@ export function playable(input: ScenarioInput | PlayableScenario, deviceId?: str
   const known = byDevice?.get(variant.id);
   if (known) return known;
   const view: PlayableScenario = {
-    kind: scenario.kind,
+    hasGoal: scenarioHasGoal(scenario),
     device: variant.type,
     deviceId: variant.id,
     meta: scenario.meta,

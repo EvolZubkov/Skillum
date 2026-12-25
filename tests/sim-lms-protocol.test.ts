@@ -6,7 +6,8 @@
  * Цепочка целиком: пакет пишет входные события протокола кусками `sim_<id>_<n>`
  * (`resultsPage.js` + `shared/sim/protocol-codec`), разбор листа выгрузки склеивает их
  * (`shared/lms-export/parse.ts`), импорт повторяет протокол движком и получает тот же прогон, что
- * дала бы телеметрия (`server/services/sim/imported-run.ts`) — с теми же сценами и промахами.
+ * дала бы телеметрия (`server/services/sim/imported-run.ts`) — с теми же сценами и промахами. Шаг П4б: суд
+ * цели и переопределения проверок повтор берёт из оценки вопроса в тесте, а не из протокола.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -22,6 +23,7 @@ import {
   protocolChunks,
 } from "@shared/sim/protocol-codec";
 import { parseLmsExport } from "@shared/lms-export/parse";
+import { resolveSimScoring } from "@shared/sim/scoring";
 import { exampleE1 } from "./helpers/sim-example";
 import { fillCard, saveAndConfirm, startRun, toCardByButton } from "./helpers/sim-drive";
 import { importedSimAnswer } from "../server/services/sim/imported-run";
@@ -185,5 +187,35 @@ describe("выгрузка отчёта LMS", () => {
     expect(decodeResultShare("1,0")).toBe(1);
     expect(decodeResultShare("correct")).toBeNull();
     expect(decodeResultShare("1.5")).toBeNull();
+  });
+});
+
+describe("шаг П4б: импорт повторяет прогон по решению теста", () => {
+  it("тест использует сценарий как симуляцию: повтор без суда цели сходится с отчётом, с судом — нет", () => {
+    const { run, clock } = startRun(scenario, { judged: false });
+    toCardByButton(run);
+    clock.advance(1000);
+    fillCard(run);
+    saveAndConfirm(run);
+    const original = run.result();
+    expect(original.judged).toBe(false);
+    const encoded = encodeProtocol(original.events, original.durationMs);
+
+    const asSimulation = importedSimAnswer(scenario, stepsOf(original), encoded, resolveSimScoring({ graded: false }, null));
+    expect(asSimulation).toMatchObject({ restored: true, rejected: false });
+    expect((asSimulation.answer as SimResult).judged).toBe(false);
+    expect((asSimulation.answer as SimResult).outcome).toBe(original.outcome);
+    // Протокол решения теста не несёт: с оценкой повтор судит цель и расходится с тем, что сообщил пакет.
+    expect(importedSimAnswer(scenario, stepsOf(original), encoded, resolveSimScoring(null, null)).rejected).toBe(true);
+  });
+
+  it("переопределения проверок теста действуют в повторе: в ответе — вес и критичность, по которым судили", () => {
+    const original = successRun();
+    const encoded = encodeProtocol(original.events, original.durationMs);
+    const scoring = resolveSimScoring(null, { kind: "simulation", checks: { "check-2": { weight: 5, critical: false } } });
+    const restored = importedSimAnswer(scenario, stepsOf(original), encoded, scoring);
+    expect(restored.restored).toBe(true);
+    const check = (restored.answer as SimResult).goal!.checks[1];
+    expect(check).toMatchObject({ weight: 5, critical: false });
   });
 });

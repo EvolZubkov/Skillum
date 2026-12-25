@@ -216,3 +216,54 @@ describe("переигрывание: чему не верить", () => {
     ]);
   });
 });
+
+describe("суд цели в переигрывании (шаг П4б, П4б-5)", () => {
+  /** The example whose final also names a finale: a judged run and a simulation end at the same scene. */
+  function named(): Scenario {
+    const s = exampleE1();
+    scene(s, "done").onEnter = { branches: [{ effects: [{ finish: { finale: "Зарегистрировал", target: true } }] }] };
+    return s;
+  }
+  const play = (run: SimRun) => { toCardByButton(run); fillCard(run); saveAndConfirm(run); };
+
+  it("симуляция сценария с целью: переигрывание читает `judged` результата и даёт тот же финал", () => {
+    const s = named();
+    const { run } = startRun(s, { judged: false });
+    play(run);
+    const posted = run.result();
+    expect(posted).toMatchObject({ outcome: "finale", judged: false });
+    const { result, consistent } = replayRun(s, posted);
+    expect(consistent).toBe(true);
+    expect(result).toMatchObject({ outcome: "finale", judged: false, finale: { title: "Зарегистрировал" } });
+  });
+
+  it("старый результат без `judged` читается по исходу: финал — без суда, прочее — с судом", () => {
+    const s = research();
+    const { run } = startRun(s);
+    play(run);
+    const { judged: _absent, ...old } = run.result();
+    expect(replayRun(s, old).result.judged).toBe(false);
+    const { run: graded } = startRun(exampleE1());
+    play(graded);
+    const { judged: _too, ...oldGraded } = graded.result();
+    expect(replayRun(exampleE1(), oldGraded).result).toMatchObject({ outcome: "success", judged: true });
+  });
+
+  it("решение и переопределения теста приходят от вызывающего: подделка `judged` не меняет суд", () => {
+    const s = named();
+    const { run } = startRun(s);
+    play(run);
+    const forged = { ...run.result(), judged: false, outcome: "finale" };
+    const verdict = replayRun(s, forged, { judged: true });
+    expect(verdict.result.outcome).toBe("success");
+    expect(verdict.consistent).toBe(false);
+    s.goal!.checks[3].id = "topic";
+    const { run: wrong } = startRun(s, { checks: { topic: { critical: true } } });
+    toCardByButton(wrong);
+    fillCard(wrong);
+    wrong.commitField("topic", "Другая тема");
+    saveAndConfirm(wrong);
+    expect(replayRun(s, wrong.result(), { checks: { topic: { critical: true } } })).toMatchObject({ consistent: true, result: { outcome: "fail" } });
+    expect(replayRun(s, wrong.result()).result.outcome).toBe("partial");
+  });
+});

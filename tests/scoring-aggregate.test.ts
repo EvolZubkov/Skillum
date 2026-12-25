@@ -624,7 +624,8 @@ describe("aggregateStandardResult — исследовательский сце�
   const sim = (kind: "research" | "control", answer: unknown, points = 1): AggregateSection["questions"][number] => ({
     type: "simulation",
     correct: {},
-    data: { scenario: { kind } },
+    // Stored files: a research one has no goal, a control one has its checks (step П4б: the kind is not read).
+    data: { scenario: kind === "research" ? { kind } : { kind, goal: { checks: [{ when: { field: "num", is: "1" } }] } } },
     scoring: null,
     points,
     answer: answer as never,
@@ -659,5 +660,16 @@ describe("aggregateStandardResult — исследовательский сце�
     });
     expect(r.possiblePoints).toBe(1);
     expect(r.earnedPoints).toBe(0);
+  });
+
+  it("П4б: сценарий с целью, который тест использует как симуляцию, не в знаменателе и нейтрален", () => {
+    const simulated = { ...sim("control", finale, 4), id: "q-sim", scoring: { kind: "simulation", graded: false } as never };
+    const r = aggregateStandardResult({
+      overallPassRule: { type: "percent", value: 70 },
+      sections: [section("СЭД", { source: "inherit_overall" }, [simulated, single(0, 0)])],
+    });
+    expect(r.possiblePoints).toBe(1);
+    expect(r.percent).toBe(100);
+    expect(r.questionOutcomes?.find((o) => o.questionId === "q-sim")?.result).toBe("neutral");
   });
 });

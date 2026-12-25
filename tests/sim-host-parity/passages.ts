@@ -20,7 +20,8 @@ export type Step =
   | { do: "answer"; qid: string; correct: boolean }
   | { do: "finishReview" }
   | { do: "sectionContinue" }
-  | { do: "sim"; run: SimRunKind }
+  /** `expect` — the outcome the run must end with when the test's overrides change it (step П4б). */
+  | { do: "sim"; run: SimRunKind; expect?: string }
   | { do: "finish" }
   | { do: "reload" }
   | { do: "resume" }
@@ -52,9 +53,9 @@ function topic(item: "A" | "B", correct: boolean, sectionResults = true, review 
   ];
 }
 
-const scenario = (run: SimRunKind, item: "SC1" | "SC2" = "SC1"): Step[] => [
+const scenario = (run: SimRunKind, item: "SC1" | "SC2" = "SC1", expect?: string): Step[] => [
   { do: "pick", item },
-  { do: "sim", run },
+  { do: "sim", run, ...(expect ? { expect } : {}) },
 ];
 
 /** Anchor on the package's report: the first scenario item (`scenario:scenario-1-N`). */
@@ -358,6 +359,37 @@ export function passages(): Passage[] {
         scenarioResult("прогон засчитан целиком", (s) => s.earned === 1 && s.passed === true),
       ] as Step[],
     })),
+    // Step П4б (plan, section 6): the test decides. The same scenario with a goal, used by the test as a
+    // simulation: the goal is not judged, the run ends with its finale, «Я закончил» or «Провал», and the item
+    // brings no points on either host.
+    ...([
+      ["success", "финал"],
+      ["declared", "«Я закончил»"],
+      ["trap", "«Провал»"],
+    ] as Array<[SimRunKind, string]>).map(([run, label]) => ({
+      name: `13. как симуляция: ${label} — прогон не оценивается`,
+      options: { simGraded: false },
+      steps: [
+        { do: "start" },
+        ...topic("A", true),
+        ...scenario(run),
+        ...topic("B", true),
+        { do: "finish" },
+        scenarioResult("пункт-симуляция баллов не приносит", (s) => s.earned === 0 && s.possible === 0),
+      ] as Step[],
+    })),
+    {
+      name: "14. переопределённая критичность: частичное становится провалом",
+      options: { simChecks: { "check-4": { critical: true } } },
+      steps: [
+        { do: "start" },
+        ...topic("A", true),
+        ...scenario("partial", "SC1", "fail"),
+        ...topic("B", true),
+        { do: "finish" },
+        scenarioResult("критичная в тесте проверка провалена: ноль баллов", (s) => s.earned === 0 && s.passed === false),
+      ],
+    },
   ];
 }
 

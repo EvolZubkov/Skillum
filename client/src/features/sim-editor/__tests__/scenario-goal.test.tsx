@@ -4,18 +4,20 @@
  * typed as «м:сс» or whole minutes; a new id of an operation rewrites every reference; the operation knows where it is
  * marked and which goal checks hold it; the goal totals the weights; an unnamed check is named by its first
  * condition; a new goal condition takes only what format v3 writes (decision Э4-26); the tree adds an operation and a
- * check with «+»; «Сделать финальной» puts «Завершить прогон» on entering a scene (card 4.1, decision 101).
+ * check with «+»; «Сделать финальной» puts «Завершить прогон» on entering a scene (card 4.1, decision 101). Step П4б
+ * (decision П4б-13): «Я закончил» and the finale of «Завершить прогон» belong to any scenario.
  */
 import { describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import type { Scenario } from "@shared/sim/contract";
+import type { Effect, Scenario } from "@shared/sim/contract";
 import { emptyScenario } from "@shared/sim/presets";
 import { loadScreenshots } from "../document/commands";
 import { addField } from "../document/fields";
 import { addBranch, makeFinale } from "../document/reactions";
 import { addGoalCheck, addOperation, goalCheckName, newOperationTitle, renameOperationId, setGoalCheck } from "../document/goal";
 import { firstGoalAtoms, goalAtomKinds, goalTotals, newGoalAtom, operationMarks, parseTime, timeText, totalText, finishPlaces } from "../inspector/goal-facts";
-import { GoalPanel, OperationPanel } from "../inspector/scenario-panels";
+import { GoalPanel, OperationPanel, ScenarioPanel } from "../inspector/scenario-panels";
+import { FINALE_WITH_GOAL_HINT, FINISH_NOTE, ReactionPopover } from "../reactions/reaction-popover";
 import { Inspector, type InspectorProps } from "../inspector/inspector";
 import { buildTree, type TreeItem } from "../tree/tree-model";
 import { fieldRowMenu, goalCheckRowMenu, operationRowMenu } from "../tree/row-menus";
@@ -216,5 +218,64 @@ describe("дерево", () => {
     expect(only(fieldRowMenu())).toEqual([["Удалить поле", "Delete", true]]);
     expect(only(operationRowMenu())).toEqual([["Удалить операцию", "Delete", true]]);
     expect(only(goalCheckRowMenu())).toEqual([["Удалить проверку", "Delete", true]]);
+  });
+});
+
+describe("шаг П4б: вид сценария ушёл из редактора (П4б-13)", () => {
+  /** The example with its finale reaction, a finish on entering the scene. */
+  function withFinale(): { s: Scenario; finish: Effect } {
+    const { s } = example();
+    const fin = makeFinale(s, D, S1)!;
+    const finish = fin.variants[0].scenes[0].onEnter!.branches![0].effects!.find((e) => "finish" in e)!;
+    return { s: fin, finish };
+  }
+
+  it("«Кнопка „Я закончил“» — в «Участнику» у сценария с целью", () => {
+    const { s } = example();
+    render(<ScenarioPanel scenario={s} apply={vi.fn()} />);
+    fireEvent.click(screen.getByText("Участнику"));
+    expect(screen.getByText("Кнопка «Я закончил»")).toBeInTheDocument();
+    expect(screen.getByText(/когда тест использует сценарий как симуляцию/)).toBeInTheDocument();
+  });
+
+  it("«Завершить прогон» сценария с целью: «Финал» необязателен, «Целевой финал» и пояснение суда", () => {
+    const { s, finish } = withFinale();
+    render(
+      <ReactionPopover
+        scenario={s}
+        scope={{ scenes: [], objects: [] }}
+        effect={finish}
+        anchorRef={{ current: document.body }}
+        onChange={vi.fn()}
+        onRemove={vi.fn()}
+        onClose={vi.fn()}
+        onNewOperation={vi.fn()}
+        nextOperationId="op-2"
+      />,
+    );
+    expect(screen.getByText(FINALE_WITH_GOAL_HINT)).toBeInTheDocument();
+    expect(screen.getByText("Целевой финал")).toBeInTheDocument();
+    expect(screen.getByText(FINISH_NOTE)).toBeInTheDocument();
+  });
+
+  it("сценарий без цели: «Финал» без пояснения суда", () => {
+    const { s, finish } = withFinale();
+    delete (s as Partial<Scenario>).goal;
+    render(
+      <ReactionPopover
+        scenario={s}
+        scope={{ scenes: [], objects: [] }}
+        effect={finish}
+        anchorRef={{ current: document.body }}
+        onChange={vi.fn()}
+        onRemove={vi.fn()}
+        onClose={vi.fn()}
+        onNewOperation={vi.fn()}
+        nextOperationId="op-2"
+      />,
+    );
+    expect(screen.getByText("Целевой финал")).toBeInTheDocument();
+    expect(screen.queryByText(FINALE_WITH_GOAL_HINT)).toBeNull();
+    expect(screen.queryByText(FINISH_NOTE)).toBeNull();
   });
 });

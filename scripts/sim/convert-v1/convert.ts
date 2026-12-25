@@ -407,7 +407,6 @@ export function convertV1(input: unknown, options: ConvertOptions): ConvertResul
   const scenario: Scenario = {
     format: SCENARIO_FORMAT,
     version: CONTRACT_VERSION,
-    kind: "control",
     meta: obj(v1.meta, "meta") as unknown as Scenario["meta"],
     ...(Object.keys(settings).length ? { settings } : {}),
     media,

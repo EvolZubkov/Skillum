@@ -207,7 +207,8 @@ function readSimScoringFromApi(src: ApiTestResponse): SimScoringSettings {
 
 /**
  * Оценка сценариев теста для сохранения. Модель пишется всегда, явно (П4-3): иначе тест, заведённый по
- * осям, после сохранения без поля читался бы как штрафной. Пустые штрафы и оси опускаются.
+ * осям, после сохранения без поля читался бы как штрафной. Пустые штрафы и оси опускаются. Шаг П4б: «Прогон
+ * сценария» пишется только как `graded: false` — «Оценивать» и есть умолчание цепочки.
  */
 function simScoringForSave(value: SimScoringSettings | null | undefined): SimScoringSettings | null {
   if (!value) return null;
@@ -215,13 +216,17 @@ function simScoringForSave(value: SimScoringSettings | null | undefined): SimSco
   const countPartial = typeof value.countPartial === "boolean" ? value.countPartial : undefined;
   const axes = value.axes && Object.keys(value.axes).length > 0 ? value.axes : undefined;
   const minEfficiency = typeof value.minEfficiency === "number" ? value.minEfficiency : undefined;
-  if (!value.model && !penalties && countPartial === undefined && !axes && minEfficiency === undefined) return null;
+  const ungraded = value.graded === false;
+  if (!value.model && !penalties && countPartial === undefined && !axes && minEfficiency === undefined && !ungraded) {
+    return null;
+  }
   return {
     ...(value.model ? { model: value.model } : {}),
     ...(penalties ? { penalties } : {}),
     ...(countPartial !== undefined ? { countPartial } : {}),
     ...(axes ? { axes } : {}),
     ...(minEfficiency !== undefined ? { minEfficiency } : {}),
+    ...(ungraded ? { graded: false } : {}),
   };
 }
 

@@ -474,7 +474,6 @@ const scenesMeta = (n: number) => `сцен ${n}`;
  * @returns The root row.
  */
 export function buildTree(s: Scenario): TreeItem {
-  const control = s.kind === "control";
   const kids: TreeItem[] = [];
   const section = (section: Selection & { kind: "section" }, label: string, icon: string, meta: string | undefined, children: TreeItem[], add: TreeAdd | undefined): TreeItem =>
     ({ key: selectionKey(section), sel: section, label, icon, meta, children, add });
@@ -492,7 +491,8 @@ export function buildTree(s: Scenario): TreeItem {
     attrs.map((f) => fieldRow(f, initialMeta(f))), "attributeMenu"));
   const consoles = s.consoles ?? [];
   kids.push(section({ kind: "section", section: "consoles" }, "Консоли", CONSOLE_ICON, String(consoles.length), consoles.map((c) => consoleRow(s, c)), "console"));
-  if (control) {
+  // Step П4б (decision П4б-13): «Операции» and «Цель» belong to any scenario.
+  {
     const inGoal = goalOperations(s);
     const ops = s.operations ?? [];
     kids.push(section({ kind: "section", section: "operations" }, "Операции", "list-checks", String(ops.length),
@@ -506,7 +506,7 @@ export function buildTree(s: Scenario): TreeItem {
       return { key: selectionKey(sel), sel, label: m.title ?? m.id, icon: MENU_ICON[m.kind], meta: `пунктов ${m.items.length}`, menu: true };
     }),
     "menuDef"));
-  if (control) {
+  {
     const checks = s.goal?.checks ?? [];
     const sel: Selection = { kind: "goal" };
     kids.push({

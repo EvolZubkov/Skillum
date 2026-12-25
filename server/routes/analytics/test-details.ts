@@ -7,7 +7,7 @@ import { requirePermission } from "../../middleware/auth";
 import { requireTestScope } from "../../middleware/test-scope";
 import { renderBlanksText } from "@shared/questions/blanks-render";
 import { stripMarkdown } from "@shared/text";
-import { isMeasurementOnly, isOpenText, hasBlanks } from "@shared/questions/question-type";
+import { isOpenText, hasBlanks } from "@shared/questions/question-type";
 import { summariseAnswers } from "../../services/analytics/answers";
 import { questionSpread, textVolume, type AnswerSpread, type TextVolume } from "../../services/analytics/answer-spread";
 import { loadTestAnswerFacts } from "../../services/analytics/test-answer-facts";
@@ -217,7 +217,8 @@ router.get("/:testId", requirePermission("analytics.read"), requireTestScope("an
       // Delivered but never answered: a skip of a graded question is a zero (PRD-66 OQ-07).
       ...[...presentation.byQuestion].filter(([id]) => !answeredIds.has(id)).map(([questionId, counts]) => {
         const question = questionMap.get(questionId);
-        const graded = question && !isMeasurementOnly(question) ? counts.presentations : 0;
+        // Шаг П4б: признак — с оценкой этого теста (сценарий «как симуляция» не оценивается).
+        const graded = question && !answerData.measurementOnly(question) ? counts.presentations : 0;
         return {
           questionId, answered: 0, graded, correct: 0, correctPercent: graded > 0 ? 0 : null,
           bySource: { web: 0, telemetry: 0, import: 0 },

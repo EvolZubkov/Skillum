@@ -132,7 +132,9 @@ describe("convertV1: document and device", () => {
 
   it("moves the stage into a device of the matching preset and renames the settings", () => {
     const { scenario, notes } = convert();
-    expect(scenario).toMatchObject({ version: 3, kind: "control", meta: { title: "Проба" } });
+    expect(scenario).toMatchObject({ version: 3, meta: { title: "Проба" } });
+    // Step П4б: the file carries no kind — whether a run is graded is the test's decision.
+    expect(scenario).not.toHaveProperty("kind");
     expect(scenario).not.toHaveProperty("$schema");
     expect(scenario.variants[0]).toMatchObject({
       id: "monitor-full-hd", preset: "monitor-full-hd", type: "desktop", screen: { w: 1920, h: 1080 },

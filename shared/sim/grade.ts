@@ -23,6 +23,7 @@
 import type { SimResult } from "./contract";
 import { analyzeRun, axesOf, axesRatio, optimumOfView, viewOfOptimum, type OptimumView, type SimAxes } from "./analysis";
 import { DEFAULT_SIM_PENALTIES, isGradedRun, simulationRatio, type ResolvedSimScoring, type SimPenalties } from "./scoring";
+import { isJudgedResult } from "./goal";
 import { asScenario, type ScenarioInput } from "./upgrade";
 import { playable, type PlayableScenario } from "./variant";
 
@@ -48,19 +49,31 @@ export function bakeOptimum(scenario: ScenarioInput): BakedOptimum {
  * The scoring a grade reads: the resolved value the test context bakes into a scenario question.
  * Older bakes lack the fields of П4; then the run is graded by penalties.
  */
-export type SimScoringInput = Partial<Pick<ResolvedSimScoring, "model" | "countPartial" | "minEfficiency">> & {
+export type SimScoringInput = Partial<Pick<ResolvedSimScoring, "model" | "countPartial" | "minEfficiency" | "graded" | "checks">> & {
   penalties?: Partial<SimPenalties> | null;
   /** Axis switches; a missing switch takes the system default (`DEFAULT_SIM_AXES`). */
   axes?: Partial<ResolvedSimScoring["axes"]> | null;
 };
 
 /**
+ * Does the test judge a run of this scenario (П4б-2): the test grades it (`graded`, absent — yes)
+ * AND the scenario has a goal. What the host passes to the run as `RunOptions.judged`.
+ *
+ * @param play The scenario or its device view.
+ * @param scoring The resolved scoring of the question in the test; absent — graded.
+ */
+export function judgesRun(play: { hasGoal: boolean }, scoring?: Pick<SimScoringInput, "graded"> | null): boolean {
+  return play.hasGoal && scoring?.graded !== false;
+}
+
+/**
  * Enrich a finished run with what grading needs (П4-6): the route, the optimum and — only when the test
  * grades by axes — the four axes. Axes already in the result are dropped and recomputed: whoever calls
  * this (the player, the server after replaying the protocol) owns the grade.
  *
- * A research scenario gets the route and the optimum but no axes: it is not graded (decision 2). A
- * scenario that cannot be read leaves the result as it is.
+ * A run that did not judge its goal (step П4б: the test uses the scenario as a simulation, or the
+ * scenario has no goal) gets the route and the optimum but no axes: it is not graded. A scenario
+ * that cannot be read leaves the result as it is.
  *
  * @param scenario The scenario of the question, or the device view played.
  * @param result The finished run.
@@ -92,7 +105,7 @@ export function gradeSimRun(
     route: analysis.route ? { id: analysis.route.id, title: analysis.route.title } : null,
     optimum: analysis.optimum,
   };
-  if (!byAxes || !scoring || play.kind === "research") return graded;
+  if (!byAxes || !scoring || !isJudgedResult(run)) return graded;
   return {
     ...graded,
     axes: axesOf(

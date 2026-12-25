@@ -1379,4 +1379,19 @@ describe("оценка сценариев теста: модель (П4-3)", () 
     });
     expect(editorModelToPayload(penalties).simScoringJson).toEqual({ model: "penalties" });
   });
+
+  it("шаг П4б: «Использовать как симуляцию» сохраняется как graded: false, «Оценивать» — умолчание и не пишется", () => {
+    const sim = makeStandardModel({
+      scoring: { defaultQuestionPoints: null, questionOverrides: [], simDefaults: { model: "axes", graded: false } },
+    });
+    expect(editorModelToPayload(sim).simScoringJson).toEqual({ model: "axes", graded: false });
+    const graded = makeStandardModel({
+      scoring: { defaultQuestionPoints: null, questionOverrides: [], simDefaults: { model: "axes", graded: true } },
+    });
+    expect(editorModelToPayload(graded).simScoringJson).toEqual({ model: "axes" });
+    const read = apiToEditorModel({
+      id: "t", version: 1, title: "x", mode: "standard", sections: [], simScoringJson: { model: "axes", graded: false },
+    });
+    expect(read.scoring.simDefaults).toEqual({ model: "axes", graded: false });
+  });
 });

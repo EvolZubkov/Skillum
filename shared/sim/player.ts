@@ -98,7 +98,7 @@ import type {
 } from "./contract";
 import { asScenario, unplayableReason, type ScenarioInput } from "./upgrade";
 import { isPlayable, playable, type PlayableScenario } from "./variant";
-import { gradeSimRun, type BakedOptimum, type SimScoringInput } from "./grade";
+import { gradeSimRun, judgesRun, type BakedOptimum, type SimScoringInput } from "./grade";
 import { gradeView, type GradeRow } from "./grade-view";
 import { CONSOLE_CSS, mountConsole, type ConsoleWindow } from "./console-view";
 import { TraceRecorder, attachTraceInput, traceHead, traceStateKey, type PlayerTraceOptions } from "./trace";
@@ -147,6 +147,13 @@ export interface PlayerOptions {
   scoring?: SimScoringInput | null;
   /** Step П4: the optimum the server baked for the question (`simOptimum`); absent — searched if needed. */
   optimum?: BakedOptimum | null;
+  /**
+   * Step П4б (П4б-5): does the run judge the goal. Absent — the test's decision in `scoring` (`graded`)
+   * and whether the scenario has a goal (`judgesRun`); the author's test run without a scoring judges a
+   * scenario with a goal. A scenario without a goal is never judged. The overrides of the goal checks
+   * come from `scoring.checks`.
+   */
+  judged?: boolean;
   /** Caption above the task text, e.g. «Задание · вопрос 4 из 12». */
   caption?: string;
   /**
@@ -441,6 +448,9 @@ const TITLES: Record<Outcome, string> = {
   declared: "Задание завершено",
 };
 
+/** Step П4б (П4б-14): the title of «Провал» in a run that is not judged — there is no goal to miss. */
+const UNJUDGED_FAIL_TITLE = "Задание завершено";
+
 /**
  * Mount a player into a container and start the run — or, with `narrowScreen` and a window too narrow for
  * every device of the scenario, the stub `learn-narrow` instead, which starts the run once the window grows
@@ -613,7 +623,14 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
   const look: Look = scenario.look;
   const clock = () => Date.now();
   const startedAt = clock();
-  const run = createRun(scenario, { now: clock, startScene: options.startScene });
+  // П4б-2, П4б-5: the test decides whether the run is judged; the scenario — what it is judged by.
+  const judged = (options.judged ?? judgesRun(scenario, options.scoring)) && scenario.hasGoal;
+  const run = createRun(scenario, {
+    now: clock,
+    startScene: options.startScene,
+    judged,
+    ...(options.scoring?.checks ? { checks: options.scoring.checks } : {}),
+  });
   let zonesShown = options.showZones === true;
   const counters = scenario.settings.counters ?? {};
   const limitMs = scenario.settings.limitSeconds ? scenario.settings.limitSeconds * 1000 : null;
@@ -630,9 +647,14 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
   const timerBox = h(doc, "div", "tbsim__timer");
   const timerNum = h(doc, "b");
   if (limitMs) timerBox.append(h(doc, "span", "", "осталось"), timerNum);
+  // Step П4б (П4б-6, П4б-7; sim-scenario-task.html, 3.7): «Я закончил» — only in a run that is not judged,
+  // and only when the author left it on; a judged run has one end, its final.
+  const declareOn = !judged && scenario.settings.finishButton !== false;
+  const declareBtn = h(doc, "button", "tbsim__btn", "Я закончил");
+  declareBtn.type = "button";
   const exitBtn = h(doc, "button", "tbsim__btn", "Выйти досрочно");
   exitBtn.type = "button";
-  bar.append(task, counterBox, timerBox, exitBtn);
+  bar.append(task, counterBox, timerBox, ...(declareOn ? [declareBtn] : []), exitBtn);
   const wrap = h(doc, "div", "tbsim__wrap");
   const frame = h(doc, "div", "tbsim__frame");
   const canvas = h(doc, "div", "tbsim__canvas");
@@ -1471,6 +1493,7 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
     // Without routes there is no progress, so no steps without it (decision 121).
     if (counters.idle && scenario.routes.length) add("Лишних шагов", c.idle);
     exitBtn.hidden = run.done();
+    declareBtn.hidden = run.done();
     // A run that has ended has no time left to count (card 11.3, problem 1).
     timerBox.hidden = run.done();
   }
@@ -1571,11 +1594,12 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
     const { box } = dialog();
     const details = options.showDetails !== false;
     const grade = gradeView(scenario, result, options.scoring, options.optimum?.[scenario.deviceId], details);
-    // Step П4 (decision 2; sim-scenario-task.html, 3.6): a research scenario is not graded, so its windows
-    // never say a run is «counted as not done».
-    const research = scenario.kind === "research";
+    // Step П4б (П4б-14; sim-scenario-task.html, 3.6): a run that is not judged is not graded, so its windows
+    // never say a run is «counted as not done», and its «Провал» is not «Цель не достигнута».
+    const research = !judged;
     const notCounted = research ? "Задание завершено без финала." : "Задание засчитано как невыполненное.";
-    box.append(h(doc, "h2", "", grade?.title ?? TITLES[result.outcome]));
+    const title = research && result.outcome === "fail" ? UNJUDGED_FAIL_TITLE : TITLES[result.outcome];
+    box.append(h(doc, "h2", "", grade?.title ?? title));
     let text = "";
     if (result.outcome === "success") text = result.goal?.message ? `${result.goal.message}.` : "Задание выполнено.";
     else if (result.outcome === "partial") text = `Выполнено не полностью: ${failedChecks(result)}.`;
@@ -1634,8 +1658,8 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
 
   exitBtn.addEventListener("click", () => {
     const { veil, box } = dialog();
-    // Step П4 (sim-scenario-task.html, 3.5): a research scenario is not graded — the exit ends it without a finale.
-    const consequence = scenario.kind === "research" ? "Задание завершится без финала." : "Задание будет засчитано как невыполненное.";
+    // Step П4б (sim-scenario-task.html, 3.5): a run that is not judged — the exit ends it without a finale.
+    const consequence = !judged ? "Задание завершится без финала." : "Задание будет засчитано как невыполненное.";
     box.append(h(doc, "h2", "", "Выйти досрочно?"), h(doc, "p", "", `${consequence} Прогресс не сохранится.`));
     const actions = h(doc, "div", "tbsim__actions");
     const stay = h(doc, "button", "tbsim__btn", "Продолжить выполнение");
@@ -1645,6 +1669,32 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
     stay.addEventListener("click", () => { recorder?.panel("exit-stay"); veil.remove(); });
     leave.addEventListener("click", () => { recorder?.panel("exit-leave"); veil.remove(); react(run.exit()); });
     actions.append(stay, leave);
+    box.append(actions);
+    stay.focus();
+  });
+
+  // Step П4б (П4б-7; sim-scenario-task.html, 3.8): «Я закончил» asks first — the button stands beside
+  // «Выйти досрочно», and a slip would end the run for good.
+  declareBtn.addEventListener("click", () => {
+    const { veil, box } = dialog();
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-modal", "true");
+    box.append(h(doc, "h2", "", "Завершить задание?"), h(doc, "p", "", "Вернуться к заданию после этого будет нельзя."));
+    const actions = h(doc, "div", "tbsim__actions");
+    const stay = h(doc, "button", "tbsim__btn", "Продолжить выполнение");
+    const done = h(doc, "button", "tbsim__btn tbsim__btn--primary", "Завершить");
+    stay.type = done.type = "button";
+    stay.addEventListener("click", () => veil.remove());
+    veil.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.preventDefault(); veil.remove(); }
+    });
+    done.addEventListener("click", () => {
+      veil.remove();
+      const reaction = run.declare();
+      if (reaction.kind === "done") recorder?.panel("declare");
+      react(reaction);
+    });
+    actions.append(stay, done);
     box.append(actions);
     stay.focus();
   });

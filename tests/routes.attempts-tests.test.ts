@@ -33,6 +33,7 @@ const { storageMock, serviceMock } = vi.hoisted(() => ({
     // «Оценивает ли тест хоть что-нибудь» для обложки списка: пусто = нечего
     // оценивать, что для этих наборов безразлично — они смотрят другие поля.
     getGradingTraitsByTopics: vi.fn().mockResolvedValue([]),
+    getSimGradedOverrides: vi.fn().mockResolvedValue([]),
     getQuestionsByIds: vi.fn(), getTopicCourses: vi.fn(),
     getTopicEvents: vi.fn().mockResolvedValue([]),
     getAssignedTestsForUser: vi.fn(),

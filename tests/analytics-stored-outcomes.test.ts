@@ -63,3 +63,19 @@ describe("outcomeFor", () => {
     expect(outcome?.possible).toBe(3);
   });
 });
+
+describe("исход ответа на сценарий (шаг П4б, П4б-11)", () => {
+  const sim = question({ id: "s1", type: "simulation", correctJson: {}, dataJson: { scenario: { goal: { checks: [{}] } } } });
+  const success = { outcome: "success", goal: { share: 1 }, counts: {} };
+
+  it("прогон без суда цели нейтрален по самому ответу, как бы тест ни был настроен", () => {
+    expect(outcomeFor({}, "s1", sim, { ...success, outcome: "finale", judged: false }, { points: 2 })?.result).toBe("neutral");
+    // An older answer without the field — by its outcome: «Я закончил» was not judged.
+    expect(outcomeFor({}, "s1", sim, { outcome: "declared", goal: null, counts: {} }, { points: 2 })?.result).toBe("neutral");
+  });
+
+  it("сценарий, который тест использует как симуляцию, нейтрален; оцениваемый судится", () => {
+    expect(outcomeFor({}, "s1", sim, success, { points: 2, scoring: { kind: "simulation", graded: false } })?.result).toBe("neutral");
+    expect(outcomeFor({}, "s1", sim, success, { points: 2, scoring: { kind: "simulation" } })?.result).toBe("correct");
+  });
+});

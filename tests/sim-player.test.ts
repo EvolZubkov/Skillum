@@ -391,17 +391,21 @@ describe("тестовый прогон автора (PLAN_sim_e5_run.md, зад
   });
 });
 
-describe("окна исследовательского сценария (шаг П4, эскизы 3.5 и 3.6)", () => {
+describe("окна прогона без оценки (шаги П4 и П4б, эскизы 3.5–3.8)", () => {
+  /** A stored research file: no goal, so the run is never judged (П4б-2). */
   const research = (limitSeconds?: number): Scenario => {
-    const s = { ...exampleE1(), kind: "research" } as Scenario;
+    const { goal: _goal, ...rest } = exampleE1();
+    const s = { ...rest, kind: "research" } as Scenario;
     if (limitSeconds) s.settings = { ...s.settings, limitSeconds };
     return s;
   };
+  const button = (text: string) => $$(".tbsim__bar .tbsim__btn").find((b) => b.textContent === text) as HTMLButtonElement | undefined;
+  const veilButton = (text: string) => [...root.querySelectorAll<HTMLButtonElement>(".tbsim__veil button")].find((b) => b.textContent === text)!;
   const exitDialogText = () => {
-    $(".tbsim__bar .tbsim__btn")!.click();
+    button("Выйти досрочно")!.click();
     return $(".tbsim__veil p")!.textContent;
   };
-  const leave = () => [...root.querySelectorAll<HTMLButtonElement>(".tbsim__veil button")].find((b) => b.textContent === "Выйти")!.click();
+  const leave = () => veilButton("Выйти").click();
 
   it("«Выйти досрочно?» не говорит о засчитывании; итог досрочного выхода — тоже", () => {
     mount(research());
@@ -417,10 +421,11 @@ describe("окна исследовательского сценария (шаг
     expect($(".tbsim__dialog p")!.textContent).toBe("Задание завершено по времени.");
   });
 
-  it("контрольный сценарий говорит о засчитывании, как раньше", () => {
+  it("контрольный сценарий говорит о засчитывании, как раньше, и кнопки «Я закончил» у него нет", () => {
     const s = exampleE1();
     s.settings = { ...s.settings, limitSeconds: 1 };
     mount(s);
+    expect(button("Я закончил")).toBeUndefined();
     expect(exitDialogText()).toBe("Задание будет засчитано как невыполненное. Прогресс не сохранится.");
     leave();
     expect($(".tbsim__dialog p")!.textContent).toBe("Задание засчитано как невыполненное.");
@@ -428,6 +433,45 @@ describe("окна исследовательского сценария (шаг
     mount(s);
     vi.advanceTimersByTime(2000);
     expect($(".tbsim__dialog p")!.textContent).toBe("Задание завершено по времени и засчитано как невыполненное.");
+  });
+
+  it("П4б-7: «Я закончил» спрашивает «Завершить задание?»; «Продолжить выполнение» и Esc возвращают к заданию", () => {
+    const onFinish = vi.fn();
+    mounted = mountPlayer(root, { scenario: research(), mediaUrl: (f) => f, onFinish });
+    const declare = button("Я закончил")!;
+    expect(declare.hidden).toBe(false);
+    declare.click();
+    expect($(".tbsim__veil h2")!.textContent).toBe("Завершить задание?");
+    expect($(".tbsim__veil p")!.textContent).toBe("Вернуться к заданию после этого будет нельзя.");
+    veilButton("Продолжить выполнение").click();
+    expect($(".tbsim__veil")).toBeNull();
+    declare.click();
+    $(".tbsim__veil")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect($(".tbsim__veil")).toBeNull();
+    expect(onFinish).not.toHaveBeenCalled();
+    declare.click();
+    veilButton("Завершить").click();
+    expect(onFinish).toHaveBeenCalledTimes(1);
+    expect(onFinish.mock.calls[0][0]).toMatchObject({ outcome: "declared", judged: false });
+    expect($(".tbsim__dialog p")!.textContent).toBe("Вы завершили задание.");
+    expect(declare.hidden).toBe(true);
+  });
+
+  it("П4б: сценарий с целью, который тест использует как симуляцию, — прогон без суда и с «Я закончил»", () => {
+    const s = exampleE1();
+    mounted = mountPlayer(root, { scenario: s, mediaUrl: (f) => f, scoring: resolveSimScoring({ graded: false }, null, s.settings) });
+    expect(button("Я закончил")).toBeDefined();
+    expect(mounted.run!.result().judged).toBe(false);
+    mounted.destroy();
+    // The test grades it: judged, no «Я закончил».
+    mounted = mountPlayer(root, { scenario: s, mediaUrl: (f) => f, scoring: resolveSimScoring({ graded: true }, null, s.settings) });
+    expect(button("Я закончил")).toBeUndefined();
+    expect(mounted.run!.result().judged).toBe(true);
+  });
+
+  it("автор выключил «Я закончил» — кнопки нет и у сценария без цели", () => {
+    mount({ ...research(), settings: { finishButton: false } } as Scenario);
+    expect(button("Я закончил")).toBeUndefined();
   });
 });
 

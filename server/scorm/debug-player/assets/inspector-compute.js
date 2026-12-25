@@ -88,10 +88,15 @@
   function isMeasureOnly(q) {
     if (!q) return false;
     if (q.type === "allocation") return true;
-    // Step П4: a research scenario is not graded (decision 2); its kind lives in the content.
+    // Step П4б (П4б-10): a scenario the test does not grade — no goal in its content, or the test
+    // uses it as a simulation (`graded: false` in the baked scoring). Mirrors `isUngradedScenario`.
     if (q.type === "simulation") {
+      if (q.scoring && q.scoring.kind === "simulation" && q.scoring.graded === false) return true;
       var content = q.data || q.dataJson;
-      return !!(content && content.scenario && content.scenario.kind === "research");
+      var scenario = content && content.scenario;
+      if (!scenario || typeof scenario !== "object") return false;
+      var checks = scenario.goal && scenario.goal.checks;
+      return !Array.isArray(checks) || checks.length === 0;
     }
     if (q.type !== "scale") return false;
     var key = (q.correctJson !== undefined && q.correctJson !== null) ? q.correctJson : q.correct;

@@ -3,7 +3,7 @@
  * @description Driving a scenario run in tests by names instead of coordinates: a manual clock,
  * a click at the middle of a zone, and the walks of the reference example's routes (Э1 cut).
  */
-import { createRun, type SimRun } from "@shared/sim/engine";
+import { createRun, type RunOptions, type SimRun } from "@shared/sim/engine";
 import { boundsOf } from "@shared/sim/geometry";
 import type { Scenario } from "@shared/sim/contract";
 
@@ -19,10 +19,10 @@ export function manualClock(): Clock {
   return { now: () => at, advance: (ms) => { at += ms; } };
 }
 
-/** A run with a manual clock. */
-export function startRun(s: Scenario): { run: SimRun; clock: Clock } {
+/** A run with a manual clock; `options` — the test's decisions of step П4б (`judged`, `checks`). */
+export function startRun(s: Scenario, options: Omit<RunOptions, "now"> = {}): { run: SimRun; clock: Clock } {
   const clock = manualClock();
-  return { run: createRun(s, { now: clock.now }), clock };
+  return { run: createRun(s, { ...options, now: clock.now }), clock };
 }
 
 /** Click the middle of a zone of the current scene. */

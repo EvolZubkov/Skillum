@@ -115,19 +115,22 @@ describe("место проблемы", () => {
 describe("новый пустой сценарий (карточка 2.1, решение 97)", () => {
   const task = "Зарегистрируйте входящее письмо";
 
-  it("три ошибки: нет сцен, нет «Завершить прогон», нет проверок цели; предупреждений нет", () => {
+  // Step П4б (П4б-4): a scenario without goal checks is no error — it can only be observed, and with
+  // «Я закончил» on it needs no «Завершить прогон»; the status bar says «Без цели».
+  it("одна ошибка: нет сцен; цели нет — не ошибка; предупреждений нет", () => {
     const r = validateScenario(emptyScenario({ title: "Новый сценарий", task }), { mode: "stored" });
-    expect(r.errors).toEqual([
-      "Нет проверок цели",
-      "Устройство «Монитор WUXGA»: нет сцен",
-      "Устройство «Монитор WUXGA»: нет реакции «Завершить прогон»",
-    ]);
+    expect(r.errors).toEqual(["Устройство «Монитор WUXGA»: нет сцен"]);
     expect(r.warnings).toEqual([]);
     expect(issue(r, "нет сцен").where).toEqual({ kind: "device", device: "monitor-wuxga" });
-    expect(issue(r, "Нет проверок цели").where).toEqual({ kind: "goal" });
   });
 
-  it("после загрузки четырёх скриншотов (карточка 2.2): две ошибки и три предупреждения о недостижимых сценах", () => {
+  it("с выключенной «Я закончил» сценарию без цели нужен «Завершить прогон»", () => {
+    const s = emptyScenario({ title: "Новый сценарий", task });
+    s.settings = { finishButton: false };
+    expect(validateScenario(s, { mode: "stored" }).errors).toContain("Устройство «Монитор WUXGA»: нет реакции «Завершить прогон»");
+  });
+
+  it("после загрузки четырёх скриншотов (карточка 2.2): без ошибок, три предупреждения о недостижимых сценах", () => {
     const s = emptyScenario({ title: "Новый сценарий", task });
     const v = s.variants[0];
     for (let i = 1; i <= 4; i += 1) {
@@ -135,7 +138,7 @@ describe("новый пустой сценарий (карточка 2.1, реш
       v.scenes.push({ id: `scene-${i}`, title: `0${i}`, elements: [{ id: "bg", media: `img-${i}`, x: 0, y: 0 }] });
     }
     const r = validateScenario(s, { mode: "stored" });
-    expect(r.errors).toEqual(["Нет проверок цели", "Устройство «Монитор WUXGA»: нет реакции «Завершить прогон»"]);
+    expect(r.errors).toEqual([]);
     expect(r.warnings).toHaveLength(3);
     expect(r.warnings.every((w) => w.includes("недостижима от старта"))).toBe(true);
   });
@@ -143,7 +146,7 @@ describe("новый пустой сценарий (карточка 2.1, реш
   it("пустой сценарий — версия 3, одно устройство «Монитор WUXGA», старт — будущая первая сцена", () => {
     const s = emptyScenario({ title: "Новый сценарий", task });
     expect(s.version).toBe(3);
-    expect(s.kind).toBe("control");
+    expect(s).not.toHaveProperty("kind");
     expect(s.meta).toMatchObject({ title: "Новый сценарий", task });
     expect(s.variants).toHaveLength(1);
     expect(s.variants[0]).toMatchObject({

@@ -22,6 +22,7 @@ import { sameOn } from "@shared/sim/routes";
 import type { Point } from "@shared/sim/geometry";
 import { emptyScenario } from "@shared/sim/presets";
 import { ScenarioReadError, asScenario } from "@shared/sim/upgrade";
+import { scenarioHasGoal } from "@shared/sim/goal";
 import "@/styles/tb-sim-editor.css";
 import { useTheme } from "@/components/theme-provider";
 import {
@@ -118,7 +119,7 @@ import { addDevice, copyFromDevice, copyScenesTo, deleteDevice, layoutCount, mov
 import { addStage, numberedTitle, placeScene, renameStage, scenePlaces, stagedNotice, withStagedScenes, type ScenePlace, type StagedScenes } from "../document/stages";
 import { DeviceCopyDialog, DeviceStartDialog, MirrorDialog, PasteClearDialog, PasteRecalcDialog, shotText } from "../inspector/device-dialogs";
 import type { TreeDrop } from "../tree/scenario-tree";
-import { addGoalCheck, addOperation, deleteOperation, newOperationTitle, removeGoalCheck, renameOperationId } from "../document/goal";
+import { addGoalCheck, addOperation, deleteOperation, newOperationTitle, removeGoalCheck, renameOperationId, withCheckIds } from "../document/goal";
 import { firstGoalAtoms, type EventPlace } from "../inspector/goal-facts";
 import type { Pipette } from "../inspector/look-fields";
 import { addKey, removeKey } from "../document/keys";
@@ -329,7 +330,10 @@ export function openDocument(view: DraftView): OpenedDocument {
   const fresh = () => emptyScenario({ title: NEW_SCENARIO_TITLE, task: plainText(view.task ?? "") });
   if (view.scenario === null || view.scenario === undefined) return { scenario: fresh(), fresh: true, readError: null, staged: null };
   try {
-    const read = asScenario(view.scenario as never);
+    // Step П4б (decisions П4б-3, П4б-9): the kind left the model, and every goal check carries its key; the first
+    // save writes the document so.
+    const { kind: _kind, ...stored } = asScenario(view.scenario as never);
+    const read = withCheckIds(stored);
     const staged = withStagedScenes(read);
     return { scenario: staged?.scenario ?? read, fresh: false, readError: null, staged };
   } catch (e) {
@@ -3854,7 +3858,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         errors={errors}
         warnings={warnings}
         save={status}
-        summary={scenarioSummary(present.kind === "research" ? "research" : "control", variant?.title ?? "", variant?.scenes.length ?? 0)}
+        summary={scenarioSummary(scenarioHasGoal(present), variant?.title ?? "", variant?.scenes.length ?? 0)}
         checks={prefs.checks ? <ProblemsList scenario={present} issues={issues} current={problem} onGo={(_w, i) => goProblem(i)} /> : null}
         onOpenChecks={() => setPrefs({ ...prefs, checks: true })}
         onCloseChecks={() => setPrefs({ ...prefs, checks: false })}
