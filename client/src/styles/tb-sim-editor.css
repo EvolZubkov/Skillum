@@ -281,6 +281,30 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 .tb-simed-recdrop { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; pointer-events: none; outline: 2px dashed var(--ou-accent-default); outline-offset: -1px; background: color-mix(in srgb, var(--ou-bg-page) 72%, transparent); }
 .tb-simed-recdrop__msg { display: flex; flex-direction: column; align-items: center; gap: var(--ou-space-2); padding: var(--ou-space-6) var(--ou-space-8); border-radius: var(--ou-radius-m); background: var(--ou-bg-elevated); box-shadow: var(--ou-shadow-md); text-align: center; }
 .tb-simed-recdrop__ico { display: inline-flex; color: var(--ou-accent-default); }
+/* The import window of a recording (cards 19.6, 19.7): a working dialog, not a viewer — it follows the screen but stops
+   at 1920 px. A strip on top, then three columns: the list grows from 320 px to 400 px, the properties keep 360 px, the
+   rest is the frame's; the frame fits it at its own proportions and stands centred at the top, as the scene on the
+   canvas. The summary and the buttons are the foot. */
+.tb-simed-recmodal .ou-modal { max-width: 1920px; }
+.tb-simed-recimport { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--ou-space-4); }
+.tb-simed-recimport__cols { flex: 1 1 0; min-height: 0; }
+.tb-simed-recimport__grid { position: relative; height: 100%; display: grid; gap: var(--ou-space-6); grid-template-columns: minmax(320px, 400px) minmax(0, 1fr) 360px; }
+.tb-simed-recimport__list { min-width: 0; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
+.tb-simed-recimport__side { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--ou-space-4); }
+.tb-simed-recimport__props { flex: 1 1 0; min-height: 0; overflow: auto; }
+.tb-simed-recimport__frame { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--ou-space-2); }
+.tb-simed-recview { flex: 1 1 0; min-height: 0; container-type: size; }
+.tb-simed-recview > .tb-simed-canvas { width: min(100cqw, calc(100cqh * var(--tb-rec-ar))); aspect-ratio: var(--tb-rec-ar); margin: 0 auto; }
+.tb-simed-recimg { inset: 0; width: 100%; height: 100%; }
+/* A row of the list in two lines: the name of the scene or of the element, under it the files of the recording. */
+.tb-simed-reclabel { display: flex; flex-direction: column; min-width: 0; }
+.tb-simed-reclabel > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Under 1440 px the list folds to a rail of miniatures with the role tags, the frame takes the room; the full list
+   opens over the frame by the button at the head of the rail. */
+.tb-simed-recimport__grid.is-narrow { grid-template-columns: 180px minmax(0, 1fr) 320px; }
+.tb-simed-recimport__grid.is-narrow:not(.is-overlay) .tb-simed-recimport__list .ou-tree__label { display: none; }
+.tb-simed-recimport__grid.is-overlay .tb-simed-recimport__list { position: absolute; z-index: 5; top: 0; bottom: 0; left: 0; width: 400px; padding: var(--ou-space-2); border-radius: var(--ou-radius-m); background: var(--ou-bg-elevated); box-shadow: var(--ou-shadow-md); }
+.tb-simed-recrailhead { display: flex; align-items: center; gap: var(--ou-space-2); padding-bottom: var(--ou-space-2); }
 /* The reason «Связать с папкой…» is off (card 12.19): one width, as drawn. */
 .tb-simed-linkoff .ou-tip__bubble { width: 240px; }
 .tb-simed-addoff .ou-tip__bubble { width: 240px; }

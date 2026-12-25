@@ -148,6 +148,8 @@ import {
 import { draftKeys, markIssues, readMarks } from "../recording/marks";
 import { browserSystem, useRecorder } from "../recording/recorder-files";
 import { imagesOnly, startDrop, useRecordingEntry } from "../recording/use-recording-entry";
+import { useRecordingImport } from "../recording/use-recording-import";
+import { ImportWindow, ParsingDialog } from "../recording/import-window";
 import {
   RecorderDialog, RecordingInput, RecordingRefusalDialog, RecordingStartCard,
 } from "../recording/recording-entry-view";
@@ -673,6 +675,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const [keysOpen, setKeysOpen] = useState(false);
   // The entries of the recording import (plan of the recording import, task Р13): the file, the refusal, the recorder.
   const recEntry = useRecordingEntry();
+  // The analysis of the opened recording and the import window (task Р14).
+  const recImport = useRecordingImport(recEntry.opened, recEntry.closeOpened);
   const recorder = useRecorder();
   const system = useMemo(() => browserSystem(), []);
   const [recorderOpen, setRecorderOpen] = useState(false);
@@ -4302,6 +4306,10 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       <RecorderDialog open={recorderOpen} onClose={() => setRecorderOpen(false)} info={recorder} system={system} />
       <RecordingRefusalDialog entry={recEntry} info={recorder} system={system} />
       <RecordingInput entry={recEntry} />
+      <ParsingDialog phase={recImport.phase} onClose={recImport.close} />
+      {recImport.phase.kind === "ready" && (
+        <ImportWindow file={recImport.phase.file} analysis={recImport.phase.analysis} onClose={recImport.close} />
+      )}
       <SaveDialogs save={save} onPickFile={() => fileInput.current?.click()} />
       <input
         ref={libraryInput}

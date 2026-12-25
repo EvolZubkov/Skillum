@@ -17,7 +17,7 @@ import {
   ListOrdered, Focus, Flag, FlaskConical, PanelTop, Info, Map as MapIcon, ArrowRightLeft, LogIn, LogOut, Funnel, Search,
   SquareTerminal, Database, Terminal, Workflow, Layers2, KeyRound, PenLine, Eraser, Text as TextIcon, CornerDownLeft, SquarePlus,
   Braces, Brackets, Highlighter, OctagonX, Moon, Sun, SunMoon, ScanEye,
-  ArrowDownUp, ArrowLeftRight, ArrowUpToLine, ArrowLeftToLine, UnfoldVertical, UnfoldHorizontal,
+  ArrowDownUp, ArrowLeftRight, ArrowUpToLine, ArrowLeftToLine, UnfoldVertical, UnfoldHorizontal, Film, PanelLeftOpen,
   type LucideProps,
 } from "lucide-react";
 
@@ -49,6 +49,7 @@ const ICONS: Record<string, ComponentType<LucideProps>> = {
   "layers-2": Layers2, "key-round": KeyRound, "pen-line": PenLine, eraser: Eraser, text: TextIcon, "corner-down-left": CornerDownLeft,
   "square-plus": SquarePlus, "arrow-down-up": ArrowDownUp, "arrow-left-right": ArrowLeftRight, "arrow-up-to-line": ArrowUpToLine,
   "arrow-left-to-line": ArrowLeftToLine, "unfold-vertical": UnfoldVertical, "unfold-horizontal": UnfoldHorizontal,
+  film: Film, "panel-left-open": PanelLeftOpen,
 };
 
 /**

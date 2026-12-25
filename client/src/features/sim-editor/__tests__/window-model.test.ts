@@ -8,6 +8,7 @@ import { describe, it, expect } from "vitest";
 import { saveStatus, timeLabel, type SaveFacts } from "../window/save-status";
 import { editorMenus, entryByAccessKey, letterOf, menuByLetter, type MenuEntry, type MenuState } from "../window/menus";
 import { DEFAULT_PANELS, PANELS_KEY, readPanels, togglePart, writePanels } from "../window/panels";
+import { hasIcon } from "../window/icons";
 
 const NOW = new Date(2026, 11, 13, 16, 0);
 const at = (h: number, m: number) => new Date(2026, 11, 13, h, m).toISOString();
@@ -67,6 +68,12 @@ const items = (title: string, s: MenuState = STATE) =>
 describe("строка меню", () => {
   it("меню по порядку эскиза", () => {
     expect(editorMenus(STATE).map((m) => m.title)).toEqual(["Файл", "Правка", "Вид", "Вставка", "Сценарий", "Справка"]);
+  });
+
+  it("каждый значок пунктов меню есть в наборе значков окна", () => {
+    const entries = editorMenus(STATE).flatMap((m) => m.entries);
+    const icons = entries.flatMap((e) => (e.kind === "item" && e.icon ? [e.icon] : []));
+    expect(icons.filter((i) => !hasIcon(i))).toEqual([]);
   });
 
   it("«Файл»: пункты, клавиши доступа С, О, В, г, З, И, к, сочетания", () => {
