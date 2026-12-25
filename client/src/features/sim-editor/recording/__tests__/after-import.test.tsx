@@ -18,6 +18,7 @@ import { draftCount, draftNote, draftsByScene, ROUTE_DRAFT_TEXT } from "../draft
 import { DraftBanner, ImportReportBanner } from "../draft-view";
 import { applyImport, type ApplyResult, type StoredFrame } from "../import-apply";
 import { importReport } from "../import-report";
+import { layerFields, nameField, sceneSelect, treeRows, type RowView } from "../import-rows";
 import { firstRow, initialSession, planOf, sessionReducer, type ImportModel } from "../import-session";
 import { existingScenes, importTarget, newScenarioDevices } from "../import-target";
 import { framesToUpload } from "../import-upload";
@@ -168,6 +169,22 @@ describe("отчёт над холстом", () => {
     expect(plan.elements.filter((e) => e.kind === "layer").map((e) => e.existing))
       .toEqual(["element-002", "element-003"]);
     expect(framesToUpload(plan, a.passage.visits.map((v) => v.frame))).toEqual([]);
+    // The field «Сцена» of the menu names the scene of the scenario it lies on (Р24).
+    const menu = a.roles.roles.get(5);
+    const host = menu?.kind === "fragment" && menu.scene.kind === "existing" ? menu.scene.key : null;
+    const field = sceneSelect(model, plan, 5, "fragment");
+    expect(field.value).toBe(`existing:${host}`);
+    expect(field.options.find((o) => o.value === field.value)?.name).toBe("Сцена 002");
+    expect(layerFields(model, plan, 5)).toEqual({ scene: "«Сцена 002»", element: "element-002",
+      desc: "Рамка и изображение совпали со скрытым элементом сцены: нового элемента нет, кадр не загружается. "
+        + "Клик 2, показавший его, — веха маршрута" });
+    expect(layerFields(model, plan, 2)).toBeNull();
+    const rows = treeRows(model, initialSession(firstRow(model)), plan).flatMap((t) => [t, ...t.kids]);
+    expect(rows.find((x) => x.key === "element:5")?.status[0]).toEqual({ text: "в сценарии", tone: "neutral" });
+    const layer = plan.elements.find((e) => e.existing)!;
+    expect(layer.name).toBe(layer.existing);
+    const layerRow = layer.row;
+    expect(nameField(model, { own: new Map() }, plan, { key: layerRow, role: "fragment" } as RowView)).toBeNull();
     expect(r.scenario.variants[0].scenes.map((x) => x.elements?.length)).toEqual(s0.variants[0].scenes
       .map((x) => x.elements?.length));
     expect(r.scenario.fields).toEqual(s0.fields);

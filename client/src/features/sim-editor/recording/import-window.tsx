@@ -93,6 +93,8 @@ import {
   rowHead,
   rowOfFrame,
   sceneBlock,
+  layerFields,
+  sceneKeyOf,
   sceneOfKey,
   sceneSelect,
   selectedVisit,
@@ -104,6 +106,7 @@ import {
   visitScene,
   windowDesc,
   type RoleKind,
+  type SceneValue,
   type VisitLine,
 } from "./import-rows";
 import {
@@ -405,13 +408,13 @@ export function ImportWindow(props: ImportWindowProps) {
     const next = keys.length ? moveRows(model, session, keys, delta) : null;
     if (next) dispatch({ type: "order", order: next.order, moved: next.moved });
   };
-  const pick = (frames: number[], value: RoleKind, scene: number | null) => {
+  const pick = (frames: number[], value: RoleKind, scene: SceneValue | null) => {
     dispatch({ type: "role", choices: frames.map((f): readonly [number, RoleChoice | null] => {
       const c = choiceOf(baseModel, f, value, scene);
       // A frame of a fragment the author fitted stays when the scene changes (card 19.29).
       const was = session.choices.get(f);
       const rect = value === "fragment" && was?.kind === "fragment" ? was.rect : undefined;
-      return [f, rect && scene !== null ? { kind: "fragment", scene: { kind: "new", first: scene }, rect } : c];
+      return [f, rect && scene !== null ? { kind: "fragment", scene: sceneKeyOf(scene), rect } : c];
     }) });
   };
   const skipRows = (keys: string[]) => {
@@ -746,10 +749,8 @@ export function ImportWindow(props: ImportWindowProps) {
     const r = model.analysis.roles.roles.get(frameId);
     const sceneKind = r?.kind === "candidate" || r?.kind === "fragment" ? r.kind : null;
     const scenes = sceneKind && !isReturn ? sceneSelect(model, plan, frameId, sceneKind) : null;
-    const sceneDesc = r?.kind === "fragment" && r.layer
-      ? `Совпадает со скрытым элементом «${r.layer}» этой сцены: новый элемент не создаётся, клик, открывший его, — `
-        + "реакцией «Показать»"
-      : sceneKind === "fragment"
+    const layer = layerFields(model, plan, frameId);
+    const sceneDesc = sceneKind === "fragment"
         ? "Фрагмент станет скрытым элементом этой сцены, клик, открывший его, — реакцией «Показать»"
         : r?.kind === "candidate" ? `Разбор: отличие ${differenceWords(r.difference)}` : null;
     const lines = visitLines(model, current.key);
@@ -814,7 +815,23 @@ export function ImportWindow(props: ImportWindowProps) {
         )}
         {fin.field && <FinalField field={fin.field} onReset={() => dispatch({ type: "final", final: null })} />}
         {stageNode}
-        {scenes && (
+        {layer && (
+          <>
+            <Field label="Сцена">
+              <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
+                <Text variant="body-s">{layer.scene}</Text>
+                <Tag size="s" tone="neutral">в сценарии</Tag>
+              </div>
+            </Field>
+            <Field label="Элемент" desc={layer.desc}>
+              <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
+                <Text variant="body-s">{layer.element}</Text>
+                <Tag size="s" tone="neutral">в сценарии</Tag>
+              </div>
+            </Field>
+          </>
+        )}
+        {scenes && !layer && (
           <SceneField
             value={scenes.value}
             options={scenes.options}

@@ -331,7 +331,12 @@ export function treeRows(
     tops.forEach((t, i) => { if (firstOf(t) < v.index) at = i + 1; });
     tops.splice(at, 0, row);
   }
-  for (const r of flatRows(tops)) r.status = r.frame ? statusOf(m, r.frame) : [];
+  for (const r of flatRows(tops)) {
+    r.status = r.frame ? statusOf(m, r.frame) : [];
+    // A layer that is a hidden element of the scenario (card 19.43): «в сценарии» before its role.
+    const theirs = plan.elements.some((e) => e.row === r.key && e.existing);
+    if (theirs) r.status.unshift({ text: "в сценарии", tone: "neutral" });
+  }
   // A pause stands after the top row of the visit it began on.
   for (const p of m.analysis.passage.pauses) {
     const v = m.analysis.passage.visits[p.afterVisit];
@@ -572,10 +577,13 @@ export function nameField(
 ): NameField | null {
   const own = s.own.get(row.key);
   if (row.role === "fragment" || row.role === "scroll") {
+    // A layer that is an element of the scenario keeps its name: the import makes no element to name.
+    if (plan.elements.some((e) => e.row === row.key && e.existing)) return null;
     const template = m.names.name("element", row.key);
     return {
       label: "Название элемента", value: nameOrTemplate(own, template), template, hint: null, own: own !== undefined,
-      desc: own !== undefined ? `Своё название · по шаблону — «${template}»` : "По шаблону «Элемент 00#»",
+      desc: own !== undefined ? `Своё название · по шаблону — «${template}»`
+        : "По шаблону «Элемент 00#»: номер — по порядку записи",
       taken: null,
     };
   }
@@ -1018,27 +1026,87 @@ export function roleSelect(m: ImportModel, base: ImportModel, key: string): Role
  * @param scene - The scene of a candidate or a fragment, by its first frame.
  * @returns The choice, or null.
  */
-export function choiceOf(base: ImportModel, frame: number, value: RoleKind, scene: number | null): RoleChoice | null {
+export function choiceOf(
+  base: ImportModel,
+  frame: number,
+  value: RoleKind,
+  scene: SceneValue | null,
+): RoleChoice | null {
   const r: FrameRole | undefined = base.analysis.roles.roles.get(frame);
-  const firstOf = (ref: SceneRef) => (ref.kind === "new" ? base.analysis.roles.scenes[ref.index]?.first : null);
-  const key: SceneKey | null = scene === null ? null : { kind: "new", first: scene };
+  const key: SceneKey | null = scene === null ? null : sceneKeyOf(scene);
   if (value === "scene") return r?.kind === "scene" ? null : { kind: "scene" };
   if (value === "scroll") return r?.kind === "scroll" ? null : { kind: "scroll" };
   if (value === "skip") return r?.kind === "skip" && r.reason !== "author" ? null : { kind: "skip" };
   if (!key) return null;
-  if (r && r.kind === value && firstOf(r.scene) === scene) return null;
+  if (r && r.kind === value && sameKey(r.scene, key)) return null;
   return value === "candidate" ? { kind: "candidate", scene: key } : { kind: "fragment", scene: key };
+}
+
+/**
+ * A scene of the field «Сцена»: a scene of the recording by its first frame, or a scene of the scenario as
+ * `existing:<key>` (Р24: an import into a scenario offers its scenes too).
+ */
+export type SceneValue = number | `existing:${string}`;
+
+/** The scene a value of the field «Сцена» names. */
+export function sceneKeyOf(v: SceneValue): SceneKey {
+  return typeof v === "number" ? { kind: "new", first: v } : { kind: "existing", key: v.slice("existing:".length) };
+}
+
+/** The value of the field «Сцена» of a scene, by the scenes of the analysis. */
+function sceneValueOf(m: ImportModel, ref: SceneRef): SceneValue | null {
+  return ref.kind === "existing" ? `existing:${ref.key}` : m.analysis.roles.scenes[ref.index]?.first ?? null;
+}
+
+/** Whether a scene reference and a key name one scene. */
+function sameKey(ref: SceneRef, key: SceneKey | null): boolean {
+  return ref.kind === "existing"
+    ? key?.kind === "existing" && key.key === ref.key
+    : key?.kind === "new";
+}
+
+/**
+ * The fields «Сцена» and «Элемент» of a fragment that is a hidden element of a scene of the scenario (card 19.43):
+ * neither is chosen, both are what the scenario has.
+ *
+ * @param m - The model.
+ * @param plan - The plan.
+ * @param frame - The frame of the fragment.
+ * @returns The fields, or null when the fragment makes an element of its own.
+ */
+export function layerFields(
+  m: ImportModel,
+  plan: ImportPlan,
+  frame: number,
+): { scene: string; element: string; desc: string } | null {
+  const r = m.analysis.roles.roles.get(frame);
+  if (r?.kind !== "fragment" || !r.layer) return null;
+  const { rec, passage, actions } = m.analysis;
+  const v = passage.visits.find((x) => x.frame === frame && x.first);
+  const event = v?.cause.kind === "action" ? v.cause.event : null;
+  const e = event === null ? null : rec.events[event];
+  const no = e?.type === "click" ? rec.events.slice(0, event! + 1).filter((x) => x.type === "click").length : 0;
+  const what = e?.type === "click" ? `Клик ${no}` : e?.type === "key" ? `Клавиша ${e.keys}` : "Действие";
+  const role = event !== null && plan.route && actions.steps.some((s) => s.event === event) ? "веха маршрута"
+    : "реакция «Показать»";
+  return {
+    scene: `«${plan.sceneName(r.scene)}»`,
+    element: r.layer,
+    desc: "Рамка и изображение совпали со скрытым элементом сцены: нового элемента нет, кадр не загружается. "
+      + `${what}, показавший его, — ${role}`,
+  };
 }
 
 /** An option of the field «Сцена» of a candidate or a fragment (card 19.23). */
 export interface SceneOption {
-  /** The first frame of the scene. */
-  first: number;
+  value: SceneValue;
   name: string;
   /** «кадры 1, 10 · кадр 11 — кандидат на её изображение». */
   caption: string;
-  /** The frame of its image, for the miniature. */
-  image: number;
+  /** The frame of its image, for the miniature; null — a scene of the scenario, with `src`. */
+  image: number | null;
+  /** The address of the image of a scene of the scenario. */
+  src?: string;
 }
 
 /**
@@ -1055,19 +1123,27 @@ export function sceneSelect(
   plan: ImportPlan,
   frame: number,
   kind: "candidate" | "fragment",
-): { value: number | null; options: SceneOption[] } {
+): { value: SceneValue | null; options: SceneOption[] } {
   const { roles } = m.analysis;
   const r = roles.roles.get(frame);
   const inScene = roles.scenes.find((s) => s.frames.includes(frame) && s.first !== frame);
-  const value = r && (r.kind === "candidate" || r.kind === "fragment") && r.scene.kind === "new"
-    ? roles.scenes[r.scene.index].first : inScene?.first ?? null;
+  const value = r && (r.kind === "candidate" || r.kind === "fragment") ? sceneValueOf(m, r.scene)
+    : inScene?.first ?? null;
   const what = kind === "fragment" ? "фрагмент ляжет поверх" : `кадр ${frame} — кандидат на её изображение`;
-  const options = earlierScenes(m, frame).map((s) => {
+  // The scenes of the scenario first: they come before the recording.
+  const theirs: SceneOption[] = (m.analysis.existing ?? []).map((e) => {
+    const sc = m.target?.variants.flatMap((v) => v.scenes).find((x) => x.id === e.key);
+    const media = sc ? sceneImage(sc) : null;
+    const src = media ? m.target?.media.get(media) : undefined;
+    return { value: `existing:${e.key}` as const, name: plan.sceneName({ kind: "existing", key: e.key }), image: null,
+      ...(src ? { src } : {}), caption: `сцена сценария · ${what}` };
+  });
+  const options = earlierScenes(m, frame).map((s): SceneOption => {
     const fs = s.frames.filter((k) => k !== frame);
-    return { first: s.first, name: plan.sceneName({ kind: "new", index: s.index }), image: s.image,
+    return { value: s.first, name: plan.sceneName({ kind: "new", index: s.index }), image: s.image,
       caption: `${fs.length > 1 ? "кадры" : "кадр"} ${fs.join(", ")} · ${what}` };
   });
-  return { value, options };
+  return { value, options: [...theirs, ...options] };
 }
 
 /** The line of a selected row in the panel of several rows (card 19.41). */

@@ -367,7 +367,8 @@ export function buildPlan(input: PlanInput): ImportPlan {
   }
   elementRows.sort((a, b) => a.visit - b.visit);
   for (const e of elementRows) {
-    const name = nameOrTemplate(own(e.row), names.name("element", e.row));
+    // A layer that is an element of the scenario is shown by its id: that element is what the import uses.
+    const name = e.existing ?? nameOrTemplate(own(e.row), names.name("element", e.row));
     if (e.visit < cut) {
       const existing = e.existing ? { existing: e.existing } : {};
       elements.push({ kind: e.kind, row: e.row, name, source: e.source, ...existing });

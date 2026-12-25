@@ -32,6 +32,7 @@ import type {
   RowHead,
   SceneBlock,
   SceneOption,
+  SceneValue,
   VisitLine,
 } from "./import-rows";
 
@@ -93,12 +94,13 @@ export function RoleField(p: { select: RoleSelect; desc: string | null; onPick: 
 
 /** The field «Сцена» of a candidate or a fragment (card 19.23): the scenes with their miniatures. */
 export function SceneField(p: {
-  value: number | null;
+  value: SceneValue | null;
   options: SceneOption[];
   desc: string | null;
   image: (frame: number) => string | undefined;
-  onPick: (first: number) => void;
+  onPick: (scene: SceneValue) => void;
 }) {
+  const thumb = (o: SceneOption) => o.src ?? (o.image !== null ? p.image(o.image) : undefined);
   return (
     <Field label="Сцена" desc={p.desc}>
       <Select
@@ -108,11 +110,14 @@ export function SceneField(p: {
         aria-label="Сцена"
         searchable={p.options.length > 10}
         value={p.value === null ? undefined : String(p.value)}
-        onChange={(v) => { if (Number(v) !== p.value) p.onPick(Number(v)); }}
+        onChange={(v) => {
+          const o = p.options.find((x) => String(x.value) === v);
+          if (o && o.value !== p.value) p.onPick(o.value);
+        }}
         options={p.options.map((o) => ({
-          value: String(o.first),
+          value: String(o.value),
           searchText: o.name,
-          icon: p.image(o.image) ? <img className="tb-simed-recopt__thumb" src={p.image(o.image)} alt="" /> : undefined,
+          icon: thumb(o) ? <img className="tb-simed-recopt__thumb" src={thumb(o)} alt="" /> : undefined,
           label: (
             <span className="tb-simed-recopt">
               <span>{o.name}</span>
