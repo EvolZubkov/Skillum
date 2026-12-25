@@ -45,7 +45,8 @@ import { item, type MenuCommand, type PopupEntry } from "../window/menus";
 import { PopupMenu } from "../window/popup-menu";
 import { leftText, progressLine, reanalyse, stageLine, type Analysis } from "./analyse";
 import type { Difference, Pixels, Rect } from "./compare";
-import type { ApplyInput } from "./import-apply";
+import type { Scenario } from "@shared/sim/contract";
+import { routeTwinOf, type ApplyInput } from "./import-apply";
 import { CompareView, FrameView, frameSide, type CompareSide } from "./import-center";
 import {
   fragmentChoice, fragmentCompare, fragmentFound, fragmentRect, fragmentView, placesOutside, uncutLine,
@@ -264,6 +265,8 @@ export interface ImportWindowProps {
   analysis: Analysis;
   /** The scenario the recording goes into, or null for a new one. */
   target?: ImportTarget | null;
+  /** That scenario as it is: the summary finds the route the import would twin (card 19.53). */
+  scenario?: Scenario | null;
   /** The devices of a new scenario: the frames of their screen go into them. */
   devices?: readonly ExistingDevice[];
   /** Closes the window without a trace. */
@@ -290,7 +293,7 @@ export type ImportReady = Omit<ApplyInput, "serial"> & { upload: UploadState };
  * @returns The window.
  */
 export function ImportWindow(props: ImportWindowProps) {
-  const { file, analysis: first, target = null, devices, onClose, onImport, uploadDeps } = props;
+  const { file, analysis: first, target = null, scenario = null, devices, onClose, onImport, uploadDeps } = props;
   const names = useMemo(() => new NameBook(), []);
   const baseModel = useMemo<ImportModel>(
     () => ({ analysis: first, names, target, devices }),
@@ -308,6 +311,12 @@ export function ImportWindow(props: ImportWindowProps) {
     [effective, names, finalVisit, target, devices],
   );
   const plan = useMemo(() => planOf(model, session), [model, session]);
+  // The route the import would twin (card 19.53): the import run on the scenario, only into one that has routes.
+  const twin = useMemo(
+    () => (target && scenario?.variants.some((v) => v.routes?.length) ? routeTwinOf(scenario, { model, session, plan })
+      : null),
+    [target, scenario, model, session, plan],
+  );
   // The final the rule gives, named by the way back from the author's one.
   const ruleName = useMemo(() => {
     if (!session.final) return null;
@@ -1062,7 +1071,7 @@ export function ImportWindow(props: ImportWindowProps) {
               <div className="ou-stack ou-stack--gap-0">
                 {uncut && <Text variant="body-s" tone="warning">{uncut}</Text>}
                 {seriesProblems(model).map((l) => <Text key={l} variant="body-s" tone="warning">{l}</Text>)}
-                {summaryLines(plan, analysis.rec.name).map((l) => (
+                {summaryLines(plan, analysis.rec.name, twin).map((l) => (
                   <Text key={l} variant="body-s" tone="muted">{l}</Text>
                 ))}
               </div>

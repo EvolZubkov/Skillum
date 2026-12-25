@@ -78,7 +78,7 @@ import { placeHow } from "./import-rows";
 import { fieldKey, rowOf, zoneKey, type ImportModel, type SessionEditsState } from "./import-session";
 import { enterPin, placePin, reactionPin, zonePin, type ImportMark } from "./marks";
 import { clock, type ImportPlan, type PlannedDevice } from "./plan";
-import { offsetOf, seriesTiles, tileKey } from "./import-scroll";
+import { offsetOf, seriesTiles, tileKey, tileRect } from "./import-scroll";
 import type { RecSeries, SceneRef } from "./roles";
 
 /** A frame stored in the media library. */
@@ -139,6 +139,25 @@ export interface ApplyResult {
   route: { device: string; id: string; title: string } | null;
   /** The route of the device the pass is already, milestones and arrows: no twin of it is made. */
   routeTwin: { device: string; id: string; title: string } | null;
+}
+
+/**
+ * The route of the scenario the import would twin, found before «Импортировать» (card 19.42): the import is run on the
+ * scenario as it is, every frame taken as stored, and only its route is looked at. The summary of the window says so
+ * instead of promising a route the import would not make.
+ *
+ * @param s - The scenario the recording goes into.
+ * @param input - The model, the edits and the plan of the window.
+ * @returns The title of the route already there, or null when the import makes its own.
+ */
+export function routeTwinOf(s: Scenario, input: Omit<ApplyInput, "stored" | "serial" | "file">): string | null {
+  if (!input.plan.route) return null;
+  const { rec, roles } = input.model.analysis;
+  const stored = new Map<number, StoredFrame>(rec.frames.map((f) => [f.id, { file: "", w: f.size.w, h: f.size.h }]));
+  // The tiles of the panoramas too: a scene with a panorama is made as the import would make it.
+  for (const s of roles.series) seriesTiles(s).forEach((span, i) => stored.set(tileKey(s.index, i), { file: "",
+    ...tileRect(s, span) }));
+  return applyImport(s, { ...input, stored }).routeTwin?.title ?? null;
 }
 
 /** The right value of a text field: the typed string, compared as the author's ordinary rule does. */

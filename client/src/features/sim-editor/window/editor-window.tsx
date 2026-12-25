@@ -4381,6 +4381,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           file={recImport.phase.file}
           analysis={recImport.phase.analysis}
           target={recImport.phase.target}
+          scenario={recImport.phase.target ? present : null}
           devices={recDevices}
           onClose={recImport.close}
           onImport={(ready) => {

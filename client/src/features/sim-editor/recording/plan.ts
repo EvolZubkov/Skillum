@@ -867,9 +867,10 @@ function elementCandidatesText(frames: readonly number[]): string {
  *
  * @param plan - The plan.
  * @param folder - The gallery folder the frames go into: the name of the recording.
+ * @param twin - The route of the scenario the import would twin (card 19.53): no route is made, the summary names it.
  * @returns The lines: what will be created, the start, final, goal and route, then the route warnings.
  */
-export function summaryLines(plan: ImportPlan, folder: string): string[] {
+export function summaryLines(plan: ImportPlan, folder: string, twin: string | null = null): string[] {
   const c = plan.counts;
   const created = [
     ...(plan.into === "scenario" && c.devices
@@ -905,7 +906,8 @@ export function summaryLines(plan: ImportPlan, folder: string): string[] {
     parts.push(text);
     if (plan.operation) parts.push(`цель: операция «${plan.operation.name}» выполнена`);
   }
-  if (plan.route) parts.push(`маршрут «${plan.route.name}», вех ${plan.route.steps.length}`);
+  if (plan.route && twin) parts.push(`маршрут не создаётся: такой же уже есть — «${twin}»`);
+  else if (plan.route) parts.push(`маршрут «${plan.route.name}», вех ${plan.route.steps.length}`);
   if (cutOff) {
     const where = cutOff.onFinal ? "на финальной сцене" : "на финальной сцене и после неё";
     parts.push(`${where} ${actionCount(cutOff)} — в отчёт`);

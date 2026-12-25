@@ -16,8 +16,9 @@ import { analyseRecording, type Analysis } from "../analyse";
 import { openRecording } from "../archive";
 import { draftCount, draftNote, draftsByScene, ROUTE_DRAFT_TEXT } from "../draft-note";
 import { DraftBanner, ImportReportBanner } from "../draft-view";
-import { applyImport, type ApplyResult, type StoredFrame } from "../import-apply";
+import { applyImport, routeTwinOf, type ApplyResult, type StoredFrame } from "../import-apply";
 import { importReport } from "../import-report";
+import { ImportWindow } from "../import-window";
 import { layerFields, nameField, sceneSelect, treeRows, type RowView } from "../import-rows";
 import { firstRow, initialSession, planOf, sessionReducer, type ImportModel } from "../import-session";
 import { existingScenes, importTarget, newScenarioDevices } from "../import-target";
@@ -55,7 +56,7 @@ function importOf(a: Analysis, model: ImportModel, s0: Scenario, file: string) {
       ...tileRect(s, span) }));
   }
   const r: ApplyResult = applyImport(s0, { model, session, plan, stored, file });
-  return { plan, r };
+  return { plan, r, session };
 }
 
 /** A new scenario from a sample. */
@@ -171,8 +172,21 @@ describe("отчёт над холстом", () => {
     const existing = await existingScenes(target, target.variants[0], 1, { decode, read });
     const a = await analyseRecording({ archive, decode, existing });
     const model: ImportModel = { analysis: a, names: new NameBook(), target };
-    const { plan, r } = importOf(a, model, s0, "main.skrec");
+    const { plan, r, session } = importOf(a, model, s0, "main.skrec");
     expect(plan.counts).toMatchObject({ scenes: 0, zones: 0, fields: 0, keys: 0 });
+    // The summary of the window knows it before «Импортировать»: no route, the one already there named (card 19.53).
+    expect(routeTwinOf(s0, { model, session, plan })).toBe("Записанный проход");
+    expect(summaryLines(plan, "main", "Записанный проход")[1]).toMatch(
+      /^Маршрут не создаётся: такой же уже есть — «Записанный проход» · /);
+    expect(summaryLines(plan, "main")[1]).toMatch(/^Маршрут «Записанный проход 2», вех 8/);
+    const empty = structuredClone(s0);
+    empty.variants[0].routes = [];
+    expect(routeTwinOf(empty, { model, session, plan })).toBeNull();
+    const view = render(
+      <ImportWindow file="main.skrec" analysis={a} target={target} scenario={s0} onClose={() => {}} />,
+    );
+    expect(screen.getByText(/^Маршрут не создаётся: такой же уже есть — «Записанный проход»/)).toBeTruthy();
+    view.unmount();
     expect(r.counts).toMatchObject({ scenes: 0, zones: 0, fields: 0, keys: 0, layers: 0 });
     // The menu and the dialog are the hidden elements the first import made: no new one, nothing uploaded.
     expect(plan.elements.filter((e) => e.kind === "layer").map((e) => e.existing))
