@@ -73,7 +73,7 @@ import { RestoreBanner, SaveDialogs } from "../save/save-dialogs";
 import { useSave } from "../save/use-save";
 import { placeOf, runBatch, titleOf } from "../start/batch";
 import { DEFAULT_DEPS, FolderUploader, IMAGE_ACCEPT, StartUploader, UploadReport, useScreenshotUpload, type ShotPlace } from "../start/start-view";
-import { GalleryView } from "../gallery/gallery-view";
+import { GalleryView, draggingFiles } from "../gallery/gallery-view";
 import type { ImageActions } from "../gallery/image-panel";
 import {
   addFolder, addMedia, deleteFolder, deleteMedia, FOLDER_NAME_ERRORS, TILE_TIP, tileUses, folderContents, folderNameError, folderOf, imagesIn,
@@ -146,6 +146,11 @@ import {
   buildTree, defaultExpanded, markDrafts, openByDefault, routeColor, thumbOf, type TreeItem,
 } from "../tree/tree-model";
 import { draftKeys, markIssues, readMarks } from "../recording/marks";
+import { browserSystem, useRecorder } from "../recording/recorder-files";
+import { imagesOnly, startDrop, useRecordingEntry } from "../recording/use-recording-entry";
+import {
+  RecorderDialog, RecordingInput, RecordingRefusalDialog, RecordingStartCard,
+} from "../recording/recording-entry-view";
 import { Icon } from "./icons";
 import { LeftPanel, type LeftTab } from "./left-panel";
 import { Menubar, type MenubarHandle } from "./menubar";
@@ -666,6 +671,19 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   // Deleting a console, a mode or a dictionary command that takes more than its row asks first (card 17.7).
   const [askConsole, setAskConsole] = useState<Extract<ConsoleAction, { kind: "ask" }> | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
+  // The entries of the recording import (plan of the recording import, task Р13): the file, the refusal, the recorder.
+  const recEntry = useRecordingEntry();
+  const recorder = useRecorder();
+  const system = useMemo(() => browserSystem(), []);
+  const [recorderOpen, setRecorderOpen] = useState(false);
+  /** A start-screen drop with a recording (card 19.1): the recording opens, the rest waits in the report. */
+  const startRecording = (files: File[]): boolean => {
+    const d = startDrop(files);
+    if (!d) return false;
+    upload.refuse(d.refused);
+    void recEntry.open(d.recording);
+    return true;
+  };
   const [problem, setProblem] = useState<number | null>(null);
   const menubar = useRef<MenubarHandle>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -2472,6 +2490,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "revert": if (save.facts.everPublished && (save.facts.hasDraft || dirty)) save.openRevert(); break;
       case "exportFile": void save.exportFile(); break;
       case "loadFile": fileInput.current?.click(); break;
+      case "importRecording": recEntry.pick(); break;
       case "close": save.requestClose(); break;
       case "undo": dispatch({ type: "undo" }); break;
       case "redo": dispatch({ type: "redo" }); break;
@@ -2685,6 +2704,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "nextProblem": goProblem(stepProblem(issues, problem, 1)); break;
       case "prevProblem": goProblem(stepProblem(issues, problem, -1)); break;
       case "keysHelp": setKeysOpen(true); break;
+      case "recorderHelp": setRecorderOpen(true); break;
       case "authorGuide": window.open("/api/docs/test-authoring", "_blank", "noopener"); break;
       case "scenarioProps": dispatch({ type: "select", where: { kind: "scenario" } }); break;
       case "contextMenu": {
@@ -3437,7 +3457,14 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   } else if (noScenes) {
     center = variant && present.variants.length > 1
       ? <FolderUploader upload={upload} device={variant.title} size={shotText(variant)} />
-      : <StartUploader upload={upload} />;
+      : (
+        <div className="ou-formgroup ou-formgroup--one" style={{ gridTemplateColumns: "minmax(0,1fr)" }}>
+          <StartUploader upload={upload} onRecording={startRecording} />
+          <RecordingStartCard
+            entry={recEntry} info={recorder} system={system} onRecorder={() => setRecorderOpen(true)}
+          />
+        </div>
+      );
   } else if (device && shownScene) {
     center = (
       <SceneCanvas
@@ -3493,6 +3520,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           const r = addElement(stRef.current.history.present, device, shownScene, media, at);
           if (r) apply("Добавить элемент", () => r.scenario, selectionOf(device, shownScene, r.created[0]));
         }}
+        onDropRecording={recEntry.drop}
         onDropFiles={(files, at, element) => {
           const file = files.find((f) => f.type.startsWith("image/")) ?? files[0];
           if (!file) return;
@@ -3633,6 +3661,21 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
                 </div>
               )}
               structure={(
+                // A pass recording dropped on the tree imports as on the canvas (card 19.3).
+                <div
+                  style={{ display: "contents" }}
+                  onDragOver={(e) => {
+                    if (!draggingFiles(e) || imagesOnly(e.dataTransfer.items)) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "copy";
+                  }}
+                  onDrop={(e) => {
+                    const files = Array.from(e.dataTransfer.files);
+                    if (!files.length || files.every((f) => f.type.startsWith("image/"))) return;
+                    e.preventDefault();
+                    recEntry.drop(files);
+                  }}
+                >
                 <ScenarioTree
                   root={root}
                   selection={sel}
@@ -3667,6 +3710,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
                     if (r) apply("Добавить сцену", () => r.scenario, { kind: "scene", device: w.device, scene: r.created });
                   }}
                 />
+                </div>
               )}
             />
         )}
@@ -4255,6 +4299,9 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         );
       })()}
       <KeysHelp open={keysOpen} onClose={() => setKeysOpen(false)} />
+      <RecorderDialog open={recorderOpen} onClose={() => setRecorderOpen(false)} info={recorder} system={system} />
+      <RecordingRefusalDialog entry={recEntry} info={recorder} system={system} />
+      <RecordingInput entry={recEntry} />
       <SaveDialogs save={save} onPickFile={() => fileInput.current?.click()} />
       <input
         ref={libraryInput}

@@ -13,6 +13,8 @@ import { insertObjectItems } from "../canvas/menus";
 export type MenuCommand =
   | KeyCommand
   | "revert" | "exportFile" | "loadFile" | "close"
+  /** The recording import (plan of the recording import, task Р13): «Файл › Импортировать…», «Справка › Рекордер…». */
+  | "importRecording" | "recorderHelp"
   | "layerAll" | "layerRoute" | "levelRoute" | "transFilter" | "showExits" | "showMinimap"
   | "showFields" | "showZones" | "showOrder" | "showFocus" | "toggleChecks" | "toggleTheme" | "setTheme" | "addToFocus"
   | "newMenuBar" | "newMenuDrop" | "newMenuContext" | "placeMenu"
@@ -237,6 +239,7 @@ export function editorMenus(s: MenuState): EditorMenu[] {
         DIV,
         item("exportFile", "Вы&грузить", "download"),
         item("loadFile", "&Загрузить…", "upload"),
+        item("importRecording", "&Импортировать запись прохода…", "film"),
         DIV,
         item("close", "За&крыть", "x"),
       ],
@@ -330,6 +333,7 @@ export function editorMenus(s: MenuState): EditorMenu[] {
       entries: [
         item("keysHelp", "Сочетания &клавиш", "keyboard"),
         item("authorGuide", "&Руководство автора", "book-open"),
+        item("recorderHelp", "Рекордер &прохода…", "film"),
       ],
     },
   ];

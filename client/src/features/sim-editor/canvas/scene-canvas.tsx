@@ -8,6 +8,8 @@
  * through the window's reducer: the frames of a drag as a preview, the release as one edit (decision Э3-3). The line
  * over the canvas says what the author can do now; the line under it names the scene and counts its objects. A file
  * dragged from the computer replaces the image of the element it is dropped on, or becomes a new element (plan Э3, task 9).
+ * A drag of files that are not all images may carry a pass recording (recording import, task Р13, card 19.3): the whole
+ * canvas is the target, and the release hands the files to the import.
  *
  * Stage Э4 draws the places of fields in the same markup layer (decision Э4-7; cards 5.4–5.8): a text field and the
  * closed field of a list as a frame, a check box and every option of a choice as a mark inside a dashed hit area; the
@@ -49,6 +51,7 @@ import {
   stagedDoc, viewKey, type Scroller, type ScrollView,
 } from "./scroll-stage";
 import { draggedMedia, draggingFiles } from "../gallery/gallery-view";
+import { imagesOnly } from "../recording/use-recording-entry";
 import type { Box, FieldPlacement, Scenario, Scene, Zone } from "@shared/sim/contract";
 import type { Point } from "@shared/sim/geometry";
 import { isTextField } from "../keymap";
@@ -192,6 +195,8 @@ export interface SceneCanvasProps {
   onDropMedia?: (media: string, at: Point) => void;
   /** Files dropped from the computer: the element under the point gets the first one, else it is a new element there. */
   onDropFiles?: (files: File[], at: Point, element: string | null) => void;
+  /** Files dropped that are not all images: the recording import takes them (card 19.3). */
+  onDropRecording?: (files: File[]) => void;
   /** The pipette is on (card 8.8): a click takes the colour of a pixel of the scene. */
   pipette?: boolean;
   /** The caption at the right of the line under the canvas: what was just taken from the screenshot (cards 5.14, 5.16). */
@@ -302,7 +307,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
   const [space, setSpace] = useState(false);
   const [ghost, setGhost] = useState<{ media: string; at: Point } | null>(null);
   // A file dragged over the canvas: the element it would replace, `null` for a new element.
-  const [fileOver, setFileOver] = useState<{ element: string | null } | null>(null);
+  const [fileOver, setFileOver] = useState<{ element: string | null; recording?: boolean } | null>(null);
   const press = useRef<{ drag: Drag | { kind: "pan"; view: View; client: Point }; client: Point; moved: boolean } | null>(null);
   const props = useRef(p);
   props.current = p;
@@ -1006,6 +1011,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
 
   let fact: StatusFact | null = null;
   if (ghost) fact = { kind: "dropMedia", scene: scene.title ?? scene.id };
+  else if (fileOver?.recording) fact = { kind: "dropRecording" };
   else if (fileOver) fact = { kind: "dropFile", scene: scene.title ?? scene.id, element: fileOver.element };
   else if (marquee && marqueeHit) {
     fact = {
@@ -1111,6 +1117,12 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
         onDoubleClick={onDoubleClick}
         onContextMenu={onContextMenu}
         onDragOver={(e) => {
+          if (draggingFiles(e) && p.onDropRecording && !imagesOnly(e.dataTransfer.items)) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "copy";
+            if (!fileOver?.recording) setFileOver({ element: null, recording: true });
+            return;
+          }
           if (draggingFiles(e) && p.onDropFiles) {
             e.preventDefault();
             e.dataTransfer.dropEffect = "copy";
@@ -1127,6 +1139,13 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
         }}
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) { setGhost(null); setFileOver(null); } }}
         onDrop={(e) => {
+          const dropped = draggingFiles(e) ? Array.from(e.dataTransfer.files) : [];
+          if (dropped.length && p.onDropRecording && !dropped.every((f) => f.type.startsWith("image/"))) {
+            e.preventDefault();
+            setFileOver(null);
+            p.onDropRecording(dropped);
+            return;
+          }
           if (draggingFiles(e) && p.onDropFiles) {
             e.preventDefault();
             setFileOver(null);
@@ -1143,6 +1162,15 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
         }}
       >
         <div className="tb-simed-canvas" style={{ left: view.panX, top: view.panY, width: sceneW * scale, height: sceneH * scale }}>
+          {fileOver?.recording && (
+            <div className="tb-simed-recdrop">
+              <div className="tb-simed-recdrop__msg">
+                <span className="tb-simed-recdrop__ico"><Icon name="film" size={32} /></span>
+                <Text variant="heading-s">Отпустите, чтобы импортировать запись прохода</Text>
+                <Text variant="body-m" tone="muted">Сцены добавятся к сценарию, открытая сцена не изменится</Text>
+              </div>
+            </div>
+          )}
           {els.flatMap((node, i) => [node, looksOn(i)])}
           {looksOn(-1)}
           {conPlaces.length > 0 && (

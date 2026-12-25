@@ -217,7 +217,8 @@ export interface RefusalText {
  * The text of a refusal, as the accepted cards word it.
  *
  * @param refusal - The refusal.
- * @param platformRecorder - The recorder version this platform serves (decision 9), for `other-version`.
+ * @param platformRecorder - The recorder version this platform serves (decision 9), for `other-version`; empty — the
+ *   build has no recorder.
  * @returns The error line and its explanation.
  */
 export function refusalText(refusal: RecordingRefusal, platformRecorder: string): RefusalText {
@@ -244,11 +245,11 @@ export function refusalText(refusal: RecordingRefusal, platformRecorder: string)
       const which =
         typeof refusal.version === "number" ? `формата версии ${refusal.version}` : "неизвестной версии формата";
       const who = refusal.recorder ? `Файл записан рекордером ${refusal.recorder}. ` : "";
+      // A build without the recorder (its manifest absent) does not know the version it would serve.
+      const version = platformRecorder ? ` — версии ${platformRecorder},` : ":";
       return {
         title: `Запись ${which}, редактор читает версию ${RECORDING_VERSION}`,
-        detail:
-          `${who}Запишите проход рекордером этой платформы — версии ${platformRecorder}, ` +
-          `он пишет формат версии ${RECORDING_VERSION}`,
+        detail: `${who}Запишите проход рекордером этой платформы${version} он пишет формат версии ${RECORDING_VERSION}`,
       };
     }
     case "no-frames":

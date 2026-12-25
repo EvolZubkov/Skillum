@@ -277,6 +277,10 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 .tb-simed-margin { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--ou-warning-default) 30%, transparent) 0 var(--ou-space-1), transparent var(--ou-space-1) var(--ou-space-2)); outline: 1px dashed var(--ou-warning-default); }
 /* A file dragged over an element of the canvas: that element takes it (plan Э3, task 9). */
 .tb-simed-el.is-droptarget { outline: 2px dashed var(--ou-accent-default); outline-offset: -1px; }
+/* A pass recording dragged over the canvas (recording import, card 19.3): the whole scene is the target. */
+.tb-simed-recdrop { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; pointer-events: none; outline: 2px dashed var(--ou-accent-default); outline-offset: -1px; background: color-mix(in srgb, var(--ou-bg-page) 72%, transparent); }
+.tb-simed-recdrop__msg { display: flex; flex-direction: column; align-items: center; gap: var(--ou-space-2); padding: var(--ou-space-6) var(--ou-space-8); border-radius: var(--ou-radius-m); background: var(--ou-bg-elevated); box-shadow: var(--ou-shadow-md); text-align: center; }
+.tb-simed-recdrop__ico { display: inline-flex; color: var(--ou-accent-default); }
 /* The reason «Связать с папкой…» is off (card 12.19): one width, as drawn. */
 .tb-simed-linkoff .ou-tip__bubble { width: 240px; }
 .tb-simed-addoff .ou-tip__bubble { width: 240px; }
