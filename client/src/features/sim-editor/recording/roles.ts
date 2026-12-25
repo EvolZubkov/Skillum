@@ -118,6 +118,11 @@ export interface RecSeries {
   start: number;
   /** The frames of the series after the start, in the order of the pass. */
   frames: number[];
+  /**
+   * The frames the panorama is stitched from, in its order: the start and the frames, unless the author reordered them
+   * or took some out in the stitching window (task Р26, card 19.39). `seams` join its neighbours.
+   */
+  stitch: number[];
   axis: ScrollAxis;
   /** The scrolled area on the start frame: the one the author set (task Р25, card 19.38), else the found one. */
   area: Rect;
@@ -128,6 +133,18 @@ export interface RecSeries {
   gap: boolean;
   /** Nothing moved inside the area the author set: the series makes no panorama until the area is fitted. */
   still: boolean;
+}
+
+/** What the author did to a wheel series in the stitching window (task Р26, card 19.39), by frame. */
+export interface SeriesEdit {
+  /** The frames in the order of the list, those out of the stitch too. */
+  order: number[];
+  /** The frames out of the stitch. */
+  off: number[];
+  /** The shifts the author set, by the pair of frames «a>b». */
+  manual: Record<string, number>;
+  /** The frames the author dragged. */
+  pinned: number[];
 }
 
 /** Facts for the report. */
@@ -250,6 +267,8 @@ export interface RolesInput {
   images?: ReadonlyMap<number, number>;
   /** The scrolled areas the author set, by the frame a wheel series starts on (task Р25, card 19.38). */
   areas?: ReadonlyMap<number, Rect>;
+  /** The edits of the stitching window, by the frame a wheel series starts on (task Р26, card 19.39). */
+  stitches?: ReadonlyMap<number, SeriesEdit>;
   /** The fingerprints of the frames, kept between runs; filled here. */
   prints?: Map<number, Fingerprint | null>;
 }
@@ -531,15 +550,30 @@ async function scrollSeries(
     const a = px[0] && usable.length ? analyseSeries(pixels) : { kind: "few" as const };
     if (a.kind === "ok") {
       const index = out.length;
+      const all = [start, ...usable];
+      const pxOf = new Map([start, ...run].map((f, k) => [f, px[k]]));
+      // The stitching window: its order and the frames it took out.
+      const edit = input.stitches?.get(start);
+      const order = edit ? [...edit.order.filter((f) => all.includes(f)), ...all.filter((f) => !edit.order.includes(f))]
+        : all;
+      const stitch = edit ? order.filter((f) => !edit.off.includes(f)) : all;
+      const sp = stitch.map((f) => pxOf.get(f)!);
       // The area the author set: the seams are searched again inside it, the axis stays the found one.
       const own = input.areas?.get(start);
       const area = own ?? a.area;
-      const seams = own ? fitSeams(pixels, own, a.axis) : a.seams;
-      const still = !!own && !movesIn(pixels, own);
+      const len = a.axis === "y" ? area.h : area.w;
+      const fresh = own || edit ? (sp.length > 1 ? fitSeams(sp, area, a.axis) : []) : a.seams;
+      // A shift the author set wins; it is a gap when the frames do not overlap at it, as in the stitching window.
+      const seams = fresh.map((s, i) => {
+        const m = edit?.manual[`${stitch[i]}>${stitch[i + 1]}`];
+        return m === undefined ? s : { ...s, shift: m, gap: m >= len };
+      });
+      const still = sp.length < 2 || (!!own && !movesIn(sp, area));
       out.push({
         index,
         start,
         frames: usable,
+        stitch,
         axis: a.axis,
         area,
         found: a.area,

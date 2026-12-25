@@ -89,7 +89,8 @@ describe("серия колеса в окне импорта (Р25, карточ
 
   it("разрыв: первая пара без перекрытия, строка сводки", () => {
     const seam = { shift: 10, found: 10, match: 1, candidates: [], ambiguous: false, gap: false, missing: 0 };
-    const s: RecSeries = { index: 0, start: 2, frames: [3, 4], axis: "y", area: { x: 0, y: 0, w: 10, h: 10 },
+    const s: RecSeries = { index: 0, start: 2, frames: [3, 4], stitch: [2, 3, 4], axis: "y",
+      area: { x: 0, y: 0, w: 10, h: 10 },
       found: { x: 0, y: 0, w: 10, h: 10 }, seams: [seam, { ...seam, gap: true }], gap: true, still: false };
     expect(seriesStatus(s)).toEqual({ tone: "warning", icon: "triangle-alert",
       text: "Разрыв: кадры 3 и 4 не перекрываются" });
@@ -116,9 +117,10 @@ describe("серия колеса в окне импорта (Р25, карточ
     const plan = planOf(m, s);
     const v = { ...seriesView(m, s, plan, "series:0")!, fitted: true };
     const onArea = vi.fn();
+    const onStitch = vi.fn();
     render(
       <SeriesPanel view={v} name="Элемент 001" roles={roleSelect(m, m, "series:0")} nameField={null}
-        onRole={() => {}} onArea={onArea} onName={() => {}} />,
+        onRole={() => {}} onArea={onArea} onName={() => {}} onStitch={onStitch} />,
     );
     expect(screen.getByText("Запись › Элемент")).toBeTruthy();
     expect(screen.getByText("Серия колеса · кадры 2, 3, 4 · 0:01–0:03")).toBeTruthy();
@@ -126,5 +128,9 @@ describe("серия колеса в окне импорта (Р25, карточ
     expect(screen.getByText("Кадр 2 «Сцена 002»")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Вернуть найденную область"));
     expect(onArea).toHaveBeenCalledWith(null);
+    expect(screen.getByText("Порядок кадров, флажки «в склейке» и швы правятся в окне склейки, как в шаге 10"))
+      .toBeTruthy();
+    fireEvent.click(screen.getByText("Открыть склейку…"));
+    expect(onStitch).toHaveBeenCalled();
   });
 });

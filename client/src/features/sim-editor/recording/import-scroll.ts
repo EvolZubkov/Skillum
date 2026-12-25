@@ -15,7 +15,10 @@
 import type { Rect } from "./compare";
 import type { ImportModel, ImportSession } from "./import-session";
 import { clock, plural, type ImportPlan } from "./plan";
-import type { RecSeries } from "./roles";
+import type { StitchEdits } from "../media/stitch-dialog";
+import type { SeriesFrame } from "../media/stitch-series";
+import type { RecSeries, SeriesEdit } from "./roles";
+import type { RecFrame } from "./schema";
 
 /** The state of the stitch of a series, under its panorama. */
 export interface SeriesStatus {
@@ -44,8 +47,12 @@ export interface SeriesView {
   /** «Серия прокрутки»: the wheel, the scene, the frames. */
   lines: { label: string; value: string }[];
   status: SeriesStatus;
-  /** «Кадр 2 · первый кадр серии». */
+  /** «Кадр 2 · первый кадр серии»: the first frame of the panorama. */
   firstCaption: string;
+  /** The first frame of the panorama: the area stands on it. */
+  first: number;
+  /** «3 кадра серии колеса · main.skrec · элемент «Элемент 001»», the subtitle of the stitching window (card 19.39). */
+  subtitle: (file: string, name: string) => string;
 }
 
 /** The line over the frame of a series (card 19.38). */
@@ -86,7 +93,8 @@ export function seriesStatus(s: RecSeries): SeriesStatus {
   }
   const i = s.seams.findIndex((x) => x.gap);
   if (i >= 0) {
-    return { tone: "warning", icon: "triangle-alert", text: `Разрыв: кадры ${fs[i]} и ${fs[i + 1]} не перекрываются` };
+    const st = s.stitch;
+    return { tone: "warning", icon: "triangle-alert", text: `Разрыв: кадры ${st[i]} и ${st[i + 1]} не перекрываются` };
   }
   return { tone: "success", icon: "circle-check", text: `Швов ${s.seams.length}, разрывов нет` };
 }
@@ -163,12 +171,83 @@ export function seriesView(
           + when(wheel[0].t, wheel[wheel.length - 1].t),
       }] : []),
       { label: "Сцена", value: scene },
-      {
-        label: "Кадры",
-        value: `${frames.join(", ")} · ${seriesStitches(series) ? "все в склейке" : "панорама не собрана"}`,
-      },
+      { label: "Кадры", value: `${frames.join(", ")} · ${framesNote(series)}` },
     ],
     status: seriesStatus(series),
-    firstCaption: `Кадр ${series.start} · первый кадр серии`,
+    firstCaption: `Кадр ${series.stitch[0]} · первый кадр серии`,
+    first: series.stitch[0],
+    subtitle: (file, name) => `${frames.length} ${plural(frames.length, ["кадр", "кадра", "кадров"])} серии колеса · `
+      + `${file} · элемент «${name}»`,
+  };
+}
+
+/**
+ * What stands after the frames in «Серия прокрутки» (cards 19.38, 19.39): «все в склейке», «в склейке 2, 4» when the
+ * author took some out or put them in another order, «панорама не собрана».
+ *
+ * @param s - The series.
+ * @returns The words.
+ */
+function framesNote(s: RecSeries): string {
+  if (!seriesStitches(s)) return "панорама не собрана";
+  const all = [s.start, ...s.frames];
+  return s.stitch.join(",") === all.join(",") ? "все в склейке" : `в склейке ${s.stitch.join(", ")}`;
+}
+
+/** What the stitching window opens with for a series (card 19.39), without its subtitle and its handler. */
+export type SeriesSeed = StitchEdits & { frames: SeriesFrame[] };
+
+/**
+ * The stitching window of step 10 opened at a wheel series (task Р26, card 19.39): its frames in the order of the
+ * author, those out of the stitch unchecked, the shifts set by hand and the scrolled area of the import window.
+ *
+ * @param series - The series.
+ * @param edit - The edit of the stitching window the session keeps, absent before the first «Готово».
+ * @param frames - The frames of the recording.
+ * @param url - The address of a frame image; a frame not read yet makes no seed.
+ * @returns The seed, or null while a frame image is still being read.
+ */
+export function seriesSeed(
+  series: RecSeries, edit: SeriesEdit | undefined, frames: readonly RecFrame[], url: (id: number) => string | undefined,
+): SeriesSeed | null {
+  const order = edit ? edit.order : [series.start, ...series.frames];
+  // Every image is asked for at once: the reader fetches them side by side.
+  const srcs = order.map(url);
+  const out: SeriesFrame[] = [];
+  for (const [i, id] of order.entries()) {
+    const f = frames.find((x) => x.id === id);
+    const src = srcs[i];
+    if (!f || !src) return null;
+    out.push({ key: String(id), name: `Кадр ${id}`, src, w: f.size.w, h: f.size.h, at: clock(f.t) });
+  }
+  return {
+    frames: out,
+    order: order.map(String),
+    off: (edit?.off ?? []).map(String),
+    manual: { ...edit?.manual },
+    pinned: (edit?.pinned ?? []).map(String),
+    area: series.area,
+  };
+}
+
+/**
+ * The edits «Готово» of the stitching window hands back, as the session keeps them (task Р26): no edit when the
+ * series stays as the recording made it, no area when it is the one the analysis found.
+ *
+ * @param e - The edits of the window.
+ * @param series - The series.
+ * @returns The edit of the series and its scrolled area.
+ */
+export function seriesEditOf(e: StitchEdits, series: RecSeries): { edit: SeriesEdit | null; rect: Rect | null } {
+  const order = e.order.map(Number);
+  const off = e.off.map(Number);
+  const plain = order.join(",") === [series.start, ...series.frames].join(",") && !off.length
+    && !Object.keys(e.manual).length;
+  const f = series.found;
+  const a = e.area;
+  const found = !a || (a.x === f.x && a.y === f.y && a.w === f.w && a.h === f.h);
+  return {
+    edit: plain ? null : { order, off, manual: { ...e.manual }, pinned: e.pinned.map(Number) },
+    rect: found ? null : a,
   };
 }

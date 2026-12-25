@@ -26,6 +26,8 @@ export interface SeriesFrame {
   h: number;
   /** The address is an object address the window revokes. */
   own?: boolean;
+  /** A frame of a recording (task Р26): its time «0:07», said in the list instead of the size. */
+  at?: string;
 }
 
 /**
@@ -102,8 +104,12 @@ export function seriesName(names: readonly string[], fallback = "Панорам�
  * @param first - It is the first frame of the series.
  * @returns The words: «1920 × 1200 · сдвиг 360»; only the size without a seam.
  */
-export function frameMeta(f: Pick<SeriesFrame, "w" | "h">, before: { shift: number | undefined; gap: boolean; ambiguous: boolean } | undefined, first: boolean): string {
-  const size = `${f.w} × ${f.h}`;
+export function frameMeta(
+  f: Pick<SeriesFrame, "w" | "h" | "at">,
+  before: { shift: number | undefined; gap: boolean; ambiguous: boolean } | undefined,
+  first: boolean,
+): string {
+  const size = f.at ?? `${f.w} × ${f.h}`;
   if (first) return `${size} · первый`;
   if (!before) return `${size} · не в склейке`;
   if (before.gap) return `${size} · не перекрывается с предыдущим`;
@@ -153,10 +159,13 @@ export interface StitchProblems {
  * @param gaps - The gaps of the stitch.
  * @param unresolved - The seams that are ambiguous and not chosen, by index.
  * @param spots - The spots that reach out of an overlap.
+ * @param recording - The series of a recording (task Р26, card 19.39): no screenshot can be added to it, a gap only
+ * warns — the series then makes no scrolling element.
  * @returns The banner, or `null` for a clean stitch.
  */
 export function stitchProblems(
   numbers: readonly (string | number)[], gaps: readonly StitchGap[], unresolved: readonly number[], spots: readonly StitchSpot[],
+  recording = false,
 ): StitchProblems | null {
   const pair = (i: number) => `${numbers[i]} и ${numbers[i + 1]}`;
   const notes: string[] = [];
@@ -167,9 +176,10 @@ export function stitchProblems(
     const what = g.length ? `${g.length} px списка не сняты` : "часть списка не снята";
     const more = gaps.length > 1 ? `, и ещё разрывов: ${gaps.length - 1}` : "";
     return {
-      tone: "error",
+      tone: recording ? "warning" : "error",
       title: `Кадры ${pair(g.after)} не перекрываются: ${what}${more}`,
-      description: ["Добавьте скриншот между ними", ...notes].join(". "),
+      description: [recording ? "Панорама не собрана, элемент прокрутки из серии не создаётся"
+        : "Добавьте скриншот между ними", ...notes].join(". "),
       blocked: `Сначала устраните разрыв между кадрами ${pair(g.after)}`,
     };
   }

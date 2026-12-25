@@ -8,7 +8,7 @@
  * (`./import-frame`). The properties of the series — {@link SeriesPanel}.
  */
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Tag, Text } from "@skillum/ui-kit";
+import { Button, IconButton, Tag, Text } from "@skillum/ui-kit";
 import { pixelsCanvas } from "../fragment/encode";
 import { stitchSeries, type Stitched } from "../media/stitch";
 import { Icon } from "../window/icons";
@@ -32,7 +32,7 @@ import type { RecFrame } from "./schema";
 export function useSeriesPanorama(analysis: Analysis, series: RecSeries | null): Stitched | null {
   const [pano, setPano] = useState<Stitched | null>(null);
   const key = series
-    ? `${series.start}:${series.frames.join(",")}:${Object.values(series.area).join(",")}:`
+    ? `${series.stitch.join(",")}:${Object.values(series.area).join(",")}:`
       + series.seams.map((s) => s.shift).join(",")
     : "";
   useEffect(() => {
@@ -40,7 +40,7 @@ export function useSeriesPanorama(analysis: Analysis, series: RecSeries | null):
     if (!series || series.still) return undefined;
     let live = true;
     void (async () => {
-      const px = await Promise.all([series.start, ...series.frames].map(analysis.pixels));
+      const px = await Promise.all(series.stitch.map(analysis.pixels));
       if (!live || px.some((p) => !p)) return;
       const shifts = series.seams.map((s) => s.shift);
       setPano(stitchSeries(px.map((p) => p!), series.area, series.axis, shifts));
@@ -70,7 +70,7 @@ function PanoramaView({ pano, view }: { pano: Stitched; view: SeriesView }) {
       {pano.seams.map((pos, i) => (
         <div key={`m${i}`} className={`tb-simed-pano__seam${axis === "x" ? " tb-simed-pano__seam--x" : ""}`}
           style={along(pos)}>
-          <span><Tag tone="neutral" size="s">{`кадр ${view.frames[i + 1]}`}</Tag></span>
+          <span><Tag tone="neutral" size="s">{`кадр ${view.series.stitch[i + 1]}`}</Tag></span>
         </div>
       ))}
     </div>
@@ -85,6 +85,8 @@ export interface SeriesCenterProps {
   url: string | undefined;
   pano: Stitched | null;
   onArea: (r: Rect) => void;
+  /** Opens the stitching window of step 10 for the series (card 19.39). */
+  onStitch: () => void;
 }
 
 /**
@@ -99,7 +101,7 @@ export function SeriesCenter(p: SeriesCenterProps) {
   return (
     <>
       <Text variant="body-s" tone="muted">
-        {`Прокручиваемая область — одна на все кадры серии, ставится на первом, кадре ${view.series.start} · `
+        {`Прокручиваемая область — одна на все кадры серии, ставится на первом, кадре ${view.first} · `
           + AREA_HINT}
       </Text>
       <div className="tb-simed-recseries">
@@ -123,11 +125,23 @@ export function SeriesCenter(p: SeriesCenterProps) {
           />
         </div>
         <div>
-          <Text variant="body-s" tone="muted">
-            {pano ? `Панорама ${pano.pixels.width} × ${pano.pixels.height} · кадры ${view.frames.join(", ")}`
-              : view.series.still ? "Панорамы нет" : "Склеиваю кадры…"}
-          </Text>
-          <div className="tb-simed-panoview">{pano && <PanoramaView pano={pano} view={view} />}</div>
+          <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--jc-between ou-stack--gap-2">
+            <Text variant="body-s" tone="muted">
+              {pano ? `Панорама ${pano.pixels.width} × ${pano.pixels.height} · кадры ${view.series.stitch.join(", ")}`
+                : view.series.still ? "Панорамы нет" : "Склеиваю кадры…"}
+            </Text>
+            <IconButton
+              icon={<Icon name="maximize-2" size={16} />}
+              aria-label="Открыть панораму крупно"
+              title="Открыть панораму крупно"
+              size="xs"
+              onClick={p.onStitch}
+            />
+          </div>
+          <div className="tb-simed-panoview tb-simed-panoview--open" title="Открыть панораму крупно — окно склейки"
+            onClick={p.onStitch}>
+            {pano && <PanoramaView pano={pano} view={view} />}
+          </div>
           <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
             <Icon name={s.icon} size={16} />
             <Text variant="body-s" tone={s.tone === "warning" ? "warning" : undefined}>{s.text}</Text>
@@ -148,6 +162,8 @@ export interface SeriesPanelProps {
   onRole: (value: RoleKind) => void;
   onArea: (r: Rect | null) => void;
   onName: (name: string) => void;
+  /** «Открыть склейку…» (card 19.39). */
+  onStitch: () => void;
 }
 
 /**
@@ -174,6 +190,13 @@ export function SeriesPanel(p: SeriesPanelProps) {
         onReset={() => p.onArea(null)}
       />
       {p.nameField && <NameInput field={p.nameField} onName={p.onName} />}
+      <Field label="Склейка" desc="Порядок кадров, флажки «в склейке» и швы правятся в окне склейки, как в шаге 10">
+        <div>
+          <Button variant="secondary" size="s" leadingIcon={<Icon name="images" />} onClick={p.onStitch}>
+            Открыть склейку…
+          </Button>
+        </div>
+      </Field>
       <Field label="Серия прокрутки"><KeyValues rows={view.lines} /></Field>
     </div>
   );

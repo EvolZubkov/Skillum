@@ -18,7 +18,7 @@
 import { draftActions, type Actions } from "./actions";
 import type { RecordingArchive } from "./archive";
 import type { Fingerprint, Pixels, Rect } from "./compare";
-import { assignRoles, type ExistingScene, type RoleChoice, type Roles } from "./roles";
+import { assignRoles, type ExistingScene, type RoleChoice, type Roles, type SeriesEdit } from "./roles";
 import type { Recording } from "./schema";
 import { passageOf, type Passage } from "./visits";
 
@@ -69,6 +69,8 @@ export interface Analysis {
   images: ReadonlyMap<number, number>;
   /** The scrolled areas the author set, by the frame a wheel series starts on (task Р25). */
   areas: ReadonlyMap<number, Rect>;
+  /** The edits of the stitching window, by the frame a wheel series starts on (task Р26). */
+  stitches: ReadonlyMap<number, SeriesEdit>;
 }
 
 /** The run was cancelled. */
@@ -250,7 +252,7 @@ export async function analyseRecording(input: AnalyseInput): Promise<Analysis> {
   report();
   return {
     archive, rec, passage, roles, actions, dpr, pixels, prints, existing: input.existing,
-    choices: new Map(), images: new Map(), areas: new Map(),
+    choices: new Map(), images: new Map(), areas: new Map(), stitches: new Map(),
   };
 }
 
@@ -270,6 +272,8 @@ export async function reanalyse(
     images: ReadonlyMap<number, number>;
     /** The scrolled areas the author set (task Р25); absent — the ones of the previous analysis. */
     areas?: ReadonlyMap<number, Rect>;
+    /** The edits of the stitching window (task Р26); absent — the ones of the previous analysis. */
+    stitches?: ReadonlyMap<number, SeriesEdit>;
     dpr?: number;
     existing?: readonly ExistingScene[] | null;
   },
@@ -277,11 +281,12 @@ export async function reanalyse(
   const { rec, passage, pixels, prints } = prev;
   const { choices, images } = change;
   const areas = change.areas ?? prev.areas;
+  const stitches = change.stitches ?? prev.stitches;
   const dpr = change.dpr ?? prev.dpr;
   const existing = change.existing === undefined ? prev.existing : change.existing ?? undefined;
-  const roles = await assignRoles({ rec, passage, pixels, existing, prints, choices, images, areas });
+  const roles = await assignRoles({ rec, passage, pixels, existing, prints, choices, images, areas, stitches });
   const actions = await draftActions({ rec, passage, roles, pixels, dpr, existing });
-  return { ...prev, roles, actions, choices, images, areas, dpr, existing };
+  return { ...prev, roles, actions, choices, images, areas, stitches, dpr, existing };
 }
 
 /** The names of the stages (card 19.5). */

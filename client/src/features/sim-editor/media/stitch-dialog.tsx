@@ -19,6 +19,11 @@
  * out of the stitch keeps its place. A frame taken while the list was repainting is marked and left out once; the
  * author may check it back, and then it joins its neighbours by its place. The computations are the pure functions of
  * `media/stitch`; this window only shows them.
+ *
+ * Opened from the recording import (stage И4, task Р26, card 19.39) with a `seed`, the window starts at the stitch with
+ * the frames of a wheel series and what the author already did to them: no files, no name, no axis, the area in
+ * numbers only — it stands on the frame of the import window; «Готово» hands every edit back, «Отмена» drops them, a
+ * gap does not stop «Готово», the last two frames in the stitch keep their flags.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -53,18 +58,44 @@ export interface StitchOutcome {
   sceneShot?: Pixels;
 }
 
+/** What the stitch of a wheel series of a recording is, and what the author did to it (task Р26, card 19.39). */
+export interface StitchEdits {
+  /** The keys of the frames in the order of the list, those out of the stitch too. */
+  order: string[];
+  /** The frames out of the stitch. */
+  off: string[];
+  /** The shifts the author set, by the pair of frames «a>b». */
+  manual: Record<string, number>;
+  /** The frames the author dragged: they keep their places over the order the content gives. */
+  pinned: string[];
+  /** The scrolled area the author set; null — the found one. */
+  area: Rect | null;
+}
+
+/** The stitch of a wheel series the window opens with, from the recording import. */
+export interface StitchSeed extends StitchEdits {
+  /** The frames, in the order of `order`: the key, «Кадр 3», the address, the size and the time «0:07». */
+  frames: SeriesFrame[];
+  /** «3 кадра серии колеса · main.skrec · элемент «Элемент 001»». */
+  subtitle: string;
+  onDone: (edits: StitchEdits) => void;
+}
+
 /** Props of {@link StitchDialog}. */
 export interface StitchDialogProps {
-  scenario: Scenario;
+  /** The scenario whose gallery gives frames; absent with a `seed`. */
+  scenario?: Scenario;
   /** The element the window was opened for; absent — «Вставка › Панорама из скриншотов…». */
   element?: string;
   sceneTitle: string;
   /** «Вставка» on a scene without a screenshot: the still part of the screen becomes it. */
   wantShot: boolean;
-  mediaUrl: (file: string) => string;
-  /** Stores and places the panorama; `false` keeps the window open. */
-  onCreate: (r: StitchOutcome) => Promise<boolean>;
+  mediaUrl?: (file: string) => string;
+  /** Stores and places the panorama; `false` keeps the window open. Absent with a `seed`. */
+  onCreate?: (r: StitchOutcome) => Promise<boolean>;
   onClose: () => void;
+  /** The stitch of a wheel series of a recording (task Р26): the window opens at the stitch, «Готово» hands it back. */
+  seed?: StitchSeed;
 }
 
 let serial = 0;
@@ -95,6 +126,15 @@ async function readFiles(files: readonly File[]): Promise<{ frames: SeriesFrame[
   return { frames, refused };
 }
 
+/**
+ * The line under the panorama of a recording's series (card 19.39): «Панорама 1517 × 708 · швов 2 · пятен и разрывов
+ * нет».
+ */
+function seedLine(w: number, h: number, seams: number, gaps: number, spots: number): string {
+  const bad = [gaps ? `разрывов ${gaps}` : "", spots ? `пятен ${spots}` : ""].filter(Boolean).join(", ");
+  return `Панорама ${w} × ${h} · швов ${seams} · ${bad || "пятен и разрывов нет"}`;
+}
+
 /** Where a strip left out of the stitch lies next to the area. */
 function sideOf(r: Rect, area: Rect): string {
   if (r.x >= area.x + area.w) return "справа";
@@ -105,17 +145,18 @@ function sideOf(r: Rect, area: Rect): string {
 
 /** The windows of a stitch: the series first, then the stitch. */
 export function StitchDialog(p: StitchDialogProps) {
-  const [phase, setPhase] = useState<"pick" | "stitch">("pick");
-  const [frames, setFrames] = useState<SeriesFrame[]>([]);
+  const seed = p.seed;
+  const [phase, setPhase] = useState<"pick" | "stitch">(seed ? "stitch" : "pick");
+  const [frames, setFrames] = useState<SeriesFrame[]>(seed?.frames ?? []);
   const [refused, setRefused] = useState<string[]>([]);
   const [picking, setPicking] = useState(false);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [px, setPx] = useState<Record<string, Pixels>>({});
-  const [off, setOff] = useState<ReadonlySet<string>>(new Set());
+  const [off, setOff] = useState<ReadonlySet<string>>(new Set(seed?.off));
   const [axisPick, setAxisPick] = useState<ScrollAxis | null>(null);
-  const [areaPick, setAreaPick] = useState<Rect | null>(null);
+  const [areaPick, setAreaPick] = useState<Rect | null>(seed?.area ?? null);
   const [areaDraft, setAreaDraft] = useState<Rect | null>(null);
-  const [manual, setManual] = useState<Record<string, number>>({});
+  const [manual, setManual] = useState<Record<string, number>>(seed?.manual ?? {});
   const [byHand, setByHand] = useState<ReadonlySet<string>>(new Set());
   const [sel, setSel] = useState(0);
   const [name, setName] = useState<string | null>(null);
@@ -125,7 +166,7 @@ export function StitchDialog(p: StitchDialogProps) {
   const [analysis, setAnalysis] = useState<SeriesAnalysis | null>(null);
   // Card 18.15: frames the author dragged keep their places; frames the author checked or unchecked are not unchecked
   // for him again; what the stitch says about a torn frame stays while the frame is out of the analysis.
-  const [pinned, setPinned] = useState<ReadonlySet<string>>(new Set());
+  const [pinned, setPinned] = useState<ReadonlySet<string>>(new Set(seed?.pinned));
   const [offByHand, setOffByHand] = useState<ReadonlySet<string>>(new Set());
   const [torn, setTorn] = useState<ReadonlyMap<string, { ref?: string; bands: TornBand[] }>>(new Map());
   const [selTorn, setSelTorn] = useState<string | null>(null);
@@ -255,7 +296,7 @@ export function StitchDialog(p: StitchDialogProps) {
   // Frames are called by the numbers of their files when every file has one, else by the place in the list.
   const labels = frameLabels(frames.map((f) => f.name));
   const numbers = incl.map((f) => labels[frames.indexOf(f)]);
-  const problems = stitched ? stitchProblems(numbers, stitched.gaps, unresolved, stitched.spots) : null;
+  const problems = stitched ? stitchProblems(numbers, stitched.gaps, unresolved, stitched.spots, !!seed) : null;
   const gapAfter = (i: number) => stitched?.gaps.find((g) => g.after === i);
   const panoName = name ?? seriesName(frames.map((f) => f.name));
   const seamSel = Math.min(sel, Math.max(0, seams.length - 1));
@@ -297,8 +338,15 @@ export function StitchDialog(p: StitchDialogProps) {
   }, [inclKey, seams]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const blocked = !stitched || !!problems?.blocked || creating;
+  // Card 19.39: a stitch of a recording keeps two frames at least — their flags do not go off.
+  const lastTwo = !!seed && incl.length <= 2;
+  // A seed hands the edits back: a gap does not stop it, the series then makes no panorama (card 19.38).
+  const done = () => {
+    if (!seed || !ok) return;
+    seed.onDone({ order: frames.map((f) => f.key), off: [...off], manual, pinned: [...pinned], area: areaPick });
+  };
   const create = async () => {
-    if (blocked || !stitched || !area) return;
+    if (blocked || !stitched || !area || !p.onCreate) return;
     setCreating(true);
     const done = await p.onCreate({
       name: panoName.trim() || "Панорама",
@@ -315,6 +363,20 @@ export function StitchDialog(p: StitchDialogProps) {
     const onKey = (e: KeyboardEvent) => {
       if (picking) return;
       if (e.key === "Escape") { e.stopPropagation(); p.onClose(); return; }
+      const t0 = e.target as HTMLElement | null;
+      const inField = !!t0?.closest("input, textarea, select, [role='radiogroup'], [role='tablist']");
+      // Card 19.39: Enter outside a field is «Готово»; Alt+↑↓ moves the frame after the selected seam.
+      if (seed && e.key === "Enter" && !inField) { e.preventDefault(); done(); return; }
+      if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && phase === "stitch" && !inField) {
+        e.preventDefault();
+        const key = selTorn ?? incl[seams.length ? seamSel + 1 : 0]?.key;
+        const from = frames.findIndex((f) => f.key === key);
+        const to = from + (e.key === "ArrowUp" ? -1 : 1);
+        if (from < 0 || to < 0 || to >= frames.length) return;
+        setPinned((now) => new Set(now).add(frames[from].key));
+        setFrames((now) => moveInSeries(now, from, to));
+        return;
+      }
       if (phase !== "stitch" || !seams.length || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
       const t = e.target as HTMLElement | null;
       if (t?.closest("input, textarea, select, [role='radiogroup'], [role='tablist']")) return;
@@ -331,7 +393,7 @@ export function StitchDialog(p: StitchDialogProps) {
     <>
       <input ref={fileInput} type="file" accept="image/*" multiple hidden onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }} />
       <input ref={replaceInput} type="file" accept="image/*" hidden onChange={(e) => { void replaceFile(e.target.files); e.target.value = ""; }} />
-      {picking && (
+      {picking && p.scenario && p.mediaUrl && (
         <PickDialog
           scenario={p.scenario}
           title="Скриншот из галереи"
@@ -340,9 +402,13 @@ export function StitchDialog(p: StitchDialogProps) {
           actionIcon="plus"
           mediaUrl={p.mediaUrl}
           onPick={(id) => {
-            const m = p.scenario.media.find((x) => x.id === id);
+            const m = p.scenario?.media.find((x) => x.id === id);
+            const url = p.mediaUrl;
             setPicking(false);
-            if (m) setFrames((now) => insertByName(now, [{ key: nextKey(), name: m.title, src: p.mediaUrl(m.file), w: m.w, h: m.h }]));
+            if (m && url) {
+              const add = { key: nextKey(), name: m.title, src: url(m.file), w: m.w, h: m.h };
+              setFrames((now) => insertByName(now, [add]));
+            }
           }}
           onClose={() => setPicking(false)}
         />
@@ -567,8 +633,14 @@ export function StitchDialog(p: StitchDialogProps) {
       closeOnEsc={false}
       size="xl"
       title="Склейка панорамы"
-      description={`${incl.length} скриншотов · ${p.sceneTitle}${p.element ? ` · элемент «${p.element}»` : " · новый элемент"}`}
-      footer={(
+      description={seed ? seed.subtitle
+        : `${incl.length} скриншотов · ${p.sceneTitle}${p.element ? ` · элемент «${p.element}»` : " · новый элемент"}`}
+      footer={seed ? (
+        <>
+          <Button variant="secondary" onClick={p.onClose}>Отмена</Button>
+          <Button variant="primary" leadingIcon={<Icon name="check" />} disabled={!ok} onClick={done}>Готово</Button>
+        </>
+      ) : (
         <>
           <Button variant="secondary" onClick={p.onClose}>Отмена</Button>
           <span title={problems?.blocked ?? (analysis?.kind === "same" ? "Кадры не отличаются" : undefined)}>
@@ -588,14 +660,18 @@ export function StitchDialog(p: StitchDialogProps) {
             role={problems.tone === "error" ? "alert" : "status"}
             title={problems.title}
             description={problems.description || undefined}
-            actions={problems.tone === "error" ? [{ label: "Добавить файлы", onClick: () => fileInput.current?.click() }] : undefined}
+            actions={problems.tone === "error" && !seed
+              ? [{ label: "Добавить файлы", onClick: () => fileInput.current?.click() }] : undefined}
           />
         )}
         <div className="tb-simed-stitch">
           <div className="ou-stack ou-stack--gap-2">
             <div className="ou-stack ou-stack--gap-1">
-              <Text variant="body-s" weight="semibold">{`Кадры · ${frames.length}`}</Text>
-              <Text variant="caption" tone="muted">по положению в панораме · перетащите, чтобы изменить порядок</Text>
+              <Text variant="body-s" weight="semibold">{`${seed ? "Кадры серии" : "Кадры"} · ${frames.length}`}</Text>
+              <Text variant="caption" tone="muted">
+                {seed ? "Перетащите или Alt+↑↓ · флажок — в склейке"
+                  : "по положению в панораме · перетащите, чтобы изменить порядок"}
+              </Text>
             </div>
             <div className="tb-simed-shotlist tb-simed-shotlist--tall" role="list" aria-label="Кадры серии">
               {frames.map((f, i) => {
@@ -636,7 +712,8 @@ export function StitchDialog(p: StitchDialogProps) {
                       <Checkbox
                         size="s"
                         aria-label={`${f.name} в склейке`}
-                        title="В склейке"
+                        title={lastTwo && j >= 0 ? "В склейке нужен хотя бы второй кадр" : "В склейке"}
+                        disabled={lastTwo && j >= 0}
                         checked={j >= 0}
                         onClick={(e) => e.stopPropagation()}
                         onChange={(e) => {
@@ -701,12 +778,25 @@ export function StitchDialog(p: StitchDialogProps) {
               <span className="ou-grow" />
               <Text variant="caption" tone="muted">швы тянут мышью</Text>
             </div>
-            {stitched && <Text variant="body-s" weight="semibold">{resultLine(pw, ph, axis, size)}</Text>}
+            {stitched && (
+              <Text variant="body-s" weight="semibold">
+                {seed ? seedLine(pw, ph, seams.length, stitched.gaps.length, stitched.spots.length)
+                  : resultLine(pw, ph, axis, size)}
+              </Text>
+            )}
           </div>
           <div className="ou-stack ou-stack--gap-4">
+            {seed && area && (
+              <FormField label="Прокручиваемая область" hint="Та же, что в окне импорта: правка здесь видна и там">
+                <FrameFields box={area} onCommit={commitArea} />
+              </FormField>
+            )}
+            {!seed && (
             <FormField label="Имя панорамы">
               <Input fullWidth value={panoName} aria-label="Имя панорамы" onChange={(e) => setName(e.target.value)} />
             </FormField>
+            )}
+            {!seed && (
             <FormField label="Ось" hint="Найдена по кадрам; по двум осям сразу склейки нет">
               <SegmentedControl<ScrollAxis>
                 size="s"
@@ -717,7 +807,8 @@ export function StitchDialog(p: StitchDialogProps) {
                 onChange={(v) => { if (v === axis) return; setAxisPick(v); setAreaPick(null); setManual({}); setByHand(new Set()); setSel(0); }}
               />
             </FormField>
-            {area && first && (
+            )}
+            {!seed && area && first && (
               <FormField label="Прокручиваемая область" hint="Найдена по сдвигу строк, станет рамкой элемента. Что меняется, но не прокручивается, закреплённое и мелкие изменения вне списка в склейку не входят">
                 <div className="ou-stack ou-stack--gap-2">
                   <FrameFields box={area} onCommit={commitArea} />

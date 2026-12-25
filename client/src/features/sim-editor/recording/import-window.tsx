@@ -50,7 +50,7 @@ import { CompareView, FrameView, frameSide, type CompareSide } from "./import-ce
 import {
   fragmentChoice, fragmentCompare, fragmentFound, fragmentRect, fragmentView, placesOutside, uncutLine,
 } from "./import-fragment";
-import { seriesProblems, seriesView } from "./import-scroll";
+import { seriesEditOf, seriesProblems, seriesSeed, seriesView } from "./import-scroll";
 import { SeriesCenter, SeriesPanel, useSeriesPanorama } from "./import-scroll-view";
 import {
   browserFrameCodec, cutPng, framesToUpload, keepCuts, prepareFrame, runUpload, startUpload, uploadDone,
@@ -58,6 +58,7 @@ import {
 } from "./import-upload";
 import { UploadPanel, UploadProgress, uploadTags } from "./import-upload-view";
 import { storeMedia } from "../start/start-view";
+import { StitchDialog, type StitchEdits, type StitchSeed } from "../media/stitch-dialog";
 import { Banners, PartPanel, ScaleLine, StageField } from "./import-device";
 import {
   choiceOfOption,
@@ -146,8 +147,8 @@ import {
   Visits,
 } from "./import-side";
 import { NameBook } from "./names";
-import type { RoleChoice } from "./roles";
-import { screenOf, summaryLines, type ExistingDevice, type PartChoice } from "./plan";
+import type { RecSeries, RoleChoice, SeriesEdit } from "./roles";
+import { clock, screenOf, summaryLines, type ExistingDevice, type PartChoice } from "./plan";
 import { useFrameImages, type ImportPhase } from "./use-recording-import";
 
 /** The width of the browser window under which the list folds to a rail (card 19.7, decided 2026-12-25). */
@@ -327,6 +328,8 @@ export function ImportWindow(props: ImportWindowProps) {
   const seq = useRef(0);
   // The upload of the frames (task Р18): its state, the frames stored by the attempts before, the cancel.
   const [upload, setUpload] = useState<UploadState | null>(null);
+  // The wheel series whose stitching window is open (task Р26): the frame it starts on.
+  const [stitching, setStitching] = useState<number | null>(null);
   const stored = useRef<UploadState | null>(null);
   const halted = useRef(false);
 
@@ -335,7 +338,7 @@ export function ImportWindow(props: ImportWindowProps) {
   useEffect(() => {
     const dpr = session.dpr ?? first.dpr;
     if (sameChoices(session.choices, analysis.choices) && dpr === analysis.dpr
-      && sameChoices(session.areas, analysis.areas)) return;
+      && sameChoices(session.areas, analysis.areas) && sameChoices(session.stitches, analysis.stitches)) return;
     const n = ++seq.current;
     void (async () => {
       let existing: Awaited<ReturnType<typeof existingScenes>> | null | undefined;
@@ -345,11 +348,13 @@ export function ImportWindow(props: ImportWindowProps) {
         existing = device ? await existingScenes(target, device, dpr) : null;
       }
       const next = await reanalyse(analysis, {
-        choices: session.choices, images: session.images, areas: session.areas, dpr, existing,
+        choices: session.choices, images: session.images, areas: session.areas, stitches: session.stitches, dpr,
+        existing,
       });
       if (n === seq.current) setAnalysis(next);
     })();
-  }, [session.choices, session.dpr, session.areas]); // eslint-disable-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.choices, session.dpr, session.areas, session.stitches]);
 
   // A row that is gone after a change of roles hands the selection to the row its frame stands in now.
   const current = all.find((r) => r.key === session.selected)
@@ -364,7 +369,7 @@ export function ImportWindow(props: ImportWindowProps) {
   const requestClose = () => (hasEdits(edits) ? setConfirm(true) : onClose());
   // The analysis catches up with a change of roles or of the scale: the plan waits for it.
   const pending = !sameChoices(session.choices, analysis.choices) || (session.dpr ?? first.dpr) !== analysis.dpr
-    || !sameChoices(session.areas, analysis.areas);
+    || !sameChoices(session.areas, analysis.areas) || !sameChoices(session.stitches, analysis.stitches);
   /** «Импортировать», «Повторить»: the frames not yet stored go to the library, then the editor makes the scenario. */
   const runImport = async () => {
     const frozen = { model, session, plan, file };
@@ -497,6 +502,8 @@ export function ImportWindow(props: ImportWindowProps) {
         if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setConfirm(false); }
         return;
       }
+      // The stitching window over the import has its own keys.
+      if (stitching !== null) return;
       if (menu || renaming || typing(e.target)) return;
       // A select of the properties open: its own keys.
       if (document.querySelector(".ou-select__menu")) return;
@@ -613,12 +620,26 @@ export function ImportWindow(props: ImportWindowProps) {
   // A wheel series (task Р25): its first frame with the area, the panorama beside it.
   const sv = current && !extra.length && onPart === null && current.role === "scroll"
     ? seriesView(model, session, plan, current.key) : null;
-  const svFrame = sv ? analysis.rec.frames.find((f) => f.id === sv.series.start) : undefined;
+  const svFrame = sv ? analysis.rec.frames.find((f) => f.id === sv.first) : undefined;
   const pano = useSeriesPanorama(analysis, sv && !pending ? sv.series : null);
   const setArea = (r: Rect | null) => {
     if (!sv || !svFrame) return;
     dispatch({ type: "area", start: sv.series.start, rect: r ? clampRect(r, svFrame.size) : null });
   };
+  // «Открыть склейку…» (task Р26): the stitching window of step 10 over the import, at the frames of the series.
+  const stitchSeries: RecSeries | undefined = stitching === null ? undefined
+    : analysis.roles.series.find((x) => x.start === stitching);
+  const stitchBase = stitchSeries
+    ? seriesSeed(stitchSeries, session.stitches.get(stitchSeries.start), analysis.rec.frames, image) : null;
+  const stitchSeed: StitchSeed | null = stitchSeries && stitchBase ? {
+    ...stitchBase,
+    subtitle: sv?.subtitle(file, current?.name ?? "") ?? "",
+    onDone: (e: StitchEdits) => {
+      const r = seriesEditOf(e, stitchSeries);
+      dispatch({ type: "stitch", start: stitchSeries.start, edit: r.edit, rect: r.rect });
+      setStitching(null);
+    },
+  } : null;
   const fragCompare = !!fragCmp;
   // The image of the scene a fragment lies on, the left side of its comparison.
   const fragBase: CompareSide | null = (() => {
@@ -781,6 +802,7 @@ export function ImportWindow(props: ImportWindowProps) {
             onRole={(value) => { if (roles) pick(roles.frames, value, null); }}
             onArea={setArea}
             onName={(name) => dispatch({ type: "name", row: current.key, name })}
+            onStitch={() => setStitching(sv.series.start)}
           />
         ),
         visits: null,
@@ -1067,7 +1089,8 @@ export function ImportWindow(props: ImportWindowProps) {
                     fragment={{ rect: fv.rect, onRect: setFragRect }}
                   />
                 ) : sv && svFrame ? (
-                  <SeriesCenter view={sv} frame={svFrame} url={image(svFrame.id)} pano={pano} onArea={setArea} />
+                  <SeriesCenter view={sv} frame={svFrame} url={image(svFrame.id)} pano={pano} onArea={setArea}
+                    onStitch={() => setStitching(sv.series.start)} />
                 ) : fv && frame ? (
                   <>
                     <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
@@ -1152,6 +1175,9 @@ export function ImportWindow(props: ImportWindowProps) {
           </div>
         </div>
       </ModalDialog>
+      {stitchSeed && (
+        <StitchDialog sceneTitle="" wantShot={false} seed={stitchSeed} onClose={() => setStitching(null)} />
+      )}
       {menu && (
         <PopupMenu
           label="Действия строки"

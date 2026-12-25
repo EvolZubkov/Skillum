@@ -28,7 +28,7 @@ import {
   buildPlan, defaultRows, type ExistingDevice, type FinalMark, type ImportPlan, type PartChoice,
 } from "./plan";
 import type { Rect } from "./compare";
-import type { FrameRole, RoleChoice, Roles, SceneKey } from "./roles";
+import type { FrameRole, RoleChoice, Roles, SceneKey, SeriesEdit } from "./roles";
 
 /** A zone or a place of a field the author drew in the window (cards 19.14, 19.15, 19.17, 19.32). */
 export interface AddedPlace {
@@ -78,6 +78,8 @@ export interface SessionEditsState {
   uncut: ReadonlySet<number>;
   /** Scrolled areas the author set, by the frame a wheel series starts on (task Р25, card 19.38). */
   areas: ReadonlyMap<number, Rect>;
+  /** The edits of the stitching window, by the frame a wheel series starts on (task Р26, card 19.39). */
+  stitches: ReadonlyMap<number, SeriesEdit>;
 }
 
 /** What the author did in the window. */
@@ -130,6 +132,8 @@ export type SessionAction =
   | { type: "cut"; frame: number; cut: boolean }
   /** The scrolled area of the wheel series begun on `start` (task Р25, card 19.38); null — back to the found one. */
   | { type: "area"; start: number; rect: Rect | null }
+  /** «Готово» of the stitching window (task Р26, card 19.39): its edits and its area, as one edit. */
+  | { type: "stitch"; start: number; edit: SeriesEdit | null; rect: Rect | null }
   | { type: "undo" };
 
 /** The model of the window: the analysis it shows and the book of names, made once per window. */
@@ -173,7 +177,7 @@ export function initialSession(selected: string): ImportSession {
   return {
     own: new Map(), choices: new Map(), images: new Map(), order: null, moved: new Set(),
     rects: new Map(), confirmed: new Set(), removed: new Set(), added: [], final: null,
-    parts: new Map(), dpr: null, stage: null, uncut: new Set(), areas: new Map(),
+    parts: new Map(), dpr: null, stage: null, uncut: new Set(), areas: new Map(), stitches: new Map(),
     selected, extra: [], anchor: selected, visit: null, collapsed: new Set(), undo: [],
   };
 }
@@ -183,7 +187,7 @@ function editsOf(s: ImportSession): SessionEditsState {
   return {
     own: s.own, choices: s.choices, images: s.images, order: s.order, moved: s.moved,
     rects: s.rects, confirmed: s.confirmed, removed: s.removed, added: s.added, final: s.final,
-    parts: s.parts, dpr: s.dpr, stage: s.stage, uncut: s.uncut, areas: s.areas,
+    parts: s.parts, dpr: s.dpr, stage: s.stage, uncut: s.uncut, areas: s.areas, stitches: s.stitches,
   };
 }
 
@@ -323,6 +327,16 @@ export function sessionReducer(s: ImportSession, a: SessionAction): ImportSessio
       if (r) areas.set(a.start, r);
       else areas.delete(a.start);
       return edited(s, { areas });
+    }
+    case "stitch": {
+      const areas = new Map(s.areas);
+      if (a.rect) areas.set(a.start, a.rect);
+      else areas.delete(a.start);
+      const stitches = new Map(s.stitches);
+      if (a.edit) stitches.set(a.start, a.edit);
+      else stitches.delete(a.start);
+      if (sameChoices(areas, s.areas) && sameChoices(stitches, s.stitches)) return s;
+      return edited(s, { areas, stitches });
     }
     case "undo": {
       const last = s.undo[s.undo.length - 1];
@@ -588,6 +602,8 @@ export interface SessionEdits {
   uncut: number;
   /** Wheel series whose scrolled area the author set. */
   areas: number;
+  /** Wheel series the author stitched in the stitching window. */
+  stitches: number;
 }
 
 /**
@@ -614,6 +630,7 @@ export function sessionEdits(s: SessionEditsState): SessionEdits {
     stage: s.stage !== null,
     uncut: s.uncut.size,
     areas: s.areas.size,
+    stitches: s.stitches.size,
   };
 }
 
@@ -621,7 +638,7 @@ export function sessionEdits(s: SessionEditsState): SessionEdits {
 const editCount = (e: SessionEdits) =>
   e.sceneNames.length + e.elementNames.length + e.roles.length + e.images.length + (e.order ? 1 : 0)
   + e.zoneRects + e.fieldRects + e.removed + e.addedZones + e.addedFields + (e.final ? 1 : 0)
-  + e.parts + (e.dpr ? 1 : 0) + (e.stage ? 1 : 0) + e.uncut + e.areas;
+  + e.parts + (e.dpr ? 1 : 0) + (e.stage ? 1 : 0) + e.uncut + e.areas + e.stitches;
 
 /** Whether the session has edits. */
 export const hasEdits = (e: SessionEdits) => editCount(e) > 0;
@@ -649,7 +666,8 @@ export function closeText(e: SessionEdits): string {
                           : e.parts ? "устройство части"
                             : e.dpr ? "масштаб экрана"
                               : e.stage ? "этап новых сцен"
-                                : e.uncut ? "отменённая вырезка фрагмента" : "прокручиваемая область";
+                                : e.uncut ? "отменённая вырезка фрагмента"
+                                  : e.areas ? "прокручиваемая область" : "склейка серии";
     return `Правки в окне пропадут: ${one}.`;
   }
   // Several edits are counted as the summary counts: «названия сцен 2», the word of many whatever the count.
@@ -671,6 +689,7 @@ export function closeText(e: SessionEdits): string {
   if (e.stage) parts.push("этап новых сцен");
   add(e.uncut, "отменённые вырезки фрагментов");
   add(e.areas, "прокручиваемые области");
+  add(e.stitches, "склейки серий");
   return `Правки в окне пропадут: ${parts.join(", ")}.`;
 }
 
