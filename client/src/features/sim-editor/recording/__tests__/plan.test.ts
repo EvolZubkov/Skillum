@@ -125,6 +125,7 @@ describe("новый сценарий", () => {
     expect(plan.route?.steps.map((s) => s.kind)).toEqual(["zone", "zone", "field", "key"]);
     expect(plan.counts).toEqual({
       devices: 1, scenes: 4, zones: 2, fields: 1, layers: 0, keys: 1, scrolls: 0, milestones: 4, times: 0,
+      addedZones: 0, addedFields: 0,
     });
     expect(plan.notes).toEqual([{ kind: "after-final", actions: 1, clicks: 1, onFinal: true }]);
     expect(summaryLines(plan, b.rec.name)).toEqual([

@@ -10,13 +10,20 @@
  *   element visited several times has «Посещения» alone; any other row — «События».
  * - **Several rows** (card 19.41): what is selected and «Выше», «Ниже»; role, name and scene stay a property of one
  *   row.
+ * - **On the frame** (task Р16, cards 19.13, 19.15–19.18, 19.32): the draft zone, the place of a draft field, a zone
+ *   or a place the author drew — its frame in numbers and the way back to the found one, what the recording says of it,
+ *   «Границы верны» / «Место верно» or «Удалить». Of a row: «Как пришёл» of a visit that came by itself or after a
+ *   pause, «Финал» with the way back to the rule, «Сделать финалом» under the events of a visit (cards 19.33–19.37).
  */
 import type { ReactNode } from "react";
 import { Button, IconButton, Select, Tag, Text } from "@skillum/ui-kit";
-import { CommitInput } from "../inspector/fields";
+import { CommitInput, FrameFields } from "../inspector/fields";
 import { Icon } from "../window/icons";
+import type { Rect } from "./compare";
+import type { ObjectView } from "./import-places";
 import type {
   EventLine,
+  FinalView,
   NameField,
   RoleKind,
   RoleSelect,
@@ -174,6 +181,8 @@ export function Visits(p: {
   lines: VisitLine[];
   current: number | null;
   events: EventLine[];
+  /** Under the events of the selected visit: «Сделать финалом», the note of a key. */
+  actions?: ReactNode;
   onVisit: (l: VisitLine) => void;
 }) {
   return (
@@ -193,7 +202,12 @@ export function Visits(p: {
                 <Tag size="s" tone={l.tone}>{l.tag}</Tag>
                 <Text variant="body-s" tone="muted">{l.done}</Text>
               </button>
-              {cur && <div className="tb-simed-recvisit__events"><Events lines={p.events} /></div>}
+              {cur && (
+                <div className="tb-simed-recvisit__events ou-stack ou-stack--gap-2">
+                  <Events lines={p.events} />
+                  {p.actions}
+                </div>
+              )}
             </div>
           );
         })}
@@ -276,6 +290,179 @@ export function MultiPanel(p: {
       <Text variant="caption" tone="muted">
         Роль, название и сцена правятся у одной строки: клик по строке без Ctrl
       </Text>
+    </div>
+  );
+}
+
+/** The rows of «Клики в рамке»: a label and a value in two columns, as the inspector lists them. */
+function KeyValues({ rows }: { rows: { label: string; value: string }[] }) {
+  return (
+    <div className="ou-lgrid ou-lgrid--gap-1"
+      style={{ gridTemplateColumns: "auto minmax(0,1fr)", columnGap: "var(--ou-space-4)" }}>
+      {rows.map((r) => [
+        <Text key={`a${r.label}`} variant="body-s" tone="muted">{r.label}</Text>,
+        <Text key={`b${r.label}`} variant="body-s">{r.value}</Text>,
+      ])}
+    </div>
+  );
+}
+
+/** The frame of a zone or a place in numbers, the line of where it came from and the way back to it. */
+function RectField(p: {
+  label: string;
+  rect: Rect;
+  found?: string;
+  fitted?: boolean;
+  back?: string;
+  onRect: (r: Rect) => void;
+  onReset?: () => void;
+}) {
+  return (
+    <Field label={p.label}>
+      <div className="ou-stack ou-stack--gap-1">
+        <FrameFields box={p.rect} onCommit={(b) => p.onRect({ x: b.x, y: b.y, w: b.w, h: b.h })} />
+        {p.found && (
+          <div className="ou-stack ou-stack--row ou-stack--ai-start ou-stack--gap-2">
+            <Text variant="caption" tone="muted">{p.found}</Text>
+            <span className="ou-grow" />
+            {p.fitted && p.onReset && (
+              <IconButton
+                icon={<Icon name="rotate-ccw" size={16} />}
+                aria-label={p.back!}
+                title={p.back}
+                size="xs"
+                onClick={p.onReset}
+              />
+            )}
+          </div>
+        )}
+      </div>
+    </Field>
+  );
+}
+
+/** Handlers of {@link ObjectPanel}. */
+export interface ObjectHandlers {
+  onRect: (r: Rect) => void;
+  onReset: () => void;
+  onConfirm: () => void;
+  onRemove: () => void;
+}
+
+/**
+ * The properties of the zone or the place selected on the frame (cards 19.13, 19.15–19.18, 19.32).
+ *
+ * @param p - What is selected and the handlers.
+ * @returns The properties.
+ */
+export function ObjectPanel(h: { view: ObjectView } & ObjectHandlers) {
+  const v = h.view;
+  const head = (
+    <div className="ou-stack ou-stack--gap-1">
+      <Text variant="caption" tone="muted">{v.path}</Text>
+      <h2 className="ou-text ou-text--heading-s">{v.title}</h2>
+      <Text variant="body-s" tone="muted">{v.line}</Text>
+    </div>
+  );
+  if (v.kind === "addedZone" || v.kind === "addedField") {
+    const zone = v.kind === "addedZone";
+    return (
+      <div className="ou-stack ou-stack--gap-4">
+        {head}
+        <Field label={zone ? "Рамка" : "Место поля"} desc={v.desc}>
+          <FrameFields box={v.rect} onCommit={(b) => h.onRect({ x: b.x, y: b.y, w: b.w, h: b.h })} />
+        </Field>
+        {zone ? (
+          <Field label="Реакция" desc="Реакция задаётся после импорта, в свойствах зоны">
+            <Text variant="body-s">Нет</Text>
+          </Field>
+        ) : (
+          <Field label="Вид" desc="Вид и значение задаются после импорта, в свойствах поля">
+            <Text variant="body-s">Текст</Text>
+          </Field>
+        )}
+        <div className="ou-stack ou-stack--row">
+          <Button variant="ghost" size="s" leadingIcon={<Icon name="trash-2" />} onClick={h.onRemove}>Удалить</Button>
+        </div>
+      </div>
+    );
+  }
+  const o = v as Extract<ObjectView, { kind: "zone" | "field" }>;
+  const zone = o.kind === "zone";
+  return (
+    <div className="ou-stack ou-stack--gap-4">
+      {head}
+      <RectField
+        label={zone ? "Рамка" : "Место поля"}
+        rect={o.rect}
+        found={o.found}
+        fitted={o.fitted}
+        back={zone ? "Вернуть найденную рамку" : "Вернуть найденное место"}
+        onRect={h.onRect}
+        onReset={h.onReset}
+      />
+      {o.kind === "zone" ? (
+        <>
+          <Field label="Клики в рамке" desc={o.clicksDesc}><KeyValues rows={o.clicks} /></Field>
+          <Field label="Реакция"><Text variant="body-s">{o.reaction}</Text></Field>
+        </>
+      ) : (
+        <>
+          {o.missed && (
+            <Field label="Клик перед вводом" desc={o.missed.desc}><Text variant="body-s">{o.missed.text}</Text></Field>
+          )}
+          <Field label="Вид"><Text variant="body-s">Текст</Text></Field>
+          <Field label="Значение" desc="Верное значение задаётся после импорта, в свойствах поля">
+            <Text variant="body-s">{o.value}</Text>
+          </Field>
+        </>
+      )}
+      <div className="ou-stack ou-stack--row ou-stack--gap-2">
+        <Button variant="secondary" size="s" leadingIcon={<Icon name="check" />} disabled={o.confirmed || o.fitted}
+          onClick={h.onConfirm}>
+          {zone ? "Границы верны" : "Место верно"}
+        </Button>
+        {zone && o.reaction === "Нет" && (
+          <Button variant="ghost" size="s" leadingIcon={<Icon name="trash-2" />} onClick={h.onRemove}>Удалить</Button>
+        )}
+      </div>
+      <Text variant="caption" tone="muted">
+        {zone ? "Зона, подогнанная или подтверждённая здесь, придёт в сценарий без признака заготовки"
+          : "Место, подогнанное или подтверждённое здесь, придёт в сценарий без признака заготовки"}
+      </Text>
+    </div>
+  );
+}
+
+/** «Финал» of a row (cards 19.33, 19.34): what ends the run, the way back to the rule where the author marked it. */
+export function FinalField({ field, onReset }: { field: NonNullable<FinalView["field"]>; onReset: () => void }) {
+  return (
+    <Field label="Финал" desc={field.desc}>
+      <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
+        <span className="tb-simed-phead__ico"><Icon name="circle-stop" size={16} /></span>
+        <Text variant="body-s">{field.text}</Text>
+        <span className="ou-grow" />
+        {field.own && (
+          <IconButton
+            icon={<Icon name="rotate-ccw" size={16} />}
+            aria-label="Вернуть финал по правилу"
+            title="Вернуть финал по правилу"
+            size="s"
+            onClick={onReset}
+          />
+        )}
+      </div>
+    </Field>
+  );
+}
+
+/** «Сделать финалом» under the events of a visit (card 19.33). */
+export function MakeFinal({ onMake }: { onMake: () => void }) {
+  return (
+    <div className="ou-stack ou-stack--row">
+      <Button variant="secondary" size="s" leadingIcon={<Icon name="circle-stop" />} onClick={onMake}>
+        Сделать финалом
+      </Button>
     </div>
   );
 }

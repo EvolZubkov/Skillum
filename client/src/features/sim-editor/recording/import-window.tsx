@@ -15,8 +15,14 @@
  *   take back the last edit, Esc — one row again, then close.
  * - **«Закрыть импорт без создания сцен?»** (card 19.12): asked when the author changed something in the window.
  *
- * A change of a role goes to the analysis again (`reanalyse`), the frame used in a scene is set at once. The drafts on
- * the frame and «Добавить» are task Р16, the import itself task Р18: «Импортировать» is unavailable until then.
+ * - **On the frame** (task Р16, cards 19.9–19.11, 19.13–19.18, 19.32–19.37): a click on a draft zone or a place selects
+ *   it, its properties replace those of the row; arrows move it by 1 px, Shift — by 10, Delete removes one the author
+ *   drew or a draft zone without a reaction, Esc returns to the row. R and F turn on «Зона» and «Поле», a drag draws
+ *   it.
+ *   «Сделать финалом» under the events of a visit, «Финал» returns the rule.
+ *
+ * A change of a role goes to the analysis again (`reanalyse`), the frame used in a scene is set at once. The import
+ * itself is task Р18: «Импортировать» is unavailable until then.
  */
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Button, IconButton, ModalDialog, ProgressBar, Tag, Text } from "@skillum/ui-kit";
@@ -24,18 +30,25 @@ import { Icon } from "../window/icons";
 import { item, type MenuCommand, type PopupEntry } from "../window/menus";
 import { PopupMenu } from "../window/popup-menu";
 import { leftText, progressLine, reanalyse, stageLine, type Analysis } from "./analyse";
-import type { Difference } from "./compare";
-import { CompareView, FrameView } from "./import-center";
+import type { Difference, Rect } from "./compare";
+import { CompareView } from "./import-center";
+import { FrameEdit, type DrawTool } from "./import-frame";
+import { clampRect, objectView, overlaysOf, surfaceOf } from "./import-places";
 import { RowTree } from "./import-list";
 import {
+  KEY_NOTE,
   ROLE_TEXT,
+  arrivalField,
   choiceOf,
   differenceRects,
   differenceWords,
   earlierScenes,
   eventLines,
   flatRows,
+  finalView,
   frameDifference,
+  hasControlKey,
+  keyHint,
   multiLine,
   multiPath,
   nameField,
@@ -50,8 +63,10 @@ import {
   sceneSelect,
   selectedVisit,
   skipBlocked,
+  suggestField,
   treeRows,
   visitLines,
+  visitScene,
   windowDesc,
   type RoleKind,
   type VisitLine,
@@ -70,7 +85,20 @@ import {
   withImages,
   type ImportModel,
 } from "./import-session";
-import { Events, Field, Head, MultiPanel, NameInput, RoleField, SceneField, ScenePart, Visits } from "./import-side";
+import {
+  Events,
+  Field,
+  FinalField,
+  Head,
+  MakeFinal,
+  MultiPanel,
+  NameInput,
+  ObjectPanel,
+  RoleField,
+  SceneField,
+  ScenePart,
+  Visits,
+} from "./import-side";
 import { NameBook } from "./names";
 import { summaryLines } from "./plan";
 import { useFrameImages, type ImportPhase } from "./use-recording-import";
@@ -201,8 +229,18 @@ export function ImportWindow({ file, analysis: first, onClose }: ImportWindowPro
     () => ({ ...analysis, roles: withImages(analysis.roles, session.images) }),
     [analysis, session.images],
   );
-  const model = useMemo<ImportModel>(() => ({ analysis: effective, names }), [effective, names]);
+  const finalVisit = session.final?.kind === "visit" ? session.final.visit : null;
+  const model = useMemo<ImportModel>(
+    () => ({ analysis: effective, names, finalVisit }),
+    [effective, names, finalVisit],
+  );
   const plan = useMemo(() => planOf(model, session), [model, session]);
+  // The final the rule gives, named by the way back from the author's one.
+  const ruleName = useMemo(() => {
+    if (!session.final) return null;
+    const p = planOf({ ...model, finalVisit: null }, { ...session, final: null });
+    return p.final ? p.sceneName(p.final.scene) : null;
+  }, [model, session]);
   const tree = useMemo(() => treeRows(model, session, plan), [model, session, plan]);
   const all = useMemo(() => flatRows(tree), [tree]);
   const visible = useMemo(() => flatRows(tree, session.collapsed), [tree, session.collapsed]);
@@ -214,6 +252,8 @@ export function ImportWindow({ file, analysis: first, onClose }: ImportWindowPro
   const [menu, setMenu] = useState<{ row: string; at: { x: number; y: number } } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [loupe, setLoupe] = useState({ on: false, k: 3 });
+  const [tool, setTool] = useState<DrawTool | null>(null);
+  const [picked, setPicked] = useState<{ row: string; visit: number | null; key: string } | null>(null);
   const dragged = useRef<string[]>([]);
   const seq = useRef(0);
 
@@ -239,6 +279,8 @@ export function ImportWindow({ file, analysis: first, onClose }: ImportWindowPro
   const requestClose = () => (hasEdits(edits) ? setConfirm(true) : onClose());
   const select = (row: string, mode: "one" | "toggle" | "range" = "one") => {
     dispatch({ type: "select", row, mode, visible: visible.map((r) => r.key) });
+    setPicked(null);
+    setTool(null);
     if (mode === "one") setOverlay(false);
   };
   const move = (delta: -1 | 1) => {
@@ -323,6 +365,12 @@ export function ImportWindow({ file, analysis: first, onClose }: ImportWindowPro
       // A select of the properties open: its own keys.
       if (document.querySelector(".ou-select__menu")) return;
       const stop = () => { e.preventDefault(); e.stopPropagation(); };
+      if (e.key === "Escape" && (tool || pickedKey)) {
+        stop();
+        if (tool) setTool(null);
+        else setPicked(null);
+        return;
+      }
       if (e.key === "Escape") {
         stop();
         if (overlay) setOverlay(false);
@@ -348,6 +396,24 @@ export function ImportWindow({ file, analysis: first, onClose }: ImportWindowPro
       if (ctrl || e.altKey) return;
       if ((e.key === "z" || e.key === "я" || e.code === "KeyZ") && compare) {
         stop(); setLoupe((l) => ({ ...l, on: !l.on })); return;
+      }
+      if (pickedKey && obj && frame && e.key.startsWith("Arrow")) {
+        stop();
+        const d = e.shiftKey ? 10 : 1;
+        const dx = e.key === "ArrowLeft" ? -d : e.key === "ArrowRight" ? d : 0;
+        const dy = e.key === "ArrowUp" ? -d : e.key === "ArrowDown" ? d : 0;
+        placeRect(pickedKey, clampRect({ ...obj.rect, x: obj.rect.x + dx, y: obj.rect.y + dy }, frame.size));
+        return;
+      }
+      if (pickedKey && deletable && (e.key === "Delete" || e.key === "Backspace")) {
+        stop(); removePlace(pickedKey); return;
+      }
+      if (canDraw && !e.shiftKey && (e.code === "KeyR" || e.code === "KeyF")) {
+        stop();
+        const t: DrawTool = e.code === "KeyR" ? "zone" : "field";
+        setPicked(null);
+        setTool((x) => (x === t ? null : t));
+        return;
       }
       const at = visible.findIndex((r) => r.key === current?.key);
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -378,6 +444,44 @@ export function ImportWindow({ file, analysis: first, onClose }: ImportWindowPro
   const diff = block && block.kind === "candidate" ? frameDifference(model, block.image, frameId) : null;
   const compare = !!(block && block.kind === "candidate" && imageFrame && frame);
   const skipped = current?.role === "skip";
+  const surface = current ? surfaceOf(model, current.key) : null;
+  const canDraw = !!surface && !!visit && !!frame && !skipped && !compare && !extra.length;
+  const marks = current && !extra.length
+    ? overlaysOf(model, session, plan, current.key, visit)
+    : { places: [], points: [], suggest: null };
+  const pickedKey = picked && current && picked.row === current.key && picked.visit === (visit?.index ?? null)
+    && marks.places.some((o) => o.key === picked.key) ? picked.key : null;
+  const obj = pickedKey ? objectView(model, session, plan, pickedKey, visit) : null;
+  const deletable = !!obj && (obj.kind === "addedZone" || obj.kind === "addedField"
+    || (obj.kind === "zone" && obj.reaction === "Нет"));
+  const pickPlace = (key: string | null) => {
+    setPicked(key && current ? { row: current.key, visit: visit?.index ?? null, key } : null);
+  };
+  const placeRect = (key: string, rect: Rect) => {
+    if (key.startsWith("added:")) dispatch({ type: "addedRect", id: Number(key.slice(6)), rect });
+    else dispatch({ type: "rect", key, rect });
+  };
+  const removePlace = (key: string) => {
+    if (key.startsWith("added:")) dispatch({ type: "drop", id: Number(key.slice(6)) });
+    else dispatch({ type: "remove", key });
+    setPicked(null);
+  };
+  const draw = (kind: DrawTool, rect: Rect) => {
+    if (!surface || !visit) return;
+    const id = session.added.reduce((n, x) => Math.max(n, x.id), 0) + 1;
+    dispatch({ type: "add", place: { kind, owner: surface, visit: visit.index, rect } });
+    setTool(null);
+    pickPlace(`added:${id}`);
+  };
+  const isZone = obj?.kind === "zone" || obj?.kind === "addedZone";
+  const hint = tool
+    ? tool === "zone"
+      ? "Новая зона · тяните от угла до угла · отпустите — зона выделится"
+      : "Новое поле · тяните от угла до угла · отпустите — поле выделится"
+    : obj
+      ? `${isZone ? "Рамка зоны" : "Место поля"} · тяните — сдвинуть · маркеры — размер · стрелки — 1 px, `
+        + `Shift — 10 px${deletable ? " · Delete — удалить" : ""} · Esc — к свойствам кадра`
+      : visit && !compare ? keyHint(model, visit) : null;
   const gridClass = `tb-simed-recimport__grid${narrow ? " is-narrow" : ""}${narrow && overlay ? " is-overlay" : ""}`;
 
   const side = (() => {
@@ -398,7 +502,23 @@ export function ImportWindow({ file, analysis: first, onClose }: ImportWindowPro
         scene: null,
       };
     }
-    const head = rowHead(model, current, all, visit);
+    if (obj && pickedKey) {
+      return {
+        props: (
+          <ObjectPanel
+            view={obj}
+            onRect={(r) => frame && placeRect(pickedKey, clampRect(r, frame.size))}
+            onReset={() => dispatch({ type: "rect", key: pickedKey, rect: null })}
+            onConfirm={() => dispatch({ type: "confirm", key: pickedKey })}
+            onRemove={() => removePlace(pickedKey)}
+          />
+        ),
+        visits: null,
+        scene: null,
+      };
+    }
+    const own = visitScene(model, plan, current);
+    const head = { ...rowHead(model, current, all, visit), ...(own ? { title: own.title } : {}) };
     const isReturn = !!visit && !visit.first;
     const roles = roleSelect(model, baseModel, current.key);
     const field = nameField(model, session, plan, current);
@@ -411,10 +531,30 @@ export function ImportWindow({ file, analysis: first, onClose }: ImportWindowPro
     const lines = visitLines(model, current.key);
     const events = visit ? eventLines(model, plan, visit) : [];
     const ret = isReturn && visit ? returnRole(model, plan, current, visit) : null;
+    const arrival = visit ? arrivalField(model, plan, visit) : null;
+    const suggest = suggestField(model, plan, frameId);
+    const fin = finalView(model, plan, ruleName, current, visit);
+    const make = fin.make;
+    const under = (
+      <>
+        {visit && hasControlKey(model, visit) && <Text variant="caption" tone="muted">{KEY_NOTE}</Text>}
+        {make && (
+          <MakeFinal
+            onMake={() => {
+              dispatch({ type: "final", final: make });
+              // The marked final is selected: a visit made a scene stands as a row of its own (card 19.34).
+              select(make.kind === "visit" ? `visit:${make.visit}` : `scene@${make.first}`);
+            }}
+          />
+        )}
+      </>
+    );
     const props = (
       <div className="ou-stack ou-stack--gap-4">
         <Head head={head} path={!block} />
-        {ret ? (
+        {own ? (
+          <Field label="Роль" desc={own.desc}><Text variant="body-s">{own.text}</Text></Field>
+        ) : ret ? (
           <Field label="Роль" desc={ret.desc}><Text variant="body-s">{ret.text}</Text></Field>
         ) : roles ? (
           <RoleField
@@ -429,9 +569,14 @@ export function ImportWindow({ file, analysis: first, onClose }: ImportWindowPro
         ) : (
           <Field label="Роль"><Text variant="body-s">{ROLE_TEXT[current.role].name}</Text></Field>
         )}
-        {field && !isReturn && (
+        {field && (!isReturn || own) && (
           <NameInput field={field} onName={(name) => dispatch({ type: "name", row: current.key, name })} />
         )}
+        {arrival && <Field label="Как пришёл" desc={arrival.desc}><Text variant="body-s">{arrival.text}</Text></Field>}
+        {suggest && (
+          <Field label="Автодополнение" desc={suggest.desc}><Text variant="body-s">{suggest.text}</Text></Field>
+        )}
+        {fin.field && <FinalField field={fin.field} onReset={() => dispatch({ type: "final", final: null })} />}
         {scenes && (
           <SceneField
             value={scenes.value}
@@ -443,14 +588,20 @@ export function ImportWindow({ file, analysis: first, onClose }: ImportWindowPro
         )}
         {!block && lines.length <= 1 && (
           <Field label="События" desc={skipped ? "Действия на пропущенном кадре — в отчёт" : null}>
-            <Events lines={events} />
+            <div className="ou-stack ou-stack--gap-2">
+              <Events lines={events} />
+              {under}
+            </div>
           </Field>
         )}
       </div>
     );
-    const onVisit = (l: VisitLine) => dispatch({ type: "visit", visit: l.visit.index, row: l.row });
+    const onVisit = (l: VisitLine) => {
+      dispatch({ type: "visit", visit: l.visit.index, row: l.row });
+      setPicked(null);
+    };
     const visits = block || lines.length > 1
-      ? <Visits lines={lines} current={visit?.index ?? null} events={events} onVisit={onVisit} />
+      ? <Visits lines={lines} current={visit?.index ?? null} events={events} actions={under} onVisit={onVisit} />
       : null;
     const scene = block ? (
       <ScenePart
@@ -569,7 +720,24 @@ export function ImportWindow({ file, analysis: first, onClose }: ImportWindowPro
                         Кадр в сценарий не идёт: не загружается, ни сцены, ни кандидата не даёт
                       </Text>
                     )}
-                    {frame && <FrameView frame={frame} url={image(frame.id)} dim={skipped} />}
+                    {frame && (
+                      <FrameEdit
+                        frame={frame}
+                        url={image(frame.id)}
+                        dim={skipped}
+                        places={marks.places}
+                        points={marks.points}
+                        suggest={marks.suggest}
+                        selected={pickedKey}
+                        hint={hint}
+                        tool={canDraw ? tool : null}
+                        canDraw={canDraw}
+                        onTool={(t) => { setPicked(null); setTool(t); }}
+                        onSelect={pickPlace}
+                        onRect={placeRect}
+                        onDraw={draw}
+                      />
+                    )}
                   </>
                 )}
               </div>

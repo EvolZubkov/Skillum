@@ -14,11 +14,32 @@
  * - **Order** (cards 19.40, 19.41). A scene stands with its elements and its candidates under it: the author moves
  *   whole blocks among the rows, and an element among the elements of its scene; candidates stay under their scene.
  *   The plan takes the rows in that order: the start, the final and the order of the milestones follow it.
+ * - **On the frame** (task Р16, cards 19.13–19.18, 19.32–19.34). The frame of a draft zone and the place of a draft
+ *   field fitted or confirmed, a draft zone deleted, zones and places of fields the author drew, the final the author
+ *   marked. A draft is named by the event that made it (`zone@12` by its first click, `field@15` by its text series),
+ *   since the indices of the drafts move when a role changes; a drawn place by the row it lies on.
  */
 import type { Analysis } from "./analyse";
 import { NameBook, nameOrTemplate } from "./names";
-import { buildPlan, defaultRows, type ImportPlan } from "./plan";
+import { buildPlan, defaultRows, type FinalMark, type ImportPlan } from "./plan";
+import type { Rect } from "./compare";
 import type { FrameRole, RoleChoice, Roles, SceneKey } from "./roles";
+
+/** A zone or a place of a field the author drew in the window (cards 19.14, 19.15, 19.17, 19.32). */
+export interface AddedPlace {
+  /** Its number in the session, from 1. */
+  id: number;
+  kind: "zone" | "field";
+  /** The stable key of the row it lies on: a scene (`scene@6`), a fragment (`element:5`), a visit made a scene. */
+  owner: string;
+  /** The visit it was drawn on. */
+  visit: number;
+  /** In the pixels of the frame. */
+  rect: Rect;
+}
+
+/** The final the author marked (cards 19.33, 19.34): a scene by the frame that starts it, or a visit. */
+export type FinalChoice = { kind: "scene"; first: number } | { kind: "visit"; visit: number };
 
 /** The edits Ctrl+Z takes back. */
 export interface SessionEditsState {
@@ -32,6 +53,16 @@ export interface SessionEditsState {
   order: readonly string[] | null;
   /** The rows the author moved: they carry the mark «перенесена». */
   moved: ReadonlySet<string>;
+  /** Fitted frames of draft zones and places of draft fields, by draft key (`zone@12`, `field@15`). */
+  rects: ReadonlyMap<string, Rect>;
+  /** Drafts the author confirmed: «Границы верны», «Место верно». */
+  confirmed: ReadonlySet<string>;
+  /** Draft zones the author deleted, by draft key. */
+  removed: ReadonlySet<string>;
+  /** Zones and places of fields the author drew. */
+  added: readonly AddedPlace[];
+  /** The final the author marked; null — the rule. */
+  final: FinalChoice | null;
 }
 
 /** What the author did in the window. */
@@ -64,12 +95,25 @@ export type SessionAction =
   | { type: "image"; first: number; frame: number }
   | { type: "order"; order: readonly string[] | null; moved: readonly string[] }
   | { type: "fold"; row: string; open: boolean }
+  /** The frame of a draft fitted; null — back to the found one. */
+  | { type: "rect"; key: string; rect: Rect | null }
+  | { type: "confirm"; key: string }
+  | { type: "remove"; key: string }
+  | { type: "add"; place: Omit<AddedPlace, "id"> }
+  | { type: "addedRect"; id: number; rect: Rect }
+  | { type: "drop"; id: number }
+  | { type: "final"; final: FinalChoice | null }
   | { type: "undo" };
 
 /** The model of the window: the analysis it shows and the book of names, made once per window. */
 export interface ImportModel {
   analysis: Analysis;
   names: NameBook;
+  /**
+   * The visit the author made the final (card 19.34): a scene of its own, so no visit of the scene it returned to any
+   * more; null or absent — none.
+   */
+  finalVisit?: number | null;
 }
 
 /**
@@ -97,13 +141,17 @@ export function firstRow(m: ImportModel): string {
 export function initialSession(selected: string): ImportSession {
   return {
     own: new Map(), choices: new Map(), images: new Map(), order: null, moved: new Set(),
+    rects: new Map(), confirmed: new Set(), removed: new Set(), added: [], final: null,
     selected, extra: [], anchor: selected, visit: null, collapsed: new Set(), undo: [],
   };
 }
 
 /** The edits of a session, as a snapshot for Ctrl+Z. */
 function editsOf(s: ImportSession): SessionEditsState {
-  return { own: s.own, choices: s.choices, images: s.images, order: s.order, moved: s.moved };
+  return {
+    own: s.own, choices: s.choices, images: s.images, order: s.order, moved: s.moved,
+    rects: s.rects, confirmed: s.confirmed, removed: s.removed, added: s.added, final: s.final,
+  };
 }
 
 /** A session with its edits changed and the old ones kept for Ctrl+Z. */
@@ -179,6 +227,26 @@ export function sessionReducer(s: ImportSession, a: SessionAction): ImportSessio
       else collapsed.add(a.row);
       return { ...s, collapsed };
     }
+    case "rect": {
+      const rects = new Map(s.rects);
+      if (a.rect) rects.set(a.key, { ...a.rect });
+      else if (!rects.delete(a.key)) return s;
+      return edited(s, { rects });
+    }
+    case "confirm":
+      return s.confirmed.has(a.key) ? s : edited(s, { confirmed: new Set([...s.confirmed, a.key]) });
+    case "remove":
+      return s.removed.has(a.key) ? s : edited(s, { removed: new Set([...s.removed, a.key]) });
+    case "add": {
+      const id = s.added.reduce((m, p) => Math.max(m, p.id), 0) + 1;
+      return edited(s, { added: [...s.added, { ...a.place, rect: { ...a.place.rect }, id }] });
+    }
+    case "addedRect":
+      return edited(s, { added: s.added.map((p) => (p.id === a.id ? { ...p, rect: { ...a.rect } } : p)) });
+    case "drop":
+      return edited(s, { added: s.added.filter((p) => p.id !== a.id) });
+    case "final":
+      return JSON.stringify(s.final) === JSON.stringify(a.final) ? s : edited(s, { final: a.final });
     case "undo": {
       const last = s.undo[s.undo.length - 1];
       if (!last) return s;
@@ -356,12 +424,54 @@ export function planRows(m: ImportModel, s: Pick<ImportSession, "order">): strin
  * @param s - The session.
  * @returns The plan.
  */
-export function planOf(m: ImportModel, s: Pick<ImportSession, "own" | "order">): ImportPlan {
+export function planOf(
+  m: ImportModel,
+  s: Pick<ImportSession, "own" | "order"> & Partial<Pick<ImportSession, "rects" | "removed" | "added" | "final">>,
+): ImportPlan {
   const { rec, passage, roles, actions, dpr } = m.analysis;
   const own = new Map<string, string>();
   for (const [k, v] of s.own) own.set(rowOf(roles, k), v);
   const rows = s.order ? planRows(m, s) : undefined;
-  return buildPlan({ rec, passage, roles, actions, names: m.names, dpr, own, rows });
+  const zoneOf = (key: string) => (key.startsWith("zone@") ? zoneByKey(m, key) : null);
+  const removedZones = new Set([...(s.removed ?? [])].map(zoneOf).filter((z): z is number => z !== null));
+  const zoneRects = new Map<number, Rect>();
+  for (const [k, r] of s.rects ?? []) {
+    const z = zoneOf(k);
+    if (z !== null) zoneRects.set(z, r);
+  }
+  const added = (s.added ?? []).map((p) => ({ kind: p.kind, row: rowOf(roles, p.owner) }));
+  const finalMark = s.final ? finalMarkOf(m, s.final) : null;
+  return buildPlan({
+    rec, passage, roles, actions, names: m.names, dpr, own, rows, removedZones, zoneRects, added, finalMark,
+  });
+}
+
+/** The key of a draft zone: `zone@` and its first click. */
+export const zoneKey = (m: ImportModel, zone: number) =>
+  `zone@${m.analysis.actions.zones[zone].clicks[0]?.event ?? -1}`;
+
+/** The key of a draft field: `field@` and its text series. */
+export const fieldKey = (m: ImportModel, field: number) => `field@${m.analysis.actions.fields[field].event}`;
+
+/** The draft zone of a key, or null when the analysis has it no more. */
+export function zoneByKey(m: ImportModel, key: string): number | null {
+  const e = Number(key.slice(5));
+  const z = m.analysis.actions.zones.find((x) => x.clicks[0]?.event === e);
+  return z ? z.index : null;
+}
+
+/** The draft field of a key, or null. */
+export function fieldByKey(m: ImportModel, key: string): number | null {
+  const e = Number(key.slice(6));
+  const f = m.analysis.actions.fields.find((x) => x.event === e);
+  return f ? f.index : null;
+}
+
+/** The mark of the plan for the author's final, or null when its scene is gone. */
+export function finalMarkOf(m: ImportModel, f: FinalChoice): FinalMark | null {
+  if (f.kind === "visit") return { kind: "visit", visit: f.visit };
+  const sc = m.analysis.roles.scenes.find((x) => x.first === f.first);
+  return sc ? { kind: "scene", index: sc.index } : null;
 }
 
 /** The name of a scene or an element: the author's or the template, by stable key. */
@@ -380,6 +490,16 @@ export interface SessionEdits {
   images: number[];
   /** Whether the author changed the order of the rows. */
   order: boolean;
+  /** Draft zones fitted or confirmed, places of draft fields fitted or confirmed. */
+  zoneRects: number;
+  fieldRects: number;
+  /** Draft zones deleted. */
+  removed: number;
+  /** Zones and places of fields drawn. */
+  addedZones: number;
+  addedFields: number;
+  /** Whether the author marked the final. */
+  final: boolean;
 }
 
 /**
@@ -392,13 +512,22 @@ export function sessionEdits(s: SessionEditsState): SessionEdits {
   const sceneNames: SessionEdits["sceneNames"] = [];
   const elementNames: SessionEdits["elementNames"] = [];
   for (const [row, name] of s.own) (isElementKey(row) ? elementNames : sceneNames).push({ row, name });
-  const order = s.order !== null;
-  return { sceneNames, elementNames, roles: [...s.choices.keys()], images: [...s.images.keys()], order };
+  const fitted = new Set([...s.rects.keys(), ...s.confirmed].filter((k) => !s.removed.has(k)));
+  return {
+    sceneNames, elementNames, roles: [...s.choices.keys()], images: [...s.images.keys()], order: s.order !== null,
+    zoneRects: [...fitted].filter((k) => k.startsWith("zone@")).length,
+    fieldRects: [...fitted].filter((k) => k.startsWith("field@")).length,
+    removed: s.removed.size,
+    addedZones: s.added.filter((p) => p.kind === "zone").length,
+    addedFields: s.added.filter((p) => p.kind === "field").length,
+    final: s.final !== null,
+  };
 }
 
 /** How many edits there are. */
 const editCount = (e: SessionEdits) =>
-  e.sceneNames.length + e.elementNames.length + e.roles.length + e.images.length + (e.order ? 1 : 0);
+  e.sceneNames.length + e.elementNames.length + e.roles.length + e.images.length + (e.order ? 1 : 0)
+  + e.zoneRects + e.fieldRects + e.removed + e.addedZones + e.addedFields + (e.final ? 1 : 0);
 
 /** Whether the session has edits. */
 export const hasEdits = (e: SessionEdits) => editCount(e) > 0;
@@ -412,24 +541,32 @@ export const hasEdits = (e: SessionEdits) => editCount(e) > 0;
  */
 export function closeText(e: SessionEdits): string {
   if (editCount(e) === 1) {
-    const one = e.sceneNames[0]
-      ? `название сцены «${e.sceneNames[0].name}»`
-      : e.elementNames[0]
-        ? `название элемента «${e.elementNames[0].name}»`
-        : e.roles.length
-          ? `роль кадра ${e.roles[0]}`
-          : e.images.length
-            ? `кадр сцены кадра ${e.images[0]}`
-            : "порядок строк";
+    const one = e.sceneNames[0] ? `название сцены «${e.sceneNames[0].name}»`
+      : e.elementNames[0] ? `название элемента «${e.elementNames[0].name}»`
+        : e.roles.length ? `роль кадра ${e.roles[0]}`
+          : e.images.length ? `кадр сцены кадра ${e.images[0]}`
+            : e.order ? "порядок строк"
+              : e.zoneRects ? "рамка зоны"
+                : e.fieldRects ? "место поля"
+                  : e.removed ? "удалённая заготовка зоны"
+                    : e.addedZones ? "добавленная зона"
+                      : e.addedFields ? "добавленное поле" : "финал";
     return `Правки в окне пропадут: ${one}.`;
   }
   // Several edits are counted as the summary counts: «названия сцен 2», the word of many whatever the count.
   const parts: string[] = [];
-  if (e.sceneNames.length) parts.push(`названия сцен ${e.sceneNames.length}`);
-  if (e.elementNames.length) parts.push(`названия элементов ${e.elementNames.length}`);
-  if (e.roles.length) parts.push(`роли кадров ${e.roles.length}`);
-  if (e.images.length) parts.push(`кадры сцен ${e.images.length}`);
+  const add = (n: number, words: string) => { if (n) parts.push(`${words} ${n}`); };
+  add(e.sceneNames.length, "названия сцен");
+  add(e.elementNames.length, "названия элементов");
+  add(e.roles.length, "роли кадров");
+  add(e.images.length, "кадры сцен");
   if (e.order) parts.push("порядок строк");
+  add(e.zoneRects, "рамки зон");
+  add(e.fieldRects, "места полей");
+  add(e.removed, "удалённые заготовки зон");
+  add(e.addedZones, "добавленные зоны");
+  add(e.addedFields, "добавленные поля");
+  if (e.final) parts.push("финал");
   return `Правки в окне пропадут: ${parts.join(", ")}.`;
 }
 

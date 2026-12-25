@@ -295,6 +295,22 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 .tb-simed-recimport__frame { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--ou-space-2); }
 .tb-simed-recview { flex: 1 1 0; min-height: 0; container-type: size; }
 .tb-simed-recview > .tb-simed-canvas { width: min(100cqw, calc(100cqh * var(--tb-rec-ar))); aspect-ratio: var(--tb-rec-ar); margin: 0 auto; }
+/* Р16: the frame with what is fitted on it fills the column under the line of how to fit it and «Добавить». */
+.tb-simed-recedit { flex: 1 1 0; min-height: 0; }
+.tb-simed-recedit .tb-simed-zone, .tb-simed-recedit .tb-simed-field { cursor: move; touch-action: none; }
+.tb-simed-recedit .tb-simed-handle { cursor: nwse-resize; touch-action: none; }
+.tb-simed-recedit .tb-simed-canvas.is-drawing, .tb-simed-recedit .tb-simed-canvas.is-drawing * { cursor: crosshair; }
+.tb-simed-recimg { user-select: none; -webkit-user-drag: none; }
+/* A draft zone from a click and a place of a draft field: the guess of the importer, until the author fits it. */
+.tb-simed-zone--draft { --tb-zc: var(--ou-warning-default); border-style: dashed; }
+.tb-simed-field--draft { border-style: dashed; border-color: var(--ou-warning-default); background: color-mix(in srgb, var(--ou-warning-default) 10%, transparent); }
+.tb-simed-num--derived { background: var(--ou-bg-elevated); color: var(--ou-accent-default); border: 1px solid var(--ou-accent-default); font-weight: 600; }
+/* A point of the recording on the frame: a zero-size anchor, the dot or the badge centred on it. */
+.tb-simed-canvas > .tb-simed-recat { width: 0; height: 0; z-index: 4; pointer-events: none; }
+.tb-simed-recat > .tb-simed-num { top: calc(-1 * var(--ou-space-3)); left: calc(-1 * var(--ou-space-3)); }
+.tb-simed-recdot { position: absolute; top: calc(-1 * var(--ou-space-1)); left: calc(-1 * var(--ou-space-1)); width: var(--ou-space-2); height: var(--ou-space-2); border-radius: var(--ou-radius-pill); background: var(--ou-warning-default); box-shadow: 0 0 0 1px var(--ou-bg-elevated); }
+/* A pause of the recording in the list: a line between rows, not a frame. */
+.ou-tree__node.tb-simed-recpause > .ou-tree__row { color: var(--ou-fg-muted); cursor: default; }
 .tb-simed-recimg { inset: 0; width: 100%; height: 100%; }
 /* A row of the list in two lines: the name of the scene or of the element, under it the files of the recording. */
 .tb-simed-reclabel { display: flex; flex-direction: column; min-width: 0; }

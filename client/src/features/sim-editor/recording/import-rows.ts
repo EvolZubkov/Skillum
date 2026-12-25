@@ -88,6 +88,36 @@ export interface TreeRow extends RowView {
   fixed: string | null;
   /** Its number in the order of the recording, from 1: «в записи — строка N». */
   passNo: number;
+  /** Tags of how its frame came or what it is: «сам · 2 с», «после паузы», «автодополнение» (cards 19.11, 19.36). */
+  status: { text: string; tone: "neutral" | "warning" }[];
+  /** Lines of a pause of the recording after a top row (card 19.37): «Пауза записи · 0:09–0:40». */
+  pauses: string[];
+}
+
+/** Whole seconds of a delay, at least 1: «2 с». */
+export const seconds = (ms: number) => `${Math.max(1, Math.round(ms / 1000))} с`;
+
+/**
+ * The tags of how a frame came, at its first visit, and of an autocompletion (cards 19.11, 19.36, 19.37).
+ *
+ * @param m - The model.
+ * @param frame - The frame.
+ * @returns The tags.
+ */
+export function statusOf(m: ImportModel, frame: number): TreeRow["status"] {
+  const out: TreeRow["status"] = [];
+  const v = m.analysis.passage.visits.find((x) => x.frame === frame && x.first);
+  if (v?.cause.kind === "time") out.push({ text: `сам · ${seconds(v.cause.delayMs)}`, tone: "neutral" });
+  if (v?.cause.kind === "pause") out.push({ text: "после паузы", tone: "warning" });
+  if (m.analysis.actions.absorbed.get(frame) === "suggest") out.push({ text: "автодополнение", tone: "warning" });
+  return out;
+}
+
+/** The line of a pause of the recording: «Пауза записи · 0:09–0:40». */
+export function pauseText(p: { t: number; end: number | null }): string {
+  return p.end === null
+    ? `Пауза записи · ${clock(p.t)} — до конца записи`
+    : `Пауза записи · ${clock(p.t)}–${clock(p.end)}`;
 }
 
 /** The file of a frame without its folder: `frames/0001.png` — `0001.png`. */
@@ -137,13 +167,16 @@ function elementFrame(m: ImportModel, key: string): number {
 export function visitsOf(m: ImportModel, key: string): Visit[] {
   const { passage } = m.analysis;
   const [kind, id] = splitKey(key);
+  if (kind === "visit") return passage.visits.filter((v) => v.index === Number(id));
+  const own = m.finalVisit ?? null;
+  const visits = passage.visits.filter((v) => v.index !== own);
   const sc = sceneOfKey(m, key);
-  if (sc) return passage.visits.filter((v) => sc.frames.includes(v.frame));
+  if (sc) return visits.filter((v) => sc.frames.includes(v.frame));
   if (kind === "series") {
     const s = m.analysis.roles.series[Number(id)];
-    return s ? passage.visits.filter((v) => s.frames.includes(v.frame)) : [];
+    return s ? visits.filter((v) => s.frames.includes(v.frame)) : [];
   }
-  if (kind === "element" || kind === "frame") return passage.visits.filter((v) => v.frame === Number(id));
+  if (kind === "element" || kind === "frame") return visits.filter((v) => v.frame === Number(id));
   return [];
 }
 
@@ -168,6 +201,7 @@ export function frameOfKey(m: ImportModel, key: string): number {
   if (kind === "scene") return sceneOfKey(m, key)?.image ?? Number(id);
   if (kind === "existing") return 0;
   if (kind === "series") return seriesFrames(m, Number(id))[0] ?? 0;
+  if (kind === "visit") return m.analysis.passage.visits[Number(id)]?.frame ?? 0;
   return Number(id);
 }
 
@@ -216,7 +250,8 @@ export function treeRows(
   const passNo = new Map<string, number>();
   for (const k of flatKeys(m, null)) passNo.set(k, passNo.size + 1);
   const base = (key: string) => ({ key, kids: [] as TreeRow[], scene: null, imageMark: false, visits: 0,
-    moved: s.moved.has(key), fixed: null, passNo: passNo.get(key) ?? 0, start: false, final: false });
+    moved: s.moved.has(key), fixed: null, passNo: passNo.get(key) ?? 0, start: false, final: false,
+    status: [] as TreeRow["status"], pauses: [] as string[] });
   const elementName = (key: string) => plan.elements.find((e) => e.row === key)?.name ?? nameOfKey(m, s, key);
 
   const element = (key: string): TreeRow => {
@@ -270,7 +305,30 @@ export function treeRows(
       frame, visits: count > 1 ? count : 0 };
   };
 
-  return blocksOf(m, s.order).map((b) => (b.top.startsWith("scene@") ? sceneRow(b.top, b.elements) : plain(b.top)));
+  const tops = blocksOf(m, s.order)
+    .map((b) => (b.top.startsWith("scene@") ? sceneRow(b.top, b.elements) : plain(b.top)));
+  // A visit the author made the final is a scene of its own (card 19.34): a row at its place in the pass.
+  const fin = plan.final;
+  if (fin && fin.source === "author" && fin.of !== null) {
+    const v = m.analysis.passage.visits[fin.visit];
+    const key = `visit:${v.index}`;
+    const row: TreeRow = { ...base(key), role: "visit", name: plan.sceneName(fin.scene),
+      files: `${fileOf(v.frame)} · ${clock(v.t)}`, frame: v.frame, final: true, fixed: "Возврат, сделанный финалом, "
+        + "стоит на своём месте прохода" };
+    const firstOf = (t: TreeRow) => Math.min(...visitsOf(m, t.key).map((x) => x.index), Infinity);
+    let at = 0;
+    tops.forEach((t, i) => { if (firstOf(t) < v.index) at = i + 1; });
+    tops.splice(at, 0, row);
+  }
+  for (const r of flatRows(tops)) r.status = r.frame ? statusOf(m, r.frame) : [];
+  // A pause stands after the top row of the visit it began on.
+  for (const p of m.analysis.passage.pauses) {
+    const v = m.analysis.passage.visits[p.afterVisit];
+    if (!v) continue;
+    const top = tops.find((t) => [t, ...t.kids].some((r) => visitsOf(m, r.key).some((x) => x.index === v.index)));
+    top?.pauses.push(pauseText(p));
+  }
+  return tops;
 }
 
 /** The keys of the blocks and of their candidates in the order of the list. */
@@ -629,6 +687,16 @@ export function eventLines(m: ImportModel, plan: ImportPlan, v: Visit): EventLin
   const finalWhy = fin !== null && v.index === fin.visit ? "на финальной сцене" : "после финала";
   const late = `${finalWhy}: в сценарий не входит, строка отчёта`;
   const out: EventLine[] = [];
+  const arrival = arrivalLine(m, plan, v);
+  if (arrival) out.push(arrival);
+  // A frame of an autocompletion (card 19.11): the list under the field, no window the scenario could show.
+  const sug = actions.absorbed.get(v.frame) === "suggest" ? actions.fields.find((f) => f.suggest) : undefined;
+  if (sug?.suggest) {
+    out.push({ icon: "list", what: `Автодополнение, ${clock(v.t)}`,
+      becomes: `область ${sug.suggest.w} × ${sug.suggest.h} под полем появилась после ввода и исчезла после клика: `
+        + "слоем не становится" });
+  }
+  const fieldName = (index: number) => plan.fields.find((x) => x.index === index)?.name ?? `Поле ${index + 1}`;
   for (let n = 0; n < v.events.length; n++) {
     const i = v.events[n];
     const e = rec.events[i];
@@ -642,6 +710,19 @@ export function eventLines(m: ImportModel, plan: ImportPlan, v: Visit): EventLin
         continue;
       }
       if (after) { out.push({ icon: "mouse-pointer-click", what, becomes: late }); continue; }
+      const pick = actions.notes.find((x) => x.kind === "suggest-choice" && x.event === i);
+      if (pick?.kind === "suggest-choice") {
+        out.push({ icon: "mouse-pointer-click", what: `Клик по автодополнению, ${t}`,
+          becomes: `выбор значения: зоны не даёт, конец ввода в «${fieldName(pick.field)}» · `
+            + "в отчёт: выбор из автодополнения не импортируется" });
+        continue;
+      }
+      if (actions.fields.some((f) => f.missed === i)) {
+        out.push({ icon: "mouse-pointer-click", what: `Клик перед вводом, ${t}`,
+          becomes: "вне изменившейся области: подсказкой поиска не стал · заготовка зоны без реакции — "
+            + "экран не сменился" });
+        continue;
+      }
       const zone = actions.zones.find((z) => z.clicks.some((c) => c.event === i));
       if (zone) {
         const click = zone.clicks.find((c) => c.event === i)!;
@@ -676,15 +757,15 @@ export function eventLines(m: ImportModel, plan: ImportPlan, v: Visit): EventLin
         ? `сочетание ${k.keys}${k.visible !== null ? ` · условие: виден «${elName(k.visible)}»` : ""}`
           + ` · ${act(k.outcome)}${milestone(i)}`
         : e.keys === "Tab"
-          ? "экран не сменился, сдвинулась только рамка фокуса: сочетания и вехи нет"
+          ? "экран не сменился, сдвинулась только рамка фокуса: сочетания и вехи нет · порядок обхода не импортируется"
           : "экран не сменился: сочетания и вехи нет";
       out.push({ icon: "keyboard", what, becomes });
     } else if (e.type === "text") {
       const what = `Ввод текста · ${e.length} ${plural(e.length, ["символ", "символа", "символов"])}, ${t}`;
       if (after) { out.push({ icon: "text-cursor-input", what, becomes: late }); continue; }
       const f = actions.fields.find((x) => x.event === i);
-      const name = f ? plan.fields.find((x) => x.index === f.index)?.name ?? `Поле ${f.index + 1}` : "";
-      const by = f?.source === "click" ? "по разнице кадров вокруг клика в поле" : "по разнице кадров по всему кадру";
+      const name = f ? fieldName(f.index) : "";
+      const by = f ? placeHow(m, f.index) : "";
       const value = f?.value !== null && f?.value !== undefined
         ? `значение «${f.value}»` : "значения нет: запись без --text";
       out.push({ icon: "text-cursor-input", what,
@@ -979,4 +1060,219 @@ export function skipBlocked(m: ImportModel, base: ImportModel, key: string): str
 /** The row of a frame in the current roles, as the list has it. */
 export function rowOfFrame(m: ImportModel, frame: number): string {
   return frameRow(m.analysis.roles, frame);
+}
+
+/**
+ * How the place of a draft field was found (cards 19.9, 19.16, 19.18).
+ *
+ * @param m - The model.
+ * @param field - The index of the draft field.
+ * @returns «по разнице кадров вокруг клика в поле», «по разнице кадров по всему кадру: …».
+ */
+export function placeHow(m: ImportModel, field: number): string {
+  const { rec, actions, passage } = m.analysis;
+  const f = actions.fields[field];
+  if (f.source === "click") return "по разнице кадров вокруг клика в поле";
+  const whole = "по разнице кадров по всему кадру";
+  if (f.missed !== null) return `${whole}: клик в ${clock(rec.events[f.missed].t)} пришёлся вне изменившейся области`;
+  const v = passage.visits[f.visit];
+  const at = v ? v.events.indexOf(f.event) : -1;
+  const prev = at > 0 ? rec.events[v.events[at - 1]] : undefined;
+  if (prev?.type === "key" && prev.keys === "Tab") return `${whole}: клика перед вводом нет, фокус пришёл по Tab`;
+  return `${whole}: клика перед вводом нет`;
+}
+
+/**
+ * The line of a visit that came by itself or after a pause (cards 19.36, 19.37), or null.
+ *
+ * @param m - The model.
+ * @param plan - The plan.
+ * @param v - The visit.
+ * @returns The line.
+ */
+export function arrivalLine(m: ImportModel, plan: ImportPlan, v: Visit): EventLine | null {
+  const c = v.cause;
+  if (c.kind !== "time" && c.kind !== "pause") return null;
+  const prev = m.analysis.passage.visits[v.index - 1];
+  const tr = plan.times.find((x) => x.visit === v.index);
+  const from = tr ? plan.sceneName(tr.from) : null;
+  const to = tr ? plan.sceneName(tr.to) : null;
+  if (c.kind === "pause") {
+    const p = m.analysis.passage.pauses[c.pause];
+    return {
+      icon: "circle-pause",
+      what: p ? `${pauseText(p).replace(" · ", ", ")}` : `Пауза записи, ${clock(v.t)}`,
+      becomes: tr
+        ? `что делал участник, неизвестно · на входе в «${from}» — заготовка: «Перейти» на «${to}» с задержкой `
+          + `${seconds(tr.delayMs)} · без вехи`
+        : "что делал участник, неизвестно · перехода не даёт",
+    };
+  }
+  const idle = prev && !prev.events.length && from ? `событий после входа в «${from}» нет · ` : "";
+  return {
+    icon: "timer",
+    what: `Экран сменился сам, ${clock(v.t)}`,
+    becomes: tr
+      ? `${idle}на её входе — реакция «Перейти» на «${to}» с задержкой ${seconds(tr.delayMs)} · без вехи`
+      : "та же сцена или после финала: перехода не даёт",
+  };
+}
+
+/**
+ * The field «Как пришёл» of a visit that came by itself or after a pause (cards 19.36, 19.37), or null.
+ *
+ * @param m - The model.
+ * @param plan - The plan.
+ * @param v - The visit.
+ * @returns The value and the line under it.
+ */
+export function arrivalField(m: ImportModel, plan: ImportPlan, v: Visit): { text: string; desc: string } | null {
+  const c = v.cause;
+  const prev = m.analysis.passage.visits[v.index - 1];
+  const ref = prev ? plan.visitScene[prev.index] : null;
+  const scene = ref ? `«${plan.sceneName(ref)}»` : "предыдущий экран";
+  if (c.kind === "time") {
+    return {
+      text: `Сам, через ${seconds(c.delayMs)} после входа в ${scene}`,
+      desc: `Между кадрами ${prev?.frame ?? "—"} и ${v.frame} нет ни клика, ни клавиши: экран сменила система. `
+        + "Задержка — время между кадрами, не больше 60 с",
+    };
+  }
+  if (c.kind === "pause") {
+    const p = m.analysis.passage.pauses[c.pause];
+    const span = p ? pauseText(p).slice("Пауза записи · ".length) : "";
+    return {
+      text: `После паузы записи ${span}`,
+      desc: "Кадр снят после «Продолжить» в рекордере. Задержка заготовки — сколько экран стоял до паузы, не меньше "
+        + "1 с: длина паузы — не время системы",
+    };
+  }
+  return null;
+}
+
+/** The field «Финал» of a row and the command of the selected visit (cards 19.33, 19.34). */
+export interface FinalView {
+  /** The field «Финал», or null where it is not shown. */
+  field: { text: string; desc: string; own: boolean } | null;
+  /** «Сделать финалом» under the events of the visit: what it marks, or null. */
+  make: { kind: "scene"; first: number } | { kind: "visit"; visit: number } | null;
+}
+
+/**
+ * The final as the properties of a row show it.
+ *
+ * @param m - The model.
+ * @param plan - The plan of the session.
+ * @param rule - The name of the final the rule gives, for the way back.
+ * @param row - The row.
+ * @param v - The selected visit, or null.
+ * @returns The field and the command.
+ */
+export function finalView(
+  m: ImportModel,
+  plan: ImportPlan,
+  rule: string | null,
+  row: RowView,
+  v: Visit | null,
+): FinalView {
+  const fin = plan.final;
+  const back = rule ? `Отмечен автором. Вернуть — финалом снова станет «${rule}»` : "Отмечен автором";
+  let field: FinalView["field"] = null;
+  if (fin && fin.source === "author" && row.final) {
+    field = { text: "Эта сцена · «Завершить прогон» на входе", own: true,
+      desc: row.role === "visit" ? `${back}, посещение снова станет возвратом` : back };
+  } else if (fin && v && !v.first && row.role !== "visit" && plan.visitScene[v.index]) {
+    const name = plan.sceneName(fin.scene);
+    field = { own: false,
+      text: fin.source === "rule" ? `«${name}» — последняя новая сцена записи` : `«${name}» — отмечен автором`,
+      desc: "Возврат на снятую сцену финалом по правилу не становится: её первое посещение — середина прохода. "
+        + "«Сделать финалом» под посещением сделает его своей сценой" };
+  }
+  let make: FinalView["make"] = null;
+  if (v && fin?.visit !== v.index && plan.visitScene[v.index] && row.role !== "visit") {
+    const r = m.analysis.roles.roles.get(v.frame);
+    if (r?.kind !== "skip") {
+      make = v.first && r?.kind === "scene" ? { kind: "scene", first: m.analysis.roles.scenes[r.index].first }
+        : { kind: "visit", visit: v.index };
+    }
+  }
+  return { field, make };
+}
+
+/**
+ * The head and the role of the row of a visit the author made the final (card 19.34): a scene of its own with the image
+ * of the scene it returned to.
+ *
+ * @param m - The model.
+ * @param plan - The plan.
+ * @param row - The row `visit:N`.
+ * @returns The title of the head, the role and the line under it; null for any other row.
+ */
+export function visitScene(
+  m: ImportModel,
+  plan: ImportPlan,
+  row: RowView,
+): { title: string; text: string; desc: string } | null {
+  if (row.role !== "visit") return null;
+  const { passage, rec } = m.analysis;
+  const first = passage.visits.find((x) => x.frame === row.frame && x.first);
+  const ref = first ? plan.visitScene[first.index] : null;
+  const name = ref ? plan.sceneName(ref) : `Кадр ${row.frame}`;
+  const file = fileName(rec.frames.find((f) => f.id === row.frame)?.file ?? "");
+  return {
+    title: `Кадр ${row.frame} · своя сцена`,
+    text: `Новая сцена из возврата на «${name}»`,
+    desc: `Изображение то же, что у сцены «${name}»: файл в галерее один${file ? `, кадр ${file}` : ""}`,
+  };
+}
+
+/**
+ * The field «Автодополнение» of the frame an autocompletion was seen on (card 19.11), or null.
+ *
+ * @param m - The model.
+ * @param plan - The plan.
+ * @param frame - The frame.
+ * @returns The value and the line under it.
+ */
+export function suggestField(m: ImportModel, plan: ImportPlan, frame: number): { text: string; desc: string } | null {
+  const { actions } = m.analysis;
+  if (actions.absorbed.get(frame) !== "suggest") return null;
+  const f = actions.fields.find((x) => x.suggest);
+  if (!f?.suggest) return null;
+  const name = plan.fields.find((x) => x.index === f.index)?.name ?? `Поле ${f.index + 1}`;
+  return {
+    text: `Область ${f.suggest.w} × ${f.suggest.h} под «${name}»`,
+    desc: `Появилась после ввода в «${name}» и исчезла после следующего клика: это автодополнение поля, а не окно. `
+      + "Слоем не становится, кадр в сценарий не идёт",
+  };
+}
+
+/** Under the events of a visit with a control key (decision 8): what the key becomes. */
+export const KEY_NOTE = "Клавиша даёт то же, что клик с тем же исходом: сменился экран — переход, всплыло окно — "
+  + "«Показать», закрылось — «Скрыть», экран тот же — в отчёт";
+
+/**
+ * Whether the events of a visit hold a control key other than Tab.
+ *
+ * @param m - The model.
+ * @param v - The visit.
+ * @returns True with such a key.
+ */
+export function hasControlKey(m: ImportModel, v: Visit): boolean {
+  return v.events.some((i) => {
+    const e = m.analysis.rec.events[i];
+    return e.type === "key" && e.keys !== "Tab";
+  });
+}
+
+/** The first control key of a visit and its time, for the line over the frame: «Клавиша Enter, 0:34». */
+export function keyHint(m: ImportModel, v: Visit): string | null {
+  const i = v.events.find((x) => {
+    const e = m.analysis.rec.events[x];
+    return e.type === "key" && e.keys !== "Tab";
+  });
+  const e = i === undefined ? undefined : m.analysis.rec.events[i];
+  return e?.type === "key"
+    ? `Клавиша ${e.keys}, ${clock(e.t)} · у нажатия нет места на кадре: сочетание принадлежит сцене, а не точке`
+    : null;
 }

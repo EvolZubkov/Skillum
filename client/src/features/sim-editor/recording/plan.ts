@@ -29,6 +29,7 @@
  */
 import { sameScene } from "./actions";
 import type { Actions, Outcome, Step } from "./actions";
+import type { Rect } from "./compare";
 import { nameOrTemplate, type NameBook } from "./names";
 import type { Roles, SceneRef } from "./roles";
 import type { Recording } from "./schema";
@@ -82,6 +83,12 @@ export interface PlanInput {
   finalMark?: FinalMark | null;
   /** The scenario the recording goes into; a new scenario when omitted. */
   existing?: ExistingScenario;
+  /** Draft zones the author deleted, by index (card 19.18). */
+  removedZones?: ReadonlySet<number>;
+  /** Fitted frames of draft zones, by index: a click left outside its frame gets a zone of its own (card 19.13). */
+  zoneRects?: ReadonlyMap<number, Rect>;
+  /** Zones and places of fields the author drew, by the row they lie on (cards 19.15, 19.17). */
+  added?: readonly { kind: "zone" | "field"; row: string }[];
 }
 
 /** A device the frames go into. */
@@ -150,7 +157,10 @@ export interface PlanCounts {
   devices: number;
   scenes: number;
   zones: number;
+  /** Of them drawn by the author. */
+  addedZones: number;
   fields: number;
+  addedFields: number;
   layers: number;
   keys: number;
   scrolls: number;
@@ -321,8 +331,11 @@ export function buildPlan(input: PlanInput): ImportPlan {
       : s.kind === "key"
         ? actions.keys[s.key].visit
         : actions.fields[s.field].visit;
-  const before = actions.steps.filter((s) => stepVisit(s) < cut);
-  const after = actions.steps.filter((s) => stepVisit(s) >= cut);
+  // A deleted draft zone gives neither a zone nor a milestone.
+  const removed = input.removedZones ?? new Set<number>();
+  const steps = actions.steps.filter((s) => !(s.kind === "zone" && removed.has(s.zone)));
+  const before = steps.filter((s) => stepVisit(s) < cut);
+  const after = steps.filter((s) => stepVisit(s) >= cut);
   if (after.length) {
     notes.push({
       kind: "after-final",
@@ -397,6 +410,19 @@ export function buildPlan(input: PlanInput): ImportPlan {
 
   const times = timeTransitions();
   const devices = devicesOf();
+  // A click left outside the fitted frame of its zone is a zone of its own.
+  const split = zones.reduce((n, z) => {
+    const r = input.zoneRects?.get(z);
+    if (!r) return n;
+    return n + actions.zones[z].clicks.filter((c) => {
+      const e = rec.events[c.event];
+      if (c.visit >= cut || e.type !== "click") return false;
+      return e.x < r.x || e.y < r.y || e.x > r.x + r.w || e.y > r.y + r.h;
+    }).length;
+  }, 0);
+  const keptRows = new Set([...scenes.map((s) => s.row), ...elements.map((e) => e.row)]);
+  const addedZones = (input.added ?? []).filter((p) => p.kind === "zone" && keptRows.has(p.row)).length;
+  const addedFields = (input.added ?? []).filter((p) => p.kind === "field" && keptRows.has(p.row)).length;
   return {
     into: existing ? "scenario" : "new",
     devices,
@@ -418,8 +444,10 @@ export function buildPlan(input: PlanInput): ImportPlan {
     counts: {
       devices: devices.filter((d) => d.existing === null).length,
       scenes: scenes.length,
-      zones: zones.length,
-      fields: fields.length,
+      zones: zones.length + split + addedZones,
+      addedZones,
+      fields: fields.length + addedFields,
+      addedFields,
       layers: elements.filter((e) => e.kind === "layer").length,
       keys: keys.length,
       scrolls: elements.filter((e) => e.kind === "scroll").length,
@@ -626,8 +654,10 @@ export function summaryLines(plan: ImportPlan, folder: string): string[] {
       ? [c.devices === 1 ? "устройство 1" : `устройств ${c.devices}`]
       : []),
     `сцен ${c.scenes}`,
-    `зон ${c.zones}`,
-    `полей ${c.fields}`,
+    `зон ${c.zones}${c.addedZones ? `, из них ${plural(c.addedZones, ["добавлена", "добавлены", "добавлено"])} `
+      + `${c.addedZones}` : ""}`,
+    `полей ${c.fields}${c.addedFields ? `, из них ${plural(c.addedFields, ["добавлено", "добавлены", "добавлено"])} `
+      + `${c.addedFields}` : ""}`,
     `слоёв ${c.layers}`,
     `сочетаний ${c.keys}`,
     ...(c.scrolls ? [`прокручиваемых элементов ${c.scrolls}`] : []),

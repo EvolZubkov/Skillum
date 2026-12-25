@@ -273,7 +273,10 @@ describe("модель окна импорта", () => {
       .toBe("та же рамка, что у клика 6: одна зона · реакция «Показать» «Элемент 003» · вторая веха маршрута");
     expect(eventLines(m, plan, v[9])[0].becomes)
       .toBe("сочетание Enter · условие: виден «Элемент 003» · переход на сцену «Сцена 004» · веха маршрута");
-    expect(eventLines(m, plan, v[11])[0].becomes).toBe("после финала: в сценарий не входит, строка отчёта");
+    // The screen after the final changed by itself (card 19.36): the line of it goes first, no transition.
+    expect(eventLines(m, plan, v[11]).map((l) => l.becomes)).toEqual([
+      "та же сцена или после финала: перехода не даёт", "после финала: в сценарий не входит, строка отчёта",
+    ]);
     expect(eventLines(m, plan, v[1])[0]).toMatchObject({
       what: "Колесо · 1 деление, 0:02", becomes: "серия прокрутки: кадры 2, 3, 4 · панорама на этой сцене",
     });

@@ -6,7 +6,9 @@
  * scene, the tag of its role or «посещений N», the mark of a moved row. The selected row carries the grip — drag it to
  * another place, Alt+↑↓ moves it by one — and «…» with the commands of the row; the right click and Shift+F10 open the
  * same menu. A double click or F2 renames a scene or an element in place. After a move a bar over the list says what
- * follows from the order and returns the order of the recording.
+ * follows from the order and returns the order of the recording. Task Р16 (cards 19.11, 19.34, 19.36, 19.37): the tags
+ * «сам · N с», «после паузы», «автодополнение», the row of a return made the final, the line of a pause of the
+ * recording after the row it began on.
  */
 import { useState, type DragEvent, type MouseEvent } from "react";
 import { IconButton, Tag } from "@skillum/ui-kit";
@@ -71,11 +73,15 @@ function Marks({ row }: { row: TreeRow }) {
   );
 }
 
-/** The tag of a row: the role of a frame that is no scene, «посещений N» of a row visited several times. */
+/**
+ * The tags of a row: how its frame came or what it is (cards 19.11, 19.36, 19.37), the role of a frame that is no
+ * scene, «посещений N» of a row visited several times.
+ */
 function RowTags({ row }: { row: TreeRow }) {
   const tagged = row.role !== "scene" && row.role !== "visit";
   return (
     <>
+      {row.status.map((s) => <Tag key={s.text} size="s" tone={s.tone}>{s.text}</Tag>)}
       {tagged && <Tag size="s" tone={ROLE_TEXT[row.role].tone}>{ROLE_TEXT[row.role].tag}</Tag>}
       {row.visits > 1 && (
         <span title={`Посещений: ${row.visits} — по порядку прохода в «Посещениях» справа`}>
@@ -235,7 +241,16 @@ export function RowTree(p: RowTreeProps) {
       )}
       <ul className="ou-tree ou-tree--guides ou-tree--compact" role="tree" aria-label="Кадры записи"
         aria-multiselectable="true">
-        {p.rows.map(node)}
+        {p.rows.map((r) => [node(r), ...r.pauses.map((t) => (
+          <li key={`${r.key}:${t}`} className="ou-tree__node is-leaf tb-simed-recpause" role="treeitem"
+            aria-selected={false}>
+            <div className="ou-tree__row">
+              <span className="ou-tree__toggle" aria-hidden="true" />
+              <span className="tb-simed-phead__ico"><Icon name="circle-pause" size={16} /></span>
+              <span className="ou-tree__label">{t}</span>
+            </div>
+          </li>
+        ))])}
       </ul>
     </>
   );
