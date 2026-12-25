@@ -391,6 +391,46 @@ describe("тестовый прогон автора (PLAN_sim_e5_run.md, зад
   });
 });
 
+describe("окна исследовательского сценария (шаг П4, эскизы 3.5 и 3.6)", () => {
+  const research = (limitSeconds?: number): Scenario => {
+    const s = { ...exampleE1(), kind: "research" } as Scenario;
+    if (limitSeconds) s.settings = { ...s.settings, limitSeconds };
+    return s;
+  };
+  const exitDialogText = () => {
+    $(".tbsim__bar .tbsim__btn")!.click();
+    return $(".tbsim__veil p")!.textContent;
+  };
+  const leave = () => [...root.querySelectorAll<HTMLButtonElement>(".tbsim__veil button")].find((b) => b.textContent === "Выйти")!.click();
+
+  it("«Выйти досрочно?» не говорит о засчитывании; итог досрочного выхода — тоже", () => {
+    mount(research());
+    expect(exitDialogText()).toBe("Задание завершится без финала. Прогресс не сохранится.");
+    leave();
+    expect($(".tbsim__dialog p")!.textContent).toBe("Задание завершено без финала.");
+  });
+
+  it("«Время вышло» — «Задание завершено по времени.»", () => {
+    mount(research(1));
+    vi.advanceTimersByTime(2000);
+    expect($(".tbsim__dialog h2")!.textContent).toBe("Время вышло");
+    expect($(".tbsim__dialog p")!.textContent).toBe("Задание завершено по времени.");
+  });
+
+  it("контрольный сценарий говорит о засчитывании, как раньше", () => {
+    const s = exampleE1();
+    s.settings = { ...s.settings, limitSeconds: 1 };
+    mount(s);
+    expect(exitDialogText()).toBe("Задание будет засчитано как невыполненное. Прогресс не сохранится.");
+    leave();
+    expect($(".tbsim__dialog p")!.textContent).toBe("Задание засчитано как невыполненное.");
+    mounted!.destroy();
+    mount(s);
+    vi.advanceTimersByTime(2000);
+    expect($(".tbsim__dialog p")!.textContent).toBe("Задание завершено по времени и засчитано как невыполненное.");
+  });
+});
+
 describe("оценка прогона в тесте (шаг П4)", () => {
   const exit = () => {
     $(".tbsim__bar .tbsim__btn")!.click();
@@ -414,6 +454,11 @@ describe("оценка прогона в тесте (шаг П4)", () => {
     const table = $(".tbsim__dialog table.tbsim__grade")!;
     expect(table.getAttribute("aria-label")).toBe("Оценка задания");
     expect([...table.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual(["Оценка задания", "Значение", "Почему"]);
+    // Sketches 3.1–3.4: the value column and its header are left-aligned, the header has a background. The
+    // dialog keeps its own light palette in either theme, so the background is the light neutral, not a token.
+    const css = [...root.querySelectorAll("style"), ...document.head.querySelectorAll("style")].map((x) => x.textContent ?? "").join("\n");
+    expect(css).toMatch(/\.tbsim__grade \.tbsim__num\{text-align:left;/);
+    expect(css).toMatch(/\.tbsim__grade th\{[^}]*background:#f4f4f5\}/);
     expect(table.querySelector("tbody tr td")!.textContent).toBe("Результат");
     mounted.destroy();
     mounted = mountPlayer(root, { scenario: s, mediaUrl: (f) => f, scoring: axes(s), optimum: bakeOptimum(s), showDetails: false });

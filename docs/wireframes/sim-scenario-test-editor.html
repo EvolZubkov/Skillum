@@ -4657,7 +4657,7 @@
 <div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="qs-min" type="text" inputmode="numeric" value="" placeholder="70" /><span class="ou-field__affix">%</span></div>
 <div class="ou-field__msg ou-field__msg--default">Пусто — порог сценария: 70 %. Прогон с эффективностью ниже порога не засчитывается.</div>
 </div>
-<table class="tb-table" aria-label="Порог в шагах, Компьютер">
+<table class="tb-table tb-qscoring__limits" aria-label="Порог в шагах, Компьютер">
 <thead><tr><th>Маршрут · Компьютер</th><th class="tb-num">Оценка</th><th class="tb-num">Стоимость</th><th class="tb-num">Засчитывается, если путь не дороже</th></tr></thead>
 <tbody>
 <tr><td>Кнопка «Создать»</td><td class="tb-num">1</td><td class="tb-num">9</td><td class="tb-num">12,8 шага</td></tr>
@@ -4705,7 +4705,9 @@
 </div>
 </div>
 <footer class="ou-modal__foot ou-modal__foot--between">
-<div class="tb-qscoring__foot-left"></div>
+<div class="tb-qscoring__foot-left">
+<button type="button" class="ou-btn ou-btn--ghost ou-btn--m" disabled><span class="ou-btn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-rotate-ccw" /></svg></span><span>Сбросить настройку</span></button>
+</div>
 <button type="button" class="ou-btn ou-btn--ghost ou-btn--m"><span>Отмена</span></button>
 <button type="button" class="ou-btn ou-btn--primary ou-btn--m"><span>Применить</span></button>
 </footer>
@@ -4770,7 +4772,7 @@
 <span class="ou-banner__ico"><svg width="20" height="20" aria-hidden="true"><use href="#i-triangle-alert" /></svg></span>
 <div class="ou-banner__body"><div class="ou-banner__title">Маршрут «Меню «Файл»» не засчитывается никогда</div><div class="ou-banner__desc">Его оценка 0,8 ниже порога 85 %: прогон по этому маршруту не пройдёт порог даже без лишних шагов. Снизьте порог или поднимите оценку маршрута в редакторе сценария.</div></div>
 </div>
-<table class="tb-table" aria-label="Порог в шагах, Компьютер">
+<table class="tb-table tb-qscoring__limits" aria-label="Порог в шагах, Компьютер">
 <thead><tr><th>Маршрут · Компьютер</th><th class="tb-num">Оценка</th><th class="tb-num">Стоимость</th><th class="tb-num">Засчитывается, если путь не дороже</th></tr></thead>
 <tbody>
 <tr><td>Кнопка «Создать»</td><td class="tb-num">1</td><td class="tb-num">9</td><td class="tb-num">10,5 шага</td></tr>
@@ -4876,7 +4878,7 @@
 <div class="ou-seg ou-seg--s" role="group" aria-labelledby="qs-time-lbl"><button type="button" class="ou-seg__item is-active" aria-pressed="true"><span>Как в тесте</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Учитывать</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Не учитывать</span></button></div>
 <div class="ou-formfield__desc">В тесте — не учитывается. Норма времени в сценарии — 3:00.</div>
 </div>
-<div class="ou-field ou-field--m">
+<div class="ou-field ou-field--m is-disabled">
 <label class="ou-field__lbl" for="qs-min">Порог эффективности</label>
 <div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="qs-min" type="text" inputmode="numeric" value="" placeholder="нет" disabled /><span class="ou-field__affix">%</span></div>
 <div class="ou-field__msg ou-field__msg--default">Порог не применяется: у сценария нет маршрутов.</div>
@@ -4919,7 +4921,9 @@
 </div>
 </div>
 <footer class="ou-modal__foot ou-modal__foot--between">
-<div class="tb-qscoring__foot-left"></div>
+<div class="tb-qscoring__foot-left">
+<button type="button" class="ou-btn ou-btn--ghost ou-btn--m" disabled><span class="ou-btn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-rotate-ccw" /></svg></span><span>Сбросить настройку</span></button>
+</div>
 <button type="button" class="ou-btn ou-btn--ghost ou-btn--m"><span>Отмена</span></button>
 <button type="button" class="ou-btn ou-btn--primary ou-btn--m"><span>Применить</span></button>
 </footer>
@@ -4946,7 +4950,7 @@
 Исследовательский сценарий: 9 сцен, 3 финала. Базовая сложность вопроса: не задана. Сцены, финалы и маршруты правятся в редакторе сценария; здесь — только оценка для этого теста.
 </div>
 <div class="tb-qscoring__modal-grid">
-<div class="ou-field ou-field--m ou-field--full">
+<div class="ou-field ou-field--m ou-field--full is-disabled">
 <label class="ou-field__lbl" for="qs-points">Балл за вопрос в этом тесте</label>
 <div class="ou-field__box"><input class="ou-field__input" id="qs-points" type="text" inputmode="numeric" value="" disabled /></div>
 <div class="ou-field__msg ou-field__msg--default">Исследовательский сценарий баллов не приносит.</div>
@@ -4960,7 +4964,9 @@
 <div class="ou-box ou-box--dashed" style="border:1px dashed var(--ou-border-default);border-radius:var(--ou-radius-m);padding:var(--ou-space-4);color:var(--ou-fg-muted)">Исследовательский сценарий не оценивается: в балл и вердикт теста не входит, модель, оси и порог к нему не применяются. Его результат — маршрут и финал участника, они видны в аналитике вопроса.</div>
 </div>
 <footer class="ou-modal__foot ou-modal__foot--between">
-<div class="tb-qscoring__foot-left"></div>
+<div class="tb-qscoring__foot-left">
+<button type="button" class="ou-btn ou-btn--ghost ou-btn--m" disabled><span class="ou-btn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-rotate-ccw" /></svg></span><span>Сбросить настройку</span></button>
+</div>
 <button type="button" class="ou-btn ou-btn--ghost ou-btn--m"><span>Отмена</span></button>
 <button type="button" class="ou-btn ou-btn--primary ou-btn--m"><span>Применить</span></button>
 </footer>

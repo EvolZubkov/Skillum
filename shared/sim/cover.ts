@@ -168,6 +168,9 @@ function duration(seconds: number): string {
  * and give the time norm when time counts. No step numbers: the limit depends on the route and would
  * give the key away.
  *
+ * Step П4 (decision 2; sim-scenario-learner.html, 3.8): a research scenario is not graded — no line about
+ * the score, the hint costs nothing and an early exit is not «counted as not done».
+ *
  * @param scenario the scenario of the question
  * @param penalties the resolved penalties of the question in this test; `null` — unknown, the
  *   line about the score is left out rather than guessed
@@ -206,12 +209,17 @@ export function simRules(
       }
     }
   }
+  // Step П4 (decision 2; sim-scenario-learner.html, 3.8): a research scenario is not graded, so its rules
+  // say nothing about the score or about a run being counted.
+  const graded = play.kind !== "research";
   if (settings.hints?.enabled !== false) {
     const after = settings.hints?.afterStalls ?? 3;
-    const hintCosts = penalties ? penalties.hint > 0 : false;
+    const hintCosts = graded && penalties ? penalties.hint > 0 : false;
     items.push(`После ${after} ${plural(after, "лишнего шага", "лишних шагов", "лишних шагов")} подряд появится подсказка.${hintCosts ? " Подсказка тоже снижает балл." : ""}`);
   }
-  items.push("Выйти досрочно можно кнопкой на панели. Задание тогда будет засчитано как невыполненное.");
+  items.push(graded
+    ? "Выйти досрочно можно кнопкой на панели. Задание тогда будет засчитано как невыполненное."
+    : "Выйти досрочно можно кнопкой на панели.");
   return { title: "Практическое задание", description: play.meta?.title ?? "", items };
 }
 

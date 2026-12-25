@@ -11,7 +11,7 @@ import type { Scenario } from "@shared/sim/contract";
 import { resolveSimScoring } from "@shared/sim/scoring";
 import { exampleFull } from "../../../../../../../tests/helpers/sim-example";
 import { QuestionScoringModal } from "../question-scoring-modal";
-import { routeLimitRows, thresholdToShare, timeAxisText } from "../sim-axes";
+import { SimAxesTestSettings, routeLimitRows, thresholdToShare, timeAxisText } from "../sim-axes";
 
 const ROUTES = [
   { id: "toolbar", title: "Кнопка «Создать»", rating: 1 },
@@ -92,6 +92,17 @@ function renderModal(scenario: Scenario, onApply = vi.fn()) {
   );
   return onApply;
 }
+
+describe("оси теста (эскиз 4.4)", () => {
+  it("каждый переключатель — в своём .ou-formfield, чтобы действовал отступ дизайн-системы между полями", () => {
+    render(<SimAxesTestSettings value={null} onChange={vi.fn()} />);
+    for (const id of ["sim-axis-efficiency", "sim-axis-time"]) {
+      const field = screen.getByTestId(id).closest(".ou-formfield");
+      expect(field).not.toBeNull();
+      expect(field!.querySelectorAll('[data-testid^="sim-axis-"]')).toHaveLength(1);
+    }
+  });
+});
 
 describe("окно «Оценка вопроса в тесте» по осям", () => {
   it("эскиз 4.5: порог сценария подсказкой, таблица пределов, штрафы точности без промаха и схода", async () => {

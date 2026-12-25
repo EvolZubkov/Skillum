@@ -265,9 +265,9 @@ const CSS = `
 .tbsim__kpi b{font-size:22px;color:#16181d;font-variant-numeric:tabular-nums}
 .tbsim__actions{display:flex;justify-content:flex-end;gap:8px}
 .tbsim__grade{width:100%;border-collapse:collapse;font-size:13px;color:#16181d}
-.tbsim__grade th{text-align:left;font-weight:600;color:#5b6270;padding:6px 8px;border-bottom:1px solid #dfe3e8}
+.tbsim__grade th{text-align:left;font-weight:600;color:#5b6270;padding:6px 8px;border-bottom:1px solid #dfe3e8;background:#f4f4f5}
 .tbsim__grade td{padding:6px 8px;border-bottom:1px solid #eef0f3;vertical-align:top}
-.tbsim__grade .tbsim__num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tbsim__grade .tbsim__num{text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums}
 .tbsim__grade tr.is-total td{border-bottom:0}
 .tbsim--narrow{background:var(--ou-bg-elevated,#fff);color:var(--ou-fg-default,#16181d);user-select:text}
 .tbsim__narrowhead{flex:none;display:flex;flex-direction:column;gap:var(--ou-space-1,4px);padding:var(--ou-space-4,16px);border-bottom:1px solid var(--ou-border-soft,#dfe3e8)}
@@ -1503,6 +1503,10 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
     const { box } = dialog();
     const details = options.showDetails !== false;
     const grade = gradeView(scenario, result, options.scoring, options.optimum?.[scenario.deviceId], details);
+    // Step П4 (decision 2; sim-scenario-task.html, 3.6): a research scenario is not graded, so its windows
+    // never say a run is «counted as not done».
+    const research = scenario.kind === "research";
+    const notCounted = research ? "Задание завершено без финала." : "Задание засчитано как невыполненное.";
     box.append(h(doc, "h2", "", grade?.title ?? TITLES[result.outcome]));
     let text = "";
     if (result.outcome === "success") text = result.goal?.message ? `${result.goal.message}.` : "Задание выполнено.";
@@ -1510,14 +1514,14 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
     else if (result.outcome === "fail") {
       if (result.goal?.end === "abort") {
         const parts = [result.goal.message, result.goal.error ? `Ошибка: ${result.goal.error}` : ""].filter(Boolean);
-        text = parts.length ? `${parts.join(". ")}.` : "Задание засчитано как невыполненное.";
+        text = parts.length ? `${parts.join(". ")}.` : notCounted;
       } else {
         text = `Не выполнено: ${failedChecks(result)}.`;
       }
     } else if (result.outcome === "finale") text = result.finale?.title ? `${result.finale.title}.` : "Задание завершено.";
     else if (result.outcome === "declared") text = "Вы завершили задание.";
-    else if (result.outcome === "timeout") text = "Задание завершено по времени и засчитано как невыполненное.";
-    else text = "Задание засчитано как невыполненное.";
+    else if (result.outcome === "timeout") text = research ? "Задание завершено по времени." : "Задание завершено по времени и засчитано как невыполненное.";
+    else text = notCounted;
     box.append(h(doc, "p", "", grade?.text ?? text));
     if (details) {
       const k = h(doc, "div", "tbsim__kpis");
@@ -1562,7 +1566,9 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
 
   exitBtn.addEventListener("click", () => {
     const { veil, box } = dialog();
-    box.append(h(doc, "h2", "", "Выйти досрочно?"), h(doc, "p", "", "Задание будет засчитано как невыполненное. Прогресс не сохранится."));
+    // Step П4 (sim-scenario-task.html, 3.5): a research scenario is not graded — the exit ends it without a finale.
+    const consequence = scenario.kind === "research" ? "Задание завершится без финала." : "Задание будет засчитано как невыполненное.";
+    box.append(h(doc, "h2", "", "Выйти досрочно?"), h(doc, "p", "", `${consequence} Прогресс не сохранится.`));
     const actions = h(doc, "div", "tbsim__actions");
     const stay = h(doc, "button", "tbsim__btn", "Продолжить выполнение");
     const leave = h(doc, "button", "tbsim__btn tbsim__btn--danger", "Выйти");

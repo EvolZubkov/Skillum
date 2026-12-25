@@ -135,3 +135,53 @@ describe("PA-12f: досылка при завершении", () => {
     expect(rt.sent).toHaveLength(0);
   });
 });
+
+describe("PRD-26 FR-34 в пакете: у вопроса только для измерения нет плашки вердикта", () => {
+  /** Песочница `confirmAnswer`: возвращает, для каких вопросов вызвана плашка. */
+  function confirmRuntime(showCorrectAnswers: boolean) {
+    const banners: string[] = [];
+    const state = {
+      currentIndex: 0,
+      feedbackShown: false,
+      answers: { q1: 0, q3: 2 } as Record<string, unknown>,
+      questionStatuses: {} as Record<string, string>,
+      flatQuestions: QUESTIONS.map((question) => ({ question, topicId: "t1", topicName: "Тема" })),
+    };
+    const confirm = new Function(
+      "state", "TEST_DATA", "TBQType", "checkAnswer", "requireAnswerOrToast", "reportAnswerTelemetry",
+      "insertFeedback", "updateNavigationButton",
+      `${extractTopLevel(feedbackSrc, "confirmAnswer")}
+       return confirmAnswer;`,
+    )(
+      state,
+      { showCorrectAnswers },
+      { isMeasurementOnly: (q: { type: string }) => q.type === "scale" },
+      () => 0,
+      () => true,
+      () => {},
+      (q: { id: string }) => banners.push(q.id),
+      () => {},
+    ) as () => void;
+    return { state, banners, confirm };
+  }
+
+  it("обычный вопрос получает плашку, измерительный — нет, ответ фиксируется у обоих", () => {
+    const rt = confirmRuntime(true);
+    rt.confirm();
+    rt.state.currentIndex = 2;
+    rt.confirm();
+    expect(rt.banners).toEqual(["q1"]);
+    expect(rt.state.questionStatuses).toEqual({ q1: "answered", q3: "answered" });
+  });
+
+  it("без показа правильности плашки нет ни у кого", () => {
+    const rt = confirmRuntime(false);
+    rt.confirm();
+    expect(rt.banners).toEqual([]);
+  });
+
+  it("перерисовка вопроса не возвращает плашку измерительному вопросу", () => {
+    const src = readFileSync(resolve(process.cwd(), `${RUNTIME}/render/mainRender.js`), "utf8");
+    expect(src).toMatch(/var showFeedback = TEST_DATA\.showCorrectAnswers && state\.feedbackShown\s*&& !\(typeof TBQType !== 'undefined' && TBQType\.isMeasurementOnly\(q\)\);/);
+  });
+});

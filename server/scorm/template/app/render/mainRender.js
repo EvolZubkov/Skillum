@@ -686,7 +686,10 @@ function renderStandardQuestion(qData, current, total, progress) {
     var layout = systemLayout('question');
     applySystemScreenStyles('question');
     var TB = (typeof window !== 'undefined') ? window.TBTemplate : null;
-    var showFeedback = TEST_DATA.showCorrectAnswers && state.feedbackShown;
+    // PRD-26 FR-34: no verdict banner for a measurement-only question, so a re-render does not bring
+    // back what confirmAnswer withheld.
+    var showFeedback = TEST_DATA.showCorrectAnswers && state.feedbackShown
+        && !(typeof TBQType !== 'undefined' && TBQType.isMeasurementOnly(q));
     var progressMode = typeof getProgressMode === 'function' ? getProgressMode() : 'questions';
 
     if (layout && TB && TB.renderScreenInto) {

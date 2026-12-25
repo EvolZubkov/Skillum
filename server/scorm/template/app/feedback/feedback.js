@@ -26,7 +26,11 @@ function confirmAnswer() {
   // PRD-19 (Block B): reveal the feedback text only when showCorrectAnswers. The
   // explicit fixation itself works without feedback — flexible-mode «Отправить ответ»
   // with showCorrectAnswers off just commits and advances.
-  if (TEST_DATA.showCorrectAnswers) {
+  // PRD-26 FR-34 (mirrors the web host): a measurement-only question — a scale without a correct
+  // graduation, an allocation, a typed answer without rules, a research scenario — has no right answer,
+  // so it gets no verdict banner even when the test shows correctness. The answer still commits and locks.
+  var measurementOnly = typeof TBQType !== 'undefined' && TBQType.isMeasurementOnly(q);
+  if (TEST_DATA.showCorrectAnswers && !measurementOnly) {
     insertFeedback(q, isCorrect, scoreRatio);
   }
 

@@ -97,6 +97,28 @@ describe("окно правил", () => {
   });
 });
 
+describe("окно правил исследовательского сценария (шаг П4, эскиз 3.8)", () => {
+  const research = { ...scenario, kind: "research", settings: { limitSeconds: 300, hints: { enabled: true, afterStalls: 3 } } } as Scenario;
+  const penalties = { ...DEFAULT_SIM_PENALTIES, miss: 0.02, wrongValue: 0.1, blocked: 0.02, detour: 0.02, trap: 0.15, hint: 0.05 };
+
+  it("ни слова о балле и засчитывании — ровно четыре строки эскиза, при любой модели", () => {
+    const expected = [
+      "Задание откроется на весь экран. Выполните действия в окне системы так, как делаете это в работе.",
+      "На задание отводится 5 минут. Таймер — на панели над окном системы; когда время выйдет, задание завершится.",
+      "После 3 лишних шагов подряд появится подсказка.",
+      "Выйти досрочно можно кнопкой на панели.",
+    ];
+    expect(simRules(research, penalties).items).toEqual(expected);
+    expect(simRules(research, penalties, resolveSimScoring({ model: "axes" }, null, null)).items).toEqual(expected);
+  });
+
+  it("контрольный сценарий говорит о цене подсказки и о засчитывании, как раньше", () => {
+    const items = simRules({ ...research, kind: "control" } as Scenario, penalties).items;
+    expect(items).toContain("После 3 лишних шагов подряд появится подсказка. Подсказка тоже снижает балл.");
+    expect(items.at(-1)).toBe("Выйти досрочно можно кнопкой на панели. Задание тогда будет засчитано как невыполненное.");
+  });
+});
+
 describe("окно правил при оценке по осям (шаг П4, эскиз 3.7)", () => {
   const settings = { limitSeconds: 300, normSeconds: 150, hints: { enabled: true, afterStalls: 3 } };
   const s = { ...scenario, settings } as Scenario;
