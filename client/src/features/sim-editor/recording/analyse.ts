@@ -4,11 +4,12 @@
  * stage И2, task Р14 (decision 3, card 19.5): the pass, the roles of the frames and the drafts of the actions, with
  * the progress of each stage, its time left and a cancel. Nothing leaves the browser and nothing touches the scenario.
  *
- * - **Stages.** Unpacking is done when the archive opened (`./archive`). The frames are compared while the roles are
- *   assigned (`./roles`): each frame is decoded once in the order of the pass, so the count of decoded frames is the
- *   progress. The buttons are searched by the image while the actions are drafted (`./actions`): the frames with a
- *   click in them are the measure. The stitching of the scroll is stage И4 and is not shown yet: a stage the recording
- *   has nothing for is not shown either (card 19.5).
+ * - **Stages.** Unpacking is done when the archive opened (`./archive`). The scroll is stitched first, since the roles
+ *   need to know which frames are scroll (`./roles`): the wheel series checked so far are the measure. The frames are
+ *   compared while the roles are assigned: each frame is decoded once in the order of the pass, so the count of
+ *   decoded frames is the progress. The buttons are searched by the image while the actions are drafted
+ *   (`./actions`): the frames with a click in them are the measure. A stage the recording has nothing for — no wheel
+ *   series, no clicks — is not shown (card 19.5).
  * - **Pixels.** A decoded frame of 1920 × 1200 holds 9 MB: the analysis keeps the few last ones, not all of them.
  * - **Cancel.** The signal is checked at every frame the analysis asks for; a cancelled run ends with
  *   {@link AnalysisCancelled} and leaves no trace.
@@ -18,7 +19,9 @@
 import { draftActions, type Actions } from "./actions";
 import type { RecordingArchive } from "./archive";
 import type { Fingerprint, Pixels, Rect } from "./compare";
-import { assignRoles, type ExistingScene, type RoleChoice, type Roles, type SeriesEdit } from "./roles";
+import {
+  assignRoles, wheelSeriesCount, type ExistingScene, type RoleChoice, type Roles, type SeriesEdit,
+} from "./roles";
 import type { Recording } from "./schema";
 import { passageOf, type Passage } from "./visits";
 
@@ -29,7 +32,7 @@ export const PIXEL_CACHE = 6;
 export const PARSING_DIALOG_DELAY_MS = 1000;
 
 /** A stage of the analysis, as the window «Разбор записи» names it. */
-export type StageKey = "unpack" | "compare" | "buttons";
+export type StageKey = "unpack" | "stitch" | "compare" | "buttons";
 
 /** The progress of a stage. */
 export interface StageProgress {
@@ -184,20 +187,25 @@ export async function analyseRecording(input: AnalyseInput): Promise<Analysis> {
   const clicked = new Set<number>();
   for (const e of rec.events) if (e.type === "click" && e.frame !== undefined) clicked.add(e.frame);
 
-  let stage: "compare" | "buttons" = "compare";
+  const passage = passageOf(rec);
+  const series = wheelSeriesCount(rec, passage);
+  let stitched = 0;
+  let stage: "stitch" | "compare" | "buttons" = series ? "stitch" : "compare";
   const seen = { compare: new Set<number>(), buttons: new Set<number>() };
   const totals = { compare: rec.frames.length, buttons: clicked.size };
+  const ORDER = ["stitch", "compare", "buttons"] as const;
 
   const report = () => {
     const part = (k: "compare" | "buttons") => (totals[k] ? Math.min(1, seen[k].size / totals[k]) : 1);
-    const share = stage === "compare"
+    const share = stage !== "buttons"
       ? WEIGHT.compare * part("compare")
       : WEIGHT.compare + WEIGHT.buttons * part("buttons");
     const spent = now() - began;
     const leftMs = share > 0.02 && spent > 0 ? Math.max(0, (spent / share) * (1 - share)) : null;
-    const state = (k: "compare" | "buttons"): StageProgress["state"] =>
-      k === stage ? "running" : k === "compare" ? "done" : "waiting";
+    const state = (k: (typeof ORDER)[number]): StageProgress["state"] =>
+      k === stage ? "running" : ORDER.indexOf(k) < ORDER.indexOf(stage) ? "done" : "waiting";
     const stages: StageProgress[] = [{ key: "unpack", done: 1, total: 1, state: "done" }];
+    if (series) stages.push({ key: "stitch", done: stitched, total: series, state: state("stitch") });
     stages.push({ key: "compare", done: seen.compare.size, total: totals.compare, state: state("compare") });
     if (totals.buttons) {
       stages.push({ key: "buttons", done: seen.buttons.size, total: totals.buttons, state: state("buttons") });
@@ -231,17 +239,23 @@ export async function analyseRecording(input: AnalyseInput): Promise<Analysis> {
     if (signal?.aborted) throw new AnalysisCancelled();
     cache.set(frame, px);
     while (cache.size > PIXEL_CACHE) cache.delete(cache.keys().next().value!);
-    if (!seen[stage].has(frame) && (stage === "compare" || clicked.has(frame))) {
-      seen[stage].add(frame);
+    // The frames a series decodes are decoded for the comparison too: they count there.
+    const into = stage === "buttons" ? "buttons" : "compare";
+    if (!seen[into].has(frame) && (into === "compare" || clicked.has(frame))) {
+      seen[into].add(frame);
       report();
     }
     return px;
   };
 
   report();
-  const passage = passageOf(rec);
   const prints = new Map<number, Fingerprint | null>();
-  const roles = await assignRoles({ rec, passage, pixels, existing: input.existing, prints });
+  const onStitch = (done: number) => {
+    stitched = done;
+    if (done === series) stage = "compare";
+    report();
+  };
+  const roles = await assignRoles({ rec, passage, pixels, existing: input.existing, prints, onStitch });
   if (signal?.aborted) throw new AnalysisCancelled();
   stage = "buttons";
   report();
@@ -292,6 +306,7 @@ export async function reanalyse(
 /** The names of the stages (card 19.5). */
 const STAGE_NAME: Record<StageKey, string> = {
   unpack: "Распаковка",
+  stitch: "Склейка прокрутки",
   compare: "Сравнение кадров",
   buttons: "Поиск кнопок по изображению",
 };

@@ -3258,13 +3258,13 @@ ${downloadRow(os)}`, 2))}`, 4)}`;
   // 19.1. The start screen of a new scenario.
   add('rec-start', 'И2', 'импорт записи: стартовый экран', onStart('rec-start'));
 
-  // 19.5. The recording is read before the window opens: unpacked, frames compared, buttons searched by the
-  // image, the scroll stitched — seconds on a long pass. Nothing changes in the scenario; «Отменить» leaves it as it was.
+  // 19.5. The recording is read before the window opens: unpacked, the scroll stitched, frames compared, buttons
+  // searched by the image — seconds on a long pass. Nothing changes in the scenario; «Отменить» leaves it as it was.
   const parseBar = `<div class="ou-stack ou-stack--gap-1" style="cursor:pointer" onclick="showState(null,'rec-import')" title="Разбор закончится — окно импорта">${row(`${txt('Кадры 34 из 120 · ищем сцены и окна', 'body-s')}${grow}${txt('осталось около 10 с', 'body-s tone-muted')}`)}<span class="ou-progress ou-progress--s"><span class="ou-progress__track"><span class="ou-progress__fill" style="width:28%"></span></span></span></div>`;
   add('rec-parsing', 'И2', 'импорт записи: разбор записи', onStart('rec-parsing', dialog({
     size: 'm', icon: 'film', tone: 'info', title: 'Разбор записи', desc: 'проход-регистрации-полный.skrec · Windows 11, окно «СЭД» · кадров 120 · 4:12',
     body: col(`${parseBar}
-${col(['Распаковка — готово', 'Сравнение кадров — 34 из 120', 'Поиск кнопок по изображению — ждёт', 'Склейка прокрутки — ждёт'].map((s) => txt(s, 'caption tone-muted')).join(''), 0)}
+${col(['Распаковка — готово', 'Склейка прокрутки — готово', 'Сравнение кадров — 34 из 120', 'Поиск кнопок по изображению — ждёт'].map((s) => txt(s, 'caption tone-muted')).join(''), 0)}
 ${txt('Сценарий не изменится, пока вы не нажмёте «Импортировать» в окне импорта.', 'body-s tone-muted')}`, 3),
     foot: `${btn('Отменить', { go: 'rec-start' })}`,
   })));

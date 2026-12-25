@@ -206,15 +206,18 @@ describe("отчёт над холстом", () => {
     expect(r.scenario.fields).toEqual(s0.fields);
     expect(r.scenario.mediaFolders).toEqual(s0.mediaFolders);
     expect(r.folder).toBeNull();
-    // The text typed into «Поле 1» of the scenario: the milestone is on that field.
-    const route = r.scenario.variants[0].routes!.find((x) => x.id === r.route!.id)!;
+    // The same pass: its route is there already, with the milestone on «Поле 1» of the scenario; no twin is made.
+    expect(r.route).toBeNull();
+    expect(r.scenario.variants[0].routes).toEqual(s0.variants[0].routes);
+    const route = r.scenario.variants[0].routes!.find((x) => x.id === r.routeTwin!.id)!;
     expect(route.milestones.some((m) => typeof m.on === "object" && "field" in m.on && m.on.field === "field-1"))
       .toBe(true);
     expect(r.marks.filter((m) => m.kind === "zone" || m.kind === "field")).toEqual([]);
     expect(summaryLines(plan, "main")[0]).toMatch(/· в галерею кадры не ложатся: ни один не использован в сцене$/);
     const rep = importReport({ model, plan, upload: { compression: new Map(), refused: new Map() }, result: r });
-    expect(rep.title).toBe("Запись добавлена в сценарий: сцен 0, зон 0, слоёв 0 · маршрут «Записанный проход 2» "
-      + "из 8 вех · старт, финал и цель прежние");
+    expect(rep.title).toBe("Запись добавлена в сценарий: сцен 0, зон 0, слоёв 0 · старт, финал и цель прежние");
+    expect(rep.lines).toContainEqual({ text: "Маршрут не создан: такой же уже есть — «Записанный проход»",
+      detail: "те же вехи и стрелки, второй такой маршрут проверки назвали бы ошибкой" });
     const cand = rep.lines.find((x) => x.text.includes("кандидат"));
     expect(cand?.text).toMatch(/кандидаты? сцен/);
     expect(cand?.detail).toMatch(/изображения прежние, в галерею кадры не легли$/);

@@ -2074,7 +2074,14 @@ function valueProblem(f: FieldDef, value: string | boolean): string | null {
     : `значения ${JSON.stringify(value)} нет среди вариантов`;
 }
 
-function routeSignature(r: Route): string {
+/**
+ * The signature of a route: its milestones and arrows, by what they are, not by their ids. Two routes of a device with
+ * one signature are twins, an error of the checks; the import of a recording makes no twin either.
+ *
+ * @param r - The route.
+ * @returns The signature.
+ */
+export function routeSignature(r: Route): string {
   const ms = r.milestones.map(({ scene, on, when, via }) => JSON.stringify({ scene, on, when, via })).sort();
   const links = (r.links ?? []).map((l) => {
     const name = (end: string) => {

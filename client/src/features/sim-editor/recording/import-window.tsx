@@ -376,6 +376,13 @@ export function ImportWindow(props: ImportWindowProps) {
   const chosen = current ? [current.key, ...extra] : [];
 
   const requestClose = () => (hasEdits(edits) ? setConfirm(true) : onClose());
+  // Esc in a text field: the field commits what was typed as it is left, and the window asks once that is an edit.
+  const [closeAfterBlur, setCloseAfterBlur] = useState(false);
+  useEffect(() => {
+    if (!closeAfterBlur) return;
+    setCloseAfterBlur(false);
+    requestClose();
+  });
   // The analysis catches up with a change of roles or of the scale: the plan waits for it.
   const pending = !sameChoices(session.choices, analysis.choices) || (session.dpr ?? first.dpr) !== analysis.dpr
     || !sameChoices(session.areas, analysis.areas) || !sameChoices(session.stitches, analysis.stitches);
@@ -551,7 +558,17 @@ export function ImportWindow(props: ImportWindowProps) {
       }
       // The stitching window over the import has its own keys.
       if (stitching !== null) return;
-      if (menu || renaming || typing(e.target)) return;
+      if (menu || renaming) return;
+      if (typing(e.target)) {
+        // A text field of the window («Название сцены», the frame's X/Y/W/H): Esc leaves it and is the window's Esc,
+        // as anywhere in the window (card 19.12). A select keeps its own Esc.
+        const el = e.target as HTMLElement;
+        if (e.key !== "Escape" || el.tagName === "SELECT" || upload || !el.closest(".tb-simed-recimport")) return;
+        e.preventDefault(); e.stopPropagation();
+        el.blur();
+        setCloseAfterBlur(true);
+        return;
+      }
       // A select of the properties open: its own keys.
       if (document.querySelector(".ou-select__menu")) return;
       const stop = () => { e.preventDefault(); e.stopPropagation(); };
@@ -662,8 +679,10 @@ export function ImportWindow(props: ImportWindowProps) {
   const compare = onPart === null && !!(block && block.kind === "candidate" && imageFrame && frame);
   const skipped = current?.role === "skip";
   const surface = current ? surfaceOf(model, current.key) : null;
-  // A fragment (task Р21): cut or on the whole frame, beside its scene on «Сравнить со сценой».
+  // A fragment (task Р21): cut or on the whole frame, beside its scene on «Сравнить со сценой». A return to it is
+  // only a visit: its frame is fitted on the first one (card 19.10).
   const fv = current && !extra.length && onPart === null && current.role === "fragment" && frame
+    && !(visit && !visit.first)
     ? fragmentView(model, plan, session, elementOf(frameId, analysis.roles.roles.get(frameId))) : null;
   const fragCmp = fv && cmpRow === current?.key ? fragmentCompare(model, fv) : null;
   // A wheel series (task Р25): its first frame with the area, the panorama beside it.

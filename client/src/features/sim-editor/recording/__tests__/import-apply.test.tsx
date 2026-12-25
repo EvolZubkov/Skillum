@@ -16,6 +16,7 @@ import { validateScenario } from "@shared/sim/validate";
 import { analyseRecording, type Analysis } from "../analyse";
 import { openRecording, type RecordingArchive } from "../archive";
 import { applyImport, type StoredFrame } from "../import-apply";
+import { importReport } from "../import-report";
 import {
   fieldKey, firstRow, initialSession, planOf, sessionReducer, zoneKey, type ImportModel, type ImportSession,
 } from "../import-session";
@@ -225,6 +226,19 @@ describe("импорт одной правкой", () => {
     const p1 = planOf(model, s1);
     const r1 = applyImport(s0, { model, session: s1, plan: p1, stored: storedAll(a, framesToUpload(p1, order)) });
     expect(r1.scenario.variants[0].scenes.slice(2).every((x) => x.stage === "st1")).toBe(true);
+    expect(r.routeTwin).toBeNull();
+    // The same pass again over a device that has its route already: no twin, the report names the one there.
+    const made = v.routes![1];
+    const s2 = structuredClone(s0) as Scenario;
+    s2.variants[0].routes = [...s2.variants[0].routes!, made];
+    const r2 = applyImport(s2, { model, session, plan, stored: storedAll(a, framesToUpload(plan, order)) });
+    expect(r2.scenario.variants[0].routes!.map((x) => x.title)).toEqual(["Записанный проход", "Записанный проход 2"]);
+    expect(r2.route).toBeNull();
+    expect(r2.routeTwin).toEqual({ device: "v1", id: made.id, title: "Записанный проход 2" });
+    const report = importReport({ model, plan, result: r2,
+      upload: { compression: new Map(), refused: new Map(), names: new Map() } });
+    expect(report.lines.map((l) => l.text)).toContain("Маршрут не создан: такой же уже есть — «Записанный проход 2»");
+    expect(report.title).not.toContain("маршрут");
   });
 });
 

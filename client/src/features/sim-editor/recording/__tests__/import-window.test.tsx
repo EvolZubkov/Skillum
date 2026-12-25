@@ -80,18 +80,33 @@ describe("разбор записи", () => {
   it("этапы: распаковка готова, кадры по одному, затем кнопки по кадрам с кликами", async () => {
     const seen: AnalysisProgress[] = [];
     await analyseRecording({ archive: main, decode, onProgress: (p) => seen.push(p) });
+    // The main recording has one wheel series: it is stitched before the frames are compared.
     expect(seen[0].stages.map(stageLine)).toEqual([
-      "Распаковка — готово", "Сравнение кадров — 0 из 11", "Поиск кнопок по изображению — ждёт",
+      "Распаковка — готово", "Склейка прокрутки — 0 из 1", "Сравнение кадров — ждёт",
+      "Поиск кнопок по изображению — ждёт",
     ]);
-    const mid = seen.find((p) => p.stages[1].done === 5)!;
+    const mid = seen.find((p) => p.stages[2].done === 5)!;
     expect(progressLine(mid)).toBe("Кадры 5 из 11 · ищем сцены и окна");
-    const buttons = seen.find((p) => p.stages[2].state === "running" && p.stages[2].done === 3)!;
+    const buttons = seen.find((p) => p.stages[3].state === "running" && p.stages[3].done === 3)!;
     expect(buttons.stages.map(stageLine)).toEqual([
-      "Распаковка — готово", "Сравнение кадров — готово", "Поиск кнопок по изображению — 3 из 7",
+      "Распаковка — готово", "Склейка прокрутки — готово", "Сравнение кадров — готово",
+      "Поиск кнопок по изображению — 3 из 7",
     ]);
     expect(progressLine(buttons)).toBe("Кнопки 3 из 7 · ищем рамки по изображению");
     expect(seen.map((p) => p.share)).toEqual([...seen.map((p) => p.share)].sort((a, b) => a - b));
     expect(seen[seen.length - 1].share).toBe(1);
+  });
+
+  it("склейка прокрутки — только у записи с сериями колеса; этапы идут по одному", async () => {
+    const seen: AnalysisProgress[] = [];
+    await analyseRecording({ archive: main, decode, onProgress: (p) => seen.push(p) });
+    expect(seen.every((p) => p.stages.filter((s) => s.state === "running").length <= 1)).toBe(true);
+    const after = seen.find((p) => p.stages[1].state === "done")!;
+    expect(after.stages.map(stageLine)[1]).toBe("Склейка прокрутки — готово");
+    expect(after.stages[2].state).toBe("running");
+    const none: AnalysisProgress[] = [];
+    await analyseRecording({ archive: await archiveOf("tab"), decode, onProgress: (p) => none.push(p) });
+    expect(none.some((p) => p.stages.some((s) => s.key === "stitch"))).toBe(false);
   });
 
   it("оценка оставшегося времени", () => {
@@ -440,6 +455,22 @@ describe("окно «Импорт записи прохода»", () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
+  it("Esc в поле «Название сцены» — как Esc окна: с правкой вопрос, без правок закрытие", () => {
+    const close = vi.fn();
+    render(<ImportWindow file="main.skrec" analysis={analysis} onClose={close} />);
+    const name = () => screen.getByLabelText("Название сцены") as HTMLInputElement;
+    name().focus();
+    fireEvent.keyDown(name(), { key: "Escape" });
+    expect(close).toHaveBeenCalledTimes(1);
+    close.mockClear();
+    fireEvent.change(name(), { target: { value: "Вход" } });
+    name().focus();
+    fireEvent.keyDown(name(), { key: "Escape" });
+    expect(close).not.toHaveBeenCalled();
+    expect(screen.getByText("Закрыть импорт без создания сцен?")).toBeTruthy();
+    expect(document.activeElement).not.toBe(name());
+  });
+
   it("без правок Esc закрывает сразу", () => {
     const close = vi.fn();
     render(<ImportWindow file="main.skrec" analysis={analysis} onClose={close} />);
@@ -500,6 +531,19 @@ describe("окно «Импорт записи прохода»", () => {
     expect(within(dialog()).getByRole("heading", { name: "Кадр 6 · возврат" })).toBeTruthy();
     expect(screen.getByText("Возврат на сцену «Сцена 003», кадр 6")).toBeTruthy();
     expect(screen.getByText(/^та же рамка, что у клика 6/)).toBeTruthy();
+  });
+
+  it("возврат на фрагмент — только посещение: ни рамки фрагмента, ни вырезки, ни сравнения со сценой", () => {
+    render(<ImportWindow file="main.skrec" analysis={analysis} onClose={() => {}} />);
+    fireEvent.click(row("element:8"));
+    expect(screen.getAllByText("Рамка фрагмента").length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Сравнить со сценой" })).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button").find((b) => /возврат/.test(b.textContent ?? ""))!);
+    expect(within(dialog()).getByRole("heading", { name: /· возврат$/ })).toBeTruthy();
+    expect(screen.getByText(/^Возврат на фрагмент «/)).toBeTruthy();
+    expect(screen.queryByText("Рамка фрагмента")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Сравнить со сценой" })).toBeNull();
+    expect(screen.queryByText("Полный кадр")).toBeNull();
   });
 
   it("Alt+↓ переносит строку: полоса порядка и «Вернуть порядок записи»; меню строки по Shift+F10", () => {

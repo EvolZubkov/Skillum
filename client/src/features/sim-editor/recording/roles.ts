@@ -331,6 +331,8 @@ export interface RolesInput {
   stitches?: ReadonlyMap<number, SeriesEdit>;
   /** The fingerprints of the frames, kept between runs; filled here. */
   prints?: Map<number, Fingerprint | null>;
+  /** Called after each wheel series is stitch-checked, with the count done so far (card 19.5). */
+  onStitch?: (done: number) => void;
 }
 
 /** A scene as the author names it: by the frame that starts it, or by the key of a scene of the scenario. */
@@ -676,13 +678,9 @@ async function scrollSeries(
 ): Promise<Map<number, number | null>> {
   const { rec, passage } = input;
   const result = new Map<number, number | null>();
-  const isScroll = (v: Visit) =>
-    v.first &&
-    frames.get(v.frame)!.trigger === "scroll" &&
-    v.cause.kind === "action" &&
-    rec.events[v.cause.event].type === "wheel";
-  for (let i = 1; i < passage.visits.length; i++) {
-    if (!isScroll(passage.visits[i]) || isScroll(passage.visits[i - 1])) continue;
+  const isScroll = scrollVisit(rec, frames);
+  let done = 0;
+  for (const i of seriesStarts(passage, isScroll)) {
     const start = passage.visits[i - 1].frame;
     const run: number[] = [];
     for (let j = i; j < passage.visits.length && isScroll(passage.visits[j]); j++) run.push(passage.visits[j].frame);
@@ -729,8 +727,51 @@ async function scrollSeries(
       notes.push({ kind: "no-scroll", frames: usable });
       for (const f of usable) result.set(f, null);
     }
+    input.onStitch?.(++done);
   }
   return result;
+}
+
+/**
+ * Whether a visit is a frame of a wheel series: its first visit, shot by `scroll` right after a `wheel`.
+ *
+ * @param rec - The description of the recording.
+ * @param frames - The frames by id.
+ * @returns The test.
+ */
+function scrollVisit(rec: Recording, frames: Map<number, RecFrame>): (v: Visit) => boolean {
+  return (v) =>
+    v.first &&
+    frames.get(v.frame)?.trigger === "scroll" &&
+    v.cause.kind === "action" &&
+    rec.events[v.cause.event].type === "wheel";
+}
+
+/**
+ * The visits wheel series begin with: a frame of a series whose previous visit is not one.
+ *
+ * @param passage - The pass.
+ * @param isScroll - Whether a visit is a frame of a series.
+ * @returns The indexes of the visits, in the order of the pass.
+ */
+function seriesStarts(passage: Passage, isScroll: (v: Visit) => boolean): number[] {
+  const out: number[] = [];
+  for (let i = 1; i < passage.visits.length; i++) {
+    if (isScroll(passage.visits[i]) && !isScroll(passage.visits[i - 1])) out.push(i);
+  }
+  return out;
+}
+
+/**
+ * How many wheel series a recording has: the count of the stage «Склейка прокрутки» (card 19.5). A recording without
+ * them shows no such stage.
+ *
+ * @param rec - The description of the recording.
+ * @param passage - Its pass.
+ * @returns The count.
+ */
+export function wheelSeriesCount(rec: Recording, passage: Passage): number {
+  return seriesStarts(passage, scrollVisit(rec, new Map(rec.frames.map((f) => [f.id, f])))).length;
 }
 
 /**

@@ -124,6 +124,11 @@ export function importReport(input: ImportReportInput): ImportReport {
     lines.push({ text: `«${zone?.title ?? m.zone}»: клики вели на разные сцены`,
       detail: `одна зона, реакция — как у последнего клика: переход на «${to?.title ?? m.to}»` });
   }
+  // The same pass imported again: its route is there already (card 19.53).
+  if (result.routeTwin) {
+    lines.push({ text: `Маршрут не создан: такой же уже есть — «${result.routeTwin.title}»`,
+      detail: "те же вехи и стрелки, второй такой маршрут проверки назвали бы ошибкой" });
+  }
   if (result.routeCut > 0 && result.route) {
     const n = result.routeCut;
     lines.push({ text: `Маршрут «${result.route.title}»: ${n} ${plural(n, ["шаг", "шага", "шагов"])} прохода не вехи`,

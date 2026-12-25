@@ -753,11 +753,17 @@ export function roleDesc(m: ImportModel, plan: ImportPlan, row: RowView): string
   return null;
 }
 
-/** The line of the field «Роль» at a return (card 19.31): the role is that of the first visit. */
+/**
+ * The line of the field «Роль» at a return (cards 19.10, 19.31): the role is that of the first visit; a return to a
+ * fragment names the scene it lies over.
+ */
 export function returnRole(m: ImportModel, plan: ImportPlan, row: RowView, v: Visit): { text: string; desc: string } {
   const first = m.analysis.passage.visits.find((x) => x.frame === v.frame && x.first);
   const ref = m.analysis.roles.visitScene[v.index];
-  const what = row.role === "fragment" || row.role === "scroll"
+  const r = m.analysis.roles.roles.get(row.frame);
+  const what = row.role === "fragment" && r?.kind === "fragment"
+    ? `Возврат на фрагмент «${row.name}» сцены «${plan.sceneName(r.scene)}», кадр ${v.frame}`
+    : row.role === "fragment" || row.role === "scroll"
     ? `Возврат на «${row.name}», кадр ${v.frame}`
     : `Возврат на сцену «${ref ? plan.sceneName(ref) : row.name}», кадр ${v.frame}`;
   return {

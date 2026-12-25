@@ -45,7 +45,8 @@
  *   each two in their order; a field milestone with a right value counts «Значение верное». A step whose transition the
  *   scenario does not make (a zone of the scenario leads elsewhere, the clicks of one zone led to different scenes) and
  *   the steps after it up to the next one on the same scene are no milestones: the arrows would contradict the
- *   transitions.
+ *   transitions. A route of the device with the same milestones and arrows — the same recording imported again — is
+ *   not made twice: the checks would call the two twins; the report names the one already there.
  * - **Draft marks** (task Р12): a zone or a field place the author neither fitted nor confirmed in the window, a field
  *   without a right value, a transition across a pause, a scene of the scenario that changed by itself; each with what
  *   the recording said of it for the properties (task Р19). Also a zone of the scenario the pass went elsewhere from
@@ -60,6 +61,7 @@ import type {
 } from "@shared/sim/contract";
 import { focusOrder } from "@shared/sim/focus";
 import { DEFAULT_SCALE } from "@shared/sim/presets";
+import { routeSignature } from "@shared/sim/validate";
 import { BACKGROUND_ELEMENT_ID } from "../document/commands";
 import { allSceneIds, maxSerial, nextMediaId, suffixedId } from "../document/ids";
 import { numberedTitle } from "../document/stages";
@@ -135,6 +137,8 @@ export interface ApplyResult {
   counts: ApplyCounts;
   /** The route made, if any. */
   route: { device: string; id: string; title: string } | null;
+  /** The route of the device the pass is already, milestones and arrows: no twin of it is made. */
+  routeTwin: { device: string; id: string; title: string } | null;
 }
 
 /** The right value of a text field: the typed string, compared as the author's ordinary rule does. */
@@ -733,6 +737,7 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
   // The route.
   let routeCut = 0;
   let madeRoute: { device: string; route: Route } | null = null;
+  let routeTwin: ApplyResult["routeTwin"] = null;
   const startRef = plan.start ?? plan.routeStart;
   const start = startRef ? sceneOfRef(startRef) : null;
   if (plan.route) {
@@ -797,7 +802,10 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
       const routeSerial = maxSerial(s.variants.flatMap((x) => (x.routes ?? []).map((r) => r.id)), "route-");
       const route: Route = { id: `route-${routeSerial + 1}`, title: plan.route.name, rating: 1, milestones, links,
         traps: [] };
-      if (milestones.length) {
+      const twin = milestones.length
+        ? (v.routes ?? []).find((x) => routeSignature(x) === routeSignature(route)) : undefined;
+      if (twin) routeTwin = { device: v.id, id: twin.id, title: twin.title };
+      else if (milestones.length) {
         v.routes = [...(v.routes ?? []), route];
         madeRoute = { device: v.id, route };
         counts.milestones = milestones.length;
@@ -896,6 +904,7 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
     routeCut,
     counts,
     route: madeRoute ? { device: madeRoute.device, id: madeRoute.route.id, title: madeRoute.route.title } : null,
+    routeTwin,
   };
 
   /** Adds a new device for a device of the plan. */
