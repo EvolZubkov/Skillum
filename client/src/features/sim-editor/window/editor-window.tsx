@@ -142,7 +142,10 @@ import { addBranch, makeFinale, reactionsOfEvent, withEvent } from "../document/
 import { EMPTY_WHEN } from "../document/conditions";
 import { eventOf, eventSelection, eventTitle, newEffect, reactionsTree, sourceSelection } from "../reactions/reactions-model";
 import { ScenarioTree } from "../tree/scenario-tree";
-import { buildTree, defaultExpanded, openByDefault, routeColor, thumbOf, type TreeItem } from "../tree/tree-model";
+import {
+  buildTree, defaultExpanded, markDrafts, openByDefault, routeColor, thumbOf, type TreeItem,
+} from "../tree/tree-model";
+import { draftKeys, markIssues, readMarks } from "../recording/marks";
 import { Icon } from "./icons";
 import { LeftPanel, type LeftTab } from "./left-panel";
 import { Menubar, type MenubarHandle } from "./menubar";
@@ -514,7 +517,7 @@ export interface EditorWindowProps {
 export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const opened = useMemo(() => openDocument(draft), [draft]);
   const [st, dispatch] = useReducer(editorReducer, opened, (o): EditorState => ({
-    ...initEditorState(o.scenario, { saved: !o.fresh && !o.staged }),
+    ...initEditorState(o.scenario, { saved: !o.fresh && !o.staged, marks: readMarks(draft.importMarks) }),
     selection: initialSelection(o.scenario),
   }));
   const present = st.history.present;
@@ -529,6 +532,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     questionId,
     view: draft,
     present,
+    marks: st.marks,
     dirty,
     dispatch,
     onFailure: (f) => toast({ tone: "error", title: f.title, description: f.description }),
@@ -546,11 +550,13 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const routeErrors = useCallback((dev: string, route: string) => checks.issues
     .filter((x) => x.level === "error" && x.where.kind === "route" && x.where.device === dev && x.where.route === route)
     .map((x) => x.message), [checks.issues]);
-  const issues = useMemo(() => orderProblems(checks.issues), [checks.issues]);
+  // The draft marks of imports (plan of the recording import, task Р12) speak in «Проверки» as warnings.
+  const marked = useMemo(() => markIssues(present, st.marks), [present, st.marks]);
+  const issues = useMemo(() => orderProblems([...checks.issues, ...marked]), [checks.issues, marked]);
   // Why a route of the device cannot be recorded (finding 2 of the Э8 acceptance): route errors do not block it.
   const recordHintOf = useCallback((dev: string) => recordBlocker(present, checks.issues, dev), [present, checks.issues]);
   const errors = checks.errors.length;
-  const warnings = checks.warnings.length;
+  const warnings = checks.warnings.length + marked.length;
   const status = saveStatus({
     dirty, offline: save.facts.offline, hasDraft: save.facts.hasDraft, savedAt: save.facts.savedAt,
     everPublished: save.facts.everPublished, publishedAt: save.facts.publishedAt, errors,
@@ -649,7 +655,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   // The arrow of a new transition being drawn on the map: from which scene of which device (card 10.28).
   const [linkDrag, setLinkDrag] = useState<{ device: string; from: string } | null>(null);
 
-  const root = useMemo(() => buildTree(present), [present]);
+  const root = useMemo(() => markDrafts(buildTree(present), draftKeys(present, st.marks)), [present, st.marks]);
   const autoOpen = useMemo(() => openByDefault(root), [root]);
   const [expanded, setExpanded] = useState<string[]>(() => defaultExpanded(buildTree(opened.scenario)));
   const [renaming, setRenaming] = useState<string | null>(null);
