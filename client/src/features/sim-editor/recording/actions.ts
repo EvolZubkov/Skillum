@@ -55,6 +55,9 @@ import type { Passage, Visit } from "./visits";
 /** A typical button, CSS px (decision 5). */
 export const BUTTON = { w: 80, h: 28 } as const;
 
+/** The height a letter of ordinary text stays below, CSS px: a fill that low on an open background is no button. */
+const GLYPH_H = 20;
+
 /** How many typical buttons a found zone may span a side (decision 15). */
 const MAX_BUTTONS = 3;
 
@@ -340,7 +343,7 @@ async function zoneFor(
   const frag = r?.kind === "fragment" && inside(r.rect, e.x, e.y) ? r : null;
   const owner: Owner = { scene, fragment: frag ? elementOf(v.frame, frag) : null };
   let found: ZoneDraft["found"] = "button";
-  let rect: Rect | null = px ? boundaryAround(px, e.x, e.y, maxBox(input.dpr)) : null;
+  let rect: Rect | null = px ? boundaryAround(px, e.x, e.y, maxBox(input.dpr), GLYPH_H * input.dpr) : null;
   if (rect) found = "image";
   else rect = buttonAround(e.x, e.y, input.dpr, frameSize(input.rec, v.frame));
   if (frag) rect = intersect(rect, frag.rect) ?? rect;
@@ -401,39 +404,63 @@ export function buttonAround(x: number, y: number, dpr: number, size: { w: numbe
 /**
  * The closed boundary around a point (decision 15): the background the point lies on, filled while it stays within a
  * tolerance of its colour; text and icons on it are holes and do not matter. The point may lie on a letter, so the
- * colours near it are tried from the most common: the first fill of a sensible size wins. A fill that grows past the
- * largest box is no closed boundary.
+ * colours near it are tried from the most common, and of the fills of a sensible size the largest wins: a point on a
+ * bold letter of a button fills the letter first, the button around it is larger (acceptance Р33). A fill that grows
+ * past the largest box is no closed boundary: the point lies on an open background, and what was found before it is
+ * only ink on that background. The point may lie so deep inside a bold letter that the button's colour is not near it:
+ * then the colour around the box found is filled too, and a closed larger fill of it wins. Open around, a box lower
+ * than `glyph` is a letter on the page, not a button, and there is no zone. A fill
+ * that covers less than {@link FILL_SHARE} of its box is the ink
+ * of a letter or an icon, not a background (acceptance Р33: a tab without a border gave a zone of one letter).
  *
  * @param px - The frame.
  * @param x - The point.
  * @param y - The point.
  * @param max - The largest size the boundary may have.
+ * @param glyph - The height below which a fill on an open background is a letter, px; 0 — no such check.
  * @returns The box of the fill, or null when there is no closed boundary of a sensible size.
  */
-export function boundaryAround(px: Pixels, x: number, y: number, max: { w: number; h: number }): Rect | null {
+export function boundaryAround(
+  px: Pixels,
+  x: number,
+  y: number,
+  max: { w: number; h: number },
+  glyph = 0,
+): Rect | null {
   if (x < 0 || y < 0 || x >= px.width || y >= px.height) return null;
+  let best: Rect | null = null;
   for (const seed of seedsAround(px, x, y).slice(0, SEEDS)) {
-    const rect = fillBox(px, seed.start, seed.color, max);
-    if (rect === "open") return null;
-    if (rect && rect.w >= MIN_SIDE && rect.h >= MIN_SIDE) return rect;
+    const fill = fillBox(px, seed.start, seed.color, max);
+    if (fill === "open") return null;
+    const { rect, count } = fill;
+    if (rect.w < MIN_SIDE || rect.h < MIN_SIDE || count < FILL_SHARE * rect.w * rect.h) continue;
+    if (!best || rect.w * rect.h > best.w * best.h) best = rect;
   }
-  return null;
+  const around = best ? ringSeed(px, best) : null;
+  const outer = around ? fillBox(px, around.start, around.color, max) : "open";
+  if (best && outer !== "open" && outer.rect.w * outer.rect.h > best.w * best.h
+    && outer.count >= FILL_SHARE * outer.rect.w * outer.rect.h) return outer.rect;
+  if (best && outer === "open" && best.h < glyph) return null;
+  return best;
 }
 
 /** How many colours near the point {@link boundaryAround} tries. */
 const SEEDS = 3;
 
+/** The least share of its box a background fill covers: text on a button leaves holes, a letter is mostly holes. */
+const FILL_SHARE = 0.5;
+
 /**
  * Fill from a pixel over the pixels of one colour.
  *
- * @returns The box of the fill; `open` when it grew past the largest box.
+ * @returns The box of the fill and how many pixels it took; `open` when it grew past the largest box.
  */
 function fillBox(
   px: Pixels,
   start: number,
   color: [number, number, number],
   max: { w: number; h: number },
-): Rect | "open" {
+): { rect: Rect; count: number } | "open" {
   const fits = (p: number) => {
     const i = p * 4;
     return (
@@ -446,8 +473,10 @@ function fillBox(
   const stack = [start];
   seen[start] = 1;
   let x0 = px.width, y0 = px.height, x1 = -1, y1 = -1;
+  let count = 0;
   while (stack.length) {
     const p = stack.pop()!;
+    count++;
     const cx = p % px.width;
     const cy = (p - cx) / px.width;
     if (cx < x0) x0 = cx;
@@ -468,7 +497,7 @@ function fillBox(
       }
     }
   }
-  return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+  return { rect: { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }, count };
 }
 
 /** The colours within 3 px of a point, the most common first, each with its pixel nearest to the point. */
@@ -492,6 +521,24 @@ function seedsAround(px: Pixels, x: number, y: number): { start: number; color: 
     }
   }
   return [...counts.values()].sort((a, b) => b.n - a.n || a.dist - b.dist);
+}
+
+/** The most common colour on the line of pixels just outside a box, with one pixel of it; null at the frame's edge. */
+function ringSeed(px: Pixels, r: Rect): { start: number; color: [number, number, number] } | null {
+  const x0 = r.x - 1, y0 = r.y - 1, x1 = r.x + r.w, y1 = r.y + r.h;
+  if (x0 < 0 || y0 < 0 || x1 >= px.width || y1 >= px.height) return null;
+  const counts = new Map<string, { n: number; start: number; color: [number, number, number] }>();
+  const add = (x: number, y: number) => {
+    const p = y * px.width + x;
+    const c: [number, number, number] = [px.data[p * 4], px.data[p * 4 + 1], px.data[p * 4 + 2]];
+    const key = c.map((v) => v >> 3).join(",");
+    const e = counts.get(key);
+    if (e) e.n++;
+    else counts.set(key, { n: 1, start: p, color: c });
+  };
+  for (let x = x0; x <= x1; x++) { add(x, y0); add(x, y1); }
+  for (let y = y0 + 1; y < y1; y++) { add(x0, y); add(x1, y); }
+  return [...counts.values()].sort((a, b) => b.n - a.n)[0] ?? null;
 }
 
 /** Whether a point is inside a rectangle. */

@@ -69,6 +69,21 @@ describe("рамка зоны", () => {
     expect(boundaryAround(form, 60, 214, { w: 240, h: 84 })).toEqual({ x: 41, y: 201, w: 98, h: 28 });
     expect(boundaryAround(form, 300, 260, { w: 240, h: 84 })).toBeNull();
     expect(buttonAround(300, 260, 2, SCREEN)).toEqual({ x: 220, y: 232, w: 160, h: 56 });
+  });
+
+  it("точка на букве: кнопка вокруг неё, а не буква; буква на открытом фоне — не зона (приёмка Р33)", () => {
+    // A bold «О» on a filled button without a border: the point lies so deep in the stroke that only white is near it.
+    const letter = (px: Pixels, x: number, y: number, ink: [number, number, number], hole: [number, number, number]) =>
+      paint(paint(px, { x, y, w: 24, h: 24 }, ink), { x: x + 9, y: y + 9, w: 6, h: 6 }, hole);
+    const purple: [number, number, number] = [110, 40, 240];
+    const onButton = letter(paint(plain(236), { x: 200, y: 200, w: 100, h: 40 }, purple), 240, 208, [255, 255, 255],
+      purple);
+    expect(boundaryAround(onButton, 244, 212, { w: 240, h: 84 }, 28)).toEqual({ x: 200, y: 200, w: 100, h: 40 });
+    // The same letter on the page itself, as on a tab without a border: the page around it is open.
+    const onPage = letter(plain(236), 240, 208, [20, 20, 20], [236, 236, 236]);
+    expect(boundaryAround(onPage, 244, 212, { w: 240, h: 84 }, 28)).toBeNull();
+    // Without the height of a letter (places of fields, windows) the fill is kept: there it is the box asked for.
+    expect(boundaryAround(onPage, 244, 212, { w: 240, h: 84 })).toEqual({ x: 240, y: 208, w: 24, h: 24 });
     expect(buttonAround(395, 295, 1, SCREEN)).toEqual({ x: 320, y: 272, w: 80, h: 28 });
   });
 });
