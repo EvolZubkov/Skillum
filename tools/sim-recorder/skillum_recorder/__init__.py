@@ -11,7 +11,7 @@ classification, journal, bundle, UI state machine) and thin platform layers unde
 Module: skillum_recorder
 """
 
-__version__ = "0.2.0"
+__version__ = "1.0.0"
 
 #: Bundle format identifier and version written into ``recording.json``.
 FORMAT_ID = "skillum.sim-recording"
