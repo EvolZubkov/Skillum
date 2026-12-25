@@ -131,6 +131,17 @@ export interface ExistingScene {
   pixels: () => Promise<Pixels | null>;
   /** Its zones, in pixels of its image (decision 6): a click on one of them gives no new zone. */
   zones?: readonly ScenarioZone[];
+  /** Its places of text fields, in pixels of its image: typing into one of them gives no new field (Р20). */
+  fields?: readonly ScenarioField[];
+}
+
+/** A place of a text field on a scene of the scenario. */
+export interface ScenarioField {
+  /** The id of the field. */
+  id: string;
+  /** Its title, else its id. */
+  name: string;
+  rect: Rect;
 }
 
 /** A zone of a scene of the scenario. */

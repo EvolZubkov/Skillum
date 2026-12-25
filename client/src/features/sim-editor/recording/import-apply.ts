@@ -20,6 +20,7 @@
  *   A zone the author drew comes without a reaction, «Зона N». A transition to another device is not made.
  * - **Keys, fields** (decision 13): a key binding per combination and scene; a field «Поле N» of kind «Текст» per text
  *   series kept, the typed string with `--text` as its right value; the places the author drew are new fields too.
+ *   Text typed into a field of a scene of the scenario is that field: no new field, a milestone on it (Р20).
  * - **Transitions by time** (decision 18): «Перейти» with the delay on entry to the scene before.
  * - **Start, final, goal** (decisions 11, 12): on a new scenario the start of the device, the operation named after the
  *   final scene with «Завершить прогон» on entry to it, the goal check «операция выполнена» and a check per field
@@ -98,8 +99,8 @@ export interface ApplyResult {
   /** The device and the scene to select: the start of the recording, or the first scene made. */
   device: string;
   scene: string | null;
-  /** The gallery folder the frames went into. */
-  folder: string;
+  /** The gallery folder the frames went into; null — no frame went to the gallery. */
+  folder: string | null;
   /** The scenes not made because their frame was not stored, by frame. */
   dropped: number[];
   /** Zones whose clicks led to different scenes: the reaction leads where the last one did. */
@@ -444,6 +445,13 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
       marks.push({ kind: "field", device: at.device, scene: at.id, field: def.id, pin, note });
     }
   }
+  // A text typed into a field of the scenario: that field, its place and right value as they are (Р20).
+  for (const d of actions.fields) {
+    if (!d.scenario || d.visit >= cut) continue;
+    const at = sceneOfRef(d.owner.scene);
+    const def = fields.find((x) => x.id === d.scenario!.id);
+    if (at && def) fieldOf.set(d.index, { scene: at.id, field: def });
+  }
   let addedNo = plan.fieldBase + plan.fields.length;
   let addedZoneNo = 0;
   for (const a of session.added) {
@@ -665,7 +673,8 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
   const scenario: Scenario = {
     ...s,
     media,
-    mediaFolders: [...folders, { id: folderId, title: folderTitle }],
+    // No frame went to the gallery (an import into the scenes of the scenario): no empty folder either (card 19.53).
+    mediaFolders: added.length ? [...folders, { id: folderId, title: folderTitle }] : folders,
     fields,
     variants: kept,
     ...(operations !== undefined ? { operations } : {}),
@@ -677,7 +686,7 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
     marks,
     device: start?.device ?? firstMade?.device ?? kept[0]?.id ?? "",
     scene: (start && made.has(refKey(startRef!)) ? start.id : null) ?? firstMade?.id ?? null,
-    folder: folderId,
+    folder: added.length ? folderId : null,
     dropped,
     mixed,
     routeCut,

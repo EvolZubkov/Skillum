@@ -33,19 +33,22 @@ const boxStyle = (r: Rect, f: RecFrame): CSSProperties => ({
 
 /** Props of {@link FrameView}. */
 export interface FrameViewProps {
-  frame: RecFrame;
+  /** The frame, or a scene of the scenario (card 19.42): only its size and number are read. */
+  frame: Pick<RecFrame, "id" | "size">;
   url: string | undefined;
   /** Dimmed: a skipped frame. */
   dim?: boolean;
+  /** The text of the image; default «Кадр N». */
+  alt?: string;
 }
 
 /** One frame of the recording fitted into the middle of the window. */
-export function FrameView({ frame, url, dim }: FrameViewProps) {
+export function FrameView({ frame, url, dim, alt }: FrameViewProps) {
   const ar = frame.size.w / frame.size.h;
   return (
     <div className={`tb-simed-recview${dim ? " tb-simed-recskip" : ""}`}>
       <div className="tb-simed-canvas" style={{ "--tb-rec-ar": String(ar) } as CSSProperties}>
-        {url && <img className="tb-simed-recimg" src={url} alt={`Кадр ${frame.id}`} />}
+        {url && <img className="tb-simed-recimg" src={url} alt={alt ?? `Кадр ${frame.id}`} />}
       </div>
     </div>
   );

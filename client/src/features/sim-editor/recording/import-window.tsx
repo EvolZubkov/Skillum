@@ -910,6 +910,10 @@ export function ImportWindow(props: ImportWindowProps) {
                         Кадр в сценарий не идёт: не загружается, ни сцены, ни кандидата не даёт
                       </Text>
                     )}
+                    {!frame && current?.image && (
+                      <FrameView frame={{ id: 0, size: { w: current.image.w, h: current.image.h } }}
+                        url={current.image.url} alt={current.name} />
+                    )}
                     {frame && (
                       <FrameEdit
                         frame={frame}

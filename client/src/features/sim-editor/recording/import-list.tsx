@@ -140,7 +140,7 @@ export function RowTree(p: RowTreeProps) {
   const node = (r: TreeRow) => {
     const sel = selectedSet.has(r.key);
     const open = r.kids.length > 0 && !p.collapsed.has(r.key);
-    const url = r.frame ? p.image(r.frame) : undefined;
+    const url = r.image?.url ?? (r.frame ? p.image(r.frame) : undefined);
     const sib = sceneOfSelected !== null && r.scene === sceneOfSelected && r.key !== p.selected;
     const dropCls = drop?.row === r.key ? (drop.after ? " is-dropafter" : " is-dropbefore") : "";
     const cls = `ou-tree__node${r.kids.length ? "" : " is-leaf"}${open ? " is-open" : ""}${sel ? " is-selected" : ""}`

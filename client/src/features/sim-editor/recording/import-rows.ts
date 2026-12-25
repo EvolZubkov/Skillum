@@ -22,6 +22,7 @@ import { nameOrTemplate, titleHints } from "./names";
 import { clock, plural, type ImportPlan } from "./plan";
 import type { FrameRole, RecScene, RoleChoice, SceneKey, SceneRef } from "./roles";
 import type { RecFrame, Recording } from "./schema";
+import { sceneImage } from "./import-target";
 import type { Visit } from "./visits";
 
 /** The role of a row, as its tag and the counts of the strip name it. */
@@ -70,6 +71,8 @@ export interface RowView {
   /** The start and the final of the run. */
   start: boolean;
   final: boolean;
+  /** A scene of the scenario (card 19.42): its image, shown in place of a frame. */
+  image?: { url: string; w: number; h: number };
 }
 
 /** A row of the tree of the list. */
@@ -294,8 +297,16 @@ export function treeRows(
     const [kind, id] = splitKey(key);
     if (kind === "existing") {
       const ref: SceneRef = { kind: "existing", key: id };
-      return { ...base(key), role: "existing", name: plan.sceneName(ref), files: "", frame: 0,
-        final: isFinal(ref) };
+      const t = m.target;
+      const v = t?.variants.find((x) => x.scenes.some((sc) => sc.id === id));
+      const sc = v?.scenes.find((x) => x.id === id);
+      const media = sc ? sceneImage(sc) : null;
+      const url = media ? t?.media.get(media) : undefined;
+      const k = v?.dpr ?? 1;
+      const image = url && v ? { url, w: Math.round(v.screen.w * k), h: Math.round(v.screen.h * k) } : undefined;
+      const stage = sc?.stage ? t?.stages.find((x) => x.id === sc.stage)?.title : undefined;
+      return { ...base(key), role: "existing", name: plan.sceneName(ref), files: stage ? `этап «${stage}»` : "",
+        frame: 0, final: isFinal(ref), ...(image ? { image } : {}) };
     }
     if (kind === "element" || kind === "series") return element(key);
     const frame = Number(id);
@@ -494,6 +505,12 @@ export interface RowHead {
  */
 export function rowHead(m: ImportModel, row: RowView, rows: readonly RowView[], visit: Visit | null): RowHead {
   const { rec, passage } = m.analysis;
+  const path = `Запись › Строка ${rows.findIndex((r) => r.key === row.key) + 1} из ${rows.length}`;
+  if (row.role === "existing") {
+    // A scene of the scenario (card 19.42): its name, not a frame of the recording.
+    const meta = ["сцена сценария", row.files].filter(Boolean).join(" · ");
+    return { path, title: row.name, meta, windowTitle: null };
+  }
   const frame = visit?.frame ?? row.frame;
   const f = rec.frames.find((x) => x.id === frame);
   const v = visit ?? passage.visits.find((x) => x.frame === frame && x.first);
@@ -501,7 +518,7 @@ export function rowHead(m: ImportModel, row: RowView, rows: readonly RowView[], 
   if (v) parts.push(causeText(rec, v));
   if (f) parts.push(`${f.size.w} × ${f.size.h}`);
   return {
-    path: `Запись › Строка ${rows.findIndex((r) => r.key === row.key) + 1} из ${rows.length}`,
+    path,
     title: `Кадр ${frame}${v && !v.first ? " · возврат" : ""}`,
     meta: parts.filter(Boolean).join(" · "),
     windowTitle: f?.title ? `Заголовок окна: «${f.title}»` : null,
@@ -696,7 +713,8 @@ export function eventLines(m: ImportModel, plan: ImportPlan, v: Visit): EventLin
       becomes: `область ${sug.suggest.w} × ${sug.suggest.h} под полем появилась после ввода и исчезла после клика: `
         + "слоем не становится" });
   }
-  const fieldName = (index: number) => plan.fields.find((x) => x.index === index)?.name ?? `Поле ${index + 1}`;
+  const fieldName = (index: number) => plan.fields.find((x) => x.index === index)?.name
+    ?? actions.fields[index]?.scenario?.name ?? `Поле ${index + 1}`;
   for (let n = 0; n < v.events.length; n++) {
     const i = v.events[n];
     const e = rec.events[i];
@@ -1255,7 +1273,7 @@ export function suggestField(m: ImportModel, plan: ImportPlan, frame: number): {
   if (actions.absorbed.get(frame) !== "suggest") return null;
   const f = actions.fields.find((x) => x.suggest);
   if (!f?.suggest) return null;
-  const name = plan.fields.find((x) => x.index === f.index)?.name ?? `Поле ${f.index + 1}`;
+  const name = plan.fields.find((x) => x.index === f.index)?.name ?? f.scenario?.name ?? `Поле ${f.index + 1}`;
   return {
     text: `Область ${f.suggest.w} × ${f.suggest.h} под «${name}»`,
     desc: `Появилась после ввода в «${name}» и исчезла после следующего клика: это автодополнение поля, а не окно. `

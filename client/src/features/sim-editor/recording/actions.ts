@@ -23,7 +23,7 @@
  *
  * - **A zone of the scenario** (decision 6, card 19.42): on an import into a scenario a click on a scene of it whose
  *   frame overlaps a zone of that scene by more than half is that zone — no new zone, only a milestone; the draft
- *   carries the zone and its frame.
+ *   carries the zone and its frame. Text typed into a place of a text field of such a scene is that field (Р20).
  *
  * Rectangles are in pixels of the frame, also for owners that are fragments: stage И3 moves them to the fragment.
  */
@@ -37,7 +37,7 @@ import {
   type Pixels,
   type Rect,
 } from "./compare";
-import type { ExistingScene, FrameRole, Roles, SceneRef, ScenarioZone } from "./roles";
+import type { ExistingScene, FrameRole, Roles, SceneRef, ScenarioField, ScenarioZone } from "./roles";
 import type { RecClick, RecKey, RecText, Recording } from "./schema";
 import type { Passage, Visit } from "./visits";
 
@@ -124,6 +124,8 @@ export interface FieldDraft {
   value: string | null;
   /** The autocompletion under the field, if one appeared (card 19.11). */
   suggest: Rect | null;
+  /** The place of a field of the scenario the text was typed into (Р20): no new field; null — a field of the import. */
+  scenario: ScenarioField | null;
 }
 
 /** A step of the pass that becomes a milestone, in the order of time. */
@@ -590,10 +592,16 @@ async function fieldOf(
     }
   }
 
+  const owner: Owner = { scene: input.roles.visitScene[v.index]!, fragment: fragmentAt(input.roles, v.frame, rect) };
+  // Typed into a place of a field of the scenario: that field, as a click on its zone is that zone.
+  const theirs = owner.scene.kind === "existing" && owner.fragment === null
+    ? input.existing?.find((x) => x.key === (owner.scene as { key: string }).key)?.fields
+      ?.find((f) => overlapShare(f.rect, rect) > 0.5) ?? null
+    : null;
   const draft: FieldDraft = {
     index: fieldIndex,
-    owner: { scene: input.roles.visitScene[v.index]!, fragment: fragmentAt(input.roles, v.frame, rect) },
-    rect,
+    owner,
+    rect: theirs ? { ...theirs.rect } : rect,
     source,
     event: index,
     visit: v.index,
@@ -602,6 +610,7 @@ async function fieldOf(
     choices: d.regions.length,
     value: rec.capture.text && typeof e.value === "string" ? e.value : null,
     suggest,
+    scenario: theirs,
   };
   // The frame that shows the typing serves the field; a frame of another screen keeps its role.
   const afterRole = input.roles.roles.get(afterId);

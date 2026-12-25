@@ -67,6 +67,8 @@ export interface ExistingScenario {
   sceneNames: ReadonlyMap<string, string>;
   /** How many fields it has: the new ones are numbered after them. */
   fieldCount: number;
+  /** The combinations of the key bindings of its scenes, by key: pressed there again, they make no new binding. */
+  sceneKeys?: ReadonlyMap<string, readonly string[]>;
 }
 
 /** What the author marked as the final (cards 19.33, 19.34). */
@@ -408,9 +410,21 @@ export function buildPlan(input: PlanInput): ImportPlan {
       reaction: z.scenario.goto });
   }
   const keys = before.flatMap((s) => (s.kind === "key" ? [s.key] : []));
+  // The bindings made: one per combination and scene, none where a scene of the scenario has the combination (Р20).
+  const keyBindings = new Set<string>();
+  for (const ki of keys) {
+    const k = actions.keys[ki];
+    const at = k.visible !== null ? `frag:${k.visible}` : k.scene.kind === "new" ? `new:${k.scene.index}`
+      : `existing:${k.scene.key}`;
+    if (k.visible === null && k.scene.kind === "existing" && existing?.sceneKeys?.get(k.scene.key)?.includes(k.keys)) {
+      continue;
+    }
+    keyBindings.add(`${at}|${k.keys}`);
+  }
   const fieldBase = existing?.fieldCount ?? 0;
+  // A text typed into a field of the scenario makes no new field: its milestone is on that field (Р20).
   const fields = before
-    .flatMap((s) => (s.kind === "field" ? [s.field] : []))
+    .flatMap((s) => (s.kind === "field" && !actions.fields[s.field].scenario ? [s.field] : []))
     .map((index, k) => ({ index, name: `Поле ${fieldBase + k + 1}` }));
 
   const rowOf = (s: Step): string => {
@@ -505,7 +519,7 @@ export function buildPlan(input: PlanInput): ImportPlan {
       fields: fields.length + addedFields,
       addedFields,
       layers: elements.filter((e) => e.kind === "layer").length,
-      keys: keys.length,
+      keys: keyBindings.size,
       scrolls: elements.filter((e) => e.kind === "scroll").length,
       milestones: route ? route.steps.length : 0,
       times: times.length,
@@ -780,7 +794,10 @@ export function summaryLines(plan: ImportPlan, folder: string): string[] {
     `сочетаний ${c.keys}`,
     ...(c.scrolls ? [`прокручиваемых элементов ${c.scrolls}`] : []),
   ];
-  const lines = [`Будет создано: ${created.join(", ")} · кадры лягут в папку галереи „${folder}“`];
+  // Only the images of new scenes and layers go to the gallery (card 19.42): none — no folder either.
+  const gallery = c.scenes + c.layers > 0 ? `кадры лягут в папку галереи „${folder}“`
+    : "в галерею кадры не ложатся: ни один не использован в сцене";
+  const lines = [`Будет создано: ${created.join(", ")} · ${gallery}`];
 
   const parts: string[] = [];
   // The rule is named when it cut more than the final scene itself (card 19.33); else the final speaks for itself.
@@ -837,7 +854,8 @@ export function reportLines(input: ReportInput): string[] {
     const e = rec.events[event];
     return e.type === "key" ? `Клавиши ${e.keys}` : e.type === "click" ? `Клик в ${at(event)}` : "Ввод текста";
   };
-  const fieldName = (index: number) => plan.fields.find((f) => f.index === index)?.name ?? `Поле ${index + 1}`;
+  const fieldName = (index: number) => plan.fields.find((f) => f.index === index)?.name
+    ?? actions.fields[index]?.scenario?.name ?? `Поле ${index + 1}`;
   const lines: string[] = [];
   for (const n of passage.notes) {
     if (n.kind === "target-same-size") lines.push(`Цель сменилась в ${clock(n.t)}`);

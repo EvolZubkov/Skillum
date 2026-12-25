@@ -57,15 +57,15 @@ export function DraftBanner(p: { note: DraftNote; onConfirm: (m: ImportMark) => 
           <span className="ou-banner__ico"><Icon name="triangle-alert" size={16} /></span>
           <div className="ou-banner__body">
             <div className="ou-banner__desc">{note.text}</div>
+            {note.confirm && (
+              <div className="ou-stack ou-stack--row ou-stack--gap-2">
+                <Button variant="secondary" size="s" leadingIcon={<Icon name="check" />}
+                  onClick={() => p.onConfirm(note.confirm!.mark)}>
+                  {note.confirm.label}
+                </Button>
+              </div>
+            )}
           </div>
-          {note.confirm && (
-            <div className="ou-banner__actions">
-              <Button variant="ghost" size="s" leadingIcon={<Icon name="check" />}
-                onClick={() => p.onConfirm(note.confirm!.mark)}>
-                {note.confirm.label}
-              </Button>
-            </div>
-          )}
         </div>
       )}
       {note.facts.length > 0 && (

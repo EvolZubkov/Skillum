@@ -201,6 +201,11 @@ export interface SceneCanvasProps {
   pipette?: boolean;
   /** The caption at the right of the line under the canvas: what was just taken from the screenshot (cards 5.14, 5.16). */
   note?: string;
+  /**
+   * The drafts of an import on the scene (task Р19, card 19.49): `zone:<id>`, `field:<id>` — a dashed warning frame
+   * with its name, selected or not.
+   */
+  drafts?: ReadonlySet<string>;
   /** The colour a click of the pipette took. */
   onPick?: (color: string) => void;
   /** «Показывать выходы со сцены» (card 6.16). */
@@ -894,16 +899,19 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
   const boxZones = zones.filter((z) => !isPolygon(z)).map((z) => {
     const selected = isSel({ kind: "zone", id: z.id });
     const f = frameOf(shownV, scene, { kind: "zone", id: z.id })!;
-    const cls = ["tb-simed-zone", z.shape === "ellipse" ? "tb-simed-zone--ellipse" : "", selected ? "is-selected" : "", fadeOthers && !selected ? "is-faded" : ""].filter(Boolean).join(" ");
+    const draft = !!p.drafts?.has(`zone:${z.id}`);
+    const cls = ["tb-simed-zone", z.shape === "ellipse" ? "tb-simed-zone--ellipse" : "",
+      draft ? "tb-simed-zone--draft" : "",
+      selected ? "is-selected" : "", fadeOthers && !selected ? "is-faded" : ""].filter(Boolean).join(" ");
     const radius = z.shape !== "ellipse" && z.radius ? { borderRadius: `${z.radius * scale}px` } : {};
     return (
       <div key={z.id} className={cls} style={{ ...boxStyle(f), ...radius, ...cutOf(z, f) }} title={z.title ?? z.id}>
-        {selected && single && (
-          <>
-            <span className="tb-simed-zone__tag"><Tag tone="accent" size="s">{z.title ?? z.id}</Tag></span>
-            {handles(f)}
-          </>
+        {(draft || (selected && single)) && (
+          <span className="tb-simed-zone__tag">
+            <Tag tone={draft ? "warning" : "accent"} size="s">{z.title ?? z.id}</Tag>
+          </span>
         )}
+        {selected && single && handles(f)}
       </div>
     );
   });
@@ -931,6 +939,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
       option={selection.option ?? null}
       boxStyle={boxStyle}
       handles={handles}
+      draft={!!p.drafts?.has(`field:${pl.field}`)}
     />
   )) : [];
   /**
@@ -1312,6 +1321,8 @@ interface FieldPlaceViewProps {
   option: string | null;
   boxStyle: (b: Box) => React.CSSProperties;
   handles: (b: Box) => ReactNode;
+  /** A draft of an import (card 19.49): a text field place is a dashed warning frame with its name. */
+  draft?: boolean;
 }
 
 /**
@@ -1403,8 +1414,11 @@ function FieldPlaceView(p: FieldPlaceViewProps) {
   const box = placeBox(place);
   if (!box) return null;
   return (
-    <div className={`tb-simed-field${sel}`} style={boxStyle(box)} title={p.title}>
-      {single && tag(`Поле: ${p.title}`)}
+    <div className={`tb-simed-field${p.draft ? " tb-simed-field--draft" : ""}${sel}`} style={boxStyle(box)}
+      title={p.title}>
+      {p.draft
+        ? <span className="tb-simed-zone__tag"><Tag tone="warning" size="s">{p.title}</Tag></span>
+        : single && tag(`Поле: ${p.title}`)}
       {single && handles(box)}
     </div>
   );

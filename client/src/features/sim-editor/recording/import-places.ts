@@ -288,7 +288,7 @@ export function objectView(
   if (key.startsWith("field@")) {
     const f = actions.fields.find((x) => fieldKey(m, x.index) === key);
     if (!f) return null;
-    const name = plan.fields.find((x) => x.index === f.index)?.name ?? `Поле ${f.index + 1}`;
+    const name = plan.fields.find((x) => x.index === f.index)?.name ?? f.scenario?.name ?? `Поле ${f.index + 1}`;
     const e = rec.events[f.event];
     const len = e.type === "text" ? e.length : 0;
     const typed = `ввод ${len} ${plural(len, ["символ", "символа", "символов"])} · ${clock(e.t)}`;

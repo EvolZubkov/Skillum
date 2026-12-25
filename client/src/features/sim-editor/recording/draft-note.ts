@@ -9,7 +9,7 @@
 import type { Scenario } from "@shared/sim/contract";
 import type { Selection } from "../document/selection";
 import { selectionKey } from "../document/selection";
-import { draftKeys, markState, type ImportMark } from "./marks";
+import { draftKeys, markState, placePin, type ImportMark } from "./marks";
 
 /** What the properties show of an import. */
 export interface DraftNote {
@@ -97,6 +97,33 @@ export function draftsByScene(s: Scenario, marks: readonly ImportMark[], device:
     if (m.kind === "origin" || m.kind === "leads" || m.device !== device) continue;
     if (markState(s, m) !== "active") continue;
     out.set(m.scene, (out.get(m.scene) ?? 0) + 1);
+  }
+  return out;
+}
+
+/**
+ * The drafts of an import the canvas of a scene marks (card 19.49): the zones of the active marks and the field places
+ * still as the import put them.
+ *
+ * @param s - The document.
+ * @param marks - Every mark of the window.
+ * @param device - The device shown.
+ * @param scene - The scene shown.
+ * @returns `zone:<id>` and `field:<id>`.
+ */
+export function canvasDrafts(s: Scenario, marks: readonly ImportMark[], device: string, scene: string): Set<string> {
+  const out = new Set<string>();
+  for (const m of marks) {
+    if (m.device !== device || (m.kind !== "zone" && m.kind !== "field") || m.scene !== scene) continue;
+    if (markState(s, m) !== "active") continue;
+    if (m.kind === "zone") {
+      out.add(`zone:${m.zone}`);
+      continue;
+    }
+    // A place confirmed or moved is no draft on the canvas, whatever the right value.
+    const place = s.variants.find((v) => v.id === device)?.scenes.find((x) => x.id === scene)?.fields
+      ?.find((x) => x.field === m.field);
+    if (m.pin !== null && place && placePin(place) === m.pin) out.add(`field:${m.field}`);
   }
   return out;
 }

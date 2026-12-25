@@ -23,7 +23,7 @@ import { existingScenes, importTarget, newScenarioDevices } from "../import-targ
 import { framesToUpload } from "../import-upload";
 import { confirmMark, markIssues, readMarks, type ImportMark } from "../marks";
 import { NameBook } from "../names";
-import type { ImportPlan } from "../plan";
+import { summaryLines, type ImportPlan } from "../plan";
 import { decodePng } from "./png";
 
 const decode = async (b: Uint8Array) => decodePng(b);
@@ -140,6 +140,39 @@ describe("отчёт над холстом", () => {
     const s = structuredClone(r.scenario);
     s.variants[0].scenes[0].zones![0].otherwise = [{ goto: "s1" }];
     expect(markIssues(s, r.marks).some((x) => x.message === text)).toBe(false);
+  });
+
+  it("та же запись в собранный из неё сценарий: ни сцен, ни зон, ни полей, ни сочетаний, ни пустой папки", async () => {
+    const first = await newImport("main");
+    const archive = await sample("main");
+    const s0 = first.r.scenario;
+    const target = importTarget(s0)!;
+    const byFile = new Map(first.a.rec.frames.map((f) => [`/api/media/f${f.id}`, f.file]));
+    const read = async (url: string) => {
+      const got = await archive.frame(byFile.get(url)!);
+      return got.ok ? got.bytes : null;
+    };
+    const existing = await existingScenes(target, target.variants[0], 1, { decode, read });
+    const a = await analyseRecording({ archive, decode, existing });
+    const model: ImportModel = { analysis: a, names: new NameBook(), target };
+    const { plan, r } = importOf(a, model, s0, "main.skrec");
+    expect(plan.counts).toMatchObject({ scenes: 0, zones: 0, fields: 0, keys: 0 });
+    expect(r.counts).toMatchObject({ scenes: 0, zones: 0, fields: 0, keys: 0, layers: 0 });
+    expect(r.scenario.fields).toEqual(s0.fields);
+    expect(r.scenario.mediaFolders).toEqual(s0.mediaFolders);
+    expect(r.folder).toBeNull();
+    // The text typed into «Поле 1» of the scenario: the milestone is on that field.
+    const route = r.scenario.variants[0].routes!.find((x) => x.id === r.route!.id)!;
+    expect(route.milestones.some((m) => typeof m.on === "object" && "field" in m.on && m.on.field === "field-1"))
+      .toBe(true);
+    expect(r.marks.filter((m) => m.kind === "zone" || m.kind === "field")).toEqual([]);
+    expect(summaryLines(plan, "main")[0]).toMatch(/· в галерею кадры не ложатся: ни один не использован в сцене$/);
+    const rep = importReport({ model, plan, upload: { compression: new Map(), refused: new Map() }, result: r });
+    expect(rep.title).toBe("Запись добавлена в сценарий: сцен 0, зон 0, слоёв 0 · маршрут «Записанный проход 2» "
+      + "из 8 вех · старт, финал и цель прежние");
+    const cand = rep.lines.find((x) => x.text.includes("кандидат"));
+    expect(cand?.text).toMatch(/кандидаты? сцен/);
+    expect(cand?.detail).toMatch(/изображения прежние, в галерею кадры не легли$/);
   });
 
   it("× закрывает отчёт", () => {

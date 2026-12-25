@@ -14,12 +14,12 @@
  *   end of the stage the author picks, by default the stage of the last scene of the device.
  */
 import { boundsOf } from "@shared/sim/geometry";
-import type { Reactions, Scenario, Scene, Variant } from "@shared/sim/contract";
+import type { FieldDef, Reactions, Scenario, Scene, Variant } from "@shared/sim/contract";
 import { BACKGROUND_ELEMENT_ID } from "../document/commands";
 import { decodeInBrowser, type FrameDecoder } from "./analyse";
 import { fingerprint, type Pixels } from "./compare";
 import type { ExistingDevice, ExistingScenario } from "./plan";
-import type { ExistingScene, ScenarioZone } from "./roles";
+import type { ExistingScene, ScenarioField, ScenarioZone } from "./roles";
 
 /** The scenario a recording is imported into. */
 export interface ImportTarget {
@@ -31,6 +31,8 @@ export interface ImportTarget {
   variants: readonly Variant[];
   /** The images by media id: their addresses. */
   media: ReadonlyMap<string, string>;
+  /** The fields of the scenario, by id: a typed text on a place of one of them is that field (Р20). */
+  fields: ReadonlyMap<string, FieldDef>;
 }
 
 /** The image of a scene: the media of its background element, or null. */
@@ -75,10 +77,12 @@ export function importTarget(s: Scenario): ImportTarget | null {
       routes: s.variants.flatMap((v) => (v.routes ?? []).map((r) => r.title)),
       sceneNames,
       fieldCount: s.fields?.length ?? 0,
+      sceneKeys: new Map(s.variants.flatMap((v) => v.scenes.map((x) => [x.id, (x.keys ?? []).map((b) => b.keys)]))),
     },
     stages: (s.stages ?? []).map((x) => ({ id: x.id, title: x.title })),
     variants: s.variants,
     media: new Map(s.media.map((m) => [m.id, m.file])),
+    fields: new Map((s.fields ?? []).map((f) => [f.id, f])),
   };
 }
 
@@ -175,7 +179,16 @@ export async function existingScenes(
         goto: gotoOf(z),
       };
     });
-    out.push({ key: scene.id, print: fingerprint(got), pixels: async () => got, zones });
+    const scale = (b: { x: number; y: number; w: number; h: number }) =>
+      ({ x: Math.round(b.x * k), y: Math.round(b.y * k), w: Math.round(b.w * k), h: Math.round(b.h * k) });
+    const fields: ScenarioField[] = [];
+    for (const pl of scene.fields ?? []) {
+      const def = target.fields.get(pl.field);
+      if (!def || (def.kind ?? "text") !== "text" || pl.element || pl.w === undefined || pl.h === undefined) continue;
+      const rect = scale({ x: pl.x ?? 0, y: pl.y ?? 0, w: pl.w, h: pl.h });
+      fields.push({ id: pl.field, name: def.title?.trim() || pl.field, rect });
+    }
+    out.push({ key: scene.id, print: fingerprint(got), pixels: async () => got, zones, fields });
   }
   return out;
 }

@@ -92,8 +92,14 @@ export function importReport(input: ImportReportInput): ImportReport {
     .filter(([f, r]) => r.kind === "candidate" && !used.has(f)).map(([f]) => f).sort((a, b) => a - b);
   if (candidates.length) {
     const one = candidates.length === 1;
-    lines.push({ text: `${framesText(candidates)} — ${one ? "кандидат" : "кандидаты"} на замену`,
-      detail: `в сценах не ${one ? "использован" : "использованы"}` });
+    // Into the scenario (card 19.53) a candidate stands for a scene of the scenario, whose image stays.
+    const existing = plan.into !== "new" && c.devices === 0;
+    const what = existing ? (one ? "кандидат сцены" : "кандидаты сцен")
+      : `${one ? "кандидат" : "кандидаты"} на замену`;
+    const detail = [`в сценах не ${one ? "использован" : "использованы"}`];
+    if (existing) detail.push("изображения прежние");
+    if (existing && result.folder === null) detail.push("в галерею кадры не легли");
+    lines.push({ text: `${framesText(candidates)} — ${what}`, detail: detail.join(", ") });
   }
   for (const m of result.mixed) {
     const v = s.variants.find((x) => x.id === m.device);

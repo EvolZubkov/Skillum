@@ -146,7 +146,7 @@ import {
   buildTree, defaultExpanded, markDrafts, openByDefault, routeColor, thumbOf, type TreeItem,
 } from "../tree/tree-model";
 import { confirmMark, draftKeys, markIssues, readMarks } from "../recording/marks";
-import { draftCount, draftNote, draftsByScene } from "../recording/draft-note";
+import { canvasDrafts, draftCount, draftNote, draftsByScene } from "../recording/draft-note";
 import { ImportReportBanner } from "../recording/draft-view";
 import { importReport, type ImportReport } from "../recording/import-report";
 import { browserSystem, useRecorder } from "../recording/recorder-files";
@@ -3495,6 +3495,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         tool={tool}
         showZones={showZones}
         showFields={showFields}
+        drafts={canvasDrafts(present, st.marks, device, shownScene)}
         menuView={menuViewOf(sel, shownScene)}
         menuPick={menuPick && menuPick.scene === shownScene ? menuPick : null}
         onMenuFrame={(item, frame) => {
