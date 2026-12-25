@@ -20,7 +20,9 @@
  * 6. **Кандидат на замену** — the same size as an earlier scene and a difference of no more than a quarter of the frame
  *    (decision 4, `./compare`).
  * 7. **Фрагмент на сцену** by the dimming — outside one closed frame the frame is the previous screen darkened by one
- *    share, inside it is new content: a window drawn inside the page (decision 3, card 19.29).
+ *    share, inside it is new content: a window drawn inside the page (decision 3, card 19.29). A backdrop of another
+ *    colour, also one that blurs the page, is the screen times a share plus a shift per channel; a frame around the
+ *    page that stayed the same (the tabs and the address bar of a browser) is not compared.
  * 8. **Новая сцена** otherwise.
  *
  * A fragment keeps the frame the analysis found beside the one the author fitted (stage И3, task Р21): the found one is
@@ -334,6 +336,18 @@ const DIM_RANGE = { min: 0.25, max: 0.92 };
 /** How far a channel may stray from the darkened scene and still fit, in levels. */
 const DIM_TOLERANCE = 3;
 
+/** How far inside the found box the shadow of a window over a blurred page may reach, px. */
+const SHADOW_BAND = 240;
+
+/** The mean step of colour across a side that makes it the window's edge, in levels. */
+const EDGE_STEP = 24;
+
+/** The same for a page under a blurring backdrop, compared in cells of 16 px. */
+const DIM_BLUR_TOLERANCE = 9;
+
+/** A change of a cell's channel average this small is no change: the frame around the page stayed the same. */
+const CELL_SAME = 1.5;
+
 /**
  * Propose a role for every frame of a recording.
  *
@@ -500,7 +514,7 @@ export async function assignRoles(input: RolesInput): Promise<Roles> {
       if (dim) {
         const behind = await before.pixels();
         const own = await input.pixels(v.frame);
-        const rect = behind && own ? refineDimmed(behind, own, dim.box, dim.k) : dim.box;
+        const rect = behind && own ? refineDimmed(behind, own, dim.box, dim.dim) : dim.box;
         const found: FoundFrame = { rect: { ...rect }, source: "dim" };
         return { kind: "fragment", scene: before.scene, rect, source: "dim", found };
       }
@@ -691,67 +705,206 @@ function within(r: Rect, box: Rect): boolean {
 }
 
 /**
- * Find a window drawn inside the page by the dimming around it (card 19.29), at the resolution of the fingerprint.
- *
- * The share of brightness left, `k`, is the median of the cell ratios; a cell fits when every channel is the scene's
- * times `k` within the tolerance. The cells that do not fit must make one region — its box is the window — and small
- * spots elsewhere (a clock that also changed) are tolerated.
- *
- * @param scene - The fingerprint of the screen behind.
- * @param print - The fingerprint of the frame.
- * @returns The box in pixels and `k`, or null when the frame is not a dimmed copy around one window.
+ * How the page behind a window drawn inside it was dimmed: each channel is `k × scene + b` (a backdrop of any colour,
+ * black gives `b = 0`), within `tol` levels; `blur` — the backdrop also blurs the page, so a pixel of its text strays
+ * further and only flat lines are trusted.
  */
-export function dimmedWindow(scene: Fingerprint, print: Fingerprint): { box: Rect; k: number } | null {
-  const n = scene.cols * scene.rows;
+export interface Dimming {
+  k: readonly number[];
+  b: readonly number[];
+  tol: number;
+  blur: boolean;
+}
+
+/** A box of cells of a fingerprint, inclusive. */
+interface CellBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/**
+ * The box of the cells that changed: the page. A frame around it that stayed the same (the tabs and the address bar
+ * of a browser, the shell of the IS) is neither the dimmed page nor the window.
+ */
+function changedBox(scene: Fingerprint, print: Fingerprint): CellBox | null {
+  const box = { x0: scene.cols, y0: scene.rows, x1: -1, y1: -1 };
+  for (let c = 0; c < scene.cols * scene.rows; c++) {
+    if ([0, 1, 2].every((ch) => Math.abs(print.cells[c * 3 + ch] - scene.cells[c * 3 + ch]) <= CELL_SAME)) continue;
+    const x = c % scene.cols;
+    const y = Math.floor(c / scene.cols);
+    box.x0 = Math.min(box.x0, x);
+    box.y0 = Math.min(box.y0, y);
+    box.x1 = Math.max(box.x1, x);
+    box.y1 = Math.max(box.y1, y);
+  }
+  return box.x1 < 0 ? null : box;
+}
+
+/**
+ * The cells of a fingerprint inside a box at a coarser grid laid from the box's corner: `f × f` cells averaged into
+ * one, so no coarse cell mixes the page with the frame around it.
+ */
+function coarseCells(p: Fingerprint, box: CellBox, f: number): { cols: number; rows: number; cells: Float32Array } {
+  const cols = Math.ceil((box.x1 - box.x0 + 1) / f);
+  const rows = Math.ceil((box.y1 - box.y0 + 1) / f);
+  const cells = new Float32Array(cols * rows * 3);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      for (let ch = 0; ch < 3; ch++) {
+        let sum = 0;
+        let m = 0;
+        for (let y = box.y0 + r * f; y <= Math.min(box.y1, box.y0 + r * f + f - 1); y++) {
+          for (let x = box.x0 + c * f; x <= Math.min(box.x1, box.x0 + c * f + f - 1); x++) {
+            sum += p.cells[(y * p.cols + x) * 3 + ch];
+            m++;
+          }
+        }
+        cells[(r * cols + c) * 3 + ch] = sum / m;
+      }
+    }
+  }
+  return { cols, rows, cells };
+}
+
+/**
+ * The window found by one model of the dimming, at a grid of `f × f` cells laid over the page (the box of what
+ * changed): the cells that do not fit the darkened scene must make one region. With `affine` the darkening is fitted
+ * per channel as `k × scene + b`, starting from the median ratio and dropping the cells far from the line (the window),
+ * else it is the median ratio alone.
+ */
+function dimmedBy(
+  scene: Fingerprint,
+  print: Fingerprint,
+  o: { f: number; tol: number; affine: boolean },
+): { box: Rect; dim: Dimming } | null {
+  const page = changedBox(scene, print);
+  if (!page) return null;
+  const a = coarseCells(scene, page, o.f);
+  const p = coarseCells(print, page, o.f);
+  const n = a.cols * a.rows;
+  const S = (c: number, ch: number) => a.cells[c * 3 + ch];
+  const P = (c: number, ch: number) => p.cells[c * 3 + ch];
   const ratios: number[] = [];
   for (let c = 0; c < n; c++) {
-    const s = scene.cells[c * 3] + scene.cells[c * 3 + 1] + scene.cells[c * 3 + 2];
-    if (s > 48) ratios.push((print.cells[c * 3] + print.cells[c * 3 + 1] + print.cells[c * 3 + 2]) / s);
+    const s = S(c, 0) + S(c, 1) + S(c, 2);
+    if (s > 48) ratios.push((P(c, 0) + P(c, 1) + P(c, 2)) / s);
   }
   if (ratios.length < n / 4) return null;
-  ratios.sort((a, b) => a - b);
-  const k = ratios[Math.floor(ratios.length / 2)];
-  if (k < DIM_RANGE.min || k > DIM_RANGE.max) return null;
-
-  const off = new Uint8Array(n);
+  ratios.sort((x, y) => x - y);
+  const k0 = ratios[Math.floor(ratios.length / 2)];
+  if (k0 < DIM_RANGE.min || k0 > DIM_RANGE.max) return null;
+  let fit = [0, 1, 2].map(() => ({ k: k0, b: 0 }));
+  const residual = (c: number) => Math.max(...[0, 1, 2].map((ch) => Math.abs(P(c, ch) - (S(c, ch) * fit[ch].k
+    + fit[ch].b))));
+  if (o.affine) {
+    for (const keep of [40, 20, 12]) {
+      const use: number[] = [];
+      for (let c = 0; c < n; c++) if (residual(c) <= keep) use.push(c);
+      if (use.length < n / 4) return null;
+      fit = [0, 1, 2].map((ch) => {
+        let sx = 0;
+        let sy = 0;
+        let sxx = 0;
+        let sxy = 0;
+        for (const c of use) {
+          sx += S(c, ch);
+          sy += P(c, ch);
+          sxx += S(c, ch) ** 2;
+          sxy += S(c, ch) * P(c, ch);
+        }
+        const m = use.length;
+        const den = m * sxx - sx * sx;
+        const k = den ? (m * sxy - sx * sy) / den : k0;
+        return { k, b: (sy - k * sx) / m };
+      });
+    }
+    if (fit.some((x) => x.k < DIM_RANGE.min || x.k > DIM_RANGE.max)) return null;
+  }
+  // The marks go back to the cells of the fingerprint, so the regions are in its pixels. A cell that did not change
+  // is not marked: the frame around the page may reach into its box (a button of the browser bar that changed).
+  const off = new Uint8Array(scene.cols * scene.rows);
+  const changed = (x: number, y: number) => {
+    const c = y * scene.cols + x;
+    return [0, 1, 2].some((ch) => Math.abs(print.cells[c * 3 + ch] - scene.cells[c * 3 + ch]) > CELL_SAME);
+  };
   let any = false;
   for (let c = 0; c < n; c++) {
-    for (let ch = 0; ch < 3; ch++) {
-      if (Math.abs(print.cells[c * 3 + ch] - scene.cells[c * 3 + ch] * k) > DIM_TOLERANCE) {
-        off[c] = 1;
+    if (residual(c) <= o.tol) continue;
+    const cx = page.x0 + (c % a.cols) * o.f;
+    const cy = page.y0 + Math.floor(c / a.cols) * o.f;
+    for (let y = cy; y <= Math.min(page.y1, cy + o.f - 1); y++) {
+      for (let x = cx; x <= Math.min(page.x1, cx + o.f - 1); x++) {
+        if (!changed(x, y)) continue;
+        off[y * scene.cols + x] = 1;
         any = true;
-        break;
       }
     }
   }
   if (!any) return null;
-  const regions = cellRegions(off, scene).sort((a, b) => b.w * b.h - a.w * a.h);
+  const regions = cellRegions(off, scene).sort((r, q) => q.w * q.h - r.w * r.h);
   const box = regions[0];
   const rest = regions.slice(1).reduce((s, r) => s + r.w * r.h, 0);
-  const frameArea = scene.width * scene.height;
-  if (rest > OUTSIDE_SLACK * frameArea || box.w * box.h > 0.9 * frameArea) return null;
-  return { box, k };
+  // A window as large as the page that changed is no window over a dimmed page.
+  const pageW = Math.min(scene.width, (page.x1 + 1) * CELL) - page.x0 * CELL;
+  const pageH = Math.min(scene.height, (page.y1 + 1) * CELL) - page.y0 * CELL;
+  if (rest > OUTSIDE_SLACK * scene.width * scene.height || box.w * box.h > 0.9 * pageW * pageH) return null;
+  return { box, dim: { k: fit.map((x) => x.k), b: fit.map((x) => x.b), tol: o.tol, blur: o.f > 1 } };
+}
+
+/**
+ * Find a window drawn inside the page by the dimming around it (card 19.29), at the resolution of the fingerprint.
+ *
+ * Only the box of what changed is compared: a frame around the page that stayed the same — the tabs and the address
+ * bar of a browser — is not the page. A page darkened by black is the scene times the median ratio of the cells; a
+ * backdrop of another colour, maybe blurring the page, is fitted per channel as `k × scene + b` and compared in cells
+ * of 16 px, where the blur of its text averages out. The cells that do not fit must make one region — its box is the
+ * window — and small spots elsewhere (a clock that also changed) are tolerated.
+ *
+ * @param scene - The fingerprint of the screen behind.
+ * @param print - The fingerprint of the frame.
+ * @returns The box in pixels and the dimming, or null when the frame is not a dimmed copy around one window.
+ */
+export function dimmedWindow(scene: Fingerprint, print: Fingerprint): { box: Rect; dim: Dimming } | null {
+  return dimmedBy(scene, print, { f: 1, tol: DIM_TOLERANCE, affine: false })
+    ?? dimmedBy(scene, print, { f: 2, tol: DIM_BLUR_TOLERANCE, affine: true });
 }
 
 /**
  * Bring the box of a dimmed window to its exact edges: near each side of the box, the first line of pixels that is not
- * the scene darkened by `k` is the window's edge.
+ * the dimmed scene is the window's edge. A blurred page is trusted only on its flat pixels, those whose neighbours in
+ * the scene have the same colour: the blur leaves them as they were.
  *
  * @param scene - The screen behind.
  * @param frame - The frame.
  * @param box - The box at the resolution of the fingerprint.
- * @param k - The share of brightness left.
+ * @param dim - How the page was dimmed.
  * @returns The window in pixels.
  */
-export function refineDimmed(scene: Pixels, frame: Pixels, box: Rect, k: number): Rect {
-  const fits = (x: number, y: number): boolean => {
-    const i = (y * frame.width + x) * 4;
-    for (let ch = 0; ch < 3; ch++) {
-      if (Math.abs(frame.data[i + ch] - scene.data[i + ch] * k) > DIM_TOLERANCE + 1) return false;
+export function refineDimmed(scene: Pixels, frame: Pixels, box: Rect, dim: Dimming): Rect {
+  const at = (x: number, y: number) => (y * frame.width + x) * 4;
+  const flat = (x: number, y: number): boolean => {
+    const i = at(x, y);
+    for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= frame.width || ny >= frame.height) continue;
+      const j = at(nx, ny);
+      for (let ch = 0; ch < 3; ch++) if (Math.abs(scene.data[i + ch] - scene.data[j + ch]) > 2) return false;
     }
     return true;
   };
-  // A line belongs to the dimmed page when nearly all its pixels across the box fit.
+  // Null: the pixel says nothing (text under the blur).
+  const fits = (x: number, y: number): boolean | null => {
+    if (dim.blur && !flat(x, y)) return null;
+    const i = at(x, y);
+    for (let ch = 0; ch < 3; ch++) {
+      if (Math.abs(frame.data[i + ch] - (scene.data[i + ch] * dim.k[ch] + dim.b[ch])) > dim.tol + 1) return false;
+    }
+    return true;
+  };
+  // A line belongs to the dimmed page when nearly all its pixels that say anything fit.
   const colDim = (x: number) => lineShare(box.y, box.y + box.h, (y) => fits(x, y)) >= 0.95;
   const rowDim = (y: number) => lineShare(box.x, box.x + box.w, (x) => fits(x, y)) >= 0.95;
   let x0 = Math.max(0, box.x - CELL);
@@ -762,15 +915,76 @@ export function refineDimmed(scene: Pixels, frame: Pixels, box: Rect, k: number)
   while (y0 < box.y + CELL && rowDim(y0)) y0++;
   let y1 = Math.min(frame.height, box.y + box.h + CELL);
   while (y1 > box.y + box.h - CELL && rowDim(y1 - 1)) y1--;
-  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  if (!dim.blur) return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  // Under a blurring backdrop the window's shadow does not fit the dimmed page either: the edge is the sharpest step
+  // from the darkened outside to the brighter window inside the band the shadow may take, along the whole side. A line
+  // inside the window (the border under its head) is darker than both its sides, so it is no such step.
+  const lum = (x: number, y: number) => {
+    const i = at(x, y);
+    return (frame.data[i] + frame.data[i + 1] + frame.data[i + 2]) / 3;
+  };
+  const step = (ox: number, oy: number, ix: number, iy: number) => lum(ix, iy) - lum(ox, oy);
+  const band = (len: number) => Math.min(SHADOW_BAND, Math.floor(len / 4));
+  const sharpest = (from: number, to: number, strength: (p: number) => number): number | null => {
+    let best: number | null = null;
+    let most = EDGE_STEP;
+    for (let q = from; q < to; q++) {
+      const s = strength(q);
+      if (s > most) {
+        most = s;
+        best = q;
+      }
+    }
+    return best;
+  };
+  const w = x1 - x0;
+  const h = y1 - y0;
+  // Each side: the line where the window begins, its outside one pixel before it. Only a side with the dimmed page
+  // beyond it has a shadow; a side at the edge of the page (the browser bar above, the frame's edge) stays.
+  const out = 4 * CELL;
+  const pageBeyond = {
+    left: x0 - out >= 0 && colDim(x0 - out),
+    right: x1 + out < frame.width && colDim(x1 + out),
+    top: y0 - out >= 0 && rowDim(y0 - out),
+    bottom: y1 + out < frame.height && rowDim(y1 + out),
+  };
+  const left = pageBeyond.left
+    ? sharpest(x0 + 1, x0 + band(w), (x) => mean(y0, y1, (y) => step(x - 1, y, x, y))) : null;
+  const right = pageBeyond.right
+    ? sharpest(x1 - band(w), x1 - 1, (x) => mean(y0, y1, (y) => step(x + 1, y, x, y))) : null;
+  const top = pageBeyond.top
+    ? sharpest(y0 + 1, y0 + band(h), (y) => mean(x0, x1, (x) => step(x, y - 1, x, y))) : null;
+  const bottom = pageBeyond.bottom
+    ? sharpest(y1 - band(h), y1 - 1, (y) => mean(x0, x1, (x) => step(x, y + 1, x, y))) : null;
+  const nx0 = left ?? x0;
+  const nx1 = right !== null ? right + 1 : x1;
+  const ny0 = top ?? y0;
+  const ny1 = bottom !== null ? bottom + 1 : y1;
+  return { x: nx0, y: ny0, w: nx1 - nx0, h: ny1 - ny0 };
 }
 
-/** The share of positions from `a` to `b` (exclusive) for which `test` holds. */
-function lineShare(a: number, b: number, test: (p: number) => boolean): number {
-  if (b <= a) return 1;
+/** The mean of a measure over positions from `a` to `b` (exclusive), every other one. */
+function mean(a: number, b: number, measure: (p: number) => number): number {
+  let sum = 0;
   let n = 0;
-  for (let p = a; p < b; p++) if (test(p)) n++;
-  return n / (b - a);
+  for (let p = a; p < b; p += 2) {
+    sum += measure(p);
+    n++;
+  }
+  return n ? sum / n : 0;
+}
+
+/** The share of positions from `a` to `b` (exclusive) for which `test` holds, of those it says anything about. */
+function lineShare(a: number, b: number, test: (p: number) => boolean | null): number {
+  let n = 0;
+  let m = 0;
+  for (let p = a; p < b; p++) {
+    const t = test(p);
+    if (t === null) continue;
+    m++;
+    if (t) n++;
+  }
+  return m ? n / m : 1;
 }
 
 /**
@@ -794,7 +1008,7 @@ export function fragmentRect(
   if (win) return { rect: win.rect, source: "window", window: win.kind };
   if (sameSize(scene.print, print)) {
     const dim = dimmedWindow(scene.print, print);
-    if (dim) return { rect: refineDimmed(scene.pixels, own, dim.box, dim.k), source: "dim" };
+    if (dim) return { rect: refineDimmed(scene.pixels, own, dim.box, dim.dim), source: "dim" };
     const d = difference(scene.print, print);
     if (d.bounds && d.share >= WIDE_DIFFERENCE) {
       const b = d.bounds;

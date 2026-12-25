@@ -16,8 +16,9 @@
  * - **Field place of a text series** (decision 13): the region that changed between the frame before the first
  *   character and the frame before the next action, brought to the field's edges by the same boundary search. A click
  *   right before the series, inside the region or no farther than 16 px from it, is the focus: it gives no zone and
- *   picks the region. No click, or a click away from every region — the largest region, or the nearest to the click;
- *   such a click stays a zone draft (card 19.18). With `--text` the typed string is the right value.
+ *   picks the region. No click, or a click away from every region — the largest region that kept its background (a
+ *   button the text enabled changes its fill, typing does not), or the nearest to the click; such a click stays a zone
+ *   draft (card 19.18). With `--text` the typed string is the right value.
  * - **Autocompletion** (decision 13, card 19.11): a region that appeared after the series outside the field place and
  *   is gone after the next click or key; a click into it chooses a value — no zone, a report line.
  *
@@ -562,13 +563,17 @@ async function fieldOf(
       missed = lastIdx;
     }
   } else {
-    region = [...d.regions].sort((a, b) => b.w * b.h - a.w * a.h)[0];
+    // Typing keeps the background of its field; a button the text enabled, or another restyle, changes its fill.
+    const bySize = [...d.regions].sort((a, b) => b.w * b.h - a.w * a.h);
+    region = bySize.find((r) => keepsBackground(before, after, r)) ?? bySize[0];
   }
 
   // The empty field on the frame before the typing gives the edges: searched from the focus click, else from the
   // middle of the region. An autocompletion right under the field joins the region; the field's own edges part them.
   const maxField = { w: before.width, h: BUTTON.h * MAX_BUTTONS * input.dpr };
-  const from = focus !== null && click ? { x: click.x, y: click.y } : centre(region);
+  // Without a click the search starts on the field's own background next to the middle, not on a character: a letter
+  // of the placeholder is a closed shape of its own.
+  const from = focus !== null && click ? { x: click.x, y: click.y } : onBackground(before, region);
   const edge = boundaryAround(before, from.x, from.y, maxField);
   const rect = edge && intersect(edge, region) ? edge : region;
 
@@ -619,6 +624,63 @@ async function fieldOf(
   const afterRole = input.roles.roles.get(afterId);
   const typing = suggestFrame === afterId || afterRole?.kind !== "candidate" ? [] : [afterId];
   return { draft, suggestClick, suggestFrame, typing };
+}
+
+/** The quantized colour of a pixel, 4 bits a channel. */
+function quantized(px: Pixels, x: number, y: number): number {
+  const i = (y * px.width + x) * 4;
+  return ((px.data[i] >> 4) << 8) | ((px.data[i + 1] >> 4) << 4) | (px.data[i + 2] >> 4);
+}
+
+/**
+ * The point a field's edges are searched from without a click: the pixel of the most common colour of the region
+ * nearest to its middle along its middle line, else the middle.
+ *
+ * @param px - The frame before the typing.
+ * @param r - The changed region.
+ * @returns The point.
+ */
+export function onBackground(px: Pixels, r: Rect): { x: number; y: number } {
+  const c = centre(r);
+  const bg = dominant(px, r);
+  for (let dx = 0; dx <= r.w / 2; dx++) {
+    for (const x of [c.x - dx, c.x + dx]) {
+      if (x >= 0 && x < px.width && quantized(px, x, c.y) === bg) return { x, y: c.y };
+    }
+  }
+  return c;
+}
+
+/** The most common colour of a rectangle of a frame, 4 bits a channel, every other pixel. */
+function dominant(px: Pixels, r: Rect): number {
+  const count = new Map<number, number>();
+  let best = -1;
+  let most = 0;
+  for (let y = r.y; y < Math.min(px.height, r.y + r.h); y += 2) {
+    for (let x = r.x; x < Math.min(px.width, r.x + r.w); x += 2) {
+      const c = quantized(px, x, y);
+      const n = (count.get(c) ?? 0) + 1;
+      count.set(c, n);
+      if (n > most) {
+        most = n;
+        best = c;
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * Whether a changed region kept its background: typed characters change the glyphs over the field's own colour, while
+ * a button the text enabled (or any restyle) changes its fill.
+ *
+ * @param before - The frame before the typing.
+ * @param after - The frame after it.
+ * @param r - The changed region.
+ * @returns True when its most common colour stayed the same.
+ */
+export function keepsBackground(before: Pixels, after: Pixels, r: Rect): boolean {
+  return dominant(before, r) === dominant(after, r);
 }
 
 /** The fragment of a frame when a rectangle lies inside its frame. */
