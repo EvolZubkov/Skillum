@@ -28,9 +28,15 @@
  * The device played is the result's `device`; a result that names a device the scenario has not
  * is not a result of this scenario.
  *
+ * Judging (step П4б). Whether the run judged its goal and with which overrides of the checks is the
+ * test's, not an input of the protocol: the caller passes them, as the live host did. Without them
+ * the replay reads `judged` from the posted result — or from its outcome, as an older result had no
+ * field — so a stored result replays as it was played.
+ *
  * Pure and framework-free.
  */
-import { createRun } from "./engine";
+import { createRun, type SimCheckOverrides } from "./engine";
+import { isJudgedResult } from "./goal";
 import type { FieldValue, SimEvent, SimResult } from "./contract";
 import type { RouteProgress } from "./routes";
 import type { ScenarioInput } from "./upgrade";
@@ -72,6 +78,13 @@ export interface ReplayObserver {
   onWrite?: (index: number, field: string, value: FieldValue, before: FieldValue | undefined) => void;
   /** The author's test run «from the selected scene»: the scene the replayed run enters first. */
   startScene?: string;
+  /**
+   * Step П4б (П4б-5): does the replayed run judge the goal — the test's decision. Absent — read from
+   * the posted result (`isJudgedResult`): its `judged`, or, in an older result, its outcome.
+   */
+  judged?: boolean;
+  /** Step П4б (П4б-8): the test's overrides of the goal checks the live run was judged with. */
+  checks?: SimCheckOverrides | null;
 }
 
 /**
@@ -96,8 +109,13 @@ export function replayRun(scenario: ScenarioInput | PlayableScenario, posted: un
   }
   let at = 0;
   const onWrite = observe?.onWrite;
+  const judged = typeof observe?.judged === "boolean"
+    ? observe.judged
+    : claimed && typeof claimed.outcome === "string" ? isJudgedResult(claimed as SimResult) : true;
   const run = createRun(play, {
     now: () => clock,
+    judged,
+    ...(observe?.checks ? { checks: observe.checks } : {}),
     ...(observe?.startScene !== undefined ? { startScene: observe.startScene } : {}),
     ...(onWrite ? { onWrite: (field: string, value: FieldValue, before: FieldValue | undefined) => onWrite(at, field, value, before) } : {}),
   });

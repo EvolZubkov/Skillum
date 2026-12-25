@@ -81,6 +81,7 @@ import { SCREENSHOT_ELEMENT_ID } from "./presets";
 import { checkSchema, type SchemaDoc } from "./schema-check";
 import { OLD_FORMAT_REASON, type ScenarioInput } from "./upgrade";
 import { playable } from "./variant";
+import { goalCheckId, scenarioHasGoal } from "./goal";
 
 /** What the server read from one image of the archive. */
 export interface ArchiveImage {
@@ -271,11 +272,9 @@ function checkShape(input: Obj, mode: ValidateOptions["mode"]): string[] {
       });
     }
   }
-  const control = input.kind === "control";
   errors.push(...checkSchema(doc, schema as unknown as SchemaDoc, {
     optionalItems: OPTIONAL_ITEMS,
     rules: {
-      "/allOf/0": control ? "У контрольного сценария нет проверок цели" : "У исследовательского сценария не бывает цели и операций",
       "field/allOf/0": "варианты (options) бывают только и обязательно у поля вида «Выбор»",
       "field/allOf/1": "fill и mask бывают только у текстового поля",
       "field/allOf/2": "«Неверный ввод — сбой» без верного значения недоступен",
@@ -340,10 +339,15 @@ class ModelCheck {
   private readonly consoles = new Map<string, ConsoleDef>();
   /** The console reaction being checked: `flag`, `arg`, `line` and `{{arg.…}}` read its command. */
   private cmd: ConsoleScope | null = null;
-  private readonly control: boolean;
+  /**
+   * Step П4б (П4б-4): the rules of the end follow whether the scenario has a goal, not its stored
+   * kind. With a goal a run is judged at its one final; without one it can only be observed, and
+   * its finales are what tells one run from another.
+   */
+  private readonly hasGoal: boolean;
 
   constructor(private readonly s: Scenario, private readonly options: ValidateOptions) {
-    this.control = s.kind === "control";
+    this.hasGoal = scenarioHasGoal(s);
   }
 
   run(): void {
@@ -374,7 +378,7 @@ class ModelCheck {
       const where: IssueWhere = { kind: "route", device: v.id, route: r.id };
       const walk = routeCost(play, r);
       if (walk.status === "none") {
-        this.err(this.control
+        this.err(this.hasGoal
           ? `Маршрут «${r.title}» не доходит до финала так, чтобы прошли все проверки цели — проверьте вехи, стрелки, ловушки и условия`
           : `Маршрут «${r.title}» не доходит до целевого финала — проверьте вехи, стрелки, ловушки и условия`, where);
       } else if (walk.status === "limit") {
@@ -562,9 +566,14 @@ class ModelCheck {
   /** Goal checks: only field values and operations. */
   private checkGoal(): void {
     if (!this.s.goal) return;
-    if (this.control && !this.s.goal.checks.length) this.err("Нет проверок цели", { kind: "goal" });
+    // A goal without checks is no goal (П4б-4): the scenario can only be observed, not an error.
+    const keys = new Set<string>();
     this.s.goal.checks.forEach((c, i) => this.within({ kind: "goalCheck", index: i }, () => {
       const what = `Проверка цели «${c.title || `№${i + 1}`}»`;
+      // The key a test overrides the check by (П4б-9): two checks under one key would share it.
+      const key = goalCheckId(c, i);
+      if (keys.has(key)) this.err(`${what}: ключ ${key} уже есть у другой проверки`);
+      keys.add(key);
       this.checkWhen(c.when, "goal", what, null);
     }));
   }
@@ -1005,10 +1014,8 @@ class ModelCheck {
         if (!this.operations.has(e.operation)) this.err(`${what}: операции «${e.operation}» нет`);
       } else if ("finish" in e) {
         ended = true;
-        if (this.control && (e.finish.finale !== undefined || e.finish.target !== undefined)) {
-          this.err(`${what}: финал с названием бывает только у исследовательского сценария`);
-        }
-        if (!this.control && !e.finish.finale?.trim()) this.err(`${what}: у финала исследовательского сценария нет названия`);
+        // П4б-4: a named finale is allowed in any scenario; without a goal it is required — it is what tells runs apart.
+        if (!this.hasGoal && !e.finish.finale?.trim()) this.err(`${what}: у финала сценария без цели нет названия`);
         graph.finish(sceneId);
       } else if ("fail" in e) {
         ended = true;
@@ -1019,13 +1026,13 @@ class ModelCheck {
     }
   }
 
-  /** The end of a run: one finale scene in a control scenario, and no dead ends (decisions 86, 97). */
+  /** The end of a run: one finale scene in a scenario with a goal, and no dead ends (decisions 86, 97). */
   private checkEnds(v: Variant, scenes: Map<string, Scene>, graph: SceneGraph): void {
     const device = `Устройство «${v.title}»`;
     const finishes = [...graph.finishScenes];
     if (finishes.length === 0) {
-      if (this.control || this.s.settings?.finishButton === false) this.err(`${device}: нет реакции «Завершить прогон»`);
-    } else if (this.control) {
+      if (this.hasGoal || this.s.settings?.finishButton === false) this.err(`${device}: нет реакции «Завершить прогон»`);
+    } else if (this.hasGoal) {
       if (finishes.length > 1) {
         this.err(`${device}: реакции «Завершить прогон» стоят на разных сценах ${finishes.map((id) => sceneName(scenes.get(id)!)).join(", ")} — другая точка завершения — это другой сценарий`);
       }
@@ -1612,10 +1619,8 @@ class ModelCheck {
         else this.checkConsoleEffect(e, target, what);
       } else if ("finish" in e) {
         ended = true;
-        if (this.control && (e.finish.finale !== undefined || e.finish.target !== undefined)) {
-          this.err(`${what}: финал с названием бывает только у исследовательского сценария`);
-        }
-        if (!this.control && !e.finish.finale?.trim()) this.err(`${what}: у финала исследовательского сценария нет названия`);
+        // П4б-4: a named finale is allowed in any scenario; without a goal it is required — it is what tells runs apart.
+        if (!this.hasGoal && !e.finish.finale?.trim()) this.err(`${what}: у финала сценария без цели нет названия`);
       } else if ("fail" in e) {
         ended = true;
         if (!e.fail.error?.trim()) this.warn(`${what}: «Провал» без названия ошибки неразличим в аналитике`);

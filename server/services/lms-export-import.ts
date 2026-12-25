@@ -15,6 +15,8 @@ import { sql } from "drizzle-orm";
 import { decodeLearnerResponse, decodeResultShare } from "@shared/lms-export/response-codec";
 import { hasBlanks, isMeasurementOnly, isSimulation } from "@shared/questions/question-type";
 import { scenarioOf } from "@shared/sim/upgrade";
+import { isJudgedResult, scenarioHasGoal } from "@shared/sim/goal";
+import { judgesRun } from "@shared/sim/grade";
 import type { InsertScormAnswer } from "@shared/schema";
 import { importedSimAnswer } from "./sim/imported-run";
 import { optimumForQuestion } from "./sim/optimum-cache";
@@ -849,6 +851,12 @@ export async function runImport(
           );
           if (run.rejected) simProtocolsRejected += 1;
           const full = ratio >= 1;
+          // Шаг П4б (П4б-11): прогон, который не судил цель, нейтрален — по самому прогону, а у строки
+          // шагов без протокола — по решению теста и наличию цели у сценария.
+          const sim = scoring?.kind === "simulation" ? scoring : null;
+          const unjudged = run.answer !== null && typeof run.answer === "object"
+            ? !isJudgedResult(run.answer)
+            : scenario !== null && !judgesRun({ hasGoal: scenarioHasGoal(scenario) }, sim);
           return [{
             id: randomUUID(),
             attemptId: id,
@@ -857,10 +865,10 @@ export async function runImport(
             questionType: q.type,
             topicId: q.topicId,
             userAnswerJson: answerColumn(run.answer),
-            result: full ? "correct" : "incorrect",
-            isCorrect: full,
-            points: ratio,
-            maxPoints: 1,
+            result: unjudged ? "neutral" : full ? "correct" : "incorrect",
+            isCorrect: unjudged ? null : full,
+            points: unjudged ? null : ratio,
+            maxPoints: unjudged ? null : 1,
             correctAnswerJson: null,
             latencyMs: a.latencyMs,
             answeredAt: row.finishedAt,

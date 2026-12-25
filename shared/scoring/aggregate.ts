@@ -62,8 +62,9 @@ export interface AggregateQuestion {
   type: QuestionType;
   correct: CorrectData;
   /**
-   * Step П4: the question content, read only to tell a research scenario (not graded, like a scale
-   * without a key) from a control one. Absent — a scenario is graded, as before П4.
+   * Step П4: the question content, read only to tell a scenario without a goal (not graded, like a
+   * scale without a key, step П4б) from one with a goal. Absent — a scenario is graded, as before П4.
+   * The test's own decision (`graded: false`, a simulation) comes in `scoring`.
    */
   data?: unknown;
   scoring?: QuestionScoring | null;

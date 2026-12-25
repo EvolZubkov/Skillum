@@ -4,7 +4,7 @@
  *
  * - The scenario (cards 8.1, 8.2): «Название», «Задание участнику», «Система» and «Язык системы»; «Время» — the norm
  *   and the limit as «м:сс»; «Участнику» — the hints after steps without progress, the three counters and, in a
- *   research scenario, «Кнопка „Я закончил“» (card 8.3); «Стоимость действий» and «Эффективность» — the threshold
+ *   «Кнопка „Я закончил“» of any scenario (card 8.3, step П4б); «Стоимость действий» and «Эффективность» — the threshold
  *   with what it means in steps against the optimum of the routes (plan Э7, task 3).
  * - An operation (card 8.13): «Название», «Идентификатор» (every reference follows it), «Где отмечается» — the events
  *   with «Отметить операцию», «В условиях цели», «Удалить операцию» (with references — the dialog of card 8.16).
@@ -41,7 +41,7 @@ const STALLS_DESC =
 
 /** The hint of «Кнопка „Я закончил“» (card 8.3). */
 const DONE_DESC =
-  "Кнопка на панели плеера: участник сам заявляет, что задание выполнено, — прогон завершается с исходом «Закончил сам». Выключена — прогон кончается только финалом, лимитом времени или «Выйти досрочно»";
+  "Кнопка на панели плеера, когда тест использует сценарий как симуляцию: участник сам заявляет, что задание выполнено, — прогон завершается с исходом «Закончил сам». В оцениваемом прогоне кнопки нет: конец прогона решают проверки цели. Выключена — прогон кончается финалом, лимитом времени или «Выйти досрочно»";
 
 /**
  * The hint of «Порог эффективности» (card 8.2): with the optimum of the routes the threshold reads as a cost.
@@ -128,7 +128,6 @@ export function ScenarioPanel(p: ScenarioPanelProps) {
   };
   const counter = (key: "actions" | "errors" | "idle", on: boolean) =>
     apply("Счётчик участника", (d) => setSettings(d, { counters: { ...counters, [key]: on || undefined } }));
-  const research = s.kind === "research";
   const opened = p.openCosts ? ["costs"] : [];
   return (
     <>
@@ -200,15 +199,14 @@ export function ScenarioPanel(p: ScenarioPanelProps) {
               disabled={!routes && counters.idle !== true}
               onChange={(e) => counter("idle", e.target.checked)}
             />
-            {research && (
-              <Switch
-                size="s"
-                label="Кнопка «Я закончил»"
-                description={DONE_DESC}
-                checked={st.finishButton !== false}
-                onChange={(e) => apply("Кнопка «Я закончил»", (d) => setSettings(d, { finishButton: e.target.checked ? undefined : false }))}
-              />
-            )}
+            {/* Step П4б (decisions П4б-6, П4б-13): any scenario — the test decides whether its run is graded. */}
+            <Switch
+              size="s"
+              label="Кнопка «Я закончил»"
+              description={DONE_DESC}
+              checked={st.finishButton !== false}
+              onChange={(e) => apply("Кнопка «Я закончил»", (d) => setSettings(d, { finishButton: e.target.checked ? undefined : false }))}
+            />
           </div>
         </AccordionItem>
         <AccordionItem value="costs" title="Стоимость действий">

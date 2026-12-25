@@ -20,7 +20,8 @@
  * теста подменил бы его. Оси и маршрут нужны разбору прохождения и аналитике.
  */
 import { replayRun } from "@shared/sim/replay";
-import { gradeSimRun, type BakedOptimum, type SimScoringInput } from "@shared/sim/grade";
+import { gradeSimRun, judgesRun, type BakedOptimum, type SimScoringInput } from "@shared/sim/grade";
+import { scenarioHasGoal } from "@shared/sim/goal";
 import { decodeProtocol } from "@shared/sim/protocol-codec";
 import type { SimResult } from "@shared/sim/contract";
 import type { ScenarioInput } from "@shared/sim/upgrade";
@@ -62,7 +63,12 @@ export function importedSimAnswer(
 
   let replayed: SimResult;
   try {
-    replayed = replayRun(scenario, { events: decoded.events }).result;
+    // Шаг П4б: суд цели и переопределения проверок — решение теста, протокол их не несёт.
+    const sim = scoring ?? null;
+    replayed = replayRun(scenario, { events: decoded.events }, {
+      judged: judgesRun({ hasGoal: scenarioHasGoal(scenario) }, sim),
+      ...(sim?.checks ? { checks: sim.checks } : {}),
+    }).result;
   } catch {
     return { answer: steps, restored: false, rejected: true };
   }

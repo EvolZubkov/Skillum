@@ -35,14 +35,16 @@ import {
 } from "@skillum/ui-kit";
 
 import { resolveEffectiveScoring } from "@shared/scoring/effective-scoring";
-import { isDeliverable, isResearchScenario, isSimulation, type DeliveryMode } from "@shared/questions/question-type";
+import { isDeliverable, isSimulation, type DeliveryMode } from "@shared/questions/question-type";
+import { scenarioHasGoal } from "@shared/sim/goal";
+import { scenarioOf } from "@shared/sim/upgrade";
 import { questionLabel } from "@shared/questions/question-label";
 import { resolveSimScoring, type SimScoringLevel } from "@shared/sim/scoring";
 import type { Question, SimScoringSettings } from "@shared/schema";
 import type { ScenarioItemDraft, TestEditorModel } from "../test-editor.types";
 import { compositionEntries } from "./composition-items";
 import { SimPartialSwitch, SimPenaltiesTable } from "./sim-penalties";
-import { SIM_ACCURACY_KEYS, SIM_ACCURACY_NOTE, SimAccuracyHead, SimAxesTestSettings, SimModelSwitch } from "./sim-axes";
+import { SIM_ACCURACY_KEYS, SIM_ACCURACY_NOTE, SimAccuracyHead, SimAxesTestSettings, SimGradedSwitch, SimModelSwitch } from "./sim-axes";
 import {
   makeQuestionOverride,
   overridesScoring,
@@ -83,8 +85,10 @@ const KIND_LABEL: Record<string, string> = {
   // «Сценарий в ИС» (Э5а, П4): сценарий оценивается штрафами прогона или по осям.
   simulation: "Штрафы",
   simulationAxes: "По осям",
-  // Исследовательский сценарий в балл не входит (П4-18).
+  // Сценарий без цели в балл не входит (П4-18, П4б-12).
   research: "Не оценивается",
+  // Шаг П4б (П4б-12): тест использует сценарий как симуляцию.
+  simulationOnly: "Как симуляция",
 };
 
 /**
@@ -264,12 +268,24 @@ export function ScoringSection({ model, testId, updateModel, readOnly }: Scoring
   /** Штрафы уровнем выше для окна вопроса-сценария: тест, а где он молчит — система. */
   const simTestLevel = resolveSimScoring(model.scoring.simDefaults ?? null, null);
   const simAxes = simTestLevel.model === "axes";
-  /** Подпись «Цены ответа» вопроса-сценария: модель по цепочке, у исследовательского — «Не оценивается». */
+  /**
+   * Подпись «Цены ответа» вопроса-сценария: модель по цепочке; у сценария без цели — «Не оценивается», у
+   * сценария, который тест использует как симуляцию, — «Как симуляция» (шаг П4б, эскизы 4.4 и 4.11).
+   */
   const simulationKindLabel = (q: QuestionRow, own: unknown): string | null => {
     if (!isSimulation(q.type)) return null;
-    if (isResearchScenario(q)) return KIND_LABEL.research;
+    if (simUngraded(q, own) === "noGoal") return KIND_LABEL.research;
+    if (simUngraded(q, own) === "simulation") return KIND_LABEL.simulationOnly;
     const level = own && typeof own === "object" && (own as { kind?: unknown }).kind === "simulation" ? (own as SimScoringLevel) : null;
     return resolveSimScoring(model.scoring.simDefaults ?? null, level).model === "axes" ? KIND_LABEL.simulationAxes : KIND_LABEL.simulation;
+  };
+  /** Почему вопрос-сценарий не оценивается в этом тесте: нет цели, как симуляция; `null` — оценивается. */
+  const simUngraded = (q: QuestionRow, own: unknown): "noGoal" | "simulation" | null => {
+    if (!isSimulation(q.type)) return null;
+    const scenario = scenarioOf(q.dataJson);
+    if (scenario && !scenarioHasGoal(scenario)) return "noGoal";
+    const level = own && typeof own === "object" && (own as { kind?: unknown }).kind === "simulation" ? (own as SimScoringLevel) : null;
+    return resolveSimScoring(model.scoring.simDefaults ?? null, level).graded ? null : "simulation";
   };
   const setSimDefaults = (patch: SimScoringSettings) =>
     updateModel((m) => ({
@@ -309,6 +325,11 @@ export function ScoringSection({ model, testId, updateModel, readOnly }: Scoring
           <div className="tb-qscoring__price">
             <span className="tb-qscoring__price-lbl">Оценка сценариев по умолчанию</span>
           </div>
+          <SimGradedSwitch
+            value={simTestLevel.graded}
+            onChange={(graded) => setSimDefaults({ graded })}
+            disabled={readOnly}
+          />
           <SimModelSwitch
             value={simTestLevel.model}
             onChange={(next) => setSimDefaults({ model: next })}
@@ -445,7 +466,8 @@ export function ScoringSection({ model, testId, updateModel, readOnly }: Scoring
                     const qType = q.type as QuestionType;
                     const TypeIcon = TYPE_ICON[qType] ?? CircleDot;
                     const cellTitle = "Настроено в тесте";
-                    const research = isSimulation(q.type) && isResearchScenario(q);
+                    // Шаг П4б: сценарий, который тест не оценивает (нет цели или «как симуляция»), баллов не приносит.
+                    const research = simUngraded(q, override?.scoringJson ?? null) !== null;
                     const openModal = () =>
                       setModalState({
                         question: q,

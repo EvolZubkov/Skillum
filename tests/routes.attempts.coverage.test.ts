@@ -25,6 +25,7 @@ const { storageMock } = vi.hoisted(() => ({
     getTopics: vi.fn().mockResolvedValue([]), getQuestionsByTopic: vi.fn(),
     // «Оценивает ли тест хоть что-нибудь» для обложки списка (пусто = нет).
     getGradingTraitsByTopics: vi.fn().mockResolvedValue([]),
+    getSimGradedOverrides: vi.fn().mockResolvedValue([]),
     getQuestionsByIds: vi.fn(), getTopicCourses: vi.fn().mockResolvedValue([]),
     getTopicEvents: vi.fn().mockResolvedValue([]),
     getAssignedTestsForUser: vi.fn(),
@@ -205,6 +206,29 @@ describe("GET /learner/tests — branches", () => {
     ]);
     const res = await asLearner(request(app).get("/api/learner/tests"));
     expect(res.body[0].hasGradedContent).toBe(true);
+  });
+
+  it("П4б-15: сценарий, который тест использует как симуляцию, не делает тест оценивающим", async () => {
+    storageMock.getAssignedTestsForUser.mockResolvedValue([dbTest]);
+    storageMock.getTopics.mockResolvedValue([{ id: "t1", name: "СЭД" }]);
+    storageMock.getTestSections.mockResolvedValue([{ topicId: "t1", drawCount: 1 }]);
+    storageMock.getAttemptsByUserAndTest.mockResolvedValue([]);
+    const withGoal = { scenario: { goal: { checks: [{}] } } };
+    storageMock.getGradingTraitsByTopics.mockResolvedValue([
+      { id: "s1", topicId: "t1", type: "simulation", correctJson: {}, dataJson: withGoal },
+      { id: "s2", topicId: "t1", type: "simulation", correctJson: {}, dataJson: { scenario: { goal: { checks: [] } } } },
+    ]);
+    storageMock.getSimGradedOverrides.mockResolvedValue([{ testId: "test1", questionId: null, graded: false }]);
+    const off = await asLearner(request(app).get("/api/learner/tests"));
+    expect(off.body[0].hasGradedContent).toBe(false);
+    // The question's own decision wins over the test's default.
+    storageMock.getSimGradedOverrides.mockResolvedValue([
+      { testId: "test1", questionId: null, graded: false },
+      { testId: "test1", questionId: "s1", graded: true },
+    ]);
+    const on = await asLearner(request(app).get("/api/learner/tests"));
+    expect(on.body[0].hasGradedContent).toBe(true);
+    storageMock.getSimGradedOverrides.mockResolvedValue([]);
   });
 
   it("returns 500 when the store throws", async () => {

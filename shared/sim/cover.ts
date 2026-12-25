@@ -16,7 +16,7 @@
 import { unplayableReason, type ScenarioInput } from "./upgrade";
 import { playable, type PlayableScenario } from "./variant";
 import type { SimPenalties } from "./scoring";
-import type { SimScoringInput } from "./grade";
+import { judgesRun, type SimScoringInput } from "./grade";
 
 /** What the cover says about the run of this question. */
 export type SimCoverState = "fresh" | "done" | "exited" | "timeout";
@@ -157,6 +157,9 @@ function duration(seconds: number): string {
   return `${minutes} мин ${rest} с`;
 }
 
+/** The line of the rules of a run that is not graded, with «Я закончил» on (П4б-7; sim-scenario-learner.html, 3.8). */
+export const SIM_DECLARE_LINE = "Когда закончите, нажмите «Я закончил» на панели.";
+
 /** The last line of the rules in the full profile (sim-scenario-learner.html, 3.9). */
 export const SIM_RECORDED_LINE = "Ваши действия в задании записываются для анализа.";
 
@@ -171,8 +174,10 @@ export const SIM_RECORDED_LINE = "Ваши действия в задании з
  * and give the time norm when time counts. No step numbers: the limit depends on the route and would
  * give the key away.
  *
- * Step П4 (decision 2; sim-scenario-learner.html, 3.8): a research scenario is not graded — no line about
- * the score, the hint costs nothing and an early exit is not «counted as not done».
+ * Step П4б (П4б-7, П4б-14; sim-scenario-learner.html, 3.8): a run the test does not grade — the test uses
+ * the scenario as a simulation (`scoring.graded === false`) or the scenario has no goal — has no line
+ * about the score, the hint costs nothing, an early exit is not «counted as not done», and, when
+ * «Я закончил» is on, a line says how to finish.
  *
  * Steps П2 and П5 (PLAN_sim_trace.md, П2-10; sim-scenario-learner.html, 3.9): in the full profile — the web, or a
  * package with telemetry — the player writes the trace, and the last line says so. No separate consent.
@@ -205,7 +210,9 @@ export function simRules(
     items.push(`На задание отводится ${duration(limit)}. Таймер — на панели над окном системы; когда время выйдет, задание завершится.`);
   }
   const byAxes = scoring?.model === "axes";
-  if (penalties && play.kind === "control") {
+  // П4б-2: the run is judged when the test grades it and the scenario has a goal.
+  const graded = judgesRun(play, scoring);
+  if (penalties && graded) {
     const hasConsole = (play.consoles?.length ?? 0) > 0;
     const words = (key: keyof SimPenalties, text: string) => (key === "blocked" && hasConsole ? BLOCKED_WITH_CONSOLE : text);
     if (byAxes) items.push(...axesRules(play, penalties, scoring, words));
@@ -217,14 +224,14 @@ export function simRules(
       }
     }
   }
-  // Step П4 (decision 2; sim-scenario-learner.html, 3.8): a research scenario is not graded, so its rules
-  // say nothing about the score or about a run being counted.
-  const graded = play.kind !== "research";
+  // A run that is not graded: the rules say nothing about the score or about a run being counted.
   if (settings.hints?.enabled !== false) {
     const after = settings.hints?.afterStalls ?? 3;
     const hintCosts = graded && penalties ? penalties.hint > 0 : false;
     items.push(`После ${after} ${plural(after, "лишнего шага", "лишних шагов", "лишних шагов")} подряд появится подсказка.${hintCosts ? " Подсказка тоже снижает балл." : ""}`);
   }
+  // П4б-6, П4б-7: «Я закончил» is open only in a run that is not graded.
+  if (!graded && settings.finishButton !== false) items.push(SIM_DECLARE_LINE);
   items.push(graded
     ? "Выйти досрочно можно кнопкой на панели. Задание тогда будет засчитано как невыполненное."
     : "Выйти досрочно можно кнопкой на панели.");

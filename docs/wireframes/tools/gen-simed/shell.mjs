@@ -46,7 +46,7 @@ const errWord = (n) => {
  * @returns {string}
  */
 export function header(o = {}) {
-  const { sub = 'Контрольный · Монитор WUXGA · 16 сцен', mode = 'scene', err = 0, warn = 2, empty, save = 'ok', runGo = 'run', menu, runMenu, devices = DEVICES.slice(0, 1), devicesOpen, noCanvas, compact, over = [], moreOpen, moreView = {} } = o;
+  const { sub = 'Монитор WUXGA · 16 сцен', mode = 'scene', err = 0, warn = 2, empty, save = 'ok', runGo = 'run', menu, runMenu, devices = DEVICES.slice(0, 1), devicesOpen, noCanvas, compact, over = [], moreOpen, moreView = {} } = o;
   // The device to run on: a select right of «Тестовый прогон», in every state with that button; the button just runs
   // (owner, 2026-10-18). With one device the select shows it and offers nothing else.
   // In a narrow window the select of the device becomes an icon button with the same list (owner, 2026-12-22).
@@ -326,11 +326,11 @@ export function tree(o = {}) {
   const goalOps = o.goalOps ?? [];
   const inGoal = (id) => goalOps.includes(id) || SC.goal.checks.some((c) => c.operation === id);
   const opKids = empty ? '' : OPERATIONS.map((x) => node({ label: x.title, icon: 'list-checks', meta: inGoal(x.id) ? 'в цели' : 'не задействована', sel: sel.kind === 'operation' && sel.id === x.id })).join('');
-  const operations = o.research ? '' : node({ label: 'Операции', icon: 'list-checks', meta: String(empty ? 0 : OPERATIONS.length), open: sel.kind === 'operation', kids: opKids, cls: noPlace });
+  const operations = node({ label: 'Операции', icon: 'list-checks', meta: String(empty || o.research ? 0 : OPERATIONS.length), open: sel.kind === 'operation', kids: o.research ? '' : opKids, cls: noPlace });
   // A goal check is a condition over fields and operations (decision 86): named after its field or operation.
   const checkKids = empty ? '' : SC.goal.checks.map((c) => node({ label: checkName(c), icon: 'circle-check', meta: `${c.critical ? 'критичная · ' : ''}вес ${c.weight}`, sel: sel.kind === 'check' && sel.id === checkKey(c) })).join('');
   // With neither fields nor operations a goal check has nothing to name: «+» is unavailable and says why (owner, 2026-12-13).
-  const goal = o.research ? '' : node({ label: 'Цель', icon: 'target', meta: `проверок ${empty ? 0 : SC.goal.checks.length + goalOps.length}`, open: sel.kind === 'check' || sel.kind === 'goal', sel: sel.kind === 'goal', canAdd: true, addOff: empty && sel.kind === 'goal' ? 'Сначала добавьте поле или операцию: условию проверки нужно, что проверять' : undefined, kids: checkKids, cls: noPlace });
+  const goal = node({ label: 'Цель', icon: 'target', meta: `проверок ${empty || o.research ? 0 : SC.goal.checks.length + goalOps.length}`, open: sel.kind === 'check' || sel.kind === 'goal', sel: sel.kind === 'goal', canAdd: true, addOff: empty && sel.kind === 'goal' ? 'Сначала добавьте поле или операцию: условию проверки нужно, что проверять' : undefined, kids: checkKids, cls: noPlace });
   // «Вид информационной системы» (decision 48): the look inside the frame and the scenario's fonts, one node of the common part.
   const look = node({ label: 'Вид информационной системы', icon: 'palette', meta: empty ? '' : 'Golos Text', sel: sel.kind === 'look', go: sel.kind === 'look' || o.place ? undefined : 'look', cls: noPlace });
   const deviceKids = devs.map((d) => node({ label: d.title, icon: d.icon, meta: d.size, sel: sel.kind === 'device' && sel.id === d.id })).join('');

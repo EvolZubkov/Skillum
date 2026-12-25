@@ -322,6 +322,9 @@ export const simScoringSettingsSchema = z.object({
     })
     .optional(),
   minEfficiency: z.number().gt(0).max(1).nullable().optional(),
+  // Шаг П4б (П4б-1): решение теста — оценивать прогон или использовать сценарий как симуляцию.
+  // Нет поля — решает уровень выше; система — оценивать.
+  graded: z.boolean().optional(),
 });
 export type SimScoringSettings = z.infer<typeof simScoringSettingsSchema>;
 
@@ -340,7 +343,14 @@ export const questionScoringSchema = z.discriminatedUnion("kind", [
   // «Сценарий в ИС»: штрафы вопроса-сценария в этом тесте. Хранится в переопределении вопроса
   // (`test_question_scoring.scoring_json`); полностью разрешённое значение того же вида кладёт в
   // вопрос контекст оценки — его читают подсчёт веба и пакет.
-  simScoringSettingsSchema.extend({ kind: z.literal("simulation") }),
+  // Шаг П4б (П4б-8): переопределения веса и критичности проверок цели — только у вопроса в тесте,
+  // по ключу проверки (`goal.checks[].id` или `check-N`).
+  simScoringSettingsSchema.extend({
+    kind: z.literal("simulation"),
+    checks: z
+      .record(z.string(), z.object({ weight: z.number().positive().optional(), critical: z.boolean().optional() }))
+      .optional(),
+  }),
 ]);
 
 export type ScoringCondition = z.infer<typeof scoringConditionSchema>;

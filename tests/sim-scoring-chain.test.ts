@@ -29,7 +29,20 @@ describe("слияние уровней", () => {
       countPartial: true,
       axes: { efficiency: true, time: false },
       minEfficiency: null,
+      graded: true,
     });
+  });
+
+  it("П4б: «оценивать» — с ближайшего уровня, система — да; проверки — только с вопроса, без мусора", () => {
+    expect(resolveSimScoring({ graded: false }, null).graded).toBe(false);
+    expect(resolveSimScoring({ graded: false }, { graded: true }).graded).toBe(true);
+    expect(resolveSimScoring(null, { graded: false }).graded).toBe(false);
+    const r = resolveSimScoring(
+      { checks: { t: { weight: 5 } } } as never,
+      { checks: { a: { weight: 3 }, b: { critical: false }, c: { weight: -1 }, d: {} } as never },
+    );
+    expect(r.checks).toEqual({ a: { weight: 3 }, b: { critical: false } });
+    expect(resolveSimScoring(null, null)).not.toHaveProperty("checks");
   });
 
   it("каждый штраф — с ближайшего уровня, который его задал", () => {
@@ -106,6 +119,7 @@ describe("контекст оценки теста", () => {
       countPartial: false,
       axes: { efficiency: true, time: false },
       minEfficiency: null,
+      graded: true,
     });
     expect(eff.source.scoring).toBe("override");
   });

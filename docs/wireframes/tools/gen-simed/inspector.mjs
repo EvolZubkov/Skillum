@@ -34,8 +34,11 @@ const READERS = {
  */
 export const HINT_STALLS = ff('Подсказка после шагов без продвижения подряд', inp('3', { label: 'Подсказка после шагов без продвижения подряд', w: 'var(--wf-size-72)' }), { desc: 'Шаг без продвижения — действие, которое не засчитало веху маршрута: промах, лишний шаг, отказ системы, уход с маршрута. Tab и прокрутка не считаются. Счётчик сбрасывают пройденная веха и закрытая подсказка' });
 
-/** The «Я закончил» button of a research scenario, with what it does (owner, 2026-12-12). */
-export const DONE_BUTTON = sw('Кнопка «Я закончил»', true, { desc: 'Кнопка на панели плеера: участник сам заявляет, что задание выполнено, — прогон завершается с исходом «Закончил сам». Выключена — прогон кончается только финалом, лимитом времени или «Выйти досрочно»' });
+/**
+ * The «Я закончил» button, with what it does (owner, 2026-12-12; plan P4b, decision P4b-6): any scenario has the switch,
+ * the player shows the button only in a run the test does not grade.
+ */
+export const DONE_BUTTON = sw('Кнопка «Я закончил»', true, { desc: 'Кнопка на панели плеера, когда тест использует сценарий как симуляцию: участник сам заявляет, что задание выполнено, — прогон завершается с исходом «Закончил сам». В оцениваемом прогоне кнопки нет: конец прогона решают проверки цели. Выключена — прогон кончается финалом, лимитом времени или «Выйти досрочно»' });
 
 const faultSwitch = (has, on) => sw('Неверный ввод — сбой', has && on, { dis: !has, desc: has ? 'Неверное значение при фиксации — сбой: штраф точности, шаг без продвижения. Выключен — значение судят только проверка цели, вехи и ветки' : 'Нужно верное значение' });
 
@@ -43,8 +46,9 @@ const faultSwitch = (has, on) => sw('Неверный ввод — сбой', ha
 const two = (a, b) => `<div class="ou-formgroup ou-formgroup--two" style="grid-template-columns:repeat(2,minmax(0,1fr));--ou-select-min-width:0">${a}${b}</div>`;
 
 /**
- * Scenario root: task, kind and the settings sections.
- * @param {{research?: boolean, open?: string}} [o] open: which settings section is expanded
+ * Scenario root: task and the settings sections. There is no kind of scenario (plan P4b, decision P4b-13): whether a run
+ * is graded is decided by the test.
+ * @param {{open?: string}} [o] open: which settings section is expanded
  * @returns {string}
  */
 export function scenarioPanel(o = {}) {
@@ -52,7 +56,7 @@ export function scenarioPanel(o = {}) {
   const costs = [['Клик', '1'], ['Двойной клик', '1'], ['Правый клик', '1'], ['Наведение', '0,5'], ['Перетаскивание', '1,5'], ['Клавиши, Enter на зоне', '0,5'], ['Шаг фокуса', '0,5'], ['Фиксация поля', '1']];
   const time = two(ff('Норма', inp('2:30', { label: 'Норма времени' })), ff('Лимит', inp('5:00', { label: 'Лимит', ph: 'без лимита' })));
   const all = o.open === 'all';
-  const learner = col(`${sw('Подсказки, если застрял', true)}${HINT_STALLS}${sw('Счётчик действий', false, { desc: 'Участник видит число принятых действий' })}${sw('Счётчик ошибок', false, { desc: 'Отказы системы и неверные значения. Клик мимо зон — не ошибка, он в лишних шагах' })}${sw('Счётчик лишних шагов', false, { desc: 'Шаги без продвижения: промахи, действия без вехи, возврат на пройденную веху, закрытие меню. Без маршрутов недоступен' })}${o.research ? DONE_BUTTON : ''}`, 1);
+  const learner = col(`${sw('Подсказки, если застрял', true)}${HINT_STALLS}${sw('Счётчик действий', false, { desc: 'Участник видит число принятых действий' })}${sw('Счётчик ошибок', false, { desc: 'Отказы системы и неверные значения. Клик мимо зон — не ошибка, он в лишних шагах' })}${sw('Счётчик лишних шагов', false, { desc: 'Шаги без продвижения: промахи, действия без вехи, возврат на пройденную веху, закрытие меню. Без маршрутов недоступен' })}${DONE_BUTTON}`, 1);
   // The pass threshold of the «Эффективность» axis (owner, 2026-12-12; v2-design, «Порог прохождения по эффективности»):
   // the author sets a share, the editor reads it as a cost against the optimum of the routes.
   const efficiency = ff('Порог эффективности', inp('0,7', { label: 'Порог эффективности', ph: 'нет', w: 'var(--wf-size-100)' }), { desc: 'Прогон с эффективностью ниже порога не засчитывается в тесте. Оптимум сейчас 10,5 шага: при пороге 0,7 — не дороже 15 шагов. Пусто — порога нет' });
@@ -60,7 +64,6 @@ export function scenarioPanel(o = {}) {
   return `${phead('Сценарий', 'Регистрация входящего письма')}
 ${ff('Название', inp('Регистрация входящего письма', { label: 'Название' }))}
 ${ff('Задание участнику', area('Зарегистрируйте входящее письмо от ООО «Ромашка» с номером ВХ-1183 и темой «Запрос коммерческого предложения», исполнитель — Петрова.', { label: 'Задание', rows: 4 }))}
-${ff('Вид сценария', seg(['Контрольный', { label: 'Исследовательский', go: o.research ? undefined : 'scenario-kind' }], o.research ? 1 : 0, { stretch: true, label: 'Вид' }))}
 ${two(ff('Система', inp('СЭД', { label: 'Система', ph: 'название системы' }), { desc: 'Видна в сводке сценария в вопросе' }), ff('Язык системы', sel('Русский', ['Русский', 'English'], { label: 'Язык системы' })))}
 ${acc(`${accItem('Время', time, { open: all || o.open === 'time' })}${accItem('Участнику', learner, { open: all || o.open === 'learner' })}${accItem('Стоимость действий', costGrid, { open: all || o.open === 'cost' })}${accItem('Эффективность', efficiency, { open: all || o.open === 'efficiency' })}`)}`;
 }

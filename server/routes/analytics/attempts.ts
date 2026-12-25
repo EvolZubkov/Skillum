@@ -20,6 +20,8 @@ import {
   type MeasureCatalogue,
 } from "./helpers";
 import { isMeasurementOnly } from "@shared/questions/question-type";
+import { isJudgedResult } from "@shared/sim/goal";
+import { isGradedRun } from "@shared/sim/scoring";
 import { plainPromptOf } from "@shared/questions/prompt-format";
 import { sendAttemptProtocol } from "../../services/analytics/attempt-protocol";
 
@@ -226,7 +228,9 @@ export async function loadWebAttemptDetail(req: Request, attemptId: string): Pro
         // reads this to drop the tick and the points from the row — «0/1 ✗» is not a
         // low score on such a question, it is a verdict it cannot carry. Resolved
         // here and not in the client: the rule belongs to the question model.
-        measurementOnly: isMeasurementOnly(question),
+        // Шаг П4б: и сценарий, который этот тест не оценивает (`graded: false`), и прогон без суда цели.
+        measurementOnly: isMeasurementOnly({ ...question, scoring: effective.scoring ?? null })
+          || (question.type === "simulation" && isGradedRun(userAnswer) && !isJudgedResult(userAnswer as never)),
         earnedPoints: ratio * effective.points,
         possiblePoints: effective.points,
         difficulty: scoring.difficultyOf(question),

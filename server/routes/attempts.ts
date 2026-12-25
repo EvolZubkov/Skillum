@@ -424,7 +424,8 @@ async function resolveSectionConditions(
     for (const id of vs.questionIds ?? []) {
       const q = byId.get(id);
       // A measurement-only question brings no points to the grader, so none here either.
-      if (q && !isMeasurementOnly(q)) possiblePoints += scoring.resolve(q).points;
+      // Шаг П4б: сценарий, который тест использует как симуляцию, баллов не приносит (`graded: false`).
+      if (q && !isMeasurementOnly({ ...q, scoring: scoring.resolve(q).scoring ?? null })) possiblePoints += scoring.resolve(q).points;
     }
     out[vs.topicId] = {
       passRule: resolveTopicRule(section?.topicPassRuleJson ?? null, overall, { formId: vs.formId ?? null }),
@@ -842,20 +843,28 @@ router.get("/learner/tests", requirePermission("attempts.self.read"), async (req
     // Does each test GRADE at all? The start screen drops «проходной балл» when it
     // does not (a measurement method — see `shared/template/start-state`). Resolved
     // for the whole list in ONE query over the topics it draws from, since the answer
-    // is a property of the content, not of the learner's attempts.
-    const gradedTopics = new Set<string>();
+    // is a property of the content, not of the learner's attempts — plus, since step
+    // П4б (П4б-15), one query over the tests' decisions «оценивать ли сценарий»: a test
+    // that uses its scenarios as simulations grades nothing through them.
     const listedTopicIds = Array.from(
       new Set(testsWithSections.flatMap((t) => t.sections.map((s) => s.topicId))),
     );
-    for (const q of await storage.getGradingTraitsByTopics(listedTopicIds)) {
-      if (!isMeasurementOnly(q)) gradedTopics.add(q.topicId);
-    }
-
+    const traits = await storage.getGradingTraitsByTopics(listedTopicIds);
+    const decisions = await storage.getSimGradedOverrides(testsWithSections.map((t) => t.id));
+    const testDefault = new Map(decisions.filter((d) => d.questionId === null).map((d) => [d.testId, d.graded]));
+    const questionDecision = new Map(decisions.filter((d) => d.questionId !== null).map((d) => [`${d.testId}:${d.questionId}`, d.graded]));
+    /** Is the question graded in this test: by content, and for a scenario — by the test's chain. */
+    const gradedIn = (testId: string, q: (typeof traits)[number]): boolean => {
+      if (isMeasurementOnly(q)) return false;
+      if (!isSimulation(q.type)) return true;
+      const graded = questionDecision.get(`${testId}:${q.id}`) ?? testDefault.get(testId) ?? true;
+      return graded;
+    };
     res.json(
-      testsWithSections.map((t) => ({
-        ...t,
-        hasGradedContent: t.sections.some((s) => gradedTopics.has(s.topicId)),
-      })),
+      testsWithSections.map((t) => {
+        const topics = new Set(t.sections.map((s) => s.topicId));
+        return { ...t, hasGradedContent: traits.some((q) => topics.has(q.topicId) && gradedIn(t.id, q)) };
+      }),
     );
   } catch (error) {
     logger.error("Get learner tests error: " + (error as Error).message);

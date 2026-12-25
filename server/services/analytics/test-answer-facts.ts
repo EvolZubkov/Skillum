@@ -72,6 +72,11 @@ export interface TestAnswerFacts {
    * «цена 1» у опросного пункта читалась бы как вклад в результат, которого нет.
    */
   pointsOf: (question: Question) => number | null;
+  /**
+   * Неоцениваемое задание В ЭТОМ ТЕСТЕ: измерительное по своей модели либо сценарий, который тест
+   * не оценивает (шаг П4б, П4б-11: разряд вопроса — по текущей цепочке оценки теста).
+   */
+  measurementOnly: (question: Question) => boolean;
 }
 
 /**
@@ -104,6 +109,9 @@ export async function loadTestAnswerFacts(
   ]);
 
   const questionById = new Map(questions.map(q => [q.id, q]));
+  /** Шаг П4б: признак читает разрешённую оценку вопроса в этом тесте — решение теста о сценарии. */
+  const measurementOnly = (question: Question): boolean =>
+    isMeasurementOnly({ ...question, scoring: scoring.resolve(question).scoring ?? null });
   const overallRule = resolveOverallRule(test?.overallPassRuleJson);
   const topicRules = new Map(sections.map(section => [
     section.topicId,
@@ -142,6 +150,7 @@ export async function loadTestAnswerFacts(
     subtopicGate: test?.breakdownGateEnabled === true,
     sectionTopicIds: [...new Set(sections.map(section => section.topicId))],
     difficultyOf: question => scoring.difficultyOf(question),
-    pointsOf: question => (isMeasurementOnly(question) ? null : scoring.resolve(question).points),
+    pointsOf: question => (measurementOnly(question) ? null : scoring.resolve(question).points),
+    measurementOnly,
   };
 }

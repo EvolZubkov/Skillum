@@ -101,6 +101,45 @@ export function SimModelSwitch({
   );
 }
 
+/** Пояснения «Прогон сценария» уровня теста (эскизы 4.4 и 4.11). */
+const SIM_GRADED_DESC = {
+  graded: "Прогон входит в балл и вердикт теста по модели ниже. Сценарий без цели тест только наблюдает.",
+  simulation: "Прогон не входит в балл и вердикт теста: проверки цели не запускаются, прогон кончается финалом, кнопкой «Я закончил», выходом или по времени. Модель, оси, порог и штрафы ниже действуют у сценариев, которым оценка возвращена в их окне «Оценка вопроса в тесте».",
+} as const;
+
+/**
+ * Шаг П4б (П4б-12; эскизы 4.4 и 4.11): «Прогон сценария» теста — оценивать сценарии или использовать их как
+ * симуляцию. Первым в блоке «Оценка сценариев по умолчанию»: модель, оси, порог и штрафы под ним остаются
+ * видимыми — вопрос может вернуть себе «Оценивать» и унаследует их.
+ */
+export function SimGradedSwitch({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: boolean;
+  onChange: (next: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="ou-formfield">
+      <label className="ou-formfield__lbl" id="sim-graded-lbl">Прогон сценария</label>
+      <SegmentedControl<"graded" | "simulation">
+        size="s"
+        value={value ? "graded" : "simulation"}
+        aria-labelledby="sim-graded-lbl"
+        items={[
+          { value: "graded", label: "Оценивать", disabled },
+          { value: "simulation", label: "Использовать как симуляцию", disabled },
+        ]}
+        onChange={(next) => onChange(next === "graded")}
+        data-testid="sim-graded-switch"
+      />
+      <div className="ou-formfield__desc">{SIM_GRADED_DESC[value ? "graded" : "simulation"]}</div>
+    </div>
+  );
+}
+
 /**
  * Оси и порог теста в модели по осям (эскиз 4.4): переключатели «Эффективность пути» и «Время выполнения», «Порог
  * эффективности по умолчанию». С выключенной эффективностью порог не действует (решение П4-21), поле недоступно.

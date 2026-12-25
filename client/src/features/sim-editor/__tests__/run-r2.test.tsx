@@ -100,8 +100,9 @@ describe("итог прогона Р2", { timeout: 60_000 }, () => {
 
   it("исследовательский итог: финал, эффективность, потерянность, входы в сцены рядом с числом сцен лучшего пути", () => {
     const s = exampleE1();
-    const r = { ...play(s, toolbar), finale: { scene: "done", title: "Зарегистрировал документ", target: true } };
-    const view = { ...playable(s, r.device), kind: "research" as const };
+    // Step П4б: the run did not judge its goal — the result says so, the scenario's kind is not read.
+    const r = { ...play(s, toolbar), outcome: "finale" as const, judged: false, finale: { scene: "done", title: "Зарегистрировал документ", target: true } };
+    const view = playable(s, r.device);
     const facts: RunFacts = {
       analysis: { cost: 14, optimum: 10.5, route: { id: "toolbar", title: "Кнопка «+ Создать»", rating: 1, cost: 11 }, efficiency: 0.79, lostness: 0.19, belowThreshold: false },
       entered: 12,

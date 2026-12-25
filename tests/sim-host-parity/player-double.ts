@@ -17,9 +17,13 @@
  * Шаг П4: результат, как у настоящего плеера (`gradedResult` в `shared/sim/player.ts`), оценивается
  * тем, с чем хост смонтировал плеер, — разрешённой оценкой и запечённым оптимумом. Без этого пакет
  * получил бы прогон без осей и оценил бы его иначе, чем веб, где оси считает сервер.
+ *
+ * Шаг П4б: прогон, как у настоящего плеера, судится по решению теста из той же оценки — `runOptions`
+ * отдаёт, судит ли прогон цель и с какими переопределениями проверок, а движок строит результат с ними.
  */
 import type { SimResult } from "@shared/sim/contract";
-import { gradeSimRun, type BakedOptimum, type SimScoringInput } from "@shared/sim/grade";
+import { gradeSimRun, judgesRun, type BakedOptimum, type SimScoringInput } from "@shared/sim/grade";
+import { scenarioHasGoal, type SimCheckOverrides } from "@shared/sim/goal";
 
 /** How a host mounted the player — level L5 of the snapshot. */
 export interface PlayerMount {
@@ -35,7 +39,8 @@ ull. */
 
 interface Mounted {
   options: {
-    scenario?: { settings?: { limitSeconds?: number } };
+    scenario?: { settings?: { limitSeconds?: number }; goal?: { checks?: unknown[] } };
+    judged?: boolean;
     scoring?: SimScoringInput | null;
     optimum?: BakedOptimum | null;
     onFinish?: (r: SimResult) => void;
@@ -87,6 +92,19 @@ export class PlayerDouble {
   /** Whether a run is mounted and waiting for the test's command. */
   get active(): boolean {
     return this.current !== null && !this.current.destroyed;
+  }
+
+  /**
+   * How the real player would run the mounted scenario (step П4б): whether the goal is judged — the host's own
+   * `judged`, else the test's decision in `scoring`, and never without a goal — and the overrides of the checks.
+   */
+  runOptions(): { judged: boolean; checks?: SimCheckOverrides } {
+    if (!this.current) throw new Error("player double: nothing mounted");
+    const { scenario, scoring, judged } = this.current.options;
+    const hasGoal = !!scenario && scenarioHasGoal(scenario as Parameters<typeof scenarioHasGoal>[0]);
+    const decided = (judged ?? judgesRun({ hasGoal }, scoring ?? null)) && hasGoal;
+    const checks = scoring?.checks;
+    return { judged: decided, ...(checks ? { checks } : {}) };
   }
 
   /** The run ends with `result` (the player's `onFinish`); the result dialog stays open. */

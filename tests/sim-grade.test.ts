@@ -10,7 +10,7 @@ import { describe, it, expect } from "vitest";
 import { bakeOptimum, gradeSimRun, isSimAxes, simulationScore } from "@shared/sim/grade";
 import { resolveSimScoring, simulationRatio } from "@shared/sim/scoring";
 import type { Scenario } from "@shared/sim/contract";
-import { playRun, REFERENCE_SCENARIO } from "./helpers/sim-runs";
+import { playResearchRun, playRun, REFERENCE_SCENARIO, researchScenario } from "./helpers/sim-runs";
 
 const S = REFERENCE_SCENARIO;
 const AXES = resolveSimScoring({ model: "axes" }, null, S.settings);
@@ -118,9 +118,13 @@ describe("оценка штрафами и без оценки", () => {
     expect(simulationScore(null, PENALTIES)).toBe(0);
   });
 
-  it("исследовательский сценарий осей не получает", () => {
-    const research = { ...S, kind: "research" } as Scenario;
-    expect(gradeSimRun(research, playRun("success"), AXES).axes).toBeUndefined();
+  it("прогон без суда цели осей не получает (шаг П4б): сценарий без цели и симуляция", () => {
+    expect(gradeSimRun(researchScenario(), playResearchRun("finale"), AXES).axes).toBeUndefined();
+    const simulated = playRun("success");
+    expect(gradeSimRun(S, { ...simulated, judged: false, outcome: "finale" }, AXES).axes).toBeUndefined();
+    // A stored result without `judged` is read by its outcome: a finale was not judged.
+    const { judged: _absent, ...old } = playResearchRun("finale");
+    expect(gradeSimRun(researchScenario(), old, AXES).axes).toBeUndefined();
   });
 
   it("непрочитанный сценарий оставляет результат как есть", () => {

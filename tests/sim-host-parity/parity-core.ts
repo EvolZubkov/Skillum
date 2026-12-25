@@ -77,7 +77,7 @@ function packageDriver(host: PackageHost, player: PlayerDouble, key: (i: any) =>
           return;
         case "sim": {
           if (!player.active) return; // the host did not launch the player: reported as L5 by `play`
-          const r = playRun(step.run, EXAMPLE_SCENARIO);
+          const r = playRun(step.run, EXAMPLE_SCENARIO, player.runOptions(), step.expect);
           player.finish(r);
           await host.idle();
           player.close(r);
@@ -127,7 +127,7 @@ function webDriver(web: WebHost, player: PlayerDouble, key: (i: any) => string):
           return;
         case "sim": {
           if (!player.active) return; // the host did not launch the player: reported as L5 by `play`
-          const r = playRun(step.run, EXAMPLE_SCENARIO);
+          const r = playRun(step.run, EXAMPLE_SCENARIO, player.runOptions(), step.expect);
           await web.act(() => player.finish(r));
           await web.act(() => player.close(r));
           return;

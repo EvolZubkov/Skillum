@@ -39,15 +39,16 @@ export function scenesWord(n: number): string {
 }
 
 /**
- * The right end of the status bar: «Контрольный · Монитор WUXGA · 4 сцены», «… · сцен нет».
+ * The right end of the status bar: «Монитор WUXGA · 4 сцены», «… · сцен нет»; a scenario without a goal leads with
+ * «Без цели» — a test can only observe its run (step П4б, decision П4б-13).
  *
- * @param kind - The kind of the scenario.
+ * @param hasGoal - Whether the scenario has a goal.
  * @param device - The device of the selection.
  * @param scenes - Scenes of that device.
  * @returns The line.
  */
-export function scenarioSummary(kind: "control" | "research", device: string, scenes: number): string {
-  return [kind === "control" ? "Контрольный" : "Исследовательский", device, scenes ? scenesWord(scenes) : "сцен нет"].join(" · ");
+export function scenarioSummary(hasGoal: boolean, device: string, scenes: number): string {
+  return [...(hasGoal ? [] : ["Без цели"]), device, scenes ? scenesWord(scenes) : "сцен нет"].join(" · ");
 }
 
 /** Props of {@link Dock}. */

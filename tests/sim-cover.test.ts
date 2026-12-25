@@ -97,25 +97,42 @@ describe("окно правил", () => {
   });
 });
 
-describe("окно правил исследовательского сценария (шаг П4, эскиз 3.8)", () => {
-  const research = { ...scenario, kind: "research", settings: { limitSeconds: 300, hints: { enabled: true, afterStalls: 3 } } } as Scenario;
+describe("окно правил задания без оценки (шаг П4б, эскиз 3.8)", () => {
+  const settings = { limitSeconds: 300, hints: { enabled: true, afterStalls: 3 } };
+  // A stored research file: no goal, its stored kind is not read.
+  const noGoal = (() => {
+    const s = { ...scenario, kind: "research", settings } as Scenario;
+    delete s.goal;
+    return s;
+  })();
+  const withGoal = { ...scenario, settings } as Scenario;
   const penalties = { ...DEFAULT_SIM_PENALTIES, miss: 0.02, wrongValue: 0.1, blocked: 0.02, detour: 0.02, trap: 0.15, hint: 0.05 };
+  const simulation = (level: Record<string, unknown> = {}) => resolveSimScoring({ graded: false, ...level }, null, null);
+  const expected = [
+    "Задание откроется на весь экран. Выполните действия в окне системы так, как делаете это в работе.",
+    "На задание отводится 5 минут. Таймер — на панели над окном системы; когда время выйдет, задание завершится.",
+    "После 3 лишних шагов подряд появится подсказка.",
+    "Когда закончите, нажмите «Я закончил» на панели.",
+    "Выйти досрочно можно кнопкой на панели.",
+  ];
 
-  it("ни слова о балле и засчитывании — ровно четыре строки эскиза, при любой модели", () => {
-    const expected = [
-      "Задание откроется на весь экран. Выполните действия в окне системы так, как делаете это в работе.",
-      "На задание отводится 5 минут. Таймер — на панели над окном системы; когда время выйдет, задание завершится.",
-      "После 3 лишних шагов подряд появится подсказка.",
-      "Выйти досрочно можно кнопкой на панели.",
-    ];
-    expect(simRules(research, penalties).items).toEqual(expected);
-    expect(simRules(research, penalties, resolveSimScoring({ model: "axes" }, null, null)).items).toEqual(expected);
+  it("сценарий без цели и симуляция — одни строки эскиза: ни слова о балле, строка о «Я закончил», при любой модели", () => {
+    expect(simRules(noGoal, penalties).items).toEqual(expected);
+    expect(simRules(noGoal, penalties, resolveSimScoring({ model: "axes" }, null, null)).items).toEqual(expected);
+    expect(simRules(withGoal, penalties, simulation()).items).toEqual(expected);
+    expect(simRules(withGoal, penalties, simulation({ model: "axes" })).items).toEqual(expected);
   });
 
-  it("контрольный сценарий говорит о цене подсказки и о засчитывании, как раньше", () => {
-    const items = simRules({ ...research, kind: "control" } as Scenario, penalties).items;
+  it("«Я закончил» выключен автором — строки о нём нет", () => {
+    const off = { ...withGoal, settings: { ...settings, finishButton: false } } as Scenario;
+    expect(simRules(off, penalties, simulation()).items).toEqual(expected.filter((line) => !line.includes("Я закончил")));
+  });
+
+  it("тест оценивает сценарий с целью — о цене подсказки и о засчитывании, как раньше, без «Я закончил»", () => {
+    const items = simRules(withGoal, penalties, resolveSimScoring({ graded: true }, null, null)).items;
     expect(items).toContain("После 3 лишних шагов подряд появится подсказка. Подсказка тоже снижает балл.");
     expect(items.at(-1)).toBe("Выйти досрочно можно кнопкой на панели. Задание тогда будет засчитано как невыполненное.");
+    expect(items.some((line) => line.includes("Я закончил"))).toBe(false);
   });
 });
 

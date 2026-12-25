@@ -16,7 +16,8 @@
  * поднимается выше импортов), а сюда приходит уже подменённое хранилище.
  */
 import { randomUUID } from "node:crypto";
-import { topics, questions, users, testAssignments } from "@shared/schema";
+import { topics, questions, users, testAssignments, testQuestionScoring } from "@shared/schema";
+import type { SimCheckOverrides } from "@shared/sim/goal";
 import type { Scenario } from "@shared/sim/contract";
 import type { Harness } from "../it/db-harness";
 import { SCROLL_SCENARIO } from "../helpers/sim-runs";
@@ -65,6 +66,10 @@ export interface FixtureOptions {
   topicLast?: boolean;
   /** Own time limit of scenario item 1, minutes; its section clock then bounds the run. */
   scenarioTimeLimitMinutes?: number;
+  /** Step П4б: `false` — the test uses its scenarios as simulations («Прогон сценария»). Default: graded. */
+  simGraded?: boolean;
+  /** Step П4б: the overrides of the goal checks of scenario question 1 in this test. */
+  simChecks?: SimCheckOverrides;
   /**
    * Topic A asks for MORE questions than its bank holds (3 of 2, not «all»): the configured draw and
    * the delivered count part ways — what the hub card shows then is Г1.
@@ -147,7 +152,11 @@ export async function createRouterTest(h: Harness, options: FixtureOptions = {},
       overallPassRuleJson: { type: "percent", value: 50 },
       allowAnswerChange: options.allowAnswerChange ?? false,
       showSectionResults: options.showSectionResults ?? true,
-      simScoringJson: { model: options.simModel ?? "penalties", countPartial: options.countPartial ?? true },
+      simScoringJson: {
+        model: options.simModel ?? "penalties",
+        countPartial: options.countPartial ?? true,
+        ...(options.simGraded === false ? { graded: false } : {}),
+      },
       flowPolicyJson: {
         mode: "router_by_topics",
         router: {
@@ -182,6 +191,13 @@ export async function createRouterTest(h: Harness, options: FixtureOptions = {},
     ],
   });
   await ensureRouterPage(created.id);
+  if (options.simChecks) {
+    await h.db.insert(testQuestionScoring).values({
+      testId: created.id,
+      questionId: SIM_Q1,
+      scoringJson: { kind: "simulation", checks: options.simChecks },
+    } as never);
+  }
   // The learner's list (and so the web start screen) shows only assigned tests.
   await h.db.insert(testAssignments).values({
     id: randomUUID(),

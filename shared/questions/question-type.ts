@@ -149,22 +149,39 @@ export interface TypedQuestion {
   correct?: unknown;
   /**
    * The question content — `dataJson` on the server, `data` in the baked payload. Read only for a
-   * scenario, whose kind lives there (step П4: a research scenario is not graded).
+   * scenario: whether it has a goal (step П4б: a scenario without one is not graded).
    */
   dataJson?: unknown;
   data?: unknown;
+  /**
+   * The resolved scoring of the question IN A TEST — the shape the scoring context resolves and the
+   * package bakes. Read only for a scenario: `graded: false` — the test uses it as a simulation
+   * (step П4б, П4б-1). Absent — the question is read as graded, unless its scenario has no goal.
+   */
+  scoring?: unknown;
 }
 
 /**
- * «Сценарий в ИС»: a RESEARCH scenario (decision 2) — its result is the route and the finale the
- * participant reached, not a share of a price. The kind lives in the scenario of the question
- * content; a question whose content is not at hand reads as a control one and is graded, as before
- * step П4.
+ * «Сценарий в ИС»: a scenario question the test does NOT grade (step П4б, П4б-10) — its result is
+ * the route and the finale the participant reached, not a share of a price. Two ways in:
+ *
+ * - the scenario has no goal (no goal checks in the question content) — there is nothing to judge
+ *   a run by, the test can only observe it; a stored research file is such a scenario;
+ * - the test uses the scenario as a simulation — `graded: false` in the resolved scoring of the
+ *   question in the test.
+ *
+ * A question whose content is not at hand, or whose content has no scenario, reads as graded, as
+ * before step П4. The stored `kind` of a scenario is not read (П4б-3).
  */
-export function isResearchScenario(question: TypedQuestion): boolean {
+export function isUngradedScenario(question: TypedQuestion): boolean {
   if (!isSimulation(question.type)) return false;
-  const content = (question.data ?? question.dataJson) as { scenario?: { kind?: unknown } } | null | undefined;
-  return content?.scenario?.kind === "research";
+  const scoring = question.scoring as { kind?: unknown; graded?: unknown } | null | undefined;
+  if (scoring && scoring.kind === "simulation" && scoring.graded === false) return true;
+  const content = (question.data ?? question.dataJson) as { scenario?: unknown } | null | undefined;
+  const scenario = content?.scenario;
+  if (typeof scenario !== "object" || scenario === null) return false;
+  const checks = (scenario as { goal?: { checks?: unknown } | null }).goal?.checks;
+  return !Array.isArray(checks) || checks.length === 0;
 }
 
 /**
@@ -183,8 +200,9 @@ export function isResearchScenario(question: TypedQuestion): boolean {
  */
 export function isMeasurementOnly(question: TypedQuestion): boolean {
   if (distributesBudget(question.type)) return true;
-  // Шаг П4 (решение 2): исследовательский сценарий в балл и вердикт не входит, как шкала без эталона.
-  if (isResearchScenario(question)) return true;
+  // Шаг П4б (П4б-10): сценарий, который тест не оценивает (нет цели или «как симуляция»), в балл и
+  // вердикт не входит, как шкала без эталона.
+  if (isUngradedScenario(question)) return true;
   // PRD-57 §5.3: развёрнутый ответ не приносит баллов, пока его никто не проверил. В
   // ЗНАМЕНАТЕЛЬ он не идёт по той же причине; отличается он исходом — «ждёт проверки»
   // вместо «не требует оценки» (FR-35), и это различие живёт в агрегате.

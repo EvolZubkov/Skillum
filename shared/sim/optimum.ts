@@ -8,8 +8,8 @@
  * through the scenes, so it chooses from what the author declared. No routes — no optimum.
  *
  * `C(r)` is the cheapest walk from the start to the device finale that passes every milestone of
- * the route in the order its arrows allow and ends with every goal check passed (a research
- * scenario — at a target finale). The search is Dijkstra over run STATES: the scene, the
+ * the route in the order its arrows allow and ends with every goal check passed (a scenario
+ * without a goal — at a target finale). The search is Dijkstra over run STATES: the scene, the
  * visibility of elements, zones and field places, the values of fields, the operations marked and
  * where the route stands (`stepRoute` of `./routes` — the very function the live recogniser
  * uses, so the search and the run cannot disagree). So conditions of branches are honoured
@@ -542,10 +542,13 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
     return r.kind !== "out";
   };
 
-  /** The finale: every milestone passed, and every goal check (research — a target finale). */
+  /**
+   * The finale: every milestone passed, and every goal check; a scenario without a goal — a target
+   * finale (step П4б: the optimum follows the goal, not the stored kind).
+   */
   const finale = (s: State, target: boolean | undefined): Verdict => {
     if (!route.milestones.every((m) => s.route.passed.includes(m.id))) return "dead";
-    if (play.kind === "research") return target === true ? "target" : "dead";
+    if (!play.hasGoal) return target === true ? "target" : "dead";
     const st = cond(s);
     return (play.goal?.checks ?? []).every((c) => holds(c.when, st)) ? "target" : "dead";
   };

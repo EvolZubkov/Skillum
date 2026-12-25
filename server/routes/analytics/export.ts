@@ -48,7 +48,6 @@ import {
   ATTEMPT_PICK_OPTION_LABEL,
   DEFAULT_ATTEMPT_PICK,
 } from "@shared/analytics/attempt-pick";
-import { isMeasurementOnly } from "@shared/questions/question-type";
 import { loadScoringConfig } from "../../services/scoring-config";
 import {
   computeAnswerContributions,
@@ -672,7 +671,8 @@ router.post("/export/excel", requirePermission("analytics.export"), async (req: 
           const q = entry.data.questionById.get(stat.questionId);
           // Измерительный вопрос не проверяется: «0 правильных» было бы вердиктом там, где
           // его нет. Число ОТВЕТОВ остаётся — оно настоящее.
-          const graded = stat.graded > 0 && !(q && isMeasurementOnly(q)) && stat.correctPercent !== null;
+          // Шаг П4б: признак — с оценкой ЭТОГО теста (сценарий «как симуляция» не оценивается).
+          const graded = stat.graded > 0 && !(q && entry.data.measurementOnly(q)) && stat.correctPercent !== null;
           const dataJson = q?.dataJson as any;
           const correctJson = q?.correctJson as any;
           testRows.push({

@@ -21,10 +21,20 @@ import {
   tests, testSections, testScenarios, testSnapshots, attempts,
   adaptiveTopicSettings, adaptiveLevels, adaptiveLevelLinks,
   testAssignments, testAccessGrants, questions, questionMeasurements, contentPages,
-  assignmentAccessTokens, analyticsSlices, questionExposure, testPublicLinks,
+  assignmentAccessTokens, analyticsSlices, questionExposure, testPublicLinks, testQuestionScoring,
   type Test, type TestPublicLink, type InsertTest, type TestSection, type TestScenario, type TestSnapshot,
 } from "@shared/schema";
 import { countTestLmsTrail, purgeTestLmsData, type DbTx, type TestLmsTrailCounts } from "./scorm-repository";
+
+/**
+ * Step П4б (П4б-15): one decision «оценивать ли сценарий» of a test — its default (`questionId: null`)
+ * or the override of one of its questions.
+ */
+export interface SimGradedOverride {
+  testId: string;
+  questionId: string | null;
+  graded: boolean;
+}
 
 /** What deleting a test takes with it (PRD-15 FR-07a): web attempts plus the LMS trail. */
 export interface TestDeleteImpact extends TestLmsTrailCounts {
@@ -230,6 +240,36 @@ export class TestsRepository {
   async getTest(id: string): Promise<Test | undefined> {
     const [row] = await db.select().from(tests).where(eq(tests.id, id));
     return row ? mapLegacyTest(row) : undefined;
+  }
+
+  /**
+   * Step П4б (П4б-15): the decisions «оценивать ли сценарий» of the given tests, for the learner's
+   * list in two small queries — only the `graded` flag is read out of the jsonb, and only rows that set it.
+   */
+  async getSimGradedOverrides(testIds: string[]): Promise<SimGradedOverride[]> {
+    if (testIds.length === 0) return [];
+    const [defaults, overrides] = await Promise.all([
+      db
+        .select({ testId: tests.id, graded: sql<string | null>`${tests.simScoringJson} ->> 'graded'` })
+        .from(tests)
+        .where(and(inArray(tests.id, testIds), sql`jsonb_typeof(${tests.simScoringJson} -> 'graded') = 'boolean'`)),
+      db
+        .select({
+          testId: testQuestionScoring.testId,
+          questionId: testQuestionScoring.questionId,
+          graded: sql<string | null>`${testQuestionScoring.scoringJson} ->> 'graded'`,
+        })
+        .from(testQuestionScoring)
+        .where(and(
+          inArray(testQuestionScoring.testId, testIds),
+          sql`${testQuestionScoring.scoringJson} ->> 'kind' = 'simulation'`,
+          sql`jsonb_typeof(${testQuestionScoring.scoringJson} -> 'graded') = 'boolean'`,
+        )),
+    ]);
+    return [
+      ...defaults.map((row) => ({ testId: row.testId, questionId: null, graded: row.graded === "true" })),
+      ...overrides.map((row) => ({ testId: row.testId, questionId: row.questionId, graded: row.graded === "true" })),
+    ];
   }
 
   /** The public link of a test, if one is enabled. */

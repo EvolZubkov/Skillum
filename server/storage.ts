@@ -43,7 +43,7 @@ import {
 import { ScenarioDraftsRepository, type ScenarioDraftSave } from "./storage/scenario-drafts-repository";
 import { AttemptsRepository } from "./storage/attempts-repository";
 import { ScalesVariablesRepository } from "./storage/scales-variables-repository";
-import { TestsRepository, type TestUsageRef, type TestDeleteImpact } from "./storage/tests-repository";
+import { TestsRepository, type TestUsageRef, type TestDeleteImpact, type SimGradedOverride } from "./storage/tests-repository";
 import { ContentPagesRepository, type ContentPageBinding } from "./storage/content-pages-repository";
 import { AssignmentsRepository } from "./storage/assignments-repository";
 import { FoldersRepository } from "./storage/folders-repository";
@@ -318,7 +318,13 @@ export interface IStorage {
   /** Question type + answer key of the given topics — input of `isMeasurementOnly`. */
   getGradingTraitsByTopics(
     topicIds: string[],
-  ): Promise<Array<{ topicId: string; type: string; correctJson: unknown; dataJson: unknown }>>;
+  ): Promise<Array<{ id: string; topicId: string; type: string; correctJson: unknown; dataJson: unknown }>>;
+  /**
+   * Step П4б (П4б-15): the tests' decisions «оценивать ли сценарий» — the default of each test
+   * (`questionId: null`, `tests.sim_scoring_json`) and the overrides of its questions
+   * (`test_question_scoring.scoring_json` of kind `simulation`); only rows that set `graded`.
+   */
+  getSimGradedOverrides(testIds: string[]): Promise<SimGradedOverride[]>;
   getQuestion(id: string): Promise<Question | undefined>;
   getQuestionsByIds(ids: string[]): Promise<Question[]>;
   createQuestion(question: InsertQuestion): Promise<Question>;
@@ -1156,8 +1162,12 @@ export class DatabaseStorage implements IStorage {
 
   getGradingTraitsByTopics(
     topicIds: string[],
-  ): Promise<Array<{ topicId: string; type: string; correctJson: unknown; dataJson: unknown }>> {
+  ): Promise<Array<{ id: string; topicId: string; type: string; correctJson: unknown; dataJson: unknown }>> {
     return this.questionsRepo.getGradingTraitsByTopics(topicIds);
+  }
+
+  getSimGradedOverrides(testIds: string[]): Promise<SimGradedOverride[]> {
+    return this.testsRepo.getSimGradedOverrides(testIds);
   }
 
   getQuestion(id: string): Promise<Question | undefined> {

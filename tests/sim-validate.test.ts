@@ -57,8 +57,9 @@ describe("версия и форма файла", () => {
     ["неверный тип", (s) => { (zone(s, "list", "list-create") as unknown as Record<string, unknown>).x = "10"; }, "ожидается целое число"],
     ["недопустимый идентификатор", (s) => { scene(s, "home").id = "рабочий стол"; }, "недопустимый идентификатор"],
     ["нет обязательного поля", (s) => { delete (s.meta as Partial<Scenario["meta"]>).task; }, "нет обязательного поля «task»"],
-    ["контрольный без цели", (s) => { delete s.goal; }, "У контрольного сценария нет проверок цели"],
-    ["исследовательский с операциями", (s) => { s.kind = "research"; delete s.goal; }, "У исследовательского сценария не бывает цели и операций"],
+    ["сценарий без цели: финал без названия (П4б-4)", (s) => { delete s.goal; }, "у финала сценария без цели нет названия"],
+    ["две проверки цели под одним ключом (П4б-9)", (s) => { s.goal!.checks[0].id = "k"; s.goal!.checks[1].id = "k"; }, "ключ k уже есть у другой проверки"],
+    ["ключ проверки — не идентификатор", (s) => { s.goal!.checks[0].id = "два слова"; }, "недопустимый идентификатор"],
     ["многоугольник с x", (s) => { Object.assign(zone(s, "list", "list-create"), { shape: "polygon", points: [[0, 0], [10, 0], [0, 10]] }); }, "у многоугольника задаются только вершины"],
     ["неизвестная реакция", (s) => { zone(s, "home", "home-inbox").branches = [{ effects: [{ jump: "list" } as never] }]; }, "home-inbox"],
     ["порог эффективности вне (0; 1]", (s) => { s.settings!.minEfficiency = 0; }, "должно быть больше 0"],
@@ -252,14 +253,24 @@ describe("модель: конец прогона и достижимость", 
     expect(errors.join("\n")).toContain("при входе на сцену");
   });
 
-  it("у исследовательского финала нет названия", () => {
+  it("у финала сценария без цели нет названия", () => {
     const { errors } = verdict((s) => {
       s.kind = "research";
       delete s.goal;
       delete s.operations;
       zone(s, "form-confirm", "confirm-ok").branches = [{ effects: [{ goto: "done" }] }];
     });
-    expect(errors.join("\n")).toContain("у финала исследовательского сценария нет названия");
+    expect(errors.join("\n")).toContain("у финала сценария без цели нет названия");
+  });
+
+  it("П4б-4: цель, операции и финал с названием — в любом сценарии; сохранённый вид не читается", () => {
+    const named = verdict((s) => {
+      s.kind = "research";
+      scene(s, "done").onEnter = { branches: [{ effects: [{ finish: { finale: "Зарегистрирован", target: true } }] }] };
+    });
+    expect(named.errors).toEqual([]);
+    const noKind = verdict((s) => { delete (s as { kind?: string }).kind; });
+    expect(noKind.errors).toEqual([]);
   });
 
   it("тупик без переходов — ошибка, под условием — предупреждение", () => {

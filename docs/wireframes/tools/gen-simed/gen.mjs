@@ -33,7 +33,7 @@ import {
   imagePanel, dialog, reactionsTree, eventPanel, conditionRows, exprTerms,
 } from './panels.mjs';
 
-const R2SUB = 'Контрольный · Монитор WUXGA · 16 сцен · 3 этапа · 3 маршрута';
+const R2SUB = 'Монитор WUXGA · 16 сцен · 3 этапа · 3 маршрута';
 const routeChip = (name) => `<span class="ou-chip ou-chip--s ou-chip--removable"><span class="ou-chip__icon">${ic('route', 14)}</span><button type="button" class="ou-chip__action">Маршрут: ${name}</button><button type="button" class="ou-chip__close" aria-label="Снять маршрут">${ic('x', 10)}</button></span>`;
 const sceneCenter = (id, canvasOpts = {}, toolOpts = {}, capExtra = '') => `${tools(toolOpts)}<div class="wf-simed__view">${canvas(id, canvasOpts)}</div>${caption(id, (toolOpts.route ? routeChip(toolOpts.route) : '') + capExtra, toolOpts.drawn ?? 0, canvasOpts.fieldList?.length)}`;
 
@@ -182,7 +182,7 @@ function runState(o) {
   const vals = o.scene === 'done' ? {} : o.vals ?? { corr: 'ООО «Ромашка»', num: 'ВХ-1183', topic: '' };
   const head = `<header class="wf-simed__bar">
   ${btn('К редактированию', { v: 'ghost', s: 's', icon: 'arrow-left', go: 'scene' })}
-  <div class="wf-simed__title"><h1 class="ou-text ou-text--heading-s">${o.title ?? 'Тестовый прогон'}</h1>${txt(o.sub ?? `Регистрация входящего письма · Монитор WUXGA 1920 × 1200${o.research ? ' · исследовательский' : ''}`, 'body-s tone-muted')}</div>
+  <div class="wf-simed__title"><h1 class="ou-text ou-text--heading-s">${o.title ?? 'Тестовый прогон'}</h1>${txt(o.sub ?? `Регистрация входящего письма · Монитор WUXGA 1920 × 1200${o.research ? ' · без цели' : ''}`, 'body-s tone-muted')}</div>
   ${grow}
   ${o.controls ?? `${row(`${txt('Начать', 'body-s')}${sel('С начала', ['С начала', 'С выбранной сцены: Карточка документа'], { label: 'Откуда начать' })}`)}
   ${sw('Показать зоны', false)}
@@ -280,7 +280,7 @@ const IMAGES_EMPTY = `<ul class="ou-tree ou-tree--guides ou-tree--compact" role=
 const EMPTY_CENTER = `<!--wf-ctx:--><div class="ou-uploader" role="button" tabindex="0" aria-label="Загрузить изображения" onclick="showState(null,'empty-loaded')"><span class="ou-uploader__icon">${ic('upload', 24)}</span><span class="ou-uploader__title">Перетащите скриншоты системы</span><span class="ou-uploader__sub">PNG, JPEG или WebP · до 2 МБ и 3840 px по стороне, тяжёлый PNG сжимается без потери качества · скриншоты лягут в галерею, и каждый станет сценой</span><span class="ou-uploader__cta" aria-hidden="true">Выбрать файлы</span></div>`;
 add('empty', 'Р1', 'новый', state({
   // Checks per decision 97: errors — no scenes, no «Завершить прогон» reaction, no goal checks.
-  id: 'empty', head: header({ sub: 'Контрольный · Монитор WUXGA · сцен нет', empty: true, noCanvas: true, warn: 0, err: 3, save: 'fresh' }),
+  id: 'empty', head: header({ sub: 'Монитор WUXGA · сцен нет', empty: true, noCanvas: true, warn: 0, err: 3, save: 'fresh' }),
   left: left(tree({ sel: { kind: 'device', id: 'wuxga' }, only: [] }), 'scenes', true, { images: IMAGES_EMPTY, imagesCount: 0 }),
   center: EMPTY_CENTER,
   right: deviceProps({ empty: true }),
@@ -300,7 +300,7 @@ const loadedImages = `<ul class="ou-tree ou-tree--guides ou-tree--compact" role=
 add('empty-loaded', 'Р1', 'новый: после загрузки', state({
   // Checks per decision 97: errors — no «Завершить прогон» reaction, no goal checks; warnings — scenes 02–04 are not
   // reachable from the start. With errors the run and «Опубликовать» are disabled, «Сохранить» works (decision 102).
-  id: 'empty-loaded', head: header({ sub: `Контрольный · Монитор WUXGA · ${LOADED.length} сцены`, warn: LOADED.length - 1, err: 2, save: 'fresh' }),
+  id: 'empty-loaded', head: header({ sub: `Монитор WUXGA · ${LOADED.length} сцены`, warn: LOADED.length - 1, err: 2, save: 'fresh' }),
   left: left(loadedTree, 'scenes', true, { images: loadedImages, imagesCount: LOADED.length }),
   center: `${tools({})}${uploadReport({ uploads: [...LOADED.map(([t]) => ({ name: `${t}.png`, kb: '' })), LOADED_REFUSED], done: LOADED.length, scenes: LOADED.length })}<div class="wf-simed__view">${canvas('home', { elList: [{ id: 'bg', media: 'home', x: 0, y: 0 }], zoneList: [] })}</div>${row(`${txt(`${LOADED[0][0]} · <span class="ou-text ou-text--mono-s">scene-1</span> · 1920 × 1200 · зон 0 · полей 0 · сочетаний 0`, 'body-s tone-muted')}`)}`,
   right: `${phead('Монитор WUXGA › Сцена', LOADED[0][0])}
@@ -480,7 +480,7 @@ add('polygon-vertex-min', 'Р1', 'многоугольник: три верши�
 // a dialog belong to the dialog.
 const dlg = S['list-delete'].elements.find((e) => e.id === 'dialog');
 add('zone-element', 'Р2', 'зона: принадлежит элементу', state({
-  id: 'zone-element', head: header({ sub: 'Контрольный · Монитор WUXGA · 16 сцен · 3 этапа · 3 маршрута' }),
+  id: 'zone-element', head: header({ sub: 'Монитор WUXGA · 16 сцен · 3 этапа · 3 маршрута' }),
   left: left(tree({ sel: { scene: 'list-delete', kind: 'zone', id: 'delete-yes' }, stages: true, focus: true, owners: { 'delete-yes': 'dialog', 'delete-no': 'dialog' } })),
   center: sceneCenter('list-delete', { selZone: 'delete-yes', faded: new Set(['delete-no']), extra: `<div class="tb-simed-group" style="${box(dlg.x - 4, dlg.y - 4, dlg.w + 8, dlg.h + 8)}"><span class="tb-simed-group__tag">${tag('Элемент: dialog', 'info')}</span></div>` }),
   right: zonePanel('list-delete', 'delete-yes', { r2: true, owner: 'dialog' }),
@@ -488,7 +488,7 @@ add('zone-element', 'Р2', 'зона: принадлежит элементу', 
 // Deleting an element deletes the zones and field places bound to it (decision 77); the editor names them first, as the
 // scene deletion does (decision 65).
 add('element-delete', 'Р2', 'элемент: удалить с привязанными', state({
-  id: 'element-delete', head: header({ sub: 'Контрольный · Монитор WUXGA · 16 сцен · 3 этапа · 3 маршрута' }),
+  id: 'element-delete', head: header({ sub: 'Монитор WUXGA · 16 сцен · 3 этапа · 3 маршрута' }),
   left: left(tree({ sel: { scene: 'list-delete', kind: 'el', id: 'dialog' }, stages: true, focus: true, owners: { 'delete-yes': 'dialog', 'delete-no': 'dialog' } })),
   center: sceneCenter('list-delete', { selEl: 'dialog' }),
   right: elementPanel('list-delete', 'dialog'),
@@ -743,9 +743,10 @@ add('scenario-settings', 'Р1', 'сценарий: настройки', state({
   id: 'scenario-settings', left: left(tree({ sel: { kind: 'scenario' } })),
   center: sceneCenter('home'), right: scenarioPanel({ open: 'all' }),
 }));
-add('scenario-settings-research', 'Р2', 'сценарий: настройки исследовательского', state({
-  id: 'scenario-settings-research', left: left(tree({ sel: { kind: 'scenario' }, research: true })),
-  center: sceneCenter('home'), right: scenarioPanel({ open: 'all', research: true }),
+// «Я закончил» (plan P4b, decision P4b-6): the switch belongs to any scenario, the button exists only in an ungraded run.
+add('scenario-settings-research', 'Р2', 'сценарий: «Я закончил»', state({
+  id: 'scenario-settings-research', left: left(tree({ sel: { kind: 'scenario' } })),
+  center: sceneCenter('home'), right: scenarioPanel({ open: 'learner' }),
 }));
 // «Вид информационной системы» (decisions 48-49, 2026-10-18): the look of everything inside the frame is the scenario's, set at its root;
 // the canvas shows the form's text fields drawn in that look. Outside the frame the test's design template rules.
@@ -797,17 +798,6 @@ add('device-custom', 'Р2', 'устройство: своё', state({
     desc: 'Компьютер с экраном, которого нет в предустановках. Скриншоты для него снимаются в размере экрана, умноженном на DPR.',
     body: customDeviceBody(),
     foot: `${btn('Отмена', { go: 'devices' })}${btn('Добавить устройство', { v: 'primary', icon: 'plus' })}`,
-  }),
-}));
-// Changing the kind of a scenario that has a goal (decision Э7-4): what goes is named, the change is one edit.
-add('scenario-kind', 'Р2', 'сценарий: сменить вид', state({
-  id: 'scenario-kind', left: left(tree({ sel: { kind: 'scenario' } })),
-  center: sceneCenter('home'), right: scenarioPanel(),
-  overlay: dialog({
-    size: 'm', icon: 'flask-conical', tone: 'warning', title: 'Сделать сценарий исследовательским?',
-    desc: 'У исследовательского сценария нет цели и операций: прогон заканчивается финалом или кнопкой «Я закончил». Действие отменяется Ctrl+Z.',
-    body: col(`${txt('Будут удалены:', 'body-s w-semibold')}${refItem('Проверки цели · 4', 'Корреспондент, рег. номер, тема, исполнитель')}${refItem('Операции · 1', OT.register)}${refItem('Реакции «Отметить операцию» · 1', 'Сцена «Карточка документа», клик «Сохранить и закрыть»')}${txt('Реакциям «Завершить прогон» нужно будет дать название финала — проверки покажут, где', 'caption tone-muted')}`, 3),
-    foot: `${btn('Отмена', { go: 'scenario' })}${btn('Сменить вид', { v: 'primary', go: 'scenario-settings-research' })}`,
   }),
 }));
 add('field-def', 'Р1', 'поле сценария', state({
@@ -971,7 +961,7 @@ add('menu-edit', 'Р1', 'меню «Правка»', state({
 // run device, recording a route, the optimum, going through the problems of the checks, the scenario's properties.
 // The run shortcut is Ctrl+Enter: F5 and Shift+F5 belong to the browser (decision 68).
 add('menu-scenario', 'Р1, Р3', 'меню редактора: Сценарий', state({
-  id: 'menu-scenario', head: header({ menu: 'Сценарий', devices: DEVICES, sub: 'Контрольный · 2 устройства · 16 сцен' }), left: left(tree({ sel: { scene: 'form', kind: 'scene' } })),
+  id: 'menu-scenario', head: header({ menu: 'Сценарий', devices: DEVICES, sub: '2 устройства · 16 сцен' }), left: left(tree({ sel: { scene: 'form', kind: 'scene' } })),
   center: sceneCenter('form', { fields: true }, { fields: true }), right: scenePanel('form'),
   overlay: `<div class="ou-menu ou-menu--sm" role="menu" aria-label="Сценарий" style="position:fixed;left:calc(var(--ou-space-4) + var(--wf-size-240) + var(--ou-space-3));top:calc(var(--wf-nav-offset) + var(--wf-size-36));z-index:50;min-width:var(--wf-size-420);max-width:none"><button type="button" class="ou-menu__item" role="menuitem" onclick="showState(null,'run')"><span class="ou-menu__item-ico">${ic('monitor-play', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Тестовый <u>п</u>рогон с начала</span></span><span class="ou-menu__item-meta">Ctrl+Enter</span></button><button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-ico">${ic('square-play', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Тестовый прогон с <u>т</u>екущей сцены</span></span><span class="ou-menu__item-meta">Ctrl+Shift+Enter</span></button><div style="position:relative"><button type="button" class="ou-menu__item" role="menuitem" aria-haspopup="menu" style="background:var(--ou-bg-hover)"><span class="ou-menu__item-ico">${ic('monitor-smartphone', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title"><u>У</u>стройство прогона</span></span><span class="ou-menu__chevron">${ic('chevron-right', 14)}</span></button><div class="ou-menu ou-menu--sm ou-menu__sub" style="position:absolute;left:100%;top:-6px;margin-left:4px;min-width:var(--wf-size-220)" role="menu" aria-label="Устройство прогона">${DEVICES.map((d, i) => `<button type="button" class="ou-menu__item${i === 0 ? ' is-selected' : ''}" role="menuitemradio" aria-checked="${i === 0}"><span class="ou-menu__check">${ic('check', 14)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">${d.title}</span></span><span class="ou-menu__item-meta">${d.size}</span></button>`).join('')}</div></div><div class="ou-menu__divider" role="separator"></div><button type="button" class="ou-menu__item" role="menuitem" aria-disabled="true" title="Выделите маршрут в дереве"><span class="ou-menu__item-ico">${ic('circle-dot', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title"><u>З</u>аписать маршрут…</span></span><span class="ou-menu__item-meta"></span></button><button type="button" class="ou-menu__item" role="menuitem" onclick="showState(null,'map-opt')"><span class="ou-menu__item-ico">${ic('sparkles', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Показать <u>о</u>птимум на карте</span></span><span class="ou-menu__item-meta"></span></button><div class="ou-menu__divider" role="separator"></div><button type="button" class="ou-menu__item" role="menuitem" onclick="showState(null,'checks')"><span class="ou-menu__item-ico">${ic('arrow-down', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Сле<u>д</u>ующая проблема</span></span><span class="ou-menu__item-meta">F8</span></button><button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-ico">${ic('arrow-up', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Пр<u>е</u>дыдущая проблема</span></span><span class="ou-menu__item-meta">Shift+F8</span></button><div class="ou-menu__divider" role="separator"></div><button type="button" class="ou-menu__item" role="menuitem" onclick="showState(null,'scenario')"><span class="ou-menu__item-ico">${ic('settings-2', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title"><u>С</u>войства сценария</span></span><span class="ou-menu__item-meta">Alt+Enter</span></button></div>`,
 }));
@@ -1067,10 +1057,11 @@ add('restore', 'Р1', 'правки не дошли до сервера', state(
 
 /* Р2 */
 const r2head = (o = {}) => header({ sub: R2SUB, ...o });
-add('research', 'Р2', 'исследовательский: финал', state({
-  id: 'research', head: r2head({ sub: 'Исследовательский · Монитор WUXGA · 16 сцен · 2 финала' }),
-  left: left(tree({ sel: { scene: 'done', kind: 'scene' }, stages: true, research: true, focus: true })),
-  center: sceneCenter('done'), right: eventPanel('done', 'scene:done', ALL_OVER, { editFx: 0, research: true }),
+// A finale in a scenario with a goal (plan P4b, decision P4b-13): optional, it names the end of a run the test does not grade.
+add('research', 'Р2', 'завершить прогон: финал', state({
+  id: 'research', head: r2head(),
+  left: left(tree({ sel: { scene: 'done', kind: 'scene' }, stages: true, focus: true })),
+  center: sceneCenter('done'), right: eventPanel('done', 'scene:done', ALL_OVER, { editFx: 0, finale: true }),
 }));
 // «Удалить этап» (decision Э7-3): the scenes of «Регистрация» moved to the end of «Начало работы» on every device.
 const STAGES_LEFT = [{ ...STAGES[0], scenes: [...STAGES[0].scenes, ...STAGES[1].scenes] }, STAGES[2]];
@@ -1080,8 +1071,8 @@ add('stage-delete', 'Р2', 'этап: удалён', state({
   overlay: `<div class="ou-toast-stack" style="bottom:calc(var(--ou-space-5) + var(--wf-size-36))"><div class="ou-toast ou-toast--success" role="status"><span class="ou-toast__ico">${ic('circle-check', 20)}</span><div class="ou-toast__body"><div class="ou-toast__title">Этап «Регистрация» удалён</div><div class="ou-toast__desc">8 сцен перенесены в конец этапа «Начало работы»</div></div><button type="button" class="ou-toast__action" onclick="showState(null,'stage')">Отменить</button><button type="button" class="ou-toast__close" aria-label="Закрыть">${ic('x', 20)}</button></div></div>`,
 }));
 // «Новый финал…» picked in «Завершить прогон» (card 8.20): the field becomes the name of a new finale.
-add('research-finale-new', 'Р2', 'исследовательский: новый финал', state({
-  id: 'research-finale-new', head: r2head({ sub: 'Исследовательский · Монитор WUXGA · 16 сцен · 2 финала' }),
+add('research-finale-new', 'Р2', 'без цели: новый финал', state({
+  id: 'research-finale-new', head: r2head({ sub: 'Без цели · Монитор WUXGA · 16 сцен · 3 этапа · 2 финала' }),
   left: left(tree({ sel: { scene: 'done', kind: 'scene' }, stages: true, research: true, focus: true })),
   center: sceneCenter('done'), right: eventPanel('done', 'scene:done', ALL_OVER, { editFx: 0, research: true, newFinale: true }),
 }));
@@ -1128,7 +1119,7 @@ const LAPTOP_ROWS = [
 ];
 const LAPTOP_ERR = LAPTOP_ROWS.filter((r) => r[0] === ERR_I).length;
 add('devices-two', 'Р2', 'два устройства', state({
-  id: 'devices-two', head: r2head({ sub: 'Контрольный · 2 устройства · 16 сцен · 3 этапа', err: LAPTOP_ERR, warn: WARN_ROWS.length, save: 'dirty', devices: DEVICES, noCanvas: true }),
+  id: 'devices-two', head: r2head({ sub: '2 устройства · 16 сцен · 3 этапа', err: LAPTOP_ERR, warn: WARN_ROWS.length, save: 'dirty', devices: DEVICES, noCanvas: true }),
   left: left(tree({ sel: { kind: 'stage-device', id: 'reg:laptop' }, stages: true, focus: true, devices: DEVICES, routesOpen: true, collapsed: ['start', 'save'], devFold: ['reg:wuxga'] })),
   center: `<!--wf-ctx:--><div class="ou-uploader" role="button" tabindex="0" aria-label="Загрузить скриншоты"><span class="ou-uploader__icon">${ic('upload', 24)}</span><span class="ou-uploader__title">Скриншоты этапа «Регистрация» для устройства «Ноутбук»</span><span class="ou-uploader__sub">1366 × 768 px · PNG, JPEG или WebP · до 2 МБ</span><span class="ou-uploader__cta" aria-hidden="true">Выбрать файлы</span></div>`,
   right: stageDevicePanel(),
@@ -1138,7 +1129,7 @@ add('devices-two', 'Р2', 'два устройства', state({
 // start from.
 const TREE_NEW_DEVICE = { stages: true, focus: true, devices: DEVICES, routesOpen: true, collapsed: ['start', 'save'], devFold: ['reg:wuxga'] };
 add('device-start', 'Р2', 'новое устройство: с чего начать', state({
-  id: 'device-start', head: r2head({ sub: 'Контрольный · 2 устройства · 16 сцен · 3 этапа', err: LAPTOP_ERR, warn: WARN_ROWS.length, save: 'dirty', devices: DEVICES, noCanvas: true }),
+  id: 'device-start', head: r2head({ sub: '2 устройства · 16 сцен · 3 этапа', err: LAPTOP_ERR, warn: WARN_ROWS.length, save: 'dirty', devices: DEVICES, noCanvas: true }),
   left: left(tree({ ...TREE_NEW_DEVICE, sel: { kind: 'device', id: 'laptop' } })),
   center: sceneCenter('home'), right: deviceProps({ id: 'laptop' }),
   overlay: dialog({
@@ -1148,7 +1139,7 @@ add('device-start', 'Р2', 'новое устройство: с чего нач�
   }),
 }));
 add('device-copy', 'Р2', 'скопировать из устройства', state({
-  id: 'device-copy', head: r2head({ sub: 'Контрольный · 2 устройства · 16 сцен · 3 этапа', err: LAPTOP_ERR, warn: WARN_ROWS.length, save: 'dirty', devices: DEVICES, noCanvas: true }),
+  id: 'device-copy', head: r2head({ sub: '2 устройства · 16 сцен · 3 этапа', err: LAPTOP_ERR, warn: WARN_ROWS.length, save: 'dirty', devices: DEVICES, noCanvas: true }),
   left: left(tree({ ...TREE_NEW_DEVICE, sel: { kind: 'stage-device', id: 'reg:laptop' } })),
   center: sceneCenter('home'), right: stageDevicePanel(),
   overlay: dialog({
@@ -1159,7 +1150,7 @@ add('device-copy', 'Р2', 'скопировать из устройства', st
 }));
 // After the copy: the laptop holds the scenes and routes of the monitor; a screenshot of a foreign size is a warning.
 add('device-copied', 'Р2', 'устройство: сцены скопированы', state({
-  id: 'device-copied', head: r2head({ sub: 'Контрольный · 2 устройства · 32 сцены · 3 этапа', err: 0, warn: 16 + WARN_ROWS.length, save: 'dirty', devices: DEVICES }),
+  id: 'device-copied', head: r2head({ sub: '2 устройства · 32 сцены · 3 этапа', err: 0, warn: 16 + WARN_ROWS.length, save: 'dirty', devices: DEVICES }),
   left: left(tree({ ...TREE_NEW_DEVICE, routesOpen: false, devicesFolded: true, sceneFolded: true, sceneCount: 32, copied: ['laptop'], sel: { scene: 'form', kind: 'scene', device: 'laptop' } })),
   center: sceneCenter('form', { fields: true }, { fields: true }),
   right: scenePanel('form', { stage: 'Регистрация', copy: true }),
@@ -1272,7 +1263,7 @@ add('run-context', 'Р2', 'прогон: контекстное меню', runSt
     ['0:07', 'Правый клик: «Таблица»', tag(`открыто: ${MENUS.context.title}`, 'info'), 'мышь', '1'],
   ],
 }));
-add('run-research', 'Р2', 'прогон: исследовательский', runState({
+add('run-research', 'Р2', 'прогон: сценарий без цели', runState({
   id: 'run-research', scene: 'done', rows: 13, clock: '1:20', research: true,
   result: `<div class="ou-card ou-card--outlined ou-card--sm"><div class="ou-card__header">${row(`<h2 class="ou-text ou-text--heading-s">Прогон завершён</h2>${grow}${tag('финал: Зарегистрировал документ', 'success')}`)}</div><div class="ou-card__body">${col(`<div class="ou-lgrid ou-lgrid--cols-3 ou-lgrid--gap-1">${kpi('Эффективность', '0,79')}${kpi('Потерянность', '0,19')}${kpi('Входов в сцены', '12<span class="ou-kpi__value-unit"> · лучший путь 10</span>')}</div>
 ${kv([['Финал', 'Зарегистрировал документ · целевой'], ['Маршрут', 'Кнопка «+ Создать» · оценка 1'], ['C(прогон)', '14'], ['C* оптимум', '10,5']])}`, 4)}</div></div>`,
@@ -2117,7 +2108,7 @@ add('library-folder', 'Р1', 'галерея связана с папкой', st
   right: galleryImagePanel('list', 'Экраны', LIST_KB),
 }));
 add('paste-recalc', 'Р2', 'вставка: пересчёт', state({
-  id: 'paste-recalc', head: r2head({ sub: 'Контрольный · 2 устройства · 16 сцен · 3 этапа', devices: DEVICES }),
+  id: 'paste-recalc', head: r2head({ sub: '2 устройства · 16 сцен · 3 этапа', devices: DEVICES }),
   left: left(tree({ sel: { kind: 'stage-device', id: 'reg:laptop' }, stages: true, focus: true, devices: DEVICES })),
   center: sceneCenter('form', { fields: true }, { fields: true }), right: stageDevicePanel(),
   overlay: dialog({
@@ -2127,7 +2118,7 @@ add('paste-recalc', 'Р2', 'вставка: пересчёт', state({
   }),
 }));
 add('paste-clear', 'Р2', 'вставка: очистить?', state({
-  id: 'paste-clear', head: r2head({ sub: 'Контрольный · 2 устройства · 16 сцен · 3 этапа', devices: DEVICES }),
+  id: 'paste-clear', head: r2head({ sub: '2 устройства · 16 сцен · 3 этапа', devices: DEVICES }),
   left: left(tree({ sel: { kind: 'stage-device', id: 'reg:laptop' }, stages: true, focus: true, devices: DEVICES })),
   center: sceneCenter('form', { fields: true }, { fields: true }), right: stageDevicePanel(),
   overlay: dialog({
@@ -2137,7 +2128,7 @@ add('paste-clear', 'Р2', 'вставка: очистить?', state({
   }),
 }));
 add('scene-mirror', 'Р2', 'новая сцена: у других устройств', state({
-  id: 'scene-mirror', head: r2head({ sub: 'Контрольный · 2 устройства · 17 сцен · 3 этапа', devices: DEVICES }),
+  id: 'scene-mirror', head: r2head({ sub: '2 устройства · 17 сцен · 3 этапа', devices: DEVICES }),
   left: left(tree({ sel: { scene: 'form', kind: 'scene' }, stages: true, focus: true, devices: DEVICES, routesOpen: true, collapsed: ['start', 'save'] })),
   center: sceneCenter('form', { fields: true }, { fields: true }), right: scenePanel('form', { stage: 'Регистрация' }),
   overlay: dialog({
@@ -2148,7 +2139,7 @@ add('scene-mirror', 'Р2', 'новая сцена: у других устрой�
 }));
 // The device to run on is chosen in the select left of «Тестовый прогон»; here its list is opened.
 add('run-device', 'Р2', 'прогон: выбор устройства', state({
-  id: 'run-device', head: r2head({ sub: 'Контрольный · 2 устройства · 16 сцен · 3 этапа', devices: DEVICES, devicesOpen: true }),
+  id: 'run-device', head: r2head({ sub: '2 устройства · 16 сцен · 3 этапа', devices: DEVICES, devicesOpen: true }),
   left: left(tree({ sel: { scene: 'form', kind: 'scene' }, stages: true, focus: true, devices: DEVICES })),
   center: sceneCenter('form', { fields: true }, { fields: true }), right: scenePanel('form', { stage: 'Регистрация' }),
 }));
@@ -2477,7 +2468,7 @@ add('tree-menu-menu', 'Р2', 'дерево: меню строки места у�
 }));
 // A new scenario: a goal check has nothing to name yet, so «+» of «Цель» is unavailable and says why (owner, 2026-12-13).
 add('goal-empty', 'Р1', 'цель: проверять нечего', state({
-  id: 'goal-empty', head: header({ sub: 'Контрольный · Монитор WUXGA · сцен нет', empty: true, noCanvas: true, warn: 0, err: 3, save: 'fresh' }),
+  id: 'goal-empty', head: header({ sub: 'Монитор WUXGA · сцен нет', empty: true, noCanvas: true, warn: 0, err: 3, save: 'fresh' }),
   left: left(tree({ sel: { kind: 'goal' }, only: [] }), 'scenes', true, { images: IMAGES_EMPTY, imagesCount: 0 }),
   center: EMPTY_CENTER, right: goalPanel({ empty: true }),
   dock: dock({ err: 3, warn: 0 }),
@@ -3223,7 +3214,7 @@ const SECTIONS = [
   ['Поля', ['field-def', 'field-def-choice', 'field-option-delete', 'field-def-check', 'field', 'field-choice', 'field-check', 'field-list', 'field-pick', 'field-new', 'field-new-tree', 'field-delete', 'field-list-frame', 'field-new-look', 'field-def-placeholder', 'field-mark-fit']],
   ['Реакции', ['reactions-add', 'zone-cond', 'reactions-kinds', 'reactions-add-case', 'reactions-edit-fx', 'reactions', 'field-commit', 'reactions-choice', 'reactions-hover', 'end-finish', 'end', 'end-cond', 'reactions-op', 'reactions-op-new', 'reactions-event-menu', 'scene-exits', 'scene-exit-sel', 'scene-exit-drag', 'scene-exit-pick', 'scene-exit-move', 'scene-exit-branch']],
   ['Клавиатура', ['key', 'focus-order', 'menu-bar', 'group', 'menu-pick', 'cost', 'menu-desc', 'menu-context', 'menu-frame-edit', 'key-record', 'focus-order-clicks', 'menu-context-object']],
-  ['Сценарий и цель', ['scenario', 'scenario-settings', 'scenario-settings-research', 'goal-check', 'research', 'stage', 'look', 'look-pick', 'look-fonts', 'look-font-pick', 'look-font-custom', 'field-inherit', 'operation-def', 'goal-check-multi', 'goal', 'operation-delete', 'goal-empty', 'look-font-edit', 'stage-delete', 'research-finale-new', 'scenario-kind', 'look-placeholder']],
+  ['Сценарий и цель', ['scenario', 'scenario-settings', 'scenario-settings-research', 'goal-check', 'research', 'stage', 'look', 'look-pick', 'look-fonts', 'look-font-pick', 'look-font-custom', 'field-inherit', 'operation-def', 'goal-check-multi', 'goal', 'operation-delete', 'goal-empty', 'look-font-edit', 'stage-delete', 'research-finale-new', 'look-placeholder']],
   ['Устройства', ['device', 'devices', 'device-start', 'devices-two', 'device-copy', 'device-copied', 'scene-mirror', 'paste-recalc', 'paste-clear', 'device-preset', 'device-custom']],
   ['Маршруты и карта', ['routes', 'routes-empty', 'route-new', 'route-first-link', 'route-first-path', 'route-edit', 'map', 'map-select', 'map-link-sel', 'map-link', 'map-link-menu', 'map-opt', 'map-zoom', 'map-routes-off', 'scene-ms', 'scene-ms-place', 'scene-ms-trap', 'scene-ms-draw', 'scene-ms-enter', 'scene-ms-link', 'scene-ms-fail', 'scene-ms-menu', 'scene-ms-menu-folded', 'map-link-action', 'scene-ms-all', 'scene-ms-final', 'scene-ms-key', 'scene-ms-final-event', 'map-transitions', 'map-transitions-scene', 'map-transitions-sel', 'scene-ms-transitions', 'map-transitions-filter', 'map-transitions-filtered', 'map-transitions-check', 'map-mini-narrow']],
   ['Прогон', ['run-device', 'run', 'run-done', 'run-axes', 'run-research', 'route-record', 'run-context']],
@@ -3313,15 +3304,26 @@ const preText = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>
  * Preamble of one state.
  * @param {string} id state id
  * @param {boolean} [open] a link that opens the sketch, for the explanations page
+ * @param {boolean} [accept] the owner's «Утверждаю» switch, for the strip above the sketch
  * @returns {string}
  */
-function preamble(id, open) {
+function preamble(id, open, accept) {
   const c = CARDINFO[id];
   const rows = [['Задача экрана', c.task], ['Откуда', c.from], ['Что делает здесь', c.here], ['Куда дальше', c.next], ['Основание', c.step]]
     .filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${preText(v)}</dd>`).join('');
-  return `<div class="wf-pre__head"><b>${c.num} ${c.title}</b><span>${pathStep(secOf[id])}</span>${open ? stateLink(id).replace(/>[^<]*<\/a>$/, '>Открыть эскиз</a>') : ''}</div><dl class="wf-pre__body">${rows}</dl>`;
+  return `<div class="wf-pre__head"><b>${c.num} ${c.title}</b><span>${pathStep(secOf[id])}</span>${open ? stateLink(id).replace(/>[^<]*<\/a>$/, '>Открыть эскиз</a>') : ''}${accept ? acceptSwitch(id) : ''}</div><dl class="wf-pre__body">${rows}</dl>`;
 }
-const PRE_STRIP = `<div class="wf-nav__pre">${STATES.map((s) => `<div class="wf-pre" data-for="${s.id}"${s.id === 'scene' ? '' : ' hidden'}>${preamble(s.id)}</div>`).join('')}<button type="button" class="wf-pre__toggle" onclick="togglePre(this)">Свернуть контекст</button></div>`;
+/**
+ * The owner's «Утверждаю» switch of one state: it asks the review server (serve.mjs) to accept the state or to return
+ * it to review; the server edits acceptance.mjs and the card heading and rebuilds the sketch.
+ * @param {string} id state id
+ * @returns {string}
+ */
+function acceptSwitch(id) {
+  const on = Boolean(ACCEPTED[id]);
+  return `<label class="ou-switch-field wf-pre__accept" title="${on ? `Принято ${ACCEPTED[id]}. Выключить — вернуть на рецензию` : 'Включить — перенести в принятые'}"><span class="ou-switch ou-switch--s${on ? ' is-on' : ''}"><input class="ou-switch__input" type="checkbox"${on ? ' checked' : ''} data-accept="${id}" onchange="acceptState(this)" /><span class="ou-switch__track"><span class="ou-switch__thumb"></span></span></span><span class="ou-switch-field__text"><span class="ou-switch-field__label">Утверждаю</span>${on ? `<span class="ou-switch-field__desc">${ACCEPTED[id]}</span>` : ''}</span></label>`;
+}
+const PRE_STRIP = `<div class="wf-nav__pre">${STATES.map((s) => `<div class="wf-pre" data-for="${s.id}"${s.id === 'scene' ? '' : ' hidden'}>${preamble(s.id, false, true)}</div>`).join('')}<button type="button" class="wf-pre__toggle" onclick="togglePre(this)">Свернуть контекст</button></div>`;
 const PRE_DOC = `<section class="wf-preamble"><h2>Редактор сценария: задача и путь автора</h2>
 <p>Автор — методист или разработчик тренажёра — собирает из скриншотов информационной системы сценарий, в котором участник выполняет задание: кликает, заполняет поля, пользуется меню и клавишами. Редактор — отдельное окно, устроенное как настольная программа: слева структура сценария и изображения, в центре холст сцены, карта или галерея, справа свойства выделенного, внизу проверки и состояние сохранения. Путь автора от пустого сценария до опубликованного:</p>
 <ol>${JOURNEY.map(([t, secs, d]) => `<li><b>${t}</b> — ${d}. Разделы эскиза: ${secs.map((s) => `«${s}»`).join(', ')}.</li>`).join('')}</ol>
@@ -3548,6 +3550,8 @@ const html = `<!doctype html>
     .wf-pre code { font: var(--ou-text-mono-s); }
     .wf-nav.is-pre-folded .wf-pre__body { display: none; }
     .wf-pre__toggle { flex: none; }
+    .wf-pre__accept { margin-left: auto; align-self: center; }
+    .wf-pre__accept.is-busy { opacity: 0.6; pointer-events: none; }
     .wf-preamble { max-width: var(--wf-size-960, 960px); margin-bottom: var(--ou-space-8); }
     .wf-preamble h2 { font: var(--ou-text-heading-m); margin: 0 0 var(--ou-space-3); }
     .wf-preamble h3 { font: var(--ou-text-heading-s); margin: var(--ou-space-6) 0 var(--ou-space-1); }
@@ -3674,6 +3678,24 @@ ${notesDoc}
       m.style.left = (r.right + 4) + 'px';
       m.style.top = Math.max(floor, Math.min(r.top, window.innerHeight - 8 - m.offsetHeight)) + 'px';
     });
+  };
+  // «Утверждаю»: the review server (tools/gen-simed/serve.mjs) moves the state between review and accepted, rebuilds
+  // the sketch, and the page reloads on the same state. Served any other way the switch springs back with a hint.
+  window.acceptState = function acceptState(input) {
+    var on = input.checked;
+    var label = input.closest('.wf-pre__accept');
+    var sw = input.closest('.ou-switch');
+    sw.classList.toggle('is-on', on);
+    label.classList.add('is-busy');
+    fetch('/__wf/accept', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: input.getAttribute('data-accept'), on: on }) })
+      .then(function (r) { return r.json().catch(function () { return { error: 'HTTP ' + r.status }; }).then(function (b) { if (!r.ok) throw new Error(b.error || ('HTTP ' + r.status)); return b; }); })
+      .then(function () { location.reload(); })
+      .catch(function (err) {
+        input.checked = !on;
+        sw.classList.toggle('is-on', !on);
+        label.classList.remove('is-busy');
+        alert('Статус не изменён: ' + err.message + '\\n\\nПереключатель работает, когда эскиз открыт через сервер эскиза: node docs/wireframes/tools/gen-simed/serve.mjs <корень worktree>');
+      });
   };
   // The preamble folds to its title line; the choice is kept in the browser.
   window.togglePre = function togglePre(btn) {

@@ -3,7 +3,7 @@
  * @description The result card of the author's test run, «Прогон завершён» (card 11.3 `run-done`;
  * PLAN_sim_e5_run.md, task 4): the outcome as a tag, the goal checks with the value each one read and whether it
  * passed, and the share by weights. Step Р2 (cards 11.4, 11.5; decision Э7-12) adds the axes of the result, efficiency,
- * accuracy and time, the route recognised, the cost of the run, of the route and the optimum; a research run reads its
+ * accuracy and time, the route recognised, the cost of the run, of the route and the optimum; an unjudged run reads its
  * finale, efficiency, lostness and the scenes walked. «Показать оптимум на карте» leads to the map with the optimum
  * highlighted (stage Э8, card 10.10). An axis that is off reads «выключена», not a number. The facts
  * come from the Web Worker of the run: while it computes, «Считается…».
@@ -13,6 +13,7 @@ import type { CheckResult, SimResult } from "@shared/sim/contract";
 import { axesOf } from "@shared/sim/analysis";
 import { costText, fieldValueWords } from "@shared/sim/protocol-rows";
 import { DEFAULT_SIM_PENALTIES } from "@shared/sim/scoring";
+import { isJudgedResult } from "@shared/sim/goal";
 import type { PlayableScenario } from "@shared/sim/variant";
 import { Icon } from "../window/icons";
 import type { RunFactsState } from "./use-run-facts";
@@ -83,7 +84,8 @@ export function RunAxes(p: { result: SimResult; scenario: PlayableScenario; fact
   const unfinished = p.result.outcome === "exited" || p.result.outcome === "timeout";
   const noEfficiency = unfinished ? "Прогон не закончен — эффективность не оценивается" : "Нет маршрута и оптимума — эффективность не оценивается";
   const judged = !unfinished && a.efficiency !== null;
-  if (p.scenario.kind === "research") {
+  // Step П4б: a run that did not judge its goal shows its finale (the scenario has no goal).
+  if (!isJudgedResult(p.result)) {
     const fin = p.result.finale;
     return (
       <>

@@ -20,6 +20,7 @@ import type * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { CONTRACT_VERSION, SCENARIO_FORMAT } from "@shared/sim/contract";
 import { ScoringSection } from "../scoring-section";
 import type { TestEditorModel, EditorSection } from "../../test-editor.types";
 import type { QuestionScoringOverride } from "../../scoring-api";
@@ -415,8 +416,8 @@ describe("<ScoringSection />", () => {
       expect(screen.getByText("Порог не применяется: эффективность пути не учитывается.")).toBeInTheDocument();
     });
 
-    it("П4-18: исследовательский сценарий — балл «—», «Не оценивается»", async () => {
-      simQuestion.dataJson = { scenario: { kind: "research" } };
+    it("П4-18, П4б: сценарий без цели — балл «—», «Не оценивается»", async () => {
+      simQuestion.dataJson = { scenario: { format: SCENARIO_FORMAT, version: CONTRACT_VERSION } };
       try {
         const model = baseModel({ sections: [buildSection()] });
         renderWithClient(<ScoringSection model={model} testId="test-1" updateModel={() => {}} />);
@@ -426,6 +427,34 @@ describe("<ScoringSection />", () => {
       } finally {
         simQuestion.dataJson = { scenario: {} };
       }
+    });
+
+    it("П4б, эскиз 4.11: тест «Использовать как симуляцию» — строка «Как симуляция», балл «—»", async () => {
+      const model = baseModel({
+        sections: [buildSection()],
+        scoring: { defaultQuestionPoints: null, questionOverrides: [], simDefaults: { model: "axes", graded: false } },
+      });
+      renderWithClient(<ScoringSection model={model} testId="test-1" updateModel={() => {}} />);
+      const row = await screen.findByTestId("scoring-row-q-sim");
+      expect(row).toHaveTextContent("Как симуляция");
+      expect(row).toHaveTextContent("—");
+      // Модель и прочие настройки остаются видимыми: вопрос может вернуть себе «Оценивать».
+      expect(screen.getByTestId("sim-threshold-test")).toBeInTheDocument();
+    });
+
+    it("П4б, эскиз 4.4: «Прогон сценария» первым в блоке теста, переключение пишет graded", async () => {
+      const model = baseModel({
+        sections: [buildSection()],
+        scoring: { defaultQuestionPoints: null, questionOverrides: [], simDefaults: { model: "axes" } },
+      });
+      const updateModel = vi.fn();
+      renderWithClient(<ScoringSection model={model} testId="test-1" updateModel={updateModel} />);
+      await screen.findByTestId("scoring-row-q-sim");
+      const graded = screen.getByTestId("sim-graded-switch");
+      const modelSwitch = screen.getByText("Штрафами");
+      expect(graded.compareDocumentPosition(modelSwitch) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      fireEvent.click(screen.getByText("Использовать как симуляцию"));
+      expect(runUpdater(updateModel, model).scoring.simDefaults).toEqual({ model: "axes", graded: false });
     });
 
     it("адаптивный тест сценарий не выдаёт — в оценке его нет, блока штрафов тоже", async () => {

@@ -17,6 +17,7 @@
  *
  * Pure and framework-free: the web grader runs it now, the SCORM runtime gets its twin at Э4.
  */
+import type { SimCheckOverrides } from "./goal";
 
 /** Penalty per occurrence, as a share of the question's price. */
 export interface SimPenalties {
@@ -116,6 +117,13 @@ export interface SimScoringLevel {
   axes?: Partial<SimAxesSwitches> | null;
   /** Share in (0; 1]; `null` — «no threshold» (on a question it lifts the scenario's and the test's). */
   minEfficiency?: number | null;
+  /**
+   * Step П4б (П4б-1): does the test grade the run. `false` — the scenario is used as a simulation:
+   * its run takes no part in the score and the verdict.
+   */
+  graded?: boolean | null;
+  /** Step П4б (П4б-8): overrides of the goal checks — the question-in-test level only. */
+  checks?: SimCheckOverrides | null;
 }
 
 /** What the scenario itself sets for grading: its threshold (decision 118). */
@@ -132,6 +140,13 @@ export interface ResolvedSimScoring {
   axes: SimAxesSwitches;
   /** The efficiency threshold; `null` — none. */
   minEfficiency: number | null;
+  /**
+   * Step П4б: does the test grade the run — «вопрос в тесте → тест → система», the system says yes.
+   * A run is judged when this holds AND the scenario has a goal (П4б-2).
+   */
+  graded: boolean;
+  /** Step П4б: the question's overrides of the goal checks, only the valid entries; absent — none. */
+  checks?: SimCheckOverrides;
 }
 
 /** The system defaults of the axes: path efficiency on, time off. */
@@ -149,6 +164,24 @@ function isThreshold(value: unknown): value is number {
 
 function isModel(value: unknown): value is SimScoringModel {
   return value === "penalties" || value === "axes";
+}
+
+/**
+ * The overrides of goal checks a level may legitimately set: a positive finite weight, a boolean
+ * criticality; an entry with neither is dropped.
+ */
+function validChecks(value: unknown): SimCheckOverrides | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const out: SimCheckOverrides = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const { weight, critical } = entry as { weight?: unknown; critical?: unknown };
+    const one: { weight?: number; critical?: boolean } = {};
+    if (typeof weight === "number" && Number.isFinite(weight) && weight > 0) one.weight = weight;
+    if (typeof critical === "boolean") one.critical = critical;
+    if (one.weight !== undefined || one.critical !== undefined) out[key] = one;
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 /** The value of the nearest level that sets a boolean, else the default. */
@@ -196,5 +229,7 @@ export function resolveSimScoring(
         : isThreshold(testLevel?.minEfficiency)
           ? testLevel.minEfficiency
           : null;
-  return { kind: "simulation", model, penalties, countPartial, axes, minEfficiency };
+  const graded = nearestFlag([questionLevel?.graded, testLevel?.graded], true);
+  const checks = validChecks(questionLevel?.checks);
+  return { kind: "simulation", model, penalties, countPartial, axes, minEfficiency, graded, ...(checks ? { checks } : {}) };
 }

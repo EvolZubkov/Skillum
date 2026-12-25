@@ -32,6 +32,7 @@
     "startedAt": {"type": "string", "format": "date-time"},
     "durationMs": {"type": "integer", "minimum": 0},
     "outcome": {"enum": ["success", "partial", "fail", "finale", "declared", "exited", "timeout"]},
+    "judged": {"type": "boolean", "description": "Шаг П4б: судил ли прогон цель. Нет — выводится из исхода: finale и declared — без оценки, иначе — с оценкой."},
     "goal": {
       "oneOf": [
         {"type": "null"},
@@ -124,7 +125,7 @@
     },
     "operations": {
       "type": "array",
-      "description": "Версия 3, только control: выполненные операции по порядку первой отметки.",
+      "description": "Версия 3: выполненные операции по порядку первой отметки. С шага П4б пишутся у любого прогона.",
       "items": {
         "type": "object",
         "required": ["id", "t"],

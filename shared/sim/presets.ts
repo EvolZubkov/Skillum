@@ -77,14 +77,14 @@ export interface EmptyScenarioInit {
  * The scenario a new «Сценарий» question opens with in the editor.
  *
  * @param init Title and task.
- * @returns A control scenario of contract version 3 without scenes.
+ * @returns A scenario of contract version 3 without scenes and goal checks: whether its runs are
+ *   graded is the test's decision (step П4б), so the file carries no kind.
  */
 export function emptyScenario(init: EmptyScenarioInit): Scenario {
   const preset = presetByKey(DEFAULT_PRESET_KEY)!;
   return {
     format: SCENARIO_FORMAT,
     version: CONTRACT_VERSION,
-    kind: "control",
     meta: { title: init.title, task: init.task },
     media: [],
     fields: [],

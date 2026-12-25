@@ -13,8 +13,9 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Button, FormField, Input, Popover, PopoverHeader, SegmentedControl, Select, Switch, Text, Textarea } from "@skillum/ui-kit";
 import type { Effect, Scenario } from "@shared/sim/contract";
+import { scenarioHasGoal } from "@shared/sim/goal";
 import { operationTitleError } from "../document/goal";
-import { finaleNames } from "../document/kind";
+import { finaleNames } from "../document/finales";
 
 /** The value of «Новый финал…» in the list of finales. */
 const NEW_FINALE = "\u0000new";
@@ -31,6 +32,9 @@ const NEW_OP = "__new";
 
 /** The texts under the fields of the popover, as the wireframe writes them. */
 export const FINISH_NOTE = "Исход решают проверки цели: успех, частичный успех, иначе провал. Все реакции «Завершить прогон» устройства стоят на одной сцене — это его финал";
+/** The hint of «Финал» in a scenario with a goal (card 8.5, step П4б). */
+export const FINALE_WITH_GOAL_HINT =
+  "Необязателен: исход оцениваемого прогона решают проверки цели. Финал называет конец прогона, когда тест использует сценарий как симуляцию";
 export const FAIL_NOTE = "Прогон заканчивается провалом сразу, проверки цели не смотрятся";
 export const OPERATION_NOTE = "Операция общая для всех устройств. В условиях цели она «выполнена», если отмечена хоть раз за прогон";
 
@@ -172,9 +176,12 @@ export function ReactionPopover(p: ReactionPopoverProps) {
     );
   } else if ("clear" in e) {
     body = <>{target(e.clear, fieldOptions, (x) => ({ clear: x }))}{delay}</>;
-  } else if ("finish" in e && p.scenario.kind === "research") {
-    // A research run ends with a finale (card 8.5): its name, chosen among the names the reactions already use, and
-    // whether it is the target one. «Новый финал…» waits for the owner's acceptance of its wireframe (decision Э7-2).
+  } else if ("finish" in e) {
+    // A run ends with a finale (card 8.5): its name, chosen among the names the reactions already use, and whether
+    // it is the target one. «Новый финал…» waits for the owner's acceptance of its wireframe (decision Э7-2). Step
+    // П4б (decision П4б-13): any scenario. With a goal the name is optional — the checks decide a graded run, the
+    // finale names the end of the run when the test uses the scenario as a simulation.
+    const hasGoal = scenarioHasGoal(p.scenario);
     const names = finaleNames(p.scenario);
     const cur = e.finish.finale?.trim() ?? "";
     const options = [
@@ -183,12 +190,12 @@ export function ReactionPopover(p: ReactionPopoverProps) {
     ].map((n) => ({ value: n, label: n }));
     body = (
       <>
-        <FormField label="Финал">
+        <FormField label="Финал" hint={hasGoal ? FINALE_WITH_GOAL_HINT : undefined}>
           <Select
             size="s"
             fullWidth
             aria-label="Финал"
-            placeholder="Без названия"
+            placeholder={hasGoal ? "Нет" : "Без названия"}
             value={cur || undefined}
             options={[...options, { value: NEW_FINALE, label: <span title={LATER_TIP}>Новый финал…</span>, disabled: true, searchText: "Новый финал" }]}
             onChange={(x) => { if (x !== NEW_FINALE) p.onChange({ ...e, finish: { ...e.finish, finale: x } }, "Изменить финал"); }}
@@ -203,15 +210,7 @@ export function ReactionPopover(p: ReactionPopoverProps) {
         <FormField label="Сообщение участнику">
           <MessageArea value={e.finish.message ?? ""} label="Сообщение участнику" onCommit={(m) => p.onChange({ ...e, finish: { ...e.finish, message: m.trim() ? m : undefined } }, "Изменить сообщение")} />
         </FormField>
-      </>
-    );
-  } else if ("finish" in e) {
-    body = (
-      <>
-        <FormField label="Сообщение участнику">
-          <MessageArea value={e.finish.message ?? ""} label="Сообщение участнику" onCommit={(m) => p.onChange({ ...e, finish: { ...e.finish, message: m.trim() ? m : undefined } }, "Изменить сообщение")} />
-        </FormField>
-        <Text variant="caption" tone="muted">{FINISH_NOTE}</Text>
+        {hasGoal && <Text variant="caption" tone="muted">{FINISH_NOTE}</Text>}
       </>
     );
   } else if ("fail" in e) {
