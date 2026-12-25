@@ -317,7 +317,7 @@ export interface IStorage {
   /** Question type + answer key of the given topics — input of `isMeasurementOnly`. */
   getGradingTraitsByTopics(
     topicIds: string[],
-  ): Promise<Array<{ topicId: string; type: string; correctJson: unknown }>>;
+  ): Promise<Array<{ topicId: string; type: string; correctJson: unknown; dataJson: unknown }>>;
   getQuestion(id: string): Promise<Question | undefined>;
   getQuestionsByIds(ids: string[]): Promise<Question[]>;
   createQuestion(question: InsertQuestion): Promise<Question>;
@@ -1148,7 +1148,7 @@ export class DatabaseStorage implements IStorage {
 
   getGradingTraitsByTopics(
     topicIds: string[],
-  ): Promise<Array<{ topicId: string; type: string; correctJson: unknown }>> {
+  ): Promise<Array<{ topicId: string; type: string; correctJson: unknown; dataJson: unknown }>> {
     return this.questionsRepo.getGradingTraitsByTopics(topicIds);
   }
 

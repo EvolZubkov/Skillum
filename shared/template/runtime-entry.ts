@@ -273,6 +273,9 @@ export { resolveReportIntro } from "../report/report-intro";
 // монтирует плеер на месте экрана вопроса и считает долю цены тем же `simulationRatio`.
 export { mountPlayer } from "../sim/player";
 export { simulationRatio } from "../sim/scoring";
+// Шаг П4: оценка прогона внутри теста — маршрут, оптимум и оси в конце прогона (`gradeSimRun`) и доля
+// цены по модели теста (`simulationScore`). Один модуль на оба хоста.
+export { gradeSimRun, simulationScore } from "../sim/grade";
 // Протокол прогона в отчёт LMS — псевдо-взаимодействия `sim_<questionId>_<n>` (Э5б, требование
 // владельца: всё, что аналитика берёт из телеметрии, приходит и выгрузкой отчёта).
 export { encodeProtocol as encodeSimProtocol, protocolChunks as simProtocolChunks } from "../sim/protocol-codec";

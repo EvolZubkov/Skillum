@@ -61,6 +61,11 @@ export interface AggregateQuestion {
   id?: string;
   type: QuestionType;
   correct: CorrectData;
+  /**
+   * Step П4: the question content, read only to tell a research scenario (not graded, like a scale
+   * without a key) from a control one. Absent — a scenario is graded, as before П4.
+   */
+  data?: unknown;
   scoring?: QuestionScoring | null;
   /** Effective per-question points (resolved by the caller / baked into TEST_DATA). */
   points: number;

@@ -2606,6 +2606,13 @@
 .tb-qscoring__default-lbl { font: var(--ou-text-body-m); font-weight: 600; }
 .tb-qscoring__default-hint { font: var(--ou-text-caption); color: var(--ou-fg-muted); }
 .tb-qscoring__num { width: var(--tb-input-w-sm); }
+/* «Сценарий в ИС», П4: поля оценки сценария в окне вопроса — столбик с шагом 16 px (эскизы 4.2, 4.5–4.7). */
+.tb-qscoring__sim { display: flex; flex-direction: column; gap: var(--ou-space-4); }
+/* «Сценарий в ИС», П4: поле порога эффективности в процентах (эскизы 4.4–4.7). */
+.tb-qscoring__pct .ou-field__box { width: 120px; }
+/* Таблица «Засчитывается, если путь не дороже»: числа и их заголовки — по правому краю. */
+.tb-qscoring__limits th.tb-num,
+.tb-qscoring__limits td.tb-num { text-align: right; font-variant-numeric: tabular-nums; }
 .tb-qscoring__sec-default { display: inline-flex; align-items: center; gap: var(--ou-space-2); }
 .tb-qscoring__sec-default-lbl { font: var(--ou-text-body-s); color: var(--ou-fg-muted); }
 

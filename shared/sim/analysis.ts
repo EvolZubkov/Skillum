@@ -15,10 +15,15 @@
  * run reached the finale with every milestone of the route passed; of several, the one with the
  * higher rating, then the cheaper one.
  *
- * The efficiency threshold `settings.minEfficiency` (decision 118, plan Э1-16): a run whose
- * efficiency is below it earns `Р = 0` on the result axis — the protocol and the outcome of the run
- * stay as they are, only the grade changes. Without an optimum and a recognised route efficiency
- * is not judged, and neither is the threshold.
+ * The efficiency threshold (decision 118, plan Э1-16): a run whose efficiency is below it earns
+ * `Р = 0` on the result axis — the protocol and the outcome of the run stay as they are, only the
+ * grade changes. The threshold is the scenario's `settings.minEfficiency` unless the test resolved
+ * another one (step П4, `shared/sim/scoring.resolveSimScoring`). Without an optimum and a recognised
+ * route efficiency is not judged, and neither is the threshold.
+ *
+ * The optimum may come baked (step П4, {@link OptimumView}): the server searches it once per
+ * question content and hands it to the package and the web player, so a run is never graded by a
+ * search in the participant's browser.
  *
  * Also the two reads of the scenario the question analytics needs (plan Э1-8):
  * {@link mainPathScenes} — the order of the scenes, and {@link actionLabel} — what an action is
@@ -47,6 +52,27 @@ export interface RunAnalysis {
   lostness: number | null;
   /** The efficiency is below the scenario's `minEfficiency`: the run earns nothing on the result axis. */
   belowThreshold: boolean;
+}
+
+/**
+ * The optimum of one device view as grading reads it — the costs only, no paths: what the server
+ * bakes next to a scenario question (step П4, `shared/sim/grade.bakeOptimum`).
+ */
+export interface OptimumView {
+  /** `C*`: the cheapest declared route; `null` — none could be walked. */
+  best: number | null;
+  /** Distinct scenes of the cheapest route — the `R` of the lostness index; `null` — no best route. */
+  bestScenes: number | null;
+  /** `C(r)` by route id; `null` — the route could not be walked (or the search hit its limit). */
+  routes: Record<string, number | null>;
+}
+
+/** What the caller may decide for the analysis of a run (step П4). */
+export interface AnalyzeOptions {
+  /** The resolved efficiency threshold; `null` — none; absent — the scenario's `settings.minEfficiency`. */
+  threshold?: number | null;
+  /** The baked optimum of the device played; absent — searched here. */
+  optimum?: OptimumView | null;
 }
 
 /** The four axes of the `axes` model, each in [0; 1]. */
@@ -82,7 +108,26 @@ export function optimumOfView(play: PlayableScenario): Optimum {
 }
 
 /**
+ * The costs of an optimum search, as {@link OptimumView}.
+ *
+ * @param optimum The search of one device view.
+ */
+export function viewOfOptimum(optimum: Optimum): OptimumView {
+  const routes: Record<string, number | null> = {};
+  for (const r of optimum.routes) routes[r.route] = r.search.status === "found" ? r.search.cost : null;
+  return {
+    best: optimum.best?.cost ?? null,
+    bestScenes: optimum.best ? new Set(optimum.best.scenes).size : null,
+    routes,
+  };
+}
+
+/**
  * Efficiency of a run (v2-design.md section 2.4).
+ *
+ * Without an optimum and without a recognised route efficiency is not judged — `null`, read as 1 by
+ * the axes — even when the scenario rates runs outside its routes (table 2.4, row 4): the rating
+ * multiplies the cleanness against the optimum, and there is nothing to multiply.
  *
  * @param cost Cost of the run.
  * @param optimum Cost of the cheapest way; `null` — unknown.
@@ -99,8 +144,8 @@ export function efficiency(
     best === null ? null : cost <= 0 ? 1 : Math.min(1, best / cost);
   if (route) return route.rating * (cleanness(route.cost) ?? 1);
   const byOptimum = cleanness(optimum);
-  if (otherRouteRating !== undefined) return otherRouteRating * (byOptimum ?? 1);
-  return byOptimum;
+  if (byOptimum === null) return null;
+  return otherRouteRating !== undefined ? otherRouteRating * byOptimum : byOptimum;
 }
 
 /**
@@ -126,15 +171,17 @@ export function timeAxis(durationMs: number, normSeconds: number | undefined): n
  *
  * @param scenario The scenario of any version, or a device view.
  * @param result The run — a replayed one, so its events are the engine's.
+ * @param options The resolved threshold and the baked optimum, if the caller has them.
  */
-export function analyzeRun(scenario: ScenarioInput | PlayableScenario, result: SimResult): RunAnalysis {
+export function analyzeRun(
+  scenario: ScenarioInput | PlayableScenario,
+  result: SimResult,
+  options: AnalyzeOptions = {},
+): RunAnalysis {
   const play = playable(scenario, result.device);
-  const { routes, best } = optimumOfView(play);
-  const optimum = best?.cost ?? null;
-  const costOf = (id: string): number | null => {
-    const search = routes.find((r) => r.route === id)?.search;
-    return search?.status === "found" ? search.cost : null;
-  };
+  const view = options.optimum ?? viewOfOptimum(optimumOfView(play));
+  const optimum = view.best;
+  const costOf = (id: string): number | null => view.routes[id] ?? null;
   // A route counts only for a run that reached the finale: it is the route's implicit last milestone.
   const reached = result.goal?.end === "final" || result.outcome === "finale";
   const walked = reached && play.routes.length ? walkedRoutes(replayRun(play, result).routes) : [];
@@ -146,13 +193,13 @@ export function analyzeRun(scenario: ScenarioInput | PlayableScenario, result: S
     : null;
   const cost = typeof result.cost === "number" ? result.cost : 0;
   const judged = efficiency(cost, optimum, route, play.settings.otherRouteRating);
-  const threshold = play.settings.minEfficiency;
+  const threshold = options.threshold === undefined ? play.settings.minEfficiency : options.threshold;
   return {
     cost,
     optimum,
     route,
     efficiency: judged,
-    lostness: lostness(result, best ? new Set(best.scenes).size : null),
+    lostness: lostness(result, view.bestScenes),
     belowThreshold: judged !== null && typeof threshold === "number" && judged < threshold,
   };
 }
@@ -163,14 +210,22 @@ export function analyzeRun(scenario: ScenarioInput | PlayableScenario, result: S
  * Accuracy leaves the detour and miss penalties out: both already made the run dearer, and the
  * efficiency axis counts them (decision 57). A run below the efficiency threshold earns 0 on the
  * result axis.
+ *
+ * Every axis is rounded to 0.0001 (П4-6): the package keeps the axes in `cmi.suspend_data` with that
+ * precision, and the grade after a reload must equal the grade in the session and on the web.
  */
 export function axesOf(result: SimResult, analysis: RunAnalysis, settings: AxesSettings, normSeconds?: number): SimAxes {
   return {
-    result: analysis.belowThreshold ? 0 : goalShare(result, settings.countPartial),
-    efficiency: settings.efficiency ? (analysis.efficiency ?? 1) : 1,
-    accuracy: Math.max(0, 1 - penaltyShare(result, { ...settings.penalties, detour: 0, miss: 0 })),
-    time: settings.time ? timeAxis(result.durationMs, normSeconds) : 1,
+    result: roundAxis(analysis.belowThreshold ? 0 : goalShare(result, settings.countPartial)),
+    efficiency: roundAxis(settings.efficiency ? (analysis.efficiency ?? 1) : 1),
+    accuracy: roundAxis(Math.max(0, 1 - penaltyShare(result, { ...settings.penalties, detour: 0, miss: 0 }))),
+    time: roundAxis(settings.time ? timeAxis(result.durationMs, normSeconds) : 1),
   };
+}
+
+/** An axis to 0.0001, inside [0; 1]. */
+export function roundAxis(value: number): number {
+  return Math.max(0, Math.min(1, Math.round(value * 10_000) / 10_000));
 }
 
 /** The share of the price the axes give: their product, in [0; 1]. */

@@ -5,7 +5,7 @@
  */
 import { describe, it, expect } from "vitest";
 import type { Scenario } from "@shared/sim/contract";
-import { DEFAULT_SIM_PENALTIES } from "@shared/sim/scoring";
+import { DEFAULT_SIM_PENALTIES, resolveSimScoring } from "@shared/sim/scoring";
 import { renderSimCover, renderSimRulesDialog, simCoverShot, simCoverState, simRules, simRunReplaces } from "@shared/sim/cover";
 import { NO_SCENARIO_REASON, OLD_FORMAT_REASON } from "@shared/sim/upgrade";
 import { exampleE1 } from "./helpers/sim-example";
@@ -94,6 +94,54 @@ describe("окно правил", () => {
     expect(html).toContain("ou-modal");
     expect(html).toContain('data-action="sim-cancel"');
     expect(html).toContain('data-action="sim-start"');
+  });
+});
+
+describe("окно правил при оценке по осям (шаг П4, эскиз 3.7)", () => {
+  const settings = { limitSeconds: 300, normSeconds: 150, hints: { enabled: true, afterStalls: 3 } };
+  const s = { ...scenario, settings } as Scenario;
+  const scoring = (level: Record<string, unknown>) => resolveSimScoring({ model: "axes", ...level }, null, { minEfficiency: 0.7 });
+
+  it("состав строк — как в эскизе: состав балла, точность, путь, порог, подсказка", () => {
+    const sc = scoring({});
+    expect(simRules(s, sc.penalties, sc).items).toEqual([
+      "Задание откроется на весь экран. Выполните действия в окне системы так, как делаете это в работе.",
+      "На задание отводится 5 минут. Таймер — на панели над окном системы; когда время выйдет, задание завершится.",
+      "Балл учитывает, достигнута ли цель, насколько короток путь к ней и сколько было ошибок.",
+      "Балл снижают: действия, которые система не даёт выполнить; неверные значения в полях; ошибочные действия с последствиями. Клики мимо действий экрана и лишние шаги удлиняют путь — это тоже снижает балл.",
+      "Если путь окажется намного длиннее нужного, задание не будет засчитано.",
+      "После 3 лишних шагов подряд появится подсказка. Подсказка тоже снижает балл.",
+      "Выйти досрочно можно кнопкой на панели. Задание тогда будет засчитано как невыполненное.",
+    ]);
+  });
+
+  it("эффективность выключена — о пути, кликах и пороге ни слова", () => {
+    const sc = scoring({ axes: { efficiency: false } });
+    const items = simRules(s, sc.penalties, sc).items;
+    expect(items).toContain("Балл учитывает, достигнута ли цель и сколько было ошибок.");
+    expect(items).toContain("Балл снижают: действия, которые система не даёт выполнить; неверные значения в полях; ошибочные действия с последствиями.");
+    expect(items.some((i) => i.includes("длиннее нужного") || i.includes("Клики мимо"))).toBe(false);
+  });
+
+  it("время учитывается — строка о норме; порога нет — строки о нём нет", () => {
+    const sc = resolveSimScoring({ model: "axes", axes: { time: true } }, { minEfficiency: null }, { minEfficiency: 0.7 });
+    const items = simRules(s, sc.penalties, sc).items;
+    expect(items).toContain("Балл учитывает, достигнута ли цель, насколько короток путь к ней, сколько было ошибок и сколько ушло времени.");
+    expect(items).toContain("Балл снижается, если задание займёт больше 2 мин 30 с.");
+    expect(items.some((i) => i.includes("длиннее нужного"))).toBe(false);
+  });
+
+  it("штрафы точности нулевые — строки «Балл снижают» нет, о пути — своя строка", () => {
+    const sc = resolveSimScoring({ model: "axes", penalties: { blocked: 0, wrongValue: 0, trap: 0, hint: 0 } }, null, null);
+    const items = simRules(s, sc.penalties, sc).items;
+    expect(items.some((i) => i.startsWith("Балл снижают"))).toBe(false);
+    expect(items).toContain("Клики мимо действий экрана и лишние шаги удлиняют путь — это снижает балл.");
+    expect(items).toContain("После 3 лишних шагов подряд появится подсказка.");
+  });
+
+  it("модель штрафами — правила прежние", () => {
+    const sc = resolveSimScoring(null, null);
+    expect(simRules(s, sc.penalties, sc).items).toEqual(simRules(s, sc.penalties).items);
   });
 });
 

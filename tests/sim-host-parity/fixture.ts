@@ -54,6 +54,11 @@ export interface FixtureOptions {
   /** «Засчитывать частичное» for scenarios. Default `true`. */
   countPartial?: boolean;
   /**
+   * Step П4: the scoring model of the test's scenarios. Default `penalties` — EXPLICITLY, because a new
+   * test now gets `axes` (П4-3): every passage written before П4 keeps grading by penalties.
+   */
+  simModel?: "penalties" | "axes";
+  /**
    * Topic B goes LAST in delivery (after both scenarios). By default the last item is a scenario,
    * and «the last section» rules (`isLastSectionWeb`) never come into play: they concern a topic.
    */
@@ -142,7 +147,7 @@ export async function createRouterTest(h: Harness, options: FixtureOptions = {},
       overallPassRuleJson: { type: "percent", value: 50 },
       allowAnswerChange: options.allowAnswerChange ?? false,
       showSectionResults: options.showSectionResults ?? true,
-      simScoringJson: { countPartial: options.countPartial ?? true },
+      simScoringJson: { model: options.simModel ?? "penalties", countPartial: options.countPartial ?? true },
       flowPolicyJson: {
         mode: "router_by_topics",
         router: {

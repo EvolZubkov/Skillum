@@ -61,6 +61,19 @@ import {
   pruneCardImageEntries,
 } from "@shared/template/router-card-images";
 
+// ─── New-test defaults ───────────────────────────────────────────────────────
+
+/**
+ * The scenario scoring a NEW test is stored with (П4-3): the model is «axes» unless the caller sent one.
+ * Only `create` uses it — an update stores what it is sent, so a test made before П4 stays on penalties.
+ *
+ * @param value The scenario scoring sent with the new test.
+ * @returns The value to store.
+ */
+export function newTestSimScoring(value: SimScoringSettings | null | undefined): SimScoringSettings {
+  return value?.model ? value : { ...(value ?? {}), model: "axes" };
+}
+
 // ─── Error types ─────────────────────────────────────────────────────────────
 
 /** Thrown by {@link TestSettingsService.save} when the provided expectedVersion
@@ -439,7 +452,9 @@ export class TestSettingsService {
         designSettingsJson: (payload.test.designSettingsJson as Record<string, unknown>) ?? {},
         folderId: payload.test.folderId ?? null,
         defaultQuestionPoints: payload.test.defaultQuestionPoints ?? null,
-        simScoringJson: payload.test.simScoringJson ?? null,
+        // «Сценарий в ИС», П4-3: новый тест оценивает сценарии по осям, если модель не прислана.
+        // Тесты, заведённые раньше, хранят поле без модели — для них это по-прежнему штрафы.
+        simScoringJson: newTestSimScoring(payload.test.simScoringJson),
       }).returning();
 
       await this._insertSections(tx, id, payload.sections);

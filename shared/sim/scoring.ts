@@ -99,34 +99,79 @@ export function simulationRatio(
 /** The six penalties, in the order the editor shows them. */
 export const SIM_PENALTY_KEYS: readonly (keyof SimPenalties)[] = ["miss", "blocked", "wrongValue", "detour", "trap", "hint"];
 
-/** One level of the chain: any penalty, and the switch, may be absent. */
+/** The two ways a scenario run is graded (v2-design.md, 4.2). */
+export type SimScoringModel = "penalties" | "axes";
+
+/** The axes a test may switch off; the result and accuracy axes always take part. */
+export interface SimAxesSwitches {
+  efficiency: boolean;
+  time: boolean;
+}
+
+/** One level of the chain: every field may be absent — then the level above decides. */
 export interface SimScoringLevel {
+  model?: SimScoringModel | null;
   penalties?: Partial<SimPenalties> | null;
   countPartial?: boolean | null;
+  axes?: Partial<SimAxesSwitches> | null;
+  /** Share in (0; 1]; `null` — «no threshold» (on a question it lifts the scenario's and the test's). */
+  minEfficiency?: number | null;
+}
+
+/** What the scenario itself sets for grading: its threshold (decision 118). */
+export interface SimScenarioLevel {
+  minEfficiency?: number | null;
 }
 
 /** The fully resolved scoring of one scenario question in one test. */
 export interface ResolvedSimScoring {
   kind: "simulation";
+  model: SimScoringModel;
   penalties: SimPenalties;
   countPartial: boolean;
+  axes: SimAxesSwitches;
+  /** The efficiency threshold; `null` — none. */
+  minEfficiency: number | null;
 }
+
+/** The system defaults of the axes: path efficiency on, time off. */
+export const DEFAULT_SIM_AXES: Readonly<SimAxesSwitches> = Object.freeze({ efficiency: true, time: false });
 
 /** A penalty a level may legitimately set: a finite share of the price in [0, 1]. */
 function isShare(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
 }
 
+/** A threshold a level may legitimately set: a finite share in (0, 1]. */
+function isThreshold(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 && value <= 1;
+}
+
+function isModel(value: unknown): value is SimScoringModel {
+  return value === "penalties" || value === "axes";
+}
+
+/** The value of the nearest level that sets a boolean, else the default. */
+function nearestFlag(levels: ReadonlyArray<boolean | null | undefined>, fallback: boolean): boolean {
+  for (const value of levels) if (typeof value === "boolean") return value;
+  return fallback;
+}
+
 /**
- * Resolve the chain «система → тест → вопрос в тесте». Each penalty is taken on its own from the
- * nearest level that sets it, so a question may raise one penalty and inherit the rest.
+ * Resolve the chain «система → тест → вопрос в тесте». Each field is taken on its own from the
+ * nearest level that sets it, so a question may raise one penalty, switch one axis and inherit the
+ * rest. The efficiency threshold has one more level between the two (П4-2): the scenario's own
+ * `settings.minEfficiency` — «вопрос в тесте → сценарий → тест → без порога»; `null` on the question
+ * lifts every threshold below it.
  *
  * @param testLevel The test's defaults (`tests.sim_scoring_json`).
  * @param questionLevel The question's override in this test (`test_question_scoring.scoring_json`).
+ * @param scenarioLevel What the scenario of the question sets (`settings` of its content).
  */
 export function resolveSimScoring(
   testLevel?: SimScoringLevel | null,
   questionLevel?: SimScoringLevel | null,
+  scenarioLevel?: SimScenarioLevel | null,
 ): ResolvedSimScoring {
   const penalties = { ...DEFAULT_SIM_PENALTIES } as SimPenalties;
   for (const key of SIM_PENALTY_KEYS) {
@@ -135,11 +180,21 @@ export function resolveSimScoring(
     if (isShare(fromQuestion)) penalties[key] = fromQuestion;
     else if (isShare(fromTest)) penalties[key] = fromTest;
   }
-  const countPartial =
-    typeof questionLevel?.countPartial === "boolean"
-      ? questionLevel.countPartial
-      : typeof testLevel?.countPartial === "boolean"
-        ? testLevel.countPartial
-        : true;
-  return { kind: "simulation", penalties, countPartial };
+  const countPartial = nearestFlag([questionLevel?.countPartial, testLevel?.countPartial], true);
+  const model = isModel(questionLevel?.model) ? questionLevel.model : isModel(testLevel?.model) ? testLevel.model : "penalties";
+  const axes: SimAxesSwitches = {
+    efficiency: nearestFlag([questionLevel?.axes?.efficiency, testLevel?.axes?.efficiency], DEFAULT_SIM_AXES.efficiency),
+    time: nearestFlag([questionLevel?.axes?.time, testLevel?.axes?.time], DEFAULT_SIM_AXES.time),
+  };
+  const fromQuestion = questionLevel?.minEfficiency;
+  const minEfficiency = fromQuestion === null
+    ? null
+    : isThreshold(fromQuestion)
+      ? fromQuestion
+      : isThreshold(scenarioLevel?.minEfficiency)
+        ? scenarioLevel.minEfficiency
+        : isThreshold(testLevel?.minEfficiency)
+          ? testLevel.minEfficiency
+          : null;
+  return { kind: "simulation", model, penalties, countPartial, axes, minEfficiency };
 }

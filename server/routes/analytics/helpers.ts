@@ -442,7 +442,7 @@ export function formatCorrectAnswerText(type: string, dataJson: any, correctJson
   // Без этой проверки колонка печатала `{}` — `questions.correct_json` NOT NULL, так
   // что «измерительное» состояние это пустой объект, и он доезжал до `JSON.stringify`.
   // Прочерк — это ответ «эталона нет», а пустая ячейка читалась бы как «не заполнено».
-  if (isMeasurementOnly({ type, correctJson })) return NOT_APPLICABLE;
+  if (isMeasurementOnly({ type, correctJson, dataJson })) return NOT_APPLICABLE;
 
   // PRD-57 FR-32: эталон текстового задания — НАБОР ПРАВИЛ, и читается он теми же
   // словами, какими автор видит его в ящике. Второй редакции формулировок на сервере не

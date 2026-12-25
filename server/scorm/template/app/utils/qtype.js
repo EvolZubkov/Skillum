@@ -73,6 +73,9 @@ var TBQType = (function () {
   function isMeasurementOnly(q) {
     if (!q) return false;
     if (distributesBudget(q.type)) return true;
+    // Шаг П4 (решение 2): исследовательский сценарий в балл и вердикт не входит. Признак — вид
+    // сценария в содержании вопроса: `data` в пакете, `dataJson` на сервере.
+    if (isResearchScenario(q)) return true;
     // The key travels as `correctJson` on the server and as `correct` in the baked
     // payload; accept both so no caller has to reshape its question first.
     var key = (q.correctJson !== undefined && q.correctJson !== null) ? q.correctJson : q.correct;
@@ -105,6 +108,13 @@ var TBQType = (function () {
     return type === 'simulation';
   }
 
+  /** Зеркало shared/questions/question-type.ts → isResearchScenario. */
+  function isResearchScenario(q) {
+    if (!q || !isSimulation(q.type)) return false;
+    var content = q.data || q.dataJson;
+    return !!(content && content.scenario && content.scenario.kind === 'research');
+  }
+
   /** Зеркало shared/questions/question-type.ts → isDeliverable. */
   function isDeliverable(type) {
     return !isSimulation(type);
@@ -121,6 +131,7 @@ var TBQType = (function () {
     hasBlanks: hasBlanks,
     isOpenText: isOpenText,
     isMeasurementOnly: isMeasurementOnly,
+    isResearchScenario: isResearchScenario,
   };
 }());
 

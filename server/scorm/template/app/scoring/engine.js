@@ -198,17 +198,16 @@ var ScoringEngine = (function () {
     var scoring = input.scoring;
     var kind = (scoring && scoring.kind) || 'exact';
 
-    // «Сценарий в ИС»: эталона нет — долю цены даёт исход прогона за вычетом штрафов. Счёт НЕ
-    // повторяется здесь: он приходит из общего бандла (`TBTemplate.simulationRatio`,
-    // `shared/sim/scoring`), как сравнение текстовых ответов, — вторая копия разошлась бы.
+    // «Сценарий в ИС»: эталона нет — долю цены даёт прогон: по осям — произведение осей, записанных
+    // в ответ в конце прогона, штрафами — исход за вычетом штрафов. Счёт НЕ повторяется здесь: он
+    // приходит из общего бандла (`TBTemplate.simulationScore`, `shared/sim/grade`), как сравнение
+    // текстовых ответов, — вторая копия разошлась бы.
     if (typeof TBQType !== 'undefined' && TBQType.isSimulation(type)) {
-      // Штрафы и «засчитывать частичное» запечены в вопрос уже разрешёнными по цепочке
+      // Модель, штрафы, оси и «засчитывать частичное» запечены в вопрос уже разрешёнными по цепочке
       // система → тест → вопрос (`scoring.kind === 'simulation'`); без них — системные умолчания.
       var sim = scoring && scoring.kind === 'simulation' ? scoring : null;
-      var simRatio = (typeof TBTemplate !== 'undefined' && TBTemplate.simulationRatio)
-        ? (sim
-          ? TBTemplate.simulationRatio(answer, sim.penalties, sim.countPartial !== false)
-          : TBTemplate.simulationRatio(answer))
+      var simRatio = (typeof TBTemplate !== 'undefined' && TBTemplate.simulationScore)
+        ? TBTemplate.simulationScore(answer, sim)
         : 0;
       return { score: simRatio, sMax: 1, ratio: simRatio };
     }

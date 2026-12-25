@@ -569,7 +569,7 @@
   </head>
   <body class="ou ou--light ou--normal">
     <nav class="wf-nav" aria-label="Wireframe state switcher">
-<div class="wf-nav__row"><button type="button" class="wf-nav-sec" title="Приняты 4 из 4" onclick="showSection(0)">Режим и задание<span class="wf-nav-cnt">4/4</span></button><button type="button" class="wf-nav-sec" title="Приняты 7 из 7" onclick="showSection(1)">Роутер<span class="wf-nav-cnt">7/7</span></button><button type="button" class="wf-nav-sec" title="Приняты 3 из 3" onclick="showSection(2)">Оценка<span class="wf-nav-cnt">3/3</span></button><button type="button" class="wf-nav-sec active" title="Приняты 5 из 5" onclick="showSection(3)">Редактор из ящика<span class="wf-nav-cnt">5/5</span></button>
+<div class="wf-nav__row"><button type="button" class="wf-nav-sec" title="Приняты 4 из 4" onclick="showSection(0)">Режим и задание<span class="wf-nav-cnt">4/4</span></button><button type="button" class="wf-nav-sec" title="Приняты 7 из 7" onclick="showSection(1)">Роутер<span class="wf-nav-cnt">7/7</span></button><button type="button" class="wf-nav-sec" title="Приняты 1 из 8" onclick="showSection(2)">Оценка<span class="wf-nav-cnt">1/8</span></button><button type="button" class="wf-nav-sec active" title="Приняты 5 из 5" onclick="showSection(3)">Редактор из ящика<span class="wf-nav-cnt">5/5</span></button>
 <span class="wf-nav__grow"></span><input class="wf-nav-search" type="search" placeholder="Найти состояние · Ctrl+K" aria-label="Найти состояние" oninput="searchStates(this.value)" />
 <span class="wf-nav-seg" role="group" aria-label="Показывать состояния"><button type="button" data-flt="review" onclick="setNavFilter('review')">На рецензии</button><button type="button" data-flt="accepted" onclick="setNavFilter('accepted')">Приняты</button><button type="button" data-flt="all" onclick="setNavFilter('all')">Все</button></span>
 <button type="button" onclick="showState(this,'docs')">Пояснения</button>
@@ -589,9 +589,8 @@
 <button type="button" data-sec="1" data-acc="1" data-name="3.5 роутер: после успешного прохождения роутер sim-unlock-after" hidden onclick="showState(this,'sim-unlock-after')"><span class="wf-nav-found">Роутер · </span><span class="wf-nav-num">3.5</span>Роутер: после успешного прохождения<span class="wf-nav-ok" title="Принято 2026-10-08"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button>
 <button type="button" data-sec="1" data-acc="1" data-name="3.6 роутер: кольцо не предлагается роутер sim-unlock-exclude" hidden onclick="showState(this,'sim-unlock-exclude')"><span class="wf-nav-found">Роутер · </span><span class="wf-nav-num">3.6</span>Роутер: кольцо не предлагается<span class="wf-nav-ok" title="Принято 2026-10-08"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button>
 <button type="button" data-sec="1" data-acc="1" data-name="3.7 роутер: вес сценариев в пакете роутер sim-weight" hidden onclick="showState(this,'sim-weight')"><span class="wf-nav-found">Роутер · </span><span class="wf-nav-num">3.7</span>Роутер: вес сценариев в пакете<span class="wf-nav-ok" title="Принято 2026-10-08"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button>
+<span class="wf-nav-grp" data-sec="2" hidden>На рецензии</span><button type="button" data-sec="2" data-name="4.1 оценка: штрафы в оценке оценка sim-e5-answer" hidden onclick="showState(this,'sim-e5-answer')"><span class="wf-nav-found">Оценка · </span><span class="wf-nav-num">4.1</span>Оценка: штрафы в оценке</button><button type="button" data-sec="2" data-name="4.2 оценка: оценка сценария оценка sim-e5-qscoring" hidden onclick="showState(this,'sim-e5-qscoring')"><span class="wf-nav-found">Оценка · </span><span class="wf-nav-num">4.2</span>Оценка: оценка сценария</button><button type="button" data-sec="2" data-name="4.4 оценка: оси в тесте оценка sim-axes-test" hidden onclick="showState(this,'sim-axes-test')"><span class="wf-nav-found">Оценка · </span><span class="wf-nav-num">4.4</span>Оценка: оси в тесте</button><button type="button" data-sec="2" data-name="4.5 оценка: сценарий по осям оценка sim-axes-qscoring" hidden onclick="showState(this,'sim-axes-qscoring')"><span class="wf-nav-found">Оценка · </span><span class="wf-nav-num">4.5</span>Оценка: сценарий по осям</button><button type="button" data-sec="2" data-name="4.6 оценка: свой порог и время оценка sim-axes-qscoring-own" hidden onclick="showState(this,'sim-axes-qscoring-own')"><span class="wf-nav-found">Оценка · </span><span class="wf-nav-num">4.6</span>Оценка: свой порог и время</button><button type="button" data-sec="2" data-name="4.7 оценка: сценарий без маршрутов оценка sim-axes-noroutes" hidden onclick="showState(this,'sim-axes-noroutes')"><span class="wf-nav-found">Оценка · </span><span class="wf-nav-num">4.7</span>Оценка: сценарий без маршрутов</button><button type="button" data-sec="2" data-name="4.8 оценка: исследовательский сценарий оценка sim-axes-research" hidden onclick="showState(this,'sim-axes-research')"><span class="wf-nav-found">Оценка · </span><span class="wf-nav-num">4.8</span>Оценка: исследовательский сценарий</button>
 <span class="wf-nav-grp" data-sec="2" hidden>Приняты</span>
-<button type="button" data-sec="2" data-acc="1" data-name="4.1 оценка: штрафы в оценке оценка sim-e5-answer" hidden onclick="showState(this,'sim-e5-answer')"><span class="wf-nav-found">Оценка · </span><span class="wf-nav-num">4.1</span>Оценка: штрафы в оценке<span class="wf-nav-ok" title="Принято 2026-10-08"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button>
-<button type="button" data-sec="2" data-acc="1" data-name="4.2 оценка: оценка сценария оценка sim-e5-qscoring" hidden onclick="showState(this,'sim-e5-qscoring')"><span class="wf-nav-found">Оценка · </span><span class="wf-nav-num">4.2</span>Оценка: оценка сценария<span class="wf-nav-ok" title="Принято 2026-10-08"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button>
 <button type="button" data-sec="2" data-acc="1" data-name="4.3 оценка: порог сценария оценка sim-verdict" hidden onclick="showState(this,'sim-verdict')"><span class="wf-nav-found">Оценка · </span><span class="wf-nav-num">4.3</span>Оценка: порог сценария<span class="wf-nav-ok" title="Принято 2026-10-08"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button>
 <span class="wf-nav-grp" data-sec="3" hidden>Приняты</span>
 <button type="button" data-sec="3" data-acc="1" data-name="5.1 задание: сценарии банка редактор из ящика sim-bank-list" hidden class="active" onclick="showState(this,'sim-bank-list')"><span class="wf-nav-found">Редактор из ящика · </span><span class="wf-nav-num">5.1</span>Задание: сценарии банка<span class="wf-nav-ok" title="Принято 2026-12-24"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button>
@@ -610,9 +609,10 @@
 <div class="wf-pre" data-for="sim-unlock-after" hidden><div class="wf-pre__head"><b>3.5 Роутер: после успешного прохождения</b><span>Шаг пути 3 из 6: Задать порядок открытия</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Указать пункты, после успешного прохождения которых откроется сценарий.</dd><dt>Откуда</dt><dd><a href="?state=sim-unlock-modes" onclick="showState(null,'sim-unlock-modes');return false">3.4 Роутер: условия открытия</a> — выбрано «После успешного прохождения пунктов».</dd><dt>Что делает здесь</dt><dd>Выбирает пункты в «Каких пунктов».</dd><dt>Куда дальше</dt><dd>Подзаголовок пункта получает хвост «· откроется после успешного прохождения 1, 2»; <a href="?state=sim-verdict" onclick="showState(null,'sim-verdict');return false">4.3 Оценка: порог сценария</a> — порог, по которому пункт «пройден».</dd><dt>Основание</dt><dd>Техдолг плана №8</dd></dl></div>
 <div class="wf-pre" data-for="sim-unlock-exclude" hidden><div class="wf-pre__head"><b>3.6 Роутер: кольцо не предлагается</b><span>Шаг пути 3 из 6: Задать порядок открытия</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Не дать замкнуть кольцо, в котором ни один пункт не откроется.</dd><dt>Откуда</dt><dd><a href="?state=sim-unlock-after" onclick="showState(null,'sim-unlock-after');return false">3.5 Роутер: после успешного прохождения</a> — у пункта уже есть правило, и другой пункт ждёт его.</dd><dt>Что делает здесь</dt><dd>Видит, какие пункты не предлагаются и почему.</dd><dt>Куда дальше</dt><dd>Выбор из оставшихся пунктов.</dd><dt>Основание</dt><dd>Техдолг плана №8</dd></dl></div>
 <div class="wf-pre" data-for="sim-weight" hidden><div class="wf-pre__head"><b>3.7 Роутер: вес сценариев в пакете</b><span>Шаг пути 4 из 6: Проверить вес пакета</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Показать, сколько сценариев и изображений пункты добавят в пакет.</dd><dt>Откуда</dt><dd><a href="?state=sim-composition" onclick="showState(null,'sim-composition');return false">3.1 Роутер: сценарий в составе</a> — в составе есть пункты-сценарии.</dd><dt>Что делает здесь</dt><dd>Читает строку под «Темы теста».</dd><dt>Куда дальше</dt><dd>Смена банка или выдачи пересчитывает строку сразу.</dd><dt>Основание</dt><dd>Техдолг плана №6, закрыт 2026-10-08</dd></dl></div>
-<div class="wf-pre" data-for="sim-e5-answer" hidden><div class="wf-pre__head"><b>4.1 Оценка: штрафы в оценке</b><span>Шаг пути 5 из 6: Настроить оценку</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Задать тесту штрафы сценариев по умолчанию и правило частичного выполнения.</dd><dt>Откуда</dt><dd>«Оценка результата» → «Оценка ответа» теста со сценарием.</dd><dt>Что делает здесь</dt><dd>Правит проценты штрафов, переключает «Засчитывать частичное выполнение», открывает оценку вопроса-сценария.</dd><dt>Куда дальше</dt><dd><a href="?state=sim-e5-qscoring" onclick="showState(null,'sim-e5-qscoring');return false">4.2 Оценка: оценка сценария</a> — кнопка настройки в строке сценария; <a href="?state=sim-verdict" onclick="showState(null,'sim-verdict');return false">4.3 Оценка: порог сценария</a> — рейл «Вердикт».</dd><dt>Основание</dt><dd>План встраивания, Э5а</dd></dl></div>
-<div class="wf-pre" data-for="sim-e5-qscoring" hidden><div class="wf-pre__head"><b>4.2 Оценка: оценка сценария</b><span>Шаг пути 5 из 6: Настроить оценку</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Переопределить оценку одного сценария в этом тесте.</dd><dt>Откуда</dt><dd><a href="?state=sim-e5-answer" onclick="showState(null,'sim-e5-answer');return false">4.1 Оценка: штрафы в оценке</a> — кнопка настройки в строке сценария.</dd><dt>Что делает здесь</dt><dd>Задаёт балл, сложность, штрафы и частичное выполнение для вопроса в тесте.</dd><dt>Куда дальше</dt><dd>«Применить» — назад к <a href="?state=sim-e5-answer" onclick="showState(null,'sim-e5-answer');return false">4.1 Оценка: штрафы в оценке</a>, у строки «задано в тесте»; «Предпросмотр балла» — окно предпросмотра, не связано.</dd><dt>Основание</dt><dd>План встраивания, Э5а</dd></dl></div>
+<div class="wf-pre" data-for="sim-e5-answer" hidden><div class="wf-pre__head"><b>4.1 Оценка: штрафы в оценке</b><span>Шаг пути 5 из 6: Настроить оценку</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Задать тесту модель оценки сценариев; у теста на штрафах — штрафы по умолчанию и правило частичного выполнения.</dd><dt>Откуда</dt><dd>«Оценка результата» → «Оценка ответа» теста со сценарием, заведённого до оценки по осям (у него нет поля модели — действуют штрафы).</dd><dt>Что делает здесь</dt><dd>Правит проценты штрафов, переключает «Засчитывать частичное выполнение», переводит тест на модель «По осям», открывает оценку вопроса-сценария.</dd><dt>Куда дальше</dt><dd><a href="?state=sim-axes-test" onclick="showState(null,'sim-axes-test');return false">4.4 Оценка: оси в тесте</a> — сегмент «По осям»; <a href="?state=sim-e5-qscoring" onclick="showState(null,'sim-e5-qscoring');return false">4.2 Оценка: оценка сценария</a> — кнопка настройки в строке сценария; <a href="?state=sim-verdict" onclick="showState(null,'sim-verdict');return false">4.3 Оценка: порог сценария</a> — рейл «Вердикт».</dd><dt>Основание</dt><dd>План встраивания, Э5а; П4: v2-design.md, 4.2 (поле <code>model</code>, отсутствие — <code>penalties</code>)</dd></dl></div>
+<div class="wf-pre" data-for="sim-e5-qscoring" hidden><div class="wf-pre__head"><b>4.2 Оценка: оценка сценария</b><span>Шаг пути 5 из 6: Настроить оценку</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Переопределить оценку одного сценария в тесте на штрафах.</dd><dt>Откуда</dt><dd><a href="?state=sim-e5-answer" onclick="showState(null,'sim-e5-answer');return false">4.1 Оценка: штрафы в оценке</a> — кнопка настройки в строке сценария.</dd><dt>Что делает здесь</dt><dd>Задаёт балл, сложность, модель, штрафы и частичное выполнение для вопроса в тесте.</dd><dt>Куда дальше</dt><dd>«Применить» — назад к <a href="?state=sim-e5-answer" onclick="showState(null,'sim-e5-answer');return false">4.1 Оценка: штрафы в оценке</a>, у строки «задано в тесте»; сегмент «По осям» — окно перестраивается, как <a href="?state=sim-axes-qscoring" onclick="showState(null,'sim-axes-qscoring');return false">4.5 Оценка: сценарий по осям</a>.</dd><dt>Основание</dt><dd>План встраивания, Э5а; П4: v2-design.md, 4.2 (модель разрешается поштучно)</dd></dl></div>
 <div class="wf-pre" data-for="sim-verdict" hidden><div class="wf-pre__head"><b>4.3 Оценка: порог сценария</b><span>Шаг пути 5 из 6: Настроить оценку</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Задать порог, по которому пункт-сценарий считается пройденным.</dd><dt>Откуда</dt><dd>«Оценка результата» → «Вердикт».</dd><dt>Что делает здесь</dt><dd>Выбирает правило «Тест пройден, если» и правило строки «3. Работа с документами в СЭД».</dd><dt>Куда дальше</dt><dd>Порог читают «Открывается после успешного прохождения» (<a href="?state=sim-unlock-after" onclick="showState(null,'sim-unlock-after');return false">3.5 Роутер: после успешного прохождения</a>) и вердикт теста.</dd><dt>Основание</dt><dd>Решение владельца 2026-10-08: успех сценария определяет порог, как у темы</dd></dl></div>
+<div class="wf-pre" data-for="sim-axes-test" hidden><div class="wf-pre__head"><b>4.4 Оценка: оси в тесте</b><span>Шаг пути 5 из 6: Настроить оценку</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Задать тесту модель «По осям»: какие оси учитывать, порог эффективности по умолчанию, штрафы точности и частичное выполнение.</dd><dt>Откуда</dt><dd>Новый тест со сценарием → «Оценка результата» → «Оценка ответа»: у нового теста модель «По осям» уже выбрана; или <a href="?state=sim-e5-answer" onclick="showState(null,'sim-e5-answer');return false">4.1 Оценка: штрафы в оценке</a> — сегмент «По осям».</dd><dt>Что делает здесь</dt><dd>Включает и выключает оси, задаёт порог и штрафы точности, открывает оценку вопроса-сценария.</dd><dt>Куда дальше</dt><dd><a href="?state=sim-axes-qscoring" onclick="showState(null,'sim-axes-qscoring');return false">4.5 Оценка: сценарий по осям</a> — кнопка настройки в строке сценария; «Штрафами» — <a href="?state=sim-e5-answer" onclick="showState(null,'sim-e5-answer');return false">4.1 Оценка: штрафы в оценке</a>; <a href="?state=sim-verdict" onclick="showState(null,'sim-verdict');return false">4.3 Оценка: порог сценария</a> — рейл «Вердикт».</dd><dt>Основание</dt><dd>v2-design.md, 4.2 (модель <code>axes</code>, оси, порог <code>minEfficiency</code>); решения 15 (б), 57, 118; план П4-2, П4-3, П4-15</dd></dl></div><div class="wf-pre" data-for="sim-axes-qscoring" hidden><div class="wf-pre__head"><b>4.5 Оценка: сценарий по осям</b><span>Шаг пути 5 из 6: Настроить оценку</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Проверить и при нужде переопределить оценку одного сценария в тесте по осям; увидеть, какой путь пройдёт порог.</dd><dt>Откуда</dt><dd><a href="?state=sim-axes-test" onclick="showState(null,'sim-axes-test');return false">4.4 Оценка: оси в тесте</a> — кнопка настройки в строке сценария «Регистрация входящего письма».</dd><dt>Что делает здесь</dt><dd>Читает, что наследуется от теста и сценария, и таблицу «Маршрут — засчитывается, если путь не дороже»; переопределяет модель, ось, порог или штрафы.</dd><dt>Куда дальше</dt><dd>«Применить» — назад к <a href="?state=sim-axes-test" onclick="showState(null,'sim-axes-test');return false">4.4 Оценка: оси в тесте</a>; свой порог или своё время — <a href="?state=sim-axes-qscoring-own" onclick="showState(null,'sim-axes-qscoring-own');return false">4.6 Оценка: свой порог и время</a>; «Отмена», Esc — без изменений.</dd><dt>Основание</dt><dd>v2-design.md, 4.2 (порог в шагах от оптимума), 2.4; план П4-2, П4-16 (Р-7)</dd></dl></div><div class="wf-pre" data-for="sim-axes-qscoring-own" hidden><div class="wf-pre__head"><b>4.6 Оценка: свой порог и время</b><span>Шаг пути 5 из 6: Настроить оценку</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Ужесточить оценку одного сценария: учитывать время и поднять порог — и увидеть, что маршрут с низкой оценкой порог не пройдёт никогда.</dd><dt>Откуда</dt><dd><a href="?state=sim-axes-qscoring" onclick="showState(null,'sim-axes-qscoring');return false">4.5 Оценка: сценарий по осям</a> — «Учитывать» у времени и 85 в поле порога.</dd><dt>Что делает здесь</dt><dd>Читает предупреждение о маршруте «Меню «Файл»» и пересчитанные пределы, решает: снизить порог здесь или поднять оценку маршрута в редакторе сценария.</dd><dt>Куда дальше</dt><dd>«Применить» — назад к <a href="?state=sim-axes-test" onclick="showState(null,'sim-axes-test');return false">4.4 Оценка: оси в тесте</a>, у строки «задано в тесте»; предупреждение «Применить» не останавливает; «Сбросить настройку» — <a href="?state=sim-axes-qscoring" onclick="showState(null,'sim-axes-qscoring');return false">4.5 Оценка: сценарий по осям</a>.</dd><dt>Основание</dt><dd>v2-design.md, 4.2, 2.4; план П4-16</dd></dl></div><div class="wf-pre" data-for="sim-axes-noroutes" hidden><div class="wf-pre__head"><b>4.7 Оценка: сценарий без маршрутов</b><span>Шаг пути 5 из 6: Настроить оценку</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Понять, что у сценария без маршрутов эффективность не оценивается и порог не действует.</dd><dt>Откуда</dt><dd><a href="?state=sim-axes-test" onclick="showState(null,'sim-axes-test');return false">4.4 Оценка: оси в тесте</a> — кнопка настройки в строке «Поиск документа в архиве».</dd><dt>Что делает здесь</dt><dd>Читает объяснение; при нужде переопределяет время, штрафы точности или частичное выполнение.</dd><dt>Куда дальше</dt><dd>«Применить» или «Отмена» — назад к <a href="?state=sim-axes-test" onclick="showState(null,'sim-axes-test');return false">4.4 Оценка: оси в тесте</a>; маршруты — в окне редактора сценария, из окна оценки ссылки нет.</dd><dt>Основание</dt><dd>v2-design.md, 2.4 (строка «маршрутов нет»), 4.2 (порог не применяется)</dd></dl></div><div class="wf-pre" data-for="sim-axes-research" hidden><div class="wf-pre__head"><b>4.8 Оценка: исследовательский сценарий</b><span>Шаг пути 5 из 6: Настроить оценку</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Понять, что исследовательский сценарий в балл теста не входит.</dd><dt>Откуда</dt><dd><a href="?state=sim-axes-test" onclick="showState(null,'sim-axes-test');return false">4.4 Оценка: оси в тесте</a> — кнопка настройки в строке исследовательского сценария (в таблице у него «Не оценивается»).</dd><dt>Что делает здесь</dt><dd>Читает объяснение; может задать сложность в этом тесте.</dd><dt>Куда дальше</dt><dd>«Применить» или «Отмена» — назад к <a href="?state=sim-axes-test" onclick="showState(null,'sim-axes-test');return false">4.4 Оценка: оси в тесте</a>.</dd><dt>Основание</dt><dd>v2-design.md, 4.1, решение 2; PRD-29 §6.7; план П4-4, П4-18</dd></dl></div>
 <div class="wf-pre" data-for="sim-bank-list"><div class="wf-pre__head"><b>5.1 Задание: сценарии банка</b><span>Шаг пути 6 из 6: Проверить и поправить сценарии</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Показать автору, что лежит в выбранном банке, и дать проверить, поправить или добавить сценарий, не выходя из ящика.</dd><dt>Откуда</dt><dd><a href="?state=sim-task" onclick="showState(null,'sim-task');return false">2.2 Задание: случайный сценарий</a> — банк выбран, выдача случайная. Повод — баннер экспозиции или ошибка, замеченная при прогоне.</dd><dt>Что делает здесь</dt><dd>Жмёт «Запустить» у сценария, «Открыть в редакторе» — у того, что надо поправить, или «Создать сценарий в банке».</dd><dt>Куда дальше</dt><dd>Окно редактора сценария, в эскизе не связано. Окно редактора открывается в новой вкладке, ящик теста с черновиком остаётся в своей; при возврате на вкладку список и сводка перечитываются.</dd><dt>Основание</dt><dd>Просьба владельца 2026-12-24: редактор сценария из ящика теста</dd></dl></div>
 <div class="wf-pre" data-for="sim-bank-fixed" hidden><div class="wf-pre__head"><b>5.2 Задание: фиксированный, редактор</b><span>Шаг пути 6 из 6: Проверить и поправить сценарии</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Поправить именно тот сценарий, который получат все участники.</dd><dt>Откуда</dt><dd><a href="?state=sim-fixed" onclick="showState(null,'sim-fixed');return false">2.4 Задание: фиксированный сценарий</a> — чаще всего сразу после «Запустить».</dd><dt>Что делает здесь</dt><dd>«Открыть в редакторе» рядом с «Запустить».</dd><dt>Куда дальше</dt><dd>Окно редактора выбранного сценария, в эскизе не связано. Окно редактора открывается в новой вкладке, ящик теста с черновиком остаётся в своей; при возврате на вкладку список и сводка перечитываются.</dd><dt>Основание</dt><dd>Просьба владельца 2026-12-24</dd></dl></div>
 <div class="wf-pre" data-for="sim-bank-readonly" hidden><div class="wf-pre__head"><b>5.3 Задание: тема только для чтения</b><span>Шаг пути 6 из 6: Проверить и поправить сценарии</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Не обещать правку, которую сервер отвергнет, но оставить проверку прогоном.</dd><dt>Откуда</dt><dd>Как <a href="?state=sim-bank-list" onclick="showState(null,'sim-bank-list');return false">5.1 Задание: сценарии банка</a>, но банк — общая тема без права на правку.</dd><dt>Что делает здесь</dt><dd>Смотрит состав банка и играет сценарии.</dd><dt>Куда дальше</dt><dd>Другой банк в <a href="?state=sim-pick" onclick="showState(null,'sim-pick');return false">2.3 Задание: выбор банка</a> или к владельцу темы — ссылки на него нет, как и в «Вопросах теста».</dd><dt>Основание</dt><dd>Просьба владельца 2026-12-24; role-model 6.5.1</dd></dl></div>
@@ -3737,49 +3737,57 @@
               </div>
 
               <div class="tb-qscoring__price">
-                <span class="tb-qscoring__price-lbl">Штрафы сценариев по умолчанию</span>
-                <span class="ou-tag ou-tag--neutral ou-tag--outline">% цены вопроса за каждый случай</span>
-              </div>
-              <table class="tb-table tb-weights" aria-label="Штрафы сценариев по умолчанию">
-                <thead>
-                  <tr>
-                    <th>Штраф</th>
-                    <th>В этом тесте</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>Промах — клик мимо действий экрана</td>
-                    <td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="e5a-pen-miss" type="text" inputmode="numeric" value="" placeholder="2" aria-label="Промах — клик мимо действий экрана" /><span class="ou-field__affix">%</span></div></div></td>
-                  </tr>
-                  <tr>
-                    <td>Недоступное действие — условие действия не выполнено</td>
-                    <td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="e5a-pen-blocked" type="text" inputmode="numeric" value="" placeholder="2" aria-label="Недоступное действие — условие действия не выполнено" /><span class="ou-field__affix">%</span></div></div></td>
-                  </tr>
-                  <tr>
-                    <td>Неверное значение в поле</td>
-                    <td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="e5a-pen-wrong" type="text" inputmode="numeric" value="10" placeholder="5" aria-label="Неверное значение в поле" /><span class="ou-field__affix">%</span></div></div></td>
-                  </tr>
-                  <tr>
-                    <td>Шаг в сторону — действие мимо основного и других путей</td>
-                    <td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="e5a-pen-detour" type="text" inputmode="numeric" value="" placeholder="1" aria-label="Шаг в сторону — действие мимо основного и других путей" /><span class="ou-field__affix">%</span></div></div></td>
-                  </tr>
-                  <tr>
-                    <td>Ловушка</td>
-                    <td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="e5a-pen-trap" type="text" inputmode="numeric" value="" placeholder="15" aria-label="Ловушка" /><span class="ou-field__affix">%</span></div></div></td>
-                  </tr>
-                  <tr>
-                    <td>Подсказка</td>
-                    <td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="e5a-pen-hint" type="text" inputmode="numeric" value="" placeholder="5" aria-label="Подсказка" /><span class="ou-field__affix">%</span></div></div></td>
-                  </tr>
-                </tbody>
-              </table>
-              <div class="ou-formfield">
-                <label class="ou-switch-field" for="e5a-partial">
-                  <span class="ou-switch ou-switch--m is-on" role="switch" aria-checked="true"><input type="checkbox" class="ou-switch__input" id="e5a-partial" checked /><span class="ou-switch__track"><span class="ou-switch__thumb"></span></span></span>
-                  <span class="ou-switch-field__text"><span class="ou-switch-field__label">Засчитывать частичное выполнение</span><span class="ou-switch-field__desc">Все критичные проверки цели прошли, часть остальных — нет: балл по доле пройденных проверок</span></span>
-                </label>
-              </div>
+<span class="tb-qscoring__price-lbl">Оценка сценариев по умолчанию</span>
+</div>
+<div class="ou-formfield">
+<label class="ou-formfield__lbl" id="e5a-model-lbl">Модель оценки</label>
+<div class="ou-seg ou-seg--s" role="group" aria-labelledby="e5a-model-lbl"><button type="button" onclick="showState(null,'sim-axes-test')" class="ou-seg__item" aria-pressed="false"><span>По осям</span></button><button type="button" class="ou-seg__item is-active" aria-pressed="true"><span>Штрафами</span></button></div>
+<div class="ou-formfield__desc">Балл — доля выполненной цели минус штрафы за каждый случай, не ниже нуля.</div>
+</div>
+<div class="tb-qscoring__price">
+<span class="tb-qscoring__price-lbl">Штрафы</span>
+<span class="ou-tag ou-tag--neutral ou-tag--outline">% цены вопроса за каждый случай</span>
+</div>
+<table class="tb-table tb-weights" aria-label="Штрафы сценариев по умолчанию">
+<thead>
+<tr>
+<th>Штраф</th>
+<th>В этом тесте</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Промах — клик мимо действий экрана</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="e5a-pen-miss" type="text" inputmode="numeric" value="" placeholder="2" aria-label="Промах — клик мимо действий экрана" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+<tr>
+<td>Недоступное действие — условие действия не выполнено</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="e5a-pen-blocked" type="text" inputmode="numeric" value="" placeholder="2" aria-label="Недоступное действие — условие действия не выполнено" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+<tr>
+<td>Неверное значение в поле</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="e5a-pen-wrong" type="text" inputmode="numeric" value="10" placeholder="5" aria-label="Неверное значение в поле" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+<tr>
+<td>Сход с маршрута — действие, которого маршрут не допускает</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="e5a-pen-detour" type="text" inputmode="numeric" value="" placeholder="1" aria-label="Сход с маршрута — действие, которого маршрут не допускает" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+<tr>
+<td>Ловушка</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="e5a-pen-trap" type="text" inputmode="numeric" value="" placeholder="15" aria-label="Ловушка" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+<tr>
+<td>Подсказка</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="e5a-pen-hint" type="text" inputmode="numeric" value="" placeholder="5" aria-label="Подсказка" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+</tbody>
+</table>
+<div class="ou-formfield">
+<label class="ou-switch-field" for="e5a-partial">
+<span class="ou-switch ou-switch--m is-on" role="switch" aria-checked="true"><input type="checkbox" class="ou-switch__input" id="e5a-partial" checked /><span class="ou-switch__track"><span class="ou-switch__thumb"></span></span></span>
+<span class="ou-switch-field__text"><span class="ou-switch-field__label">Засчитывать частичное выполнение</span><span class="ou-switch-field__desc">Все критичные проверки цели прошли, часть остальных — нет: балл по доле пройденных проверок</span></span>
+</label>
+</div>
               <div class="tb-fold-toolbar">
                     <span class="tb-fold-actions">
                       <button type="button" class="ou-btn ou-btn--ghost ou-btn--s"><span class="ou-btn__ico"><svg width="14" height="14" aria-hidden="true"><use href="#i-chevrons-up-down" /></svg></span><span>Развернуть все</span></button>
@@ -3911,7 +3919,7 @@
                         <td><span class="ou-tag ou-tag--warning">задано в тесте</span></td>
                         <td>
                           <div class="tb-qscoring__actions">
-                            <button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Настроить оценку вопроса"><span class="ou-iconbtn__ico"><svg width="14" height="14" aria-hidden="true"><use href="#i-pencil" /></svg></span></button>
+                            <button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Настроить оценку вопроса" onclick="showState(null,'sim-e5-qscoring')"><span class="ou-iconbtn__ico"><svg width="14" height="14" aria-hidden="true"><use href="#i-pencil" /></svg></span></button>
                           <button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Сбросить настройку оценки"><span class="ou-iconbtn__ico"><svg width="14" height="14" aria-hidden="true"><use href="#i-rotate-ccw" /></svg></span></button>
                           </div>
                         </td>
@@ -3993,95 +4001,94 @@
 
     <!-- 4.2 Оценка: оценка сценария -->
     <div id="wf-sim-e5-qscoring" class="wf-state">
-      <div class="ou-modal-root" role="dialog" aria-modal="true">
-        <div class="ou-modal__backdrop"></div>
-        <div class="ou-modal ou-modal--l tb-qscoring">
-          <header class="ou-modal__head">
-            <div class="ou-modal__head-text">
-              <h2 class="ou-modal__title">Оценка вопроса в тесте</h2>
-              <p class="ou-modal__desc">Пункт «Работа с документами в СЭД»</p>
-            </div>
-            <button type="button" class="ou-modal__close" aria-label="Закрыть"><svg width="16" height="16" aria-hidden="true"><use href="#i-x" /></svg></button>
-          </header>
-          <div class="ou-modal__body">
-            <div class="tb-qscoring__recap">
-              <b>Регистрация входящего письма</b>
-              <br />
-              Сценарий: 11 сцен, 2 ловушки, 4 проверки цели. Базовая сложность вопроса: 50. Сцены, действия и проверки правятся в редакторе сценария; здесь — только оценка для этого теста.
-            </div>
+<div class="ou-modal-root" role="dialog" aria-modal="true">
+<div class="ou-modal__backdrop"></div>
+<div class="ou-modal ou-modal--l tb-qscoring">
+<header class="ou-modal__head">
+<div class="ou-modal__head-text">
+<h2 class="ou-modal__title">Оценка вопроса в тесте</h2>
+<p class="ou-modal__desc">Пункт «Работа с документами в СЭД»</p>
+</div>
+<button type="button" class="ou-modal__close" aria-label="Закрыть"><svg width="16" height="16" aria-hidden="true"><use href="#i-x" /></svg></button>
+</header>
+<div class="ou-modal__body">
+<div class="tb-qscoring__recap">
+<b>Регистрация входящего письма</b>
+<br />
+Сценарий: 11 сцен, 2 ловушки, 4 проверки цели. Базовая сложность вопроса: 50. Сцены, действия и проверки правятся в редакторе сценария; здесь — только оценка для этого теста.
+</div>
+<div class="tb-qscoring__modal-grid">
+<div class="ou-field ou-field--m ou-field--full">
+<label class="ou-field__lbl" for="qs-points">Балл за вопрос в этом тесте</label>
+<div class="ou-field__box"><input class="ou-field__input" id="qs-points" type="text" inputmode="numeric" value="1" /></div>
+<div class="ou-field__msg ou-field__msg--default">Пусто — балл по цепочке умолчаний. 0 — вопрос без баллов в этом тесте.</div>
+</div>
+<div class="ou-field ou-field--m ou-field--full">
+<label class="ou-field__lbl" for="qs-difficulty">Сложность в этом тесте</label>
+<div class="ou-field__box"><input class="ou-field__input" id="qs-difficulty" type="text" inputmode="numeric" value="" placeholder="50" /></div>
+<div class="ou-field__msg ou-field__msg--default">Используется адаптивной выдачей. Пусто — базовая сложность вопроса.</div>
+</div>
+</div>
+<div class="ou-formfield">
+<label class="ou-formfield__lbl" id="qs-model-lbl">Модель оценки</label>
+<div class="ou-seg ou-seg--s" role="group" aria-labelledby="qs-model-lbl"><button type="button" class="ou-seg__item is-active" aria-pressed="true"><span>Как в тесте</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>По осям</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Штрафами</span></button></div>
+<div class="ou-formfield__desc">В тесте — штрафами: доля выполненной цели минус штрафы за каждый случай.</div>
+</div>
+<div class="tb-qscoring__price">
+<span class="tb-qscoring__price-lbl">Цена ответа · штрафы</span>
+<span class="ou-tag ou-tag--neutral ou-tag--outline">% цены вопроса за каждый случай</span>
+</div>
+<table class="tb-table tb-weights" aria-label="Штрафы сценария в этом тесте">
+<thead>
+<tr>
+<th>Штраф</th>
+<th>В этом тесте</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Промах — клик мимо действий экрана</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="e5q-pen-miss" type="text" inputmode="numeric" value="5" placeholder="2" aria-label="Промах — клик мимо действий экрана" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+<tr>
+<td>Недоступное действие — условие действия не выполнено</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="e5q-pen-blocked" type="text" inputmode="numeric" value="" placeholder="2" aria-label="Недоступное действие — условие действия не выполнено" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+<tr>
+<td>Неверное значение в поле</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="e5q-pen-wrong" type="text" inputmode="numeric" value="" placeholder="10" aria-label="Неверное значение в поле" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+<tr>
+<td>Сход с маршрута — действие, которого маршрут не допускает</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="e5q-pen-detour" type="text" inputmode="numeric" value="" placeholder="1" aria-label="Сход с маршрута — действие, которого маршрут не допускает" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+<tr>
+<td>Ловушка</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="e5q-pen-trap" type="text" inputmode="numeric" value="30" placeholder="15" aria-label="Ловушка" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+<tr>
+<td>Подсказка</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="e5q-pen-hint" type="text" inputmode="numeric" value="" placeholder="5" aria-label="Подсказка" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+</tbody>
+</table>
+<div class="ou-formfield">
+<label class="ou-formfield__lbl" id="qs-partial-lbl">Частичное выполнение</label>
+<div class="ou-seg ou-seg--s" role="group" aria-labelledby="qs-partial-lbl"><button type="button" class="ou-seg__item is-active" aria-pressed="true"><span>Как в тесте</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Засчитывать</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Не засчитывать</span></button></div>
+<div class="ou-formfield__desc">В тесте — засчитывается: все критичные проверки цели прошли, балл по доле пройденных проверок</div>
+</div>
+</div>
+<footer class="ou-modal__foot ou-modal__foot--between">
+<div class="tb-qscoring__foot-left">
+<button type="button" class="ou-btn ou-btn--ghost ou-btn--m"><span class="ou-btn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-rotate-ccw" /></svg></span><span>Сбросить настройку</span></button>
+</div>
+<button type="button" class="ou-btn ou-btn--ghost ou-btn--m"><span>Отмена</span></button>
+<button type="button" class="ou-btn ou-btn--primary ou-btn--m"><span>Применить</span></button>
+</footer>
+</div>
+</div>
+</div>
 
-            <div class="tb-qscoring__modal-grid">
-              <div class="ou-field ou-field--m ou-field--full">
-                <label class="ou-field__lbl" for="e5q-qs-points">Балл за вопрос в этом тесте</label>
-                <div class="ou-field__box"><input class="ou-field__input" id="e5q-qs-points" type="text" inputmode="numeric" value="1" /></div>
-                <div class="ou-field__msg ou-field__msg--default">Пусто — балл по цепочке умолчаний. 0 — вопрос без баллов в этом тесте.</div>
-              </div>
-              <div class="ou-field ou-field--m ou-field--full">
-                <label class="ou-field__lbl" for="e5q-qs-difficulty">Сложность в этом тесте</label>
-                <div class="ou-field__box"><input class="ou-field__input" id="e5q-qs-difficulty" type="text" inputmode="numeric" value="" placeholder="50" /></div>
-                <div class="ou-field__msg ou-field__msg--default">Используется адаптивной выдачей. Пусто — базовая сложность вопроса.</div>
-              </div>
-            </div>
-
-            <div class="tb-qscoring__price">
-              <span class="tb-qscoring__price-lbl">Цена ответа · штрафы</span>
-              <span class="ou-tag ou-tag--neutral ou-tag--outline">% цены вопроса за каждый случай</span>
-            </div>
-            <table class="tb-table tb-weights" aria-label="Штрафы сценария в этом тесте">
-              <thead>
-                <tr>
-                  <th>Штраф</th>
-                  <th>В этом тесте</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>Промах — клик мимо действий экрана</td>
-                  <td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="e5q-pen-miss" type="text" inputmode="numeric" value="5" placeholder="2" aria-label="Промах — клик мимо действий экрана" /><span class="ou-field__affix">%</span></div></div></td>
-                </tr>
-                <tr>
-                  <td>Недоступное действие — условие действия не выполнено</td>
-                  <td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="e5q-pen-blocked" type="text" inputmode="numeric" value="" placeholder="2" aria-label="Недоступное действие — условие действия не выполнено" /><span class="ou-field__affix">%</span></div></div></td>
-                </tr>
-                <tr>
-                  <td>Неверное значение в поле</td>
-                  <td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="e5q-pen-wrong" type="text" inputmode="numeric" value="" placeholder="10" aria-label="Неверное значение в поле" /><span class="ou-field__affix">%</span></div></div></td>
-                </tr>
-                <tr>
-                  <td>Шаг в сторону — действие мимо основного и других путей</td>
-                  <td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="e5q-pen-detour" type="text" inputmode="numeric" value="" placeholder="1" aria-label="Шаг в сторону — действие мимо основного и других путей" /><span class="ou-field__affix">%</span></div></div></td>
-                </tr>
-                <tr>
-                  <td>Ловушка</td>
-                  <td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="e5q-pen-trap" type="text" inputmode="numeric" value="30" placeholder="15" aria-label="Ловушка" /><span class="ou-field__affix">%</span></div></div></td>
-                </tr>
-                <tr>
-                  <td>Подсказка</td>
-                  <td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="e5q-pen-hint" type="text" inputmode="numeric" value="" placeholder="5" aria-label="Подсказка" /><span class="ou-field__affix">%</span></div></div></td>
-                </tr>
-              </tbody>
-            </table>
-            <div class="ou-formfield">
-              <label class="ou-formfield__lbl" id="e5q-partial-lbl">Частичное выполнение</label>
-              <div class="ou-seg ou-seg--s" role="group" aria-labelledby="e5q-partial-lbl">
-                <button type="button" class="ou-seg__item is-active" aria-pressed="true"><span>Как в тесте</span></button>
-                <button type="button" class="ou-seg__item" aria-pressed="false"><span>Засчитывать</span></button>
-                <button type="button" class="ou-seg__item" aria-pressed="false"><span>Не засчитывать</span></button>
-              </div>
-              <div class="ou-formfield__desc">В тесте — засчитывается: все критичные проверки цели прошли, балл по доле пройденных проверок</div>
-            </div>
-          </div>
-          <footer class="ou-modal__foot ou-modal__foot--between">
-            <div class="tb-qscoring__foot-left">
-              <button type="button" class="ou-btn ou-btn--ghost ou-btn--m"><span class="ou-btn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-rotate-ccw" /></svg></span><span>Сбросить настройку</span></button>
-            </div>
-            <button type="button" class="ou-btn ou-btn--ghost ou-btn--m"><span>Отмена</span></button>
-            <button type="button" class="ou-btn ou-btn--secondary ou-btn--m"><span>Предпросмотр балла</span></button>
-            <button type="button" class="ou-btn ou-btn--primary ou-btn--m"><span>Применить</span></button>
-          </footer>
-        </div>
-      </div>
-    </div>
 
     <!-- 4.3 Оценка: порог сценария -->
     <div id="wf-sim-verdict" class="wf-state">
@@ -4270,6 +4277,697 @@
         </aside>
       </div>
     </div>
+
+<!-- 4.4 Оценка: оси в тесте -->
+<div id="wf-sim-axes-test" class="wf-state">
+      <div class="ou-drawer-root" role="dialog" aria-modal="true">
+        <div class="ou-drawer__backdrop"></div>
+        <aside class="ou-drawer ou-drawer--xl ou-drawer--right">
+          <header class="ou-drawer__head">
+            <div class="ou-drawer__head-text"><h2 class="ou-drawer__title">Сертификация руководителей в «Ростелекоме»</h2></div>
+            <span class="ou-tag ou-tag--neutral ou-tag--outline">Черновик</span>
+            <span class="ou-tag ou-tag--neutral ou-tag--outline">v8</span>
+            <button type="button" class="ou-drawer__close" aria-label="Закрыть редактор"><svg width="16" height="16" aria-hidden="true"><use href="#i-x" /></svg></button>
+          </header>
+          <nav class="ou-tabs ou-tabs--underline ou-tabs--m">
+            <div class="ou-tabs__list" role="tablist" aria-label="Разделы редактора">
+              <button type="button" class="ou-tabs__tab" role="tab" aria-selected="false"><span class="ou-tabs__label">Основное</span></button>
+              <button type="button" class="ou-tabs__tab" role="tab" aria-selected="false"><span class="ou-tabs__label">Состав и сценарий</span></button>
+              <button type="button" class="ou-tabs__tab" role="tab" aria-selected="false"><span class="ou-tabs__label">Правила прохождения</span></button>
+              <button type="button" class="ou-tabs__tab is-active" role="tab" aria-selected="true"><span class="ou-tabs__label">Оценка результата</span></button>
+              <button type="button" class="ou-tabs__tab" role="tab" aria-selected="false"><span class="ou-tabs__label">Обратная связь и итоги</span></button>
+              <button type="button" class="ou-tabs__tab" role="tab" aria-selected="false"><span class="ou-tabs__label">Оформление</span></button>
+              <button type="button" class="ou-tabs__tab" role="tab" aria-selected="false"><span class="ou-tabs__label">Рецензирование</span></button>
+            </div>
+          </nav>
+          <div class="ou-drawer__body ou-drawer__body--flush" tabindex="0">
+            <div class="ou-drawer__split">
+              <nav class="ou-drawer__rail" aria-label="Подразделы оценки результата">
+                <button type="button" class="ou-drawer__rail-item is-active" aria-current="page">Оценка ответа</button>
+                <button type="button" class="ou-drawer__rail-item">Вердикт</button>
+                <button type="button" class="ou-drawer__rail-item">Шкалы</button>
+                <button type="button" class="ou-drawer__rail-item">Показатели</button>
+              </nav>
+              <div class="tb-settings-content">
+              <div class="tb-qscoring">
+              <div class="tb-qscoring__default-row">
+                <span class="tb-qscoring__default-lbl">Балл за вопрос по умолчанию</span>
+                <div class="ou-field ou-field--m tb-qscoring__num"><div class="ou-field__box"><input class="ou-field__input" id="e5a-q-default" type="text" inputmode="numeric" value="1" aria-label="Балл за вопрос по умолчанию для теста" /></div></div>
+                <span class="tb-qscoring__default-hint">Пусто — системное умолчание: 1 балл за полностью верный ответ.</span>
+              </div>
+
+              <div class="tb-qscoring__price">
+<span class="tb-qscoring__price-lbl">Оценка сценариев по умолчанию</span>
+</div>
+<div class="ou-formfield">
+<label class="ou-formfield__lbl" id="ax-model-lbl">Модель оценки</label>
+<div class="ou-seg ou-seg--s" role="group" aria-labelledby="ax-model-lbl"><button type="button" class="ou-seg__item is-active" aria-pressed="true"><span>По осям</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Штрафами</span></button></div>
+<div class="ou-formfield__desc">Балл — произведение осей: результат × эффективность пути × точность × время. Каждая ось от 0 до 100 %, выключенная ось равна 100 %.</div>
+</div>
+<div class="ou-formfield">
+<label class="ou-switch-field" for="ax-eff">
+<span class="ou-switch ou-switch--m is-on" role="switch" aria-checked="true"><input type="checkbox" class="ou-switch__input" id="ax-eff" checked /><span class="ou-switch__track"><span class="ou-switch__thumb"></span></span></span>
+<span class="ou-switch-field__text"><span class="ou-switch-field__label">Эффективность пути</span><span class="ou-switch-field__desc">Насколько путь участника длиннее пути по маршруту сценария. У сценария без маршрутов не оценивается</span></span>
+</label>
+</div>
+<div class="ou-formfield">
+<label class="ou-switch-field" for="ax-time">
+<span class="ou-switch ou-switch--m" role="switch" aria-checked="false"><input type="checkbox" class="ou-switch__input" id="ax-time" /><span class="ou-switch__track"><span class="ou-switch__thumb"></span></span></span>
+<span class="ou-switch-field__text"><span class="ou-switch-field__label">Время выполнения</span><span class="ou-switch-field__desc">Дольше нормы времени сценария — ниже балл. У сценария без нормы не оценивается</span></span>
+</label>
+</div>
+<div class="ou-field ou-field--m">
+<label class="ou-field__lbl" for="ax-min">Порог эффективности по умолчанию</label>
+<div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="ax-min" type="text" inputmode="numeric" value="" placeholder="нет" /><span class="ou-field__affix">%</span></div>
+<div class="ou-field__msg ou-field__msg--default">Прогон с эффективностью ниже порога не засчитывается. Действует у сценариев, где порог не задан в самом сценарии. Пусто — порога нет.</div>
+</div>
+<div class="ou-formfield">
+<label class="ou-switch-field" for="ax-partial">
+<span class="ou-switch ou-switch--m is-on" role="switch" aria-checked="true"><input type="checkbox" class="ou-switch__input" id="ax-partial" checked /><span class="ou-switch__track"><span class="ou-switch__thumb"></span></span></span>
+<span class="ou-switch-field__text"><span class="ou-switch-field__label">Засчитывать частичное выполнение</span><span class="ou-switch-field__desc">Все критичные проверки цели прошли, часть остальных — нет: балл по доле пройденных проверок</span></span>
+</label>
+</div>
+<div class="tb-qscoring__price">
+<span class="tb-qscoring__price-lbl">Штрафы точности</span>
+<span class="ou-tag ou-tag--neutral ou-tag--outline">% оси «Точность» за каждый случай</span>
+</div>
+<table class="tb-table tb-weights" aria-label="Штрафы точности по умолчанию">
+<thead>
+<tr>
+<th>Штраф</th>
+<th>В этом тесте</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Недоступное действие — условие действия не выполнено</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="ax-pen-blocked" type="text" inputmode="numeric" value="" placeholder="2" aria-label="Недоступное действие — условие действия не выполнено" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+<tr>
+<td>Неверное значение в поле</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="ax-pen-wrong" type="text" inputmode="numeric" value="10" placeholder="5" aria-label="Неверное значение в поле" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+<tr>
+<td>Ловушка</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="ax-pen-trap" type="text" inputmode="numeric" value="" placeholder="15" aria-label="Ловушка" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+<tr>
+<td>Подсказка</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="ax-pen-hint" type="text" inputmode="numeric" value="" placeholder="5" aria-label="Подсказка" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+</tbody>
+</table>
+<p class="ou-text ou-text--body-s ou-text--tone-muted" style="margin:0">Промахи и сход с маршрута в этой модели не штрафуются: они удлиняют путь и снижают эффективность.</p>
+              <div class="tb-fold-toolbar">
+                    <span class="tb-fold-actions">
+                      <button type="button" class="ou-btn ou-btn--ghost ou-btn--s"><span class="ou-btn__ico"><svg width="14" height="14" aria-hidden="true"><use href="#i-chevrons-up-down" /></svg></span><span>Развернуть все</span></button>
+                      <button type="button" class="ou-btn ou-btn--ghost ou-btn--s"><span class="ou-btn__ico"><svg width="14" height="14" aria-hidden="true"><use href="#i-chevrons-down-up" /></svg></span><span>Свернуть все</span></button>
+                    </span>
+                  </div>
+
+              <div class="tb-fold-sec">
+                <div class="tb-fold-sec-head">
+                  <button type="button" class="tb-fold-trigger" aria-expanded="true">
+                    <span class="tb-fold-chev"><svg width="16" height="16" aria-hidden="true"><use href="#i-chevron-down" /></svg></span>
+                    <span class="tb-fold-sec-name">О компании</span>
+                  </button>
+                  <span class="ou-tag ou-tag--neutral ou-tag--outline">выдача 16 из 41</span>
+                  <span class="tb-qscoring__sec-default">
+                    <span class="tb-qscoring__sec-default-lbl">Балл по умолчанию в секции</span>
+                    <div class="ou-field ou-field--s tb-qscoring__num"><div class="ou-field__box"><input class="ou-field__input" type="text" inputmode="numeric" value="1" aria-label="Балл по умолчанию секции «О компании»" /></div></div>
+                  </span>
+                </div>
+                  <table class="tb-table" aria-label="Оценка вопросов темы «О компании»">
+                    <thead>
+                      <tr>
+                        <th>Вопрос</th>
+                        <th>Балл</th>
+                        <th>Цена ответа</th>
+                        <th>Сложность</th>
+                        <th aria-label="Состояние"></th>
+                        <th aria-label="Действия"></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td>
+                          <span class="tb-qscoring__qtype" title="Один ответ"><svg width="16" height="16" aria-hidden="true"><use href="#i-circle-dot" /></svg></span>
+                          Сотрудники из кросс-функциональных подразделений разработали для сервисных центров виртуальную игру. Какую ценность компании проявили сотрудники?
+                        </td>
+                        <td>1</td>
+                        <td><span class="ou-tag ou-tag--neutral ou-tag--outline">Точное</span></td>
+                        <td>50</td>
+                        <td></td>
+                        <td>
+                          <div class="tb-qscoring__actions">
+                            <button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Настроить оценку вопроса"><span class="ou-iconbtn__ico"><svg width="14" height="14" aria-hidden="true"><use href="#i-pencil" /></svg></span></button>
+                          </div>
+                        </td>
+                      </tr>
+                      <tr>
+                        <td>
+                          <span class="tb-qscoring__qtype" title="Несколько ответов"><svg width="16" height="16" aria-hidden="true"><use href="#i-check-square" /></svg></span>
+                          «Ростелеком» стремится наращивать долю цифровых сервисов в портфеле Группы. Какая доля запланирована к 2030 году?
+                        </td>
+                        <td>1</td>
+                        <td><span class="ou-tag ou-tag--neutral ou-tag--outline">Точное</span></td>
+                        <td>50</td>
+                        <td></td>
+                        <td>
+                          <div class="tb-qscoring__actions">
+                            <button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Настроить оценку вопроса"><span class="ou-iconbtn__ico"><svg width="14" height="14" aria-hidden="true"><use href="#i-pencil" /></svg></span></button>
+                          </div>
+                        </td>
+                      </tr>
+                      <tr class="tb-qscoring__row--override">
+                        <td>
+                          <span class="tb-qscoring__qtype" title="Ранжирование"><svg width="16" height="16" aria-hidden="true"><use href="#i-list-ordered" /></svg></span>
+                          «Ростелеком» — ключевой партнёр государства в цифровизации. Какие проекты и продукты компания реализует для B2G-сегмента?
+                        </td>
+                        <td class="tb-qscoring__cell--override">2</td>
+                        <td class="tb-qscoring__cell--override"><span class="ou-tag ou-tag--neutral ou-tag--outline">Ступени</span></td>
+                        <td class="tb-qscoring__cell--override">50</td>
+                        <td><span class="ou-tag ou-tag--warning">задано в тесте</span></td>
+                        <td>
+                          <div class="tb-qscoring__actions">
+                            <button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Настроить оценку вопроса"><span class="ou-iconbtn__ico"><svg width="14" height="14" aria-hidden="true"><use href="#i-pencil" /></svg></span></button>
+                          <button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Сбросить настройку оценки"><span class="ou-iconbtn__ico"><svg width="14" height="14" aria-hidden="true"><use href="#i-rotate-ccw" /></svg></span></button>
+                          </div>
+                        </td>
+                      </tr>
+                      <tr>
+                        <td>
+                          <span class="tb-qscoring__qtype" title="Распределение баллов"><svg width="16" height="16" aria-hidden="true"><use href="#i-sliders-horizontal" /></svg></span>
+                          Совместно с подчинённым вы составляете его траекторию развития. Какой метод обучения порекомендуете?
+                        </td>
+                        <td>1</td>
+                        <td><span class="ou-tag ou-tag--neutral ou-tag--outline">Точное</span></td>
+                        <td>50</td>
+                        <td></td>
+                        <td>
+                          <div class="tb-qscoring__actions">
+                            <button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Настроить оценку вопроса"><span class="ou-iconbtn__ico"><svg width="14" height="14" aria-hidden="true"><use href="#i-pencil" /></svg></span></button>
+                          </div>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+              </div>
+
+              <div class="tb-fold-sec">
+                <div class="tb-fold-sec-head">
+                  <button type="button" class="tb-fold-trigger" aria-expanded="true">
+                    <span class="tb-fold-chev"><svg width="16" height="16" aria-hidden="true"><use href="#i-chevron-down" /></svg></span>
+                    <span class="tb-fold-sec-name"><svg width="16" height="16" aria-label="Сценарий"><use href="#i-monitor-play" /></svg> Работа с документами в СЭД</span>
+                  </button>
+                  <span class="ou-tag ou-tag--neutral ou-tag--outline">выдаётся 1 из 4</span>
+                  <span class="tb-qscoring__sec-default">
+                    <span class="tb-qscoring__sec-default-lbl">Балл по умолчанию в секции</span>
+                    <div class="ou-field ou-field--s tb-qscoring__num"><div class="ou-field__box"><input class="ou-field__input" type="text" inputmode="numeric" value="" placeholder="1" aria-label="Балл по умолчанию пункта «Работа с документами в СЭД»" /></div></div>
+                  </span>
+                </div>
+                  <table class="tb-table" aria-label="Оценка сценариев пункта «Работа с документами в СЭД»">
+                    <thead>
+                      <tr>
+                        <th>Вопрос</th>
+                        <th>Балл</th>
+                        <th>Цена ответа</th>
+                        <th>Сложность</th>
+                        <th aria-label="Состояние"></th>
+                        <th aria-label="Действия"></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr class="tb-qscoring__row--override">
+                        <td>
+                          <span class="tb-qscoring__qtype" title="Сценарий"><svg width="16" height="16" aria-hidden="true"><use href="#i-monitor-play" /></svg></span>
+                          Регистрация входящего письма
+                        </td>
+                        <td class="tb-qscoring__cell--override">1</td>
+                        <td class="tb-qscoring__cell--override"><span class="ou-tag ou-tag--neutral ou-tag--outline">По осям</span></td>
+                        <td class="tb-qscoring__cell--override">50</td>
+                        <td><span class="ou-tag ou-tag--warning">задано в тесте</span></td>
+                        <td>
+                          <div class="tb-qscoring__actions">
+                            <button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Настроить оценку вопроса" onclick="showState(null,'sim-axes-qscoring')"><span class="ou-iconbtn__ico"><svg width="14" height="14" aria-hidden="true"><use href="#i-pencil" /></svg></span></button>
+                          <button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Сбросить настройку оценки"><span class="ou-iconbtn__ico"><svg width="14" height="14" aria-hidden="true"><use href="#i-rotate-ccw" /></svg></span></button>
+                          </div>
+                        </td>
+                      </tr>
+                      <tr>
+                        <td>
+                          <span class="tb-qscoring__qtype" title="Сценарий"><svg width="16" height="16" aria-hidden="true"><use href="#i-monitor-play" /></svg></span>
+                          Создание поручения по документу
+                        </td>
+                        <td>1</td>
+                        <td><span class="ou-tag ou-tag--neutral ou-tag--outline">По осям</span></td>
+                        <td>55</td>
+                        <td></td>
+                        <td>
+                          <div class="tb-qscoring__actions">
+                            <button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Настроить оценку вопроса"><span class="ou-iconbtn__ico"><svg width="14" height="14" aria-hidden="true"><use href="#i-pencil" /></svg></span></button>
+                          </div>
+                        </td>
+                      </tr>
+                      <tr>
+                        <td>
+                          <span class="tb-qscoring__qtype" title="Сценарий"><svg width="16" height="16" aria-hidden="true"><use href="#i-monitor-play" /></svg></span>
+                          Отправка документа на согласование
+                        </td>
+                        <td>1</td>
+                        <td><span class="ou-tag ou-tag--neutral ou-tag--outline">По осям</span></td>
+                        <td>60</td>
+                        <td></td>
+                        <td>
+                          <div class="tb-qscoring__actions">
+                            <button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Настроить оценку вопроса"><span class="ou-iconbtn__ico"><svg width="14" height="14" aria-hidden="true"><use href="#i-pencil" /></svg></span></button>
+                          </div>
+                        </td>
+                      </tr>
+                      <tr>
+                        <td>
+                          <span class="tb-qscoring__qtype" title="Сценарий"><svg width="16" height="16" aria-hidden="true"><use href="#i-monitor-play" /></svg></span>
+                          Поиск документа в архиве
+                        </td>
+                        <td>1</td>
+                        <td><span class="ou-tag ou-tag--neutral ou-tag--outline">По осям</span></td>
+                        <td>40</td>
+                        <td></td>
+                        <td>
+                          <div class="tb-qscoring__actions">
+                            <button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Настроить оценку вопроса" onclick="showState(null,'sim-axes-noroutes')"><span class="ou-iconbtn__ico"><svg width="14" height="14" aria-hidden="true"><use href="#i-pencil" /></svg></span></button>
+                          </div>
+                        </td>
+                      </tr>
+<tr>
+<td>
+<span class="tb-qscoring__qtype" title="Сценарий"><svg width="16" height="16" aria-hidden="true"><use href="#i-monitor-play" /></svg></span>
+Знакомство с архивом документов
+</td>
+<td>—</td>
+<td><span class="ou-tag ou-tag--neutral ou-tag--outline">Не оценивается</span></td>
+<td>—</td>
+<td></td>
+<td>
+<div class="tb-qscoring__actions">
+<button type="button" class="ou-iconbtn ou-iconbtn--ghost ou-iconbtn--s" aria-label="Настроить оценку вопроса" onclick="showState(null,'sim-axes-research')"><span class="ou-iconbtn__ico"><svg width="14" height="14" aria-hidden="true"><use href="#i-pencil" /></svg></span></button>
+</div>
+</td>
+</tr>
+
+                    </tbody>
+                  </table>
+              </div>
+
+              <div class="tb-fold-sec">
+                <div class="tb-fold-sec-head">
+                  <button type="button" class="tb-fold-trigger" aria-expanded="false">
+                    <span class="tb-fold-chev"><svg width="16" height="16" aria-hidden="true"><use href="#i-chevron-down" /></svg></span>
+                    <span class="tb-fold-sec-name">Корпоративные финансы</span>
+                  </button>
+                  <span class="ou-tag ou-tag--neutral ou-tag--outline">выдача 10 из 25</span>
+                  <span class="tb-qscoring__sec-default">
+                    <span class="tb-qscoring__sec-default-lbl">Балл по умолчанию в секции</span>
+                    <div class="ou-field ou-field--s tb-qscoring__num"><div class="ou-field__box"><input class="ou-field__input" type="text" inputmode="numeric" value="1" aria-label="Балл по умолчанию секции «Корпоративные финансы»" /></div></div>
+                  </span>
+                </div>
+              </div>
+            </div>
+            </div>
+            </div>
+          </div>
+          <footer class="ou-drawer__foot">
+            <button type="button" class="ou-btn ou-btn--secondary ou-btn--m" disabled>Отменить</button>
+            <button type="button" class="ou-btn ou-btn--primary ou-btn--m" disabled>Применить</button>
+            <button type="button" class="ou-btn ou-btn--ghost ou-btn--m">Закрыть</button>
+          </footer>
+        </aside>
+      </div>
+    </div>
+<!-- 4.5 Оценка: сценарий по осям -->
+<div id="wf-sim-axes-qscoring" class="wf-state">
+<div class="ou-modal-root" role="dialog" aria-modal="true">
+<div class="ou-modal__backdrop"></div>
+<div class="ou-modal ou-modal--l tb-qscoring">
+<header class="ou-modal__head">
+<div class="ou-modal__head-text">
+<h2 class="ou-modal__title">Оценка вопроса в тесте</h2>
+<p class="ou-modal__desc">Пункт «Работа с документами в СЭД»</p>
+</div>
+<button type="button" class="ou-modal__close" aria-label="Закрыть"><svg width="16" height="16" aria-hidden="true"><use href="#i-x" /></svg></button>
+</header>
+<div class="ou-modal__body">
+<div class="tb-qscoring__recap">
+<b>Регистрация входящего письма</b>
+<br />
+Сценарий: 11 сцен, 2 ловушки, 4 проверки цели, 3 маршрута. Базовая сложность вопроса: 50. Сцены, действия и проверки правятся в редакторе сценария; здесь — только оценка для этого теста.
+</div>
+<div class="tb-qscoring__modal-grid">
+<div class="ou-field ou-field--m ou-field--full">
+<label class="ou-field__lbl" for="qs-points">Балл за вопрос в этом тесте</label>
+<div class="ou-field__box"><input class="ou-field__input" id="qs-points" type="text" inputmode="numeric" value="1" /></div>
+<div class="ou-field__msg ou-field__msg--default">Пусто — балл по цепочке умолчаний. 0 — вопрос без баллов в этом тесте.</div>
+</div>
+<div class="ou-field ou-field--m ou-field--full">
+<label class="ou-field__lbl" for="qs-difficulty">Сложность в этом тесте</label>
+<div class="ou-field__box"><input class="ou-field__input" id="qs-difficulty" type="text" inputmode="numeric" value="" placeholder="50" /></div>
+<div class="ou-field__msg ou-field__msg--default">Используется адаптивной выдачей. Пусто — базовая сложность вопроса.</div>
+</div>
+</div>
+<div class="ou-formfield">
+<label class="ou-formfield__lbl" id="qs-model-lbl">Модель оценки</label>
+<div class="ou-seg ou-seg--s" role="group" aria-labelledby="qs-model-lbl"><button type="button" class="ou-seg__item is-active" aria-pressed="true"><span>Как в тесте</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>По осям</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Штрафами</span></button></div>
+<div class="ou-formfield__desc">В тесте — по осям: результат × эффективность пути × точность × время.</div>
+</div>
+<div class="tb-qscoring__price">
+<span class="tb-qscoring__price-lbl">Оси</span>
+</div>
+<div class="ou-formfield">
+<label class="ou-formfield__lbl" id="qs-eff-lbl">Эффективность пути</label>
+<div class="ou-seg ou-seg--s" role="group" aria-labelledby="qs-eff-lbl"><button type="button" class="ou-seg__item is-active" aria-pressed="true"><span>Как в тесте</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Учитывать</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Не учитывать</span></button></div>
+<div class="ou-formfield__desc">В тесте — учитывается.</div>
+</div>
+<div class="ou-formfield">
+<label class="ou-formfield__lbl" id="qs-time-lbl">Время выполнения</label>
+<div class="ou-seg ou-seg--s" role="group" aria-labelledby="qs-time-lbl"><button type="button" class="ou-seg__item is-active" aria-pressed="true"><span>Как в тесте</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Учитывать</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Не учитывать</span></button></div>
+<div class="ou-formfield__desc">В тесте — не учитывается. Норма времени в сценарии — 2:30.</div>
+</div>
+<div class="ou-field ou-field--m">
+<label class="ou-field__lbl" for="qs-min">Порог эффективности</label>
+<div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="qs-min" type="text" inputmode="numeric" value="" placeholder="70" /><span class="ou-field__affix">%</span></div>
+<div class="ou-field__msg ou-field__msg--default">Пусто — порог сценария: 70 %. Прогон с эффективностью ниже порога не засчитывается.</div>
+</div>
+<table class="tb-table" aria-label="Порог в шагах, Компьютер">
+<thead><tr><th>Маршрут · Компьютер</th><th class="tb-num">Оценка</th><th class="tb-num">Стоимость</th><th class="tb-num">Засчитывается, если путь не дороже</th></tr></thead>
+<tbody>
+<tr><td>Кнопка «Создать»</td><td class="tb-num">1</td><td class="tb-num">9</td><td class="tb-num">12,8 шага</td></tr>
+<tr><td>Ctrl+N</td><td class="tb-num">0,9</td><td class="tb-num">8,5 <span class="ou-tag ou-tag--neutral ou-tag--outline">оптимум</span></td><td class="tb-num">10,9 шага</td></tr>
+<tr><td>Меню «Файл»</td><td class="tb-num">0,8</td><td class="tb-num">9</td><td class="tb-num">10,2 шага</td></tr>
+<tr><td>Вне маршрутов</td><td class="tb-num">—</td><td class="tb-num">8,5</td><td class="tb-num">12,1 шага</td></tr>
+</tbody>
+</table>
+<p class="ou-text ou-text--body-s ou-text--tone-muted" style="margin:0">Оптимум и стоимость маршрутов посчитаны по сценарию; «вне маршрутов» — прогон, не совпавший ни с одним маршрутом, его эффективность считается от оптимума.</p>
+<div class="tb-qscoring__price">
+<span class="tb-qscoring__price-lbl">Штрафы точности</span>
+<span class="ou-tag ou-tag--neutral ou-tag--outline">% оси «Точность» за каждый случай</span>
+</div>
+<table class="tb-table tb-weights" aria-label="Штрафы точности сценария в этом тесте">
+<thead>
+<tr>
+<th>Штраф</th>
+<th>В этом тесте</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Недоступное действие — условие действия не выполнено</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="qs-pen-blocked" type="text" inputmode="numeric" value="" placeholder="2" aria-label="Недоступное действие — условие действия не выполнено" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+<tr>
+<td>Неверное значение в поле</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="qs-pen-wrong" type="text" inputmode="numeric" value="" placeholder="10" aria-label="Неверное значение в поле" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+<tr>
+<td>Ловушка</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="qs-pen-trap" type="text" inputmode="numeric" value="" placeholder="15" aria-label="Ловушка" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+<tr>
+<td>Подсказка</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="qs-pen-hint" type="text" inputmode="numeric" value="" placeholder="5" aria-label="Подсказка" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+</tbody>
+</table>
+<p class="ou-text ou-text--body-s ou-text--tone-muted" style="margin:0">Промахи и сход с маршрута в этой модели не штрафуются: они удлиняют путь и снижают эффективность.</p>
+<div class="ou-formfield">
+<label class="ou-formfield__lbl" id="qs-partial-lbl">Частичное выполнение</label>
+<div class="ou-seg ou-seg--s" role="group" aria-labelledby="qs-partial-lbl"><button type="button" class="ou-seg__item is-active" aria-pressed="true"><span>Как в тесте</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Засчитывать</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Не засчитывать</span></button></div>
+<div class="ou-formfield__desc">В тесте — засчитывается: все критичные проверки цели прошли, балл по доле пройденных проверок</div>
+</div>
+</div>
+<footer class="ou-modal__foot ou-modal__foot--between">
+<div class="tb-qscoring__foot-left"></div>
+<button type="button" class="ou-btn ou-btn--ghost ou-btn--m"><span>Отмена</span></button>
+<button type="button" class="ou-btn ou-btn--primary ou-btn--m"><span>Применить</span></button>
+</footer>
+</div>
+</div>
+</div>
+
+<!-- 4.6 Оценка: свой порог и время -->
+<div id="wf-sim-axes-qscoring-own" class="wf-state">
+<div class="ou-modal-root" role="dialog" aria-modal="true">
+<div class="ou-modal__backdrop"></div>
+<div class="ou-modal ou-modal--l tb-qscoring">
+<header class="ou-modal__head">
+<div class="ou-modal__head-text">
+<h2 class="ou-modal__title">Оценка вопроса в тесте</h2>
+<p class="ou-modal__desc">Пункт «Работа с документами в СЭД»</p>
+</div>
+<button type="button" class="ou-modal__close" aria-label="Закрыть"><svg width="16" height="16" aria-hidden="true"><use href="#i-x" /></svg></button>
+</header>
+<div class="ou-modal__body">
+<div class="tb-qscoring__recap">
+<b>Регистрация входящего письма</b>
+<br />
+Сценарий: 11 сцен, 2 ловушки, 4 проверки цели, 3 маршрута. Базовая сложность вопроса: 50. Сцены, действия и проверки правятся в редакторе сценария; здесь — только оценка для этого теста.
+</div>
+<div class="tb-qscoring__modal-grid">
+<div class="ou-field ou-field--m ou-field--full">
+<label class="ou-field__lbl" for="qs-points">Балл за вопрос в этом тесте</label>
+<div class="ou-field__box"><input class="ou-field__input" id="qs-points" type="text" inputmode="numeric" value="1" /></div>
+<div class="ou-field__msg ou-field__msg--default">Пусто — балл по цепочке умолчаний. 0 — вопрос без баллов в этом тесте.</div>
+</div>
+<div class="ou-field ou-field--m ou-field--full">
+<label class="ou-field__lbl" for="qs-difficulty">Сложность в этом тесте</label>
+<div class="ou-field__box"><input class="ou-field__input" id="qs-difficulty" type="text" inputmode="numeric" value="" placeholder="50" /></div>
+<div class="ou-field__msg ou-field__msg--default">Используется адаптивной выдачей. Пусто — базовая сложность вопроса.</div>
+</div>
+</div>
+<div class="ou-formfield">
+<label class="ou-formfield__lbl" id="qs-model-lbl">Модель оценки</label>
+<div class="ou-seg ou-seg--s" role="group" aria-labelledby="qs-model-lbl"><button type="button" class="ou-seg__item is-active" aria-pressed="true"><span>Как в тесте</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>По осям</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Штрафами</span></button></div>
+<div class="ou-formfield__desc">В тесте — по осям: результат × эффективность пути × точность × время.</div>
+</div>
+<div class="tb-qscoring__price">
+<span class="tb-qscoring__price-lbl">Оси</span>
+</div>
+<div class="ou-formfield">
+<label class="ou-formfield__lbl" id="qs-eff-lbl">Эффективность пути</label>
+<div class="ou-seg ou-seg--s" role="group" aria-labelledby="qs-eff-lbl"><button type="button" class="ou-seg__item is-active" aria-pressed="true"><span>Как в тесте</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Учитывать</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Не учитывать</span></button></div>
+<div class="ou-formfield__desc">В тесте — учитывается.</div>
+</div>
+<div class="ou-formfield">
+<label class="ou-formfield__lbl" id="qs-time-lbl">Время выполнения</label>
+<div class="ou-seg ou-seg--s" role="group" aria-labelledby="qs-time-lbl"><button type="button" class="ou-seg__item" aria-pressed="false"><span>Как в тесте</span></button><button type="button" class="ou-seg__item is-active" aria-pressed="true"><span>Учитывать</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Не учитывать</span></button></div>
+<div class="ou-formfield__desc">В тесте — не учитывается. Норма времени в сценарии — 2:30: прогон вдвое дольше нормы получает по этой оси 50 %.</div>
+</div>
+<div class="ou-field ou-field--m">
+<label class="ou-field__lbl" for="qs-min">Порог эффективности</label>
+<div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="qs-min" type="text" inputmode="numeric" value="85" placeholder="70" /><span class="ou-field__affix">%</span></div>
+<div class="ou-field__msg ou-field__msg--default">Пусто — порог сценария: 70 %. Прогон с эффективностью ниже порога не засчитывается.</div>
+</div>
+<div class="ou-banner ou-banner--subtle ou-banner--warning" role="status">
+<span class="ou-banner__ico"><svg width="20" height="20" aria-hidden="true"><use href="#i-triangle-alert" /></svg></span>
+<div class="ou-banner__body"><div class="ou-banner__title">Маршрут «Меню «Файл»» не засчитывается никогда</div><div class="ou-banner__desc">Его оценка 0,8 ниже порога 85 %: прогон по этому маршруту не пройдёт порог даже без лишних шагов. Снизьте порог или поднимите оценку маршрута в редакторе сценария.</div></div>
+</div>
+<table class="tb-table" aria-label="Порог в шагах, Компьютер">
+<thead><tr><th>Маршрут · Компьютер</th><th class="tb-num">Оценка</th><th class="tb-num">Стоимость</th><th class="tb-num">Засчитывается, если путь не дороже</th></tr></thead>
+<tbody>
+<tr><td>Кнопка «Создать»</td><td class="tb-num">1</td><td class="tb-num">9</td><td class="tb-num">10,5 шага</td></tr>
+<tr><td>Ctrl+N</td><td class="tb-num">0,9</td><td class="tb-num">8,5 <span class="ou-tag ou-tag--neutral ou-tag--outline">оптимум</span></td><td class="tb-num">9 шагов</td></tr>
+<tr><td>Меню «Файл»</td><td class="tb-num">0,8</td><td class="tb-num">9</td><td class="tb-num">не засчитывается</td></tr>
+<tr><td>Вне маршрутов</td><td class="tb-num">—</td><td class="tb-num">8,5</td><td class="tb-num">10 шагов</td></tr>
+</tbody>
+</table>
+<p class="ou-text ou-text--body-s ou-text--tone-muted" style="margin:0">Оптимум и стоимость маршрутов посчитаны по сценарию; «вне маршрутов» — прогон, не совпавший ни с одним маршрутом, его эффективность считается от оптимума.</p>
+<div class="tb-qscoring__price">
+<span class="tb-qscoring__price-lbl">Штрафы точности</span>
+<span class="ou-tag ou-tag--neutral ou-tag--outline">% оси «Точность» за каждый случай</span>
+</div>
+<table class="tb-table tb-weights" aria-label="Штрафы точности сценария в этом тесте">
+<thead>
+<tr>
+<th>Штраф</th>
+<th>В этом тесте</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Недоступное действие — условие действия не выполнено</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="qs-pen-blocked" type="text" inputmode="numeric" value="" placeholder="2" aria-label="Недоступное действие — условие действия не выполнено" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+<tr>
+<td>Неверное значение в поле</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="qs-pen-wrong" type="text" inputmode="numeric" value="" placeholder="10" aria-label="Неверное значение в поле" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+<tr>
+<td>Ловушка</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="qs-pen-trap" type="text" inputmode="numeric" value="" placeholder="15" aria-label="Ловушка" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+<tr>
+<td>Подсказка</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="qs-pen-hint" type="text" inputmode="numeric" value="" placeholder="5" aria-label="Подсказка" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+</tbody>
+</table>
+<p class="ou-text ou-text--body-s ou-text--tone-muted" style="margin:0">Промахи и сход с маршрута в этой модели не штрафуются: они удлиняют путь и снижают эффективность.</p>
+<div class="ou-formfield">
+<label class="ou-formfield__lbl" id="qs-partial-lbl">Частичное выполнение</label>
+<div class="ou-seg ou-seg--s" role="group" aria-labelledby="qs-partial-lbl"><button type="button" class="ou-seg__item is-active" aria-pressed="true"><span>Как в тесте</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Засчитывать</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Не засчитывать</span></button></div>
+<div class="ou-formfield__desc">В тесте — засчитывается: все критичные проверки цели прошли, балл по доле пройденных проверок</div>
+</div>
+</div>
+<footer class="ou-modal__foot ou-modal__foot--between">
+<div class="tb-qscoring__foot-left">
+<button type="button" class="ou-btn ou-btn--ghost ou-btn--m"><span class="ou-btn__ico"><svg width="16" height="16" aria-hidden="true"><use href="#i-rotate-ccw" /></svg></span><span>Сбросить настройку</span></button>
+</div>
+<button type="button" class="ou-btn ou-btn--ghost ou-btn--m"><span>Отмена</span></button>
+<button type="button" class="ou-btn ou-btn--primary ou-btn--m"><span>Применить</span></button>
+</footer>
+</div>
+</div>
+</div>
+
+<!-- 4.7 Оценка: сценарий без маршрутов -->
+<div id="wf-sim-axes-noroutes" class="wf-state">
+<div class="ou-modal-root" role="dialog" aria-modal="true">
+<div class="ou-modal__backdrop"></div>
+<div class="ou-modal ou-modal--l tb-qscoring">
+<header class="ou-modal__head">
+<div class="ou-modal__head-text">
+<h2 class="ou-modal__title">Оценка вопроса в тесте</h2>
+<p class="ou-modal__desc">Пункт «Работа с документами в СЭД»</p>
+</div>
+<button type="button" class="ou-modal__close" aria-label="Закрыть"><svg width="16" height="16" aria-hidden="true"><use href="#i-x" /></svg></button>
+</header>
+<div class="ou-modal__body">
+<div class="tb-qscoring__recap">
+<b>Поиск документа в архиве</b>
+<br />
+Сценарий: 6 сцен, 0 ловушек, 2 проверки цели, маршрутов нет. Базовая сложность вопроса: 40. Сцены, действия и проверки правятся в редакторе сценария; здесь — только оценка для этого теста.
+</div>
+<div class="tb-qscoring__modal-grid">
+<div class="ou-field ou-field--m ou-field--full">
+<label class="ou-field__lbl" for="qs-points">Балл за вопрос в этом тесте</label>
+<div class="ou-field__box"><input class="ou-field__input" id="qs-points" type="text" inputmode="numeric" value="1" /></div>
+<div class="ou-field__msg ou-field__msg--default">Пусто — балл по цепочке умолчаний. 0 — вопрос без баллов в этом тесте.</div>
+</div>
+<div class="ou-field ou-field--m ou-field--full">
+<label class="ou-field__lbl" for="qs-difficulty">Сложность в этом тесте</label>
+<div class="ou-field__box"><input class="ou-field__input" id="qs-difficulty" type="text" inputmode="numeric" value="" placeholder="40" /></div>
+<div class="ou-field__msg ou-field__msg--default">Используется адаптивной выдачей. Пусто — базовая сложность вопроса.</div>
+</div>
+</div>
+<div class="ou-formfield">
+<label class="ou-formfield__lbl" id="qs-model-lbl">Модель оценки</label>
+<div class="ou-seg ou-seg--s" role="group" aria-labelledby="qs-model-lbl"><button type="button" class="ou-seg__item is-active" aria-pressed="true"><span>Как в тесте</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>По осям</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Штрафами</span></button></div>
+<div class="ou-formfield__desc">В тесте — по осям: результат × эффективность пути × точность × время.</div>
+</div>
+<div class="tb-qscoring__price">
+<span class="tb-qscoring__price-lbl">Оси</span>
+</div>
+<div class="ou-formfield">
+<label class="ou-formfield__lbl" id="qs-eff-lbl">Эффективность пути</label>
+<div class="ou-seg ou-seg--s" role="group" aria-labelledby="qs-eff-lbl"><button type="button" class="ou-seg__item is-active" aria-pressed="true" disabled><span>Как в тесте</span></button><button type="button" class="ou-seg__item" aria-pressed="false" disabled><span>Учитывать</span></button><button type="button" class="ou-seg__item" aria-pressed="false" disabled><span>Не учитывать</span></button></div>
+<div class="ou-formfield__desc">У сценария нет маршрутов: эффективность не оценивается и равна 100 %. Маршруты задаются в редакторе сценария.</div>
+</div>
+<div class="ou-formfield">
+<label class="ou-formfield__lbl" id="qs-time-lbl">Время выполнения</label>
+<div class="ou-seg ou-seg--s" role="group" aria-labelledby="qs-time-lbl"><button type="button" class="ou-seg__item is-active" aria-pressed="true"><span>Как в тесте</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Учитывать</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Не учитывать</span></button></div>
+<div class="ou-formfield__desc">В тесте — не учитывается. Норма времени в сценарии — 3:00.</div>
+</div>
+<div class="ou-field ou-field--m">
+<label class="ou-field__lbl" for="qs-min">Порог эффективности</label>
+<div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="qs-min" type="text" inputmode="numeric" value="" placeholder="нет" disabled /><span class="ou-field__affix">%</span></div>
+<div class="ou-field__msg ou-field__msg--default">Порог не применяется: у сценария нет маршрутов.</div>
+</div>
+<div class="tb-qscoring__price">
+<span class="tb-qscoring__price-lbl">Штрафы точности</span>
+<span class="ou-tag ou-tag--neutral ou-tag--outline">% оси «Точность» за каждый случай</span>
+</div>
+<table class="tb-table tb-weights" aria-label="Штрафы точности сценария в этом тесте">
+<thead>
+<tr>
+<th>Штраф</th>
+<th>В этом тесте</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Недоступное действие — условие действия не выполнено</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="qs-pen-blocked" type="text" inputmode="numeric" value="" placeholder="2" aria-label="Недоступное действие — условие действия не выполнено" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+<tr>
+<td>Неверное значение в поле</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="qs-pen-wrong" type="text" inputmode="numeric" value="" placeholder="10" aria-label="Неверное значение в поле" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+<tr>
+<td>Ловушка</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="qs-pen-trap" type="text" inputmode="numeric" value="" placeholder="15" aria-label="Ловушка" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+<tr>
+<td>Подсказка</td>
+<td><div class="ou-field ou-field--s"><div class="ou-field__box" style="width:var(--wf-size-120)"><input class="ou-field__input" id="qs-pen-hint" type="text" inputmode="numeric" value="" placeholder="5" aria-label="Подсказка" /><span class="ou-field__affix">%</span></div></div></td>
+</tr>
+</tbody>
+</table>
+<p class="ou-text ou-text--body-s ou-text--tone-muted" style="margin:0">Промахи и сход с маршрута в этой модели не штрафуются: они удлиняют путь и снижают эффективность.</p>
+<div class="ou-formfield">
+<label class="ou-formfield__lbl" id="qs-partial-lbl">Частичное выполнение</label>
+<div class="ou-seg ou-seg--s" role="group" aria-labelledby="qs-partial-lbl"><button type="button" class="ou-seg__item is-active" aria-pressed="true"><span>Как в тесте</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Засчитывать</span></button><button type="button" class="ou-seg__item" aria-pressed="false"><span>Не засчитывать</span></button></div>
+<div class="ou-formfield__desc">В тесте — засчитывается: все критичные проверки цели прошли, балл по доле пройденных проверок</div>
+</div>
+</div>
+<footer class="ou-modal__foot ou-modal__foot--between">
+<div class="tb-qscoring__foot-left"></div>
+<button type="button" class="ou-btn ou-btn--ghost ou-btn--m"><span>Отмена</span></button>
+<button type="button" class="ou-btn ou-btn--primary ou-btn--m"><span>Применить</span></button>
+</footer>
+</div>
+</div>
+</div>
+
+<!-- 4.8 Оценка: исследовательский сценарий -->
+<div id="wf-sim-axes-research" class="wf-state">
+<div class="ou-modal-root" role="dialog" aria-modal="true">
+<div class="ou-modal__backdrop"></div>
+<div class="ou-modal ou-modal--l tb-qscoring">
+<header class="ou-modal__head">
+<div class="ou-modal__head-text">
+<h2 class="ou-modal__title">Оценка вопроса в тесте</h2>
+<p class="ou-modal__desc">Пункт «Работа с документами в СЭД»</p>
+</div>
+<button type="button" class="ou-modal__close" aria-label="Закрыть"><svg width="16" height="16" aria-hidden="true"><use href="#i-x" /></svg></button>
+</header>
+<div class="ou-modal__body">
+<div class="tb-qscoring__recap">
+<b>Знакомство с архивом документов</b>
+<br />
+Исследовательский сценарий: 9 сцен, 3 финала. Базовая сложность вопроса: не задана. Сцены, финалы и маршруты правятся в редакторе сценария; здесь — только оценка для этого теста.
+</div>
+<div class="tb-qscoring__modal-grid">
+<div class="ou-field ou-field--m ou-field--full">
+<label class="ou-field__lbl" for="qs-points">Балл за вопрос в этом тесте</label>
+<div class="ou-field__box"><input class="ou-field__input" id="qs-points" type="text" inputmode="numeric" value="" disabled /></div>
+<div class="ou-field__msg ou-field__msg--default">Исследовательский сценарий баллов не приносит.</div>
+</div>
+<div class="ou-field ou-field--m ou-field--full">
+<label class="ou-field__lbl" for="qs-difficulty">Сложность в этом тесте</label>
+<div class="ou-field__box"><input class="ou-field__input" id="qs-difficulty" type="text" inputmode="numeric" value="" placeholder="не задано" /></div>
+<div class="ou-field__msg ou-field__msg--default">Используется адаптивной выдачей. Пусто — базовая сложность вопроса.</div>
+</div>
+</div>
+<div class="ou-box ou-box--dashed" style="border:1px dashed var(--ou-border-default);border-radius:var(--ou-radius-m);padding:var(--ou-space-4);color:var(--ou-fg-muted)">Исследовательский сценарий не оценивается: в балл и вердикт теста не входит, модель, оси и порог к нему не применяются. Его результат — маршрут и финал участника, они видны в аналитике вопроса.</div>
+</div>
+<footer class="ou-modal__foot ou-modal__foot--between">
+<div class="tb-qscoring__foot-left"></div>
+<button type="button" class="ou-btn ou-btn--ghost ou-btn--m"><span>Отмена</span></button>
+<button type="button" class="ou-btn ou-btn--primary ou-btn--m"><span>Применить</span></button>
+</footer>
+</div>
+</div>
+</div>
+
 
     <!-- 5.1 Задание: сценарии банка -->
     <div id="wf-sim-bank-list" class="wf-state active">
@@ -5463,7 +6161,7 @@
     <div id="wf-docs" class="wf-state"><div class="wf-docs"><section class="wf-preamble"><h2>Ящик теста со сценарием в ИС: задача и путь автора</h2>
 <p>Автор теста делает из сценария в ИС проверку: тест «Сценарий» выдаёт участнику один сценарий на весь экран, а тест «Через страницу-маршрутизатор» ставит сценарий пунктом меню рядом с темами. Сценарий — вопрос в теме-банке: тест берёт из банка случайный сценарий или один фиксированный. Карточки состояний — <code>docs/specs/sim-scenario/test-editor-screens.md</code>, общий ящик — <code>docs/wireframes/editor-settings-target.html</code>. Путь автора:</p>
 <ol><li><b>Выбрать режим</b> — Тест становится тренажёром: один сценарий вместо тем, или сценарий встаёт пунктом роутера рядом с темами. Разделы эскиза: «Режим и задание».</li><li><b>Выбрать банк и выдачу</b> — Тема-банк сценариев и способ выдачи: случайный сценарий темы или один фиксированный. Разделы эскиза: «Режим и задание», «Роутер».</li><li><b>Задать порядок открытия</b> — В роутере — когда пункт-сценарий открывается участнику и после каких пунктов. Разделы эскиза: «Роутер».</li><li><b>Проверить вес пакета</b> — Сколько сценариев и изображений ляжет в SCORM-пакет. Разделы эскиза: «Роутер».</li><li><b>Настроить оценку</b> — Штрафы сценария, частичное выполнение и порог, по которому пункт засчитан. Разделы эскиза: «Оценка».</li><li><b>Проверить и поправить сценарии</b> — Запустить сценарий банка и открыть его в редакторе, не выходя из ящика теста. Разделы эскиза: «Редактор из ящика».</li></ol>
-<h3>Режим и задание</h3><p class="wf-pre__sec">Тест «Сценарий»: режим теста и вкладка «Задание».</p><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>2.1 Сценарий: режим</b><span>Шаг пути 1 из 6: Выбрать режим</span><a href="?state=sim-basic" onclick="showState(null,'sim-basic');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Сделать тест тренажёром: один сценарий в ИС вместо тем.</dd><dt>Откуда</dt><dd>«Тесты» → ящик теста → вкладка «Основное». У теста уже есть темы.</dd><dt>Что делает здесь</dt><dd>Выбирает третий сегмент «Сценарий» поля «Режим теста» и читает предупреждение о темах.</dd><dt>Куда дальше</dt><dd><a href="?state=sim-task" onclick="showState(null,'sim-task');return false">2.2 Задание: случайный сценарий</a> — вкладка «Задание», она заменяет «Состав и сценарий»; «Применить» сохраняет режим.</dd><dt>Основание</dt><dd>План встраивания, Э0, экран 2; FR-25d (поведение предупреждения как у адаптивного режима)</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>2.2 Задание: случайный сценарий</b><span>Шаг пути 2 из 6: Выбрать банк и выдачу</span><a href="?state=sim-task" onclick="showState(null,'sim-task');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Указать, из какого банка тест берёт сценарий и как выдаёт его участникам.</dd><dt>Откуда</dt><dd><a href="?state=sim-basic" onclick="showState(null,'sim-basic');return false">2.1 Сценарий: режим</a> — после смены режима; или ящик готового теста «Сценарий» → «Задание».</dd><dt>Что делает здесь</dt><dd>Выбирает банк и выдачу, читает сводку банка и ожидаемую экспозицию, правит страницы до и после задания.</dd><dt>Куда дальше</dt><dd><a href="?state=sim-pick" onclick="showState(null,'sim-pick');return false">2.3 Задание: выбор банка</a> — клик по полю «Банк сценариев»; <a href="?state=sim-fixed" onclick="showState(null,'sim-fixed');return false">2.4 Задание: фиксированный сценарий</a> — «Фиксированный сценарий»; <a href="?state=sim-bank-list" onclick="showState(null,'sim-bank-list');return false">5.1 Задание: сценарии банка</a> — список сценариев банка.</dd><dt>Основание</dt><dd>План встраивания, Э0, экран 2; PRD-55 FR-33 (ожидаемая экспозиция)</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>2.3 Задание: выбор банка</b><span>Шаг пути 2 из 6: Выбрать банк и выдачу</span><a href="?state=sim-pick" onclick="showState(null,'sim-pick');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Найти тему-банк среди доступных автору.</dd><dt>Откуда</dt><dd><a href="?state=sim-task" onclick="showState(null,'sim-task');return false">2.2 Задание: случайный сценарий</a> — клик по полю «Банк сценариев».</dd><dt>Что делает здесь</dt><dd>Ищет тему по названию и выбирает её.</dd><dt>Куда дальше</dt><dd><a href="?state=sim-task" onclick="showState(null,'sim-task');return false">2.2 Задание: случайный сценарий</a> с новым банком: сводка и экспозиция пересчитаны.</dd><dt>Основание</dt><dd>План встраивания, Э0, экран 2</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>2.4 Задание: фиксированный сценарий</b><span>Шаг пути 2 из 6: Выбрать банк и выдачу</span><a href="?state=sim-fixed" onclick="showState(null,'sim-fixed');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Дать всем участникам один и тот же сценарий и проверить его прогоном.</dd><dt>Откуда</dt><dd><a href="?state=sim-task" onclick="showState(null,'sim-task');return false">2.2 Задание: случайный сценарий</a> — сегмент «Фиксированный сценарий».</dd><dt>Что делает здесь</dt><dd>Выбирает сценарий в поле «Сценарий», жмёт «Запустить».</dd><dt>Куда дальше</dt><dd>«Запустить» — прогон на весь экран, в эскизе не связан; <a href="?state=sim-bank-fixed" onclick="showState(null,'sim-bank-fixed');return false">5.2 Задание: фиксированный, редактор</a> — «Открыть в редакторе»; «Случайный сценарий темы» — <a href="?state=sim-task" onclick="showState(null,'sim-task');return false">2.2 Задание: случайный сценарий</a>.</dd><dt>Основание</dt><dd>План встраивания, Э0, экран 2; PRD-55 FR-20 (выдача фиксированного учитывается без поправки)</dd></dl></div><h3>Роутер</h3><p class="wf-pre__sec">Сценарий пунктом состава в тесте «Через страницу-маршрутизатор».</p><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>3.1 Роутер: сценарий в составе</b><span>Шаг пути 2 из 6: Выбрать банк и выдачу</span><a href="?state=sim-composition" onclick="showState(null,'sim-composition');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Поставить сценарий пунктом меню роутера рядом с темами и настроить его.</dd><dt>Откуда</dt><dd>«Состав и сценарий» → «Состав» теста «Через страницу-маршрутизатор»; или <a href="?state=sim-scenario-picker" onclick="showState(null,'sim-scenario-picker');return false">3.2 Роутер: добавить сценарий</a> после выбора банка.</dd><dt>Что делает здесь</dt><dd>Раскрывает пункт, правит «Название в меню», банк, выдачу, «Обязательный»; перетаскивает пункт за ручку; убирает его корзиной.</dd><dt>Куда дальше</dt><dd><a href="?state=sim-scenario-picker" onclick="showState(null,'sim-scenario-picker');return false">3.2 Роутер: добавить сценарий</a> — «Добавить сценарий»; <a href="?state=sim-unlock-topic" onclick="showState(null,'sim-unlock-topic');return false">3.3 Роутер: открывается (тема)</a> — поле «Открывается»; <a href="?state=sim-bank-router" onclick="showState(null,'sim-bank-router');return false">5.4 Роутер: пункт со списком банка</a> — список банка.</dd><dt>Основание</dt><dd>План встраивания, Э0, экран 3</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>3.2 Роутер: добавить сценарий</b><span>Шаг пути 2 из 6: Выбрать банк и выдачу</span><a href="?state=sim-scenario-picker" onclick="showState(null,'sim-scenario-picker');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Выбрать тему-банк для нового пункта-сценария.</dd><dt>Откуда</dt><dd><a href="?state=sim-composition" onclick="showState(null,'sim-composition');return false">3.1 Роутер: сценарий в составе</a> — «Добавить сценарий» в группе тем или под списком.</dd><dt>Что делает здесь</dt><dd>Ищет тему по названию и кликает её.</dd><dt>Куда дальше</dt><dd><a href="?state=sim-composition" onclick="showState(null,'sim-composition');return false">3.1 Роутер: сценарий в составе</a> — новый пункт встаёт раскрытым, название в меню — название темы; «Отмена» — назад без изменений.</dd><dt>Основание</dt><dd>План встраивания, Э0, экран 3</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>3.3 Роутер: открывается (тема)</b><span>Шаг пути 3 из 6: Задать порядок открытия</span><a href="?state=sim-unlock-topic" onclick="showState(null,'sim-unlock-topic');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Показать, что поле «Открывается» есть у каждого пункта роутера — и у темы.</dd><dt>Откуда</dt><dd><a href="?state=sim-composition" onclick="showState(null,'sim-composition');return false">3.1 Роутер: сценарий в составе</a> — раскрыта тема.</dd><dt>Что делает здесь</dt><dd>Видит «Открывается — Сразу» под «Обязательная».</dd><dt>Куда дальше</dt><dd><a href="?state=sim-unlock-modes" onclick="showState(null,'sim-unlock-modes');return false">3.4 Роутер: условия открытия</a> — клик по полю «Открывается».</dd><dt>Основание</dt><dd>Техдолг плана №8, закрыт 2026-10-08</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>3.4 Роутер: условия открытия</b><span>Шаг пути 3 из 6: Задать порядок открытия</span><a href="?state=sim-unlock-modes" onclick="showState(null,'sim-unlock-modes');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Выбрать, когда пункт откроется участнику.</dd><dt>Откуда</dt><dd><a href="?state=sim-unlock-topic" onclick="showState(null,'sim-unlock-topic');return false">3.3 Роутер: открывается (тема)</a> — клик по полю «Открывается».</dd><dt>Что делает здесь</dt><dd>Выбирает «Сразу», «После завершения пунктов» или «После успешного прохождения пунктов».</dd><dt>Куда дальше</dt><dd><a href="?state=sim-unlock-after" onclick="showState(null,'sim-unlock-after');return false">3.5 Роутер: после успешного прохождения</a> — выбрано условие, появилось «Каких пунктов».</dd><dt>Основание</dt><dd>Техдолг плана №8</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>3.5 Роутер: после успешного прохождения</b><span>Шаг пути 3 из 6: Задать порядок открытия</span><a href="?state=sim-unlock-after" onclick="showState(null,'sim-unlock-after');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Указать пункты, после успешного прохождения которых откроется сценарий.</dd><dt>Откуда</dt><dd><a href="?state=sim-unlock-modes" onclick="showState(null,'sim-unlock-modes');return false">3.4 Роутер: условия открытия</a> — выбрано «После успешного прохождения пунктов».</dd><dt>Что делает здесь</dt><dd>Выбирает пункты в «Каких пунктов».</dd><dt>Куда дальше</dt><dd>Подзаголовок пункта получает хвост «· откроется после успешного прохождения 1, 2»; <a href="?state=sim-verdict" onclick="showState(null,'sim-verdict');return false">4.3 Оценка: порог сценария</a> — порог, по которому пункт «пройден».</dd><dt>Основание</dt><dd>Техдолг плана №8</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>3.6 Роутер: кольцо не предлагается</b><span>Шаг пути 3 из 6: Задать порядок открытия</span><a href="?state=sim-unlock-exclude" onclick="showState(null,'sim-unlock-exclude');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Не дать замкнуть кольцо, в котором ни один пункт не откроется.</dd><dt>Откуда</dt><dd><a href="?state=sim-unlock-after" onclick="showState(null,'sim-unlock-after');return false">3.5 Роутер: после успешного прохождения</a> — у пункта уже есть правило, и другой пункт ждёт его.</dd><dt>Что делает здесь</dt><dd>Видит, какие пункты не предлагаются и почему.</dd><dt>Куда дальше</dt><dd>Выбор из оставшихся пунктов.</dd><dt>Основание</dt><dd>Техдолг плана №8</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>3.7 Роутер: вес сценариев в пакете</b><span>Шаг пути 4 из 6: Проверить вес пакета</span><a href="?state=sim-weight" onclick="showState(null,'sim-weight');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Показать, сколько сценариев и изображений пункты добавят в пакет.</dd><dt>Откуда</dt><dd><a href="?state=sim-composition" onclick="showState(null,'sim-composition');return false">3.1 Роутер: сценарий в составе</a> — в составе есть пункты-сценарии.</dd><dt>Что делает здесь</dt><dd>Читает строку под «Темы теста».</dd><dt>Куда дальше</dt><dd>Смена банка или выдачи пересчитывает строку сразу.</dd><dt>Основание</dt><dd>Техдолг плана №6, закрыт 2026-10-08</dd></dl></div><h3>Оценка</h3><p class="wf-pre__sec">Оценка сценария во вкладке «Оценка результата».</p><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>4.1 Оценка: штрафы в оценке</b><span>Шаг пути 5 из 6: Настроить оценку</span><a href="?state=sim-e5-answer" onclick="showState(null,'sim-e5-answer');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Задать тесту штрафы сценариев по умолчанию и правило частичного выполнения.</dd><dt>Откуда</dt><dd>«Оценка результата» → «Оценка ответа» теста со сценарием.</dd><dt>Что делает здесь</dt><dd>Правит проценты штрафов, переключает «Засчитывать частичное выполнение», открывает оценку вопроса-сценария.</dd><dt>Куда дальше</dt><dd><a href="?state=sim-e5-qscoring" onclick="showState(null,'sim-e5-qscoring');return false">4.2 Оценка: оценка сценария</a> — кнопка настройки в строке сценария; <a href="?state=sim-verdict" onclick="showState(null,'sim-verdict');return false">4.3 Оценка: порог сценария</a> — рейл «Вердикт».</dd><dt>Основание</dt><dd>План встраивания, Э5а</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>4.2 Оценка: оценка сценария</b><span>Шаг пути 5 из 6: Настроить оценку</span><a href="?state=sim-e5-qscoring" onclick="showState(null,'sim-e5-qscoring');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Переопределить оценку одного сценария в этом тесте.</dd><dt>Откуда</dt><dd><a href="?state=sim-e5-answer" onclick="showState(null,'sim-e5-answer');return false">4.1 Оценка: штрафы в оценке</a> — кнопка настройки в строке сценария.</dd><dt>Что делает здесь</dt><dd>Задаёт балл, сложность, штрафы и частичное выполнение для вопроса в тесте.</dd><dt>Куда дальше</dt><dd>«Применить» — назад к <a href="?state=sim-e5-answer" onclick="showState(null,'sim-e5-answer');return false">4.1 Оценка: штрафы в оценке</a>, у строки «задано в тесте»; «Предпросмотр балла» — окно предпросмотра, не связано.</dd><dt>Основание</dt><dd>План встраивания, Э5а</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>4.3 Оценка: порог сценария</b><span>Шаг пути 5 из 6: Настроить оценку</span><a href="?state=sim-verdict" onclick="showState(null,'sim-verdict');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Задать порог, по которому пункт-сценарий считается пройденным.</dd><dt>Откуда</dt><dd>«Оценка результата» → «Вердикт».</dd><dt>Что делает здесь</dt><dd>Выбирает правило «Тест пройден, если» и правило строки «3. Работа с документами в СЭД».</dd><dt>Куда дальше</dt><dd>Порог читают «Открывается после успешного прохождения» (<a href="?state=sim-unlock-after" onclick="showState(null,'sim-unlock-after');return false">3.5 Роутер: после успешного прохождения</a>) и вердикт теста.</dd><dt>Основание</dt><dd>Решение владельца 2026-10-08: успех сценария определяет порог, как у темы</dd></dl></div><h3>Редактор из ящика</h3><p class="wf-pre__sec">Окно редактора сценария из ящика теста: список банка, фиксированный сценарий, строка вопроса.</p><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>5.1 Задание: сценарии банка</b><span>Шаг пути 6 из 6: Проверить и поправить сценарии</span><a href="?state=sim-bank-list" onclick="showState(null,'sim-bank-list');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Показать автору, что лежит в выбранном банке, и дать проверить, поправить или добавить сценарий, не выходя из ящика.</dd><dt>Откуда</dt><dd><a href="?state=sim-task" onclick="showState(null,'sim-task');return false">2.2 Задание: случайный сценарий</a> — банк выбран, выдача случайная. Повод — баннер экспозиции или ошибка, замеченная при прогоне.</dd><dt>Что делает здесь</dt><dd>Жмёт «Запустить» у сценария, «Открыть в редакторе» — у того, что надо поправить, или «Создать сценарий в банке».</dd><dt>Куда дальше</dt><dd>Окно редактора сценария, в эскизе не связано. Окно редактора открывается в новой вкладке, ящик теста с черновиком остаётся в своей; при возврате на вкладку список и сводка перечитываются.</dd><dt>Основание</dt><dd>Просьба владельца 2026-12-24: редактор сценария из ящика теста</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>5.2 Задание: фиксированный, редактор</b><span>Шаг пути 6 из 6: Проверить и поправить сценарии</span><a href="?state=sim-bank-fixed" onclick="showState(null,'sim-bank-fixed');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Поправить именно тот сценарий, который получат все участники.</dd><dt>Откуда</dt><dd><a href="?state=sim-fixed" onclick="showState(null,'sim-fixed');return false">2.4 Задание: фиксированный сценарий</a> — чаще всего сразу после «Запустить».</dd><dt>Что делает здесь</dt><dd>«Открыть в редакторе» рядом с «Запустить».</dd><dt>Куда дальше</dt><dd>Окно редактора выбранного сценария, в эскизе не связано. Окно редактора открывается в новой вкладке, ящик теста с черновиком остаётся в своей; при возврате на вкладку список и сводка перечитываются.</dd><dt>Основание</dt><dd>Просьба владельца 2026-12-24</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>5.3 Задание: тема только для чтения</b><span>Шаг пути 6 из 6: Проверить и поправить сценарии</span><a href="?state=sim-bank-readonly" onclick="showState(null,'sim-bank-readonly');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Не обещать правку, которую сервер отвергнет, но оставить проверку прогоном.</dd><dt>Откуда</dt><dd>Как <a href="?state=sim-bank-list" onclick="showState(null,'sim-bank-list');return false">5.1 Задание: сценарии банка</a>, но банк — общая тема без права на правку.</dd><dt>Что делает здесь</dt><dd>Смотрит состав банка и играет сценарии.</dd><dt>Куда дальше</dt><dd>Другой банк в <a href="?state=sim-pick" onclick="showState(null,'sim-pick');return false">2.3 Задание: выбор банка</a> или к владельцу темы — ссылки на него нет, как и в «Вопросах теста».</dd><dt>Основание</dt><dd>Просьба владельца 2026-12-24; role-model 6.5.1</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>5.4 Роутер: пункт со списком банка</b><span>Шаг пути 6 из 6: Проверить и поправить сценарии</span><a href="?state=sim-bank-router" onclick="showState(null,'sim-bank-router');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>То же, что <a href="?state=sim-bank-list" onclick="showState(null,'sim-bank-list');return false">5.1 Задание: сценарии банка</a>, для пункта-сценария роутера.</dd><dt>Откуда</dt><dd><a href="?state=sim-composition" onclick="showState(null,'sim-composition');return false">3.1 Роутер: сценарий в составе</a> — пункт-сценарий раскрыт.</dd><dt>Что делает здесь</dt><dd>Те же действия, что в <a href="?state=sim-bank-list" onclick="showState(null,'sim-bank-list');return false">5.1 Задание: сценарии банка</a>.</dd><dt>Куда дальше</dt><dd>Окно редактора, в эскизе не связано; подзаголовок пункта и строка веса пакета (<a href="?state=sim-weight" onclick="showState(null,'sim-weight');return false">3.7 Роутер: вес сценариев в пакете</a>) перечитываются при возврате.</dd><dt>Основание</dt><dd>Просьба владельца 2026-12-24</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>5.5 Вопросы теста: строка-сценарий</b><span>Шаг пути 6 из 6: Проверить и поправить сценарии</span><a href="?state=composition-questions-scenario" onclick="showState(null,'composition-questions-scenario');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Открыть сценарий, стоящий вопросом в обычной теме, сразу в окне редактора.</dd><dt>Откуда</dt><dd>Ящик стандартного теста → «Состав и сценарий» → рейл «Вопросы теста» → тема со сценарием.</dd><dt>Что делает здесь</dt><dd>«Запустить» и «Открыть в редакторе» в строке; карандаш и клик по строке, как прежде, открывают ящик вопроса.</dd><dt>Куда дальше</dt><dd>Окно редактора, в эскизе не связано; название и сводка строки перечитываются при возврате.</dd><dt>Основание</dt><dd>Просьба владельца 2026-12-24</dd></dl></div>
+<h3>Режим и задание</h3><p class="wf-pre__sec">Тест «Сценарий»: режим теста и вкладка «Задание».</p><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>2.1 Сценарий: режим</b><span>Шаг пути 1 из 6: Выбрать режим</span><a href="?state=sim-basic" onclick="showState(null,'sim-basic');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Сделать тест тренажёром: один сценарий в ИС вместо тем.</dd><dt>Откуда</dt><dd>«Тесты» → ящик теста → вкладка «Основное». У теста уже есть темы.</dd><dt>Что делает здесь</dt><dd>Выбирает третий сегмент «Сценарий» поля «Режим теста» и читает предупреждение о темах.</dd><dt>Куда дальше</dt><dd><a href="?state=sim-task" onclick="showState(null,'sim-task');return false">2.2 Задание: случайный сценарий</a> — вкладка «Задание», она заменяет «Состав и сценарий»; «Применить» сохраняет режим.</dd><dt>Основание</dt><dd>План встраивания, Э0, экран 2; FR-25d (поведение предупреждения как у адаптивного режима)</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>2.2 Задание: случайный сценарий</b><span>Шаг пути 2 из 6: Выбрать банк и выдачу</span><a href="?state=sim-task" onclick="showState(null,'sim-task');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Указать, из какого банка тест берёт сценарий и как выдаёт его участникам.</dd><dt>Откуда</dt><dd><a href="?state=sim-basic" onclick="showState(null,'sim-basic');return false">2.1 Сценарий: режим</a> — после смены режима; или ящик готового теста «Сценарий» → «Задание».</dd><dt>Что делает здесь</dt><dd>Выбирает банк и выдачу, читает сводку банка и ожидаемую экспозицию, правит страницы до и после задания.</dd><dt>Куда дальше</dt><dd><a href="?state=sim-pick" onclick="showState(null,'sim-pick');return false">2.3 Задание: выбор банка</a> — клик по полю «Банк сценариев»; <a href="?state=sim-fixed" onclick="showState(null,'sim-fixed');return false">2.4 Задание: фиксированный сценарий</a> — «Фиксированный сценарий»; <a href="?state=sim-bank-list" onclick="showState(null,'sim-bank-list');return false">5.1 Задание: сценарии банка</a> — список сценариев банка.</dd><dt>Основание</dt><dd>План встраивания, Э0, экран 2; PRD-55 FR-33 (ожидаемая экспозиция)</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>2.3 Задание: выбор банка</b><span>Шаг пути 2 из 6: Выбрать банк и выдачу</span><a href="?state=sim-pick" onclick="showState(null,'sim-pick');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Найти тему-банк среди доступных автору.</dd><dt>Откуда</dt><dd><a href="?state=sim-task" onclick="showState(null,'sim-task');return false">2.2 Задание: случайный сценарий</a> — клик по полю «Банк сценариев».</dd><dt>Что делает здесь</dt><dd>Ищет тему по названию и выбирает её.</dd><dt>Куда дальше</dt><dd><a href="?state=sim-task" onclick="showState(null,'sim-task');return false">2.2 Задание: случайный сценарий</a> с новым банком: сводка и экспозиция пересчитаны.</dd><dt>Основание</dt><dd>План встраивания, Э0, экран 2</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>2.4 Задание: фиксированный сценарий</b><span>Шаг пути 2 из 6: Выбрать банк и выдачу</span><a href="?state=sim-fixed" onclick="showState(null,'sim-fixed');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Дать всем участникам один и тот же сценарий и проверить его прогоном.</dd><dt>Откуда</dt><dd><a href="?state=sim-task" onclick="showState(null,'sim-task');return false">2.2 Задание: случайный сценарий</a> — сегмент «Фиксированный сценарий».</dd><dt>Что делает здесь</dt><dd>Выбирает сценарий в поле «Сценарий», жмёт «Запустить».</dd><dt>Куда дальше</dt><dd>«Запустить» — прогон на весь экран, в эскизе не связан; <a href="?state=sim-bank-fixed" onclick="showState(null,'sim-bank-fixed');return false">5.2 Задание: фиксированный, редактор</a> — «Открыть в редакторе»; «Случайный сценарий темы» — <a href="?state=sim-task" onclick="showState(null,'sim-task');return false">2.2 Задание: случайный сценарий</a>.</dd><dt>Основание</dt><dd>План встраивания, Э0, экран 2; PRD-55 FR-20 (выдача фиксированного учитывается без поправки)</dd></dl></div><h3>Роутер</h3><p class="wf-pre__sec">Сценарий пунктом состава в тесте «Через страницу-маршрутизатор».</p><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>3.1 Роутер: сценарий в составе</b><span>Шаг пути 2 из 6: Выбрать банк и выдачу</span><a href="?state=sim-composition" onclick="showState(null,'sim-composition');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Поставить сценарий пунктом меню роутера рядом с темами и настроить его.</dd><dt>Откуда</dt><dd>«Состав и сценарий» → «Состав» теста «Через страницу-маршрутизатор»; или <a href="?state=sim-scenario-picker" onclick="showState(null,'sim-scenario-picker');return false">3.2 Роутер: добавить сценарий</a> после выбора банка.</dd><dt>Что делает здесь</dt><dd>Раскрывает пункт, правит «Название в меню», банк, выдачу, «Обязательный»; перетаскивает пункт за ручку; убирает его корзиной.</dd><dt>Куда дальше</dt><dd><a href="?state=sim-scenario-picker" onclick="showState(null,'sim-scenario-picker');return false">3.2 Роутер: добавить сценарий</a> — «Добавить сценарий»; <a href="?state=sim-unlock-topic" onclick="showState(null,'sim-unlock-topic');return false">3.3 Роутер: открывается (тема)</a> — поле «Открывается»; <a href="?state=sim-bank-router" onclick="showState(null,'sim-bank-router');return false">5.4 Роутер: пункт со списком банка</a> — список банка.</dd><dt>Основание</dt><dd>План встраивания, Э0, экран 3</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>3.2 Роутер: добавить сценарий</b><span>Шаг пути 2 из 6: Выбрать банк и выдачу</span><a href="?state=sim-scenario-picker" onclick="showState(null,'sim-scenario-picker');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Выбрать тему-банк для нового пункта-сценария.</dd><dt>Откуда</dt><dd><a href="?state=sim-composition" onclick="showState(null,'sim-composition');return false">3.1 Роутер: сценарий в составе</a> — «Добавить сценарий» в группе тем или под списком.</dd><dt>Что делает здесь</dt><dd>Ищет тему по названию и кликает её.</dd><dt>Куда дальше</dt><dd><a href="?state=sim-composition" onclick="showState(null,'sim-composition');return false">3.1 Роутер: сценарий в составе</a> — новый пункт встаёт раскрытым, название в меню — название темы; «Отмена» — назад без изменений.</dd><dt>Основание</dt><dd>План встраивания, Э0, экран 3</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>3.3 Роутер: открывается (тема)</b><span>Шаг пути 3 из 6: Задать порядок открытия</span><a href="?state=sim-unlock-topic" onclick="showState(null,'sim-unlock-topic');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Показать, что поле «Открывается» есть у каждого пункта роутера — и у темы.</dd><dt>Откуда</dt><dd><a href="?state=sim-composition" onclick="showState(null,'sim-composition');return false">3.1 Роутер: сценарий в составе</a> — раскрыта тема.</dd><dt>Что делает здесь</dt><dd>Видит «Открывается — Сразу» под «Обязательная».</dd><dt>Куда дальше</dt><dd><a href="?state=sim-unlock-modes" onclick="showState(null,'sim-unlock-modes');return false">3.4 Роутер: условия открытия</a> — клик по полю «Открывается».</dd><dt>Основание</dt><dd>Техдолг плана №8, закрыт 2026-10-08</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>3.4 Роутер: условия открытия</b><span>Шаг пути 3 из 6: Задать порядок открытия</span><a href="?state=sim-unlock-modes" onclick="showState(null,'sim-unlock-modes');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Выбрать, когда пункт откроется участнику.</dd><dt>Откуда</dt><dd><a href="?state=sim-unlock-topic" onclick="showState(null,'sim-unlock-topic');return false">3.3 Роутер: открывается (тема)</a> — клик по полю «Открывается».</dd><dt>Что делает здесь</dt><dd>Выбирает «Сразу», «После завершения пунктов» или «После успешного прохождения пунктов».</dd><dt>Куда дальше</dt><dd><a href="?state=sim-unlock-after" onclick="showState(null,'sim-unlock-after');return false">3.5 Роутер: после успешного прохождения</a> — выбрано условие, появилось «Каких пунктов».</dd><dt>Основание</dt><dd>Техдолг плана №8</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>3.5 Роутер: после успешного прохождения</b><span>Шаг пути 3 из 6: Задать порядок открытия</span><a href="?state=sim-unlock-after" onclick="showState(null,'sim-unlock-after');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Указать пункты, после успешного прохождения которых откроется сценарий.</dd><dt>Откуда</dt><dd><a href="?state=sim-unlock-modes" onclick="showState(null,'sim-unlock-modes');return false">3.4 Роутер: условия открытия</a> — выбрано «После успешного прохождения пунктов».</dd><dt>Что делает здесь</dt><dd>Выбирает пункты в «Каких пунктов».</dd><dt>Куда дальше</dt><dd>Подзаголовок пункта получает хвост «· откроется после успешного прохождения 1, 2»; <a href="?state=sim-verdict" onclick="showState(null,'sim-verdict');return false">4.3 Оценка: порог сценария</a> — порог, по которому пункт «пройден».</dd><dt>Основание</dt><dd>Техдолг плана №8</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>3.6 Роутер: кольцо не предлагается</b><span>Шаг пути 3 из 6: Задать порядок открытия</span><a href="?state=sim-unlock-exclude" onclick="showState(null,'sim-unlock-exclude');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Не дать замкнуть кольцо, в котором ни один пункт не откроется.</dd><dt>Откуда</dt><dd><a href="?state=sim-unlock-after" onclick="showState(null,'sim-unlock-after');return false">3.5 Роутер: после успешного прохождения</a> — у пункта уже есть правило, и другой пункт ждёт его.</dd><dt>Что делает здесь</dt><dd>Видит, какие пункты не предлагаются и почему.</dd><dt>Куда дальше</dt><dd>Выбор из оставшихся пунктов.</dd><dt>Основание</dt><dd>Техдолг плана №8</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>3.7 Роутер: вес сценариев в пакете</b><span>Шаг пути 4 из 6: Проверить вес пакета</span><a href="?state=sim-weight" onclick="showState(null,'sim-weight');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Показать, сколько сценариев и изображений пункты добавят в пакет.</dd><dt>Откуда</dt><dd><a href="?state=sim-composition" onclick="showState(null,'sim-composition');return false">3.1 Роутер: сценарий в составе</a> — в составе есть пункты-сценарии.</dd><dt>Что делает здесь</dt><dd>Читает строку под «Темы теста».</dd><dt>Куда дальше</dt><dd>Смена банка или выдачи пересчитывает строку сразу.</dd><dt>Основание</dt><dd>Техдолг плана №6, закрыт 2026-10-08</dd></dl></div><h3>Оценка</h3><p class="wf-pre__sec">Оценка сценария во вкладке «Оценка результата».</p><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>4.1 Оценка: штрафы в оценке</b><span>Шаг пути 5 из 6: Настроить оценку</span><a href="?state=sim-e5-answer" onclick="showState(null,'sim-e5-answer');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Задать тесту модель оценки сценариев; у теста на штрафах — штрафы по умолчанию и правило частичного выполнения.</dd><dt>Откуда</dt><dd>«Оценка результата» → «Оценка ответа» теста со сценарием, заведённого до оценки по осям (у него нет поля модели — действуют штрафы).</dd><dt>Что делает здесь</dt><dd>Правит проценты штрафов, переключает «Засчитывать частичное выполнение», переводит тест на модель «По осям», открывает оценку вопроса-сценария.</dd><dt>Куда дальше</dt><dd><a href="?state=sim-axes-test" onclick="showState(null,'sim-axes-test');return false">4.4 Оценка: оси в тесте</a> — сегмент «По осям»; <a href="?state=sim-e5-qscoring" onclick="showState(null,'sim-e5-qscoring');return false">4.2 Оценка: оценка сценария</a> — кнопка настройки в строке сценария; <a href="?state=sim-verdict" onclick="showState(null,'sim-verdict');return false">4.3 Оценка: порог сценария</a> — рейл «Вердикт».</dd><dt>Основание</dt><dd>План встраивания, Э5а; П4: v2-design.md, 4.2 (поле <code>model</code>, отсутствие — <code>penalties</code>)</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>4.2 Оценка: оценка сценария</b><span>Шаг пути 5 из 6: Настроить оценку</span><a href="?state=sim-e5-qscoring" onclick="showState(null,'sim-e5-qscoring');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Переопределить оценку одного сценария в тесте на штрафах.</dd><dt>Откуда</dt><dd><a href="?state=sim-e5-answer" onclick="showState(null,'sim-e5-answer');return false">4.1 Оценка: штрафы в оценке</a> — кнопка настройки в строке сценария.</dd><dt>Что делает здесь</dt><dd>Задаёт балл, сложность, модель, штрафы и частичное выполнение для вопроса в тесте.</dd><dt>Куда дальше</dt><dd>«Применить» — назад к <a href="?state=sim-e5-answer" onclick="showState(null,'sim-e5-answer');return false">4.1 Оценка: штрафы в оценке</a>, у строки «задано в тесте»; сегмент «По осям» — окно перестраивается, как <a href="?state=sim-axes-qscoring" onclick="showState(null,'sim-axes-qscoring');return false">4.5 Оценка: сценарий по осям</a>.</dd><dt>Основание</dt><dd>План встраивания, Э5а; П4: v2-design.md, 4.2 (модель разрешается поштучно)</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>4.3 Оценка: порог сценария</b><span>Шаг пути 5 из 6: Настроить оценку</span><a href="?state=sim-verdict" onclick="showState(null,'sim-verdict');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Задать порог, по которому пункт-сценарий считается пройденным.</dd><dt>Откуда</dt><dd>«Оценка результата» → «Вердикт».</dd><dt>Что делает здесь</dt><dd>Выбирает правило «Тест пройден, если» и правило строки «3. Работа с документами в СЭД».</dd><dt>Куда дальше</dt><dd>Порог читают «Открывается после успешного прохождения» (<a href="?state=sim-unlock-after" onclick="showState(null,'sim-unlock-after');return false">3.5 Роутер: после успешного прохождения</a>) и вердикт теста.</dd><dt>Основание</dt><dd>Решение владельца 2026-10-08: успех сценария определяет порог, как у темы</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>4.4 Оценка: оси в тесте</b><span>Шаг пути 5 из 6: Настроить оценку</span><a href="?state=sim-axes-test" onclick="showState(null,'sim-axes-test');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Задать тесту модель «По осям»: какие оси учитывать, порог эффективности по умолчанию, штрафы точности и частичное выполнение.</dd><dt>Откуда</dt><dd>Новый тест со сценарием → «Оценка результата» → «Оценка ответа»: у нового теста модель «По осям» уже выбрана; или <a href="?state=sim-e5-answer" onclick="showState(null,'sim-e5-answer');return false">4.1 Оценка: штрафы в оценке</a> — сегмент «По осям».</dd><dt>Что делает здесь</dt><dd>Включает и выключает оси, задаёт порог и штрафы точности, открывает оценку вопроса-сценария.</dd><dt>Куда дальше</dt><dd><a href="?state=sim-axes-qscoring" onclick="showState(null,'sim-axes-qscoring');return false">4.5 Оценка: сценарий по осям</a> — кнопка настройки в строке сценария; «Штрафами» — <a href="?state=sim-e5-answer" onclick="showState(null,'sim-e5-answer');return false">4.1 Оценка: штрафы в оценке</a>; <a href="?state=sim-verdict" onclick="showState(null,'sim-verdict');return false">4.3 Оценка: порог сценария</a> — рейл «Вердикт».</dd><dt>Основание</dt><dd>v2-design.md, 4.2 (модель <code>axes</code>, оси, порог <code>minEfficiency</code>); решения 15 (б), 57, 118; план П4-2, П4-3, П4-15</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>4.5 Оценка: сценарий по осям</b><span>Шаг пути 5 из 6: Настроить оценку</span><a href="?state=sim-axes-qscoring" onclick="showState(null,'sim-axes-qscoring');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Проверить и при нужде переопределить оценку одного сценария в тесте по осям; увидеть, какой путь пройдёт порог.</dd><dt>Откуда</dt><dd><a href="?state=sim-axes-test" onclick="showState(null,'sim-axes-test');return false">4.4 Оценка: оси в тесте</a> — кнопка настройки в строке сценария «Регистрация входящего письма».</dd><dt>Что делает здесь</dt><dd>Читает, что наследуется от теста и сценария, и таблицу «Маршрут — засчитывается, если путь не дороже»; переопределяет модель, ось, порог или штрафы.</dd><dt>Куда дальше</dt><dd>«Применить» — назад к <a href="?state=sim-axes-test" onclick="showState(null,'sim-axes-test');return false">4.4 Оценка: оси в тесте</a>; свой порог или своё время — <a href="?state=sim-axes-qscoring-own" onclick="showState(null,'sim-axes-qscoring-own');return false">4.6 Оценка: свой порог и время</a>; «Отмена», Esc — без изменений.</dd><dt>Основание</dt><dd>v2-design.md, 4.2 (порог в шагах от оптимума), 2.4; план П4-2, П4-16 (Р-7)</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>4.6 Оценка: свой порог и время</b><span>Шаг пути 5 из 6: Настроить оценку</span><a href="?state=sim-axes-qscoring-own" onclick="showState(null,'sim-axes-qscoring-own');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Ужесточить оценку одного сценария: учитывать время и поднять порог — и увидеть, что маршрут с низкой оценкой порог не пройдёт никогда.</dd><dt>Откуда</dt><dd><a href="?state=sim-axes-qscoring" onclick="showState(null,'sim-axes-qscoring');return false">4.5 Оценка: сценарий по осям</a> — «Учитывать» у времени и 85 в поле порога.</dd><dt>Что делает здесь</dt><dd>Читает предупреждение о маршруте «Меню «Файл»» и пересчитанные пределы, решает: снизить порог здесь или поднять оценку маршрута в редакторе сценария.</dd><dt>Куда дальше</dt><dd>«Применить» — назад к <a href="?state=sim-axes-test" onclick="showState(null,'sim-axes-test');return false">4.4 Оценка: оси в тесте</a>, у строки «задано в тесте»; предупреждение «Применить» не останавливает; «Сбросить настройку» — <a href="?state=sim-axes-qscoring" onclick="showState(null,'sim-axes-qscoring');return false">4.5 Оценка: сценарий по осям</a>.</dd><dt>Основание</dt><dd>v2-design.md, 4.2, 2.4; план П4-16</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>4.7 Оценка: сценарий без маршрутов</b><span>Шаг пути 5 из 6: Настроить оценку</span><a href="?state=sim-axes-noroutes" onclick="showState(null,'sim-axes-noroutes');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Понять, что у сценария без маршрутов эффективность не оценивается и порог не действует.</dd><dt>Откуда</dt><dd><a href="?state=sim-axes-test" onclick="showState(null,'sim-axes-test');return false">4.4 Оценка: оси в тесте</a> — кнопка настройки в строке «Поиск документа в архиве».</dd><dt>Что делает здесь</dt><dd>Читает объяснение; при нужде переопределяет время, штрафы точности или частичное выполнение.</dd><dt>Куда дальше</dt><dd>«Применить» или «Отмена» — назад к <a href="?state=sim-axes-test" onclick="showState(null,'sim-axes-test');return false">4.4 Оценка: оси в тесте</a>; маршруты — в окне редактора сценария, из окна оценки ссылки нет.</dd><dt>Основание</dt><dd>v2-design.md, 2.4 (строка «маршрутов нет»), 4.2 (порог не применяется)</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>4.8 Оценка: исследовательский сценарий</b><span>Шаг пути 5 из 6: Настроить оценку</span><a href="?state=sim-axes-research" onclick="showState(null,'sim-axes-research');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Понять, что исследовательский сценарий в балл теста не входит.</dd><dt>Откуда</dt><dd><a href="?state=sim-axes-test" onclick="showState(null,'sim-axes-test');return false">4.4 Оценка: оси в тесте</a> — кнопка настройки в строке исследовательского сценария (в таблице у него «Не оценивается»).</dd><dt>Что делает здесь</dt><dd>Читает объяснение; может задать сложность в этом тесте.</dd><dt>Куда дальше</dt><dd>«Применить» или «Отмена» — назад к <a href="?state=sim-axes-test" onclick="showState(null,'sim-axes-test');return false">4.4 Оценка: оси в тесте</a>.</dd><dt>Основание</dt><dd>v2-design.md, 4.1, решение 2; PRD-29 §6.7; план П4-4, П4-18</dd></dl></div><h3>Редактор из ящика</h3><p class="wf-pre__sec">Окно редактора сценария из ящика теста: список банка, фиксированный сценарий, строка вопроса.</p><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>5.1 Задание: сценарии банка</b><span>Шаг пути 6 из 6: Проверить и поправить сценарии</span><a href="?state=sim-bank-list" onclick="showState(null,'sim-bank-list');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Показать автору, что лежит в выбранном банке, и дать проверить, поправить или добавить сценарий, не выходя из ящика.</dd><dt>Откуда</dt><dd><a href="?state=sim-task" onclick="showState(null,'sim-task');return false">2.2 Задание: случайный сценарий</a> — банк выбран, выдача случайная. Повод — баннер экспозиции или ошибка, замеченная при прогоне.</dd><dt>Что делает здесь</dt><dd>Жмёт «Запустить» у сценария, «Открыть в редакторе» — у того, что надо поправить, или «Создать сценарий в банке».</dd><dt>Куда дальше</dt><dd>Окно редактора сценария, в эскизе не связано. Окно редактора открывается в новой вкладке, ящик теста с черновиком остаётся в своей; при возврате на вкладку список и сводка перечитываются.</dd><dt>Основание</dt><dd>Просьба владельца 2026-12-24: редактор сценария из ящика теста</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>5.2 Задание: фиксированный, редактор</b><span>Шаг пути 6 из 6: Проверить и поправить сценарии</span><a href="?state=sim-bank-fixed" onclick="showState(null,'sim-bank-fixed');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Поправить именно тот сценарий, который получат все участники.</dd><dt>Откуда</dt><dd><a href="?state=sim-fixed" onclick="showState(null,'sim-fixed');return false">2.4 Задание: фиксированный сценарий</a> — чаще всего сразу после «Запустить».</dd><dt>Что делает здесь</dt><dd>«Открыть в редакторе» рядом с «Запустить».</dd><dt>Куда дальше</dt><dd>Окно редактора выбранного сценария, в эскизе не связано. Окно редактора открывается в новой вкладке, ящик теста с черновиком остаётся в своей; при возврате на вкладку список и сводка перечитываются.</dd><dt>Основание</dt><dd>Просьба владельца 2026-12-24</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>5.3 Задание: тема только для чтения</b><span>Шаг пути 6 из 6: Проверить и поправить сценарии</span><a href="?state=sim-bank-readonly" onclick="showState(null,'sim-bank-readonly');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Не обещать правку, которую сервер отвергнет, но оставить проверку прогоном.</dd><dt>Откуда</dt><dd>Как <a href="?state=sim-bank-list" onclick="showState(null,'sim-bank-list');return false">5.1 Задание: сценарии банка</a>, но банк — общая тема без права на правку.</dd><dt>Что делает здесь</dt><dd>Смотрит состав банка и играет сценарии.</dd><dt>Куда дальше</dt><dd>Другой банк в <a href="?state=sim-pick" onclick="showState(null,'sim-pick');return false">2.3 Задание: выбор банка</a> или к владельцу темы — ссылки на него нет, как и в «Вопросах теста».</dd><dt>Основание</dt><dd>Просьба владельца 2026-12-24; role-model 6.5.1</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>5.4 Роутер: пункт со списком банка</b><span>Шаг пути 6 из 6: Проверить и поправить сценарии</span><a href="?state=sim-bank-router" onclick="showState(null,'sim-bank-router');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>То же, что <a href="?state=sim-bank-list" onclick="showState(null,'sim-bank-list');return false">5.1 Задание: сценарии банка</a>, для пункта-сценария роутера.</dd><dt>Откуда</dt><dd><a href="?state=sim-composition" onclick="showState(null,'sim-composition');return false">3.1 Роутер: сценарий в составе</a> — пункт-сценарий раскрыт.</dd><dt>Что делает здесь</dt><dd>Те же действия, что в <a href="?state=sim-bank-list" onclick="showState(null,'sim-bank-list');return false">5.1 Задание: сценарии банка</a>.</dd><dt>Куда дальше</dt><dd>Окно редактора, в эскизе не связано; подзаголовок пункта и строка веса пакета (<a href="?state=sim-weight" onclick="showState(null,'sim-weight');return false">3.7 Роутер: вес сценариев в пакете</a>) перечитываются при возврате.</dd><dt>Основание</dt><dd>Просьба владельца 2026-12-24</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>5.5 Вопросы теста: строка-сценарий</b><span>Шаг пути 6 из 6: Проверить и поправить сценарии</span><a href="?state=composition-questions-scenario" onclick="showState(null,'composition-questions-scenario');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Открыть сценарий, стоящий вопросом в обычной теме, сразу в окне редактора.</dd><dt>Откуда</dt><dd>Ящик стандартного теста → «Состав и сценарий» → рейл «Вопросы теста» → тема со сценарием.</dd><dt>Что делает здесь</dt><dd>«Запустить» и «Открыть в редакторе» в строке; карандаш и клик по строке, как прежде, открывают ящик вопроса.</dd><dt>Куда дальше</dt><dd>Окно редактора, в эскизе не связано; название и сводка строки перечитываются при возврате.</dd><dt>Основание</dt><dd>Просьба владельца 2026-12-24</dd></dl></div>
 </section>
 <section class="ou-card ou-card--outlined"><div class="ou-card__body ou-stack ou-stack--gap-4">
 <h3 class="ou-text ou-text--heading-s">Пояснения — Wireframe</h3>
@@ -5502,6 +6200,12 @@
               <tr><td>Карточка пункта-сценария</td><td>пул пункта: сценарии темы-банка или один фиксированный</td><td>Стоит в общем списке, как раздел темы; «выдаётся 1 из n». Цена ответа — «Штрафы»; «задано в тесте» — у вопроса есть свои штрафы</td></tr>
               <tr><td>Окно «Оценка вопроса в тесте»</td><td>то же окно, что у прочих вопросов (решение владельца 2026-10-06)</td><td>Вместо выбора способа оценки — таблица штрафов и переключатель частичного выполнения: градуированные способы (PRD-10) к сценарию не применяются</td></tr>
               <tr><td>Пересчёт</td><td>прогон хранится с исходом и счётчиками</td><td>Новые штрафы действуют на новые попытки; сохранённые попытки не пересчитываются — как при смене цены вопроса</td></tr>
+<tr><td>Модель оценки</td><td><code>sim_scoring_json.model</code>: <code>axes</code> / <code>penalties</code>; у вопроса — ещё «Как в тесте»</td><td>Нет поля — <code>penalties</code>: тесты, где сценарии уже стоят, оцениваются как раньше. Новый тест получает <code>axes</code> при создании (план П4-3)</td></tr>
+<tr><td>Оси</td><td><code>sim_scoring_json.axes.efficiency</code>, <code>.time</code></td><td>Эффективность по умолчанию учитывается, время — нет. Выключенная ось равна 100 %. Результат — всегда, точность — всегда</td></tr>
+<tr><td>Порог эффективности</td><td><code>minEfficiency</code>: вопрос в тесте → сценарий (<code>settings.minEfficiency</code>) → тест → нет</td><td>Хранится долей, показывается процентами. У вопроса пусто — порог уровнем выше, он в подсказке. Ниже порога — результат 0, исход прогона не меняется</td></tr>
+<tr><td>Порог в шагах</td><td><code>rating(r) × C(r) / порог</code> по каждому маршруту; вне маршрутов — <code>C* / порог</code></td><td>Оптимум считает рабочий поток редактора сценария; округление вниз до 0,1 шага. Оценка маршрута ниже порога — предупреждение, «Применить» не останавливает</td></tr>
+<tr><td>Штрафы точности</td><td>те же поля штрафов; в модели <code>axes</code> — доли оси «Точность»</td><td>Промах и сход с маршрута в модели <code>axes</code> не показываются: они удлиняют путь (решение 57)</td></tr>
+<tr><td>Исследовательский сценарий</td><td><code>isMeasurementOnly</code> по <code>scenario.kind = research</code></td><td>В таблице — «Не оценивается», балл «—»; в окне вопроса — объяснение, поле балла недоступно</td></tr>
 </tbody></table>
 <h3 class="ou-text ou-text--heading-s">Редактор из ящика</h3>
 <table class="tb-table"><thead><tr><th>Элемент</th><th>Поле API / условие</th><th>Примечание</th></tr></thead><tbody>

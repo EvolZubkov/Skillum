@@ -98,6 +98,8 @@ import type {
 } from "./contract";
 import { asScenario, unplayableReason, type ScenarioInput } from "./upgrade";
 import { isPlayable, playable, type PlayableScenario } from "./variant";
+import { gradeSimRun, type BakedOptimum, type SimScoringInput } from "./grade";
+import { gradeView, type GradeRow } from "./grade-view";
 import { CONSOLE_CSS, mountConsole, type ConsoleWindow } from "./console-view";
 
 /** Options of a mounted player. */
@@ -135,6 +137,15 @@ export interface PlayerOptions {
   onClose?: (result: SimResult | null) => void;
   /** Show time, errors and hints in the result dialog (the test's result policy decides). */
   showDetails?: boolean;
+  /**
+   * Step П4: the resolved scoring of the question in the test. When given, the run is graded when it ends
+   * (`shared/sim/grade.gradeSimRun`) BEFORE `onFinish`: the result handed over carries the route, the
+   * optimum and — under the axes model — the axes, and the result dialog says how the run was graded.
+   * Absent — the author's test run: the result stays as the engine gave it.
+   */
+  scoring?: SimScoringInput | null;
+  /** Step П4: the optimum the server baked for the question (`simOptimum`); absent — searched if needed. */
+  optimum?: BakedOptimum | null;
   /** Caption above the task text, e.g. «Задание · вопрос 4 из 12». */
   caption?: string;
   /**
@@ -253,6 +264,11 @@ const CSS = `
 .tbsim__kpi{padding:12px;border:1px solid #dfe3e8;border-radius:10px;display:flex;flex-direction:column;gap:4px;color:#5b6270;font-size:12px}
 .tbsim__kpi b{font-size:22px;color:#16181d;font-variant-numeric:tabular-nums}
 .tbsim__actions{display:flex;justify-content:flex-end;gap:8px}
+.tbsim__grade{width:100%;border-collapse:collapse;font-size:13px;color:#16181d}
+.tbsim__grade th{text-align:left;font-weight:600;color:#5b6270;padding:6px 8px;border-bottom:1px solid #dfe3e8}
+.tbsim__grade td{padding:6px 8px;border-bottom:1px solid #eef0f3;vertical-align:top}
+.tbsim__grade .tbsim__num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tbsim__grade tr.is-total td{border-bottom:0}
 .tbsim--narrow{background:var(--ou-bg-elevated,#fff);color:var(--ou-fg-default,#16181d);user-select:text}
 .tbsim__narrowhead{flex:none;display:flex;flex-direction:column;gap:var(--ou-space-1,4px);padding:var(--ou-space-4,16px);border-bottom:1px solid var(--ou-border-soft,#dfe3e8)}
 .tbsim__narrowtitle{font:var(--ou-text-heading-s,600 16px/1.4 sans-serif);color:var(--ou-fg-default,#16181d)}
@@ -1454,7 +1470,7 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
     if (run.done() && !finishedShown) {
       finishedShown = true;
       cancel(dueTimer);
-      const result = run.result();
+      const result = gradedResult(run.result());
       options.onFinish?.(result);
       if (options.resultDialog !== false) showResult(result);
     }
@@ -1472,9 +1488,22 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
   const failedChecks = (result: SimResult) => (result.goal?.checks ?? []).filter((c) => !c.passed)
     .map((c) => c.title || fieldDefs.get(c.field)?.title || c.field).join(", ");
 
+  /**
+   * Step П4: the finished run graded for the test. Without a scoring (the author's test run) it stays as
+   * it is. By penalties without a baked optimum it stays as it is too: the route and the optimum are not
+   * worth a search in the participant's browser; the server adds them when it grades the attempt.
+   */
+  function gradedResult(result: SimResult): SimResult {
+    if (options.scoring === undefined) return result;
+    if (options.scoring?.model !== "axes" && !options.optimum) return result;
+    return gradeSimRun(scenario, result, options.scoring, options.optimum);
+  }
+
   function showResult(result: SimResult): void {
     const { box } = dialog();
-    box.append(h(doc, "h2", "", TITLES[result.outcome]));
+    const details = options.showDetails !== false;
+    const grade = gradeView(scenario, result, options.scoring, options.optimum?.[scenario.deviceId], details);
+    box.append(h(doc, "h2", "", grade?.title ?? TITLES[result.outcome]));
     let text = "";
     if (result.outcome === "success") text = result.goal?.message ? `${result.goal.message}.` : "Задание выполнено.";
     else if (result.outcome === "partial") text = `Выполнено не полностью: ${failedChecks(result)}.`;
@@ -1489,8 +1518,8 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
     else if (result.outcome === "declared") text = "Вы завершили задание.";
     else if (result.outcome === "timeout") text = "Задание завершено по времени и засчитано как невыполненное.";
     else text = "Задание засчитано как невыполненное.";
-    box.append(h(doc, "p", "", text));
-    if (options.showDetails !== false) {
+    box.append(h(doc, "p", "", grade?.text ?? text));
+    if (details) {
       const k = h(doc, "div", "tbsim__kpis");
       const kpi = (label: string, v: string) => { const d = h(doc, "div", "tbsim__kpi", label); d.append(h(doc, "b", "", v)); k.append(d); };
       kpi("время", mmss(result.durationMs));
@@ -1498,6 +1527,7 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
       kpi("подсказок", String(result.counts.hints));
       box.append(k);
     }
+    if (grade && grade.rows.length) box.append(gradeTable(grade.rows));
     const actions = h(doc, "div", "tbsim__actions");
     const back = h(doc, "button", "tbsim__btn tbsim__btn--primary", options.closeLabel ?? "Вернуться к вопросу");
     back.type = "button";
@@ -1505,6 +1535,29 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
     actions.append(back);
     box.append(actions);
     back.focus();
+  }
+
+  /** Step П4: the table «Оценка задания» of a run graded by axes (sim-scenario-task.html, 3.1–3.4). */
+  function gradeTable(rows: GradeRow[]): HTMLTableElement {
+    const table = h(doc, "table", "tbsim__grade");
+    table.setAttribute("aria-label", "Оценка задания");
+    const head = h(doc, "tr");
+    head.append(h(doc, "th", "", "Оценка задания"), h(doc, "th", "tbsim__num", "Значение"), h(doc, "th", "", "Почему"));
+    const thead = h(doc, "thead");
+    thead.append(head);
+    const tbody = h(doc, "tbody");
+    for (const row of rows) {
+      const tr = h(doc, "tr", row.total ? "is-total" : "");
+      const label = h(doc, "td");
+      if (row.total) label.append(h(doc, "b", "", row.label));
+      else label.textContent = row.label;
+      const value = h(doc, "td", "tbsim__num");
+      value.append(h(doc, "b", "", row.value));
+      tr.append(label, value, h(doc, "td", "", row.why));
+      tbody.append(tr);
+    }
+    table.append(thead, tbody);
+    return table;
   }
 
   exitBtn.addEventListener("click", () => {

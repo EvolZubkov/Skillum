@@ -13,8 +13,13 @@
  *
  * Результат команды строит настоящий движок (`tests/helpers/sim-runs.ts`): `/finish` веба
  * переигрывает протокол, и самодельный объект оценился бы иначе, чем передан.
+ *
+ * Шаг П4: результат, как у настоящего плеера (`gradedResult` в `shared/sim/player.ts`), оценивается
+ * тем, с чем хост смонтировал плеер, — разрешённой оценкой и запечённым оптимумом. Без этого пакет
+ * получил бы прогон без осей и оценил бы его иначе, чем веб, где оси считает сервер.
  */
 import type { SimResult } from "@shared/sim/contract";
+import { gradeSimRun, type BakedOptimum, type SimScoringInput } from "@shared/sim/grade";
 
 /** How a host mounted the player — level L5 of the snapshot. */
 export interface PlayerMount {
@@ -31,6 +36,8 @@ ull. */
 interface Mounted {
   options: {
     scenario?: { settings?: { limitSeconds?: number } };
+    scoring?: SimScoringInput | null;
+    optimum?: BakedOptimum | null;
     onFinish?: (r: SimResult) => void;
     onClose?: (r: SimResult) => void;
     showDetails?: boolean;
@@ -85,12 +92,20 @@ export class PlayerDouble {
   /** The run ends with `result` (the player's `onFinish`); the result dialog stays open. */
   finish(result: SimResult): void {
     if (!this.current) throw new Error("player double: nothing mounted");
-    this.current.options.onFinish?.(result);
+    this.current.options.onFinish?.(this.graded(this.current, result));
   }
 
   /** The participant closes the result dialog (the player's `onClose`). */
   close(result: SimResult): void {
     if (!this.current) throw new Error("player double: nothing mounted");
-    this.current.options.onClose?.(result);
+    this.current.options.onClose?.(this.graded(this.current, result));
+  }
+
+  /** The real player's grading at the run's end, by the same rule. */
+  private graded(m: Mounted, result: SimResult): SimResult {
+    const { scoring, optimum, scenario } = m.options;
+    if (scoring === undefined || !scenario) return result;
+    if (scoring?.model !== "axes" && !optimum) return result;
+    return gradeSimRun(scenario as Parameters<typeof gradeSimRun>[0], result, scoring, optimum);
   }
 }

@@ -55,7 +55,7 @@ const FIXED_QUESTION = "sim-fixed-1";
 const KEY_RANDOM = `scenario:${SC_RANDOM}`;
 const KEY_FIXED = `scenario:${SC_FIXED}`;
 
-const PENALTIES = { penalties: { miss: 0.5, wrongValue: 0.25, hint: 0.1 }, countPartial: true };
+const PENALTIES = { model: "penalties", penalties: { miss: 0.5, wrongValue: 0.25, hint: 0.1 }, countPartial: true };
 
 /** Pass rule of a scenario item as authored: `custom`, percent, 80. */
 const scenarioPassRule = { source: "custom", type: "percent", value: 80 };

@@ -76,7 +76,8 @@ import { scenarioOf } from "@shared/sim/upgrade";
 import { ScenarioRun, requestScenarioFullscreen } from "@/features/questions/scenario/scenario-run";
 import { SimRulesDialog } from "@/features/questions/scenario/sim-rules-dialog";
 import { simRunReplaces } from "@shared/sim/cover";
-import { resolveSimScoring, type SimScoringLevel } from "@shared/sim/scoring";
+import { resolveSimScoring, type ResolvedSimScoring, type SimScoringLevel } from "@shared/sim/scoring";
+import type { BakedOptimum } from "@shared/sim/grade";
 import { isScenarioItemKey } from "@shared/test-items";
 import type { ResolvedRule } from "@shared/scoring/pass-rule";
 
@@ -86,7 +87,20 @@ import type { ResolvedRule } from "@shared/scoring/pass-rule";
  * ответа — то же поле и то же умолчание, что печёт SCORM-пакет: отсутствие =
  * системное «точное совпадение», 0/1 без частичного балла.
  */
-type GradedQuestion = Question & { scoring?: QuestionScoring | null };
+/**
+ * A delivered question: the server adds the resolved scoring and, to a scenario, the optimum it baked
+ * for its content (step П4) — the player grades the run with them when it ends.
+ */
+type GradedQuestion = Question & { scoring?: QuestionScoring | null; simOptimum?: BakedOptimum | null };
+
+/**
+ * The resolved scoring of a delivered scenario question (`{ kind: "simulation", … }`), or `null` when the
+ * server sent none — the player then leaves the run ungraded and the server grades it at the finish.
+ */
+function simScoringOf(question: GradedQuestion): ResolvedSimScoring | null {
+  const scoring = question.scoring as SimScoringLevel | null | undefined;
+  return scoring && (scoring as { kind?: string }).kind === "simulation" ? resolveSimScoring(null, scoring) : null;
+}
 
 interface AttemptWithQuestions extends Attempt {
   questions: GradedQuestion[];
@@ -3688,6 +3702,9 @@ export default function TakeTestPage() {
           caption={testInfo?.title}
           showDetails={showCorrectAnswers}
           closeLabel={scenarioTest ? "Перейти к итогам" : "Вернуться к разделам"}
+          // Шаг П4: плеер оценивает прогон по оценке вопроса в тесте и запечённому оптимуму.
+          scoring={simScoringOf(task as GradedQuestion)}
+          optimum={(task as GradedQuestion).simOptimum ?? null}
           // Узкое окно (PLAN_sim_narrow_screen.md, Н-8): заглушка без кнопок — в тесте «Сценарий»
           // следующего вопроса нет, а выход из пункта роутера замораживает его. Попытка остаётся открытой.
           narrowScreen={{}}
@@ -3865,6 +3882,9 @@ export default function TakeTestPage() {
           caption={testInfo?.title}
           showDetails={showCorrectAnswers}
           closeLabel="Вернуться к вопросу"
+          // Шаг П4: плеер оценивает прогон по оценке вопроса в тесте и запечённому оптимуму.
+          scoring={simScoringOf(currentQ.question as GradedQuestion)}
+          optimum={(currentQ.question as GradedQuestion).simOptimum ?? null}
           // Узкое окно (PLAN_sim_narrow_screen.md, Н-6, Н-7, Н-14): штатный «Пропустить» PRD-19, если тест
           // его разрешает; иначе — назад к обложке вопроса, ничего не записав.
           narrowScreen={{
@@ -3889,7 +3909,8 @@ export default function TakeTestPage() {
     }
     // Штрафы — для строки о балле в окне правил: сервер присылает цену сценария всегда.
     const simScoring = (currentQ.question as GradedQuestion).scoring as SimScoringLevel | null | undefined;
-    const simPenalties = currentScenario && simScoring ? resolveSimScoring(null, simScoring).penalties : null;
+    const simResolved = currentScenario && simScoring ? resolveSimScoring(null, simScoring) : null;
+    const simPenalties = simResolved ? simResolved.penalties : null;
     return (
       <>
       {currentScenario && (
@@ -3897,6 +3918,7 @@ export default function TakeTestPage() {
           open={simDialog === "rules"}
           scenario={currentScenario}
           penalties={simPenalties}
+          scoring={simResolved}
           onCancel={() => setSimDialog(null)}
           onStart={() => setSimDialog("run")}
         />

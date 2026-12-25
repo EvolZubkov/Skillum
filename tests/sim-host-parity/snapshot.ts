@@ -136,7 +136,18 @@ export function webDelivery(variant: { sections: Array<{ topicId: string; questi
 export function compactRun(host: PackageHost, answer: unknown): unknown {
   if (answer == null) return null;
   const c = host.window.TBSimRun.compact(answer);
-  return JSON.parse(JSON.stringify(c));
+  return sortKeys(JSON.parse(JSON.stringify(c)));
+}
+
+/**
+ * Keys in one order. The web's answer comes back from a `jsonb` column, which keeps its own key order
+ * (step П4: the axes object came back as `time, result, accuracy, efficiency`); the order is not a
+ * divergence of the hosts.
+ */
+function sortKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.keys(value).sort().map((k) => [k, sortKeys((value as Record<string, unknown>)[k])]));
 }
 
 /** L7 from the package: what it reported to the LMS. */
