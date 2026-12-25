@@ -16,9 +16,14 @@
  * player here gets its OWN shadow root with the same template stylesheet, remapped by the same
  * {@link templateCssForShadow} the scene uses, plus the test's palette on the host. Without a
  * skin the player keeps its built-in look.
+ *
+ * Steps П2 and П5 (PLAN_sim_trace.md): a participant's run on the web writes the full trace of the
+ * participant's actions — the host passes `trace`, and the chunks go to `POST /api/attempts/:id/sim-trace`.
+ * The author's checks pass nothing and are not recorded.
  */
 import { useEffect, useRef } from "react";
 import type { SimResult } from "@shared/sim/contract";
+import type { TraceWireChunk } from "@shared/sim/trace-codec";
 import type { BakedOptimum, SimScoringInput } from "@shared/sim/grade";
 import { mountPlayer, type MountedPlayer } from "@shared/sim/player";
 import type { ScenarioInput } from "@shared/sim/upgrade";
@@ -28,6 +33,47 @@ import { DS_SHADOW_CSS, hoistFontFaces, templateCssForShadow } from "@/component
 /** Ask the browser for fullscreen on the whole document; call it from inside a click. */
 export function requestScenarioFullscreen(): void {
   void document.documentElement.requestFullscreen?.().catch(() => undefined);
+}
+
+/** A body this small may outlive the page (`keepalive`); browsers cap such bodies at 64 KiB in all. */
+const TRACE_KEEPALIVE_MAX_CHARS = 60000;
+
+/** Where a participant's run writes its trace (`ScenarioRunProps.trace`). */
+export interface ScenarioTraceTarget {
+  /** The attempt the run belongs to. */
+  attemptId: string;
+  /** The scenario question. */
+  questionId: string;
+  /** The rules window was shown before this run (it carries the line about recording). */
+  rulesShown?: boolean;
+}
+
+/**
+ * A sender of trace chunks for one run: posts each chunk to the attempt and goes quiet for the rest of the
+ * run after the server refuses one (a closed attempt, a run past its cap). Network failures are swallowed —
+ * the trace never gets in the way of the run.
+ *
+ * @param target The attempt and the question.
+ * @returns The `send` the player calls with every chunk.
+ */
+export function webTraceSender(target: ScenarioTraceTarget): (chunk: TraceWireChunk) => Promise<void> {
+  let refused = false;
+  return async (chunk) => {
+    if (refused) return;
+    const body = JSON.stringify({ questionId: target.questionId, ...chunk });
+    try {
+      const res = await fetch(`/api/attempts/${encodeURIComponent(target.attemptId)}/sim-trace`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+        credentials: "include",
+        keepalive: body.length <= TRACE_KEEPALIVE_MAX_CHARS,
+      });
+      if (res.status >= 400 && res.status < 500 && res.status !== 429) refused = true;
+    } catch {
+      // The network is down or the page is going away: the chunk is lost, the run goes on.
+    }
+  };
 }
 
 /** Leave fullscreen if the document is in it. */
@@ -125,6 +171,11 @@ export interface ScenarioRunProps {
   scoring?: SimScoringInput | null;
   /** Step П4: the optimum the server baked for the question (`simOptimum` of the delivered question). */
   optimum?: BakedOptimum | null;
+  /**
+   * Steps П2 and П5: a participant's run writes its full trace to this attempt. Read once, at mount. Absent —
+   * nothing is recorded (the author's checks).
+   */
+  trace?: ScenarioTraceTarget | null;
   "data-testid"?: string;
 }
 
@@ -142,6 +193,7 @@ export function ScenarioRun({
   narrowScreen,
   scoring,
   optimum,
+  trace,
   "data-testid": testId,
 }: ScenarioRunProps) {
   const host = useRef<HTMLDivElement | null>(null);
@@ -154,6 +206,8 @@ export function ScenarioRun({
   const startSkin = useRef(skin);
   // Read at mount as well: the grade of a run is fixed when it starts.
   const startGrade = useRef({ scoring, optimum });
+  // And the trace target: a run records into the attempt it started in.
+  const startTrace = useRef(trace);
 
   useEffect(() => {
     const hostEl = host.current;
@@ -206,6 +260,9 @@ export function ScenarioRun({
       closeLabel,
       ...(startGrade.current.scoring !== undefined
         ? { scoring: startGrade.current.scoring, optimum: startGrade.current.optimum ?? null }
+        : {}),
+      ...(startTrace.current
+        ? { trace: { send: webTraceSender(startTrace.current), rulesShown: startTrace.current.rulesShown === true } }
         : {}),
       onFinish: (r) => {
         result = r;

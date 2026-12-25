@@ -204,7 +204,9 @@ var TBSimRun = (function () {
     // Голый `.ou` заново объявил бы СВЕТЛЫЕ токены и цвет текста — в тёмной палитре окно
     // получало тёмный фон с тёмным текстом.
     var host = document.createElement('div');
-    host.innerHTML = TBTemplate.renderSimRulesDialog(TBTemplate.simRules(scenario, penaltiesOf(q), simScoringOf(q)));
+    host.innerHTML = TBTemplate.renderSimRulesDialog(
+      TBTemplate.simRules(scenario, penaltiesOf(q), simScoringOf(q), { recorded: traceRecorded() })
+    );
     host.addEventListener('click', function (e) {
       var el = (e.target && e.target.closest) ? e.target.closest('[data-action]') : null;
       var a = el ? el.getAttribute('data-action') : '';
@@ -268,6 +270,24 @@ var TBSimRun = (function () {
   }
 
   /**
+   * Шаги П2 и П5 (PLAN_sim_trace.md, П2-9): полный след пишется только в пакете с телеметрией — ему есть куда
+   * уходить. Без телеметрии (компактный профиль) и в «Тестовом прогоне» (пакет собран с выключенной
+   * телеметрией) след не пишется, и окно правил о записи молчит.
+   */
+  function traceRecorded() {
+    return typeof Telemetry !== 'undefined' && !!Telemetry.isEnabled && Telemetry.isEnabled() && !!Telemetry.simTrace;
+  }
+
+  /** Опция `trace` плеера: куски следа уходят телеметрией, своим буфером (telemetry.js, П2-13). */
+  function traceFor(q, inSection) {
+    if (!traceRecorded()) return null;
+    return {
+      send: function (chunk) { Telemetry.simTrace(q.id, chunk); },
+      rulesShown: !!inSection
+    };
+  }
+
+  /**
    * Смонтировать плеер. `inSection` — сценарий обычного раздела: окно результата возвращает к
    * экрану вопроса, а не ведёт дальше.
    */
@@ -294,6 +314,7 @@ var TBSimRun = (function () {
       // окно результата говорит, как оценено задание. Оптимум запечён при сборке пакета.
       scoring: simScoringOf(q),
       optimum: q.simOptimum || null,
+      trace: traceFor(q, inSection),
       caption: TEST_DATA.title || '',
       closeLabel: closeLabel,
       onFinish: function (result) {

@@ -16,6 +16,7 @@ import {
   type ReportDocumentMode,
 } from "../storage/report-blocks-repository";
 import { randomUUID } from "node:crypto";
+import { SIM_TRACE_RETENTION_DEFAULT_DAYS } from "@shared/sim/trace-retention";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "../db";
 import {
@@ -204,6 +205,8 @@ export interface TestPayload {
    */
   sectionGroupsJson?: SectionGroup[] | null;
   telemetryEnabled?: boolean;
+  /** Steps П2 and П5: how long the full trace of the test's scenario runs is kept, days. */
+  simTraceRetentionDays?: number;
   timeLimitMinutes?: number | null;
   maxAttempts?: number | null;
   showCorrectAnswers?: boolean;
@@ -405,6 +408,7 @@ export class TestSettingsService {
         status,
         published,
         telemetryEnabled: payload.test.telemetryEnabled ?? false,
+        simTraceRetentionDays: payload.test.simTraceRetentionDays ?? SIM_TRACE_RETENTION_DEFAULT_DAYS,
         feedbackJson: payload.test.feedbackJson ?? null,
         flowPolicyJson: payload.test.flowPolicyJson ?? null,
         retakePolicyJson: (payload.test.retakePolicyJson as never) ?? null,

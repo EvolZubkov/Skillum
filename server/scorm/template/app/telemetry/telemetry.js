@@ -36,6 +36,18 @@ var Telemetry = (function() {
   var KEEPALIVE_MAX_BYTES = 60000;
   var keepaliveSupported = null;
 
+  // Steps П2 and П5 (PLAN_sim_trace.md, П2-13): chunks of a scenario run's full trace have their OWN buffer and
+  // their OWN stop. A trace chunk must never push an answer or the result out of the shared buffer, and a refusal
+  // of a trace chunk (a run past its cap, say) must not halt the delivery of answers and the result. A chunk is
+  // detached from the page (`keepalive`) only while small, so the 64 KiB budget stays for `finish`.
+  var TRACE_ENDPOINT = '/api/scorm-telemetry/sim-trace';
+  var TRACE_MAX_BUFFER = 20;
+  var TRACE_KEEPALIVE_MAX_BYTES = 8000;
+  var traceBuffer = [];
+  var traceSending = false;
+  var traceTimer = null;
+  var traceStopped = false;
+
   // Generate unique session ID
   function generateSessionId() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
@@ -109,7 +121,7 @@ var Telemetry = (function() {
   // version queued both here and in processBuffer: the copy that went to the tail got
   // the incremented counter while the original stayed at the head with its counter
   // untouched, so the "max 3 retries" budget was never actually spent.
-  async function attempt(endpoint, data) {
+  async function attempt(endpoint, data, keepaliveMax) {
     var signed;
     try {
       signed = await sign(data);
@@ -133,8 +145,9 @@ var Telemetry = (function() {
 
     var body = JSON.stringify(payload);
     var url = config.apiBaseUrl + endpoint;
-    var unloadSafe = UNLOAD_SAFE_ENDPOINTS[endpoint] === true &&
-      byteLength(body) <= KEEPALIVE_MAX_BYTES;
+    var unloadSafe = typeof keepaliveMax === 'number'
+      ? byteLength(body) <= keepaliveMax
+      : UNLOAD_SAFE_ENDPOINTS[endpoint] === true && byteLength(body) <= KEEPALIVE_MAX_BYTES;
 
     if (unloadSafe && !canKeepalive()) {
       // The beacon reports QUEUEING, not delivery. A `true` therefore counts as sent:
@@ -281,6 +294,60 @@ var Telemetry = (function() {
     }
     enqueue(endpoint, data, 1);
     return false;
+  }
+
+  // Deliver queued trace chunks in order; the first failure ends the round.
+  async function processTrace() {
+    if (traceSending || traceStopped || stopped) return;
+    traceSending = true;
+    try {
+      while (traceBuffer.length > 0 && !traceStopped && !stopped) {
+        var item = traceBuffer[0];
+        var verdict = await attempt(TRACE_ENDPOINT, item.data, TRACE_KEEPALIVE_MAX_BYTES);
+        if (verdict === 'stop') {
+          // A refused chunk stops the TRACE only; answers and the result keep going.
+          traceStopped = true;
+          traceBuffer.length = 0;
+          console.warn('[Telemetry] Trace delivery stopped for this session');
+          return;
+        }
+        if (verdict === 'retry') {
+          item.retryCount++;
+          if (item.retryCount > MAX_RETRIES) traceBuffer.shift();
+          break;
+        }
+        traceBuffer.shift();
+      }
+    } finally {
+      traceSending = false;
+    }
+    if (traceBuffer.length > 0 && !traceTimer && !traceStopped && !stopped) {
+      var delay = Math.round(RETRY_BASE_MS * (0.5 + Math.random()));
+      traceTimer = setTimeout(function () { traceTimer = null; processTrace(); }, delay);
+    }
+  }
+
+  // Queue a trace chunk: the oldest CHUNKS go first when the buffer is full, never other events.
+  function sendSimTrace(questionId, chunk) {
+    if (!config || !config.enabled || stopped || traceStopped || !chunk) return false;
+    traceBuffer.push({
+      data: {
+        questionId: questionId,
+        run: chunk.run,
+        seq: chunk.seq,
+        final: chunk.final === true,
+        truncated: chunk.truncated === true,
+        enc: chunk.enc,
+        body: chunk.body,
+        attemptNumber: currentAttemptNumber
+      },
+      retryCount: 0
+    });
+    if (traceBuffer.length > TRACE_MAX_BUFFER) traceBuffer.splice(0, traceBuffer.length - TRACE_MAX_BUFFER);
+    // While a retry is pending the link is down: the chunk waits for the timer instead of spending the
+    // head's tries.
+    if (!traceTimer) processTrace();
+    return true;
   }
 
   // НОВОЕ: сохранение attemptNumber в localStorage
@@ -528,6 +595,11 @@ var Telemetry = (function() {
 
     isEnabled: function() {
       return !!(config && config.enabled);
+    },
+
+    /** Steps П2 and П5: send a chunk of a scenario run's full trace (`shared/sim/trace-codec`). */
+    simTrace: function(questionId, chunk) {
+      return sendSimTrace(questionId, chunk);
     },
 
     getSessionId: function() {

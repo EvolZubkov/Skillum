@@ -12,7 +12,8 @@
  *                            closeSectionOnLeave (PRD-67) and the retake block
  *                            (PRD-6/31/40: cooldown + attempt interval), which
  *                            used to be a rail item of its own
- *   - «Интеграция»        — telemetryEnabled (адрес приёма — в конфигурации системы)
+ *   - «Интеграция»        — telemetryEnabled (адрес приёма — в конфигурации системы), lmsAttemptResult и, если в
+ *                           тесте есть сценарий, simTraceRetentionDays (шаги П2 и П5)
  *   - «Правила прохождения» — passDecisionPolicy + per-topic pass rules
  *   - «Адаптивный режим»   — adaptive levels editor (hidden when mode !== "adaptive")
  *
@@ -80,6 +81,9 @@ import type { UseDesignSettingsResult } from "../use-design-settings";
 import { useContentPages } from "../use-content-pages";
 import { ReportSettingsCard } from "./report-settings-card";
 import { resolveOverallRule } from "@shared/scoring/pass-rule";
+import { isSimulation } from "@shared/questions/question-type";
+import { SIM_TRACE_RETENTION_DEFAULT_DAYS, SIM_TRACE_RETENTION_OPTIONS } from "@shared/sim/trace-retention";
+import { useEditorQuestions } from "../questions/use-editor-questions";
 
 // ─── Public API ───────────────────────────────────────────────────────────────
 
@@ -1273,7 +1277,25 @@ function RetakeBlock({ model, updateModel }: SettingsSectionProps) {
 
 // ─── Sub-pane: Интеграция ─────────────────────────────────────────────────────
 
+/**
+ * Steps П2 and П5 (wireframes 6.1 and 6.2): whether the test has a scenario — the «Сценарий» mode, a scenario item
+ * of the router, or a «Сценарий в ИС» question in one of its topics. Only then does the drawer offer the trace
+ * retention period. The questions are read only when the composition itself does not answer.
+ */
+function useTestHasScenario(model: TestEditorModel): boolean {
+  const byComposition = model.mode === "scenario" || (model.scenarioItems?.length ?? 0) > 0;
+  const { data } = useEditorQuestions<{ id?: string; topicId?: string | null; type?: string }>(model.id, {
+    enabled: !byComposition && model.sections.length > 0,
+  });
+  return useMemo(() => {
+    if (byComposition) return true;
+    const topics = new Set(model.sections.map((s) => s.topicId));
+    return data.some((q) => !!q.topicId && topics.has(q.topicId) && !!q.type && isSimulation(q.type));
+  }, [byComposition, data, model.sections]);
+}
+
 export function IntegrationPane({ model, updateModel, fieldErrors = EMPTY_FIELD_ERRORS }: SettingsSectionProps) {
+  const hasScenario = useTestHasScenario(model);
   return (
     <FormSection title="Интеграция" stacked>
       <div className="ou-formfield">
@@ -1320,6 +1342,27 @@ export function IntegrationPane({ model, updateModel, fieldErrors = EMPTY_FIELD_
           }
         />
       </div>
+
+      {hasScenario && (
+        <div className="ou-formfield">
+          <Select<string>
+            id="settings-sim-trace-retention"
+            size="m"
+            fullWidth
+            label="Хранить след прогонов сценария"
+            value={String(model.basic.simTraceRetentionDays ?? SIM_TRACE_RETENTION_DEFAULT_DAYS)}
+            options={SIM_TRACE_RETENTION_OPTIONS.map((o) => ({ value: String(o.days), label: o.label }))}
+            hint="След — запись действий участника в задании: движения мыши, клики, нажатия клавиш, значения полей. Пишется на сайте и в пакете с телеметрией, нужен аналитике сценария. По истечении срока след удаляется, оценка и ответы остаются."
+            data-testid="settings-sim-trace-retention"
+            onChange={(next) =>
+              updateModel((m) => ({
+                ...m,
+                basic: { ...m.basic, simTraceRetentionDays: Number(next) },
+              }))
+            }
+          />
+        </div>
+      )}
     </FormSection>
   );
 }

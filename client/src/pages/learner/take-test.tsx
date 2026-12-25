@@ -3705,6 +3705,8 @@ export default function TakeTestPage() {
           // Шаг П4: плеер оценивает прогон по оценке вопроса в тесте и запечённому оптимуму.
           scoring={simScoringOf(task as GradedQuestion)}
           optimum={(task as GradedQuestion).simOptimum ?? null}
+          // Шаги П2 и П5: прогон участника пишет полный след в попытку; окна правил в тесте «Сценарий» нет.
+          trace={attemptId ? { attemptId, questionId: task.id, rulesShown: false } : null}
           // Узкое окно (PLAN_sim_narrow_screen.md, Н-8): заглушка без кнопок — в тесте «Сценарий»
           // следующего вопроса нет, а выход из пункта роутера замораживает его. Попытка остаётся открытой.
           narrowScreen={{}}
@@ -3885,6 +3887,8 @@ export default function TakeTestPage() {
           // Шаг П4: плеер оценивает прогон по оценке вопроса в тесте и запечённому оптимуму.
           scoring={simScoringOf(currentQ.question as GradedQuestion)}
           optimum={(currentQ.question as GradedQuestion).simOptimum ?? null}
+          // Шаги П2 и П5: прогон участника пишет полный след в попытку; перед ним было окно правил.
+          trace={attemptId ? { attemptId, questionId: currentQ.question.id, rulesShown: true } : null}
           // Узкое окно (PLAN_sim_narrow_screen.md, Н-6, Н-7, Н-14): штатный «Пропустить» PRD-19, если тест
           // его разрешает; иначе — назад к обложке вопроса, ничего не записав.
           narrowScreen={{

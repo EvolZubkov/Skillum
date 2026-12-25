@@ -52,6 +52,7 @@ import { RequiredFieldsMissingError } from "../services/required-fields-validato
 import { FlowPolicyValidationError } from "../services/flow-policy-validator";
 import { buildTestScoringContext } from "../services/effective-scoring";
 import { syncEntityUsages, testFeedbackUsageEntity } from "../services/media/usage-index";
+import { isSimTraceRetentionDays } from "@shared/sim/trace-retention";
 
 // ─── Validation schemas (PRD-7 §5.4) ─────────────────────────────────────────
 
@@ -221,6 +222,12 @@ const testBodyBaseSchema = z.object({
   status: z.enum(["draft", "published", "archived"]).optional(),
   published: z.boolean().optional(),
   telemetryEnabled: z.boolean().optional(),
+  // Steps П2 and П5: how long the full trace of the test's scenario runs is kept, days (`shared/sim/trace-retention`).
+  simTraceRetentionDays: z
+    .number()
+    .int()
+    .refine(isSimTraceRetentionDays, { message: "Срок хранения следа: 90, 180, 365, 730 или 1095 дней" })
+    .optional(),
   feedbackJson: feedbackContentSchema.nullable().optional(),
   flowPolicyJson: z.unknown().optional(),
   retakePolicyJson: retakePolicySchema.nullish(), // PRD-6
@@ -830,6 +837,7 @@ router.post("/", requirePermission("tests.create"), async (req, res) => {
       status,
       published,
       telemetryEnabled,
+      simTraceRetentionDays,
       feedbackJson,
       flowPolicyJson,
       retakePolicyJson,
@@ -935,6 +943,7 @@ router.post("/", requirePermission("tests.create"), async (req, res) => {
         mode: mode || "standard",
         showDifficultyLevel: showDifficultyLevel ?? true,
         telemetryEnabled,
+        simTraceRetentionDays,
         feedbackJson: feedbackJson ?? null,
         flowPolicyJson: flowPolicyJson ?? null,
         retakePolicyJson: retakePolicyJson ?? null,
@@ -1339,6 +1348,7 @@ router.put("/:id", requirePermission("tests.edit"), requireTestScope("edit"), as
       status,
       published,
       telemetryEnabled,
+      simTraceRetentionDays,
       feedbackJson,
       flowPolicyJson,
       retakePolicyJson,
@@ -1428,6 +1438,7 @@ router.put("/:id", requirePermission("tests.edit"), requireTestScope("edit"), as
         status,
         published,
         telemetryEnabled,
+        simTraceRetentionDays,
         // Настраиваемые поля идут ВЕРБАТИМ, без `?? undefined`. Два состояния, которые
         // тело запроса различает, значат разное, и схлопывать их нельзя:
         //   поля нет   -> `undefined` -> колонка не участвует в UPDATE, значение прежнее;

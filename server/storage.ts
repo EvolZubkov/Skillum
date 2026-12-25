@@ -23,6 +23,7 @@ import {
 } from "./storage/scorm-repository";
 import { AdaptiveRepository } from "./storage/adaptive-repository";
 import { ExposureRepository } from "./storage/exposure-repository";
+import { SimTracesRepository, type SimTraceChunkInput, type SimTraceStoreResult } from "./storage/sim-traces-repository";
 import {
   AnalyticsRepository,
   type ObservationQuery,
@@ -402,6 +403,12 @@ export interface IStorage {
    * веб-попытки и при создании прохождения телеметрии — двух однократных событиях.
    */
   recordDeliveries(questionIds: string[], testId: string, at: Date): Promise<void>;
+  /** Steps П2 and П5 (PLAN_sim_trace.md, П2-14): store a chunk of a run's full trace; a repeat is `duplicate`. */
+  storeSimTraceChunk(chunk: SimTraceChunkInput): Promise<SimTraceStoreResult>;
+  /** Steps П2 and П5 (П2-12): bytes already stored for one run — the per-run cap. */
+  getSimTraceRunBytes(owner: { attemptId: string } | { scormAttemptId: string }, questionId: string, runStartedAt: string): Promise<number>;
+  /** Steps П2 and П5 (П2-8): delete trace chunks older than their test's retention period; returns the count. */
+  sweepExpiredSimTraces(now: Date): Promise<number>;
   /**
    * PRD-55 (FR-08): пересчитать вклад импортированных выгрузок в счётчик теста — после загрузки
    * и после отката партии. Пересчёт, а не инкремент: повторная загрузка идемпотентна.
@@ -615,6 +622,7 @@ export class DatabaseStorage implements IStorage {
   private readonly scormRepo = new ScormRepository();
   private readonly adaptiveRepo = new AdaptiveRepository();
   private readonly exposureRepo = new ExposureRepository();
+  private readonly simTracesRepo = new SimTracesRepository();
   private readonly analyticsRepo = new AnalyticsRepository();
   private readonly slicesRepo = new SlicesRepository();
   private readonly savedFiltersRepo = new SavedFiltersRepository();
@@ -1404,6 +1412,18 @@ export class DatabaseStorage implements IStorage {
 
   updateScormPackage(id: string, data: Partial<ScormPackage>): Promise<ScormPackage | undefined> {
     return this.scormRepo.updateScormPackage(id, data);
+  }
+
+  storeSimTraceChunk(chunk: SimTraceChunkInput): Promise<SimTraceStoreResult> {
+    return this.simTracesRepo.storeChunk(chunk);
+  }
+
+  getSimTraceRunBytes(owner: { attemptId: string } | { scormAttemptId: string }, questionId: string, runStartedAt: string): Promise<number> {
+    return this.simTracesRepo.runBytes(owner, questionId, runStartedAt);
+  }
+
+  sweepExpiredSimTraces(now: Date): Promise<number> {
+    return this.simTracesRepo.sweepExpired(now);
   }
 
   recordDeliveries(questionIds: string[], testId: string, at: Date): Promise<void> {

@@ -656,6 +656,11 @@ export type TestEditorModel = {
     feedbackEvents: FeedbackEvent[];
     webhookUrl: string;
     telemetryEnabled: boolean;
+    /**
+     * Steps П2 and П5: how long the full trace of the test's scenario runs is kept, days
+     * (`tests.sim_trace_retention_days`). Absent — the default period, one year.
+     */
+    simTraceRetentionDays?: number;
   };
   runtime: {
     timeLimitMinutes: number | null;
@@ -856,6 +861,8 @@ export type TestSettingsPayload = {
   feedbackJson: FeedbackPayload;
   webhookUrl: string | null;
   telemetryEnabled: boolean;
+  /** Steps П2 and П5: the trace retention period, days. */
+  simTraceRetentionDays: number;
   /** PRD-6 retake gate; `null` when disabled (= legacy behaviour, FR-02). */
   retakePolicyJson?: RetakePolicy | null;
   /** PRD-27: выбор варианта отчёта и значения его полей. */

@@ -8,6 +8,7 @@ import questionsRouter from "./questions";
 import scenarioDraftsRouter from "./scenario-drafts";
 import testsRouter from "./tests";
 import attemptsRouter from "./attempts";
+import simTraceRouter from "./sim-trace";
 import assignmentsRouter from "./assignments";
 import analyticsRouter from "./analytics/index";
 import savedFiltersRouter from "./saved-filters";
@@ -103,6 +104,7 @@ export const routerConfig = [
   { path: "/api/questions", router: questionsRouter },
   { path: "/api/tests", router: testsRouter },
   { path: "/api", router: attemptsRouter },
+  { path: "/api", router: simTraceRouter }, // steps П2 and П5: chunks of a scenario run's full trace
   { path: "/api", router: assignmentsRouter },
   { path: "/api/analytics", router: analyticsRouter },
   { path: "/api", router: analyticsRouter }, // для /api/export/*

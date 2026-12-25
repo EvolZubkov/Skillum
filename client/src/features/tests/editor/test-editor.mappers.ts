@@ -75,6 +75,7 @@ import { normalizeReportBlockOutcome } from "@shared/report/report-outcome";
 import { itemOrderForSave } from "./sections/composition-items";
 import { isReturnTermValid } from "@shared/attempt/return-term";
 import { scenarioItemKey } from "@shared/test-items";
+import { isSimTraceRetentionDays, SIM_TRACE_RETENTION_DEFAULT_DAYS } from "@shared/sim/trace-retention";
 
 // ─── API response shape ───────────────────────────────────────────────────────
 
@@ -103,6 +104,7 @@ export type ApiTestResponse = {
   /** PRD-30 FR-16: test-wide delivery order (`fixed`/`random`/`shuffle_all`). */
   questionOrder?: string | null;
   telemetryEnabled?: boolean | null;
+  simTraceRetentionDays?: number | null;
   timeLimitMinutes?: number | null;
   maxAttempts?: number | null;
   showCorrectAnswers?: boolean | null;
@@ -1312,6 +1314,7 @@ export function emptyEditorModel(args: { folderId: string | null }): TestEditorM
       feedbackEvents: [],
       webhookUrl: "",
       telemetryEnabled: false,
+      simTraceRetentionDays: SIM_TRACE_RETENTION_DEFAULT_DAYS,
     },
     runtime: {
       timeLimitMinutes: null,
@@ -1445,6 +1448,9 @@ export function apiToEditorModel(api: unknown): TestEditorModel {
       webhookUrl: typeof src.webhookUrl === "string" ? src.webhookUrl : "",
       telemetryEnabled:
         typeof src.telemetryEnabled === "boolean" ? src.telemetryEnabled : false,
+      simTraceRetentionDays: isSimTraceRetentionDays(src.simTraceRetentionDays)
+        ? src.simTraceRetentionDays
+        : SIM_TRACE_RETENTION_DEFAULT_DAYS,
     },
     runtime: {
       timeLimitMinutes:
@@ -1603,6 +1609,7 @@ export function editorModelToPayload(model: TestEditorModel): TestSettingsPayloa
     feedbackJson,
     webhookUrl: emptyToNull(model.basic.webhookUrl),
     telemetryEnabled: model.basic.telemetryEnabled,
+    simTraceRetentionDays: model.basic.simTraceRetentionDays ?? SIM_TRACE_RETENTION_DEFAULT_DAYS,
     // PRD-6 FR-02: a disabled policy persists as `null` so the export stays
     // byte-identical to legacy tests (the gate is omitted from the package).
     retakePolicyJson: model.retakePolicy.enabled ? model.retakePolicy : null,
