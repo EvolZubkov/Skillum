@@ -546,6 +546,14 @@ export function frameView(f, o = {}) {
   return `<div class="wf-simed__view"><div class="tb-simed-canvas">${inner}${cut}</div></div>`;
 }
 
+/** Why a Tab gave no step of the order (stage И5, task Р30). */
+const TAB_MISS = {
+  unknown: 'рамка ушла на место, где не кликали и не вводили, его нет среди мест сцены',
+  ambiguous: 'изменилось несколько мест сцены, куда ушёл фокус — не ясно',
+  screen: 'изменился почти весь кадр, куда ушёл фокус — не видно',
+  unchanged: 'кадр после нажатия тот же, куда ушёл фокус — не видно',
+};
+
 /**
  * What happens on a frame, as rows of the properties: an event, what it becomes in the scenario.
  * @param {object} f frame
@@ -586,7 +594,11 @@ export function eventRows(f, o = {}) {
     if (e.k === 'focus') return line('mouse-pointer-click', `Клик в поле, ${e.t}`, 'фокус поля перед вводом: зоны не даёт · от этой точки искали место поля');
     if (e.k === 'text') return line('text-cursor-input', `Ввод текста · ${e.len} символов, ${e.t}`, e.place ? `место поля «${e.name ?? 'Поле 1'}» ${e.by ?? 'по разнице кадров вокруг клика в поле'} · значения нет: запись без --text · веха «Любое значение»` : 'в отчёт: область ввода не нашлась');
     // Tab inside one form (decision 8, addendum 2026-12-24): only the focus ring moved, so no binding, no milestone.
-    if (e.k === 'tab') return line('keyboard', `Клавиша Tab, ${e.t}`, 'экран не сменился, сдвинулась только рамка фокуса: сочетания и вехи нет · порядок обхода не импортируется (И5)');
+    // Where the ring went is matched to the known places of the scene (stage И5, task Р30); a miss says why.
+    if (e.k === 'tab') {
+      const step = e.to ? `порядок обхода: «${e.from}» → «${e.to}»` : `шаг порядка обхода не найден: ${TAB_MISS[e.miss]}`;
+      return line('keyboard', `Клавиша Tab, ${e.t}`, `экран не сменился, сдвинулась только рамка фокуса: сочетания и вехи нет · ${step}`);
+    }
     if (e.k === 'suggest') return line('list', `Автодополнение, ${e.t}`, `область ${e.area.w} × ${e.area.h} под полем появилась после ввода и исчезла после клика: слоем не становится`);
     if (e.k === 'pick') return line('mouse-pointer-click', `Клик по автодополнению, ${e.t}`, `выбор значения: зоны не даёт, конец ввода в «${e.field}» · в отчёт: выбор из автодополнения не импортируется`);
     if (e.k === 'outside') return line('mouse-pointer-2', `Клик вне окна системы, ${e.t}`, 'в отчёт: зоны не даёт');

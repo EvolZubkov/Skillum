@@ -3549,9 +3549,9 @@ ${variantsBlock(f.v, { diffs: o.diffs, image: o.image, go: o.go, events: o.event
   const VR6T = { ...VR[6], events: [
     FR[6].events.find((e) => e.k === 'focus'),
     { ...T6P, name: 'Поле 1' },
-    { k: 'tab', t: '0:19' },
+    { k: 'tab', t: '0:19', from: 'Поле 1', to: 'Поле 2' },
     { k: 'text', t: '0:20', len: 8, name: 'Поле 2', by: 'по разнице кадров по всему кадру: клика перед вводом нет, фокус пришёл по Tab', place: { x: 422, y: 346, w: 480, h: 72 } },
-    { k: 'tab', t: '0:22' },
+    { k: 'tab', t: '0:22', from: 'Поле 2', to: 'Поле 3' },
     { k: 'text', t: '0:23', len: 20, name: 'Поле 3', by: 'по разнице кадров по всему кадру: клика перед вводом нет, фокус пришёл по Tab', place: { x: 422, y: 566, w: 1056, h: 66 } },
     ...FR[6].events.filter((e) => e.k === 'outside' || e.k === 'click'),
   ] };
@@ -3559,7 +3559,22 @@ ${variantsBlock(f.v, { diffs: o.diffs, image: o.image, go: o.go, events: o.event
     strip: deviceStrip(WUXGA_OK, roleCounts()),
     list: frameList({ sel: 6, go: goRow }), center: center(VR6T),
     side: sceneSide(VR6T, { events: eventRows(VR6T) }),
-    sum: SUM(' · Tab × 2 на «Сцене 003» — в отчёт: порядок обхода не импортируется', '5', '3'),
+    sum: SUM(' · порядок обхода «Сцены 003» по Tab: найдены 2 нажатия из 2', '5', '3'),
+  })));
+
+  // 19.61. The same form, and a third Tab after «Тема» took the ring to a place no click and no typing touched: the
+  // import has no draft there, so the step is not found (stage И5, task Р30). The found chain still goes into the order
+  // of the scene, the other places of the scene follow it in the default order, and the report asks to check it.
+  const VR6TM = { ...VR6T, events: [
+    ...VR6T.events.slice(0, 6),
+    { k: 'tab', t: '0:25', miss: 'unknown' },
+    ...VR6T.events.slice(6),
+  ] };
+  add('rec-tab-miss', 'И5', 'импорт записи: Tab на место без заготовки', onStart('rec-tab-miss', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 6, go: goRow }), center: center(VR6TM),
+    side: sceneSide(VR6TM, { events: eventRows(VR6TM) }),
+    sum: SUM(' · порядок обхода «Сцены 003» по Tab: найдены 2 нажатия из 3 — проверьте его после импорта', '5', '3'),
   })));
 
   // 19.10. A control key in the recording: Enter on the confirmation window, pressed on the return to frame 7. A key
@@ -4464,7 +4479,7 @@ const SECTIONS = [
   ['Изображения', ['images-open', 'images-drag', 'library', 'upload-drop', 'upload', 'library-view', 'library-small', 'library-menu', 'library-preview', 'library-folder', 'replace-menu', 'replace-size', 'fragment', 'fragment-menu', 'fragment-mark', 'library-move', 'replace-done', 'replace-gallery', 'library-folder-off', 'library-folder-synced', 'library-rename', 'images-folder-new', 'images-folder-menu', 'library-replaced', 'images-folder-delete', 'library-folder-paused', 'fragment-polygon', 'fragment-mark-size']],
   ['Консоли', ['consoles', 'console-commands', 'console-command', 'console-subcommand', 'console-pattern', 'console-graph', 'console-dict', 'console-dict-scope', 'console-graph-edge', 'console-graph-here', 'console-attr', 'console-print', 'console-ask', 'console-graph-route', 'console-graph-route-ms', 'console-place', 'console-checks', 'run-console-graph', 'run-console', 'run-console-usage', 'run-console-ask', 'run-console-tab', 'run-console-busy']],
   ['Прокрутка', ['scroll-paste-long', 'scroll-element', 'scroll-element-short', 'scroll-zone', 'scroll-panorama', 'scroll-stitch-pick', 'scroll-stitch', 'scroll-stitch-problem', 'scroll-stitch-order', 'scroll-tiles', 'scroll-context', 'scroll-checks', 'run-scroll', 'run-scroll-hint', 'scene-ms-scroll']],
-  ['Импорт записи', ['rec-start', 'rec-start-other', 'rec-drop', 'rec-menu-file', 'rec-parsing', 'rec-import', 'rec-import-narrow', 'rec-scene-name', 'rec-tab', 'rec-key', 'rec-suggest', 'rec-close-confirm', 'rec-zone', 'rec-draw', 'rec-zone-added', 'rec-field', 'rec-field-added', 'rec-field-miss', 'rec-frame-scene', 'rec-skip', 'rec-variants', 'rec-variant-taken', 'rec-scene-pick', 'rec-fragment', 'rec-fragment-full', 'rec-row-menu', 'rec-fragment-zone-added', 'rec-fragment-compare', 'rec-fragment-diff', 'rec-fragment-field-added', 'rec-layer-candidates', 'rec-return', 'rec-return-field-added', 'rec-final', 'rec-final-set', 'rec-many', 'rec-auto', 'rec-pause', 'rec-scroll', 'rec-scroll-stitch', 'rec-reorder', 'rec-reorder-many', 'rec-existing', 'rec-crop', 'rec-device-add', 'rec-wayland', 'rec-parts', 'rec-progress', 'rec-progress-error', 'rec-done', 'rec-run-done', 'rec-done-added', 'rec-done-map', 'rec-done-existing', 'rec-done-device', 'rec-done-pause', 'rec-error-version', 'rec-error-file', 'rec-help-menu', 'rec-help']],
+  ['Импорт записи', ['rec-start', 'rec-start-other', 'rec-drop', 'rec-menu-file', 'rec-parsing', 'rec-import', 'rec-import-narrow', 'rec-scene-name', 'rec-tab', 'rec-tab-miss', 'rec-key', 'rec-suggest', 'rec-close-confirm', 'rec-zone', 'rec-draw', 'rec-zone-added', 'rec-field', 'rec-field-added', 'rec-field-miss', 'rec-frame-scene', 'rec-skip', 'rec-variants', 'rec-variant-taken', 'rec-scene-pick', 'rec-fragment', 'rec-fragment-full', 'rec-row-menu', 'rec-fragment-zone-added', 'rec-fragment-compare', 'rec-fragment-diff', 'rec-fragment-field-added', 'rec-layer-candidates', 'rec-return', 'rec-return-field-added', 'rec-final', 'rec-final-set', 'rec-many', 'rec-auto', 'rec-pause', 'rec-scroll', 'rec-scroll-stitch', 'rec-reorder', 'rec-reorder-many', 'rec-existing', 'rec-crop', 'rec-device-add', 'rec-wayland', 'rec-parts', 'rec-progress', 'rec-progress-error', 'rec-done', 'rec-run-done', 'rec-done-added', 'rec-done-map', 'rec-done-existing', 'rec-done-device', 'rec-done-pause', 'rec-error-version', 'rec-error-file', 'rec-help-menu', 'rec-help']],
   ['Проверки и сохранение', ['checks', 'checks-clean', 'save-dirty', 'save-unpublished', 'save-close', 'save-revert', 'restore', 'conflict', 'load-confirm', 'load-error']],
 ];
 const LABEL = {
@@ -4619,7 +4634,7 @@ const html = `<!doctype html>
   <link rel="stylesheet" href="/docs/wireframes/prd7-shared.css?v=4" />
   <script defer src="/docs/wireframes/prd7-shared.js?v=2"></script>
   <link rel="stylesheet" href="/docs/wireframes/ds/wf-utils.css?v=4" />
-  <link rel="stylesheet" href="/docs/wireframes/tb-components.css?v=127" />
+  <link rel="stylesheet" href="/docs/wireframes/tb-components.css?v=128" />
   <style>
     /* ─── Эскизный фрейм ─── */
     body { --wf-nav-offset: var(--wf-size-52); }

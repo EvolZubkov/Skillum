@@ -264,4 +264,5 @@ export const ACCEPTED = Object.freeze({
   'rec-key': '2026-12-25', // 19.10
   'rec-scroll': '2026-12-25', // 19.38
   'rec-layer-candidates': '2026-12-25', // 19.60
+  'rec-tab-miss': '2026-12-25', // 19.61
 });
