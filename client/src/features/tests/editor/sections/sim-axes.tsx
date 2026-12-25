@@ -124,22 +124,27 @@ export function SimAxesTestSettings({
   };
   return (
     <>
-      <Switch
-        label="Эффективность пути"
-        description={EFFICIENCY_HINT}
-        checked={axes.efficiency}
-        disabled={disabled}
-        onChange={(e) => setAxis("efficiency", e.target.checked)}
-        data-testid="sim-axis-efficiency"
-      />
-      <Switch
-        label="Время выполнения"
-        description={TIME_HINT}
-        checked={axes.time}
-        disabled={disabled}
-        onChange={(e) => setAxis("time", e.target.checked)}
-        data-testid="sim-axis-time"
-      />
+      {/* Sketch 4.4: each switch sits in its own form field, so the DS spacing between fields applies. */}
+      <div className="ou-formfield">
+        <Switch
+          label="Эффективность пути"
+          description={EFFICIENCY_HINT}
+          checked={axes.efficiency}
+          disabled={disabled}
+          onChange={(e) => setAxis("efficiency", e.target.checked)}
+          data-testid="sim-axis-efficiency"
+        />
+      </div>
+      <div className="ou-formfield">
+        <Switch
+          label="Время выполнения"
+          description={TIME_HINT}
+          checked={axes.time}
+          disabled={disabled}
+          onChange={(e) => setAxis("time", e.target.checked)}
+          data-testid="sim-axis-time"
+        />
+      </div>
       <Input
         size="m"
         className="tb-qscoring__pct"
@@ -415,7 +420,6 @@ function DeviceRouteLimits({ scenario, device, threshold }: { scenario: Scenario
         <Banner
           key={`never-${r.key}`}
           tone="warning"
-          size="sm"
           title={`Маршрут «${r.title}» не засчитывается никогда`}
           description={`Его оценка ${r.rating} ниже порога ${percentText(threshold)}: прогон по этому маршруту не пройдёт порог даже без лишних шагов. Снизьте порог или поднимите оценку маршрута в редакторе сценария.`}
           data-testid={`sim-limits-never-${r.key}`}
