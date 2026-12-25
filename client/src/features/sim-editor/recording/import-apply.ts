@@ -30,7 +30,10 @@
  *   scenes) and the steps after it up to the next one on the same scene are no milestones: the arrows would
  *   contradict the transitions.
  * - **Draft marks** (task Р12): a zone or a field place the author neither fitted nor confirmed in the window, a
- *   field without a right value, a transition across a pause, a scene of the scenario that changed by itself.
+ *   field without a right value, a transition across a pause, a scene of the scenario that changed by itself; each
+ *   with what the recording said of it for the properties (task Р19). Also a zone of the scenario the pass went
+ *   elsewhere from (card 19.53) and the origin of the route and of a device made: the file and the pass (cards 19.52,
+ *   19.54). The counts of what was made go to the report over the canvas.
  * - **A frame not stored** (decision 7): its scenes are not made; what led to them leads to the scene of the next
  *   visit that is there.
  */
@@ -46,9 +49,10 @@ import { buttonAround, type Outcome } from "./actions";
 import type { Rect } from "./compare";
 import { stageField } from "./import-parts";
 import { clickNumbers } from "./import-places";
+import { placeHow } from "./import-rows";
 import { fieldKey, rowOf, zoneKey, type ImportModel, type SessionEditsState } from "./import-session";
-import { enterPin, placePin, zonePin, type ImportMark } from "./marks";
-import type { ImportPlan, PlannedDevice } from "./plan";
+import { enterPin, placePin, reactionPin, zonePin, type ImportMark } from "./marks";
+import { clock, type ImportPlan, type PlannedDevice } from "./plan";
 import type { SceneRef } from "./roles";
 
 /** A frame stored in the media library. */
@@ -68,6 +72,22 @@ export interface ApplyInput {
   stored: ReadonlyMap<number, StoredFrame>;
   /** The largest scene number issued in the editor's session. */
   serial?: number;
+  /** The name of the recording file, for «Из записи» of the route and the device (cards 19.52, 19.54). */
+  file?: string;
+}
+
+/** What an import made, for the report over the canvas (card 19.49). */
+export interface ApplyCounts {
+  /** Scenes made, the fragments not counted. */
+  scenes: number;
+  zones: number;
+  fields: number;
+  /** Fragments made scenes of their own. */
+  layers: number;
+  keys: number;
+  milestones: number;
+  /** Devices made. */
+  devices: number;
 }
 
 /** What {@link applyImport} gives. */
@@ -86,6 +106,9 @@ export interface ApplyResult {
   mixed: { device: string; scene: string; zone: string; to: string }[];
   /** The steps of the pass that are no milestones: the pass left the way of the scenario there. */
   routeCut: number;
+  counts: ApplyCounts;
+  /** The route made, if any. */
+  route: { device: string; id: string; title: string } | null;
 }
 
 /** The right value of a text field: the typed string, compared as the author's ordinary rule does. */
@@ -280,9 +303,33 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
   const clickNo = clickNumbers(model);
   const eventZone = new Map<number, { scene: string; zone: string }>();
   const mixed: ApplyResult["mixed"] = [];
+  const counts: ApplyCounts = { scenes: 0, zones: 0, fields: 0, layers: 0, keys: 0, milestones: 0, devices: 0 };
   const addZone = (at: { device: string; id: string }, zone: Zone) => {
     const sc = editable(at);
     sc.zones = [...(sc.zones ?? []), zone];
+    counts.zones += 1;
+  };
+  /**
+   * «клики 4 и 6 в точках 192, 128 и 194, 126» of the clicks of a zone, in the pixels of the scene: a point clicked
+   * again is named once, past two the rest are counted.
+   */
+  const clicksNote = (events: number[], p: Placement) => {
+    const nums: string[] = [];
+    const points: string[] = [];
+    for (const i of events) {
+      const e = rec.events[i];
+      if (e.type !== "click") continue;
+      nums.push(String(clickNo.get(i) ?? 1));
+      const pt = `${Math.round(p.x + e.x * p.k)}, ${Math.round(p.y + e.y * p.k)}`;
+      if (!points.includes(pt)) points.push(pt);
+    }
+    const and = (xs: string[], sep: string) => (xs.length > 1 ? `${xs.slice(0, -1).join(sep)} и ${xs[xs.length - 1]}`
+      : xs[0] ?? "");
+    if (!points.length) return "клик записи";
+    const at = points.length === 1 ? `в точке ${points[0]}`
+      : points.length === 2 ? `в точках ${and(points, "; ")}`
+        : `в точках ${points.slice(0, 2).join("; ")} и ещё ${points.length - 2}`;
+    return nums.length > 1 ? `клики ${and(nums, ", ")} ${at}` : `клик ${nums[0] ?? 1} ${at}`;
   };
   for (const zi of plan.zones) {
     const z = actions.zones[zi];
@@ -314,7 +361,10 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
     if (new Set(targets).size > 1 && to) mixed.push({ device: at.device, scene: at.id, zone: id, to });
     for (const c of own) eventZone.set(c.event, { scene: at.id, zone: id });
     if (!fitted && !session.confirmed.has(key)) {
-      marks.push({ kind: "zone", device: at.device, scene: at.id, zone: id, pin: zonePin(zone) });
+      const frame = z.found === "image" ? `рамка ${rect.w} × ${rect.h} найдена по изображению`
+        : `кнопку не нашли — рамка ${rect.w} × ${rect.h} вокруг точки клика`;
+      const note = `${clicksNote(own.map((c) => c.event), p)}, ${frame}`;
+      marks.push({ kind: "zone", device: at.device, scene: at.id, zone: id, pin: zonePin(zone), note });
     }
     // A click left outside the fitted frame: a zone of its own around it, a draft too.
     for (const c of kept.filter((x) => !inside(x))) {
@@ -327,7 +377,8 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
         ...(c.action !== "click" ? { action: c.action } : {}), ...goto(leadOf(c.outcome, c.visit, at)) };
       addZone(at, own2);
       eventZone.set(c.event, { scene: at.id, zone: own2.id });
-      marks.push({ kind: "zone", device: at.device, scene: at.id, zone: own2.id, pin: zonePin(own2) });
+      const note = `${clicksNote([c.event], p)} вне подогнанной рамки — рамка ${r.w} × ${r.h} вокруг точки клика`;
+      marks.push({ kind: "zone", device: at.device, scene: at.id, zone: own2.id, pin: zonePin(own2), note });
     }
   }
   // A click on a zone of the scenario: that zone.
@@ -355,6 +406,7 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
     }
     const binding: KeyBinding = { id: `key-${++keySerial}`, keys: k.keys, ...goto(leadOf(k.outcome, k.visit, at)) };
     sc.keys = [...(sc.keys ?? []), binding];
+    counts.keys += 1;
     keyOf.set(ki, { scene: at.id, key: binding.id });
   }
 
@@ -368,6 +420,7 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
     const def: FieldDef = { id: `field-${++fieldSerial}`, title, kind: "text", fill: "keyboard" };
     if (value !== null) def.correct = rightValue(value);
     fields.push(def);
+    counts.fields += 1;
     return def;
   };
   const fieldOf = new Map<number, { scene: string; field: FieldDef }>();
@@ -387,7 +440,8 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
     const checked = session.rects.has(key) || session.confirmed.has(key);
     if (!checked || d.value === null) {
       const pin = checked ? null : placePin(place);
-      marks.push({ kind: "field", device: at.device, scene: at.id, field: def.id, pin });
+      const note = `место найдено ${placeHow(model, f.index)}`;
+      marks.push({ kind: "field", device: at.device, scene: at.id, field: def.id, pin, note });
     }
   }
   let addedNo = plan.fieldBase + plan.fields.length;
@@ -411,7 +465,7 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
   }
 
   // Transitions by time.
-  const pauses: { device: string; scene: string }[] = [];
+  const pauses: { device: string; scene: string; note: string }[] = [];
   for (const t of plan.times) {
     const from = sceneOfRef(t.from);
     const to = sceneFrom(t.visit);
@@ -419,7 +473,12 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
     const sc = editable(from);
     const effect: Effect = t.delayMs > 0 ? { goto: to.id, delayMs: t.delayMs } : { goto: to.id };
     sc.onEnter = { branches: [{ effects: [effect] }] };
-    if (t.draft) pauses.push({ device: from.device, scene: from.id });
+    if (t.draft) {
+      const cause = passage.visits[t.visit]?.cause;
+      const row = cause?.kind === "pause" ? passage.pauses[cause.pause] : undefined;
+      const span = row ? ` ${clock(row.t)}–${row.end !== null ? clock(row.end) : "конец записи"}` : "";
+      pauses.push({ device: from.device, scene: from.id, note: `переход через паузу записи${span}` });
+    }
   }
 
   // The final, the operation and the goal.
@@ -445,7 +504,9 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
   }
 
   // Put the scenes made into their devices: at the end, or at the end of the chosen stage.
-  for (const m of made.values()) {
+  for (const [key, m] of made) {
+    if (key.startsWith("frag:")) counts.layers += 1;
+    else counts.scenes += 1;
     const v = variantOf(m.device);
     if (stage) {
       const last = v.scenes.map((x) => x.stage).lastIndexOf(stage);
@@ -459,6 +520,7 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
 
   // The route.
   let routeCut = 0;
+  let madeRoute: { device: string; route: Route } | null = null;
   const startRef = plan.start ?? plan.routeStart;
   const start = startRef ? sceneOfRef(startRef) : null;
   if (plan.route) {
@@ -523,7 +585,11 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
       const routeSerial = maxSerial(s.variants.flatMap((x) => (x.routes ?? []).map((r) => r.id)), "route-");
       const route: Route = { id: `route-${routeSerial + 1}`, title: plan.route.name, rating: 1, milestones, links,
         traps: [] };
-      if (milestones.length) v.routes = [...(v.routes ?? []), route];
+      if (milestones.length) {
+        v.routes = [...(v.routes ?? []), route];
+        madeRoute = { device: v.id, route };
+        counts.milestones = milestones.length;
+      }
     }
   }
 
@@ -539,7 +605,7 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
   // The marks that pin the entry of a scene, once it is final.
   for (const p of pauses) {
     const sc = kept.find((v) => v.id === p.device)?.scenes.find((x) => x.id === p.scene);
-    if (sc) marks.push({ kind: "pause", device: p.device, scene: p.scene, pin: enterPin(sc) });
+    if (sc) marks.push({ kind: "pause", device: p.device, scene: p.scene, pin: enterPin(sc), note: p.note });
   }
   for (const n of plan.notes) {
     if (n.kind !== "time-existing") continue;
@@ -549,6 +615,49 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
       const seconds = Math.round(n.delayMs / 1000);
       marks.push({ kind: "no-time", device: v.id, scene: sc.id, seconds, pin: enterPin(sc) });
     }
+  }
+
+  // A click on a zone of the scenario that went elsewhere: the reaction stays, the «Проверки» say it (card 19.53).
+  for (const n of plan.notes) {
+    if (n.kind !== "zone-differs") continue;
+    const at = eventZone.get(n.event);
+    const v = at ? kept.find((x) => x.scenes.some((sc) => sc.id === at.scene)) : undefined;
+    const zone = v?.scenes.find((sc) => sc.id === at!.scene)?.zones?.find((z) => z.id === at!.zone);
+    if (!at || !v || !zone) continue;
+    const name = zone.title ?? zone.id;
+    const went = plan.sceneName(n.recorded);
+    const leads = n.reaction ? `на «${plan.sceneName({ kind: "existing", key: n.reaction })}»` : "без перехода";
+    const ms = madeRoute?.device === v.id
+      ? madeRoute.route.milestones.findIndex((m) => m.scene === at.scene && typeof m.on === "object" && "zone" in m.on
+        && m.on.zone === at.zone)
+      : -1;
+    const text = ms >= 0
+      ? `Маршрут «${madeRoute!.route.title}»: после вехи ${ms + 1} «${name}» запись ведёт на «${went}», зона — ${leads}`
+      : `Зона «${name}»: в записи клик ведёт на «${went}», зона — ${leads}`;
+    marks.push({ kind: "leads", device: v.id, scene: at.scene, zone: at.zone, text, pin: reactionPin(zone) });
+  }
+
+  // Where the route and the devices came from (cards 19.52, 19.54).
+  const visits = passage.visits;
+  const lastVisit = visits[Math.min(cut, visits.length) - 1];
+  const endT = plan.final ? visits[plan.final.visit]?.t ?? lastVisit?.t ?? 0 : rec.events[rec.events.length - 1]?.t
+    ?? lastVisit?.t ?? 0;
+  const pass = `${clock(visits[0]?.t ?? 0)}–${clock(endT)}${plan.final ? ", до финала" : ""}`;
+  const fileFacts: [string, string][] = input.file ? [["Файл", input.file]] : [];
+  for (const v of kept) {
+    const own = madeRoute?.device === v.id ? madeRoute.route : null;
+    const isNew = madeDevices.has(v.id);
+    if (!own && !isNew) continue;
+    const routeFacts: [string, string][] = own ? [...fileFacts, ["Проход", pass]] : [];
+    let deviceFacts: [string, string][] | null = null;
+    if (isNew) {
+      counts.devices += 1;
+      const n = [...made.entries()].filter(([k, m]) => m.device === v.id && !k.startsWith("frag:")).length;
+      const stageTitle = stage ? s.stages?.find((x) => x.id === stage)?.title : undefined;
+      deviceFacts = [...fileFacts, ["Сцены", `${n}${stageTitle ? `, этап «${stageTitle}»` : ""}`]];
+      if (own) deviceFacts.push(["Маршрут", `${own.title}, вех ${own.milestones.length}`]);
+    }
+    marks.push({ kind: "origin", device: v.id, route: own?.id ?? null, routeFacts, deviceFacts });
   }
 
   // The frames lie in the folder by their numbers.
@@ -572,6 +681,8 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
     dropped,
     mixed,
     routeCut,
+    counts,
+    route: madeRoute ? { device: madeRoute.device, id: madeRoute.route.id, title: madeRoute.route.title } : null,
   };
 
   /** Adds a new device for a device of the plan. */

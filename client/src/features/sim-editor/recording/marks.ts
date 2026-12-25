@@ -18,6 +18,13 @@
  *   записи: замените действием» until the entry reactions of the scene change.
  * - **No transition** (decision 18, card 19.42): the screen changed by itself on a scene of the scenario, and the
  *   import does not change its reactions — «Сцена сменилась сама через N с: в сценарии перехода нет» until they change.
+ * - **Leads elsewhere** (card 19.53): a click on a zone of the scenario went elsewhere in the recording than the zone
+ *   leads, and the import keeps the reaction — a warning until the reactions of the zone change.
+ * - **Origin** (cards 19.52, 19.54): no draft, the facts of where a route or a device came from — the file and the span
+ *   of the pass; it speaks in the properties only and lives while its device does.
+ *
+ * A mark of a zone, a field place or a transition carries `note`, what the recording said of it, for the line of its
+ * properties («Заготовка из записи: …», task Р19).
  */
 import type { EventRef, FieldPlacement, Scenario, Scene, Variant, Zone } from "@shared/sim/contract";
 import type { ValidationIssue } from "@shared/sim/validate";
@@ -31,6 +38,8 @@ export interface ZoneMark {
   zone: string;
   /** The shape as the import placed it. */
   pin: string;
+  /** The clicks and how the frame was found: «клики 4 и 6 в точках …, рамка 132 × 40 найдена по изображению». */
+  note?: string;
 }
 
 /** A field place found by the difference of frames (card 19.15). */
@@ -41,6 +50,8 @@ export interface FieldMark {
   field: string;
   /** The place as the import put it; `null` — the author confirmed the place in the import window. */
   pin: string | null;
+  /** How the place was found. */
+  note?: string;
 }
 
 /** A transition on entry across a pause of the recording (card 19.49). */
@@ -50,6 +61,8 @@ export interface PauseMark {
   scene: string;
   /** The entry reactions of the scene as the import set them. */
   pin: string;
+  /** The pause: «переход через паузу записи 0:09–0:40». */
+  note?: string;
 }
 
 /** A scene of the scenario whose screen changed by itself in the recording (card 19.42). */
@@ -63,8 +76,32 @@ export interface NoTimeMark {
   pin: string;
 }
 
+/** A zone of the scenario the recording went elsewhere from (card 19.53). */
+export interface LeadsMark {
+  kind: "leads";
+  device: string;
+  scene: string;
+  zone: string;
+  /** The line of the «Проверки». */
+  text: string;
+  /** The reactions of the zone at the import. */
+  pin: string;
+}
+
+/** Where a route or a device came from (cards 19.52, 19.54): facts, no draft. */
+export interface OriginMark {
+  kind: "origin";
+  device: string;
+  /** The route of the pass, if one was made. */
+  route: string | null;
+  /** «Из записи» of the route: the file, the pass. */
+  routeFacts: [string, string][];
+  /** «Из записи» of a device the import made; null — the device was there before. */
+  deviceFacts: [string, string][] | null;
+}
+
 /** A draft mark of an import. */
-export type ImportMark = ZoneMark | FieldMark | PauseMark | NoTimeMark;
+export type ImportMark = ZoneMark | FieldMark | PauseMark | NoTimeMark | LeadsMark | OriginMark;
 
 /** Where a mark stands: active — the object is as the import left it; changed — the author changed it; gone. */
 export type MarkState = "active" | "changed" | "gone";
@@ -117,6 +154,11 @@ export function enterPin(sc: Scene): string {
   return stableJson(sc.onEnter ?? null);
 }
 
+/** The reactions of a zone: what a «leads elsewhere» mark is about. */
+export function reactionPin(z: Zone): string {
+  return stableJson({ branches: z.branches, otherwise: z.otherwise });
+}
+
 /** The scene of a device, if both exist. */
 function sceneOf(s: Scenario, device: string, scene: string): { v: Variant; sc: Scene } | null {
   const v = s.variants.find((x) => x.id === device);
@@ -147,6 +189,7 @@ function fieldLeft(s: Scenario, m: FieldMark): FieldLeft | null {
  * @returns `active`, `changed` or `gone`.
  */
 export function markState(s: Scenario, m: ImportMark): MarkState {
+  if (m.kind === "origin") return s.variants.some((v) => v.id === m.device) ? "active" : "gone";
   const at = sceneOf(s, m.device, m.scene);
   if (!at) return "gone";
   switch (m.kind) {
@@ -163,6 +206,11 @@ export function markState(s: Scenario, m: ImportMark): MarkState {
     case "pause":
     case "no-time":
       return enterPin(at.sc) === m.pin ? "active" : "changed";
+    case "leads": {
+      const z = at.sc.zones?.find((x) => x.id === m.zone);
+      if (!z) return "gone";
+      return reactionPin(z) === m.pin ? "active" : "changed";
+    }
   }
 }
 
@@ -194,13 +242,16 @@ function markTarget(m: ImportMark): string {
   switch (m.kind) {
     case "zone": return `zone|${m.device}|${m.scene}|${m.zone}`;
     case "field": return `field|${m.device}|${m.scene}|${m.field}`;
+    case "leads": return `leads|${m.device}|${m.scene}|${m.zone}`;
+    case "origin": return `origin|${m.device}|${m.route ?? ""}`;
     default: return `${m.kind}|${m.device}|${m.scene}`;
   }
 }
 
 /**
  * The marks after the author confirmed an object («Границы верны», «Место верно», «Переход верен», task Р19): its
- * mark goes; a field place keeps «задайте верное значение» while the field has no right value.
+ * mark goes; a field place keeps «задайте верное значение» while the field has no right value. An origin is no draft
+ * and stays.
  *
  * @param marks - Every mark of the window.
  * @param m - The mark confirmed.
@@ -209,7 +260,7 @@ function markTarget(m: ImportMark): string {
 export function confirmMark(marks: readonly ImportMark[], m: ImportMark): ImportMark[] {
   const target = markTarget(m);
   const i = marks.findIndex((x) => markTarget(x) === target);
-  if (i < 0) return marks as ImportMark[];
+  if (i < 0 || m.kind === "origin") return marks as ImportMark[];
   const next = marks.slice();
   if (m.kind === "field") next[i] = { ...(marks[i] as FieldMark), pin: null };
   else next.splice(i, 1);
@@ -228,12 +279,19 @@ export function readMarks(value: unknown): ImportMark[] {
   return value.filter((m): m is ImportMark => {
     if (!m || typeof m !== "object") return false;
     const r = m as Record<string, unknown>;
+    if (r.kind === "origin") {
+      const facts = (x: unknown) => Array.isArray(x) && x.every((f) => Array.isArray(f) && f.length === 2
+        && f.every((y) => typeof y === "string"));
+      return str(r.device) && (r.route === null || str(r.route)) && facts(r.routeFacts)
+        && (r.deviceFacts === null || facts(r.deviceFacts));
+    }
     if (!str(r.device) || !str(r.scene)) return false;
     switch (r.kind) {
       case "zone": return str(r.zone) && typeof r.pin === "string";
       case "field": return str(r.field) && (r.pin === null || typeof r.pin === "string");
       case "pause": return typeof r.pin === "string";
       case "no-time": return typeof r.pin === "string" && typeof r.seconds === "number";
+      case "leads": return str(r.zone) && str(r.text) && typeof r.pin === "string";
       default: return false;
     }
   });
@@ -249,7 +307,7 @@ export function readMarks(value: unknown): ImportMark[] {
 export function markIssues(s: Scenario, marks: readonly ImportMark[]): ValidationIssue[] {
   const out: ValidationIssue[] = [];
   for (const m of marks) {
-    if (markState(s, m) !== "active") continue;
+    if (m.kind === "origin" || markState(s, m) !== "active") continue;
     const { device, scene } = m;
     switch (m.kind) {
       case "zone":
@@ -269,6 +327,9 @@ export function markIssues(s: Scenario, marks: readonly ImportMark[]): Validatio
         break;
       case "no-time":
         out.push({ level: "warning", message: MARK_TEXT.noTime(m.seconds), where: { kind: "scene", device, scene } });
+        break;
+      case "leads":
+        out.push({ level: "warning", message: m.text, where: { kind: "zone", device, scene, zone: m.zone } });
         break;
     }
   }
@@ -297,6 +358,7 @@ export function draftKeys(s: Scenario, marks: readonly ImportMark[]): Set<string
   const add = (sel: Selection) => keys.add(selectionKey(sel));
   const active = activeMarks(s, marks);
   for (const m of active) {
+    if (m.kind === "origin" || m.kind === "leads") continue;
     const { device, scene } = m;
     if (m.kind === "zone") add({ kind: "zone", device, scene, zone: m.zone });
     else if (m.kind === "field") {
@@ -306,7 +368,8 @@ export function draftKeys(s: Scenario, marks: readonly ImportMark[]): Set<string
   }
   for (const v of s.variants) {
     for (const r of v.routes ?? []) {
-      const hit = r.milestones.some((ms) => active.some((m) => m.device === v.id && m.scene === ms.scene
+      const hit = r.milestones.some((ms) => active.some((m) => m.kind !== "origin" && m.device === v.id
+        && m.scene === ms.scene
         && eventMarked(ms.on, m)));
       if (hit) add({ kind: "route", device: v.id, route: r.id });
     }

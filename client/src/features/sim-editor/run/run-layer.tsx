@@ -28,7 +28,7 @@ import { attributeWrites, protocolRows, protocolTime, withWriteRows } from "@sha
 import { isRunAction } from "@shared/sim/run-protocol";
 import { playable } from "@shared/sim/variant";
 import { Icon } from "../window/icons";
-import { RunResult, type ShowOptimum } from "./run-result";
+import { RunResult, type RunDrafts, type ShowOptimum } from "./run-result";
 import { useRunFacts } from "./use-run-facts";
 import { withContextRows, type RunRow } from "./context-rows";
 import { recordTags } from "./record";
@@ -57,6 +57,8 @@ export interface RunLayerProps {
   record?: { title: string; onStop: (events: readonly SimEvent[]) => void };
   /** «Показать оптимум на карте» in the result (card 11.4). */
   optimum?: ShowOptimum;
+  /** The drafts of an import the result names (task Р19, card 19.50). */
+  drafts?: RunDrafts | null;
 }
 
 /** Whether an event counts in «действий N»: the rule is shared with the debug player of a test. */
@@ -203,7 +205,7 @@ export function RunLayer(p: RunLayerProps) {
           <div className="tb-simed-run__player" ref={host} />
         </section>
         <aside className="tb-simed-run__right" aria-label="Протокол прогона">
-          {result && <RunResult result={result} scenario={view} facts={facts} optimum={p.optimum} />}
+          {result && <RunResult result={result} scenario={view} facts={facts} optimum={p.optimum} drafts={p.drafts} />}
           {p.record && !result && (
             <Card variant="outlined" size="sm" className="tb-simed-run__result">
               <div className="ou-card__header">

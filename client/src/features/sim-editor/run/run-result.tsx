@@ -7,6 +7,9 @@
  * finale, efficiency, lostness and the scenes walked. «Показать оптимум на карте» leads to the map with the optimum
  * highlighted (stage Э8, card 10.10). An axis that is off reads «выключена», not a number. The facts
  * come from the Web Worker of the run: while it computes, «Считается…».
+ *
+ * After the import of a recording the card names the drafts left in the scenario, which the run does not check, and
+ * leads to them, «К заготовкам» (task Р19, card 19.50).
  */
 import { Button, Card, DataGrid, Tag, Text, type DataGridColumn } from "@skillum/ui-kit";
 import type { CheckResult, SimResult } from "@shared/sim/contract";
@@ -19,6 +22,12 @@ import type { RunFactsState } from "./use-run-facts";
 
 /** What is said while the facts are computed. */
 const BUSY = "Считается…";
+
+/** The drafts of an import left in the scenario (card 19.50): how many and «К заготовкам». */
+export interface RunDrafts {
+  count: number;
+  onGo: () => void;
+}
 
 /** «Показать оптимум на карте» (card 11.4): what it does, or why it stands disabled. */
 export type ShowOptimum = { onShow: () => void } | { hint: string };
@@ -182,7 +191,10 @@ export function checkValue(c: CheckResult, r: SimResult, s: PlayableScenario): s
  * @param p - The result, the played scenario and the facts of the run.
  * @returns The card.
  */
-export function RunResult(p: { result: SimResult; scenario: PlayableScenario; facts?: RunFactsState | null; optimum?: ShowOptimum }) {
+export function RunResult(p: {
+  result: SimResult; scenario: PlayableScenario; facts?: RunFactsState | null; optimum?: ShowOptimum;
+  drafts?: RunDrafts | null;
+}) {
   const tag = outcomeTag(p.result);
   const checks = p.result.goal?.checks ?? [];
   const columns: DataGridColumn<CheckResult & { i: number }>[] = [
@@ -225,6 +237,21 @@ export function RunResult(p: { result: SimResult; scenario: PlayableScenario; fa
           {p.result.goal && <Text variant="body-s">{`Доля по весам ${costText(p.result.goal.share)}`}</Text>}
           {p.result.goal?.end === "abort" && p.result.goal.error && <Text variant="body-s">{`Ошибка: ${p.result.goal.error}`}</Text>}
           <RunAxes result={p.result} scenario={p.scenario} facts={p.facts ?? null} optimum={p.optimum} />
+          {p.drafts && p.drafts.count > 0 && (
+            <div className="ou-banner ou-banner--warning ou-banner--sm" role="status">
+              <span className="ou-banner__ico"><Icon name="triangle-alert" size={16} /></span>
+              <div className="ou-banner__body">
+                <div className="ou-banner__desc">
+                  {`Заготовок из записи в сценарии: ${p.drafts.count}. Прогон их не проверяет: рамки зон и места `
+                    + "полей взяты из записи как есть"}
+                </div>
+                <div className="ou-stack ou-stack--row ou-stack--gap-2">
+                  <Button variant="secondary" size="s" leadingIcon={<Icon name="arrow-right" />}
+                    onClick={p.drafts.onGo}>К заготовкам</Button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </Card>

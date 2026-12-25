@@ -145,7 +145,10 @@ import { ScenarioTree } from "../tree/scenario-tree";
 import {
   buildTree, defaultExpanded, markDrafts, openByDefault, routeColor, thumbOf, type TreeItem,
 } from "../tree/tree-model";
-import { draftKeys, markIssues, readMarks } from "../recording/marks";
+import { confirmMark, draftKeys, markIssues, readMarks } from "../recording/marks";
+import { draftCount, draftNote, draftsByScene } from "../recording/draft-note";
+import { ImportReportBanner } from "../recording/draft-view";
+import { importReport, type ImportReport } from "../recording/import-report";
 import { browserSystem, useRecorder } from "../recording/recorder-files";
 import { imagesOnly, startDrop, useRecordingEntry } from "../recording/use-recording-entry";
 import { useRecordingImport } from "../recording/use-recording-import";
@@ -680,6 +683,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   // The analysis of the opened recording and the import window (task Р14).
   const recTarget = useMemo(() => importTarget(present), [present]);
   const recImport = useRecordingImport(recEntry.opened, recEntry.closeOpened, recTarget);
+  // The report of the last import over the canvas (decision 19): not stored, × closes it for good.
+  const [recReport, setRecReport] = useState<ImportReport | null>(null);
   const recDevices = useMemo(() => (recTarget ? undefined : newScenarioDevices(present)), [recTarget, present]);
   const recorder = useRecorder();
   const system = useMemo(() => browserSystem(), []);
@@ -3309,6 +3314,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       center = (
         <MapView
           minimap={showMinimap}
+          drafts={draftsByScene(present, st.marks, mapDev.id)}
           ref={mapView}
           onScale={setMapScale}
           scenario={present}
@@ -3724,6 +3730,9 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         )}
         <section className="tb-simed-center">
           <UploadReport upload={upload} />
+          {recReport && view === "scene" && (
+            <ImportReportBanner report={recReport} onClose={() => setRecReport(null)} />
+          )}
           {center}
         </section>
         {prefs.right && (
@@ -3754,6 +3763,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
             ) : (
             <Inspector
               scenario={present}
+              draft={pipette || linkSel ? null : draftNote(present, st.marks, sel)}
+              onConfirmDraft={(m) => dispatch({ type: "marks", marks: confirmMark(stRef.current.marks, m) })}
               selection={pipette ? pipette.sel : linkSel ?? sel}
               routeHint={linkSel ? linkHint : null}
               onOpenSceneExits={(dev, sc) => { dispatch({ type: "select", where: { kind: "scene", device: dev, scene: sc } }); setMapScene(null); setShowExits(true); setView("scene"); }}
@@ -4325,6 +4336,9 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
             apply("Импорт записи прохода", () => r.scenario,
               r.scene ? { kind: "scene", device: r.device, scene: r.scene } : undefined);
             dispatch({ type: "marks", marks: [...s.marks, ...r.marks] });
+            setRecReport(importReport({ model: ready.model, plan: ready.plan, upload: ready.upload, result: r }));
+            // The drafts are to check: «Проверки» open with them (card 19.49).
+            if (!prefs.checks) setPrefs({ ...prefs, checks: true });
             setView("scene");
             recImport.close();
           }}
@@ -4412,6 +4426,15 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           start={runOpen.start}
           mediaUrl={(f) => f}
           onBack={() => setRunOpen(null)}
+          drafts={{
+            count: draftCount(present, st.marks),
+            // «К заготовкам» (card 19.50): back to the editor, on the first draft of the «Проверки».
+            onGo: () => {
+              setRunOpen(null);
+              setView("scene");
+              goProblem(issues.findIndex((x) => marked.includes(x)));
+            },
+          }}
           optimum={(() => { const why = optimumHintOf(runDevice); return why ? { hint: why } : { onShow: () => showOptimum(runDevice) }; })()}
           onExport={(events, result, startScene) => {
             downloadRunProtocol(questionId, { scenario: present, device: runDevice, events, result, ...(startScene !== undefined ? { startScene } : {}) }).catch((e: Error) =>

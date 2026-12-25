@@ -343,7 +343,7 @@ export function ImportWindow(props: ImportWindowProps) {
   const pending = !sameChoices(session.choices, analysis.choices) || (session.dpr ?? first.dpr) !== analysis.dpr;
   /** «Импортировать», «Повторить»: the frames not yet stored go to the library, then the editor makes the scenario. */
   const runImport = async () => {
-    const frozen = { model, session, plan };
+    const frozen = { model, session, plan, file };
     const order = analysis.passage.visits.filter((v) => v.first).map((v) => v.frame);
     const start = startUpload(framesToUpload(plan, order), stored.current);
     halted.current = false;
