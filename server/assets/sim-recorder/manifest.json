@@ -1,0 +1,27 @@
+{
+  "recorder": "1.0.0",
+  "format": {
+    "id": "skillum.sim-recording",
+    "version": 1
+  },
+  "files": [
+    {
+      "name": "skillum-recorder-win-1.0.0.zip",
+      "kind": "windows",
+      "size": 4875408,
+      "sha256": "eaa4c270586f40621643942555b293dc98b89279234d3ae5899642611c5423cd"
+    },
+    {
+      "name": "recorder.pyz",
+      "kind": "pyz",
+      "size": 136851,
+      "sha256": "b8568cdd8117ae9c70e4f7b91cff526179ff952d19e87a6905317e6a26303519"
+    },
+    {
+      "name": "skillum-recorder.desktop",
+      "kind": "desktop",
+      "size": 898,
+      "sha256": "459315d89db6649351ab69dc74766742bc3f11f96bcdfbb86685ea37a745673f"
+    }
+  ]
+}
