@@ -48,6 +48,7 @@ import { numberedTitle } from "../document/stages";
 import { fitFrame } from "../media/replace";
 import { buttonAround, type Outcome } from "./actions";
 import type { Rect } from "./compare";
+import { placeSurface } from "./import-fragment";
 import { stageField } from "./import-parts";
 import { clickNumbers } from "./import-places";
 import { placeHow } from "./import-rows";
@@ -455,7 +456,8 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
   let addedNo = plan.fieldBase + plan.fields.length;
   let addedZoneNo = 0;
   for (const a of session.added) {
-    const row = rowKeyOf(model, a.owner);
+    // A place the frame of its fragment left outside goes onto the scene under it (task Р22).
+    const row = rowKeyOf(model, placeSurface(model, null, a));
     const at = row ? sceneAt(row) : null;
     const p = placementOf(passage.visits[a.visit]?.part ?? 0);
     const rect = p ? onScene(a.rect, p) : null;

@@ -10,6 +10,10 @@
  * верно») it comes into the scenario without the mark of a draft, so the frame draws it solid. A place the author drew
  * lies on the row it was drawn on: a scene — then it is seen on every visit of the scene, a return included (card
  * 19.32) —, a fragment, or a visit made a scene.
+ *
+ * **On a fragment** (stage И3, task Р22, cards 19.27, 19.30): what lies inside the frame of the fragment stays inside
+ * it — its handles stop at the edge — and its numbers count from the corner of the fragment; a place the frame left
+ * outside goes onto the scene under the fragment and is seen there too.
  */
 import { BUTTON, type Outcome } from "./actions";
 import type { Rect } from "./compare";
@@ -20,6 +24,7 @@ import {
   type ImportModel,
   type ImportSession,
 } from "./import-session";
+import { fragmentRect, inside, placeSurface } from "./import-fragment";
 import { placeHow, sceneOfKey, splitKey } from "./import-rows";
 import { clock, plural, type ImportPlan } from "./plan";
 import type { SceneRef } from "./roles";
@@ -46,6 +51,8 @@ export interface Overlay {
   addedTag: string | null;
   /** The tip. */
   title: string;
+  /** Where it must stay: the frame of the fragment it lies on (task Р22); absent — the frame. */
+  box?: Rect;
 }
 
 /** A point of the selected visit: a click, a turn of the wheel. */
@@ -106,7 +113,7 @@ function addedFieldName(plan: ImportPlan, added: readonly AddedPlace[], id: numb
  */
 export function overlaysOf(
   m: ImportModel,
-  s: Pick<ImportSession, "rects" | "confirmed" | "added">,
+  s: Pick<ImportSession, "rects" | "confirmed" | "added" | "choices">,
   plan: ImportPlan,
   row: string,
   visit: Visit | null,
@@ -114,6 +121,9 @@ export function overlaysOf(
   const { actions, rec } = m.analysis;
   const surface = surfaceOf(m, row);
   const places: Overlay[] = [];
+  // On a fragment what lies inside its frame stays there.
+  const frag = surface?.startsWith("element:") ? fragmentRect(m, s, Number(surface.slice(8))) : null;
+  const boxOf = (r: Rect) => (frag && inside(r, frag) ? { box: { ...frag } } : {});
   const clicks = clickNumbers(m);
   if (surface) {
     for (const z of plan.zones) {
@@ -123,6 +133,7 @@ export function overlaysOf(
       const rect = s.rects.get(key) ?? zone.rect;
       const num = clicks.get(zone.clicks[0].event) ?? null;
       places.push({ key, kind: "zone", rect, draft: !s.rects.has(key) && !s.confirmed.has(key), added: false, num,
+        ...boxOf(rect),
         tag: `зона ${zoneNumber(plan, z)} · ${rect.w} × ${rect.h}`, addedTag: null,
         title: `Заготовка зоны ${zoneNumber(plan, z)}: ${zone.found === "image" ? "рамка по изображению"
           : `кнопку не нашли — рамка ${BUTTON.w} × ${BUTTON.h}`}` });
@@ -133,12 +144,14 @@ export function overlaysOf(
       const key = fieldKey(m, f.index);
       const rect = s.rects.get(key) ?? field.rect;
       places.push({ key, kind: "field", rect, draft: !s.rects.has(key) && !s.confirmed.has(key), added: false,
-        num: null, tag: `${f.name} · ${rect.w} × ${rect.h}`, addedTag: null,
+        ...boxOf(rect), num: null, tag: `${f.name} · ${rect.w} × ${rect.h}`, addedTag: null,
         title: `Место поля «${f.name}» ${placeHow(m, f.index)}` });
     }
-    for (const p of s.added.filter((x) => x.owner === surface)) {
+    // A place drawn on a fragment is seen on it wherever it is; one its frame left outside, on the scene too.
+    for (const p of s.added.filter((x) => x.owner === surface || placeSurface(m, s, x) === surface)) {
       const name = p.kind === "zone" ? "зона" : addedFieldName(plan, s.added, p.id);
       places.push({ key: `added:${p.id}`, kind: p.kind, rect: p.rect, draft: false, added: true, num: null,
+        ...boxOf(p.rect),
         tag: `${name} · ${p.rect.w} × ${p.rect.h}`,
         addedTag: p.kind === "zone" ? "Зона · добавлена" : `${name} · добавлено`,
         title: p.kind === "zone" ? "Зона, добавленная автором: без реакции, реакция — после импорта"
@@ -163,7 +176,7 @@ export function andList(items: readonly (string | number)[]): string {
 }
 
 /** The properties of what is selected on the frame. */
-export type ObjectView =
+export type ObjectView = (
   | {
     kind: "zone";
     key: string;
@@ -204,7 +217,12 @@ export type ObjectView =
     rect: Rect;
     /** Under the frame of a place drawn on a return: where it lies. */
     desc: string | null;
-  };
+  }) & {
+  /** The corner of the fragment it lies on (task Р22): its numbers are shown from there. */
+  origin?: { x: number; y: number };
+  /** «От угла фрагмента «Элемент 002»: на кадре — 27, 268». */
+  corner?: string;
+};
 
 /**
  * The properties of the zone or the place selected on the frame (cards 19.13, 19.15–19.18, 19.32), or null.
@@ -217,6 +235,50 @@ export type ObjectView =
  * @returns The properties.
  */
 export function objectView(
+  m: ImportModel,
+  s: Pick<ImportSession, "rects" | "confirmed" | "removed" | "added" | "choices">,
+  plan: ImportPlan,
+  key: string,
+  visit: Visit | null,
+): ObjectView | null {
+  const v = objectBase(m, s, plan, key, visit);
+  if (!v) return null;
+  // The fragment it lies on, and whether its frame holds it (task Р22, cards 19.27, 19.30).
+  const { actions } = m.analysis;
+  let frame: number | null = null;
+  let outside = false;
+  if (key.startsWith("added:")) {
+    const p = s.added.find((x) => x.id === Number(key.slice(6)));
+    if (p?.owner.startsWith("element:")) {
+      frame = Number(p.owner.slice(8));
+      outside = placeSurface(m, s, p) !== p.owner;
+    }
+  } else if (key.startsWith("zone@")) {
+    frame = actions.zones.find((z) => zoneKey(m, z.index) === key)?.owner.fragment ?? null;
+  } else if (key.startsWith("field@")) {
+    frame = actions.fields.find((x) => fieldKey(m, x.index) === key)?.owner.fragment ?? null;
+  }
+  const rect = frame !== null ? fragmentRect(m, s, frame) : null;
+  if (frame === null || !rect) return v;
+  const name = plan.elements.find((e) => e.kind === "layer" && e.source === frame)?.name ?? `слой кадра ${frame}`;
+  const at = v.path.lastIndexOf(" › ");
+  const path = `${v.path.slice(0, at)} › «${name}»${v.path.slice(at)}`;
+  if (outside || !inside(v.rect, rect)) {
+    const zone = v.kind === "zone" || v.kind === "addedZone";
+    const line = v.kind === "addedZone" || v.kind === "addedField"
+      ? `Добавлен${zone ? "а" : "о"} автором · ${zone ? "вышла" : "вышло"} из фрагмента — будет на сцене`
+      : v.line;
+    // It lies on the scene: the path does not pass through the layer.
+    return { ...v, line };
+  }
+  return {
+    ...v, path, origin: { x: rect.x, y: rect.y },
+    corner: `От угла фрагмента «${name}»: на кадре — ${v.rect.x}, ${v.rect.y}`,
+  };
+}
+
+/** The properties of the zone or the place selected on the frame, before the fragment it may lie on. */
+function objectBase(
   m: ImportModel,
   s: Pick<ImportSession, "rects" | "confirmed" | "removed" | "added">,
   plan: ImportPlan,

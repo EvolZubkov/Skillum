@@ -43,7 +43,9 @@ import { leftText, progressLine, reanalyse, stageLine, type Analysis } from "./a
 import type { Difference, Rect } from "./compare";
 import type { ApplyInput } from "./import-apply";
 import { CompareView, FrameView, frameSide, type CompareSide } from "./import-center";
-import { fragmentChoice, fragmentCompare, fragmentView, uncutLine } from "./import-fragment";
+import {
+  fragmentChoice, fragmentCompare, fragmentFound, fragmentView, placesOutside, uncutLine,
+} from "./import-fragment";
 import {
   browserFrameCodec, framesToUpload, prepareFrame, runUpload, startUpload, uploadDone, type UploadDeps,
   type UploadState,
@@ -510,7 +512,7 @@ export function ImportWindow(props: ImportWindowProps) {
         const d = e.shiftKey ? 10 : 1;
         const dx = e.key === "ArrowLeft" ? -d : e.key === "ArrowRight" ? d : 0;
         const dy = e.key === "ArrowUp" ? -d : e.key === "ArrowDown" ? d : 0;
-        placeRect(pickedKey, clampRect({ ...obj.rect, x: obj.rect.x + dx, y: obj.rect.y + dy }, frame.size));
+        placeRect(pickedKey, keepIn({ ...obj.rect, x: obj.rect.x + dx, y: obj.rect.y + dy }));
         return;
       }
       // The frame of a fragment on the whole frame or beside the scene: the arrows move it (cards 19.25, 19.28); in the
@@ -584,9 +586,18 @@ export function ImportWindow(props: ImportWindowProps) {
   })();
   const setFragRect = (r: Rect | null) => {
     if (!fv || !frame) return;
-    const c = fragmentChoice(baseModel, model, fv.frame, r ? clampRect(r, frame.size) : null);
-    dispatch({ type: "role", choices: [[fv.frame, c]] });
+    const to = r ? clampRect(r, frame.size) : fragmentFound(model, fv.frame);
+    const c = fragmentChoice(baseModel, model, fv.frame, r ? to : null);
+    // The places drawn on the fragment move with its frame (card 19.24).
+    if (to) dispatch({ type: "fragment", frame: fv.frame, choice: c, from: fv.rect, to });
   };
+  /** A frame of a zone or a place kept where it must stay: inside its fragment, else inside the frame. */
+  const keepIn = (r: Rect): Rect => {
+    const box = marks.places.find((o) => o.key === pickedKey)?.box;
+    return clampInto(r, box ?? { x: 0, y: 0, w: frame?.size.w ?? r.w, h: frame?.size.h ?? r.h });
+  };
+  // The places the frame of the fragment left outside: they go onto the scene (card 19.24).
+  const outside = fv ? placesOutside(model, session, fv.frame) : [];
   const canDraw = onPart === null && !!surface && !!visit && !!frame && !skipped && !compare && !fragCompare
     && !extra.length;
   const marks = current && !extra.length && onPart === null
@@ -702,7 +713,7 @@ export function ImportWindow(props: ImportWindowProps) {
         props: (
           <ObjectPanel
             view={obj}
-            onRect={(r) => frame && placeRect(pickedKey, clampRect(r, frame.size))}
+            onRect={(r) => placeRect(pickedKey, keepIn(r))}
             onReset={() => dispatch({ type: "rect", key: pickedKey, rect: null })}
             onConfirm={() => dispatch({ type: "confirm", key: pickedKey })}
             onRemove={() => removePlace(pickedKey)}
@@ -1008,6 +1019,10 @@ export function ImportWindow(props: ImportWindowProps) {
                       onSelect={pickPlace}
                       onRect={(key, r) => (key === FRAGMENT_KEY ? setFragRect(r) : placeRect(key, r))}
                       onDraw={draw}
+                      outside={outside.map((x) => ({
+                        key: `added:${x.id}`,
+                        text: `${x.kind === "zone" ? "Зона вышла" : "Поле вышло"} из фрагмента — будет на сцене`,
+                      }))}
                       view={fv.cut ? fv.rect : undefined}
                       fragment={fv.cut ? null : { rect: fv.rect, handles: !pickedKey }}
                     />

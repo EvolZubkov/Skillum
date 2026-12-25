@@ -12,9 +12,13 @@
  *   names the row in the tone of a warning and the import waits.
  * - **The comparison with the scene** (card 19.28): the image of the scene beside the frame, the frame of the fragment
  *   on both, and whether the frame differs from the scene outside it.
+ * - **Zones and places on the fragment** (task Р22, cards 19.24, 19.27, 19.29, 19.30): a zone or a place of a field
+ *   the author drew inside the frame of the fragment comes onto the fragment, its numbers count from the corner of the
+ *   fragment; moving the frame moves it along; narrowed so that it is left outside, it goes onto the scene under the
+ *   fragment — «Зона вышла из фрагмента — будет на сцене».
  */
 import { CELL, difference, type Difference, type Rect } from "./compare";
-import type { ImportModel, ImportSession } from "./import-session";
+import type { AddedPlace, ImportModel, ImportSession } from "./import-session";
 import { sceneImage } from "./import-target";
 import { plural, type ImportPlan } from "./plan";
 import type { FoundFrame, FrameRole, RoleChoice, SceneKey } from "./roles";
@@ -93,10 +97,9 @@ export function foundText(found: FoundFrame, scene: string): string {
 export function fragmentView(m: ImportModel, plan: ImportPlan, s: ImportSession, frame: number): FragmentView | null {
   const r = fragmentRole(m, frame);
   if (!r) return null;
-  // The session is ahead of the analysis while a new one runs: the rectangle the author just set shows at once.
   const c = s.choices.get(frame);
   const own = c?.kind === "fragment" ? c : null;
-  const rect = own ? own.rect ?? r.found.rect : r.rect;
+  const rect = fragmentRect(m, s, frame)!;
   const scene = plan.sceneName(r.scene);
   let base: FragmentBase | null = null;
   if (r.scene.kind === "new") {
@@ -125,6 +128,74 @@ function sceneKeyOf(m: ImportModel, r: Extract<FrameRole, { kind: "fragment" }>)
   return r.scene.kind === "new"
     ? { kind: "new", first: m.analysis.roles.scenes[r.scene.index].first }
     : { kind: "existing", key: r.scene.key };
+}
+
+/**
+ * The frame of a fragment as it stands now. The session is ahead of the analysis while a new one runs: the rectangle
+ * the author just set counts at once.
+ *
+ * @param m - The model.
+ * @param s - The session; absent — the analysis alone (the import, which waits for the analysis).
+ * @param frame - The frame of the fragment.
+ * @returns The rectangle in pixels of the frame, or null when the frame is no fragment.
+ */
+export function fragmentRect(m: ImportModel, s: Pick<ImportSession, "choices"> | null, frame: number): Rect | null {
+  const r = fragmentRole(m, frame);
+  if (!r) return null;
+  const c = s?.choices.get(frame);
+  return c?.kind === "fragment" ? c.rect ?? r.found.rect : r.rect;
+}
+
+/**
+ * The frame the analysis found for a fragment: where «Вернуть найденную рамку» puts it.
+ *
+ * @param m - The model.
+ * @param frame - The frame of the fragment.
+ * @returns The rectangle, or null when the frame is no fragment.
+ */
+export function fragmentFound(m: ImportModel, frame: number): Rect | null {
+  const r = fragmentRole(m, frame);
+  return r ? { ...r.found.rect } : null;
+}
+
+/** Whether a rectangle lies wholly inside another one. */
+export function inside(r: Rect, box: Rect): boolean {
+  return r.x >= box.x && r.y >= box.y && r.x + r.w <= box.x + box.w && r.y + r.h <= box.y + box.h;
+}
+
+/**
+ * Where a place the author drew lies: its row, or — drawn on a fragment and left outside its frame — the scene under
+ * the fragment (cards 19.24, 19.27).
+ *
+ * @param m - The model.
+ * @param s - The session; absent — the analysis alone.
+ * @param p - The place.
+ * @returns The stable key of the surface: `element:5`, `scene@2`, `existing:<id>`, `visit:7`.
+ */
+export function placeSurface(
+  m: ImportModel,
+  s: Pick<ImportSession, "choices"> | null,
+  p: Pick<AddedPlace, "owner" | "rect">,
+): string {
+  if (!p.owner.startsWith("element:")) return p.owner;
+  const frame = Number(p.owner.slice(8));
+  const rect = fragmentRect(m, s, frame);
+  const r = fragmentRole(m, frame);
+  if (!rect || !r || inside(p.rect, rect)) return p.owner;
+  return r.scene.kind === "new" ? `scene@${m.analysis.roles.scenes[r.scene.index].first}` : `existing:${r.scene.key}`;
+}
+
+/**
+ * The places the author drew on a fragment that its frame left outside: they go onto the scene (card 19.24).
+ *
+ * @param m - The model.
+ * @param s - The session.
+ * @param frame - The frame of the fragment.
+ * @returns The places, in the order drawn.
+ */
+export function placesOutside(m: ImportModel, s: ImportSession, frame: number): AddedPlace[] {
+  const owner = `element:${frame}`;
+  return s.added.filter((p) => p.owner === owner && placeSurface(m, s, p) !== owner);
 }
 
 /**

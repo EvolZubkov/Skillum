@@ -119,6 +119,11 @@ export type SessionAction =
   | { type: "part"; part: number; choice: PartChoice | null }
   | { type: "dpr"; dpr: number | null }
   | { type: "stage"; stage: string | null }
+  /**
+   * The frame of a fragment changed (task Р22, card 19.24): its role choice, and the places the author drew inside the
+   * frame `from` move with it when the frame moved without a change of size.
+   */
+  | { type: "fragment"; frame: number; choice: RoleChoice | null; from: Rect; to: Rect }
   /** «Вырезка | Полный кадр» of a fragment (card 19.25): `cut` false cancels the cut, true cuts again. */
   | { type: "cut"; frame: number; cut: boolean }
   | { type: "undo" };
@@ -282,6 +287,23 @@ export function sessionReducer(s: ImportSession, a: SessionAction): ImportSessio
       return s.dpr === a.dpr ? s : edited(s, { dpr: a.dpr });
     case "stage":
       return s.stage === a.stage ? s : edited(s, { stage: a.stage });
+    case "fragment": {
+      const choices = new Map(s.choices);
+      if (a.choice) choices.set(a.frame, a.choice);
+      else choices.delete(a.frame);
+      const owner = `element:${a.frame}`;
+      const dx = a.to.x - a.from.x;
+      const dy = a.to.y - a.from.y;
+      const moved = a.to.w === a.from.w && a.to.h === a.from.h && (dx || dy);
+      const within = (r: Rect) => r.x >= a.from.x && r.y >= a.from.y && r.x + r.w <= a.from.x + a.from.w
+        && r.y + r.h <= a.from.y + a.from.h;
+      const added = moved
+        ? s.added.map((x) => (x.owner === owner && within(x.rect)
+          ? { ...x, rect: { ...x.rect, x: x.rect.x + dx, y: x.rect.y + dy } } : x))
+        : s.added;
+      if (sameChoices(choices, s.choices) && added === s.added) return s;
+      return edited(s, { choices, added });
+    }
     case "cut": {
       if (s.uncut.has(a.frame) !== a.cut) return s;
       const uncut = new Set(s.uncut);

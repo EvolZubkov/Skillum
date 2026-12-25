@@ -109,11 +109,16 @@ export interface FrameEditProps {
   view?: Rect;
   /** The frame of a fragment to fit on the whole frame («Полный кадр»); `handles` — it is the one being fitted. */
   fragment?: { rect: Rect; handles: boolean } | null;
+  /** The places the frame of the fragment left outside, under the frame: a click selects one (task Р22). */
+  outside?: readonly { key: string; text: string }[];
 }
 
 type Drag =
-  | { kind: "move"; key: string; handle: number | null; from: { x: number; y: number }; rect: Rect; now: Rect }
-  | { kind: "draw"; from: { x: number; y: number }; now: Rect };
+  | {
+    kind: "move"; key: string; handle: number | null; from: { x: number; y: number }; rect: Rect; now: Rect;
+    box: Rect | undefined;
+  }
+  | { kind: "draw"; from: { x: number; y: number }; now: Rect; box: Rect | undefined };
 
 /**
  * The frame with its zones, places and points; fitted and drawn on.
@@ -145,7 +150,7 @@ export function FrameEdit(p: FrameEditProps) {
     e.preventDefault();
     if (p.selected !== o.key && o.key !== FRAGMENT_KEY) p.onSelect(o.key);
     capture(e);
-    setDrag({ kind: "move", key: o.key, handle, from: toFrame(e), rect: o.rect, now: o.rect });
+    setDrag({ kind: "move", key: o.key, handle, from: toFrame(e), rect: o.rect, now: o.rect, box: o.box });
   };
   const down = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -153,20 +158,30 @@ export function FrameEdit(p: FrameEditProps) {
     e.preventDefault();
     capture(e);
     const at = toFrame(e);
-    setDrag({ kind: "draw", from: at, now: { x: at.x, y: at.y, w: 0, h: 0 } });
+    // A drag begun inside the frame of a fragment stays inside it (card 19.24).
+    const f = p.fragment?.rect;
+    const box = f && at.x >= f.x && at.y >= f.y && at.x <= f.x + f.w && at.y <= f.y + f.h ? f : undefined;
+    setDrag({ kind: "draw", from: at, now: { x: at.x, y: at.y, w: 0, h: 0 }, box });
   };
   const moveTo = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!drag) return;
     const at = toFrame(e);
-    if (drag.kind === "draw") { setDrag({ ...drag, now: spanRect(drag.from, at) }); return; }
-    const now = clampInto(dragRect(drag.rect, drag.handle, at.x - drag.from.x, at.y - drag.from.y), v);
+    if (drag.kind === "draw") {
+      const b = drag.box;
+      const to = b ? { x: Math.max(b.x, Math.min(b.x + b.w, at.x)), y: Math.max(b.y, Math.min(b.y + b.h, at.y)) } : at;
+      setDrag({ ...drag, now: spanRect(drag.from, to) });
+      return;
+    }
+    const now = clampInto(dragRect(drag.rect, drag.handle, at.x - drag.from.x, at.y - drag.from.y), drag.box ?? v);
     setDrag({ ...drag, now });
   };
   const up = () => {
     if (!drag) return;
     setDrag(null);
     if (drag.kind === "draw") {
-      if (p.tool && drag.now.w >= MIN_SIDE && drag.now.h >= MIN_SIDE) p.onDraw(p.tool, clampInto(drag.now, v));
+      if (p.tool && drag.now.w >= MIN_SIDE && drag.now.h >= MIN_SIDE) {
+        p.onDraw(p.tool, clampInto(drag.now, drag.box ?? v));
+      }
       return;
     }
     const r = drag.now;
@@ -293,6 +308,18 @@ export function FrameEdit(p: FrameEditProps) {
           )}
         </div>
       </div>
+      {!!p.outside?.length && (
+        <div className="ou-stack ou-stack--gap-1">
+          {p.outside.map((o) => (
+            <div key={o.key} className="ou-stack ou-stack--row">
+              <Button variant="ghost" size="s" leadingIcon={<Icon name="triangle-alert" />}
+                aria-pressed={p.selected === o.key} onClick={() => p.onSelect(o.key)}>
+                {o.text}
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

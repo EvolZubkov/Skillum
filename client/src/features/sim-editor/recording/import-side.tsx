@@ -316,6 +316,8 @@ export function RectField(p: {
   found?: string;
   fitted?: boolean;
   back?: string;
+  /** Under the numbers: where they count from (task Р22). */
+  corner?: string;
   onRect: (r: Rect) => void;
   onReset?: () => void;
 }) {
@@ -323,6 +325,7 @@ export function RectField(p: {
     <Field label={p.label}>
       <div className="ou-stack ou-stack--gap-1">
         <FrameFields box={p.rect} onCommit={(b) => p.onRect({ x: b.x, y: b.y, w: b.w, h: b.h })} />
+        {p.corner && <Text variant="caption" tone="muted">{p.corner}</Text>}
         {p.found && (
           <div className="ou-stack ou-stack--row ou-stack--ai-start ou-stack--gap-2">
             <Text variant="caption" tone="muted">{p.found}</Text>
@@ -376,6 +379,10 @@ export interface ObjectHandlers {
  */
 export function ObjectPanel(h: { view: ObjectView } & ObjectHandlers) {
   const v = h.view;
+  // On a fragment the numbers count from its corner (task Р22, cards 19.27, 19.30).
+  const o = v.origin ?? { x: 0, y: 0 };
+  const local = { ...v.rect, x: v.rect.x - o.x, y: v.rect.y - o.y };
+  const commit = (b: Rect) => h.onRect({ x: b.x + o.x, y: b.y + o.y, w: b.w, h: b.h });
   const head = (
     <div className="ou-stack ou-stack--gap-1">
       <Text variant="caption" tone="muted">{v.path}</Text>
@@ -389,7 +396,10 @@ export function ObjectPanel(h: { view: ObjectView } & ObjectHandlers) {
       <div className="ou-stack ou-stack--gap-4">
         {head}
         <Field label={zone ? "Рамка" : "Место поля"} desc={v.desc}>
-          <FrameFields box={v.rect} onCommit={(b) => h.onRect({ x: b.x, y: b.y, w: b.w, h: b.h })} />
+          <div className="ou-stack ou-stack--gap-1">
+            <FrameFields box={local} onCommit={commit} />
+            {v.corner && <Text variant="caption" tone="muted">{v.corner}</Text>}
+          </div>
         </Field>
         {zone ? (
           <Field label="Реакция" desc="Реакция задаётся после импорта, в свойствах зоны">
@@ -406,42 +416,43 @@ export function ObjectPanel(h: { view: ObjectView } & ObjectHandlers) {
       </div>
     );
   }
-  const o = v as Extract<ObjectView, { kind: "zone" | "field" }>;
-  const zone = o.kind === "zone";
+  const d = v as Extract<ObjectView, { kind: "zone" | "field" }>;
+  const zone = d.kind === "zone";
   return (
     <div className="ou-stack ou-stack--gap-4">
       {head}
       <RectField
         label={zone ? "Рамка" : "Место поля"}
-        rect={o.rect}
-        found={o.found}
-        fitted={o.fitted}
+        rect={local}
+        found={d.found}
+        fitted={d.fitted}
         back={zone ? "Вернуть найденную рамку" : "Вернуть найденное место"}
-        onRect={h.onRect}
+        corner={v.corner}
+        onRect={commit}
         onReset={h.onReset}
       />
-      {o.kind === "zone" ? (
+      {d.kind === "zone" ? (
         <>
-          <Field label="Клики в рамке" desc={o.clicksDesc}><KeyValues rows={o.clicks} /></Field>
-          <Field label="Реакция"><Text variant="body-s">{o.reaction}</Text></Field>
+          <Field label="Клики в рамке" desc={d.clicksDesc}><KeyValues rows={d.clicks} /></Field>
+          <Field label="Реакция"><Text variant="body-s">{d.reaction}</Text></Field>
         </>
       ) : (
         <>
-          {o.missed && (
-            <Field label="Клик перед вводом" desc={o.missed.desc}><Text variant="body-s">{o.missed.text}</Text></Field>
+          {d.missed && (
+            <Field label="Клик перед вводом" desc={d.missed.desc}><Text variant="body-s">{d.missed.text}</Text></Field>
           )}
           <Field label="Вид"><Text variant="body-s">Текст</Text></Field>
           <Field label="Значение" desc="Верное значение задаётся после импорта, в свойствах поля">
-            <Text variant="body-s">{o.value}</Text>
+            <Text variant="body-s">{d.value}</Text>
           </Field>
         </>
       )}
       <div className="ou-stack ou-stack--row ou-stack--gap-2">
-        <Button variant="secondary" size="s" leadingIcon={<Icon name="check" />} disabled={o.confirmed || o.fitted}
+        <Button variant="secondary" size="s" leadingIcon={<Icon name="check" />} disabled={d.confirmed || d.fitted}
           onClick={h.onConfirm}>
           {zone ? "Границы верны" : "Место верно"}
         </Button>
-        {zone && o.reaction === "Нет" && (
+        {zone && d.reaction === "Нет" && (
           <Button variant="ghost" size="s" leadingIcon={<Icon name="trash-2" />} onClick={h.onRemove}>Удалить</Button>
         )}
       </div>
