@@ -147,6 +147,24 @@ export interface TypedQuestion {
   type: string;
   correctJson?: unknown;
   correct?: unknown;
+  /**
+   * The question content — `dataJson` on the server, `data` in the baked payload. Read only for a
+   * scenario, whose kind lives there (step П4: a research scenario is not graded).
+   */
+  dataJson?: unknown;
+  data?: unknown;
+}
+
+/**
+ * «Сценарий в ИС»: a RESEARCH scenario (decision 2) — its result is the route and the finale the
+ * participant reached, not a share of a price. The kind lives in the scenario of the question
+ * content; a question whose content is not at hand reads as a control one and is graded, as before
+ * step П4.
+ */
+export function isResearchScenario(question: TypedQuestion): boolean {
+  if (!isSimulation(question.type)) return false;
+  const content = (question.data ?? question.dataJson) as { scenario?: { kind?: unknown } } | null | undefined;
+  return content?.scenario?.kind === "research";
 }
 
 /**
@@ -165,6 +183,8 @@ export interface TypedQuestion {
  */
 export function isMeasurementOnly(question: TypedQuestion): boolean {
   if (distributesBudget(question.type)) return true;
+  // Шаг П4 (решение 2): исследовательский сценарий в балл и вердикт не входит, как шкала без эталона.
+  if (isResearchScenario(question)) return true;
   // PRD-57 §5.3: развёрнутый ответ не приносит баллов, пока его никто не проверил. В
   // ЗНАМЕНАТЕЛЬ он не идёт по той же причине; отличается он исходом — «ждёт проверки»
   // вместо «не требует оценки» (FR-35), и это различие живёт в агрегате.

@@ -11,6 +11,7 @@ import { Maximize2 } from "lucide-react";
 import { Button, ModalDialog } from "@skillum/ui-kit";
 import type { ScenarioInput } from "@shared/sim/upgrade";
 import type { SimPenalties } from "@shared/sim/scoring";
+import type { SimScoringInput } from "@shared/sim/grade";
 import { simRules } from "@shared/sim/cover";
 import { requestScenarioFullscreen } from "./scenario-run";
 
@@ -19,6 +20,8 @@ export interface SimRulesDialogProps {
   scenario: ScenarioInput;
   /** Действующие штрафы вопроса в этом тесте; `null` — неизвестны, строки о балле не будет. */
   penalties: SimPenalties | null;
+  /** Шаг П4: разрешённая оценка вопроса в тесте; по осям окно говорит о составе балла и пороге. */
+  scoring?: SimScoringInput | null;
   onCancel: () => void;
   /** «Старт»: полный экран уже запрошен, хосту остаётся смонтировать плеер. */
   onStart: () => void;
@@ -30,8 +33,8 @@ export interface SimRulesDialogProps {
  * @param props сценарий, штрафы и обработчики «Отмена» / «Старт»
  * @returns модальное окно ДС
  */
-export function SimRulesDialog({ open, scenario, penalties, onCancel, onStart }: SimRulesDialogProps) {
-  const rules = simRules(scenario, penalties);
+export function SimRulesDialog({ open, scenario, penalties, scoring, onCancel, onStart }: SimRulesDialogProps) {
+  const rules = simRules(scenario, penalties, scoring);
   return (
     <ModalDialog
       open={open}

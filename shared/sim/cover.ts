@@ -16,6 +16,7 @@
 import { unplayableReason, type ScenarioInput } from "./upgrade";
 import { playable, type PlayableScenario } from "./variant";
 import type { SimPenalties } from "./scoring";
+import type { SimScoringInput } from "./grade";
 
 /** What the cover says about the run of this question. */
 export type SimCoverState = "fresh" | "done" | "exited" | "timeout";
@@ -161,13 +162,25 @@ function duration(seconds: number): string {
  * this test (path of the learner 5.2). Only what is true is said: no limit — no line about time,
  * no penalty for a kind of mistake — it is not named, hints off — no line about hints.
  *
+ * Step П4 (П4-13; sim-scenario-learner.html, 3.7): under the axes model the rules say what the score
+ * is made of, name only the penalties of accuracy (clicks past the screen and extra steps lengthen the
+ * path instead — decision 57), warn that a much longer path is not counted when a threshold applies,
+ * and give the time norm when time counts. No step numbers: the limit depends on the route and would
+ * give the key away.
+ *
  * @param scenario the scenario of the question
  * @param penalties the resolved penalties of the question in this test; `null` — unknown, the
  *   line about the score is left out rather than guessed
+ * @param scoring the resolved scoring of the question in this test; absent or penalties — the rules
+ *   of the penalties model
  * @returns The rules; for a scenario that cannot be read — its reason as the only line, so the
  *   host shows it instead of failing (the player then says the same).
  */
-export function simRules(scenario: ScenarioInput | PlayableScenario, penalties: SimPenalties | null): SimRules {
+export function simRules(
+  scenario: ScenarioInput | PlayableScenario,
+  penalties: SimPenalties | null,
+  scoring?: SimScoringInput | null,
+): SimRules {
   let play: PlayableScenario;
   try {
     play = playable(scenario);
@@ -180,13 +193,17 @@ export function simRules(scenario: ScenarioInput | PlayableScenario, penalties: 
   if (limit !== null) {
     items.push(`На задание отводится ${duration(limit)}. Таймер — на панели над окном системы; когда время выйдет, задание завершится.`);
   }
+  const byAxes = scoring?.model === "axes";
   if (penalties && play.kind === "control") {
     const hasConsole = (play.consoles?.length ?? 0) > 0;
-    const named = PENALTY_WORDS.filter(([key]) => penalties[key] > 0)
-      .map(([key, words]) => (key === "blocked" && hasConsole ? BLOCKED_WITH_CONSOLE : words));
-    if (named.length > 0) {
-      // Через точку с запятой: у части названий своя запятая внутри («действия, которые …»).
-      items.push(`Балл снижают: ${named.join("; ")}.`);
+    const words = (key: keyof SimPenalties, text: string) => (key === "blocked" && hasConsole ? BLOCKED_WITH_CONSOLE : text);
+    if (byAxes) items.push(...axesRules(play, penalties, scoring, words));
+    else {
+      const named = PENALTY_WORDS.filter(([key]) => penalties[key] > 0).map(([key, text]) => words(key, text));
+      if (named.length > 0) {
+        // Через точку с запятой: у части названий своя запятая внутри («действия, которые …»).
+        items.push(`Балл снижают: ${named.join("; ")}.`);
+      }
     }
   }
   if (settings.hints?.enabled !== false) {
@@ -196,6 +213,32 @@ export function simRules(scenario: ScenarioInput | PlayableScenario, penalties: 
   }
   items.push("Выйти досрочно можно кнопкой на панели. Задание тогда будет засчитано как невыполненное.");
   return { title: "Практическое задание", description: play.meta?.title ?? "", items };
+}
+
+/** The lines about the score under the axes model (step П4), in the order of the wireframe 3.7. */
+function axesRules(
+  play: PlayableScenario,
+  penalties: SimPenalties,
+  scoring: SimScoringInput | null | undefined,
+  words: (key: keyof SimPenalties, text: string) => string,
+): string[] {
+  const lines: string[] = [];
+  // A path is judged only when there are routes to judge it by (table 2.4).
+  const path = scoring?.axes?.efficiency !== false && play.routes.length > 0;
+  const norm = typeof play.settings.normSeconds === "number" && play.settings.normSeconds > 0 ? play.settings.normSeconds : null;
+  const time = scoring?.axes?.time === true && norm !== null;
+  const parts = ["достигнута ли цель", ...(path ? ["насколько короток путь к ней"] : []), "сколько было ошибок", ...(time ? ["сколько ушло времени"] : [])];
+  lines.push(`Балл учитывает, ${parts.slice(0, -1).join(", ")} и ${parts.at(-1)}.`);
+  // Accuracy leaves the misses and the detours out (decision 57): they lengthen the path instead.
+  const named = PENALTY_WORDS.filter(([key]) => key !== "miss" && key !== "detour" && penalties[key] > 0).map(([key, text]) => words(key, text));
+  if (named.length > 0) {
+    lines.push(`Балл снижают: ${named.join("; ")}.${path ? " Клики мимо действий экрана и лишние шаги удлиняют путь — это тоже снижает балл." : ""}`);
+  } else if (path) {
+    lines.push("Клики мимо действий экрана и лишние шаги удлиняют путь — это снижает балл.");
+  }
+  if (time) lines.push(`Балл снижается, если задание займёт больше ${duration(norm!)}.`);
+  if (path && typeof scoring?.minEfficiency === "number") lines.push("Если путь окажется намного длиннее нужного, задание не будет засчитано.");
+  return lines;
 }
 
 /**

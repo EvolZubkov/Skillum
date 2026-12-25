@@ -7,7 +7,7 @@
  * `C(«Ctrl+N») = 9,5` = `C*`; the example's threshold is 0,7.
  */
 import { describe, it, expect } from "vitest";
-import { actionLabel, analyzeRun, axesOf, axesRatio, efficiency, lostness, mainPathScenes, timeAxis } from "@shared/sim/analysis";
+import { actionLabel, analyzeRun, axesOf, axesRatio, efficiency, lostness, mainPathScenes, optimumOfView, timeAxis, viewOfOptimum } from "@shared/sim/analysis";
 import { playable } from "@shared/sim/variant";
 import { DEFAULT_SIM_PENALTIES } from "@shared/sim/scoring";
 import type { Scenario, SimResult } from "@shared/sim/contract";
@@ -42,6 +42,9 @@ describe("эффективность: формулы подраздела 2.4", 
   });
   it("оптимум неизвестен и маршрута нет — ось не участвует", () => {
     expect(efficiency(12, null, null, undefined)).toBeNull();
+  });
+  it("оптимум неизвестен и маршрута нет — ось не участвует и при оценке «прочих путей» (П4-5, таблица 2.4)", () => {
+    expect(efficiency(12, null, null, 0.8)).toBeNull();
   });
 });
 
@@ -117,6 +120,41 @@ describe("разбор прогона примера", () => {
     const a = analyzeRun(s, result);
     expect(a).toMatchObject({ optimum: null, route: null, efficiency: null, lostness: null, belowThreshold: false });
     expect(axesOf(result, a, AXES)).toMatchObject({ result: 1, efficiency: 1 });
+  });
+});
+
+describe("порог и оптимум от вызывающего (П4)", () => {
+  it("разрешённый порог заменяет порог сценария; null — порога нет", () => {
+    const s = exampleE1();
+    const four = play(s, toolbar(4));
+    expect(analyzeRun(s, four, { threshold: 0.75 }).belowThreshold).toBe(true);
+    const five = play(s, toolbar(5));
+    expect(analyzeRun(s, five, { threshold: null }).belowThreshold).toBe(false);
+    expect(analyzeRun(s, five).belowThreshold).toBe(true);
+  });
+
+  it("запечённый оптимум даёт тот же разбор, что поиск", () => {
+    const s = exampleE1();
+    const result = play(s, toolbar(2));
+    const baked = viewOfOptimum(optimumOfView(playable(s)));
+    expect(baked).toMatchObject({ best: 9.5, routes: { toolbar: 10, keys: 9.5 } });
+    expect(analyzeRun(s, result, { optimum: baked })).toEqual(analyzeRun(s, result));
+  });
+
+  it("разбор читает запечённый оптимум, а не ищет", () => {
+    const s = exampleE1();
+    const result = play(s, toolbar());
+    const a = analyzeRun(s, result, { optimum: { best: 5, bestScenes: 3, routes: { toolbar: 8 } } });
+    expect(a).toMatchObject({ optimum: 5, route: { id: "toolbar", cost: 8 } });
+    expect(a.efficiency).toBeCloseTo(0.8);
+  });
+
+  it("оси округлены до 0,0001", () => {
+    const s = exampleE1();
+    const result = play(s, toolbar(1));
+    const axes = axesOf(result, analyzeRun(s, result), AXES);
+    expect(axes.efficiency).toBe(0.9091);
+    for (const v of Object.values(axes)) expect(Math.round(v * 10_000)).toBe(v * 10_000);
   });
 });
 

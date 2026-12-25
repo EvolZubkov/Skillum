@@ -17,6 +17,7 @@ import {
   scoringPredicateSchema,
   scoringTierSchema,
   questionScoringSchema,
+  simScoringSettingsSchema,
 } from "../shared/schema";
 
 // ─── scoringConditionSchema ──────────────────────────────────────────────────
@@ -145,5 +146,35 @@ describe("questionScoringSchema", () => {
     const nullable = questionScoringSchema.nullish();
     expect(() => nullable.parse(null)).not.toThrow();
     expect(() => nullable.parse(undefined)).not.toThrow();
+  });
+});
+
+// ─── simScoringSettingsSchema: step П4 «Оценка по осям» ─────────────────────
+
+describe("simScoringSettingsSchema — модель, оси и порог (П4-1)", () => {
+  it("accepts the model, the axes switches and a threshold in (0; 1]", () => {
+    expect(() =>
+      simScoringSettingsSchema.parse({ model: "axes", axes: { efficiency: true, time: false }, minEfficiency: 0.7 }),
+    ).not.toThrow();
+    expect(() => simScoringSettingsSchema.parse({ model: "penalties", minEfficiency: 1 })).not.toThrow();
+  });
+
+  it("accepts null as «no threshold» and an empty level", () => {
+    expect(() => simScoringSettingsSchema.parse({ minEfficiency: null })).not.toThrow();
+    expect(() => simScoringSettingsSchema.parse({})).not.toThrow();
+  });
+
+  it.each([0, 1.5, -0.2])("rejects the threshold %s", (minEfficiency) => {
+    expect(() => simScoringSettingsSchema.parse({ minEfficiency })).toThrow();
+  });
+
+  it("rejects an unknown model", () => {
+    expect(() => simScoringSettingsSchema.parse({ model: "steps" })).toThrow();
+  });
+
+  it("the question override of kind simulation carries the same fields", () => {
+    expect(() =>
+      questionScoringSchema.parse({ kind: "simulation", model: "axes", axes: { time: true }, minEfficiency: null }),
+    ).not.toThrow();
   });
 });

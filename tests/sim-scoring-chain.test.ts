@@ -11,6 +11,7 @@ import { resolve } from "node:path";
 import { describe, it, expect } from "vitest";
 import { DEFAULT_SIM_PENALTIES, resolveSimScoring, simulationRatio } from "@shared/sim/scoring";
 import { scoreAnswer } from "@shared/scoring/engine";
+import { simulationScore } from "@shared/sim/grade";
 import { buildTestScoringContext } from "../server/services/effective-scoring";
 
 const run = {
@@ -21,7 +22,14 @@ const run = {
 
 describe("слияние уровней", () => {
   it("без уровней — системные умолчания и частичное засчитывается", () => {
-    expect(resolveSimScoring(null, null)).toEqual({ kind: "simulation", penalties: { ...DEFAULT_SIM_PENALTIES }, countPartial: true });
+    expect(resolveSimScoring(null, null)).toEqual({
+      kind: "simulation",
+      model: "penalties",
+      penalties: { ...DEFAULT_SIM_PENALTIES },
+      countPartial: true,
+      axes: { efficiency: true, time: false },
+      minEfficiency: null,
+    });
   });
 
   it("каждый штраф — с ближайшего уровня, который его задал", () => {
@@ -41,6 +49,43 @@ describe("слияние уровней", () => {
   });
 });
 
+describe("модель, оси и порог эффективности (П4-1, П4-2)", () => {
+  it("модель — с ближайшего уровня: вопрос сильнее теста, без уровней — штрафы", () => {
+    expect(resolveSimScoring(null, null).model).toBe("penalties");
+    expect(resolveSimScoring({ model: "axes" }, null).model).toBe("axes");
+    expect(resolveSimScoring({ model: "axes" }, { model: "penalties" }).model).toBe("penalties");
+    expect(resolveSimScoring({ model: "penalties" }, { model: "axes" }).model).toBe("axes");
+  });
+
+  it("каждая ось — с ближайшего уровня, поштучно", () => {
+    const r = resolveSimScoring({ axes: { efficiency: false, time: true } }, { axes: { time: false } });
+    expect(r.axes).toEqual({ efficiency: false, time: false });
+    expect(resolveSimScoring(null, { axes: { time: true } }).axes).toEqual({ efficiency: true, time: true });
+  });
+
+  it("порог: вопрос → сценарий → тест → без порога", () => {
+    expect(resolveSimScoring(null, null).minEfficiency).toBeNull();
+    expect(resolveSimScoring({ minEfficiency: 0.6 }, null).minEfficiency).toBe(0.6);
+    expect(resolveSimScoring({ minEfficiency: 0.6 }, null, { minEfficiency: 0.7 }).minEfficiency).toBe(0.7);
+    expect(resolveSimScoring({ minEfficiency: 0.6 }, { minEfficiency: 0.85 }, { minEfficiency: 0.7 }).minEfficiency).toBe(0.85);
+  });
+
+  it("null у вопроса снимает порог сценария и теста", () => {
+    expect(resolveSimScoring({ minEfficiency: 0.6 }, { minEfficiency: null }, { minEfficiency: 0.7 }).minEfficiency).toBeNull();
+  });
+
+  it("null у теста — нет порога по умолчанию, порог сценария действует", () => {
+    expect(resolveSimScoring({ minEfficiency: null }, null).minEfficiency).toBeNull();
+    expect(resolveSimScoring({ minEfficiency: null }, null, { minEfficiency: 0.7 }).minEfficiency).toBe(0.7);
+  });
+
+  it("порог вне (0; 1] уровнем не считается", () => {
+    expect(resolveSimScoring({ minEfficiency: 0 }, null).minEfficiency).toBeNull();
+    expect(resolveSimScoring({ minEfficiency: 1.5 }, null, { minEfficiency: 2 }).minEfficiency).toBeNull();
+    expect(resolveSimScoring(null, { minEfficiency: 1 }).minEfficiency).toBe(1);
+  });
+});
+
 describe("контекст оценки теста", () => {
   const sim = { id: "s1", type: "simulation", topicId: "bank", contentHash: null } as never;
   const plain = { id: "q1", type: "single", topicId: "t1", contentHash: null } as never;
@@ -56,10 +101,23 @@ describe("контекст оценки теста", () => {
     const eff = ctx.resolve(sim);
     expect(eff.scoring).toEqual({
       kind: "simulation",
+      model: "penalties",
       penalties: { ...DEFAULT_SIM_PENALTIES, trap: 0.2, miss: 0.1 },
       countPartial: false,
+      axes: { efficiency: true, time: false },
+      minEfficiency: null,
     });
     expect(eff.source.scoring).toBe("override");
+  });
+
+  it("порог сценария приходит из содержания вопроса", () => {
+    const withThreshold = {
+      id: "s1", type: "simulation", topicId: "bank", contentHash: null,
+      dataJson: { scenario: { format: "skillum.sim-scenario", version: 3, settings: { minEfficiency: 0.7 } } },
+    } as never;
+    const ctx = buildTestScoringContext({ defaultQuestionPoints: null, simScoringJson: { model: "axes", minEfficiency: 0.5 } }, [], []);
+    expect(ctx.resolve(withThreshold).scoring).toMatchObject({ model: "axes", minEfficiency: 0.7 });
+    expect(ctx.resolve(sim).scoring).toMatchObject({ model: "axes", minEfficiency: 0.5 });
   });
 
   it("прочих вопросов штрафы не касаются", () => {
@@ -81,6 +139,7 @@ describe("счёт по разрешённым штрафам — веб и па
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
   const port = new Function("TBTemplate", `${read("server/scorm/template/app/utils/qtype.js")}\n${read("server/scorm/template/app/scoring/engine.js")}\n;return ScoringEngine;`)({
     simulationRatio,
+    simulationScore,
   }) as { scoreAnswer: (input: unknown) => { ratio: number } };
 
   it("веб считает по штрафам из оценки вопроса", () => {

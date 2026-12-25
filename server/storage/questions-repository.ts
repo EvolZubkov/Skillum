@@ -86,16 +86,24 @@ export class QuestionsRepository {
    */
   async getGradingTraitsByTopics(
     topicIds: string[],
-  ): Promise<Array<{ topicId: string; type: string; correctJson: unknown }>> {
+  ): Promise<Array<{ topicId: string; type: string; correctJson: unknown; dataJson: unknown }>> {
     if (topicIds.length === 0) return [];
-    return db
+    const rows = await db
       .select({
         topicId: questions.topicId,
         type: questions.type,
         correctJson: questions.correctJson,
+        // Step П4: a research scenario is not graded. Only the KIND of the scenario is read — the
+        // whole content would be the scene graph with its images; the rule itself stays in the
+        // shared module, which gets the kind back in the shape it reads.
+        scenarioKind: sql<string | null>`${questions.dataJson} -> 'scenario' ->> 'kind'`,
       })
       .from(questions)
       .where(inArray(questions.topicId, topicIds));
+    return rows.map(({ scenarioKind, ...row }) => ({
+      ...row,
+      dataJson: scenarioKind ? { scenario: { kind: scenarioKind } } : null,
+    }));
   }
 
   async getContentHashesByTopic(topicId: string): Promise<Set<string>> {

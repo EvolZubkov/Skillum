@@ -875,3 +875,22 @@ describe("buildManifest — by_variant, краевые случаи (PRD-24)", (
     expect(xml).toContain("<imsss:minNormalizedMeasure>0.5</imsss:minNormalizedMeasure>");
   });
 });
+
+describe("buildTestJson — оптимум сценария (шаг П4, П4-8)", () => {
+  it("вопрос-сценарий получает запечённый оптимум и разрешённую модель; прочие — нет", async () => {
+    const { REFERENCE_SCENARIO } = await import("./helpers/sim-runs");
+    const simQuestion = {
+      ...dbQuestion, id: "sim1", type: "simulation", prompt: "Зарегистрируйте письмо",
+      dataJson: { scenario: REFERENCE_SCENARIO }, correctJson: {},
+    };
+    const data = JSON.parse(buildTestJson({
+      ...exportData,
+      test: { ...exportData.test, simScoringJson: { model: "axes" } },
+      sections: [{ ...dbSection, questions: [dbQuestion, simQuestion] }],
+    }));
+    const [plain, sim] = data.sections[0].questions;
+    expect(plain.simOptimum).toBeUndefined();
+    expect(sim.simOptimum[REFERENCE_SCENARIO.variants[0].id]).toMatchObject({ best: 8.5, routes: { toolbar: 9 } });
+    expect(sim.scoring).toMatchObject({ kind: "simulation", model: "axes", minEfficiency: 0.7 });
+  });
+});

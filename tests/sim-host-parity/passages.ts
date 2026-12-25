@@ -291,6 +291,59 @@ export function passages(): Passage[] {
         { do: "finish" },
       ],
     },
+    // Step П4 (plan, section 6): the same passages graded by axes — the share of the price is
+    // Р × Э × Т × В on both hosts. Reference scenario: optimum 8, threshold 70 %.
+    {
+      name: "12. по осям: успех кнопкой — балл произведением осей",
+      options: { simModel: "axes" },
+      steps: [
+        { do: "start" },
+        ...topic("A", true),
+        ...scenario("success"),
+        ...topic("B", true),
+        { do: "finish" },
+        scenarioResult("балл — доля по осям, ниже 1 и выше 0", (s) => s.earned > 0.79 && s.earned < 0.8),
+      ],
+    },
+    {
+      name: "12. по осям: успех через меню ниже порога — ноль, исход прогона «успех»",
+      options: { simModel: "axes" },
+      steps: [
+        { do: "start" },
+        ...topic("A", true),
+        ...scenario("menu"),
+        ...topic("B", true),
+        { do: "finish" },
+        scenarioResult("путь ниже порога эффективности: балл 0", (s) => s.earned === 0 && s.passed === false),
+      ],
+    },
+    {
+      name: "12. по осям: успех и перезагрузка в хабе — оси из suspend_data",
+      options: { simModel: "axes" },
+      known: ["Г6"],
+      steps: [
+        { do: "start" },
+        ...topic("A", true),
+        ...scenario("keyboard"),
+        { do: "reload" },
+        { do: "resume" },
+        ...topic("B", true),
+        { do: "finish" },
+        scenarioResult("после перезагрузки балл тот же, что в сессии", (s) => s.earned > 0.8 && s.earned < 0.81),
+      ],
+    },
+    {
+      name: "12. по осям: частичное при выключенном «Засчитывать частичное» — ноль",
+      options: { simModel: "axes", countPartial: false },
+      steps: [
+        { do: "start" },
+        ...topic("A", true),
+        ...scenario("partial"),
+        ...topic("B", true),
+        { do: "finish" },
+        scenarioResult("частичное не засчитано: ноль баллов", (s) => s.earned === 0 && s.passed === false),
+      ],
+    },
     ...(["keyboard", "menu"] as SimRunKind[]).map((run) => ({
       // Stage Э6: focus steps, menu levels and keyed values travel through both hosts — the web
       // replays the posted protocol, the package encodes it for the LMS — and grade the same.

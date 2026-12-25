@@ -13,7 +13,8 @@ import { promptHtmlOf } from "../../services/prompt-html";
 import { buildTestScoringContext, type TestScoringContext } from "../../services/effective-scoring";
 import { withResolvedScaleIcons } from "../../services/scale-icons";
 import { parseScaleInterpretation } from "@shared/scales/interpretation";
-import { hasGradedContent } from "@shared/questions/question-type";
+import { hasGradedContent, isSimulation } from "@shared/questions/question-type";
+import { optimumForQuestion } from "../../services/sim/optimum-cache";
 // PRD-32: ONE address rule for a feedback attachment, and ONE source-priority rule for
 // the topic's feedback text — the same helpers the web grader runs.
 import { hasOptionFeedback } from "@shared/questions/option-feedback";
@@ -543,6 +544,9 @@ export function buildTestJson(data: ExportData): string {
             // PRD-10: graded answer scoring. Included only when authored so packages
             // for unscored questions stay byte-identical (FR-02); runtime reads q.scoring.
             ...(baked.scoring ? { scoring: baked.scoring } : {}),
+            // «Сценарий в ИС», шаг П4 (П4-8): оптимум считает сервер при сборке — плеер пакета по нему
+            // оценивает путь в конце прогона и не ищет сам.
+            ...(isSimulation(q.type) ? { simOptimum: optimumForQuestion(q) } : {}),
             // PRD-11: sub-topic tags drive the stratified draw (drawSection matches a
             // stratum tag against q.tags). Included only when non-empty so packages
             // for untagged questions stay byte-identical (FR-02); the draw blueprint
@@ -687,6 +691,9 @@ export function buildTestJson(data: ExportData): string {
             ...(hasOptionFeedback(q.optionFeedbackJson) ? { optionFeedbackJson: q.optionFeedbackJson } : {}),
             // PRD-10: graded answer scoring (see standard-section map above).
             ...(baked.scoring ? { scoring: baked.scoring } : {}),
+            // «Сценарий в ИС», шаг П4 (П4-8): оптимум считает сервер при сборке — плеер пакета по нему
+            // оценивает путь в конце прогона и не ищет сам.
+            ...(isSimulation(q.type) ? { simOptimum: optimumForQuestion(q) } : {}),
             // PRD-16 FR-41 (see standard-section map above).
             ...(q.shuffleAnswers === false ? { shuffleAnswers: false } : {}),
             // PRD-50 FR-17: axis keys are needed in adaptive mode too. Include only

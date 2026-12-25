@@ -29,6 +29,7 @@ import {
 } from "@shared/scoring/effective-scoring";
 import { isSimulation } from "@shared/questions/question-type";
 import { resolveSimScoring } from "@shared/sim/scoring";
+import { scenarioOf } from "@shared/sim/upgrade";
 import type { Question, Test, TestSection, TestQuestionScoring } from "@shared/schema";
 
 /** The chain sources reader — live storage or a snapshot data source. */
@@ -99,7 +100,12 @@ export function buildTestScoringContext(
       const own = override?.scoringJson?.kind === "simulation" ? override.scoringJson : null;
       return {
         ...effective,
-        scoring: resolveSimScoring(test?.simScoringJson ?? null, own),
+        scoring: resolveSimScoring(
+          test?.simScoringJson ?? null,
+          own,
+          // П4-2: порог эффективности сценария — уровень между вопросом и тестом.
+          scenarioOf(question.dataJson)?.settings ?? null,
+        ),
         source: { ...effective.source, scoring: own ? "override" : effective.source.scoring },
       };
     },

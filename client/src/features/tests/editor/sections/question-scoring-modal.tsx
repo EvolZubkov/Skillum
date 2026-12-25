@@ -19,16 +19,30 @@
 
 import { useState } from "react";
 import { RotateCcw } from "lucide-react";
-import { Banner, Box, Button, Input, ModalDialog, Tag } from "@skillum/ui-kit";
+import { Banner, Box, Button, Input, ModalDialog, Tag, Text } from "@skillum/ui-kit";
 
-import { distributesBudget, isSimulation } from "@shared/questions/question-type";
+import { distributesBudget, isResearchScenario, isSimulation } from "@shared/questions/question-type";
 import { questionLabel } from "@shared/questions/question-label";
-import { resolveSimScoring, type ResolvedSimScoring } from "@shared/sim/scoring";
+import { resolveSimScoring, type ResolvedSimScoring, type SimScoringModel } from "@shared/sim/scoring";
+import type { Scenario } from "@shared/sim/contract";
 import { summarizeScenario } from "@shared/sim/validate";
 import { scenarioOf } from "@shared/sim/upgrade";
 import type { SimScoringSettings } from "@shared/schema";
 import { plural } from "@/features/questions/scenario/scenario-summary";
-import { SimPartialChoice, SimPenaltiesTable } from "./sim-penalties";
+import { SimPartialChoice, SimPenaltiesTable, shareToPercent } from "./sim-penalties";
+import {
+  SIM_ACCURACY_KEYS,
+  SIM_ACCURACY_NOTE,
+  SimAccuracyHead,
+  SimInheritChoice,
+  SimModelChoice,
+  SimRouteLimits,
+  SimThresholdField,
+  axisInheritedText,
+  thresholdToShare,
+  timeAxisText,
+  type InheritedThreshold,
+} from "./sim-axes";
 import type { CorrectData } from "@shared/scoring/engine";
 import type { Question, QuestionScoring } from "@shared/schema";
 import type { QuestionScoringOverride, QuestionScoringPatch } from "../scoring-api";
@@ -86,27 +100,64 @@ function parseOverrideNumber(raw: string, max?: number): number | null | undefin
 /** Без цепочки уровнем выше окно сценария подсказывает системные умолчания. */
 const FALLBACK_SIM: ResolvedSimScoring = resolveSimScoring(null, null);
 
-/** Штрафы вопроса для сохранения: ничего не задано — переопределения нет. */
-function simulationScoring(
-  penalties: NonNullable<SimScoringSettings["penalties"]>,
-  countPartial: boolean | null,
-): QuestionScoring | null {
-  const hasPenalties = Object.keys(penalties).length > 0;
-  if (!hasPenalties && countPartial === null) return null;
+/** Что вопрос-сценарий задаёт в этом тесте сам; `null` у поля — уровнем выше. */
+interface OwnSimScoring {
+  penalties: NonNullable<SimScoringSettings["penalties"]>;
+  countPartial: boolean | null;
+  model: SimScoringModel | null;
+  efficiency: boolean | null;
+  time: boolean | null;
+  minEfficiency: number | null;
+}
+
+/** Оценка вопроса-сценария для сохранения: ничего не задано — переопределения нет. */
+function simulationScoring(own: OwnSimScoring): QuestionScoring | null {
+  const hasPenalties = Object.keys(own.penalties).length > 0;
+  const axes = {
+    ...(own.efficiency !== null ? { efficiency: own.efficiency } : {}),
+    ...(own.time !== null ? { time: own.time } : {}),
+  };
+  const hasAxes = Object.keys(axes).length > 0;
+  if (!hasPenalties && own.countPartial === null && own.model === null && !hasAxes && own.minEfficiency === null) return null;
   return {
     kind: "simulation",
-    ...(hasPenalties ? { penalties } : {}),
-    ...(countPartial !== null ? { countPartial } : {}),
+    ...(own.model !== null ? { model: own.model } : {}),
+    ...(hasPenalties ? { penalties: own.penalties } : {}),
+    ...(own.countPartial !== null ? { countPartial: own.countPartial } : {}),
+    ...(hasAxes ? { axes } : {}),
+    ...(own.minEfficiency !== null ? { minEfficiency: own.minEfficiency } : {}),
   };
 }
 
-/** «Сценарий: 11 сцен, 1 ловушка, 4 проверки цели. » — из сводки хранимого сценария. */
-function scenarioFacts(question: Question): string {
-  const scenario = scenarioOf(question.dataJson);
+/** Названия финалов исследовательского сценария на первом устройстве, без повторов. */
+function finaleCount(scenario: Scenario): number {
+  const names = new Set<string>();
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) { node.forEach(walk); return; }
+    if (!node || typeof node !== "object") return;
+    const finish = (node as { finish?: { finale?: unknown } }).finish;
+    if (finish && typeof finish.finale === "string" && finish.finale.trim()) names.add(finish.finale.trim());
+    Object.values(node).forEach(walk);
+  };
+  walk(scenario.variants[0]?.scenes ?? []);
+  return names.size;
+}
+
+/**
+ * Сводка сценария в шапке окна: «Сценарий: 11 сцен, 1 ловушка, 4 проверки цели. »; в модели по осям — и маршруты
+ * (эскизы 4.5, 4.7); у исследовательского — сцены и финалы (эскиз 4.8).
+ */
+function scenarioFacts(scenario: Scenario | null, byAxes: boolean): string {
   if (!scenario) return "";
   try {
     const s = summarizeScenario(scenario);
-    return `Сценарий: ${plural(s.scenes, ["сцена", "сцены", "сцен"])}, ${plural(s.traps, ["ловушка", "ловушки", "ловушек"])}, ${plural(s.checks, ["проверка", "проверки", "проверок"])} цели. `;
+    const scenes = plural(s.scenes, ["сцена", "сцены", "сцен"]);
+    if (scenario.kind === "research") {
+      return `Исследовательский сценарий: ${scenes}, ${plural(finaleCount(scenario), ["финал", "финала", "финалов"])}. `;
+    }
+    const routes = scenario.variants[0]?.routes?.length ?? 0;
+    const routeText = byAxes ? `, ${routes > 0 ? plural(routes, ["маршрут", "маршрута", "маршрутов"]) : "маршрутов нет"}` : "";
+    return `Сценарий: ${scenes}, ${plural(s.traps, ["ловушка", "ловушки", "ловушек"])}, ${plural(s.checks, ["проверка", "проверки", "проверок"])} цели${routeText}. `;
   } catch {
     return "";
   }
@@ -125,6 +176,34 @@ export function QuestionScoringModal(props: QuestionScoringModalProps) {
   const [simPartial, setSimPartial] = useState<boolean | null>(
     typeof ownSim?.countPartial === "boolean" ? ownSim.countPartial : null,
   );
+  // Шаг П4: модель, оси и порог вопроса (эскизы 4.5–4.8).
+  const [simModel, setSimModel] = useState<SimScoringModel | null>(ownSim?.model ?? null);
+  const [simEfficiency, setSimEfficiency] = useState<boolean | null>(
+    typeof ownSim?.axes?.efficiency === "boolean" ? ownSim.axes.efficiency : null,
+  );
+  const [simTime, setSimTime] = useState<boolean | null>(typeof ownSim?.axes?.time === "boolean" ? ownSim.axes.time : null);
+  const [simThreshold, setSimThreshold] = useState(
+    typeof ownSim?.minEfficiency === "number" ? shareToPercent(ownSim.minEfficiency) : "",
+  );
+  const scenario = simulation ? scenarioOf(question.dataJson) : null;
+  const research = simulation && isResearchScenario(question);
+  const upper = simInherited ?? FALLBACK_SIM;
+  const byAxes = (simModel ?? upper.model) === "axes";
+  const hasRoutes = !!scenario?.variants.some((v) => (v.routes ?? []).length > 0);
+  const efficiencyOn = hasRoutes && (simEfficiency ?? upper.axes.efficiency);
+  const timeOn = simTime ?? upper.axes.time;
+  // Порог уровнем выше: сценария, иначе теста (П4-2). `upper` разрешён без сценария — в нём порог теста.
+  const scenarioThreshold = scenario?.settings?.minEfficiency;
+  const inheritedThreshold: InheritedThreshold = typeof scenarioThreshold === "number"
+    ? { share: scenarioThreshold, from: "scenario" }
+    : { share: upper.minEfficiency, from: upper.minEfficiency !== null ? "test" : null };
+  const ownThreshold = thresholdToShare(simThreshold);
+  const thresholdInactive = !hasRoutes
+    ? "Порог не применяется: у сценария нет маршрутов."
+    : !efficiencyOn
+      ? "Порог не применяется: эффективность пути не учитывается."
+      : null;
+  const activeThreshold = thresholdInactive ? null : (typeof ownThreshold === "number" ? ownThreshold : inheritedThreshold.share);
 
   const type = question.type as BuilderQuestionType;
   const options = questionOptions(question);
@@ -153,7 +232,7 @@ export function QuestionScoringModal(props: QuestionScoringModalProps) {
   const inheritedPoints = sectionDefaultPoints ?? testDefaultPoints ?? 1;
 
   const apply = () => {
-    const parsedPoints = parseOverrideNumber(points);
+    const parsedPoints = research ? null : parseOverrideNumber(points);
     const parsedDifficulty = parseOverrideNumber(difficulty, 100);
     if (parsedPoints === undefined) {
       setError("Балл должен быть целым числом не меньше 0.");
@@ -163,11 +242,28 @@ export function QuestionScoringModal(props: QuestionScoringModalProps) {
       setError("Сложность должна быть целым числом от 0 до 100.");
       return;
     }
+    if (simulation && !research && byAxes && !thresholdInactive && ownThreshold === undefined) {
+      setError("Порог эффективности — число больше 0 и не больше 100.");
+      return;
+    }
     // The constructor result is the override config. T-40: the question has no
     // own graded config to shadow, so exact mode with no built config = null
     // (no scoring override; the chain falls through to the system exact default).
-    const built = simulation
-      ? simulationScoring(simPenalties, simPartial)
+    // Исследовательский сценарий не оценивается (П4-18): оценки у него нет. Поля другой модели не пишутся —
+    // штрафы промаха и схода в модели по осям не действуют, а оси не действуют при штрафах.
+    const built = research
+      ? null
+      : simulation
+      ? simulationScoring({
+          penalties: byAxes
+            ? Object.fromEntries(Object.entries(simPenalties).filter(([k]) => (SIM_ACCURACY_KEYS as readonly string[]).includes(k)))
+            : simPenalties,
+          countPartial: simPartial,
+          model: simModel,
+          efficiency: byAxes && hasRoutes ? simEfficiency : null,
+          time: byAxes ? simTime : null,
+          minEfficiency: byAxes && !thresholdInactive && typeof ownThreshold === "number" ? ownThreshold : null,
+        })
       : (buildScoringJson(type, options, mode, weights, tiers) as QuestionScoring | null);
     // Deferred: hand the patch to the editor draft. The section pins the
     // question's current contentHash and persists on «Сохранить».
@@ -236,8 +332,10 @@ export function QuestionScoringModal(props: QuestionScoringModalProps) {
         <div className="tb-qscoring__recap" data-testid="qscoring-sim-recap">
           <b>{questionLabel(question)}</b>
           <br />
-          {scenarioFacts(question)}Базовая сложность вопроса: {question.difficulty ?? "не задана"}. Сцены,
-          действия и проверки правятся в редакторе сценария; здесь — только оценка для этого теста.
+          {scenarioFacts(scenario, byAxes)}Базовая сложность вопроса: {question.difficulty ?? "не задана"}.{" "}
+          {research
+            ? "Сцены, финалы и маршруты правятся в редакторе сценария; здесь — только оценка для этого теста."
+            : "Сцены, действия и проверки правятся в редакторе сценария; здесь — только оценка для этого теста."}
         </div>
       ) : (
       <div className="tb-qscoring__recap">
@@ -254,10 +352,10 @@ export function QuestionScoringModal(props: QuestionScoringModalProps) {
           fullWidth
           label="Балл за вопрос в этом тесте"
           inputMode="numeric"
-          value={points}
-          placeholder={inheritedPoints.toString()}
-          disabled={readOnly}
-          hint="Пусто — балл по цепочке умолчаний. 0 — вопрос без баллов в этом тесте."
+          value={research ? "" : points}
+          placeholder={research ? undefined : inheritedPoints.toString()}
+          disabled={readOnly || research}
+          hint={research ? "Исследовательский сценарий баллов не приносит." : "Пусто — балл по цепочке умолчаний. 0 — вопрос без баллов в этом тесте."}
           onChange={(e) => setPoints(e.target.value)}
           data-testid="qscoring-points"
         />
@@ -289,8 +387,70 @@ export function QuestionScoringModal(props: QuestionScoringModalProps) {
         />
       )}
 
-      {simulation ? (
-        <>
+      {research ? (
+        <Box border="dashed" radius="m" pad={4} style={{ color: "var(--ou-fg-muted)" }} data-testid="qscoring-research-note">
+          Исследовательский сценарий не оценивается: в балл и вердикт теста не входит, модель, оси и порог к нему не
+          применяются. Его результат — маршрут и финал участника, они видны в аналитике вопроса.
+        </Box>
+      ) : simulation && byAxes ? (
+        <div className="tb-qscoring__sim" data-testid="qscoring-sim-axes">
+          <SimModelChoice value={simModel} inherited={upper.model} onChange={setSimModel} disabled={readOnly} />
+          <div className="tb-qscoring__price">
+            <span className="tb-qscoring__price-lbl">Оси</span>
+          </div>
+          <SimInheritChoice
+            id="sim-qeff"
+            label="Эффективность пути"
+            value={hasRoutes ? simEfficiency : null}
+            onChange={setSimEfficiency}
+            onLabel="Учитывать"
+            offLabel="Не учитывать"
+            desc={hasRoutes
+              ? axisInheritedText(upper.axes.efficiency)
+              : "У сценария нет маршрутов: эффективность не оценивается и равна 100\u00a0%. Маршруты задаются в редакторе сценария."}
+            disabled={readOnly || !hasRoutes}
+            testId="sim-eff-choice"
+          />
+          <SimInheritChoice
+            id="sim-qtime"
+            label="Время выполнения"
+            value={simTime}
+            onChange={setSimTime}
+            onLabel="Учитывать"
+            offLabel="Не учитывать"
+            desc={timeAxisText(upper.axes.time, timeOn, scenario?.settings?.normSeconds)}
+            disabled={readOnly}
+            testId="sim-time-choice"
+          />
+          <SimThresholdField
+            value={simThreshold}
+            inherited={inheritedThreshold}
+            inactive={thresholdInactive}
+            onChange={setSimThreshold}
+            disabled={readOnly}
+          />
+          {scenario && activeThreshold !== null && <SimRouteLimits scenario={scenario} threshold={activeThreshold} />}
+          <SimAccuracyHead />
+          <SimPenaltiesTable
+            value={simPenalties}
+            inherited={upper.penalties}
+            onChange={setSimPenalties}
+            disabled={readOnly}
+            label="Штрафы точности сценария в этом тесте"
+            testIdPrefix="qscoring-sim"
+            keys={SIM_ACCURACY_KEYS}
+          />
+          <Text as="p" variant="body-s" tone="muted">{SIM_ACCURACY_NOTE}</Text>
+          <SimPartialChoice
+            value={simPartial}
+            inherited={upper.countPartial}
+            onChange={setSimPartial}
+            disabled={readOnly}
+          />
+        </div>
+      ) : simulation ? (
+        <div className="tb-qscoring__sim">
+          <SimModelChoice value={simModel} inherited={upper.model} onChange={setSimModel} disabled={readOnly} />
           <div className="tb-qscoring__price">
             <span className="tb-qscoring__price-lbl">Цена ответа · штрафы</span>
             <Tag tone="neutral" variant="outline">% цены вопроса за каждый случай</Tag>
@@ -309,7 +469,7 @@ export function QuestionScoringModal(props: QuestionScoringModalProps) {
             onChange={setSimPartial}
             disabled={readOnly}
           />
-        </>
+        </div>
       ) : distributesBudget(type) ? (
         <Box border="dashed" radius="m" pad={4} style={{ color: "var(--ou-fg-muted)" }} data-testid="qscoring-allocation-note">
           Распределение баллов не проверяется и баллов не приносит: его результат — вклад в шкалы,

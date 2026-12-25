@@ -52,6 +52,33 @@ var TBRunState = (function () {
   var SIM_OUTCOMES = { success: 's', partial: 'p', fail: 'f', exited: 'e', timeout: 't' };
   var SIM_OUTCOME_BY_CODE = { s: 'success', p: 'partial', f: 'fail', e: 'exited', t: 'timeout' };
   var SIM_COUNTS = ['misses', 'blocked', 'wrongValues', 'detours', 'traps', 'hints'];
+  // Шаг П4: при оценке по осям ячейка получает хвост «:<результат>.<эффективность>.<точность>.<время>» —
+  // оси × 10000 в base36 (оси округлены до 0,0001 там, где считаются), около 16 символов. Без осей
+  // (оценка штрафами) ячейка не меняется ни на байт. После перезагрузки балл считается по этим осям.
+  var SIM_AXES = ['result', 'efficiency', 'accuracy', 'time'];
+
+  function encodeSimAxes(axes) {
+    if (!axes || typeof axes !== 'object') return '';
+    var parts = [];
+    for (var i = 0; i < SIM_AXES.length; i++) {
+      var v = axes[SIM_AXES[i]];
+      if (typeof v !== 'number' || !isFinite(v) || v < 0 || v > 1) return '';
+      parts.push(b36(Math.round(v * 10000)));
+    }
+    return ':' + parts.join('.');
+  }
+
+  function decodeSimAxes(tail) {
+    var parts = String(tail).split('.');
+    if (parts.length !== SIM_AXES.length) return undefined;
+    var axes = {};
+    for (var i = 0; i < SIM_AXES.length; i++) {
+      var n = unb36(parts[i]);
+      if (isNaN(n) || n < 0 || n > 10000) return undefined;
+      axes[SIM_AXES[i]] = n / 10000;
+    }
+    return axes;
+  }
 
   function encodeSimAnswer(run) {
     var code = SIM_OUTCOMES[run && run.outcome];
@@ -61,12 +88,15 @@ var TBRunState = (function () {
     var counts = run.counts || {};
     for (var i = 0; i < SIM_COUNTS.length; i++) parts.push(b36(counts[SIM_COUNTS[i]] || 0));
     parts.push(b36(Math.round((run.durationMs || 0) / 1000)));
-    return parts.join('.');
+    return parts.join('.') + encodeSimAxes(run.axes);
   }
 
   function decodeSimAnswer(cell) {
     var outcome = SIM_OUTCOME_BY_CODE[cell.charAt(0)];
     if (!outcome) return undefined;
+    var colon = cell.indexOf(':');
+    var axes = colon >= 0 ? decodeSimAxes(cell.slice(colon + 1)) : undefined;
+    if (colon >= 0) cell = cell.slice(0, colon);
     var parts = cell.slice(1).split('.');
     var share = unb36(parts[0]);
     var counts = {};
@@ -75,12 +105,14 @@ var TBRunState = (function () {
       counts[SIM_COUNTS[i]] = isNaN(n) ? 0 : n;
     }
     var seconds = unb36(parts[SIM_COUNTS.length + 1]);
-    return {
+    var run = {
       outcome: outcome,
       goal: isNaN(share) ? null : { share: share / 100 },
       counts: counts,
       durationMs: isNaN(seconds) ? 0 : seconds * 1000,
     };
+    if (axes) run.axes = axes;
+    return run;
   }
 
   // ── Answers: one element per delivered question, shape decided by its type ──

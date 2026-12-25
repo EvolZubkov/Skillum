@@ -23,7 +23,8 @@
 
 import type { QuestionScoring, ScoringPredicate } from "../schema";
 import { hasBlanks, isSimulation, isSingleIndexChoice, isTextEntry } from "../questions/question-type";
-import { DEFAULT_SIM_PENALTIES, simulationRatio, type GradedRun } from "../sim/scoring";
+import type { GradedRun } from "../sim/scoring";
+import { simulationScore } from "../sim/grade";
 import { checkRuleSet, type AnswerRuleSet, type RuleVerdicts } from "../answer-check/rules";
 
 /**
@@ -316,14 +317,12 @@ export function scoreAnswer(input: ScoreInput): ScoreResult {
   // «Сценарий в ИС»: эталона нет — долю цены даёт исход прогона за вычетом штрафов
   // (`shared/sim/scoring`). Градуированные способы оценки (PRD-10) к сценарию не применяются.
   if (isSimulation(type)) {
-    // Штрафы и «засчитывать частичное» уже разрешены по цепочке (контекст оценки теста кладёт в
-    // вопрос `{ kind: "simulation", … }`); без них — системные умолчания.
+    // Модель, штрафы, оси и «засчитывать частичное» уже разрешены по цепочке (контекст оценки теста
+    // кладёт в вопрос `{ kind: "simulation", … }`); без них — системные умолчания, штрафами. Формулу
+    // выбирает общий `simulationScore` (шаг П4): по осям — произведение осей, записанных в ответ в
+    // конце прогона, штрафами — `simulationRatio`, как до П4.
     const sim = scoring?.kind === "simulation" ? scoring : null;
-    const ratio = simulationRatio(
-      answer,
-      sim?.penalties ? { ...DEFAULT_SIM_PENALTIES, ...sim.penalties } : DEFAULT_SIM_PENALTIES,
-      sim?.countPartial ?? true,
-    );
+    const ratio = simulationScore(answer, sim);
     return { score: ratio, sMax: 1, ratio };
   }
   const kind = scoring?.kind ?? "exact";

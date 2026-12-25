@@ -303,10 +303,25 @@ export const simPenaltiesSchema = z.object({
   hint: z.number().min(0).max(1).optional(),
 });
 
-/** Настройки оценки сценариев одного уровня: штрафы и «засчитывать частичное выполнение». */
+/**
+ * Настройки оценки сценариев одного уровня: модель, штрафы, «засчитывать частичное выполнение»,
+ * оси и порог эффективности (шаг П4, v2-design.md, 4.2). Отсутствие поля — наследовать уровень выше;
+ * отсутствие модели на всех уровнях — `penalties`, прежняя оценка.
+ *
+ * `minEfficiency` — доля в `(0; 1]`; `null` — «без порога»: у вопроса снимает порог сценария и
+ * теста, у теста значит «порога по умолчанию нет».
+ */
 export const simScoringSettingsSchema = z.object({
+  model: z.enum(["penalties", "axes"]).optional(),
   penalties: simPenaltiesSchema.optional(),
   countPartial: z.boolean().optional(),
+  axes: z
+    .object({
+      efficiency: z.boolean().optional(),
+      time: z.boolean().optional(),
+    })
+    .optional(),
+  minEfficiency: z.number().gt(0).max(1).nullable().optional(),
 });
 export type SimScoringSettings = z.infer<typeof simScoringSettingsSchema>;
 

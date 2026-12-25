@@ -909,6 +909,18 @@ export interface SimResult {
   };
   /** Sum of the costs of accepted actions; absent in results of version 1. */
   cost?: number;
+  /**
+   * Step П4: the route the run took (v2-design.md, 4.3) — only of a run that reached the finale with
+   * every milestone of the route passed; `null` — none. Absent in results graded before П4.
+   */
+  route?: { id: string; title: string } | null;
+  /** Step П4: the cost of the cheapest way `C*` of the device played; `null` — not known. */
+  optimum?: number | null;
+  /**
+   * Step П4: the four axes of the `axes` scoring model, each in [0; 1] rounded to 0.0001. Present only
+   * when the test grades the scenario by axes: the axes are the TEST's grade, not a fact of the run.
+   */
+  axes?: { result: number; efficiency: number; accuracy: number; time: number };
   /** Fouls, in order. */
   traps: { id: string; error: string; t: number }[];
   /** Version 3, control only: operations done, in order of the first mark. */

@@ -82,10 +82,14 @@ var TBSimRun = (function () {
     exitFullscreen();
   }
 
-  /** Компактный прогон: то, что читает оценка, и ничего больше. */
+  /**
+   * Компактный прогон: то, что читает оценка, и ничего больше. Шаг П4: оси оценки по осям (их читает
+   * `simulationScore`, кодек `suspend_data` пишет их хвостом ячейки) и маршрут (шаг `route` в
+   * `performance`, только в памяти — кодек его не пишет).
+   */
   function compact(result) {
     var c = (result && result.counts) || {};
-    return {
+    var out = {
       outcome: result.outcome,
       goal: result.goal ? { share: result.goal.share } : null,
       counts: {
@@ -98,6 +102,9 @@ var TBSimRun = (function () {
       },
       durationMs: result.durationMs || 0,
     };
+    if (result.axes) out.axes = result.axes;
+    if (result.route) out.route = { id: result.route.id, title: result.route.title };
+    return out;
   }
 
   /** Сценарий вопроса, ограниченный остатком времени теста (как на вебе). */
@@ -176,9 +183,14 @@ var TBSimRun = (function () {
     rulesHost = null;
   }
 
+  /** Разрешённая оценка вопроса-сценария в этом тесте (`{ kind: 'simulation', … }`) или `null`. */
+  function simScoringOf(q) {
+    return q && q.scoring && q.scoring.kind === 'simulation' ? q.scoring : null;
+  }
+
   /** Штрафы вопроса в этом тесте — для строки о балле в окне правил. */
   function penaltiesOf(q) {
-    var sim = q && q.scoring && q.scoring.kind === 'simulation' ? q.scoring : null;
+    var sim = simScoringOf(q);
     return sim && sim.penalties ? sim.penalties : null;
   }
 
@@ -192,7 +204,7 @@ var TBSimRun = (function () {
     // Голый `.ou` заново объявил бы СВЕТЛЫЕ токены и цвет текста — в тёмной палитре окно
     // получало тёмный фон с тёмным текстом.
     var host = document.createElement('div');
-    host.innerHTML = TBTemplate.renderSimRulesDialog(TBTemplate.simRules(scenario, penaltiesOf(q)));
+    host.innerHTML = TBTemplate.renderSimRulesDialog(TBTemplate.simRules(scenario, penaltiesOf(q), simScoringOf(q)));
     host.addEventListener('click', function (e) {
       var el = (e.target && e.target.closest) ? e.target.closest('[data-action]') : null;
       var a = el ? el.getAttribute('data-action') : '';
@@ -278,6 +290,10 @@ var TBSimRun = (function () {
       // Время, ошибки и подсказки в окне результата показываются по правилу показа результатов
       // теста (user-journey.md, 5.4 и 5.9) — так же, как на вебе.
       showDetails: !!TEST_DATA.showCorrectAnswers,
+      // Шаг П4: плеер оценивает прогон в конце — маршрут, оптимум и (по осям) оси уходят в ответ,
+      // окно результата говорит, как оценено задание. Оптимум запечён при сборке пакета.
+      scoring: simScoringOf(q),
+      optimum: q.simOptimum || null,
       caption: TEST_DATA.title || '',
       closeLabel: closeLabel,
       onFinish: function (result) {

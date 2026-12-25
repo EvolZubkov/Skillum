@@ -195,6 +195,9 @@ function storageStub(
     },
     getQuestionsByIds: async (ids: string[]) =>
       [{ id: "q1", type: "allocation", prompt: "Вопрос", topicId: "t1" }].filter((q) => ids.includes(q.id)),
+    // Шаг П4 (П4-20): цепочка оценки теста — по ней импорт пишет оси сценария. Тест без настроек.
+    getTest: async () => ({ id: "t1", defaultQuestionPoints: null, simScoringJson: null }),
+    getTestQuestionScoring: async () => [],
     getLmsImportBatches: async () => earlierBatches,
     createLmsImportBatch: async (b: unknown) => { batches.push(b); return { id: "batch-1" }; },
     updateLmsImportBatch: async (_id: string, patch: Record<string, unknown>) => { batchPatches.push(patch); return undefined; },
@@ -936,6 +939,43 @@ describe("runImport — «Сценарий в ИС» (Э5б)", () => {
     const res = await runImport(simBook("0.75", protocol) as never, ON, ctx, s as never);
     expect(firstAnswer(s)).toMatchObject({ userAnswerJson: steps });
     expect(res.warnings.join(" ")).toContain("Протоколов сценариев, не совпавших со сценарием вопроса: 1");
+  });
+});
+
+describe("runImport — «Сценарий в ИС», оценка по осям (П4-20)", () => {
+  const played = playRun("success");
+  const protocol = encodeProtocol(played.events, played.durationMs);
+  const c = played.counts;
+  const steps = `outcome[.]success[,]goal[.]100[,]misses[.]${c.misses}[,]blocked[.]${c.blocked}[,]wrong[.]${c.wrongValues}[,]detours[.]${c.detours}[,]traps[.]${c.traps}[,]hints[.]${c.hints}[,]route[.]toolbar`;
+  const simBook = {
+    ...book,
+    rows: [{ ...book.rows[0], answers: { q1: steps }, results: { q1: "0.5" }, simProtocols: { q1: protocol } }],
+  };
+  const stub = (simScoringJson: unknown) => ({
+    ...storageStub(),
+    getQuestionsByIds: async () => [{ id: "q1", type: "simulation", prompt: "Задание", topicId: "t1", dataJson: { scenario: REFERENCE_SCENARIO } }],
+    getTest: async () => ({ id: "t1", defaultQuestionPoints: null, simScoringJson }),
+  });
+  const firstAnswer = (s: unknown) => (s as { answers: Array<Array<Record<string, unknown>>> }).answers[0][0];
+
+  it("тест по осям: в ответе маршрут, оптимум и оси, балл — доля из файла", async () => {
+    const s = stub({ model: "axes" });
+    await runImport(simBook as never, ON, ctx, s as never);
+    const row = firstAnswer(s);
+    expect(row.points).toBe(0.5);
+    const run = row.userAnswerJson as { route: { id: string } | null; optimum: number | null; axes?: Record<string, number> };
+    expect(run.route?.id).toBe("toolbar");
+    expect(run.optimum).toBe(8.5);
+    expect(run.axes).toMatchObject({ result: 1 });
+  });
+
+  it("тест на штрафах: маршрут и оптимум пишутся, осей нет", async () => {
+    const s = stub(null);
+    await runImport(simBook as never, ON, ctx, s as never);
+    const run = firstAnswer(s).userAnswerJson as { route: { id: string } | null; optimum: number | null; axes?: unknown };
+    expect(run.route?.id).toBe("toolbar");
+    expect(run.optimum).toBe(8.5);
+    expect(run.axes).toBeUndefined();
   });
 });
 

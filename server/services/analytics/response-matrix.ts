@@ -501,7 +501,7 @@ export async function snapshotFacts(
     for (const [topicId, questions] of Object.entries(content?.questionsByTopic ?? {})) {
       for (const question of questions) {
         stamps.set(question.id, resolvePsychoHash(question));
-        if (!isMeasurementOnly({ type: question.type, correctJson: question.correctJson })) {
+        if (!isMeasurementOnly({ type: question.type, correctJson: question.correctJson, dataJson: question.dataJson })) {
           gradedTopics.set(question.id, topicId);
         }
       }

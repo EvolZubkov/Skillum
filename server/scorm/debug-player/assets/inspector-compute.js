@@ -88,6 +88,11 @@
   function isMeasureOnly(q) {
     if (!q) return false;
     if (q.type === "allocation") return true;
+    // Step П4: a research scenario is not graded (decision 2); its kind lives in the content.
+    if (q.type === "simulation") {
+      var content = q.data || q.dataJson;
+      return !!(content && content.scenario && content.scenario.kind === "research");
+    }
     if (q.type !== "scale") return false;
     var key = (q.correctJson !== undefined && q.correctJson !== null) ? q.correctJson : q.correct;
     return !key || typeof key.correctIndex !== "number";

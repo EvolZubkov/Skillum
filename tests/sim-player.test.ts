@@ -12,6 +12,8 @@ import { mountPlayer, type MountedPlayer } from "@shared/sim/player";
 import { NO_SCENARIO_REASON, OLD_FORMAT_REASON } from "@shared/sim/upgrade";
 import type { Scenario, SimResult } from "@shared/sim/contract";
 import { exampleE1 } from "./helpers/sim-example";
+import { bakeOptimum } from "@shared/sim/grade";
+import { resolveSimScoring } from "@shared/sim/scoring";
 
 let mounted: MountedPlayer | null = null;
 let root: HTMLElement;
@@ -386,5 +388,50 @@ describe("тестовый прогон автора (PLAN_sim_e5_run.md, зад
     $(".tbsim__bar .tbsim__btn")!.click();
     [...root.querySelectorAll<HTMLButtonElement>(".tbsim__veil button")].find((b) => b.textContent === "Выйти")!.click();
     expect($(".tbsim__veil h2")).not.toBeNull();
+  });
+});
+
+describe("оценка прогона в тесте (шаг П4)", () => {
+  const exit = () => {
+    $(".tbsim__bar .tbsim__btn")!.click();
+    [...root.querySelectorAll<HTMLButtonElement>(".tbsim__veil button")].find((b) => b.textContent === "Выйти")!.click();
+  };
+  const axes = (s: Scenario) => resolveSimScoring({ model: "axes" }, null, s.settings);
+
+  it("с оценкой теста результат оценивается до onFinish: маршрут, оптимум, оси", () => {
+    const s = exampleE1();
+    const onFinish = vi.fn();
+    mounted = mountPlayer(root, { scenario: s, mediaUrl: (f) => f, onFinish, scoring: axes(s), optimum: bakeOptimum(s) });
+    exit();
+    const result = onFinish.mock.calls[0][0] as SimResult;
+    expect(result).toMatchObject({ outcome: "exited", route: null, optimum: 9.5, axes: { result: 0 } });
+  });
+
+  it("по осям с подробностями — таблица «Оценка задания»; без подробностей — нет", () => {
+    const s = exampleE1();
+    mounted = mountPlayer(root, { scenario: s, mediaUrl: (f) => f, scoring: axes(s), optimum: bakeOptimum(s), showDetails: true });
+    exit();
+    const table = $(".tbsim__dialog table.tbsim__grade")!;
+    expect(table.getAttribute("aria-label")).toBe("Оценка задания");
+    expect([...table.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual(["Оценка задания", "Значение", "Почему"]);
+    expect(table.querySelector("tbody tr td")!.textContent).toBe("Результат");
+    mounted.destroy();
+    mounted = mountPlayer(root, { scenario: s, mediaUrl: (f) => f, scoring: axes(s), optimum: bakeOptimum(s), showDetails: false });
+    exit();
+    expect($(".tbsim__dialog table")).toBeNull();
+  });
+
+  it("штрафами и без оценки — окно прежнее, автору — результат движка как есть", () => {
+    const s = exampleE1();
+    const onFinish = vi.fn();
+    mounted = mountPlayer(root, { scenario: s, mediaUrl: (f) => f, onFinish, scoring: resolveSimScoring(null, null), showDetails: true });
+    exit();
+    expect($(".tbsim__dialog table")).toBeNull();
+    expect((onFinish.mock.calls[0][0] as SimResult).axes).toBeUndefined();
+    mounted.destroy();
+    const raw = vi.fn();
+    mounted = mountPlayer(root, { scenario: s, mediaUrl: (f) => f, onFinish: raw });
+    exit();
+    expect("optimum" in (raw.mock.calls[0][0] as object)).toBe(false);
   });
 });

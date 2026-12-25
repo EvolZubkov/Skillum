@@ -75,8 +75,9 @@ import { resolveFlowPolicy } from "@shared/flow/flow-policy";
 import { buildAfterZone, type FlowContentPage } from "@shared/flow/page-sequence";
 import { isReturnTermExpired, isReturnTermValid } from "@shared/attempt/return-term";
 import { isDeliverable, isMeasurementOnly, isSimulation } from "@shared/questions/question-type";
-import { replayRun } from "@shared/sim/replay";
-import { scenarioOf } from "@shared/sim/upgrade";
+import type { BakedOptimum } from "@shared/sim/grade";
+import { gradedSimAnswer } from "../services/sim/graded-answer";
+import { optimumForQuestion } from "../services/sim/optimum-cache";
 // PRD-50 FR-17: элементы разреза адаптивного прогона собирает хост — движок их вывести не может.
 import type { BreakdownItem } from "@shared/breakdown/types";
 // PRD-32: ONE address rule for a feedback attachment, and ONE source-priority rule for
@@ -291,7 +292,7 @@ async function questionsForClient(
   src: TestDataSource,
   test: Test,
   questions: Question[],
-): Promise<Array<Question & { scoring?: QuestionScoring }>> {
+): Promise<Array<Question & { scoring?: QuestionScoring; simOptimum?: BakedOptimum | null }>> {
   // PRD-57 FR-28v: действующий предел длины подставляется ЗДЕСЬ, а не на клиенте:
   // настройку инстанса знает только сервер, а рендер поля общий с пакетом.
   const withLimit = (q: Question): Question =>
@@ -316,7 +317,8 @@ async function questionsForClient(
     const base = withLimit(q);
     if (isSimulation(q.type)) {
       const sim = test.showCorrectAnswers ? base : { ...base, correctJson: undefined };
-      return { ...sim, scoring: effective.scoring };
+      // Шаг П4 (П4-8): оптимум сценария считает сервер — плеер по нему оценивает путь в конце прогона.
+      return { ...sim, scoring: effective.scoring, simOptimum: optimumForQuestion(q) };
     }
     if (!test.showCorrectAnswers) return { ...base, correctJson: undefined } as Question;
     return effective.source.scoring === "system" ? base : { ...base, scoring: effective.scoring };
@@ -2064,13 +2066,19 @@ router.post("/attempts/:attemptId/section-result", requirePermission("attempts.t
       formId: variantSection.formId ?? null,
       questions: questions.map((q) => {
         const effective = scoring.resolve(q);
+        // «Сценарий в ИС», шаг П4: ответ сценария оценивается так же, как при завершении попытки, —
+        // переигрыванием и общей оценкой; иначе итоги раздела разошлись бы с итогом теста.
+        const posted = (answers ?? {})[q.id];
+        const answer = isSimulation(q.type) && posted != null ? gradedSimAnswer(q, posted, effective.scoring).answer : posted;
         return {
           id: q.id,
           type: q.type as QuestionType,
           correct: (q.correctJson ?? {}) as CorrectData,
+          // Шаг П4: исследовательский сценарий агрегат не оценивает — ему нужен вид сценария.
+          ...(isSimulation(q.type) ? { data: q.dataJson } : {}),
           scoring: effective.scoring,
           points: effective.points,
-          answer: (answers ?? {})[q.id] as Answer,
+          answer: answer as Answer,
           // PRD-50 FR-15: ключи разреза этого вопроса. Пустой список не кладём,
           // чтобы результат теста без тегов не менялся ни на байт.
           ...(Array.isArray(q.tags) && q.tags.length ? { axisKeys: { tag: q.tags } } : {}),
@@ -2207,20 +2215,21 @@ router.post("/attempts/:attemptId/finish", requirePermission("attempts.take"), a
           // «Сценарий в ИС»: присланному исходу сервер не верит — его подделать проще, чем
           // ответ с эталоном. Протокол переигрывается тем же движком по хранимому сценарию, и
           // оценивается и сохраняется ТОТ результат (`shared/sim/replay`).
+          // Шаг П4: переигранный результат оценивается здесь же — маршрут, оптимум и оси сервер
+          // считает сам (`gradedSimAnswer`), присланные отбрасываются.
           if (isSimulation(q.type) && answers && answers[q.id] != null) {
-            const scenario = scenarioOf(q.dataJson);
-            if (scenario) {
-              const verdict = replayRun(scenario, answers[q.id]);
-              if (!verdict.consistent) {
-                logger.warn(`Сценарий ${q.id}: присланный результат расходится с протоколом (попытка ${attempt.id})`);
-              }
-              answers[q.id] = verdict.result as unknown as Answer;
+            const graded = gradedSimAnswer(q, answers[q.id], effective.scoring);
+            if (!graded.consistent) {
+              logger.warn(`Сценарий ${q.id}: присланный результат расходится с протоколом (попытка ${attempt.id})`);
             }
+            answers[q.id] = graded.answer as Answer;
           }
           return {
             id: q.id,
-          type: q.type as QuestionType,
+            type: q.type as QuestionType,
             correct: (q.correctJson ?? {}) as CorrectData,
+            // Шаг П4: исследовательский сценарий агрегат не оценивает — ему нужен вид сценария.
+            ...(isSimulation(q.type) ? { data: q.dataJson } : {}),
             scoring: effective.scoring,
             points: effective.points,
             answer: answers?.[q.id] as Answer,

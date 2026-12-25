@@ -19,6 +19,7 @@
  */
 import { useEffect, useRef } from "react";
 import type { SimResult } from "@shared/sim/contract";
+import type { BakedOptimum, SimScoringInput } from "@shared/sim/grade";
 import { mountPlayer, type MountedPlayer } from "@shared/sim/player";
 import type { ScenarioInput } from "@shared/sim/upgrade";
 import { resolveSceneTheme } from "@shared/template/themes";
@@ -116,6 +117,14 @@ export interface ScenarioRunProps {
    * render is used without remounting. Absent — the author's test run, no check.
    */
   narrowScreen?: { subtitle?: string; onSkip?: () => void; onBack?: () => void };
+  /**
+   * Step П4: the resolved scoring of the question in the test (`PlayerOptions.scoring`). The player grades
+   * the run when it ends — the result handed to `onFinish` carries the route, the optimum and, by axes, the
+   * axes; the result dialog says how the run was graded. Read once, at mount. Absent — the author's check.
+   */
+  scoring?: SimScoringInput | null;
+  /** Step П4: the optimum the server baked for the question (`simOptimum` of the delivered question). */
+  optimum?: BakedOptimum | null;
   "data-testid"?: string;
 }
 
@@ -131,6 +140,8 @@ export function ScenarioRun({
   onClose,
   closeOnFullscreenExit = false,
   narrowScreen,
+  scoring,
+  optimum,
   "data-testid": testId,
 }: ScenarioRunProps) {
   const host = useRef<HTMLDivElement | null>(null);
@@ -141,6 +152,8 @@ export function ScenarioRun({
   const startRemaining = useRef(remainingSeconds);
   // Read at mount: the skin is fixed for the run, and a refetch must not restart the scenario.
   const startSkin = useRef(skin);
+  // Read at mount as well: the grade of a run is fixed when it starts.
+  const startGrade = useRef({ scoring, optimum });
 
   useEffect(() => {
     const hostEl = host.current;
@@ -191,6 +204,9 @@ export function ScenarioRun({
       showDetails,
       caption,
       closeLabel,
+      ...(startGrade.current.scoring !== undefined
+        ? { scoring: startGrade.current.scoring, optimum: startGrade.current.optimum ?? null }
+        : {}),
       onFinish: (r) => {
         result = r;
         handlers.current.onFinish?.(r);

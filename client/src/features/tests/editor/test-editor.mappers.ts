@@ -193,19 +193,34 @@ function readScenarioPassRulesFromApi(src: ApiTestResponse): PassRules["byTopic"
   return out;
 }
 
-/** «Сценарий в ИС» (Э5а): штрафы сценариев теста из ответа; чужая форма читается как «нет». */
-function readSimScoringFromApi(src: ApiTestResponse): SimScoringSettings | null {
+/**
+ * «Сценарий в ИС» (Э5а, П4): оценка сценариев теста из ответа. Тест, сохранённый без модели, оценивает
+ * штрафами — так он вёл себя до П4 (П4-3); чужая форма читается как «нет настроек», то есть тоже штрафы.
+ */
+function readSimScoringFromApi(src: ApiTestResponse): SimScoringSettings {
   const parsed = simScoringSettingsSchema.safeParse((src as { simScoringJson?: unknown }).simScoringJson);
-  return parsed.success ? parsed.data : null;
+  const value = parsed.success && parsed.data ? parsed.data : {};
+  return { ...value, model: value.model ?? "penalties" };
 }
 
-/** Штрафы теста для сохранения: ни одного заданного значения — `null`. */
+/**
+ * Оценка сценариев теста для сохранения. Модель пишется всегда, явно (П4-3): иначе тест, заведённый по
+ * осям, после сохранения без поля читался бы как штрафной. Пустые штрафы и оси опускаются.
+ */
 function simScoringForSave(value: SimScoringSettings | null | undefined): SimScoringSettings | null {
   if (!value) return null;
   const penalties = value.penalties && Object.keys(value.penalties).length > 0 ? value.penalties : undefined;
   const countPartial = typeof value.countPartial === "boolean" ? value.countPartial : undefined;
-  if (!penalties && countPartial === undefined) return null;
-  return { ...(penalties ? { penalties } : {}), ...(countPartial !== undefined ? { countPartial } : {}) };
+  const axes = value.axes && Object.keys(value.axes).length > 0 ? value.axes : undefined;
+  const minEfficiency = typeof value.minEfficiency === "number" ? value.minEfficiency : undefined;
+  if (!value.model && !penalties && countPartial === undefined && !axes && minEfficiency === undefined) return null;
+  return {
+    ...(value.model ? { model: value.model } : {}),
+    ...(penalties ? { penalties } : {}),
+    ...(countPartial !== undefined ? { countPartial } : {}),
+    ...(axes ? { axes } : {}),
+    ...(minEfficiency !== undefined ? { minEfficiency } : {}),
+  };
 }
 
 function isFlowMode(value: unknown): value is FlowMode {
@@ -1348,7 +1363,8 @@ export function emptyEditorModel(args: { folderId: string | null }): TestEditorM
     measurements: [],
     retakePolicy: defaultRetakePolicy(),
     report: {},
-    scoring: { defaultQuestionPoints: null, questionOverrides: [] },
+    // «Сценарий в ИС», П4-3: новый тест оценивает сценарии по осям.
+    scoring: { defaultQuestionPoints: null, questionOverrides: [], simDefaults: { model: "axes" } },
   };
 }
 
