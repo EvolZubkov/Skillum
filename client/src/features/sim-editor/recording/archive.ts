@@ -27,7 +27,7 @@ export const RECORDING_FORMAT = "skillum.sim-recording";
 /** The format version the editor reads. */
 export const RECORDING_VERSION = 1;
 
-/** The extension of a recording since recorder 0.3.0 (decision 17). */
+/** The extension of a recording since recorder 1.0.0 (decision 17). */
 export const RECORDING_SUFFIX = ".skrec";
 
 /** The name of the description inside the archive. */
@@ -232,7 +232,7 @@ export function refusalText(refusal: RecordingRefusal, platformRecorder: string)
       };
     case "old-recorder":
       return {
-        title: "Запись рекордера 0.2.0: импорт принимает записи рекордера 0.3.0 и новее — файлы .skrec",
+        title: "Запись рекордера 0.2.0: импорт принимает записи рекордера 1.0.0 и новее — файлы .skrec",
         detail: "Скачайте рекордер в справке и запишите проход заново",
       };
     case "scenario-archive":

@@ -43,7 +43,7 @@ export interface RecFrame {
   overflow: boolean;
   /** The parts of the frame covered by a foreign window. */
   obscured: RecRect[];
-  /** The title of the window when the target is a window (recorder 0.3.0). */
+  /** The title of the window when the target is a window (recorder 1.0.0). */
   title?: string;
 }
 

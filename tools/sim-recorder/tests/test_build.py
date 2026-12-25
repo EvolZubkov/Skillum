@@ -45,6 +45,31 @@ class ManifestTest(unittest.TestCase):
         win = manifest["files"][0]
         self.assertEqual((win["size"], win["sha256"]), (3, hashlib.sha256(b"zip").hexdigest()))
 
+    def test_publish_replaces_the_previous_release(self) -> None:
+        with tempfile.TemporaryDirectory() as out, tempfile.TemporaryDirectory() as target:
+            build.write_desktop(out)
+            with open(os.path.join(out, build.win_zip_name("1.0.0")), "wb") as stream:
+                stream.write(b"new")
+            build.write_manifest(out, "1.0.0")
+            for name in (build.win_zip_name("0.2.0"), "recorder.pyz", build.MANIFEST, ".gitkeep"):
+                with open(os.path.join(target, name), "wb") as stream:
+                    stream.write(b"old")
+            copied = build.publish(out, target)
+            self.assertEqual(copied, ["skillum-recorder-win-1.0.0.zip", "skillum-recorder.desktop", "manifest.json"])
+            self.assertEqual(sorted(os.listdir(target)), sorted(copied + [".gitkeep"]))
+            with open(os.path.join(target, build.MANIFEST), encoding="utf-8") as stream:
+                self.assertEqual(json.load(stream)["recorder"], "1.0.0")
+
+    def test_publish_refuses_a_manifest_without_its_files(self) -> None:
+        with tempfile.TemporaryDirectory() as out, tempfile.TemporaryDirectory() as target:
+            with open(os.path.join(out, build.win_zip_name("1.0.0")), "wb") as stream:
+                stream.write(b"zip")
+            build.write_manifest(out, "1.0.0")
+            os.remove(os.path.join(out, build.win_zip_name("1.0.0")))
+            with self.assertRaises(SystemExit):
+                build.publish(out, target)
+            self.assertEqual(os.listdir(target), [])
+
     def test_file_kinds(self) -> None:
         self.assertEqual(build.file_kind("skillum-recorder-win-1.0.0.zip"), "windows")
         self.assertIsNone(build.file_kind("skillum-recorder-win.zip"))

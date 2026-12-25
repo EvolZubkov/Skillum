@@ -185,8 +185,9 @@ describe("refusalText", () => {
     expect(refusalText({ kind: "invalid", problem: "frames › [2] › size › w: 0 меньше 1" }, "0.3.0").title).toBe(
       "Запись повреждена: recording.json не прошёл проверку — frames › [2] › size › w: 0 меньше 1",
     );
-    expect(refusalText({ kind: "old-recorder" }, "0.3.0").detail).toBe(
-      "Скачайте рекордер в справке и запишите проход заново",
-    );
+    expect(refusalText({ kind: "old-recorder" }, "1.0.0")).toEqual({
+      title: "Запись рекордера 0.2.0: импорт принимает записи рекордера 1.0.0 и новее — файлы .skrec",
+      detail: "Скачайте рекордер в справке и запишите проход заново",
+    });
   });
 });

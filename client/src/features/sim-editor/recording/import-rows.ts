@@ -604,7 +604,7 @@ function commonTitle(titles: readonly string[]): string {
 
 /**
  * The line under the title of the window: «регистрация-входящего.skrec · Windows 11, окно «СЭД» · кадров 10 · 0:42 ·
- * рекордер 0.3.0» (cards 19.5, 19.6).
+ * рекордер 1.0.0» (cards 19.5, 19.6).
  *
  * @param file - The name of the file.
  * @param rec - The description.
