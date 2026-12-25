@@ -302,7 +302,7 @@ export function MultiPanel(p: {
 }
 
 /** The rows of «Клики в рамке»: a label and a value in two columns, as the inspector lists them. */
-function KeyValues({ rows }: { rows: { label: string; value: string }[] }) {
+export function KeyValues({ rows }: { rows: { label: string; value: string }[] }) {
   return (
     <div className="ou-lgrid ou-lgrid--gap-1"
       style={{ gridTemplateColumns: "auto minmax(0,1fr)", columnGap: "var(--ou-space-4)" }}>
@@ -323,11 +323,13 @@ export function RectField(p: {
   back?: string;
   /** Under the numbers: where they count from (task Р22). */
   corner?: string;
+  /** Under the field: what the frame is for (task Р25, card 19.38). */
+  desc?: string;
   onRect: (r: Rect) => void;
   onReset?: () => void;
 }) {
   return (
-    <Field label={p.label}>
+    <Field label={p.label} desc={p.desc}>
       <div className="ou-stack ou-stack--gap-1">
         <FrameFields box={p.rect} onCommit={(b) => p.onRect({ x: b.x, y: b.y, w: b.w, h: b.h })} />
         {p.corner && <Text variant="caption" tone="muted">{p.corner}</Text>}

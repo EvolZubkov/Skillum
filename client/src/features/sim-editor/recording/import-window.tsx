@@ -31,8 +31,12 @@
  *   from the frame, «Отменить загрузку» returns to the window with every edit kept. After the last frame the editor
  *   makes the scenario in one edit (`./import-apply`).
  *
- * A change of a role goes to the analysis again (`reanalyse`), the frame used in a scene is set at once;
- * «Импортировать» waits for it.
+ * - **A wheel series** (stage И4, task Р25, card 19.38): its first frame with the scrolled area, fitted by dragging,
+ *   by the handles, by the arrows and by the numbers, beside the panorama to look at (`./import-scroll-view`); a series
+ *   that makes no panorama says so at the foot, without stopping «Импортировать».
+ *
+ * A change of a role or of the scrolled area goes to the analysis again (`reanalyse`), the frame used in a scene is set
+ * at once; «Импортировать» waits for it.
  */
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Button, IconButton, ModalDialog, ProgressBar, SegmentedControl, Tag, Text } from "@skillum/ui-kit";
@@ -46,6 +50,8 @@ import { CompareView, FrameView, frameSide, type CompareSide } from "./import-ce
 import {
   fragmentChoice, fragmentCompare, fragmentFound, fragmentRect, fragmentView, placesOutside, uncutLine,
 } from "./import-fragment";
+import { seriesProblems, seriesView } from "./import-scroll";
+import { SeriesCenter, SeriesPanel, useSeriesPanorama } from "./import-scroll-view";
 import {
   browserFrameCodec, cutPng, framesToUpload, keepCuts, prepareFrame, runUpload, startUpload, uploadDone,
   type UploadDeps, type UploadState,
@@ -328,7 +334,8 @@ export function ImportWindow(props: ImportWindowProps) {
   // screen: the frames are compared with the scenes of the device of that screen.
   useEffect(() => {
     const dpr = session.dpr ?? first.dpr;
-    if (sameChoices(session.choices, analysis.choices) && dpr === analysis.dpr) return;
+    if (sameChoices(session.choices, analysis.choices) && dpr === analysis.dpr
+      && sameChoices(session.areas, analysis.areas)) return;
     const n = ++seq.current;
     void (async () => {
       let existing: Awaited<ReturnType<typeof existingScenes>> | null | undefined;
@@ -337,10 +344,12 @@ export function ImportWindow(props: ImportWindowProps) {
         const device = deviceFor(target, screenOf(part.size, dpr));
         existing = device ? await existingScenes(target, device, dpr) : null;
       }
-      const next = await reanalyse(analysis, { choices: session.choices, images: session.images, dpr, existing });
+      const next = await reanalyse(analysis, {
+        choices: session.choices, images: session.images, areas: session.areas, dpr, existing,
+      });
       if (n === seq.current) setAnalysis(next);
     })();
-  }, [session.choices, session.dpr]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [session.choices, session.dpr, session.areas]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A row that is gone after a change of roles hands the selection to the row its frame stands in now.
   const current = all.find((r) => r.key === session.selected)
@@ -354,7 +363,8 @@ export function ImportWindow(props: ImportWindowProps) {
 
   const requestClose = () => (hasEdits(edits) ? setConfirm(true) : onClose());
   // The analysis catches up with a change of roles or of the scale: the plan waits for it.
-  const pending = !sameChoices(session.choices, analysis.choices) || (session.dpr ?? first.dpr) !== analysis.dpr;
+  const pending = !sameChoices(session.choices, analysis.choices) || (session.dpr ?? first.dpr) !== analysis.dpr
+    || !sameChoices(session.areas, analysis.areas);
   /** «Импортировать», «Повторить»: the frames not yet stored go to the library, then the editor makes the scenario. */
   const runImport = async () => {
     const frozen = { model, session, plan, file };
@@ -544,6 +554,15 @@ export function ImportWindow(props: ImportWindowProps) {
         setFragRect({ ...fv.rect, x: fv.rect.x + dx, y: fv.rect.y + dy });
         return;
       }
+      // The scrolled area of a series: the arrows move it (card 19.38).
+      if (sv && !inList && e.key.startsWith("Arrow")) {
+        stop();
+        const d = e.shiftKey ? 10 : 1;
+        const dx = e.key === "ArrowLeft" ? -d : e.key === "ArrowRight" ? d : 0;
+        const dy = e.key === "ArrowUp" ? -d : e.key === "ArrowDown" ? d : 0;
+        setArea({ ...sv.rect, x: sv.rect.x + dx, y: sv.rect.y + dy });
+        return;
+      }
       if (pickedKey && deletable && (e.key === "Delete" || e.key === "Backspace")) {
         stop(); removePlace(pickedKey); return;
       }
@@ -591,6 +610,15 @@ export function ImportWindow(props: ImportWindowProps) {
   const fv = current && !extra.length && onPart === null && current.role === "fragment" && frame
     ? fragmentView(model, plan, session, frameId) : null;
   const fragCmp = fv && cmpRow === current?.key ? fragmentCompare(model, fv) : null;
+  // A wheel series (task Р25): its first frame with the area, the panorama beside it.
+  const sv = current && !extra.length && onPart === null && current.role === "scroll"
+    ? seriesView(model, session, plan, current.key) : null;
+  const svFrame = sv ? analysis.rec.frames.find((f) => f.id === sv.series.start) : undefined;
+  const pano = useSeriesPanorama(analysis, sv && !pending ? sv.series : null);
+  const setArea = (r: Rect | null) => {
+    if (!sv || !svFrame) return;
+    dispatch({ type: "area", start: sv.series.start, rect: r ? clampRect(r, svFrame.size) : null });
+  };
   const fragCompare = !!fragCmp;
   // The image of the scene a fragment lies on, the left side of its comparison.
   const fragBase: CompareSide | null = (() => {
@@ -735,6 +763,24 @@ export function ImportWindow(props: ImportWindowProps) {
             onReset={() => dispatch({ type: "rect", key: pickedKey, rect: null })}
             onConfirm={() => dispatch({ type: "confirm", key: pickedKey })}
             onRemove={() => removePlace(pickedKey)}
+          />
+        ),
+        visits: null,
+        scene: null,
+      };
+    }
+    if (sv) {
+      const roles = roleSelect(model, baseModel, current.key);
+      return {
+        props: (
+          <SeriesPanel
+            view={sv}
+            name={current.name}
+            roles={roles}
+            nameField={nameField(model, session, plan, current)}
+            onRole={(value) => { if (roles) pick(roles.frames, value, null); }}
+            onArea={setArea}
+            onName={(name) => dispatch({ type: "name", row: current.key, name })}
           />
         ),
         visits: null,
@@ -894,6 +940,7 @@ export function ImportWindow(props: ImportWindowProps) {
             {upload ? <UploadProgress upload={upload} /> : (
               <div className="ou-stack ou-stack--gap-0">
                 {uncut && <Text variant="body-s" tone="warning">{uncut}</Text>}
+                {seriesProblems(model).map((l) => <Text key={l} variant="body-s" tone="warning">{l}</Text>)}
                 {summaryLines(plan, analysis.rec.name).map((l) => (
                   <Text key={l} variant="body-s" tone="muted">{l}</Text>
                 ))}
@@ -1019,6 +1066,8 @@ export function ImportWindow(props: ImportWindowProps) {
                     onLoupe={setLoupe}
                     fragment={{ rect: fv.rect, onRect: setFragRect }}
                   />
+                ) : sv && svFrame ? (
+                  <SeriesCenter view={sv} frame={svFrame} url={image(svFrame.id)} pano={pano} onArea={setArea} />
                 ) : fv && frame ? (
                   <>
                     <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">

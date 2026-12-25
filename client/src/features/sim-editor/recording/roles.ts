@@ -10,7 +10,8 @@
  * 1. **Пропустить** — the frame has no file in the archive or is not a PNG (decision 10).
  * 2. **Прокрутка** — a frame of a wheel series: frames shot by `scroll` right after a `wheel` of the previous visit.
  *    The series with the frame it started on goes through the stitching core of step 10 (`media/stitch.ts`); a series
- *    whose frames do not move is no series, and its frames are skipped (card 19.38).
+ *    whose frames do not move is no series, and its frames are skipped (card 19.38). An area the author set (task Р25)
+ *    replaces the found one: the seams are searched again inside it, and nothing moving there makes the series still.
  * 3. **Новая сцена** with a report line — a window of the target reached out of the frame (`overflow`, card 19.24).
  * 4. **Кандидат на замену** in the scene of the previous frame — a foreign window covers the frame (`obscured`): the
  *    foreign window does not go into the scenario (card 19.24).
@@ -37,7 +38,7 @@
  * after the default image. The fingerprints of the frames may be kept between runs, so a change of a role does not
  * decode every frame again.
  */
-import { analyseSeries, type Seam } from "../media/stitch";
+import { analyseSeries, fitSeams, type Seam } from "../media/stitch";
 import { boundaryAround } from "./actions";
 import type { ScrollAxis } from "@shared/sim/contract";
 import {
@@ -118,11 +119,15 @@ export interface RecSeries {
   /** The frames of the series after the start, in the order of the pass. */
   frames: number[];
   axis: ScrollAxis;
-  /** The scrolled area on the start frame. */
+  /** The scrolled area on the start frame: the one the author set (task Р25, card 19.38), else the found one. */
   area: Rect;
+  /** The area the analysis found; «Вернуть найденную область» brings it back. */
+  found: Rect;
   seams: Seam[];
   /** A seam no shift fits: the panorama has a gap. */
   gap: boolean;
+  /** Nothing moved inside the area the author set: the series makes no panorama until the area is fitted. */
+  still: boolean;
 }
 
 /** Facts for the report. */
@@ -243,6 +248,8 @@ export interface RolesInput {
   choices?: ReadonlyMap<number, RoleChoice>;
   /** The frame used in a scene, by the frame that starts the scene. */
   images?: ReadonlyMap<number, number>;
+  /** The scrolled areas the author set, by the frame a wheel series starts on (task Р25, card 19.38). */
+  areas?: ReadonlyMap<number, Rect>;
   /** The fingerprints of the frames, kept between runs; filled here. */
   prints?: Map<number, Fingerprint | null>;
 }
@@ -524,14 +531,21 @@ async function scrollSeries(
     const a = px[0] && usable.length ? analyseSeries(pixels) : { kind: "few" as const };
     if (a.kind === "ok") {
       const index = out.length;
+      // The area the author set: the seams are searched again inside it, the axis stays the found one.
+      const own = input.areas?.get(start);
+      const area = own ?? a.area;
+      const seams = own ? fitSeams(pixels, own, a.axis) : a.seams;
+      const still = !!own && !movesIn(pixels, own);
       out.push({
         index,
         start,
         frames: usable,
         axis: a.axis,
-        area: a.area,
-        seams: a.seams,
-        gap: a.seams.some((s) => s.gap),
+        area,
+        found: a.area,
+        seams,
+        gap: !still && seams.some((s) => s.gap),
+        still,
       });
       for (const f of usable) result.set(f, index);
     } else {
@@ -540,6 +554,22 @@ async function scrollSeries(
     }
   }
   return result;
+}
+
+/**
+ * Whether anything changes inside an area from one frame of a series to the next.
+ *
+ * @param frames - The frames, in order.
+ * @param area - The area, frame px.
+ * @returns True when some pair of neighbours differs inside it.
+ */
+function movesIn(frames: readonly Pixels[], area: Rect): boolean {
+  const prints = frames.map(fingerprint);
+  const meets = (r: Rect) => r.x < area.x + area.w && area.x < r.x + r.w && r.y < area.y + area.h && area.y < r.y + r.h;
+  return prints.slice(1).some((p, i) => {
+    const d = difference(prints[i], p);
+    return (d.many && d.bounds ? [d.bounds] : d.regions).some(meets);
+  });
 }
 
 /**

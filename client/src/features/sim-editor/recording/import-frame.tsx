@@ -16,6 +16,8 @@
  *   fragment is shown, in its proportions, not larger than its natural size, and everything on it counts from the frame
  *   (`view`); «Полный кадр» — the whole frame with the frame of the fragment to fit by dragging and by its handles
  *   (`fragment`), without handles while a zone or a place is selected.
+ * - **The scrolled area of a wheel series** (stage И4, task Р25, card 19.38): the same frame with its handles, under
+ *   its own name.
  */
 import { useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { Button, Tag, Text } from "@skillum/ui-kit";
@@ -107,8 +109,11 @@ export interface FrameEditProps {
   onDraw: (kind: DrawTool, rect: Rect) => void;
   /** The part of the frame shown, frame px: the cut of a fragment; absent — the whole frame. */
   view?: Rect;
-  /** The frame of a fragment to fit on the whole frame («Полный кадр»); `handles` — it is the one being fitted. */
-  fragment?: { rect: Rect; handles: boolean } | null;
+  /**
+   * The frame of a fragment to fit on the whole frame («Полный кадр»); `handles` — it is the one being fitted. `label`
+   * names it on its tag and in its tip: the scrolled area of a wheel series (task Р25); absent — a fragment.
+   */
+  fragment?: { rect: Rect; handles: boolean; label?: string } | null;
   /** The places the frame of the fragment left outside, under the frame: a click selects one (task Р22). */
   outside?: readonly { key: string; text: string }[];
 }
@@ -229,7 +234,7 @@ export function FrameEdit(p: FrameEditProps) {
           )}
           {p.fragment && (() => {
             const o: Overlay = { key: FRAGMENT_KEY, kind: "zone", rect: p.fragment.rect, draft: false, added: false,
-              num: null, tag: "", addedTag: null, title: "Рамка фрагмента" };
+              num: null, tag: "", addedTag: null, title: p.fragment.label ?? "Рамка фрагмента" };
             const r = rectOf(o);
             return (
               <div className="tb-simed-recwin tb-simed-recfrag" style={boxStyle(r, v)} title={o.title}
@@ -243,8 +248,8 @@ export function FrameEdit(p: FrameEditProps) {
                     onPointerDown={(e) => startMove(e, o, i)}
                   />
                 ))}
-                <span className="tb-simed-zone__tag tb-simed-recwin__tag--below">
-                  <Tag size="s" tone="info">{`фрагмент · ${r.w} × ${r.h}`}</Tag>
+                <span className={`tb-simed-zone__tag${p.fragment.label ? "" : " tb-simed-recwin__tag--below"}`}>
+                  <Tag size="s" tone="info">{`${p.fragment.label ?? "фрагмент"} · ${r.w} × ${r.h}`}</Tag>
                 </span>
               </div>
             );

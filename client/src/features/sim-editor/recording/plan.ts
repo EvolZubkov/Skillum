@@ -361,7 +361,8 @@ export function buildPlan(input: PlanInput): ImportPlan {
     if (r.kind === "fragment") elementRows.push({ row: `element:${frame}`, kind: "layer", source: frame,
       visit: firstVisit.get(frame)!, ...(r.layer ? { existing: r.layer } : {}) });
   }
-  for (const s of roles.series) {
+  // A series with a gap or nothing moving in its area makes no panorama, so no element (task Р25, card 19.38).
+  for (const s of roles.series.filter((x) => !x.gap && !x.still)) {
     elementRows.push({ row: `series:${s.index}`, kind: "scroll", source: s.index,
       visit: firstVisit.get(s.frames[0] ?? s.start)! });
   }

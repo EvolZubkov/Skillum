@@ -330,6 +330,7 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 .tb-simed-recrailhead { display: flex; align-items: center; gap: var(--ou-space-2); padding-bottom: var(--ou-space-2); }
 /* Р15: the tree of the list, the visits, the image of the scene, the comparison of a candidate, the order of the rows. */
 .tb-simed-recimport__grid:has(.tb-simed-reccompare) { grid-template-columns: 320px minmax(0, 1fr) 360px; }
+.tb-simed-recimport__grid:has(.tb-simed-recseries) { grid-template-columns: 320px minmax(0, 1fr) 360px; }
 .tb-simed-recimport__side { container: recside / size; }
 .tb-simed-recimport__side.has-block > .tb-simed-recimport__props { flex: none; overflow: visible; }
 .tb-simed-recimport__scene { flex: none; padding-top: var(--ou-space-4); border-top: 1px solid var(--ou-border-soft); }
@@ -352,6 +353,15 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 @container recside (max-height: 520px) { .tb-simed-recscene__more { display: none; } }
 .tb-simed-reccompare { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--ou-space-4); align-items: start; }
 .tb-simed-reccompare .tb-simed-canvas { width: 100%; aspect-ratio: var(--tb-rec-ar); }
+/* A wheel series (stage И4, card 19.38): its first frame with the area, the panorama to look at beside it. */
+.tb-simed-recseries {
+  flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--ou-space-4);
+}
+.tb-simed-recseries > * { min-height: 0; display: flex; flex-direction: column; gap: var(--ou-space-1); }
+.tb-simed-recseries .tb-simed-panoview { padding: 0; justify-content: flex-start; background: none; }
+.tb-simed-pano--view { width: 100%; }
+.tb-simed-pano--view .tb-simed-pano__seam { cursor: default; border-top-width: 1px; }
+.tb-simed-pano--view .tb-simed-pano__seam--x { border-left-width: 1px; }
 .tb-simed-recwin { position: absolute; outline: 2px dashed var(--ou-info-default); outline-offset: -1px; z-index: 3; }
 .tb-simed-recwin--diff { outline-color: var(--ou-warning-default); background: color-mix(in srgb, var(--ou-warning-default) 12%, transparent); }
 .tb-simed-recwin__tag--below { bottom: auto; top: calc(100% + var(--ou-space-1)); left: auto; right: 0; }

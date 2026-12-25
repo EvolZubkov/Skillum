@@ -85,6 +85,8 @@ export interface TreeRow extends RowView {
   imageMark: boolean;
   /** The visits of the row, «посещений N» from two on; 0 — no tag. */
   visits: number;
+  /** A wheel series that makes no panorama: its tag «Прокрутка» warns (task Р25, card 19.38). */
+  warn?: boolean;
   /** The author moved it (card 19.40). */
   moved: boolean;
   /** Why the row does not move, or null. */
@@ -267,8 +269,10 @@ export function treeRows(
       const last = all[all.length - 1];
       const files = all.length > 2 ? `${fileOf(first)}–${fileOf(last)}` : all.map(fileOf).join(", ");
       const time = first === last ? timeOf(first) : `${timeOf(first)}–${timeOf(last)}`;
+      const s = m.analysis.roles.series[Number(id)];
+      // Every frame of a series is visited once: «посещений N» would count its frames (card 19.38).
       return { ...base(key), role: "scroll", name: elementName(key), files: `${files} · ${time}`, frame: first,
-        visits: count };
+        visits: 0, ...(s && (s.gap || s.still) ? { warn: true } : {}) };
     }
     const frame = Number(id);
     return { ...base(key), role: "fragment", name: elementName(key), files: at(frame), frame, visits: count };

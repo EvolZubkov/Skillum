@@ -76,6 +76,8 @@ export interface SessionEditsState {
   stage: string | null;
   /** Fragments whose cut the author cancelled with «Полный кадр», by frame (task Р21, card 19.25). */
   uncut: ReadonlySet<number>;
+  /** Scrolled areas the author set, by the frame a wheel series starts on (task Р25, card 19.38). */
+  areas: ReadonlyMap<number, Rect>;
 }
 
 /** What the author did in the window. */
@@ -126,6 +128,8 @@ export type SessionAction =
   | { type: "fragment"; frame: number; choice: RoleChoice | null; from: Rect; to: Rect }
   /** «Вырезка | Полный кадр» of a fragment (card 19.25): `cut` false cancels the cut, true cuts again. */
   | { type: "cut"; frame: number; cut: boolean }
+  /** The scrolled area of the wheel series begun on `start` (task Р25, card 19.38); null — back to the found one. */
+  | { type: "area"; start: number; rect: Rect | null }
   | { type: "undo" };
 
 /** The model of the window: the analysis it shows and the book of names, made once per window. */
@@ -169,7 +173,7 @@ export function initialSession(selected: string): ImportSession {
   return {
     own: new Map(), choices: new Map(), images: new Map(), order: null, moved: new Set(),
     rects: new Map(), confirmed: new Set(), removed: new Set(), added: [], final: null,
-    parts: new Map(), dpr: null, stage: null, uncut: new Set(),
+    parts: new Map(), dpr: null, stage: null, uncut: new Set(), areas: new Map(),
     selected, extra: [], anchor: selected, visit: null, collapsed: new Set(), undo: [],
   };
 }
@@ -179,7 +183,7 @@ function editsOf(s: ImportSession): SessionEditsState {
   return {
     own: s.own, choices: s.choices, images: s.images, order: s.order, moved: s.moved,
     rects: s.rects, confirmed: s.confirmed, removed: s.removed, added: s.added, final: s.final,
-    parts: s.parts, dpr: s.dpr, stage: s.stage, uncut: s.uncut,
+    parts: s.parts, dpr: s.dpr, stage: s.stage, uncut: s.uncut, areas: s.areas,
   };
 }
 
@@ -310,6 +314,15 @@ export function sessionReducer(s: ImportSession, a: SessionAction): ImportSessio
       if (a.cut) uncut.delete(a.frame);
       else uncut.add(a.frame);
       return edited(s, { uncut });
+    }
+    case "area": {
+      const was = s.areas.get(a.start);
+      const r = a.rect;
+      if (r ? was && was.x === r.x && was.y === r.y && was.w === r.w && was.h === r.h : !was) return s;
+      const areas = new Map(s.areas);
+      if (r) areas.set(a.start, r);
+      else areas.delete(a.start);
+      return edited(s, { areas });
     }
     case "undo": {
       const last = s.undo[s.undo.length - 1];
@@ -573,6 +586,8 @@ export interface SessionEdits {
   stage: boolean;
   /** Fragments whose cut is cancelled. */
   uncut: number;
+  /** Wheel series whose scrolled area the author set. */
+  areas: number;
 }
 
 /**
@@ -598,6 +613,7 @@ export function sessionEdits(s: SessionEditsState): SessionEdits {
     dpr: s.dpr !== null,
     stage: s.stage !== null,
     uncut: s.uncut.size,
+    areas: s.areas.size,
   };
 }
 
@@ -605,7 +621,7 @@ export function sessionEdits(s: SessionEditsState): SessionEdits {
 const editCount = (e: SessionEdits) =>
   e.sceneNames.length + e.elementNames.length + e.roles.length + e.images.length + (e.order ? 1 : 0)
   + e.zoneRects + e.fieldRects + e.removed + e.addedZones + e.addedFields + (e.final ? 1 : 0)
-  + e.parts + (e.dpr ? 1 : 0) + (e.stage ? 1 : 0) + e.uncut;
+  + e.parts + (e.dpr ? 1 : 0) + (e.stage ? 1 : 0) + e.uncut + e.areas;
 
 /** Whether the session has edits. */
 export const hasEdits = (e: SessionEdits) => editCount(e) > 0;
@@ -632,7 +648,8 @@ export function closeText(e: SessionEdits): string {
                         : e.final ? "финал"
                           : e.parts ? "устройство части"
                             : e.dpr ? "масштаб экрана"
-                              : e.stage ? "этап новых сцен" : "отменённая вырезка фрагмента";
+                              : e.stage ? "этап новых сцен"
+                                : e.uncut ? "отменённая вырезка фрагмента" : "прокручиваемая область";
     return `Правки в окне пропадут: ${one}.`;
   }
   // Several edits are counted as the summary counts: «названия сцен 2», the word of many whatever the count.
@@ -653,6 +670,7 @@ export function closeText(e: SessionEdits): string {
   if (e.dpr) parts.push("масштаб экрана");
   if (e.stage) parts.push("этап новых сцен");
   add(e.uncut, "отменённые вырезки фрагментов");
+  add(e.areas, "прокручиваемые области");
   return `Правки в окне пропадут: ${parts.join(", ")}.`;
 }
 
@@ -673,8 +691,8 @@ export function withImages(roles: Roles, images: ReadonlyMap<number, number>): R
   return { ...roles, scenes };
 }
 
-/** Whether two maps of choices name the same roles. */
-export function sameChoices(a: ReadonlyMap<number, RoleChoice>, b: ReadonlyMap<number, RoleChoice>): boolean {
+/** Whether two maps of choices name the same roles; also two maps of scrolled areas (task Р25). */
+export function sameChoices<T = RoleChoice>(a: ReadonlyMap<number, T>, b: ReadonlyMap<number, T>): boolean {
   if (a.size !== b.size) return false;
   for (const [k, v] of a) if (JSON.stringify(b.get(k)) !== JSON.stringify(v)) return false;
   return true;

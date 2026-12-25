@@ -96,7 +96,7 @@ function RowTags({ row, upload }: { row: TreeRow; upload?: ReadonlyMap<number, U
   return (
     <>
       {row.status.map((s) => <Tag key={s.text} size="s" tone={s.tone}>{s.text}</Tag>)}
-      {tagged && <Tag size="s" tone={ROLE_TEXT[row.role].tone}>{ROLE_TEXT[row.role].tag}</Tag>}
+      {tagged && <Tag size="s" tone={row.warn ? "warning" : ROLE_TEXT[row.role].tone}>{ROLE_TEXT[row.role].tag}</Tag>}
       {row.visits > 1 && (
         <span title={`Посещений: ${row.visits} — по порядку прохода в «Посещениях» справа`}>
           <Tag size="s" tone="neutral">{`посещений ${row.visits}`}</Tag>

@@ -17,7 +17,7 @@
  */
 import { draftActions, type Actions } from "./actions";
 import type { RecordingArchive } from "./archive";
-import type { Fingerprint, Pixels } from "./compare";
+import type { Fingerprint, Pixels, Rect } from "./compare";
 import { assignRoles, type ExistingScene, type RoleChoice, type Roles } from "./roles";
 import type { Recording } from "./schema";
 import { passageOf, type Passage } from "./visits";
@@ -67,6 +67,8 @@ export interface Analysis {
   /** The roles the author chose, by frame, and the frame used in a scene, by the frame that starts it. */
   choices: ReadonlyMap<number, RoleChoice>;
   images: ReadonlyMap<number, number>;
+  /** The scrolled areas the author set, by the frame a wheel series starts on (task Р25). */
+  areas: ReadonlyMap<number, Rect>;
 }
 
 /** The run was cancelled. */
@@ -248,7 +250,7 @@ export async function analyseRecording(input: AnalyseInput): Promise<Analysis> {
   report();
   return {
     archive, rec, passage, roles, actions, dpr, pixels, prints, existing: input.existing,
-    choices: new Map(), images: new Map(),
+    choices: new Map(), images: new Map(), areas: new Map(),
   };
 }
 
@@ -266,17 +268,20 @@ export async function reanalyse(
   change: {
     choices: ReadonlyMap<number, RoleChoice>;
     images: ReadonlyMap<number, number>;
+    /** The scrolled areas the author set (task Р25); absent — the ones of the previous analysis. */
+    areas?: ReadonlyMap<number, Rect>;
     dpr?: number;
     existing?: readonly ExistingScene[] | null;
   },
 ): Promise<Analysis> {
   const { rec, passage, pixels, prints } = prev;
   const { choices, images } = change;
+  const areas = change.areas ?? prev.areas;
   const dpr = change.dpr ?? prev.dpr;
   const existing = change.existing === undefined ? prev.existing : change.existing ?? undefined;
-  const roles = await assignRoles({ rec, passage, pixels, existing, prints, choices, images });
+  const roles = await assignRoles({ rec, passage, pixels, existing, prints, choices, images, areas });
   const actions = await draftActions({ rec, passage, roles, pixels, dpr, existing });
-  return { ...prev, roles, actions, choices, images, dpr, existing };
+  return { ...prev, roles, actions, choices, images, areas, dpr, existing };
 }
 
 /** The names of the stages (card 19.5). */
