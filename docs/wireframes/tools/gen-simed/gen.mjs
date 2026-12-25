@@ -3785,6 +3785,42 @@ ${row(btn('Удалить', { v: 'ghost', s: 's', icon: 'trash-2' }))}`, 4),
     sum: SUM('', '5', '2, из них добавлено 1'),
   })));
 
+  // 19.60. Candidates of an element, another recording: the participant opened the directory of correspondents over the
+  // form and moved its selection by the arrow keys; every press changed only the inside of the window, so the recorder
+  // took a frame each time. The window stays open over the same scene, so the frames after the first one are no new
+  // elements: they hang under the element as candidates, as the frames of a scene hang under it. Zones, places of fields
+  // and the click that closes the window, taken on a candidate, come onto the element.
+  const LC_DLG = { media: 'dir-dialog', x: 0, y: 0, w: 1920, h: 1200 };
+  const LC_WIN = { x: 480, y: 168, w: 960, h: 888 };
+  const lcRow = (i) => ({ media: 'row-selected', x: 518, y: 445 + 72 * i, w: 883, h: 71 });
+  const lcDiff = (i) => ({ x: 518, y: 445 + 72 * i, w: 883, h: 71, of: 2 });
+  const LF = (n, t, trig, o) => ({ v: n, n, t, trig, media: 'form', title: 'СЭД · Входящий документ (новый)', ...o });
+  const lcKey = (t) => [{ k: 'key', keys: '↓', t }];
+  const lcCand = (n, t, i, events) => LF(n, t, 'экран успокоился', { role: 'layer', over: 1, joins: 2, layer: LC_DLG, extra: lcRow(i), diff: lcDiff(i), events });
+  const LC = [
+    LF(1, '0:00', 'старт', { role: 'scene', events: [{ k: 'click', n: 1, x: 1435, y: 276, label: '«…» у поля «Корреспондент»', show: 2, snap: { x: 1392, y: 240, w: 86, h: 72 } }] }),
+    LF(2, '0:03', 'клик', { role: 'layer', over: 1, layer: LC_DLG, modal: LC_WIN, events: lcKey('0:05') }),
+    lcCand(3, '0:05', 0, lcKey('0:06')),
+    lcCand(4, '0:06', 1, lcKey('0:07')),
+    lcCand(5, '0:07', 2, [{ k: 'click', n: 2, x: 1094, y: 984, label: '«Выбрать»', to: 6, snap: { x: 999, y: 948, w: 191, h: 72 } }]),
+    LF(6, '0:09', 'клик', { role: 'scene', joins: 1, diff: { x: 422, y: 240, w: 960, h: 72, of: 1 } }),
+  ];
+  const lcLine = (icon, what, becomes) => row(`<span class="tb-simed-phead__ico">${ic(icon, 16)}</span>${col(`${txt(what, 'body-s')}${txt(becomes, 'caption tone-muted')}`, 0)}`, 'ou-stack--ai-start');
+  add('rec-layer-candidates', 'И3', 'импорт записи: кандидаты элемента', onStart('rec-layer-candidates', importWindow({
+    desc: 'выбор-корреспондента.skrec · Windows 11, окно «СЭД» · кадров 6 · 0:10 · рекордер 0.3.0',
+    strip: deviceStrip(WUXGA_OK, roleCounts(LC)),
+    list: frameList({ frames: LC, sel: 5 }),
+    center: `${col(`${txt('Отличается одна область 883 × 71 px внутри окна элемента: выделена строка «ООО «Ромашка»»; сцена под окном та же', 'body-s tone-muted')}${txt('Пока не использован в элементе, в нём остаётся кадр 2; кадр 5 в сценарий не попадёт', 'body-s tone-muted')}`, 0)}${compareView(LC[1], LC[4], lcDiff(2), { inLabel: 'в элементе' })}`,
+    side: col(`${frameHeadShort(LC[4])}
+${ff('Роль', roleSelect('variant'))}
+${ff('Элемент', thumbSelect('Элемент 001', [{ label: 'Элемент 001', caption: 'кадр 2 · окно над «Сцена 001» · кадры 3, 4, 5 — кандидаты', media: 'dir-dialog', on: true }], { label: 'Элемент' }), { desc: 'Окно открыто кликом 1 на кадре 2 и до кадра 5 не закрывалось, сцена под ним — «Сцена 001»' })}
+${ff('События', col(lcLine('mouse-pointer-click', 'Клик 2 · «Выбрать»', 'зона 2 на фрагменте «Элемент 001» · реакция «Скрыть» «Элемент 001» · рамка 191 × 72 по изображению · веха маршрута'), 2), { desc: 'Зоны, места полей и клик, закрывший окно, с кадра-кандидата ложатся на элемент: своего элемента кандидат не даёт' })}
+${row(btn('Использовать в элементе', { v: 'secondary', s: 's', icon: 'image' }))}
+${txt('Кадр 5 станет изображением элемента, кадр 2 — кандидатом', 'caption tone-muted')}`, 4),
+    sum: col(`${txt('Будет создано: сцен 1, зон 2, слоёв 1 · кадры 3, 4, 5 — кандидаты элемента, 6 — кандидат сцены, в сценарий не попадут · кадры лягут в папку галереи «выбор-корреспондента»', 'body-s tone-muted')}
+${txt('Старт «Сцена 001» · финал «Сцена 001» · маршрут «Записанный проход», вех 2 · клавиши ↓ внутри окна сочетаний не дают', 'body-s tone-muted')}`, 0),
+  })));
+
   // 19.40. The order of the rows: the author dragged the row of the menu fragment (row 5) up, right after the scene it
   // lies over, in front of the frames of the wheel series. The bar over the list says what follows from the order.
   const ORDER = [1, 2, 5, 3, 4, 6, 7, 8, 9, 10, 11, 12];
@@ -4428,7 +4464,7 @@ const SECTIONS = [
   ['Изображения', ['images-open', 'images-drag', 'library', 'upload-drop', 'upload', 'library-view', 'library-small', 'library-menu', 'library-preview', 'library-folder', 'replace-menu', 'replace-size', 'fragment', 'fragment-menu', 'fragment-mark', 'library-move', 'replace-done', 'replace-gallery', 'library-folder-off', 'library-folder-synced', 'library-rename', 'images-folder-new', 'images-folder-menu', 'library-replaced', 'images-folder-delete', 'library-folder-paused', 'fragment-polygon', 'fragment-mark-size']],
   ['Консоли', ['consoles', 'console-commands', 'console-command', 'console-subcommand', 'console-pattern', 'console-graph', 'console-dict', 'console-dict-scope', 'console-graph-edge', 'console-graph-here', 'console-attr', 'console-print', 'console-ask', 'console-graph-route', 'console-graph-route-ms', 'console-place', 'console-checks', 'run-console-graph', 'run-console', 'run-console-usage', 'run-console-ask', 'run-console-tab', 'run-console-busy']],
   ['Прокрутка', ['scroll-paste-long', 'scroll-element', 'scroll-element-short', 'scroll-zone', 'scroll-panorama', 'scroll-stitch-pick', 'scroll-stitch', 'scroll-stitch-problem', 'scroll-stitch-order', 'scroll-tiles', 'scroll-context', 'scroll-checks', 'run-scroll', 'run-scroll-hint', 'scene-ms-scroll']],
-  ['Импорт записи', ['rec-start', 'rec-start-other', 'rec-drop', 'rec-menu-file', 'rec-parsing', 'rec-import', 'rec-import-narrow', 'rec-scene-name', 'rec-tab', 'rec-key', 'rec-suggest', 'rec-close-confirm', 'rec-zone', 'rec-draw', 'rec-zone-added', 'rec-field', 'rec-field-added', 'rec-field-miss', 'rec-frame-scene', 'rec-skip', 'rec-variants', 'rec-variant-taken', 'rec-scene-pick', 'rec-fragment', 'rec-fragment-full', 'rec-row-menu', 'rec-fragment-zone-added', 'rec-fragment-compare', 'rec-fragment-diff', 'rec-fragment-field-added', 'rec-return', 'rec-return-field-added', 'rec-final', 'rec-final-set', 'rec-many', 'rec-auto', 'rec-pause', 'rec-scroll', 'rec-scroll-stitch', 'rec-reorder', 'rec-reorder-many', 'rec-existing', 'rec-crop', 'rec-device-add', 'rec-wayland', 'rec-parts', 'rec-progress', 'rec-progress-error', 'rec-done', 'rec-run-done', 'rec-done-added', 'rec-done-map', 'rec-done-existing', 'rec-done-device', 'rec-done-pause', 'rec-error-version', 'rec-error-file', 'rec-help-menu', 'rec-help']],
+  ['Импорт записи', ['rec-start', 'rec-start-other', 'rec-drop', 'rec-menu-file', 'rec-parsing', 'rec-import', 'rec-import-narrow', 'rec-scene-name', 'rec-tab', 'rec-key', 'rec-suggest', 'rec-close-confirm', 'rec-zone', 'rec-draw', 'rec-zone-added', 'rec-field', 'rec-field-added', 'rec-field-miss', 'rec-frame-scene', 'rec-skip', 'rec-variants', 'rec-variant-taken', 'rec-scene-pick', 'rec-fragment', 'rec-fragment-full', 'rec-row-menu', 'rec-fragment-zone-added', 'rec-fragment-compare', 'rec-fragment-diff', 'rec-fragment-field-added', 'rec-layer-candidates', 'rec-return', 'rec-return-field-added', 'rec-final', 'rec-final-set', 'rec-many', 'rec-auto', 'rec-pause', 'rec-scroll', 'rec-scroll-stitch', 'rec-reorder', 'rec-reorder-many', 'rec-existing', 'rec-crop', 'rec-device-add', 'rec-wayland', 'rec-parts', 'rec-progress', 'rec-progress-error', 'rec-done', 'rec-run-done', 'rec-done-added', 'rec-done-map', 'rec-done-existing', 'rec-done-device', 'rec-done-pause', 'rec-error-version', 'rec-error-file', 'rec-help-menu', 'rec-help']],
   ['Проверки и сохранение', ['checks', 'checks-clean', 'save-dirty', 'save-unpublished', 'save-close', 'save-revert', 'restore', 'conflict', 'load-confirm', 'load-error']],
 ];
 const LABEL = {

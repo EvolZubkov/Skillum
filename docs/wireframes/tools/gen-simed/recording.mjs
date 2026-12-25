@@ -60,12 +60,13 @@ const ROLE_HINT = {
 
 /**
  * Frames of the recording in `frames` order. `media` is the screenshot of the example the frame stands for; `layer` —
- * an image drawn over it at its rectangle; `win` — a window of the target family from `frames[].windows`; `obscured` —
- * a foreign window over the frame; `modal` — a window drawn inside the page, found by the dimming around one closed
- * rectangle of new content (no window from the recorder); `diff` — where the frame differs from the frame it is most
- * like; `title` — the window
- * title the recorder writes at the frame (`frames[].title`, decision 16 of the plan); `joins` — the head of the scene a
- * variant belongs to, as the parser proposed it (decision 4). Events carry the frame they
+ * an image drawn over it at its rectangle, `extra` — one more image over that one; `win` — a window of the target
+ * family from `frames[].windows`; `obscured` — a foreign window over the frame; `modal` — a window drawn inside the
+ * page, found by the dimming around one closed rectangle of new content (no window from the recorder); `diff` — where
+ * the frame differs from the frame it is most like; `title` — the window title the recorder writes at the frame
+ * (`frames[].title`, decision 16 of the plan); `joins` — the head of the scene a variant belongs to, as the parser
+ * proposed it (decision 4), or, at a fragment, the first frame of the element whose window is still open over the same
+ * scene: the frame is a candidate of that element and makes no element of its own. Events carry the frame they
  * happened on, as `events[].frame` does; a click's `snap` is the control found around its point by the image (decision
  * 15), a text series' `place` — the area the text changed (decision 13).
  */
@@ -264,6 +265,8 @@ function treeOf(rows) {
   const tops = [];
   for (const f of rows) {
     const parent = tops.length ? tops[tops.length - 1] : undefined;
+    // A candidate of an element (a frame of a window already open) makes no element of its own.
+    if (f.role === 'layer' && f.joins) continue;
     if ((f.role === 'layer' || f.role === 'scroll') && parent?.f.role === 'scene') {
       const last = parent.kids[parent.kids.length - 1];
       if (f.role === 'scroll' && last?.[0].role === 'scroll' && !f.ret) last.push(f);
@@ -344,7 +347,8 @@ export function frameList(o = {}) {
   const isRet = (f) => f.ret && !o.retAs?.[f.v];
   const selV = cur && isRet(cur) ? rows.find((x) => !x.ret && x.n === cur.n && x.role === cur.role)?.v : o.sel;
   const isSel = (v) => v === selV || !!o.also?.includes(v);
-  const selHead = cur?.role === 'scene' ? headOf(cur) : undefined;
+  // The group of the selected row: its scene, or the element a selected candidate of an element belongs to.
+  const selHead = cur?.role === 'scene' ? headOf(cur) : cur?.role === 'layer' && cur.joins ? `el${cur.joins}` : undefined;
   // The grip of the selected row: drag it to another place of the pass; Alt+↑↓ moves it by one row.
   const grip = (sel) => (sel && !o.status ? `<span class="tb-simed-recgrip" title="Перетащите строку на другое место прохода · Alt+↑↓ — на одну строку"${o.gripGo ? ` onclick="event.stopPropagation();showState(null,'${o.gripGo}')"` : ''}>${ic('grip-vertical', 14)}</span>` : '');
   // A moved row is marked by an icon, not a tag: the row keeps room for its name and its role.
@@ -357,6 +361,14 @@ export function frameList(o = {}) {
   for (const f of rows) {
     if (isRet(f)) continue;
     const last = tops.length ? tops[tops.length - 1] : undefined;
+    // A frame of a window already open over the same scene is a candidate of its element: it hangs under the element.
+    if (f.role === 'layer' && f.joins) {
+      const group = tops.flatMap((t) => t.kids).find((k) => k[0].n === f.joins);
+      if (group) {
+        group.push(f);
+        continue;
+      }
+    }
     // A fragment cut from a frame of a scene of the scenario hangs under that scene, wherever the row stands.
     if (f.role === 'layer' && f.over && o.into?.[f.over]) {
       if (!parents[f.over]) tops.push((parents[f.over] = { f: { ...f, role: 'scene' }, kids: [], at: f, into: o.into[f.over] }));
@@ -411,7 +423,10 @@ export function frameList(o = {}) {
     });
   };
   // An element row: its name (the author's or «Элемент 00#»), the role tag, the files it is made of and their time.
-  const elementRow = (group) => {
+  const elementRow = (all) => {
+    // The candidates of an element hang under its row; the files and the time of the row are of its own frames.
+    const cands = all.filter((x) => x.role === 'layer' && x.joins);
+    const group = all.filter((x) => !cands.includes(x));
     const f = group[0];
     const sel = group.some((x) => isSel(x.v));
 
@@ -421,14 +436,17 @@ export function frameList(o = {}) {
     const files = f.role === 'scroll' && f.series ? f.series.map(frameFile) : group.map((x) => x.n).map(frameFile);
     const from = f.role === 'scroll' && f.series ? rows.find((x) => x.n === f.series[0])?.t ?? f.t : f.t;
     const time = time0 || from !== f.t ? `${from}–${time0 || f.t}` : f.t;
-    return node({ label: twoLines(o.elNames?.[f.n] ?? auto[f.n], `${files.length > 2 ? `${files[0]}–${files[files.length - 1]}` : files.join(', ')} · ${time}`), thumb: IMG(f.layer?.media ?? f.media), tags, sel, noAdd: true, go: o.go?.[f.v], trail: grip(sel), moreGo: o.moreGo, moreMenu: o.moreMenu });
+    return node({
+      label: twoLines(o.elNames?.[f.n] ?? auto[f.n], `${files.length > 2 ? `${files[0]}–${files[files.length - 1]}` : files.join(', ')} · ${time}`), thumb: IMG(f.layer?.media ?? f.media), tags, sel, noAdd: true, go: o.go?.[f.v], trail: grip(sel), moreGo: o.moreGo, moreMenu: o.moreMenu,
+      kids: cands.length ? cands.map((c) => candidateRow(c, `el${f.n}`)).join('') : undefined, open: cands.length > 0,
+    });
   };
   // A candidate row: «Кадр N», its file and time, the tag «Кандидат»; the frames of the scene of the selected row are
   // marked with the stripe, as the visits of the scene are.
   const candidateRow = (f, head) => {
     const sel = isSel(f.v);
     const sib = head === selHead && !sel ? 'tb-simed-recsib' : '';
-    return node({ label: twoLines(`Кадр ${f.n}`, `${frameFile(f.n)} · ${f.t}`), thumb: IMG(f.media), tags: `${moved(f.v)}${o.status?.[f.v] ?? roleTag('variant')}`, sel, noAdd: true, go: o.go?.[f.v], cls: sib, trail: grip(sel), moreGo: o.moreGo, moreMenu: o.moreMenu });
+    return node({ label: twoLines(`Кадр ${f.n}`, `${frameFile(f.n)} · ${f.t}`), thumb: IMG(f.layer?.media ?? f.media), tags: `${moved(f.v)}${o.status?.[f.v] ?? roleTag('variant')}`, sel, noAdd: true, go: o.go?.[f.v], cls: sib, trail: grip(sel), moreGo: o.moreGo, moreMenu: o.moreMenu });
   };
   // A pause of the recording is a line of the list where it happened: what the participant did then is unknown.
   const pause = (v) => (o.pauses?.[v] ? node({ label: o.pauses[v], icon: 'circle-pause', noAdd: true, cls: 'tb-simed-recpause' }) : '');
@@ -469,7 +487,7 @@ export function frameView(f, o = {}) {
   const { zones = true } = o;
   const at = (x, y, inner) => `<span class="tb-simed-recat" style="${box(x, y, 0, 0)}">${inner}</span>`;
   const img = `<img class="tb-simed-el" src="${IMG(f.media)}" alt="" style="${box(0, 0, 1920, 1200)}" />`;
-  const layer = f.layer ? `<img class="tb-simed-el" src="${IMG(f.layer.media)}" alt="" style="${box(f.layer.x, f.layer.y, f.layer.w, f.layer.h)}" />` : '';
+  const layer = [f.layer, f.extra].filter(Boolean).map((l) => `<img class="tb-simed-el" src="${IMG(l.media)}" alt="" style="${box(l.x, l.y, l.w, l.h)}" />`).join('');
   const modal = f.modal && !o.cut ? `<div class="tb-simed-recwin" style="${box(f.modal.x, f.modal.y, f.modal.w, f.modal.h)}"><span class="tb-simed-zone__tag">${tag(`окно по затемнению · ${f.modal.w} × ${f.modal.h}`, 'info')}</span></div>` : '';
   const win = f.win && !o.cut ? `<div class="tb-simed-recwin" style="${box(f.win.x, f.win.y, f.win.w, f.win.h)}"><span class="tb-simed-zone__tag">${tag(`${f.win.kind} · ${f.win.w} × ${f.win.h}`, 'info')}</span></div>` : '';
   const found = o.layerFrom ? `<div class="tb-simed-recwin tb-simed-recwin--diff" style="${box(o.layerFrom.x, o.layerFrom.y, o.layerFrom.w, o.layerFrom.h)}"><span class="tb-simed-zone__tag">${tag(`отличие от кадра ${o.layerFrom.of} · ${o.layerFrom.w} × ${o.layerFrom.h}`, 'warning')}</span></div>` : '';
@@ -650,7 +668,7 @@ export function roleCounts(frames, roles = {}) {
   const out = {};
   for (const f of rowsOf(frames)) {
     const role = roles[f.n] ?? f.role;
-    const k = f.ret ? 'return' : role === 'scene' && headOf(f) !== f.n ? 'variant' : role;
+    const k = f.ret ? 'return' : (role === 'scene' || (role === 'layer' && f.joins)) && headOf(f) !== f.n ? 'variant' : role;
     out[k] = (out[k] ?? 0) + 1;
   }
   return out;
@@ -766,8 +784,8 @@ export function variantsBlock(n, o = {}) {
  * @param {object} a the frame used in the scene
  * @param {object} b the selected frame
  * @param {{x: number, y: number, w: number, h: number}} d the difference
- * @param {{loupe?: {x: number, y: number, k: number}}} [o] the loupe: its point on the frames, in pixels of the scene, and
- *   the enlargement
+ * @param {{loupe?: {x: number, y: number, k: number}, inLabel?: string}} [o] the loupe: its point on the frames, in pixels
+ *   of the scene, and the enlargement; the caption of the frame in use, «в элементе» for a candidate of an element
  * @returns {string}
  */
 export function compareView(a, b, d, o = {}) {
@@ -781,9 +799,10 @@ export function compareView(a, b, d, o = {}) {
     const ly = L.y + 24 + S > 1200 ? L.y - 24 - S : L.y + 24;
     return `<div class="tb-simed-pickpoint" style="${box(L.x - 1, L.y - 1, 2, 2)}" aria-hidden="true"></div><div class="tb-simed-loupe" style="${box(lx, ly, S, S)};background-image:url('${IMG(f.media)}');background-size:${(1920 * L.k / S) * 100}% auto;background-position:${((L.x * L.k - S / 2) / (1920 * L.k - S)) * 100}% ${((L.y * L.k - S / 2) / (1200 * L.k - S)) * 100}%" aria-hidden="true"><span class="tb-simed-loupe__cross"></span></div>`;
   };
-  const one = (f, label) => col(`<div class="wf-simed__view"><div class="tb-simed-canvas"><img class="tb-simed-el" src="${IMG(f.media)}" alt="" style="${box(0, 0, 1920, 1200)}" /><div class="tb-simed-recwin tb-simed-recwin--diff" style="${box(d.x, d.y, d.w, d.h)}"><span class="tb-simed-zone__tag tb-simed-recwin__tag--below">${tag(`отличие · ${d.w} × ${d.h}`, 'warning')}</span></div>${f.obscured ? `<div class="tb-simed-stitch__cut" style="${box(f.obscured.x, f.obscured.y, f.obscured.w, f.obscured.h)}"></div>` : ''}${lens(f)}</div></div>${txt(`Кадр ${f.n} · ${f.t} · ${label}`, 'body-s tone-muted')}`, 1);
+  const over = (f) => [f.layer, f.extra].filter(Boolean).map((l) => `<img class="tb-simed-el" src="${IMG(l.media)}" alt="" style="${box(l.x, l.y, l.w, l.h)}" />`).join('');
+  const one = (f, label) => col(`<div class="wf-simed__view"><div class="tb-simed-canvas"><img class="tb-simed-el" src="${IMG(f.media)}" alt="" style="${box(0, 0, 1920, 1200)}" />${over(f)}<div class="tb-simed-recwin tb-simed-recwin--diff" style="${box(d.x, d.y, d.w, d.h)}"><span class="tb-simed-zone__tag tb-simed-recwin__tag--below">${tag(`отличие · ${d.w} × ${d.h}`, 'warning')}</span></div>${f.obscured ? `<div class="tb-simed-stitch__cut" style="${box(f.obscured.x, f.obscured.y, f.obscured.w, f.obscured.h)}"></div>` : ''}${lens(f)}</div></div>${txt(`Кадр ${f.n} · ${f.t} · ${label}`, 'body-s tone-muted')}`, 1);
   const tools = row(`${ibtn('zoom-in', 'Лупа · Z', { active: !!L })}${txt(L ? `Лупа × ${L.k} · идёт за мышью по обоим кадрам · колесо — увеличение · Z — выключить` : 'Лупа · Z', 'caption tone-muted')}`);
-  return `${tools}<div class="tb-simed-reccompare">${one(a, 'в сцене')}${one(b, 'кандидат')}</div>`;
+  return `${tools}<div class="tb-simed-reccompare">${one(a, o.inLabel ?? 'в сцене')}${one(b, 'кандидат')}</div>`;
 }
 
 /**
