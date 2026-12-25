@@ -27,6 +27,9 @@
  *   carries the zone and its frame. Text typed into a place of a text field of such a scene is that field (Р20). On a
  *   fragment that is a hidden element of the scenario, a zone of that element (task Р23).
  *
+ * - **Tab order** (task Р30): the presses of Tab that only moved the focus ring are matched to the places found here
+ *   (`./focus-walk`); the walk is part of the drafts, so a new analysis after a change of roles walks again.
+ *
  * - **A candidate of an element** (card 19.60): a frame whose window was already open is the element — its clicks,
  *   keys and typing go to the element of its first frame; a click on it that leaves the window open shows nothing, a
  *   key that only changed the inside of the window has no outcome.
@@ -45,6 +48,7 @@ import {
 } from "./compare";
 import { elementOf, type ExistingScene, type FrameRole, type Roles, type SceneRef, type ScenarioField,
   type ScenarioZone } from "./roles";
+import { walkFocus, type FocusWalk } from "./focus-walk";
 import type { RecClick, RecKey, RecText, Recording } from "./schema";
 import type { Passage, Visit } from "./visits";
 
@@ -159,6 +163,8 @@ export interface Actions {
   notes: ActionNote[];
   /** Frames that only show typing or an autocompletion: they serve the field and do not go into the scenario. */
   absorbed: Map<number, "typing" | "suggest">;
+  /** The Tab presses with no outcome matched to the places of their scenes (`./focus-walk`, task Р30). */
+  focus: FocusWalk;
 }
 
 /** The input of {@link draftActions}. */
@@ -182,7 +188,9 @@ export interface ActionsInput {
  */
 export async function draftActions(input: ActionsInput): Promise<Actions> {
   const { rec, passage, roles } = input;
-  const out: Actions = { zones: [], keys: [], fields: [], steps: [], notes: [], absorbed: new Map() };
+  const out: Actions = {
+    zones: [], keys: [], fields: [], steps: [], notes: [], absorbed: new Map(), focus: { steps: [], orders: [] },
+  };
   const visitOf = new Map<number, Visit>();
   for (const v of passage.visits) for (const e of v.events) visitOf.set(e, v);
   const role = (frame: number): FrameRole | undefined => roles.roles.get(frame);
@@ -271,6 +279,7 @@ export async function draftActions(input: ActionsInput): Promise<Actions> {
   }
   out.notes.push(...quietNotes(quiet));
   out.steps.sort((a, b) => rec.events[a.event].t - rec.events[b.event].t || a.event - b.event);
+  out.focus = await walkFocus({ rec, passage, roles, actions: out, pixels: input.pixels, existing: input.existing });
   return out;
 }
 

@@ -358,8 +358,9 @@ describe("отчёт", () => {
       "Кадр 2 пропущен: файла нет или он не PNG",
       "Клик в 0:00 вне окна системы",
       "Клавиши Enter на пропущенном кадре 2: не импортируется",
-      "Tab × 2 на «Сцене 002»: порядок обхода не импортируется",
     ]);
+    // Tab on the final scene orders nothing: the run ends on entry to it (task Р30).
+    expect(plan.focus).toEqual([]);
   });
 });
 

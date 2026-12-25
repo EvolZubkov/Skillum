@@ -33,10 +33,14 @@
  *   scene before it a reaction on entry «Перейти» with the delay, not longer than 60 s (a report line); across a pause
  *   the reaction is a draft. None from the final scene, none after the cut, none from a scene of the scenario (a
  *   report line: the import does not change its reactions). One per scene: the first.
+ * - **Tab order** (task Р30, cards 19.9 and 19.61): the walk of the drafts (`./focus-walk`) regrouped by the scenes of
+ *   the plan, before the cut, with the places it keeps; the summary names the found presses of every scene, the
+ *   report a scene where some were not found.
  */
 import { sameScene } from "./actions";
 import type { Actions, Outcome, Step } from "./actions";
 import type { Rect } from "./compare";
+import { ordersOf, type FocusStep, type FocusTarget } from "./focus-walk";
 import { nameOrTemplate, type NameBook } from "./names";
 import type { Roles, SceneRef } from "./roles";
 import type { Recording } from "./schema";
@@ -229,6 +233,17 @@ export type PlanNote =
   /** A transition between two devices: not imported (card 19.46). */
   | { kind: "cross-device"; event: number; to: SceneRef };
 
+/** The Tab order of a scene the import writes (task Р30). */
+export interface PlannedFocus {
+  scene: SceneRef;
+  /** The places in the order the presses found, kept ones only. */
+  order: FocusTarget[];
+  /** The presses of Tab with no outcome on the scene before the cut. */
+  presses: number;
+  /** Of them matched to a place. */
+  found: number;
+}
+
 /** The plan of an import. */
 export interface ImportPlan {
   /** A new scenario, or an import into an existing one. */
@@ -260,6 +275,8 @@ export interface ImportPlan {
   goal: GoalCheck[];
   route: { name: string; steps: Step[] } | null;
   times: TimeTransition[];
+  /** The Tab order of every scene with a press (task Р30). */
+  focus: PlannedFocus[];
   counts: PlanCounts;
   notes: PlanNote[];
   /** The name of a scene by reference. */
@@ -499,6 +516,7 @@ export function buildPlan(input: PlanInput): ImportPlan {
   }
 
   const times = timeTransitions();
+  const focus = focusOf();
   const { devices, parts } = devicesOf();
   crossDevice();
   // A click left outside the fitted frame of its zone is a zone of its own.
@@ -534,6 +552,7 @@ export function buildPlan(input: PlanInput): ImportPlan {
     goal,
     route,
     times,
+    focus,
     counts: {
       devices: devices.filter((d) => d.existing === null).length,
       scenes: scenes.length,
@@ -553,6 +572,30 @@ export function buildPlan(input: PlanInput): ImportPlan {
     notes,
     sceneName,
   };
+
+  /**
+   * The Tab order of the scenes of the plan (task Р30): the presses before the cut on the scene of their visit, a press
+   * that reached a place the plan does not keep counted as not found.
+   */
+  function focusOf(): PlannedFocus[] {
+    const keptTarget = (t: FocusTarget | null): FocusTarget | null => {
+      if (!t) return null;
+      if (t.kind === "zone") return zones.includes(t.index) || actions.zones[t.index].scenario ? t : null;
+      if (t.kind === "field") {
+        return fields.some((f) => f.index === t.index) || actions.fields[t.index].scenario ? t : null;
+      }
+      return t;
+    };
+    const steps: FocusStep[] = actions.focus.steps.flatMap((s) => {
+      const scene = s.visit < cut ? visitScene[s.visit] : null;
+      if (!scene) return [];
+      const to = keptTarget(s.to);
+      return [{ ...s, scene, from: keptTarget(s.from), to, reason: to ? s.reason : s.to ? "unknown" : s.reason }];
+    });
+    return ordersOf(steps).map((o) => ({
+      scene: o.scene, order: o.order, presses: o.steps.length, found: o.steps.length - o.missed,
+    }));
+  }
 
   /** The author's mark when it names something that is there. */
   function validMark(m: FinalMark | null): FinalMark | null {
@@ -798,6 +841,20 @@ function actionCount(n: { actions: number; clicks: number }): string {
   return `${n.actions} ${plural(n.actions, ["действие", "действия", "действий"])}`;
 }
 
+/** «Сцены 003», «сцены «Карточка»»: the scene a Tab order belongs to. */
+function ofScene(name: string): string {
+  const m = /^Сцена (\d+)$/.exec(name);
+  return m ? `«Сцены ${m[1]}»` : `сцены «${name}»`;
+}
+
+/** «порядок обхода «Сцены 003» по Tab: найдены 2 нажатия из 3 — проверьте его после импорта» (cards 19.9, 19.61). */
+function focusText(f: PlannedFocus, scene: string): string {
+  const found = `${plural(f.found, ["найдено", "найдены", "найдено"])} ${f.found} `
+    + `${plural(f.found, ["нажатие", "нажатия", "нажатий"])} из ${f.presses}`;
+  const check = f.found > 0 && f.found < f.presses ? " — проверьте его после импорта" : "";
+  return `порядок обхода ${ofScene(scene)} по Tab: ${found}${check}`;
+}
+
 /** «кадры 3, 4, 5 — кандидаты элементов, в сценарий не попадут» (card 19.60). */
 function elementCandidatesText(frames: readonly number[]): string {
   const many = frames.length > 1;
@@ -831,7 +888,8 @@ export function summaryLines(plan: ImportPlan, folder: string): string[] {
   const gallery = c.scenes + c.layers + c.scrolls > 0 ? `кадры лягут в папку галереи „${folder}“`
     : "в галерею кадры не ложатся: ни один не использован в сцене";
   const unused = c.elementCandidates.length ? ` · ${elementCandidatesText(c.elementCandidates)}` : "";
-  const lines = [`Будет создано: ${created.join(", ")}${unused} · ${gallery}`];
+  const tabs = plan.focus.map((f) => ` · ${focusText(f, plan.sceneName(f.scene))}`).join("");
+  const lines = [`Будет создано: ${created.join(", ")}${unused}${tabs} · ${gallery}`];
 
   const parts: string[] = [];
   // The rule is named when it cut more than the final scene itself (card 19.33); else the final speaks for itself.
@@ -912,8 +970,10 @@ export function reportLines(input: ReportInput): string[] {
       lines.push(`${actionName(n.event)} на пропущенном кадре ${n.frame}: не импортируется`);
     }
     else if (n.kind === "keys-no-place") {
-      const why = n.tab ? "порядок обхода не импортируется" : "экран не изменился, сочетание не импортируется";
-      lines.push(`${n.keys} × ${n.count} ${onScene(plan.sceneName(n.scene))}: ${why}`);
+      // Tab is reported by the order of its scene below (task Р30).
+      if (n.tab) continue;
+      lines.push(`${n.keys} × ${n.count} ${onScene(plan.sceneName(n.scene))}: экран не изменился, сочетание `
+        + "не импортируется");
     } else if (n.kind === "text-no-place") {
       const frame = passage.visits.find((v) => v.events.includes(n.event))?.frame;
       const where = frame !== undefined ? `Кадр ${frame} — з` : "З";
@@ -921,6 +981,14 @@ export function reportLines(input: ReportInput): string[] {
     } else {
       lines.push(`После ввода в «${fieldName(n.field)}» — автодополнение, выбор из него не импортируется`);
     }
+  }
+  // A Tab order with presses not found (card 19.61): what is written and what the author checks.
+  for (const f of plan.focus) {
+    if (f.found === f.presses) continue;
+    const head = `Tab × ${f.presses} ${onScene(plan.sceneName(f.scene))}: `;
+    lines.push(f.found === 0 ? `${head}порядок обхода не найден, сцена обходится в порядке по умолчанию`
+      : `${head}порядок обхода найден по ${f.found} ${plural(f.found, ["нажатию", "нажатиям", "нажатиям"])} из `
+        + `${f.presses}, остальные места сцены стоят за найденными — проверьте «Порядок обхода»`);
   }
   for (const n of plan.notes) {
     if (n.kind === "after-final") lines.push(`После финала: ${actionCount(n)}`);

@@ -36,6 +36,8 @@
  *   series kept, the typed string with `--text` as its right value; the places the author drew are new fields too. Text
  *   typed into a field of a scene of the scenario is that field: no new field, a milestone on it (Р20).
  * - **Transitions by time** (decision 18): «Перейти» with the delay on entry to the scene before.
+ * - **Tab order** (task Р30, cards 19.9, 19.61): a scene with a press of Tab found gets `focus.order` — the places the
+ *   presses reached in their order, then the other places of the scene in the order it had, written or derived.
  * - **Start, final, goal** (decisions 11, 12): on a new scenario the start of the device, the operation named after the
  *   final scene with «Завершить прогон» on entry to it, the goal check «операция выполнена» and a check per field with
  *   a right value, not critical, weight 1.
@@ -56,6 +58,7 @@ import type {
   Branch, Effect, FieldDef, KeyBinding, Milestone, Reactions, Route, RouteLink, Scenario, Scene, SceneElement, Variant,
   Zone,
 } from "@shared/sim/contract";
+import { focusOrder } from "@shared/sim/focus";
 import { DEFAULT_SCALE } from "@shared/sim/presets";
 import { BACKGROUND_ELEMENT_ID } from "../document/commands";
 import { allSceneIds, maxSerial, nextMediaId, suffixedId } from "../document/ids";
@@ -64,6 +67,7 @@ import { fitFrame } from "../media/replace";
 import { tileName } from "../media/slice";
 import { buttonAround, type Outcome } from "./actions";
 import type { Rect } from "./compare";
+import type { FocusTarget } from "./focus-walk";
 import { placeSurface } from "./import-fragment";
 import { templateNumber } from "./names";
 import { stageField } from "./import-parts";
@@ -459,6 +463,7 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
   const nextZone = () => `zone-${++zoneSerial.n}`;
   const clickNo = clickNumbers(model);
   const eventZone = new Map<number, { scene: string; zone: string }>();
+  const zoneOfDraft = new Map<number, { scene: string; zone: string }>();
   const mixed: ApplyResult["mixed"] = [];
   const addZone = (at: { device: string; id: string }, zone: Zone) => {
     const sc = editable(at);
@@ -517,6 +522,7 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
       ...(lead.action !== "click" ? { action: lead.action } : {}), ...(at.element ? { element: at.element } : {}),
       ...react(last.outcome, last.visit, at) };
     addZone(at, zone);
+    zoneOfDraft.set(zi, { scene: at.id, zone: id });
     if (new Set(targets).size > 1 && to) mixed.push({ device: at.device, scene: at.id, zone: id, to });
     for (const c of own) eventZone.set(c.event, { scene: at.id, zone: id });
     if (!fitted && !session.confirmed.has(key)) {
@@ -641,6 +647,34 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
       const def = newField(`Поле ${addedNo}`, null);
       sc.fields = [...(sc.fields ?? []), { field: def.id, ...rect, ...(at.element ? { element: at.element } : {}) }];
     }
+  }
+
+  /** `zone:<id>` or `field:<field>` of a place of the Tab order when it was made on the scene, else null. */
+  const focusTarget = (t: FocusTarget, scene: string): string | null => {
+    if (t.kind === "scenario-zone") return `zone:${t.id}`;
+    if (t.kind === "scenario-field") return `field:${t.id}`;
+    if (t.kind === "zone") {
+      const theirs = actions.zones[t.index].scenario;
+      const made = zoneOfDraft.get(t.index);
+      return theirs ? `zone:${theirs.id}` : made?.scene === scene ? `zone:${made.zone}` : null;
+    }
+    const made = fieldOf.get(t.index);
+    return made?.scene === scene ? `field:${made.field.id}` : null;
+  };
+  // The Tab order of a scene (task Р30, cards 19.9 and 19.61): the places the presses found, then the other places of
+  // the scene in the order it had — written or derived — so no place drops out of the walk.
+  for (const f of plan.focus) {
+    const at = sceneOfRef(f.scene);
+    if (!at) continue;
+    const chain: string[] = [];
+    for (const t of f.order) {
+      const target = focusTarget(t, at.id);
+      if (target && !chain.includes(target)) chain.push(target);
+    }
+    if (!chain.length) continue;
+    const sc = editable(at);
+    const rest = focusOrder(sc).filter((x) => !chain.includes(x));
+    sc.focus = { ...sc.focus, order: [...chain, ...rest] };
   }
 
   // Transitions by time.

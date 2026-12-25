@@ -9,6 +9,8 @@
  *   scene, «Кадр N» with the tag «Кандидат». An element made of a fragment holds its own candidates the same way: the
  *   frames of its window open over the same scene (card 19.60). A return is no row: the row of its scene or element
  *   carries «посещений N».
+ * - **Tab** (task Р30, cards 19.9, 19.61): the line of a press of Tab names where the focus went, «Поле 1» → «Поле
+ *   2», or why that is not known.
  * - **«Посещения».** Every visit of the scene of the row, or of its element, in the order of the pass: time, «сцена»,
  *   «возврат» or «кандидат · кадр N», what was done; the selected visit opens its events and what each becomes.
  * - **Scene block.** Which frame gives the image of the scene and what tells the selected frame from it; «Использовать
@@ -18,6 +20,7 @@
  */
 import { BUTTON, type Outcome } from "./actions";
 import { difference, type Difference, type Rect } from "./compare";
+import type { FocusReason, FocusStep, FocusTarget } from "./focus-walk";
 import type { ImportModel, ImportSession } from "./import-session";
 import { blocksOf, frameRow, nameOfKey } from "./import-session";
 import { nameOrTemplate, titleHints } from "./names";
@@ -730,6 +733,49 @@ export interface EventLine {
   becomes: string;
 }
 
+/** Why a press of Tab gave no step of the order (card 19.61). */
+const TAB_MISS: Record<Exclude<FocusReason, "found">, string> = {
+  unknown: "рамка ушла на место, где не кликали и не вводили, его нет среди мест сцены",
+  ambiguous: "изменилось несколько мест сцены, куда ушёл фокус — не ясно",
+  screen: "изменился почти весь кадр, куда ушёл фокус — не видно",
+  unchanged: "кадр после нажатия тот же, куда ушёл фокус — не видно",
+};
+
+/**
+ * The step of the Tab order a press gave, as the line of the press says it (cards 19.9, 19.61): «порядок обхода:
+ * «Поле 1» → «Поле 2»», or why it was not found.
+ *
+ * @param m - The model.
+ * @param plan - The plan.
+ * @param s - The press.
+ * @returns The text.
+ */
+export function tabStep(m: ImportModel, plan: ImportPlan, s: FocusStep): string {
+  if (!s.to) return `шаг порядка обхода не найден: ${TAB_MISS[s.reason as Exclude<FocusReason, "found">]}`;
+  const to = focusName(m, plan, s.to);
+  return s.from ? `порядок обхода: ${focusName(m, plan, s.from)} → ${to}` : `порядок обхода: фокус на ${to}`;
+}
+
+/** The name of a place of the Tab order: «Поле 1», зона 2, «Сохранить» of the scenario. */
+function focusName(m: ImportModel, plan: ImportPlan, t: FocusTarget): string {
+  const { actions, existing } = m.analysis;
+  if (t.kind === "field") {
+    return `«${plan.fields.find((x) => x.index === t.index)?.name ?? actions.fields[t.index]?.scenario?.name
+      ?? `Поле ${t.index + 1}`}»`;
+  }
+  if (t.kind === "zone") {
+    const z = actions.zones[t.index];
+    if (z?.scenario) return `«${z.scenario.name}»`;
+    const kept = plan.zones.indexOf(t.index);
+    return `зона ${(kept >= 0 ? kept : t.index) + 1}`;
+  }
+  const scenes = existing ?? [];
+  const name = t.kind === "scenario-zone"
+    ? scenes.flatMap((x) => x.zones ?? []).find((z) => z.id === t.id)?.name
+    : scenes.flatMap((x) => x.fields ?? []).find((f) => f.id === t.id)?.name;
+  return `«${name ?? t.id}»`;
+}
+
 /** Ordinals of the milestones of one zone. */
 const ORDINAL = ["первая", "вторая", "третья", "четвёртая", "пятая", "шестая", "седьмая", "восьмая", "девятая"];
 
@@ -839,11 +885,12 @@ export function eventLines(m: ImportModel, plan: ImportPlan, v: Visit): EventLin
       const what = `Клавиша ${e.keys}, ${t}`;
       if (after) { out.push({ icon: "keyboard", what, becomes: late }); continue; }
       const k = actions.keys.find((x) => x.event === i);
+      const tab = actions.focus.steps.find((s) => s.event === i);
       const becomes = k
         ? `сочетание ${k.keys}${k.visible !== null ? ` · условие: виден «${elName(k.visible)}»` : ""}`
           + ` · ${act(k.outcome)}${milestone(i)}`
-        : e.keys === "Tab"
-          ? "экран не сменился, сдвинулась только рамка фокуса: сочетания и вехи нет · порядок обхода не импортируется"
+        : tab
+          ? `экран не сменился, сдвинулась только рамка фокуса: сочетания и вехи нет · ${tabStep(m, plan, tab)}`
           : "экран не сменился: сочетания и вехи нет";
       out.push({ icon: "keyboard", what, becomes });
     } else if (e.type === "text") {
