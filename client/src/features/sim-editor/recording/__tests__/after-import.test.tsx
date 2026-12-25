@@ -104,7 +104,7 @@ describe("отчёт над холстом", () => {
       { text: "Кадр 2 сжат с потерями",
         detail: "PNG 2,3 МБ тяжелее 2 МБ и в WebP без потерь · загружен WebP качества 90, 614 КБ" },
       { text: "Кадр 9 не загружен", detail: "Шире 3840 px · его сцены не созданы" },
-      { text: "Кадры 7, 10 и 11 — кандидаты на замену", detail: "в сценах не использованы" },
+      { text: "Кадры 10 и 11 — кандидаты на замену", detail: "в сценах не использованы" },
     ]);
     expect(rep.lines.map((l) => l.text)).toContain("После финала: 1 клик");
   });
@@ -188,7 +188,14 @@ describe("отчёт над холстом", () => {
       desc: "Рамка и изображение совпали со скрытым элементом сцены: нового элемента нет, кадр не загружается. "
         + "Клик 2, показавший его, — веха маршрута" });
     expect(layerFields(model, plan, 2)).toBeNull();
-    const rows = treeRows(model, initialSession(firstRow(model)), plan).flatMap((t) => [t, ...t.kids]);
+    // Rows of the scenes already there nest under those scenes (card 19.42), as the rows of new scenes do.
+    const tops = treeRows(model, initialSession(firstRow(model)), plan);
+    expect(tops.every((t) => t.key.startsWith("existing:"))).toBe(true);
+    const owner = tops.find((t) => t.kids.some((k) => k.key === "element:5"))!;
+    expect(owner.key).toBe(`existing:${host}`);
+    expect(owner.kids.find((k) => k.key === "element:5")?.fixed)
+      .toBe(`element-002 — сцены сценария «Сцена 002»: строка стоит под ней`);
+    const rows = tops.flatMap((t) => [t, ...t.kids]);
     expect(rows.find((x) => x.key === "element:5")?.status[0]).toEqual({ text: "в сценарии", tone: "neutral" });
     const layer = plan.elements.find((e) => e.existing)!;
     expect(layer.name).toBe(layer.existing);

@@ -163,7 +163,7 @@ describe("фрагмент в окне", () => {
 
   it("«Вырезать элемент» у кандидата: роль сменила кнопка", async () => {
     render(<ImportWindow file="main.skrec" analysis={analysis} onClose={() => {}} />);
-    fireEvent.click(row("frame:7"));
+    fireEvent.click(row("frame:10"));
     fireEvent.click(screen.getByRole("button", { name: "Вырезать элемент" }));
     expect(await screen.findByText("Роль сменила кнопка «Вырезать элемент»; вернуть кадр в кандидаты — роль "
       + "«Кандидат на замену» или Ctrl+Z")).toBeTruthy();

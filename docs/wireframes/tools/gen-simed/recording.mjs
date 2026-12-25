@@ -725,7 +725,7 @@ export function baseSelect(n, o) {
  * @param {{events?: object[]}} f row
  * @returns {string}
  */
-const doneOn = (f) => (f.events ?? []).map((e) => (e.k === 'click' ? `клик ${e.label}` : e.k === 'key' ? `клавиша ${e.keys}` : e.k === 'wheel' ? 'колесо' : e.k === 'text' ? 'ввод текста' : '')).filter(Boolean).join(', ') || 'без действий';
+const doneOn = (f) => (f.events ?? []).map((e) => (e.k === 'click' ? 'клик' : e.k === 'key' ? `клавиша ${e.keys}` : e.k === 'wheel' ? 'колесо' : e.k === 'text' ? 'ввод текста' : '')).filter(Boolean).join(', ') || 'без действий';
 
 /** Marks of the two parts of the scene block in the properties: the window gives each its own place in the column. */
 const PART = { visits: '<!--rec-visits-->', scene: '<!--rec-scene-->', end: '<!--/rec-block-->' };

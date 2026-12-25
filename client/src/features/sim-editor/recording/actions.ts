@@ -161,8 +161,11 @@ export interface Actions {
   fields: FieldDraft[];
   steps: Step[];
   notes: ActionNote[];
-  /** Frames that only show typing or an autocompletion: they serve the field and do not go into the scenario. */
-  absorbed: Map<number, "typing" | "suggest">;
+  /**
+   * Frames that only show typing, an autocompletion or a moved focus ring: they serve the field and do not go into the
+   * scenario. `focus` — the frame a focus click or a Tab with no outcome opened on the same screen (card 19.9).
+   */
+  absorbed: Map<number, "typing" | "suggest" | "focus">;
   /** The Tab presses with no outcome matched to the places of their scenes (`./focus-walk`, task Р30). */
   focus: FocusWalk;
 }
@@ -280,6 +283,7 @@ export async function draftActions(input: ActionsInput): Promise<Actions> {
   out.notes.push(...quietNotes(quiet));
   out.steps.sort((a, b) => rec.events[a.event].t - rec.events[b.event].t || a.event - b.event);
   out.focus = await walkFocus({ rec, passage, roles, actions: out, pixels: input.pixels, existing: input.existing });
+  absorbFocus(out, passage);
   return out;
 }
 
@@ -652,6 +656,25 @@ async function fieldOf(
   const shows = afterRole?.kind === "candidate" || (afterRole?.kind === "fragment" && afterRole.element !== undefined);
   const typing = suggestFrame === afterId || !shows ? [] : [afterId];
   return { draft, suggestClick, suggestFrame, typing };
+}
+
+/**
+ * Marks the frames that only moved the focus ring (card 19.9): the frame a focus click opened, and the frame a Tab with
+ * no outcome opened, unless the whole screen changed after it. Such a frame is the same screen as its scene: it is no
+ * candidate in the list, its visit belongs to the scene.
+ *
+ * @param out - The drafts, `fields` and `focus` filled; `absorbed` gets the frames.
+ * @param passage - The pass.
+ */
+function absorbFocus(out: Actions, passage: Passage): void {
+  const opened = (event: number) => passage.visits.find((v) => v.first && v.cause.kind === "action"
+    && v.cause.event === event);
+  const mark = (event: number | null) => {
+    const v = event === null ? undefined : opened(event);
+    if (v && !out.absorbed.has(v.frame)) out.absorbed.set(v.frame, "focus");
+  };
+  for (const f of out.fields) mark(f.focus);
+  for (const s of out.focus.steps) if (s.reason !== "screen") mark(s.event);
 }
 
 /**

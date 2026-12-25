@@ -10,6 +10,7 @@
 import type { Scenario } from "@shared/sim/contract";
 import type { ApplyResult } from "./import-apply";
 import type { ImportModel } from "./import-session";
+import { quietFrame } from "./import-rows";
 import { seriesProblems, seriesStitches } from "./import-scroll";
 import { uploadName, weight, type UploadState } from "./import-upload";
 import { plural, reportLines, type ImportPlan } from "./plan";
@@ -95,7 +96,8 @@ export function importReport(input: ImportReportInput): ImportReport {
   }
   const used = new Set(plan.scenes.map((x) => x.image));
   const candidates = [...model.analysis.roles.roles]
-    .filter(([f, r]) => r.kind === "candidate" && !used.has(f)).map(([f]) => f).sort((a, b) => a - b);
+    .filter(([f, r]) => r.kind === "candidate" && !used.has(f) && !quietFrame(model, f)).map(([f]) => f)
+    .sort((a, b) => a - b);
   if (candidates.length) {
     const one = candidates.length === 1;
     // Into the scenario (card 19.53) a candidate stands for a scene of the scenario, whose image stays.

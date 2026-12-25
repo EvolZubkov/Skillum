@@ -8,11 +8,14 @@
  *   hang its elements (a fragment over it, a wheel series begun on it) and its candidates — the other frames of the
  *   scene, «Кадр N» with the tag «Кандидат». An element made of a fragment holds its own candidates the same way: the
  *   frames of its window open over the same scene (card 19.60). A return is no row: the row of its scene or element
- *   carries «посещений N».
+ *   carries «посещений N». A frame that only shows typing or a moved focus ring is the same screen as its scene and
+ *   no candidate row (card 19.9). On an import into a scenario the candidates and the elements of a scene of the
+ *   scenario hang under its row, as under a scene of the recording (card 19.42).
  * - **Tab** (task Р30, cards 19.9, 19.61): the line of a press of Tab names where the focus went, «Поле 1» → «Поле
  *   2», or why that is not known.
  * - **«Посещения».** Every visit of the scene of the row, or of its element, in the order of the pass: time, «сцена»,
- *   «возврат» or «кандидат · кадр N», what was done; the selected visit opens its events and what each becomes.
+ *   «возврат» or «кандидат · кадр N», what was done; the selected visit opens its events and what each becomes. A visit
+ *   on a quiet frame joins the visit right before it, or is a return to the image of the scene.
  * - **Scene block.** Which frame gives the image of the scene and what tells the selected frame from it; «Использовать
  *   в сцене» and «Вырезать элемент» at a candidate.
  * - **Roles.** The options of the role select with what each gives, and why one is unavailable; the scenes a candidate
@@ -184,14 +187,58 @@ function elementFrame(m: ImportModel, key: string): number {
 }
 
 /**
+ * Whether a frame is the same screen as its scene (card 19.9): it only shows typing or a moved focus ring, so it is no
+ * candidate row, its visits are the scene's and it shows the scene's image.
+ *
+ * @param m - The model.
+ * @param frame - The frame.
+ * @returns `true` — the frame is quiet.
+ */
+export function quietFrame(m: ImportModel, frame: number): boolean {
+  const k = m.analysis.actions.absorbed.get(frame);
+  if (k !== "typing" && k !== "focus") return false;
+  const r = m.analysis.roles.roles.get(frame);
+  return r?.kind === "candidate" && r.scene.kind === "new" && m.analysis.roles.scenes[r.scene.index]?.image !== frame;
+}
+
+/** A visit as «Посещения» show it: the visits on quiet frames right after it joined in (card 19.9). */
+export type ShownVisit = Visit & {
+  /** The indices of the visits of the pass it stands for, its own first. */
+  merged?: number[];
+};
+
+/**
  * The visits a row stands for: of its scene (a scene row and its candidates), of its frame, of the frames of its
- * series.
+ * series. On a scene a visit on a quiet frame ({@link quietFrame}) joins the visit right before it; one that comes
+ * after another screen is a return to the scene's image.
  *
  * @param m - The model.
  * @param key - The stable key.
  * @returns The visits in the order of the pass.
  */
-export function visitsOf(m: ImportModel, key: string): Visit[] {
+export function visitsOf(m: ImportModel, key: string): ShownVisit[] {
+  const raw = passVisitsOf(m, key);
+  const sc = sceneOfKey(m, key);
+  if (!sc) return raw;
+  const out: ShownVisit[] = [];
+  for (const v of raw) {
+    const prev = out[out.length - 1];
+    const quiet = quietFrame(m, v.frame);
+    const last = prev ? (prev.merged ?? [prev.index])[(prev.merged ?? [prev.index]).length - 1] : -2;
+    if (quiet && prev && last === v.index - 1) {
+      out[out.length - 1] = { ...prev, events: [...prev.events, ...v.events],
+        merged: [...(prev.merged ?? [prev.index]), v.index] };
+    } else if (quiet) {
+      out.push({ ...v, frame: sc.image, first: false, merged: [v.index] });
+    } else {
+      out.push(v);
+    }
+  }
+  return out;
+}
+
+/** The visits of the pass a row stands for, one a visit of a frame. */
+function passVisitsOf(m: ImportModel, key: string): Visit[] {
   const { passage } = m.analysis;
   const [kind, id] = splitKey(key);
   if (kind === "visit") return passage.visits.filter((v) => v.index === Number(id));
@@ -249,7 +296,7 @@ export function frameOfKey(m: ImportModel, key: string): number {
 export function selectedVisit(m: ImportModel, s: Pick<ImportSession, "visit">, key: string): Visit | null {
   const visits = visitsOf(m, key);
   if (s.visit !== null) {
-    const v = visits.find((x) => x.index === s.visit);
+    const v = visits.find((x) => x.index === s.visit || x.merged?.includes(s.visit!));
     if (v && rowOfVisit(m, key, v) === key) return v;
   }
   const frame = frameOfKey(m, key);
@@ -316,9 +363,9 @@ export function treeRows(
     const sc = sceneOfKey(m, key)!;
     const ref: SceneRef = { kind: "new", index: sc.index };
     const visits = visitsOf(m, key);
-    const many = sc.frames.length > 1;
+    const many = sc.frames.some((x) => x !== sc.image && !quietFrame(m, x));
     const kids = elements.map(element);
-    for (const f of sc.frames.filter((x) => x !== sc.image)) {
+    for (const f of sc.frames.filter((x) => x !== sc.image && !quietFrame(m, x))) {
       const k = `frame:${f}`;
       const fixed = `Кадр ${f} — кандидат сцены «${plan.sceneName(ref)}»: он стоит после неё`;
       const row: TreeRow = { ...base(k), role: "candidate", name: `Кадр ${f}`, files: at(f), frame: f, scene: key,
@@ -354,8 +401,8 @@ export function treeRows(
       frame, visits: count > 1 ? count : 0 };
   };
 
-  const tops = blocksOf(m, s.order)
-    .map((b) => (b.top.startsWith("scene@") ? sceneRow(b.top, b.elements) : plain(b.top)));
+  const tops = nestExisting(m, blocksOf(m, s.order)
+    .map((b) => (b.top.startsWith("scene@") ? sceneRow(b.top, b.elements) : plain(b.top))));
   // A visit the author made the final is a scene of its own (card 19.34): a row at its place in the pass.
   const fin = plan.final;
   if (fin && fin.source === "author" && fin.of !== null) {
@@ -379,10 +426,49 @@ export function treeRows(
   for (const p of m.analysis.passage.pauses) {
     const v = m.analysis.passage.visits[p.afterVisit];
     if (!v) continue;
-    const top = tops.find((t) => [t, ...t.kids].some((r) => visitsOf(m, r.key).some((x) => x.index === v.index)));
+    const top = tops.find((t) => [t, ...t.kids].some((r) => passVisitsOf(m, r.key).some((x) => x.index === v.index)));
     top?.pauses.push(pauseText(p));
   }
   return tops;
+}
+
+/**
+ * The scene of the scenario a top row belongs to on an import into it (card 19.42): a candidate of it, a fragment over
+ * it, a wheel series begun on a candidate of it.
+ *
+ * @param m - The model.
+ * @param key - The stable key of the row.
+ * @returns The key of the scene of the scenario, or null.
+ */
+function existingOwner(m: ImportModel, key: string): string | null {
+  const { roles } = m.analysis;
+  const [kind, id] = splitKey(key);
+  const frame = kind === "series" ? roles.series[Number(id)]?.start : kind === "frame" || kind === "element"
+    ? Number(id) : undefined;
+  const r = frame === undefined ? undefined : roles.roles.get(frame);
+  return r && (r.kind === "candidate" || r.kind === "fragment") && r.scene.kind === "existing" ? r.scene.key : null;
+}
+
+/**
+ * The rows of an import into a scenario under the scenes of the scenario they belong to (card 19.42), as the
+ * candidates and the elements of a scene of the recording stand under it. A row whose scene has no row stays on top.
+ *
+ * @param m - The model.
+ * @param tops - The top rows in the order of the list.
+ * @returns The top rows.
+ */
+function nestExisting(m: ImportModel, tops: TreeRow[]): TreeRow[] {
+  const parents = new Map(tops.filter((t) => t.role === "existing").map((t) => [splitKey(t.key)[1], t]));
+  if (!parents.size) return tops;
+  return tops.filter((t) => {
+    const owner = t.role === "existing" ? null : existingOwner(m, t.key);
+    const parent = owner === null ? undefined : parents.get(owner);
+    if (!parent) return true;
+    parent.kids.push({ ...t, scene: parent.key,
+      fixed: `${t.name} — сцены сценария «${parent.name}»: строка стоит под ней` });
+    parent.scene = parent.key;
+    return false;
+  });
 }
 
 /** The keys of the blocks and of their candidates in the order of the list. */
@@ -396,7 +482,7 @@ function flatKeys(m: ImportModel, order: readonly string[] | null): string[] {
     out.push(b.top, ...candidates(b.top));
     for (const e of b.elements) out.push(e, ...candidates(e));
     const sc = b.top.startsWith("scene@") ? sceneOfKey(m, b.top) : null;
-    if (sc) out.push(...sc.frames.filter((f) => f !== sc.image).map((f) => `frame:${f}`));
+    if (sc) out.push(...sc.frames.filter((f) => f !== sc.image && !quietFrame(m, f)).map((f) => `frame:${f}`));
   }
   return out;
 }
@@ -448,6 +534,7 @@ export function rowViews(
 export function roleCounts(m: ImportModel): { role: RowRole; count: number }[] {
   const by = new Map<RowRole, number>();
   for (const frame of m.analysis.roles.roles.keys()) {
+    if (quietFrame(m, frame)) continue;
     const k = kindOf(m, frame);
     by.set(k, (by.get(k) ?? 0) + 1);
   }
@@ -984,7 +1071,7 @@ export function sceneBlock(m: ImportModel, key: string, frame: number): SceneBlo
   const of = el ? "element" : "scene";
   const f = m.analysis.rec.frames.find((x) => x.id === sc.image);
   const title = `${of === "element" ? "В элементе" : "В сцене"} — кадр ${sc.image} · ${clock(f?.t ?? 0)}`;
-  const candidates = sc.frames.filter((x) => x !== sc.image);
+  const candidates = sc.frames.filter((x) => x !== sc.image && !quietFrame(m, x));
   const tip = of === "element" ? `Кадр ${frame} станет изображением элемента, кадр ${sc.image} — кандидатом`
     : `Кадр ${frame} станет кадром сцены, кадр ${sc.image} — кандидатом · или часть кадра станет элементом сцены`;
   const canCrop = m.analysis.roles.roles.get(frame)?.kind === "candidate";
@@ -1102,7 +1189,9 @@ export function roleSelect(m: ImportModel, base: ImportModel, key: string): Role
   }
   const sc = sceneOfKey(m, key);
   const frame = kind === "scene" ? sc!.first : Number(id);
-  const value = kindOf(m, frame);
+  // A scene row stands for the scene even when another frame is used in it (card 19.22): its first frame has a row
+  // of its own as a candidate.
+  const value = kind === "scene" ? "scene" : kindOf(m, frame);
   const wasScroll = base.analysis.roles.roles.get(frame)?.kind === "scroll";
   const off: Partial<Record<RoleKind, string>> = wasScroll ? {} : { scroll: noSeries };
   const earlier = earlierScenes(m, frame);
@@ -1115,8 +1204,7 @@ export function roleSelect(m: ImportModel, base: ImportModel, key: string): Role
     if (frame === sc.first) {
       off.candidate = busy;
       off.fragment = busy;
-      if (frame === sc.image) off.skip = busy;
-      if (value === "candidate") off.scene = "Кадр начинает сцену: верните его в сцену — «Использовать в сцене»";
+      if (frame === sc.image || kind === "scene") off.skip = busy;
     }
   }
   return options(value, off, [frame]);
@@ -1448,7 +1536,9 @@ export function finalView(
   if (fin && fin.source === "author" && row.final) {
     field = { text: "Эта сцена · «Завершить прогон» на входе", own: true,
       desc: row.role === "visit" ? `${back}, посещение снова станет возвратом` : back };
-  } else if (fin && v && !v.first && row.role !== "visit" && plan.visitScene[v.index]) {
+  } else if (fin && v && !v.first && row.role !== "visit" && plan.visitScene[v.index]
+    && !plan.visitScene.some((ref, i) => ref && i > v.index)) {
+    // Only a return the pass ends on (card 19.33): a return in the middle has nothing to do with the final.
     const name = plan.sceneName(fin.scene);
     field = { own: false,
       text: fin.source === "rule" ? `«${name}» — последняя новая сцена записи` : `«${name}» — отмечен автором`,
@@ -1481,15 +1571,18 @@ export function visitScene(
   row: RowView,
 ): { title: string; text: string; desc: string } | null {
   if (row.role !== "visit") return null;
-  const { passage, rec } = m.analysis;
-  const first = passage.visits.find((x) => x.frame === row.frame && x.first);
-  const ref = first ? plan.visitScene[first.index] : null;
+  const { passage, rec, roles } = m.analysis;
+  const v = passage.visits[Number(splitKey(row.key)[1])];
+  // The scene the visit showed before it was made the final: the plan names the visit by its own scene now.
+  const ref = v ? roles.visitScene[v.index] : null;
   const name = ref ? plan.sceneName(ref) : `Кадр ${row.frame}`;
   const file = fileName(rec.frames.find((f) => f.id === row.frame)?.file ?? "");
+  const own = v?.first && roles.roles.get(v.frame)?.kind === "candidate";
   return {
     title: `Кадр ${row.frame} · своя сцена`,
-    text: `Новая сцена из возврата на «${name}»`,
-    desc: `Изображение то же, что у сцены «${name}»: файл в галерее один${file ? `, кадр ${file}` : ""}`,
+    text: own ? `Новая сцена из кандидата сцены «${name}»` : `Новая сцена из возврата на «${name}»`,
+    desc: own ? `Изображение — свой кадр${file ? ` ${file}` : ""}: кандидатом сцены «${name}» он больше не служит`
+      : `Изображение то же, что у сцены «${name}»: файл в галерее один${file ? `, кадр ${file}` : ""}`,
   };
 }
 

@@ -25,7 +25,7 @@ import {
   type ImportModel,
   type ImportSession,
 } from "../import-session";
-import { arrivalField, finalView, flatRows, treeRows, visitsOf } from "../import-rows";
+import { arrivalField, finalView, flatRows, treeRows, visitScene, visitsOf } from "../import-rows";
 import { summaryLines } from "../plan";
 import { ImportWindow } from "../import-window";
 import { decodePng } from "./png";
@@ -56,7 +56,8 @@ describe("модель правки на кадре", () => {
       ["zone@9", "zone", true, 6, "зона 4 · 138 × 26"],
       ["field@7", "field", true, null, "Поле 1 · 198 × 22"],
     ]);
-    expect(points).toHaveLength(1);
+    // The visit of frame 7 (the same screen with typed text) merged into the scene visit: its click is here too.
+    expect(points).toHaveLength(2);
     expect(surfaceOf(m, "element:5")).toBe("element:5");
     expect(surfaceOf(m, "series:0")).toBeNull();
     const zone = objectView(m, s, plan, "zone@9", firstVisit("scene@6"));
@@ -119,6 +120,32 @@ describe("модель правки на кадре", () => {
     expect(fin.field?.desc).toBe("Отмечен автором. Вернуть — финалом снова станет «Сцена 004», посещение снова станет "
       + "возвратом");
     expect(closeText(sessionEdits(s))).toBe("Правки в окне пропадут: финал.");
+  });
+
+  it("поле «Финал» — только на возврате, которым проход кончается (карточка 19.33)", () => {
+    const s = start();
+    const plan = planOf(m, s);
+    const scene = flatRows(treeRows(m, s, plan)).find((r) => r.key === "scene@6")!;
+    const back = visitsOf(m, "scene@6").find((v) => !v.first)!;
+    // The return at 0:10 is in the middle of the pass: the final has nothing to do with it.
+    expect(finalView(m, plan, "Сцена 004", scene, back).field).toBeNull();
+    const last = { ...plan, visitScene: plan.visitScene.map((ref, i) => (i > back.index ? null : ref)) };
+    expect(finalView(m, last, "Сцена 004", scene, back).field).toMatchObject({ own: false,
+      text: "«Сцена 004» — последняя новая сцена записи" });
+  });
+
+  it("своя сцена из посещения называет сцену, на которую вернулись, или ту, чьим кандидатом был кадр", () => {
+    const view = (visit: number) => {
+      const s = sessionReducer(start(), { type: "final", final: { kind: "visit", visit } });
+      const model = { ...m, finalVisit: visit };
+      const plan = planOf(model, s);
+      return visitScene(model, plan, flatRows(treeRows(model, s, plan)).find((r) => r.key === `visit:${visit}`)!);
+    };
+    const back = visitsOf(m, "scene@6").find((v) => !v.first)!;
+    expect(view(back.index)).toMatchObject({ text: "Новая сцена из возврата на «Сцена 003»" });
+    const own = analysis.passage.visits.find((v) => v.first && v.frame === 10)!;
+    expect(view(own.index)).toEqual({ title: "Кадр 10 · своя сцена", text: "Новая сцена из кандидата сцены «Сцена 004»",
+      desc: "Изображение — свой кадр 0010.png: кандидатом сцены «Сцена 004» он больше не служит" });
   });
 
   it("экран сменился сам: «Как пришёл» и метка строки", () => {
@@ -194,7 +221,7 @@ describe("правка на кадре в окне", () => {
     fireEvent.click(screen.getByRole("button", { name: "Сделать финалом" }));
     expect(row("visit:9")).toBeTruthy();
     expect(screen.getByRole("heading", { name: /своя сцена$/ })).toBeTruthy();
-    expect(screen.getByText(/^Новая сцена из возврата на «/)).toBeTruthy();
+    expect(screen.getByText("Новая сцена из возврата на «Сцена 003»")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Вернуть финал по правилу" }));
     expect(document.querySelector('[data-key="visit:9"]')).toBeNull();
     expect(within(document.body).getByText(/финал «Сцена 004»/)).toBeTruthy();

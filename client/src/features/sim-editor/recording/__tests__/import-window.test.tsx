@@ -203,7 +203,6 @@ describe("модель окна импорта", () => {
       ["Элемент 001", "0002.png–0004.png · 0:01–0:03", "scroll"],
       ["Элемент 002", "0005.png · 0:04", "fragment"],
       ["Сцена 003", "0006.png · 0:05", "scene"],
-      ["Кадр 7", "0007.png · 0:07", "candidate"],
       ["Элемент 003", "0008.png · 0:08", "fragment"],
       ["Сцена 004", "0009.png · 0:11", "scene"],
       ["Кадр 10", "0010.png · 0:13", "candidate"],
@@ -211,7 +210,7 @@ describe("модель окна импорта", () => {
     expect(rows.filter((r) => r.start).map((r) => r.name)).toEqual(["Сцена 001"]);
     expect(rows.filter((r) => r.final).map((r) => r.name)).toEqual(["Сцена 004"]);
     expect(roleCounts(m)).toEqual([
-      { role: "scene", count: 4 }, { role: "candidate", count: 3 }, { role: "fragment", count: 2 },
+      { role: "scene", count: 4 }, { role: "candidate", count: 2 }, { role: "fragment", count: 2 },
       { role: "scroll", count: 2 },
     ]);
     expect(windowDesc("main.skrec", analysis.rec)).toBe(
@@ -226,11 +225,11 @@ describe("модель окна импорта", () => {
     expect(tree.map((t) => [t.name, t.kids.map((k) => k.name), t.visits, t.imageMark])).toEqual([
       ["Сцена 001", ["Кадр 11"], 2, true],
       ["Сцена 002", ["Элемент 001", "Элемент 002"], 0, false],
-      ["Сцена 003", ["Кадр 7", "Элемент 003"], 3, true],
+      ["Сцена 003", ["Элемент 003"], 2, false],
       ["Сцена 004", ["Кадр 10"], 2, true],
     ]);
-    expect(tree[2].kids[0].fixed).toBe("Кадр 7 — кандидат сцены «Сцена 003»: он стоит после неё");
-    expect(flatRows(tree, new Set(["scene@6"])).map((r) => r.key)).not.toContain("frame:7");
+    expect(tree[3].kids[0].fixed).toBe("Кадр 10 — кандидат сцены «Сцена 004»: он стоит после неё");
+    expect(flatRows(tree, new Set(["scene@9"])).map((r) => r.key)).not.toContain("frame:10");
   });
 
   it("шапка свойств и поле названия: шаблон, заголовок окна, своё название, повтор", () => {
@@ -239,7 +238,7 @@ describe("модель окна импорта", () => {
     const rows = rowViews(m, s, planOf(m, s));
     const first = rows[0];
     expect(rowHead(m, first, rows, null)).toEqual({
-      path: "Запись › Строка 1 из 10", title: "Кадр 1", meta: "0:00 · старт · 480 × 300",
+      path: "Запись › Строка 1 из 9", title: "Кадр 1", meta: "0:00 · старт · 480 × 300",
       windowTitle: "Заголовок окна: «СЭД · Рабочий стол»",
     });
     expect(nameField(m, s, planOf(m, s), first)).toMatchObject({
@@ -251,7 +250,7 @@ describe("модель окна импорта", () => {
       value: "Сцена 003", own: true, desc: "Своё название · по шаблону — «Сцена 001»",
       taken: "Такое название уже у сцены кадра 6",
     });
-    const candidate = rowViews(m, s, planOf(m, s)).find((r) => r.key === "frame:7")!;
+    const candidate = rowViews(m, s, planOf(m, s)).find((r) => r.key === "frame:10")!;
     expect(nameField(m, s, planOf(m, s), candidate)).toBeNull();
   });
 
@@ -259,9 +258,13 @@ describe("модель окна импорта", () => {
     const m = importModel(analysis);
     const plan = planOf(m, fresh());
     expect(visitLines(m, "scene@6").map((l) => [l.time, l.tag, l.done, l.row])).toEqual([
-      ["0:05", "сцена", "клик, ввод текста", "scene@6"],
-      ["0:07", "кандидат · кадр 7", "клик", "frame:7"],
-      ["0:10", "возврат", "клик", "frame:7"],
+      // Frame 7 only shows the typed text: the same screen, its visit merges into the scene visit (card 19.9).
+      ["0:05", "сцена", "клик, ввод текста, клик", "scene@6"],
+      ["0:10", "возврат", "клик", "scene@6"],
+    ]);
+    expect(visitLines(m, "scene@9").map((l) => [l.time, l.tag, l.done, l.row])).toEqual([
+      ["0:11", "сцена", "без действий", "scene@9"],
+      ["0:13", "кандидат · кадр 10", "клик", "frame:10"],
     ]);
     expect(visitLines(m, "element:8").map((l) => l.tag)).toEqual(["первое", "возврат"]);
     const v = analysis.passage.visits;
@@ -285,30 +288,49 @@ describe("модель окна импорта", () => {
   it("«Использовать в сцене»: кадр меняется местами с кадром сцены, Ctrl+Z возвращает", () => {
     let s = fresh();
     const m0 = importModel(analysis);
-    expect(sceneBlock(m0, "frame:7", 7)).toMatchObject({
-      kind: "candidate", title: "В сцене — кадр 6 · 0:05", canCrop: true,
-      text: "Кадр 7 отличается от него одной областью 128 × 16 px",
-      tip: "Кадр 7 станет кадром сцены, кадр 6 — кандидатом · или часть кадра станет элементом сцены",
+    expect(sceneBlock(m0, "frame:10", 10)).toMatchObject({
+      kind: "candidate", title: "В сцене — кадр 9 · 0:11", canCrop: true,
+      text: "Кадр 10 отличается от него одной областью 144 × 56 px",
+      tip: "Кадр 10 станет кадром сцены, кадр 9 — кандидатом · или часть кадра станет элементом сцены",
     });
     expect(sceneBlock(m0, "scene@2", 2)?.text)
       .toBe("У сцены одно изображение: возвраты показывают тот же экран, выбирать нечего");
-    s = sessionReducer(s, { type: "image", first: 6, frame: 7 });
+    s = sessionReducer(s, { type: "image", first: 9, frame: 10 });
     const m: ImportModel = { analysis: { ...analysis, roles: withImages(analysis.roles, s.images) }, names: m0.names };
     const tree = treeRows(m, s, planOf(m, s));
-    expect([tree[2].name, tree[2].files, tree[2].kids.map((k) => k.name)])
-      .toEqual(["Сцена 003", "0007.png · 0:07", ["Кадр 6", "Элемент 003"]]);
-    expect(sceneBlock(m, "scene@6", 7)).toMatchObject({ kind: "image", text: "Кандидаты на замену: кадр 6" });
-    expect(sceneBlock(m, "frame:6", 6)?.canCrop).toBe(false);
-    expect(planOf(m, s).scenes.find((x) => x.ref.kind === "new" && x.ref.index === 2)?.image).toBe(7);
-    expect(closeText(sessionEdits(s))).toBe("Правки в окне пропадут: кадр сцены кадра 6.");
+    expect([tree[3].name, tree[3].files, tree[3].kids.map((k) => k.name)])
+      .toEqual(["Сцена 004", "0010.png · 0:13", ["Кадр 9"]]);
+    expect(sceneBlock(m, "scene@9", 10)).toMatchObject({ kind: "image", text: "Кандидаты на замену: кадр 9" });
+    expect(sceneBlock(m, "frame:9", 9)?.canCrop).toBe(false);
+    expect(planOf(m, s).scenes.find((x) => x.ref.kind === "new" && x.ref.index === 3)?.image).toBe(10);
+    expect(closeText(sessionEdits(s))).toBe("Правки в окне пропадут: кадр сцены кадра 9.");
     s = sessionReducer(s, { type: "undo" });
     expect(s.images.size).toBe(0);
   });
+
+  it("кадры, где только набран текст или сдвинулась рамка фокуса, — тот же экран, не кандидаты (19.9, 19.61)",
+    async () => {
+      const tab = await analyseRecording({ archive: await archiveOf("tab"), decode });
+      const m = importModel(tab);
+      const s = initialSession(firstRow(m));
+      const plan = planOf(m, s);
+      expect(rowViews(m, s, plan).map((r) => [r.key, r.role])).toEqual([["scene@1", "scene"], ["scene@9", "scene"]]);
+      expect(treeRows(m, s, plan).map((t) => [t.name, t.kids.length, t.visits])).toEqual([
+        ["Сцена 001", 0, 0], ["Сцена 002", 0, 0],
+      ]);
+      expect(visitLines(m, "scene@1").map((l) => [l.tag, l.done])).toEqual([["сцена", "клик, ввод текста, "
+        + "клавиша Tab, ввод текста, клавиша Tab, ввод текста, клавиша Tab, клавиша Enter"]]);
+      expect(roleCounts(m).find((c) => c.role === "candidate")).toBeUndefined();
+    });
 
   it("роли: что недоступно и почему; выбор автора идёт в разбор заново", async () => {
     const m = importModel(analysis);
     const scene = roleSelect(m, m, "scene@6")!;
     expect(scene.value).toBe("scene");
+    // The frame used in the scene keeps the role of the scene, not of the candidate it was (card 19.22).
+    const swapped: ImportModel = { analysis: { ...analysis, roles: withImages(analysis.roles, new Map([[9, 10]])) },
+      names: m.names };
+    expect(roleSelect(swapped, swapped, "scene@9")?.value).toBe("scene");
     expect(scene.options.find((o) => o.value === "candidate")?.disabled)
       .toBe("У сцены есть кандидаты: роль её кадра не меняется, пока они под ней");
     expect(scene.options.find((o) => o.value === "scroll")?.disabled).toBe("Кадр не из серии колеса");
@@ -339,7 +361,7 @@ describe("модель окна импорта", () => {
     const tree = treeRows(m, s, planOf(m, s));
     expect(tree[1].kids.map((k) => [k.name, k.moved])).toEqual([["Элемент 002", true], ["Элемент 001", false]]);
     expect(tree[1].kids[0].passNo).toBe(5);
-    expect(moveRows(m, s, ["frame:7"], -1)).toBeNull();
+    expect(moveRows(m, s, ["frame:10"], -1)).toBeNull();
     const block = dropRows(m, s, ["scene@9"], "scene@1", false)!;
     s = sessionReducer(s, { type: "order", order: block.order, moved: block.moved });
     expect(treeRows(m, s, planOf(m, s)).map((t) => t.name))
@@ -388,9 +410,9 @@ describe("окно «Импорт записи прохода»", () => {
     const d = dialog();
     expect(within(d).getByText("main.skrec · Windows 11, окно «СЭД» · кадров 11 · 0:14 · рекордер 0.2.0")).toBeTruthy();
     expect(within(d).getByText("Устройство: Экран 480 × 300 · сцена 480 × 300")).toBeTruthy();
-    expect(["Новая сцена · 4", "Кандидат · 3", "Фрагмент · 2", "Прокрутка · 2"].every((t) => within(d).queryByText(t)))
+    expect(["Новая сцена · 4", "Кандидат · 2", "Фрагмент · 2", "Прокрутка · 2"].every((t) => within(d).queryByText(t)))
       .toBe(true);
-    expect(within(d).getAllByRole("treeitem")).toHaveLength(10);
+    expect(within(d).getAllByRole("treeitem")).toHaveLength(9);
     expect(within(d).getByRole("heading", { name: "Кадр 1" })).toBeTruthy();
     expect(within(d).getByText("Старт — первая сцена записи")).toBeTruthy();
     expect(within(d).getByText(/^Будет создано: сцен 4, зон 5/)).toBeTruthy();
@@ -434,7 +456,7 @@ describe("окно «Импорт записи прохода»", () => {
     const grid = () => document.querySelector(".tb-simed-recimport__grid")!;
     expect(container).toBeTruthy();
     expect(grid().className).toContain("is-narrow");
-    expect(screen.getByText("Строк 10")).toBeTruthy();
+    expect(screen.getByText("Строк 9")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Развернуть список поверх кадра" }));
     expect(grid().className).toContain("is-overlay");
     fireEvent.keyDown(document.body, { key: "Escape" });
@@ -450,28 +472,33 @@ describe("окно «Импорт записи прохода»", () => {
 
   it("кандидат рядом с кадром сцены, лупа по Z; «Использовать в сцене» выделяет сцену", () => {
     render(<ImportWindow file="main.skrec" analysis={analysis} onClose={() => {}} />);
-    fireEvent.click(row("frame:7"));
-    expect(screen.getByText("Отличается одна область 128 × 16 px")).toBeTruthy();
-    expect(screen.getByText("Пока не использован в сцене, в ней остаётся кадр 6; кадр 7 в сценарий не попадёт"))
+    fireEvent.click(row("frame:10"));
+    expect(screen.getByText("Отличается одна область 144 × 56 px")).toBeTruthy();
+    expect(screen.getByText("Пока не использован в сцене, в ней остаётся кадр 9; кадр 10 в сценарий не попадёт"))
       .toBeTruthy();
-    expect(screen.getByText("Кадр 7 отличается от него одной областью 128 × 16 px")).toBeTruthy();
+    expect(screen.getByText("Кадр 10 отличается от него одной областью 144 × 56 px")).toBeTruthy();
     fireEvent.keyDown(document.body, { key: "z" });
     expect(screen.getByText(/^Лупа × 3 · идёт за мышью/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Использовать в сцене" }));
-    expect(row("scene@6").textContent).toContain("0007.png");
-    expect(row("frame:6")).toBeTruthy();
-    expect(screen.getByText("Кандидаты на замену: кадр 6")).toBeTruthy();
+    // The row is the scene now (card 19.22): its role is the scene's, no field «Сцена» and no «Разбор».
+    expect(document.querySelector('[aria-label="Роль кадра"]')?.textContent).toContain("Новая сцена");
+    expect(document.querySelector('[aria-label="Сцена"]')).toBeNull();
+    expect(screen.queryByText(/^Разбор:/)).toBeNull();
+    expect(row("scene@9").textContent).toContain("0010.png");
+    expect(row("frame:9")).toBeTruthy();
+    expect(screen.getByText("Кандидаты на замену: кадр 9")).toBeTruthy();
     fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
-    expect(row("frame:7")).toBeTruthy();
+    expect(row("frame:10")).toBeTruthy();
   });
 
   it("«Посещения»: клик по возврату выделяет его строку и открывает его события", () => {
     render(<ImportWindow file="main.skrec" analysis={analysis} onClose={() => {}} />);
     fireEvent.click(row("scene@6"));
-    expect(screen.getByText("Посещения · 3")).toBeTruthy();
+    expect(screen.getByText("Посещения · 2")).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button").find((b) => b.textContent?.startsWith("0:10"))!);
-    expect(within(dialog()).getByRole("heading", { name: "Кадр 7 · возврат" })).toBeTruthy();
-    expect(screen.getByText("Возврат на сцену «Сцена 003», кадр 7")).toBeTruthy();
+    // The return landed on frame 7, the scene with typed text: the same screen, shown by the image of the scene.
+    expect(within(dialog()).getByRole("heading", { name: "Кадр 6 · возврат" })).toBeTruthy();
+    expect(screen.getByText("Возврат на сцену «Сцена 003», кадр 6")).toBeTruthy();
     expect(screen.getByText(/^та же рамка, что у клика 6/)).toBeTruthy();
   });
 
@@ -494,7 +521,7 @@ describe("окно «Импорт записи прохода»", () => {
     render(<ImportWindow file="main.skrec" analysis={analysis} onClose={close} />);
     fireEvent.click(row("element:5"), { ctrlKey: true });
     expect(screen.getByText("Выделено строк: 2")).toBeTruthy();
-    expect(screen.getByText("Запись › Строки 1 и 5 из 10")).toBeTruthy();
+    expect(screen.getByText("Запись › Строки 1 и 5 из 9")).toBeTruthy();
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(screen.queryByText("Выделено строк: 2")).toBeNull();
     expect(close).not.toHaveBeenCalled();

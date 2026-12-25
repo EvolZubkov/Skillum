@@ -867,14 +867,16 @@ export function ImportWindow(props: ImportWindowProps) {
     const roles = roleSelect(model, baseModel, current.key);
     const field = nameField(model, session, plan, current);
     const r = model.analysis.roles.roles.get(frameId);
-    const sceneKind = r?.kind === "candidate" || r?.kind === "fragment" ? r.kind : null;
+    // A scene row and a visit made the final stand for a scene: no scene to choose, no difference (cards 19.22, 19.34).
+    const ownScene = current.role === "scene" || current.role === "visit";
+    const sceneKind = !ownScene && (r?.kind === "candidate" || r?.kind === "fragment") ? r.kind : null;
     // A candidate of an element names its element, not a scene (card 19.60).
     const ofElement = !isReturn ? elementSelect(model, plan, frameId) : null;
     const scenes = sceneKind && !isReturn && !ofElement ? sceneSelect(model, plan, frameId, sceneKind) : null;
     const layer = layerFields(model, plan, frameId);
     const sceneDesc = sceneKind === "fragment"
         ? "Фрагмент станет скрытым элементом этой сцены, клик, открывший его, — реакцией «Показать»"
-        : r?.kind === "candidate" ? `Разбор: отличие ${differenceWords(r.difference)}` : null;
+        : !ownScene && r?.kind === "candidate" ? `Разбор: отличие ${differenceWords(r.difference)}` : null;
     const lines = visitLines(model, current.key);
     const events = visit ? eventLines(model, plan, visit) : [];
     const ret = isReturn && visit ? returnRole(model, plan, current, visit) : null;
