@@ -309,6 +309,7 @@ export function ScenarioBankFields({ item, onChange, banks, isLoading, loadError
         <ScenarioRun
           scenario={playing}
           caption="Проверка сценария · результат не сохраняется"
+          resultDialog
           onClose={() => setPlaying(null)}
           closeOnFullscreenExit
         />

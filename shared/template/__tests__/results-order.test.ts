@@ -118,6 +118,7 @@ describe("templateBlockOrder", () => {
       "indicators",
       "topics",
       "breakdown",
+      "simulations",
     ]);
     expect(templateBlockOrder(manifest.resultsBlockOrder, "results.adaptive")).toEqual([
       "topics",

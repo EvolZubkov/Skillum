@@ -49,8 +49,10 @@ var TBRunState = (function () {
   // ровно то, что читает оценка. Ячейка «<исход><доля %>.<промахи>.<запреты>.<значения>.<в сторону>.
   // <ловушки>.<подсказки>.<секунды>», числа в base36: «s64.0.0.1.0.0.0.2g». Протокол сюда не
   // идёт — сотни событий съели бы бюджет suspend_data (PRD-36); он уезжает телеметрией.
-  var SIM_OUTCOMES = { success: 's', partial: 'p', fail: 'f', exited: 'e', timeout: 't' };
-  var SIM_OUTCOME_BY_CODE = { s: 'success', p: 'partial', f: 'fail', e: 'exited', t: 'timeout' };
+  // Шаг П4в (П4в-7): исходы прогона без оценки (П4б) — «финал» и «Я закончил». Без своих кодов такой
+  // прогон после перезагрузки читался пустой ячейкой, то есть вопросом без ответа.
+  var SIM_OUTCOMES = { success: 's', partial: 'p', fail: 'f', exited: 'e', timeout: 't', finale: 'n', declared: 'd' };
+  var SIM_OUTCOME_BY_CODE = { s: 'success', p: 'partial', f: 'fail', e: 'exited', t: 'timeout', n: 'finale', d: 'declared' };
   var SIM_COUNTS = ['misses', 'blocked', 'wrongValues', 'detours', 'traps', 'hints'];
   // Шаг П4: при оценке по осям ячейка получает хвост «:<результат>.<эффективность>.<точность>.<время>» —
   // оси × 10000 в base36 (оси округлены до 0,0001 там, где считаются), около 16 символов. Без осей
@@ -80,6 +82,29 @@ var TBRunState = (function () {
     return axes;
   }
 
+  // Шаг П4в (П4в-7): факты прогона для карточки «Практические задания» — хвост «;<устройство>.<маршрут>.
+  // <цена × 10>.<финал>» после осей. Устройство, маршрут и финал — ПОЗИЦИИ в запечённом сценарии
+  // (`shared/sim/compact`): имя маршрута длиннее всей ячейки. Пустое поле — 0. Ответ без фактов (собранный
+  // до шага, или полный результат без `facts`) хвоста не получает, ячейка прежняя байт в байт.
+  function encodeSimFacts(run) {
+    var f = run.facts;
+    if (!f || typeof f !== 'object') return '';
+    var hasCost = typeof run.cost === 'number' && isFinite(run.cost) && run.cost >= 0;
+    var pos = function (n) { return typeof n === 'number' && n > 0 && isFinite(n) ? b36(Math.round(n)) : ''; };
+    return ';' + [pos(f.device), pos(f.route), hasCost ? b36(Math.round(run.cost * 10)) : '', pos(f.finale)].join('.');
+  }
+
+  function decodeSimFacts(tail, run) {
+    var parts = String(tail).split('.');
+    if (parts.length !== 4) return;
+    var num = function (p) { var n = p === '' ? 0 : unb36(p); return isNaN(n) || n < 0 ? 0 : n; };
+    run.facts = { device: num(parts[0]), route: num(parts[1]), finale: num(parts[3]) };
+    if (parts[2] !== '') {
+      var cost = unb36(parts[2]);
+      if (!isNaN(cost) && cost >= 0) run.cost = cost / 10;
+    }
+  }
+
   function encodeSimAnswer(run) {
     var code = SIM_OUTCOMES[run && run.outcome];
     if (!code) return '';
@@ -88,12 +113,15 @@ var TBRunState = (function () {
     var counts = run.counts || {};
     for (var i = 0; i < SIM_COUNTS.length; i++) parts.push(b36(counts[SIM_COUNTS[i]] || 0));
     parts.push(b36(Math.round((run.durationMs || 0) / 1000)));
-    return parts.join('.') + encodeSimAxes(run.axes);
+    return parts.join('.') + encodeSimAxes(run.axes) + encodeSimFacts(run);
   }
 
   function decodeSimAnswer(cell) {
     var outcome = SIM_OUTCOME_BY_CODE[cell.charAt(0)];
     if (!outcome) return undefined;
+    var semi = cell.indexOf(';');
+    var factsTail = semi >= 0 ? cell.slice(semi + 1) : null;
+    if (semi >= 0) cell = cell.slice(0, semi);
     var colon = cell.indexOf(':');
     var axes = colon >= 0 ? decodeSimAxes(cell.slice(colon + 1)) : undefined;
     if (colon >= 0) cell = cell.slice(0, colon);
@@ -112,6 +140,7 @@ var TBRunState = (function () {
       durationMs: isNaN(seconds) ? 0 : seconds * 1000,
     };
     if (axes) run.axes = axes;
+    if (factsTail !== null) decodeSimFacts(factsTail, run);
     return run;
   }
 
@@ -362,7 +391,53 @@ var TBRunState = (function () {
       bd: packBreakdown(testScope, testData),
       rv: (results.resultComputation && results.resultComputation.values) || {},
       sv: (results.scaleComputation && results.scaleComputation.values) || {},
+      // Шаг П4в (П4в-4): прогоны сценариев этой попытки — для подблока «Практические задания» и блока
+      // отчёта. Повопросные ряды (`d`) хранятся только у лучшей попытки и не всегда, а карточку прогона
+      // экран обязан напечатать и у последней. Нет сценариев — поля нет, сводка прежняя байт в байт.
+      sm: meta.simRuns || undefined,
     };
+  }
+
+  /**
+   * Шаг П4в: прогоны сценариев попытки одной строкой «<раздел>.<вопрос>=<ячейка>|…» в порядке выдачи.
+   * Ячейка — та же, что в ряду ответов (`encodeAnswer`), пустая у невыполненного задания: карточка
+   * «Не выполнено» тоже часть итога.
+   *
+   * @param {object} runtimeState `state` рантайма: выданные вопросы, их позиции и ответы.
+   * @returns {string|undefined} Строка или `undefined`, когда сценариев не выдано.
+   */
+  function packSimRuns(runtimeState) {
+    var fq = (runtimeState && runtimeState.flatQuestions) || [];
+    var positions = (runtimeState && runtimeState.deliveryPositions) || [];
+    var out = [];
+    for (var i = 0; i < fq.length; i++) {
+      var q = fq[i] && fq[i].question;
+      if (!q || q.type !== 'simulation' || !positions[i]) continue;
+      out.push(b36(positions[i].s) + '.' + b36(positions[i].q) + '=' + encodeAnswer((runtimeState.answers || {})[q.id], q));
+    }
+    return out.length ? out.join('|') : undefined;
+  }
+
+  /**
+   * Шаг П4в: строка {@link packSimRuns} обратно — вопросы из TEST_DATA по позиции и их прогоны.
+   *
+   * @returns {Array<{question: object, answer: object|undefined}>}
+   */
+  function unpackSimRuns(row, testData) {
+    if (!row) return [];
+    var sections = (testData && testData.sections) || [];
+    var parts = String(row).split('|');
+    var out = [];
+    for (var i = 0; i < parts.length; i++) {
+      var eq = parts[i].indexOf('=');
+      if (eq < 0) continue;
+      var pos = decodeDelivery(parts[i].slice(0, eq))[0];
+      var section = pos ? sections[pos.s] : null;
+      var question = section && section.questions ? section.questions[pos.q] : null;
+      if (!question || question.type !== 'simulation') continue;
+      out.push({ question: question, answer: decodeAnswer(parts[i].slice(eq + 1), question) });
+    }
+    return out;
   }
 
   /** The stored best summary, whatever format version the state came in. */
@@ -425,6 +500,8 @@ var TBRunState = (function () {
       breakdowns: unpackBd(summary.bd, 'test'),
       resultValues: summary.rv || {}, scaleValues: summary.sv || {},
       formulaErrors: summary.fe || [], scaleErrors: summary.se || [],
+      // Шаг П4в: прогоны сценариев — уже вопросами и ответами; у сводки без них поля нет.
+      simRuns: summary.sm ? unpackSimRuns(summary.sm, testData) : undefined,
       // The rows travel unexpanded: only the LMS interactions builder reads them, and it
       // needs the questions themselves, not this result shape.
       d: summary.d,
@@ -557,6 +634,13 @@ var TBRunState = (function () {
       delete s.currentSession.sh; sacrifices.push('session.shuffle');
     }
     if (fits()) return { state: s, sacrifices: sacrifices };
+    // Шаг П4в: прогоны сценариев сохранённых попыток — экран без них печатает итог без подблока.
+    if ((s.best && s.best.sm) || (s.last && typeof s.last === 'object' && s.last.sm)) {
+      if (s.best) delete s.best.sm;
+      if (s.last && typeof s.last === 'object') delete s.last.sm;
+      sacrifices.push('attempts.simulations');
+    }
+    if (fits()) return { state: s, sacrifices: sacrifices };
     if (s.best) {
       s.best = { n: s.best.n, at: s.best.at, src: s.best.src, pc: s.best.pc, ok: s.best.ok };
       sacrifices.push('best.summary');
@@ -597,6 +681,8 @@ var TBRunState = (function () {
     pickBest: pickBest,
     buildSummary: buildSummary,
     buildDetail: buildDetail,
+    packSimRuns: packSimRuns,
+    unpackSimRuns: unpackSimRuns,
     bestOf: bestOf,
     expandSummary: expandSummary,
     sectionIndexOf: sectionIndexOf,

@@ -32,7 +32,8 @@ import { withResolvedScaleIcons } from "./scale-icons";
 import { parseIndicatorInterpretation, parseScaleInterpretation } from "@shared/scales/interpretation";
 import type { FeedbackBlock } from "@shared/scales/interpretation";
 import type { RenderKind } from "@shared/template/measure-view";
-import type { ResultsBlockSettings } from "@shared/template/results-blocks";
+import type { BlockSetting, ResultsBlockSettings } from "@shared/template/results-blocks";
+import type { SimRunCard } from "@shared/sim/run-card";
 import {
   resolveLabels,
   type LabelDeclaration,
@@ -185,6 +186,13 @@ export interface MeasuresSource {
    * оставляет экран и отчёт прежними. Едет тем же путём, что {@link breakdownDisplayJson}.
    */
   showTopicResults?: boolean;
+  /**
+   * Шаг П4в (П4в-4): карточки выданных сценариев попытки (`server/services/sim/run-cards`), в порядке
+   * выдачи. Пусто или нет поля — тест сценария не выдал, и материал экрана прежний.
+   */
+  simulations?: SimRunCard[];
+  /** Шаг П4в: настройка экрана `simulations` узла «Итоги теста»; отсутствие — «Автоматически». */
+  simulationsBlock?: BlockSetting;
   /**
    * Печатать ли в отчёте строку «Лучший результат за N попыток» (`tests.show_attempts_count`),
    * из ВЫДАННОЙ версии теста. Только явное `false` гасит её; отсутствие оставляет отчёт прежним.
@@ -521,6 +529,8 @@ export function buildResultContext(
       // элементам (FR-04), и вывести её из секционных записей тем ниже нельзя. Попытка,
       // оценённая до PRD-50, поля не несёт — контекст остаётся прежним.
       ...(result.breakdowns?.length ? { breakdowns: result.breakdowns } : {}),
+      // Шаг П4в: карточки прогонов сценариев — собраны маршрутом общим `simRunCard`.
+      ...(measures?.simulations?.length ? { simulations: measures.simulations } : {}),
     },
     testTitle,
     {
@@ -548,6 +558,7 @@ export function buildResultContext(
       // «hidden» default and prints no rows, whatever {@link TopicInput.breakdown} carries.
       breakdownDisplay: measures?.breakdownDisplayJson ?? null,
       ...(measures?.showTopicResults === false ? { showTopicResults: false } : {}),
+      ...(measures?.simulationsBlock ? { simulationsBlock: measures.simulationsBlock } : {}),
       ...barFillOption(measures),
       // Вводный блок ЭКРАНА: у отчёта свой текст, и путать их нельзя — адресаты разные.
       ...(measures?.intro?.results ? { intro: measures.intro.results } : {}),
@@ -589,6 +600,8 @@ function reportFeedbackMeta(measures?: MeasuresSource): Partial<ReportMeta> {
     ...(measures?.breakdownDisplayJson ? { breakdownDisplay: measures.breakdownDisplayJson } : {}),
     // Карточки тем — тот же переключатель, что у экрана (§5.2).
     ...(measures?.showTopicResults === false ? { showTopicResults: false } : {}),
+    // Шаг П4в: подблок практических заданий — та же настройка экрана (§5.2).
+    ...(measures?.simulationsBlock ? { simulationsBlock: measures.simulationsBlock } : {}),
     // Строка «Лучший результат за N попыток» — переключатель одного лишь документа.
     ...(measures?.showAttemptsCount === false ? { showAttemptsCount: false } : {}),
     // Окраска полос подтем — из тех же параметров оформления, что красят экран.
@@ -641,6 +654,8 @@ export function buildReportInput(
       // PRD-50 FR-28: те же сохранённые записи области теста, что у экрана, — документ
       // печатает сводный блок ровно тогда же и ровно тот же (§5.2).
       ...(result.breakdowns?.length ? { breakdowns: result.breakdowns } : {}),
+      // Шаг П4в (П4в-5): те же карточки прогонов, что у экрана.
+      ...(measures?.simulations?.length ? { simulations: measures.simulations } : {}),
     },
   };
 }

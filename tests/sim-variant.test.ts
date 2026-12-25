@@ -16,7 +16,8 @@ describe("playable", () => {
     const variant = scenario.variants[0];
     expect(play.deviceId).toBe(variant.id);
     expect(play.device).toBe("desktop");
-    expect(play.kind).toBe("control");
+    // Step П4б: the stored kind is gone; the view only says whether the scenario has a goal.
+    expect(play.hasGoal).toBe(true);
     expect(play.start).toBe(variant.start);
     expect(play.scenes).toBe(variant.scenes);
     expect(play.routes).toBe(variant.routes);

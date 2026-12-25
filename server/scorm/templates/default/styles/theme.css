@@ -869,6 +869,12 @@ body { background: var(--ou-bg-page); color: var(--ou-fg-default); }
 .tb-topic-card__req { font: var(--ou-text-body-m); color: var(--ou-fg-muted); }
 .tb-stat-rows { display: flex; flex-direction: column; width: 100%; }
 .tb-stat-val { font: var(--ou-text-body-m); color: var(--ou-fg-default); }
+/* Шаг П4в (П4в-4): практические задания — та же карточка, что у темы. Частичное достижение цели
+   красит полосу тоном предупреждения; строка «Итог» выделена весом. */
+.tb-sim-result .tb-topic-card__bar.is-partial .ou-progress__fill { background: var(--ou-warning-default); }
+.tb-sim-result .tb-stat-val { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tb-sim-result__total .ou-stat-row__title,
+.tb-sim-result__total .tb-stat-val { font-weight: 600; }
 /* PRD-50: подытоги по ключам разреза. Тот же род полосы, что `tb-topic-card__bar`
    выше, и та же дорожка — общий `--tb-track`, объявленный вместе со сценой. Ширину
    задаёт инлайн-стиль макета (`barPercent`), здесь только заливка и типографика. */
@@ -1460,6 +1466,46 @@ a.tb-rec:hover .tb-rec__ico { color: var(--ou-accent-default); }
 }
 .content-placeholder--heroImage img,
 .content-placeholder--image img { width: 100%; height: 100%; object-fit: cover; }
+
+/* ── «Сценарий в ИС»: обложка вопроса-сценария в обычном разделе (шаг П4в, П4в-3) ─────
+   Разметку пишет ядро (shared/sim/cover.ts) в слот question-interaction — только классы
+   tb-sim-cover* и компоненты ДС; вид задаёт шаблон. У ядра есть умолчания с нулевой
+   специфичностью (:where), эти правила их перекрывают. */
+.tb-sim-cover {
+  position: relative; width: 100%; max-width: 960px;
+  border: 1px solid var(--ou-border-soft); border-radius: var(--ou-radius-m);
+  overflow: hidden; background: var(--ou-bg-surface-2);
+}
+.tb-sim-cover__shot { display: block; width: 100%; height: auto; filter: blur(2px); transform: scale(1.02); }
+.tb-sim-cover__blank { display: block; width: 100%; aspect-ratio: 16 / 10; }
+.tb-sim-cover__veil {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: var(--ou-space-4); padding: var(--ou-space-4);
+  background: color-mix(in srgb, var(--ou-bg-page) 60%, transparent);
+}
+.tb-sim-cover__done { display: flex; flex-direction: column; align-items: center; gap: var(--ou-space-4); }
+.tb-sim-cover__title { margin: 0; font: var(--ou-text-heading-l); color: var(--ou-fg-default); text-align: center; }
+.tb-sim-cover__note { font: var(--ou-text-body-s); color: var(--ou-fg-muted); }
+
+/* ── «Сценарий в ИС»: панель и окна плеера (шаг П4в, П4в-9 — П4в-10) ─────────────────
+   Разметку дают макеты шаблона layouts/sim/panel.html и layouts/sim/dialog.html, ядро
+   рисует их общим renderScreenInto на обоих хостах. Кадр — экраны системы — остаётся
+   сценарию: его переменные --tbsim-* шаблон не трогает. */
+.tb-sim-panel {
+  display: flex; align-items: center; gap: var(--ou-space-4);
+  padding: var(--ou-space-3) var(--ou-space-6);
+  background: var(--ou-bg-elevated); color: var(--ou-fg-default);
+  border-bottom: 1px solid var(--ou-border-soft); user-select: none;
+}
+.tb-sim-panel__task { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--ou-space-1); }
+.tb-sim-panel__counters { display: flex; gap: var(--ou-space-4); color: var(--ou-fg-muted); white-space: nowrap; }
+.tb-sim-panel__counter b { color: var(--ou-fg-default); font-variant-numeric: tabular-nums; }
+.tb-sim-panel__clock { flex: none; }
+.tb-sim-panel [data-slot="sim-timer"] { font-variant-numeric: tabular-nums; }
+.tb-sim-panel [data-slot="sim-timer"].is-warning { color: var(--ou-error-default); }
+/* Окна плеера стоят поверх страницы теста и её шапки, как встроенное окно ядра. */
+.ou-modal-root.tb-sim-modal { z-index: 2147482000; }
+.tb-sim-rules { margin: 0; display: flex; flex-direction: column; gap: var(--ou-space-2); }
 
 /* ── Router hub (router_by_topics) — the topic-card menu ────────────
    Emitted by the shared builder (router-hub.ts) into the content layout's

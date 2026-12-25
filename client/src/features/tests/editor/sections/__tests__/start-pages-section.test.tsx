@@ -1047,5 +1047,17 @@ describe("showsSetting — зависимые настройки (PRD-22 FR-44)"
 
   it("поле формулировки показано, пока тумблер не задан", () => {
     expect(showsSetting({})(subtitle)).toBe(true);
+  });});
+
+describe("showsSetting — «Практические задания» только в тесте со сценарием (шаг П4в)", () => {
+  const simulations = { key: "simulations", type: "select", label: "Практические задания", options: ["auto", "show", "hide"] };
+
+  it("скрыта, когда тест сценария не выдаёт", () => {
+    expect(showsSetting({}, { hasScenario: false })(simulations as never)).toBe(false);
+  });
+
+  it("показана в тесте со сценарием и там, где о составе теста ничего не известно", () => {
+    expect(showsSetting({}, { hasScenario: true })(simulations as never)).toBe(true);
+    expect(showsSetting({})(simulations as never)).toBe(true);
   });
 });

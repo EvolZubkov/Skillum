@@ -1,0 +1,14 @@
+<!-- «Сценарий в ИС», шаг П4в (П4в-9): панель плеера над кадром — разметка шаблона, слова — надписи теста
+     (`sim.panel.*`). Кнопки ядро привязывает по data-action (sim-declare, sim-exit), время пишет в слот
+     sim-timer раз в секунду, не перерисовывая макет. Макет без кнопки sim-exit выхода не отменяет: ядро
+     добавит свою. Контекст — sim.panel (spec-template-platform.md). -->
+<div class="tb-sim-panel">
+  <div class="tb-sim-panel__task">
+    {{#if sim.panel.caption}}<span class="ou-text ou-text--caption ou-text--tone-muted">{{ sim.panel.caption }}</span>{{/if}}
+    <span class="ou-text ou-text--body-m">{{ sim.panel.task }}</span>
+  </div>
+  {{#if sim.panel.hasCounters}}<div class="tb-sim-panel__counters">{{#each sim.panel.counters}}<span class="tb-sim-panel__counter">{{ label }} <b>{{ value }}</b></span>{{/each}}</div>{{/if}}
+  {{#if sim.panel.timer.shown}}<div class="tb-sim-panel__clock"><div class="ou-timer ou-timer--digital ou-timer--s" role="timer">{{#if sim.panel.timer.label}}<span class="ou-timer__lbl">{{ sim.panel.timer.label }}</span>{{/if}}<span class="ou-timer__num" data-slot="sim-timer"></span></div></div>{{/if}}
+  {{#if sim.panel.declare.shown}}<button type="button" class="ou-btn ou-btn--secondary ou-btn--m" data-action="sim-declare"><span class="ou-btn__ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg></span><span>{{ sim.panel.declare.label }}</span></button>{{/if}}
+  {{#if sim.panel.exit.shown}}<button type="button" class="ou-btn ou-btn--ghost ou-btn--m" data-action="sim-exit"><span class="ou-btn__ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 17 5-5-5-5"></path><path d="M21 12H9"></path><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path></svg></span><span>{{ sim.panel.exit.label }}</span></button>{{/if}}
+</div>

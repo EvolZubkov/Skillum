@@ -3,8 +3,9 @@
  *
  * «Сценарий в ИС» в пакете (этап Э4, docs/specs/sim-scenario/plan-tests.md). Вопрос-сценарий
  * играется НА МЕСТЕ экрана вопроса: плеер `shared/sim/player` (`TBTemplate.mountPlayer`, тот же
- * код, что у веба) монтируется слоем на всё окно, а после окна результата пакет идёт дальше сам —
- * в роутере обратно в хаб, в тесте «Сценарий» к итогам.
+ * код, что у веба) монтируется слоем на всё окно, а по концу прогона пакет сразу идёт дальше сам —
+ * в роутере обратно в хаб, в тесте «Сценарий» к итогам. Своего окна итога у плеера в тесте нет (шаг П4в,
+ * П4в-1): итог показывают баннер вердикта экрана вопроса и подблок итогов теста.
  *
  * Что пишется в попытку. В `state.answers` — КОМПАКТНЫЙ прогон: исход, доля цели и счётчики.
  * Ровно это читает оценка (`TBTemplate.simulationRatio`), и только это помещается в
@@ -18,10 +19,10 @@
  * (`TBSimRun.beginRender` / `endRender` обрамляют каждую отрисовку).
  *
  * Два режима. В тесте «Сценарий» и пунктом роутера (`isFullScreenItem`) плеер встаёт сразу на месте
- * экрана вопроса, а после окна результата пакет идёт дальше сам. В обычном разделе (техдолг №5,
+ * экрана вопроса, а по концу прогона пакет идёт дальше сам. В обычном разделе (техдолг №5,
  * эскиз sim-scenario-learner.html) экран вопроса показывает обложку из общего `shared/sim/cover`;
- * «Пройти» открывает окно правил (`openRules`), «Старт» — плеер; закрытие окна результата
- * возвращает к экрану вопроса, а ответ фиксируется обычным «Далее», как у любого типа. Поэтому в
+ * «Пройти» открывает окно правил (`openRules`), «Старт» — плеер; конец прогона возвращает к экрану
+ * вопроса, а ответ фиксируется обычными «Принять» и «Далее», как у любого типа. Поэтому в
  * разделе прогон НЕ ставит статус «отвечен» и не шлёт телеметрию сам: это делает фиксация, а полный
  * результат с протоколом она берёт из `fullResultFor`.
  *
@@ -87,7 +88,7 @@ var TBSimRun = (function () {
    * `simulationScore`, кодек `suspend_data` пишет их хвостом ячейки) и маршрут (шаг `route` в
    * `performance`, только в памяти — кодек его не пишет).
    */
-  function compact(result) {
+  function compact(result, q) {
     var c = (result && result.counts) || {};
     var out = {
       outcome: result.outcome,
@@ -104,6 +105,16 @@ var TBSimRun = (function () {
     };
     if (result.axes) out.axes = result.axes;
     if (result.route) out.route = { id: result.route.id, title: result.route.title };
+    // Шаг П4в (П4в-7): факты прогона для подблока «Практические задания» — устройство, цена пути, финал и
+    // их позиции в запечённом сценарии (`facts`): позиции уходят в ячейку `suspend_data`, имена по ним
+    // восстанавливает общий `simRunCard`, так что итоги после перезагрузки печатают ту же карточку.
+    if (result.device) out.device = result.device;
+    if (typeof result.cost === 'number') out.cost = result.cost;
+    if (result.finale) out.finale = { scene: result.finale.scene, title: result.finale.title, target: !!result.finale.target };
+    try {
+      var facts = TBTemplate.simCompactFacts((q && q.data && q.data.scenario) || null, result);
+      if (facts) out.facts = facts;
+    } catch (e) { /* без фактов уедут исход, счётчики и оси */ }
     return out;
   }
 
@@ -147,7 +158,7 @@ var TBSimRun = (function () {
     // Техдолг №7: досрочный выход из повторного прогона не затирает завершённый — ни в попытке,
     // ни в телеметрии (вторая строка того же вопроса была бы лишним наблюдением).
     if (!TBTemplate.simRunReplaces(state.answers[q.id], result)) return;
-    var answer = compact(result);
+    var answer = compact(result, q);
     // Протокол для отчёта LMS (`sim_<id>_<n>`, `resultsPage.js`) — только в памяти: кодек
     // `suspend_data` его не пишет. Поэтому ответ лучшей попытки, восстановленный из
     // `suspend_data`, протокола не несёт, и чужой протокол к нему не приклеится.
@@ -194,6 +205,33 @@ var TBSimRun = (function () {
     return sim && sim.penalties ? sim.penalties : null;
   }
 
+  /**
+   * Шаг П4в (П4в-9, П4в-11): надписи теста для панели и окон плеера — разрешённые при сборке пакета
+   * (`designSettings.labels.question`); `null` — у шаблона надписей нет, ядро берёт свои слова.
+   */
+  function simLabels() {
+    var ds = (typeof TEST_DATA !== 'undefined' && TEST_DATA.designSettings) || null;
+    var labels = ds && ds.labels;
+    return (labels && labels.question && typeof labels.question === 'object') ? labels.question : null;
+  }
+
+  /** Макет шаблона по ключу манифеста или `null`: без макета ядро рисует встроенную разметку. */
+  function simLayout(key) {
+    var layouts = (typeof state !== 'undefined' && state && state.templateLayouts) || null;
+    var html = layouts && layouts[key];
+    return (typeof html === 'string' && html) ? html : null;
+  }
+
+  /** Опция `chrome` плеера: панель и окна — макетами шаблона, тем же `renderScreenInto`, что у веба. */
+  function simChrome() {
+    return {
+      panel: simLayout(TBTemplate.SIM_PANEL_LAYOUT),
+      dialog: simLayout(TBTemplate.SIM_DIALOG_LAYOUT),
+      labels: simLabels(),
+      render: function (root, input) { TBTemplate.renderScreenInto(root, input); }
+    };
+  }
+
   /** «Пройти» на обложке: окно правил; «Старт» — полный экран и плеер. */
   function openRules(fq) {
     closeRules();
@@ -204,9 +242,17 @@ var TBSimRun = (function () {
     // Голый `.ou` заново объявил бы СВЕТЛЫЕ токены и цвет текста — в тёмной палитре окно
     // получало тёмный фон с тёмным текстом.
     var host = document.createElement('div');
-    host.innerHTML = TBTemplate.renderSimRulesDialog(
-      TBTemplate.simRules(scenario, penaltiesOf(q), simScoringOf(q), { recorded: traceRecorded() })
-    );
+    var rules = TBTemplate.simRules(scenario, penaltiesOf(q), simScoringOf(q), { recorded: traceRecorded() });
+    // Шаг П4в (П4в-9): окно правил — макет `sim.dialog` шаблона; без макета — встроенное окно ядра.
+    var dialogLayout = simLayout(TBTemplate.SIM_DIALOG_LAYOUT);
+    if (dialogLayout) {
+      TBTemplate.renderScreenInto(host, {
+        layout: dialogLayout,
+        context: { sim: { dialog: TBTemplate.simRulesDialogView(rules, simLabels()) } }
+      });
+    } else {
+      host.innerHTML = TBTemplate.renderSimRulesDialog(rules, simLabels());
+    }
     host.addEventListener('click', function (e) {
       var el = (e.target && e.target.closest) ? e.target.closest('[data-action]') : null;
       var a = el ? el.getAttribute('data-action') : '';
@@ -223,7 +269,7 @@ var TBSimRun = (function () {
 
   /**
    * Экран вопроса-сценария. Уже отвеченный сценарий (возврат после перезагрузки) повторно не
-   * играется — пакет идёт дальше, как после окна результата.
+   * играется — пакет идёт дальше, как по концу прогона.
    */
   function render(fq) {
     claimed = true;
@@ -288,8 +334,8 @@ var TBSimRun = (function () {
   }
 
   /**
-   * Смонтировать плеер. `inSection` — сценарий обычного раздела: окно результата возвращает к
-   * экрану вопроса, а не ведёт дальше.
+   * Смонтировать плеер. `inSection` — сценарий обычного раздела: конец прогона возвращает к экрану
+   * вопроса, а не ведёт дальше.
    */
   function mountRun(fq, inSection) {
     var q = fq.question;
@@ -299,24 +345,19 @@ var TBSimRun = (function () {
     host.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:#fff';
     document.body.appendChild(host);
 
-    var router = typeof RouterFlow !== 'undefined' && RouterFlow.isRouterMode && RouterFlow.isRouterMode();
     var finished = null;
-    var closeLabel = inSection ? 'Вернуться к вопросу' : (router ? 'Вернуться к разделам' : 'Перейти к итогам');
     var player = TBTemplate.mountPlayer(host, {
       narrowScreen: narrowScreenFor(fq, inSection),
       scenario: playedScenario((q.data && q.data.scenario) || {}),
       // Адреса медиа уже переписаны упаковщиком на файлы внутри пакета.
       mediaUrl: function (file) { return file; },
-      // Время, ошибки и подсказки в окне результата показываются по правилу показа результатов
-      // теста (user-journey.md, 5.4 и 5.9) — так же, как на вебе.
-      showDetails: !!TEST_DATA.showCorrectAnswers,
-      // Шаг П4: плеер оценивает прогон в конце — маршрут, оптимум и (по осям) оси уходят в ответ,
-      // окно результата говорит, как оценено задание. Оптимум запечён при сборке пакета.
+      // Шаг П4: плеер оценивает прогон в конце — маршрут, оптимум и (по осям) оси уходят в ответ.
+      // Оптимум запечён при сборке пакета. Окна итога нет (П4в-1): `onClose` идёт сразу за `onFinish`.
       scoring: simScoringOf(q),
       optimum: q.simOptimum || null,
       trace: traceFor(q, inSection),
       caption: TEST_DATA.title || '',
-      closeLabel: closeLabel,
+      chrome: simChrome(),
       onFinish: function (result) {
         finished = result;
         if (mounted && mounted.player === player) mounted.finished = true;

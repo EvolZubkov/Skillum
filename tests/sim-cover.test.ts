@@ -6,7 +6,9 @@
 import { describe, it, expect } from "vitest";
 import type { Scenario } from "@shared/sim/contract";
 import { DEFAULT_SIM_PENALTIES, resolveSimScoring } from "@shared/sim/scoring";
-import { renderSimCover, renderSimRulesDialog, simCoverShot, simCoverState, simRules, simRunReplaces } from "@shared/sim/cover";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { SIM_COVER_DEFAULTS, renderSimCover, renderSimRulesDialog, simCoverShot, simCoverState, simRules, simRunReplaces } from "@shared/sim/cover";
 import { NO_SCENARIO_REASON, OLD_FORMAT_REASON } from "@shared/sim/upgrade";
 import { exampleE1 } from "./helpers/sim-example";
 import { exampleConsole } from "./helpers/sim-console";
@@ -56,6 +58,32 @@ describe("разметка обложки", () => {
 
   it("экранирует адрес изображения", () => {
     expect(renderSimCover({ state: "fresh", shotUrl: 'a"b', retake: false })).toContain('src="a&quot;b"');
+  });
+});
+
+describe("вид обложки — у шаблона (шаг П4в, П4в-3)", () => {
+  const states = ["fresh", "done", "exited", "timeout"] as const;
+
+  it("встроенных стилей нет ни в одном состоянии", () => {
+    for (const state of states) {
+      for (const shotUrl of ["media/home.png", null]) {
+        expect(renderSimCover({ state, shotUrl, retake: true })).not.toMatch(/\sstyle="/);
+      }
+    }
+  });
+
+  it("умолчания ядра — один раз и с нулевой специфичностью", () => {
+    const html = renderSimCover({ state: "fresh", shotUrl: null, retake: false });
+    expect(html.match(/<style/g)).toHaveLength(1);
+    const rules = SIM_COVER_DEFAULTS.split("}").filter(Boolean);
+    expect(rules.length).toBeGreaterThan(0);
+    for (const rule of rules) expect(rule).toMatch(/^:where\(\.tb-sim-cover[\w-]*\)\{/);
+  });
+
+  it("шаблон default оформляет каждый класс обложки сам", () => {
+    const css = readFileSync(resolve(__dirname, "../server/scorm/templates/default/styles/theme.css"), "utf8");
+    const classes = [...SIM_COVER_DEFAULTS.matchAll(/:where\((\.tb-sim-cover[\w-]*)\)/g)].map((m) => m[1]);
+    for (const cls of classes) expect(css).toMatch(new RegExp(`^\\${cls} \\{`, "m"));
   });
 });
 

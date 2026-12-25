@@ -28,6 +28,8 @@ import type { BakedOptimum, SimScoringInput } from "@shared/sim/grade";
 import { mountPlayer, type MountedPlayer } from "@shared/sim/player";
 import type { ScenarioInput } from "@shared/sim/upgrade";
 import { resolveSceneTheme } from "@shared/template/themes";
+import { renderScreenInto } from "@shared/template/render-screen";
+import type { SimChrome } from "@shared/template/sim-chrome";
 import { DS_SHADOW_CSS, hoistFontFaces, templateCssForShadow } from "@/components/template-screen";
 
 /** Ask the browser for fullscreen on the whole document; call it from inside a click. */
@@ -98,6 +100,23 @@ export interface ScenarioSkin {
   dataTheme?: "light" | "dark";
   /** PRD-23: the template declares a choice of palettes. */
   themed?: boolean;
+  /**
+   * Step П4в (П4в-9 — П4в-11): the template's layouts of the player's panel and windows and the test's `sim.*`
+   * labels, as the question screen route serves them. Absent — the player's built-in chrome.
+   */
+  sim?: { panel?: string; dialog?: string; labels?: Record<string, string> };
+}
+
+/** The player's chrome from a skin: the template's layouts through the shared renderer, the test's labels. */
+export function simChromeOf(skin: ScenarioSkin | null | undefined): SimChrome | null {
+  const sim = skin?.sim;
+  if (!sim) return null;
+  return {
+    panel: sim.panel ?? null,
+    dialog: sim.dialog ?? null,
+    labels: sim.labels ?? null,
+    render: (root, input) => renderScreenInto(root, input),
+  };
 }
 
 /**
@@ -109,7 +128,7 @@ export interface ScenarioSkin {
  * @param shadow Its (emptied) shadow root.
  * @param skin   What to apply.
  */
-function applySkin(host: HTMLElement, shadow: ShadowRoot, skin: ScenarioSkin): void {
+export function applySkin(host: HTMLElement, shadow: ShadowRoot, skin: ScenarioSkin): void {
   const ds = document.createElement("style");
   ds.textContent = DS_SHADOW_CSS;
   shadow.appendChild(ds);
@@ -139,18 +158,20 @@ export interface ScenarioRunProps {
   skin?: ScenarioSkin | null;
   /** Caption above the task, e.g. «Проверка сценария · результат не сохраняется». */
   caption?: string;
-  /** Show time, errors and hints in the result dialog. */
-  showDetails?: boolean;
-  /** Label of the button closing the result dialog (see `PlayerOptions.closeLabel`). */
-  closeLabel?: string;
+  /**
+   * The author's check (the drawers' «Проверка сценария»): the player's result window, closed by «Закрыть»
+   * (`PlayerOptions.resultDialog`). A participant's run has none (step П4в, П4в-1): `onClose` follows
+   * `onFinish` at once.
+   */
+  resultDialog?: boolean;
   /**
    * The test's remaining time, seconds: the run then stops at whichever comes first — this or the
    * scenario's own limit. Absent — the scenario's limit alone.
    */
   remainingSeconds?: number | null;
-  /** The run ended (before the result dialog shows). */
+  /** The run ended (before `onClose`). */
   onFinish?: (result: SimResult) => void;
-  /** The participant closed the result dialog. */
+  /** The player is done: right after `onFinish`, or when the author closed the result window of a check. */
   onClose: (result: SimResult | null) => void;
   /**
    * Leaving fullscreen (Esc) ends an author's check. A learner's run must not end on a stray
@@ -166,7 +187,7 @@ export interface ScenarioRunProps {
   /**
    * Step П4: the resolved scoring of the question in the test (`PlayerOptions.scoring`). The player grades
    * the run when it ends — the result handed to `onFinish` carries the route, the optimum and, by axes, the
-   * axes; the result dialog says how the run was graded. Read once, at mount. Absent — the author's check.
+   * axes. Read once, at mount. Absent — the author's check.
    */
   scoring?: SimScoringInput | null;
   /** Step П4: the optimum the server baked for the question (`simOptimum` of the delivered question). */
@@ -184,8 +205,7 @@ export function ScenarioRun({
   scenario,
   skin,
   caption,
-  showDetails = true,
-  closeLabel,
+  resultDialog = false,
   remainingSeconds,
   onFinish,
   onClose,
@@ -255,9 +275,9 @@ export function ScenarioRun({
       scenario: played,
       // Stored scenarios carry media-library addresses already.
       mediaUrl: (file) => file,
-      showDetails,
+      resultDialog,
       caption,
-      closeLabel,
+      chrome: simChromeOf(startSkin.current),
       ...(startGrade.current.scoring !== undefined
         ? { scoring: startGrade.current.scoring, optimum: startGrade.current.optimum ?? null }
         : {}),
@@ -281,7 +301,7 @@ export function ScenarioRun({
       document.removeEventListener("fullscreenchange", onFullscreen);
       player.destroy();
     };
-  }, [scenario, caption, showDetails, closeLabel, closeOnFullscreenExit]);
+  }, [scenario, caption, resultDialog, closeOnFullscreenExit]);
 
   return <div ref={host} className="tb-sim-host" data-testid={testId ?? "scenario-player"} />;
 }

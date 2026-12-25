@@ -74,6 +74,7 @@ import { TemplatePreviewModal } from "./template-preview-modal";
 import { TemplateGalleryModal } from "./template-gallery-modal";
 import { TemplateThumb, templateAssetUrl } from "./template-thumb";
 import { ReportSettingsCard } from "./report-settings-card";
+import { useTestHasScenario } from "./basic-settings-section";
 import type { TestEditorModel } from "../test-editor.types";
 import { IMAGE_UPLOAD_MAX_KB } from "../image-upload-limit";
 
@@ -168,6 +169,19 @@ function isChartParam(p: TemplateParam): boolean {
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
+
+/**
+ * Step П4в: the report card of «Оформление» with the scenario flag of the test — the preview prints the card
+ * of a practical task only for a test with a scenario, the same as the card in «Настройки». A component of
+ * its own because the hook needs the model, which this section receives optionally.
+ */
+function ScenarioAwareReportCard({
+  model,
+  ...props
+}: React.ComponentProps<typeof ReportSettingsCard> & { model: TestEditorModel }): React.JSX.Element {
+  const hasScenario = useTestHasScenario(model);
+  return <ReportSettingsCard {...props} hasScenario={hasScenario} />;
+}
 
 export function DesignSection({ testId, design: designProp, model, updateModel }: DesignSectionProps) {
   const [active, setActive] = useState<DesignRailKey>("template");
@@ -287,7 +301,8 @@ export function DesignSection({ testId, design: designProp, model, updateModel }
             // вкладки, а не пришедшие из соседней.
             model && updateModel ? (
               <>
-              <ReportSettingsCard
+              <ScenarioAwareReportCard
+                model={model}
                 // Здесь только облик документа: что в нём показывать, автор задаёт в
                 // «Настройках», рядом с обратной связью (PRD-27 §7.1).
                 scope="appearance"

@@ -9,14 +9,17 @@
  * gets these functions through the `TBTemplate` bundle. The markup is the approved wireframe's,
  * which was rendered from the ui-kit components themselves (IconBadge, Button).
  *
- * The CORE lays the cover out, with inline styles, like the protection mark: a scenario must look
- * the same under every design template, including those living in their own repositories, and a
- * template that never heard of scenarios must not draw a broken cover.
+ * Step П4в (П4в-3): the TEMPLATE lays the cover out, like the answer area of every other question type —
+ * the cover writes only the classes `tb-sim-cover*` and ui-kit components, and the template's CSS
+ * (`styles/theme.css`) styles them. A template that never heard of scenarios (one living in its own
+ * repository) must not draw a broken cover, so the cover carries the core's defaults once, with zero
+ * specificity (`:where(...)`, {@link SIM_COVER_DEFAULTS}): any rule of the template overrides them.
  */
 import { unplayableReason, type ScenarioInput } from "./upgrade";
 import { playable, type PlayableScenario } from "./variant";
 import type { SimPenalties } from "./scoring";
 import { judgesRun, type SimScoringInput } from "./grade";
+import { simLabel } from "../template/sim-chrome";
 
 /** What the cover says about the run of this question. */
 export type SimCoverState = "fresh" | "done" | "exited" | "timeout";
@@ -63,15 +66,18 @@ export const ICON_MAXIMIZE = '<svg width="16" height="16" viewBox="0 0 24 24" fi
 /** The action the cover's buttons fire: the host opens the rules dialog on it. */
 export const SIM_OPEN_ACTION = "sim-open";
 
-const STYLE = {
-  cover: "position:relative;width:100%;max-width:960px;border:1px solid var(--ou-border-soft);border-radius:var(--ou-radius-m);overflow:hidden;background:var(--ou-bg-surface-2)",
-  shot: "display:block;width:100%;height:auto;filter:blur(2px);transform:scale(1.02)",
-  blank: "display:block;width:100%;aspect-ratio:16/10",
-  veil: "position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--ou-space-4);padding:var(--ou-space-4);background:color-mix(in srgb, var(--ou-bg-page) 60%, transparent)",
-  done: "display:flex;flex-direction:column;align-items:center;gap:var(--ou-space-4)",
-  title: "margin:0;font:var(--ou-text-heading-l);color:var(--ou-fg-default);text-align:center",
-  note: "font:var(--ou-text-body-s);color:var(--ou-fg-muted)",
-};
+/**
+ * The core's defaults of the cover: zero specificity, so any rule of the template wins (П4в-3). The look of the
+ * cover the wireframe approved, the one `default` repeats in its `styles/theme.css`.
+ */
+export const SIM_COVER_DEFAULTS =
+  ":where(.tb-sim-cover){position:relative;width:100%;max-width:960px;border:1px solid var(--ou-border-soft);border-radius:var(--ou-radius-m);overflow:hidden;background:var(--ou-bg-surface-2)}"
+  + ":where(.tb-sim-cover__shot){display:block;width:100%;height:auto;filter:blur(2px);transform:scale(1.02)}"
+  + ":where(.tb-sim-cover__blank){display:block;width:100%;aspect-ratio:16/10}"
+  + ":where(.tb-sim-cover__veil){position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--ou-space-4);padding:var(--ou-space-4);background:color-mix(in srgb, var(--ou-bg-page) 60%, transparent)}"
+  + ":where(.tb-sim-cover__done){display:flex;flex-direction:column;align-items:center;gap:var(--ou-space-4)}"
+  + ":where(.tb-sim-cover__title){margin:0;font:var(--ou-text-heading-l);color:var(--ou-fg-default);text-align:center}"
+  + ":where(.tb-sim-cover__note){font:var(--ou-text-body-s);color:var(--ou-fg-muted)}";
 
 /** Options of {@link renderSimCover}. */
 export interface SimCoverOptions {
@@ -90,23 +96,23 @@ export interface SimCoverOptions {
  *
  * Not started — «Пройти» and «Задание выполняется на весь экран»; finished — an IconBadge in the
  * outcome's tone and a heading. The cover tells WHETHER the run is over, not how it went: the
- * outcome and the points are in the player's result window, by the test's rules of showing
- * results.
+ * verdict is the common banner after «Принять» and the sub-block «Практические задания» of the test's
+ * results, by the test's rules of showing results (step П4в).
  */
 export function renderSimCover(options: SimCoverOptions): string {
   const { state, shotUrl, retake, readonly = false } = options;
   const shot = shotUrl
-    ? `<img class="tb-sim-cover__shot" src="${esc(shotUrl)}" alt="" style="${STYLE.shot}">`
-    : `<div class="tb-sim-cover__blank" style="${STYLE.blank}"></div>`;
+    ? `<img class="tb-sim-cover__shot" src="${esc(shotUrl)}" alt="">`
+    : `<div class="tb-sim-cover__blank"></div>`;
   const button = (variant: "primary" | "secondary", size: "l" | "m", label: string, icon = "") =>
     `<button type="button" class="ou-btn ou-btn--${variant} ou-btn--${size}" data-action="${SIM_OPEN_ACTION}">${icon ? `<span class="ou-btn__ico">${icon}</span>` : ""}<span>${label}</span></button>`;
   const finished = (tone: "success" | "warning", icon: string, title: string, withRetake: boolean) =>
-    `<div class="tb-sim-cover__done" style="${STYLE.done}"><span class="ou-iconbadge ou-iconbadge--${tone} ou-iconbadge--l">${icon}</span><h2 class="tb-sim-cover__title" style="${STYLE.title}">${title}</h2>${withRetake && !readonly ? button("secondary", "m", "Пройти заново") : ""}</div>`;
+    `<div class="tb-sim-cover__done"><span class="ou-iconbadge ou-iconbadge--${tone} ou-iconbadge--l">${icon}</span><h2 class="tb-sim-cover__title">${title}</h2>${withRetake && !readonly ? button("secondary", "m", "Пройти заново") : ""}</div>`;
 
   let veil: string;
   if (state === "fresh") {
     veil = (readonly ? "" : button("primary", "l", "Пройти", ICON_PLAY))
-      + `<span class="tb-sim-cover__note" style="${STYLE.note}">Задание выполняется на весь экран</span>`;
+      + `<span class="tb-sim-cover__note">Задание выполняется на весь экран</span>`;
   } else if (state === "done") {
     veil = finished("success", ICON_CHECK, "Задание выполнено", retake);
   } else if (state === "exited") {
@@ -114,7 +120,8 @@ export function renderSimCover(options: SimCoverOptions): string {
   } else {
     veil = finished("warning", ICON_TIMER_OFF, "Время вышло: задание не выполнено", retake);
   }
-  return `<div class="tb-sim-cover" data-testid="sim-cover" data-sim-state="${state}" style="${STYLE.cover}">${shot}<div class="tb-sim-cover__veil" style="${STYLE.veil}">${veil}</div></div>`;
+  return `<style data-tb-sim-defaults="cover">${SIM_COVER_DEFAULTS}</style>`
+    + `<div class="tb-sim-cover" data-testid="sim-cover" data-sim-state="${state}">${shot}<div class="tb-sim-cover__veil">${veil}</div></div>`;
 }
 
 /** The rules dialog, as text: the hosts put it into their own dialog markup. */
@@ -266,17 +273,22 @@ function axesRules(
 }
 
 /**
- * The rules dialog markup for a host without a component library (the SCORM package): the DS
- * modal, as in the wireframe. `data-action` marks the two buttons the host listens to.
+ * The built-in rules window: the DS modal, as in the wireframe. `data-action` marks the two buttons the host
+ * listens to. Step П4в (П4в-9): both hosts show it when the test's template has no `sim.dialog` layout — the
+ * template's layout draws the window otherwise (`shared/template/sim-chrome.simRulesDialogView`); the start
+ * button is a label of the test either way.
+ *
+ * @param rules the rules of the scenario in this test ({@link simRules})
+ * @param labels the resolved labels of the test; absent — the defaults
  */
-export function renderSimRulesDialog(rules: SimRules): string {
+export function renderSimRulesDialog(rules: SimRules, labels?: Readonly<Record<string, string>> | null): string {
   const items = rules.items.map((item) => `<li>${esc(item)}</li>`).join("");
   return `<div class="ou-modal-root tb-sim-modal" role="dialog" aria-modal="true" aria-labelledby="tb-sim-rules-title" style="position:fixed;inset:0;z-index:2147482000;display:flex;align-items:center;justify-content:center">
   <div class="ou-modal__backdrop"></div>
   <div class="ou-modal ou-modal--m">
     <div class="ou-modal__head"><div class="ou-modal__head-text"><p class="ou-modal__title" id="tb-sim-rules-title">${esc(rules.title)}</p>${rules.description ? `<p class="ou-modal__desc">${esc(rules.description)}</p>` : ""}</div></div>
     <div class="ou-modal__body"><ul class="ou-list--bulleted tb-sim-rules" style="margin:0;display:flex;flex-direction:column;gap:var(--ou-space-2)">${items}</ul></div>
-    <div class="ou-modal__foot"><button type="button" class="ou-btn ou-btn--secondary ou-btn--m" data-action="sim-cancel">Отмена</button><button type="button" class="ou-btn ou-btn--primary ou-btn--m" data-action="sim-start"><span class="ou-btn__ico">${ICON_MAXIMIZE}</span><span>Старт</span></button></div>
+    <div class="ou-modal__foot"><button type="button" class="ou-btn ou-btn--secondary ou-btn--m" data-action="sim-cancel">Отмена</button><button type="button" class="ou-btn ou-btn--primary ou-btn--m" data-action="sim-start"><span class="ou-btn__ico">${ICON_MAXIMIZE}</span><span>${esc(simLabel(labels, "sim.rules.start"))}</span></button></div>
   </div>
 </div>`;
 }

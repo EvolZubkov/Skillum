@@ -3345,8 +3345,12 @@ export const designSettingsSchema = z.object({
    * must stay distinguishable (see `shared/template/labels`).
    */
   labels: z.record(z.string(), z.object({ on: z.boolean().optional(), text: z.string().optional() })).optional(),
-  /** PRD-49: the author's order of the four sub-blocks under the results umbrella. */
-  resultsBlockOrder: z.array(z.enum(["summary", "scales", "indicators", "topics"])).optional(),
+  /**
+   * PRD-49: the author's order of the sub-blocks under the results umbrella — every key of
+   * `ResultsBlockKey` (`shared/template/results-order`), `breakdown` (PRD-50) and `simulations` (step П4в)
+   * included.
+   */
+  resultsBlockOrder: z.array(z.enum(["summary", "scales", "indicators", "topics", "breakdown", "simulations"])).optional(),
 });
 
 export type DesignSettings = z.infer<typeof designSettingsSchema>;

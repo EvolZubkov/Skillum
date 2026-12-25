@@ -50,6 +50,8 @@ export const REPORT_SYSTEM_BLOCKS: readonly ReportSystemBlock[] = [
   { key: "intro", label: "Вводный блок" },
   { key: "summary", label: "Сводка баллов" },
   { key: "topics", label: "Результаты по темам" },
+  // Step П4в (П4в-5): the runs of the scenario questions — the same cards as the results sub-block.
+  { key: "simulations", label: "Практические задания" },
   { key: "breakdown", label: "Сводный разрез" },
   { key: "scales", label: "Шкалы" },
   { key: "indicators", label: "Показатели" },

@@ -10,7 +10,12 @@
  * Pure — no DOM, no Node.
  */
 
-export type ResultsBlockKey = "summary" | "scales" | "indicators" | "topics" | "breakdown";
+/**
+ * `simulations` (step П4в, П4в-4) — the runs of the scenario questions of the attempt. It is NOT in
+ * {@link DEFAULT_BLOCK_ORDER}: a template that does not declare it has no markup for it, so the key is
+ * dropped by {@link resolveBlockOrder} and the editor does not offer it (П4в-8).
+ */
+export type ResultsBlockKey = "summary" | "scales" | "indicators" | "topics" | "breakdown" | "simulations";
 
 /**
  * Shipped order: the one the screen printed before this PRD, so nothing moves by itself.
@@ -49,7 +54,8 @@ function isBlockKey(value: unknown): value is ResultsBlockKey {
     value === "scales" ||
     value === "indicators" ||
     value === "topics" ||
-    value === "breakdown"
+    value === "breakdown" ||
+    value === "simulations"
   );
 }
 

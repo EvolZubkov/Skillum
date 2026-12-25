@@ -104,7 +104,7 @@ describe("манифест «Сертификации» объявляет до�
     const forReport = blocks.filter((b) => kindsOf(b).includes("report") && b.block !== "page");
     expect([...new Set(forReport.map((b) => b.block))].sort()).toEqual([
       "breakdown", "courses", "events", "header", "indicators",
-      "intro", "recommendations", "scales", "summary", "topics",
+      "intro", "recommendations", "scales", "simulations", "summary", "topics",
     ]);
   });
 
@@ -132,7 +132,8 @@ describe("манифест «Сертификации» объявляет до�
 
   it("объявляет документ по умолчанию для обоих видов", () => {
     expect(manifest.reportDocument.report).toEqual([
-      "header", "intro", "page-break", "topics", "page-break",
+      // Step П4в: practical tasks follow the topics, on the same sheet.
+      "header", "intro", "page-break", "topics", "simulations", "page-break",
       "summary", "breakdown", "scales", "indicators", "recommendations", "courses", "events",
     ]);
     expect(manifest.reportDocument["report.adaptive"][0]).toBe("header");
