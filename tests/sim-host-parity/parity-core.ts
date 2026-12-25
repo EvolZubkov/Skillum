@@ -17,13 +17,13 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { Harness } from "../it/db-harness";
 import { createHarness } from "../it/db-harness";
-import { seedBank, createRouterTest, EXAMPLE_SCENARIO, LEARNER_ID, SIM_Q1 } from "./fixture";
+import { seedBank, createRouterTest, EXAMPLE_SCENARIO, LEARNER_ID, SIM_Q1, SIM_Q3 } from "./fixture";
 import { WebHost, makeServer } from "./web-host";
 import { buildPackage, PackageHost, sharedRuntimeBundle } from "./package-host";
 import { PlayerDouble, type PlayerMount } from "./player-double";
 import { playRun } from "../helpers/sim-runs";
 import {
-  packageStep, webStep, packageDelivery, webDelivery, compactRun, packageFinal, webFinal, hubCards,
+  packageStep, webStep, packageDelivery, webDelivery, compactRun, packageFinal, webFinal, hubCards, packageCards, webCards,
   type StepSnapshot,
 } from "./snapshot";
 import { passages, keyOf, type Passage, type Step } from "./passages";
@@ -46,7 +46,7 @@ let player!: ParityShared["player"];
 interface Driver {
   name: "web" | "package";
   player: PlayerDouble;
-  do(step: Exclude<Step, { do: "check" | "checkFinal" }>): Promise<void>;
+  do(step: Exclude<Step, { do: "check" | "checkFinal" | "checkCards" }>): Promise<void>;
   snapshot(): StepSnapshot;
 }
 
@@ -74,6 +74,13 @@ function packageDriver(host: PackageHost, player: PlayerDouble, key: (i: any) =>
           return;
         case "sectionContinue":
           await host.click("[data-action=section-continue]");
+          return;
+        case "simOpen":
+          await host.click("[data-action=sim-open]");
+          await host.click("[data-action=sim-start]");
+          return;
+        case "submit":
+          await host.click("[data-action=answer-submit]");
           return;
         case "sim": {
           if (!player.active) return; // the host did not launch the player: reported as L5 by `play`
@@ -125,6 +132,17 @@ function webDriver(web: WebHost, player: PlayerDouble, key: (i: any) => string):
         case "sectionContinue":
           await web.act(() => props().onAction?.("section-continue"));
           return;
+        case "simOpen": {
+          await web.act(() => props().onSimOpen?.());
+          // Step П4в: the rules window is drawn into a shadow root, as the package draws it into its document.
+          const win = document.querySelector("[data-testid=sim-rules-window]")?.shadowRoot;
+          const start = win?.querySelector<HTMLButtonElement>("[data-action=sim-start]");
+          if (start) await web.act(() => start.click());
+          return;
+        }
+        case "submit":
+          await web.act(() => props().onNavAction?.("answer-submit"));
+          return;
         case "sim": {
           if (!player.active) return; // the host did not launch the player: reported as L5 by `play`
           const r = playRun(step.run, EXAMPLE_SCENARIO, player.runOptions(), step.expect);
@@ -170,6 +188,9 @@ function diffStep(web: StepSnapshot, pkg: StepSnapshot): string[] {
   if (JSON.stringify(web.sectionResult) !== JSON.stringify(pkg.sectionResult)) {
     out.push(`L4 итоги раздела: веб ${JSON.stringify(web.sectionResult)}, пакет ${JSON.stringify(pkg.sectionResult)}`);
   }
+  if (JSON.stringify(web.banner) !== JSON.stringify(pkg.banner)) {
+    out.push(`L8 баннер вердикта: веб ${JSON.stringify(web.banner)}, пакет ${JSON.stringify(pkg.banner)}`);
+  }
   return out;
 }
 
@@ -212,6 +233,10 @@ async function play(p: Passage, index: number): Promise<{ diffs: string[]; ancho
         if (!step.test(packageFinal(pkgHost.cmi))) anchors.push(`${at}: не выполнено «${step.what}»`);
         continue;
       }
+      if (step.do === "checkCards") {
+        if (!step.test(packageCards(pkgHost) as never)) anchors.push(`${at}: не выполнено «${step.what}»`);
+        continue;
+      }
       const mountsBefore = [pkgPlayer.mounts.length, webPlayer.mounts.length];
       const prevActive = [pkgPlayer.active, webPlayer.active];
       await pkg.do(step);
@@ -231,7 +256,7 @@ async function play(p: Passage, index: number): Promise<{ diffs: string[]; ancho
         const pd = JSON.stringify(packageDelivery(pkgHost));
         if (wd !== pd) note(`L0 выдача: веб ${wd}, пакет ${pd}`);
       }
-      if (step.do === "pick" && (step.item === "SC1" || step.item === "SC2")) {
+      if ((step.do === "pick" && (step.item === "SC1" || step.item === "SC2")) || step.do === "simOpen") {
         // A limit taken from a running clock (the item's section timer) is read by each host at its
         // own instant of the same step: a second or two apart is the same limit, a minute is not.
         const coarse = (ms: PlayerMount[]) =>
@@ -245,8 +270,10 @@ async function play(p: Passage, index: number): Promise<{ diffs: string[]; ancho
       }
       if (step.do === "sim") {
         const stored = (await storage.getAttempt(attemptId()!))?.answersJson as Record<string, unknown> | null;
-        const wa = JSON.stringify(compactRun(pkgHost, stored?.[SIM_Q1] ?? null));
-        const pa = JSON.stringify(compactRun(pkgHost, pkgHost.state.answers?.[SIM_Q1] ?? null));
+        // The scenario of the passage: item 1 of the hub, or the question of topic S (step П4в).
+        const qid = p.options.simSection && pkgHost.state.answers?.[SIM_Q3] ? SIM_Q3 : SIM_Q1;
+        const wa = JSON.stringify(compactRun(pkgHost, stored?.[qid] ?? null));
+        const pa = JSON.stringify(compactRun(pkgHost, pkgHost.state.answers?.[qid] ?? null));
         if (wa !== pa) note(`L6 ответ на сценарий: веб ${wa}, пакет ${pa}`);
       }
       if (step.do === "finish") {
@@ -254,6 +281,10 @@ async function play(p: Passage, index: number): Promise<{ diffs: string[]; ancho
         const wf = JSON.stringify(result ? webFinal(result) : null);
         const pf = JSON.stringify(packageFinal(pkgHost.cmi));
         if (wf !== pf) note(`L7 итог: веб ${wf}, пакет ${pf}`);
+        // Step П4в: the practical tasks of the results screen — the same cards on both hosts.
+        const wc = JSON.stringify(webCards(await webHost.get(`/api/attempts/${attemptId()}/result`)));
+        const pc = JSON.stringify(packageCards(pkgHost));
+        if (wc !== pc) note(`L9 практические задания: веб ${wc}, пакет ${pc}`);
       }
     }
     if (pkgHost.errors.length) diffs.push(`ошибки пакета: ${pkgHost.errors.join(" | ")}`);

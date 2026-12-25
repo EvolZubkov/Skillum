@@ -115,6 +115,7 @@ import { SanitizeBanner } from "./sanitize-banner";
 import { ScaleAppearanceControl, type AppearanceScale } from "./scale-appearance-control";
 import { CardImagesControl, type CardImageItem } from "./card-images-control";
 import { compositionEntries, hasRouterItems } from "./composition-items";
+import { useTestHasScenario } from "./basic-settings-section";
 import { pluralQuestions } from "@shared/flow/router-hub";
 import { SCALE_APPEARANCE_KEY } from "@shared/template/scale-appearance";
 import {
@@ -365,6 +366,16 @@ const ScalesContext = createContext<AppearanceScale[]>([]);
  */
 const CardItemsContext = createContext<CardImageItem[]>([]);
 
+/**
+ * Step П4в: whether the test delivers a scenario. The screen property «Практические задания» (`simulations`) of the
+ * results page means nothing without one, as the retention period in «Интеграция» does not (owner's rule for 6.1).
+ * `true` by default, so a page form rendered in isolation (component tests) shows every declared property.
+ */
+const HasScenarioContext = createContext<boolean>(true);
+
+/** Key of the results screen property that shows or hides the practical tasks (`results.standard`). */
+export const SIMULATIONS_SETTING_KEY = "simulations";
+
 /** The hub's items in hub order, as the card-pictures control lists them. */
 export function cardImageItems(model: TestEditorModel): CardImageItem[] {
   if (!hasRouterItems(model)) return [];
@@ -525,10 +536,12 @@ export function StructureSection({ model, testId, content: contentProp, savedFlo
     [model.scales],
   );
   const cardItems = useMemo(() => cardImageItems(model), [model]);
+  const hasScenario = useTestHasScenario(model);
 
   return (
     <ScalesContext.Provider value={appearanceScales}>
     <CardItemsContext.Provider value={cardItems}>
+    <HasScenarioContext.Provider value={hasScenario}>
     <div data-testid="structure-section">
       {savedFlowMode !== null && savedFlowMode !== undefined && savedFlowMode !== model.flowMode && (
         <Banner
@@ -634,6 +647,7 @@ export function StructureSection({ model, testId, content: contentProp, savedFlo
         />
       )}
     </div>
+    </HasScenarioContext.Provider>
     </CardItemsContext.Provider>
     </ScalesContext.Provider>
   );
@@ -1962,6 +1976,7 @@ function PageEditForm(props: {
   readOnly?: boolean;
 }) {
   const { page, variant, cp } = props;
+  const hasScenario = useContext(HasScenarioContext);
   const missingLabels = props.missingLabels ?? [];
   const hasErr = missingLabels.length > 0;
   const readOnly = Boolean(props.readOnly);
@@ -2058,7 +2073,7 @@ function PageEditForm(props: {
         ))}
         {/* PRD-22: page properties follow the content fields in the same list —
             the form layout does not change, only its contents. */}
-        {(variant?.settings ?? []).filter(showsSetting(settings)).map((st) => (
+        {(variant?.settings ?? []).filter(showsSetting(settings, { hasScenario })).map((st) => (
           <div className="ou-formfield" key={`setting-${st.key}`}>
             <SettingControl
               setting={st}
@@ -2093,11 +2108,22 @@ function PageEditForm(props: {
  * would make the look unreachable for exactly the tests it exists for, and force the author to
  * pin the kind explicitly, giving up the automatic fall back to the radar. Where `auto`
  * resolves to a radar the map is simply not read, which costs nothing.
+ *
+ * Step П4в: «Практические задания» (`simulations`) of the results page shows only where the test delivers a scenario.
  */
 const CHART_KINDS_WITH_LOOK = new Set(["rose", "auto"]);
 
-export function showsSetting(settings: Record<string, unknown>) {
+/**
+ * The filter of the page properties to show.
+ *
+ * @param settings The page's saved property values.
+ * @param context What the test holds beyond the page: `hasScenario` — the test delivers a scenario (step П4в).
+ * @returns A predicate over the declared properties.
+ */
+export function showsSetting(settings: Record<string, unknown>, context: { hasScenario?: boolean } = {}) {
   return (st: ContentTemplateSetting): boolean => {
+    // Step П4в: «Практические задания» only where the test delivers a scenario.
+    if (st.key === SIMULATIONS_SETTING_KEY) return context.hasScenario !== false;
     // The rose's per-scale look only means anything on a chart that reads it.
     if (st.key === SCALE_APPEARANCE_KEY) {
       return CHART_KINDS_WITH_LOOK.has(String(settings.scalesChartKind));

@@ -298,6 +298,8 @@ function saveAttemptResult(resultData) {
     completedAt: nowIso(),
     source: trustedNowSource(),
     deliveredForms: (typeof state !== 'undefined' && state.deliveredForms) || {},
+    // Шаг П4в: прогоны сценариев попытки — карточки «Практических заданий» сохранённого итога.
+    simRuns: (typeof state !== 'undefined') ? TBRunState.packSimRuns(state) : undefined,
   });
   // PRD-2 (A7) / PRD-5 (B5): formula and scale errors are diagnostic and belong with the
   // result that is actually shown — i.e. only with the best attempt.

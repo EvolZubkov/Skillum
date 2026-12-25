@@ -436,3 +436,23 @@ describe("«Оформление» → «Облик отчёта» → надп�
     expect(screen.queryByTestId("design-report-labels")).toBeNull();
   });
 });
+
+describe("надписи практического задания (шаг П4в, П4в-11, эскиз 7.4)", () => {
+  const SIM: LabelDeclaration[] = [
+    { key: "sim.panel.exit", group: "Практическое задание", label: "Кнопка «Выйти досрочно»", default: "Выйти досрочно", required: true },
+    { key: "sim.exit.title", group: "Практическое задание", label: "Заголовок окна «Выйти досрочно?»", default: "Выйти досрочно?", description: "Последствие выхода пишет ядро." },
+  ];
+
+  it("у надписи кнопки нет «Показывать», подсказка объясняет почему; у заголовка — есть, с описанием шаблона", () => {
+    render(<ResultsLabelsPane declarations={SIM} labels={{}} onChange={() => undefined} screen="question" />);
+    expect(screen.queryByTestId("results-label-switch-sim.panel.exit")).toBeNull();
+    expect(screen.getByTestId("results-label-row-sim.panel.exit").textContent).toContain("У надписей кнопок нет «Показывать»");
+    expect(screen.getByTestId("results-label-switch-sim.exit.title")).toBeTruthy();
+    expect(screen.getByTestId("results-label-row-sim.exit.title").textContent).toContain("Последствие выхода пишет ядро.");
+  });
+
+  it("«Состав итогов» надписей плеера не показывает", async () => {
+    const { withoutSimLabels } = await import("../results-labels-pane");
+    expect(withoutSimLabels([...DECLS, ...SIM]).map((d) => d.key)).toEqual(DECLS.map((d) => d.key));
+  });
+});

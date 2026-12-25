@@ -446,6 +446,49 @@ function scoreDisplayOf() {
   return Object.keys(out).length > 0 ? out : null;
 }
 
+/**
+ * Шаг П4в (П4в-4): карточки подблока «Практические задания» — общим `simRunCard`, тем же, что на вебе.
+ *
+ * Сохранённая попытка несёт свои прогоны в сводке (`simRuns`, `TBRunState.expandSummary`); текущая — в
+ * памяти рантайма (`state.answers` выданных вопросов). Ответ из ячейки `suspend_data` несёт факты прогона
+ * позициями (`facts`), имена по ним восстанавливает сам `simRunCard` из запечённого сценария.
+ *
+ * @param {object} results Результат, который печатает экран.
+ * @returns {Array<object>} Карточки в порядке выдачи; пусто, когда сценариев не выдано.
+ */
+function vrSimRunCards(results) {
+  var TB = (typeof window !== 'undefined') ? window.TBTemplate : null;
+  if (!TB || typeof TB.simRunCard !== 'function') return [];
+  var items = [];
+  if (results && results.stored) {
+    items = results.simRuns || [];
+  } else {
+    var fq = (typeof state !== 'undefined' && state && state.flatQuestions) || [];
+    for (var i = 0; i < fq.length; i++) {
+      var q = fq[i] && fq[i].question;
+      if (q && q.type === 'simulation') items.push({ question: q, answer: (state.answers || {})[q.id] });
+    }
+  }
+  var cards = [];
+  for (var j = 0; j < items.length; j++) {
+    var question = items[j].question;
+    cards.push(TB.simRunCard({
+      scenario: (question.data && question.data.scenario) || null,
+      answer: items[j].answer,
+      scoring: question.scoring && question.scoring.kind === 'simulation' ? question.scoring : null,
+      optimum: question.simOptimum || null,
+      fallbackTitle: question.prompt || ''
+    }));
+  }
+  return cards;
+}
+
+/** Шаг П4в: настройка экрана `simulations` узла «Итоги теста»; `null` — «Автоматически». */
+function vrSimulationsBlock() {
+  var v = resultsBlockSettings().simulations;
+  return (v === 'auto' || v === 'show' || v === 'hide') ? v : null;
+}
+
 /** Rows in the author's order — the same ORDER BY the web host reads them with. */
 function measuresBySortOrder(rows) {
   return rows.slice().sort(function (a, b) { return (a.sortOrder || 0) - (b.sortOrder || 0); });
@@ -643,6 +686,9 @@ function renderViewResultsTemplated(app, results) {
   // the input then stays exactly as it was.
   var vrTestRows = vrTestBreakdown(results);
   if (vrTestRows.length) input.breakdowns = vrTestRows;
+  // Шаг П4в: прогоны сценариев сохранённой попытки — из её сводки.
+  var vrSims = vrSimRunCards(results);
+  if (vrSims.length) input.simulations = vrSims;
   // PRD-29: a SAVED attempt renders from the values persisted WITH it and never from a
   // recomputation — regrading a finished attempt against today's interpretation would
   // change what the learner already scored (the rule the web host follows too).
@@ -673,6 +719,8 @@ function renderViewResultsTemplated(app, results) {
   if (headings) opts.headings = headings;
   var scoreDisplay = scoreDisplayOf();
   if (scoreDisplay) opts.scoreDisplay = scoreDisplay;
+  var simulationsBlock = vrSimulationsBlock();
+  if (simulationsBlock) opts.simulationsBlock = simulationsBlock;
   var measures = buildResultsMeasures(
     { values: results.scaleValues || {} },
     { values: results.resultValues || {} }
@@ -772,6 +820,9 @@ function renderResultsTemplated(app, results) {
   // the fresh in-memory result — this screen renders BEFORE persistence.
   var frTestRows = vrTestBreakdown(results);
   if (frTestRows.length) input.breakdowns = frTestRows;
+  // Шаг П4в: прогоны сценариев текущей попытки — из памяти рантайма.
+  var frSims = vrSimRunCards(results);
+  if (frSims.length) input.simulations = frSims;
   var opts = {
     withTopicPoints: true,
     recommendedCourses: rec.courses,
@@ -799,6 +850,8 @@ function renderResultsTemplated(app, results) {
   if (headings) opts.headings = headings;
   var scoreDisplay = scoreDisplayOf();
   if (scoreDisplay) opts.scoreDisplay = scoreDisplay;
+  var simulationsBlock = vrSimulationsBlock();
+  if (simulationsBlock) opts.simulationsBlock = simulationsBlock;
   // PRD-29: scales and indicators of THIS attempt (null for a test that declares none,
   // which leaves the context byte-identical to what it has always been).
   var measures = currentAttemptMeasures(results);

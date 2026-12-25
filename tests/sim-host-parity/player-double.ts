@@ -28,8 +28,8 @@ import { scenarioHasGoal, type SimCheckOverrides } from "@shared/sim/goal";
 /** How a host mounted the player — level L5 of the snapshot. */
 export interface PlayerMount {
   limitSeconds: number | null;
-  closeLabel: string | null;
-  showDetails: boolean | null;
+  /** Step П4в (П4в-1): the player's own result window — off on both hosts of a test. */
+  resultDialog: boolean;
   caption: string | null;
   /** The narrow-window stub (PLAN_sim_narrow_screen.md): 
 ull — no check; else its second line, or 
@@ -45,8 +45,7 @@ interface Mounted {
     optimum?: BakedOptimum | null;
     onFinish?: (r: SimResult) => void;
     onClose?: (r: SimResult) => void;
-    showDetails?: boolean;
-    closeLabel?: string;
+    resultDialog?: boolean;
     caption?: string;
     narrowScreen?: { subtitle?: string; onSkip?: () => void; onBack?: () => void };
   };
@@ -64,8 +63,7 @@ export class PlayerDouble {
     this.current = m;
     this.mounts.push({
       limitSeconds: options.scenario?.settings?.limitSeconds ?? null,
-      closeLabel: options.closeLabel ?? null,
-      showDetails: typeof options.showDetails === "boolean" ? options.showDetails : null,
+      resultDialog: options.resultDialog === true,
       caption: options.caption ?? null,
       narrow: options.narrowScreen
         ? {

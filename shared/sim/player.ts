@@ -98,8 +98,17 @@ import type {
 } from "./contract";
 import { asScenario, unplayableReason, type ScenarioInput } from "./upgrade";
 import { isPlayable, playable, type PlayableScenario } from "./variant";
+import {
+  SIM_DIALOG_ACTIONS,
+  simDeclareDialogView,
+  simExitDialogView,
+  simLabel,
+  simPanelView,
+  type SimChrome,
+  type SimDialogView,
+  type SimPanelCounter,
+} from "../template/sim-chrome";
 import { gradeSimRun, judgesRun, type BakedOptimum, type SimScoringInput } from "./grade";
-import { gradeView, type GradeRow } from "./grade-view";
 import { CONSOLE_CSS, mountConsole, type ConsoleWindow } from "./console-view";
 import { TraceRecorder, attachTraceInput, traceHead, traceStateKey, type PlayerTraceOptions } from "./trace";
 
@@ -114,7 +123,7 @@ export interface PlayerOptions {
   device?: Device | string;
   /** URL of a media or font file given its path (`media/x.png`, a media-library address). */
   mediaUrl: (file: string) => string;
-  /** Called once when the run ends, before the result dialog shows. */
+  /** Called once when the run ends, before `onClose` or the result window. */
   onFinish?: (result: SimResult) => void;
   /**
    * The author's test run: the scene to start on instead of the scenario's start
@@ -130,18 +139,23 @@ export interface PlayerOptions {
   /** Outline the active zones and field places of the scene over it (the author's «Показать зоны»). */
   showZones?: boolean;
   /**
-   * Show the result dialog when the run ends. Default `true`; the author's test run shows the
-   * result beside the player and turns it off.
+   * The author's check of a scenario (the drawers' «Проверка сценария»): show the result window when the run
+   * ends — outcome, time, errors and hints, «Закрыть». Default `false`. Step П4в (П4в-1): a run inside a test
+   * has no result window of its own — the verdict is the common banner of the question screen and the
+   * sub-block «Практические задания» of the test's results, both drawn by the template; the editor's test run
+   * shows the result beside the player.
    */
   resultDialog?: boolean;
-  /** Called when the participant closes the result dialog; `null` — the scenario could not be played. */
+  /**
+   * The player is done: without the result window — right after `onFinish`, so the host goes on at once (the
+   * question screen, the hub, the test's results); with it — when the author closes it; `null` — the
+   * participant left a scenario that could not be played.
+   */
   onClose?: (result: SimResult | null) => void;
-  /** Show time, errors and hints in the result dialog (the test's result policy decides). */
-  showDetails?: boolean;
   /**
    * Step П4: the resolved scoring of the question in the test. When given, the run is graded when it ends
    * (`shared/sim/grade.gradeSimRun`) BEFORE `onFinish`: the result handed over carries the route, the
-   * optimum and — under the axes model — the axes, and the result dialog says how the run was graded.
+   * optimum and — under the axes model — the axes.
    * Absent — the author's test run: the result stays as the engine gave it.
    */
   scoring?: SimScoringInput | null;
@@ -157,10 +171,11 @@ export interface PlayerOptions {
   /** Caption above the task text, e.g. «Задание · вопрос 4 из 12». */
   caption?: string;
   /**
-   * Label of the button that closes the result dialog. Defaults to «Вернуться к вопросу» — the
-   * scenario as a question; a «Сценарий» test, where the test's results come next, says so.
+   * Step П4в (П4в-9 — П4в-11): the test's template draws the panel and the windows — its `sim.panel` and
+   * `sim.dialog` layouts through the shared renderer, with the test's labels. Absent, or a layout missing —
+   * the built-in markup (the author's tools, a template that knows no scenarios); the labels apply to both.
    */
-  closeLabel?: string;
+  chrome?: SimChrome | null;
   /**
    * A participant's run: check the window width first (PLAN_sim_narrow_screen.md; player-screens.md, card
    * 2.1). When no device of the scenario fits the width even at its lower scale limit, the stub
@@ -271,6 +286,8 @@ const CSS = `
 .tbsim__zonebox.is-poly{border:0;background:none}
 .tbsim__zonebox polygon{fill:rgba(107,43,217,.08);stroke:var(--tbsim-accent,#6b2bd9);stroke-width:2;stroke-dasharray:6 4}
 .tbsim__veil{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(22,24,29,.45);z-index:10}
+.tbsim__chrome{flex:none}
+.tbsim__chromedialog{position:absolute;inset:0;z-index:10}
 .tbsim__dialog{width:min(480px,calc(100% - 32px));padding:24px;border-radius:14px;background:#fff;box-shadow:0 12px 40px rgba(0,0,0,.3);display:flex;flex-direction:column;gap:16px}
 .tbsim__dialog h2{margin:0;font-size:20px}
 .tbsim__dialog p{margin:0;color:#5b6270}
@@ -278,11 +295,6 @@ const CSS = `
 .tbsim__kpi{padding:12px;border:1px solid #dfe3e8;border-radius:10px;display:flex;flex-direction:column;gap:4px;color:#5b6270;font-size:12px}
 .tbsim__kpi b{font-size:22px;color:#16181d;font-variant-numeric:tabular-nums}
 .tbsim__actions{display:flex;justify-content:flex-end;gap:8px}
-.tbsim__grade{width:100%;border-collapse:collapse;font-size:13px;color:#16181d}
-.tbsim__grade th{text-align:left;font-weight:600;color:#5b6270;padding:6px 8px;border-bottom:1px solid #dfe3e8;background:#f4f4f5}
-.tbsim__grade td{padding:6px 8px;border-bottom:1px solid #eef0f3;vertical-align:top}
-.tbsim__grade .tbsim__num{text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums}
-.tbsim__grade tr.is-total td{border-bottom:0}
 .tbsim--narrow{background:var(--ou-bg-elevated,#fff);color:var(--ou-fg-default,#16181d);user-select:text}
 .tbsim__narrowhead{flex:none;display:flex;flex-direction:column;gap:var(--ou-space-1,4px);padding:var(--ou-space-4,16px);border-bottom:1px solid var(--ou-border-soft,#dfe3e8)}
 .tbsim__narrowtitle{font:var(--ou-text-heading-s,600 16px/1.4 sans-serif);color:var(--ou-fg-default,#16181d)}
@@ -640,21 +652,27 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
   const shell = h(doc, "div", "tbsim");
   if (look.selection?.background) shell.style.setProperty("--tbsim-sel-bg", look.selection.background);
   if (look.selection?.color) shell.style.setProperty("--tbsim-sel-fg", look.selection.color);
-  const bar = h(doc, "div", "tbsim__bar");
+  // Step П4в (П4в-9 — П4в-11): the panel and the windows from the test's template, the words from its labels.
+  const chrome = options.chrome ?? null;
+  const labels = chrome?.labels ?? null;
+  const panelLayout = chrome?.render && chrome.panel ? chrome.panel : null;
+  const dialogLayout = chrome?.render && chrome.dialog ? chrome.dialog : null;
+  const bar = h(doc, "div", panelLayout ? "tbsim__chrome" : "tbsim__bar");
   const task = h(doc, "div", "tbsim__task");
   task.append(h(doc, "span", "tbsim__cap", options.caption ?? "Задание"), h(doc, "span", "", scenario.meta.task));
   const counterBox = h(doc, "div", "tbsim__counters");
   const timerBox = h(doc, "div", "tbsim__timer");
   const timerNum = h(doc, "b");
-  if (limitMs) timerBox.append(h(doc, "span", "", "осталось"), timerNum);
+  const timerLabel = simLabel(labels, "sim.panel.timer");
+  if (limitMs) timerBox.append(...(timerLabel ? [h(doc, "span", "", timerLabel)] : []), timerNum);
   // Step П4б (П4б-6, П4б-7; sim-scenario-task.html, 3.7): «Я закончил» — only in a run that is not judged,
   // and only when the author left it on; a judged run has one end, its final.
   const declareOn = !judged && scenario.settings.finishButton !== false;
-  const declareBtn = h(doc, "button", "tbsim__btn", "Я закончил");
+  const declareBtn = h(doc, "button", "tbsim__btn", simLabel(labels, "sim.panel.declare"));
   declareBtn.type = "button";
-  const exitBtn = h(doc, "button", "tbsim__btn", "Выйти досрочно");
+  const exitBtn = h(doc, "button", "tbsim__btn", simLabel(labels, "sim.panel.exit"));
   exitBtn.type = "button";
-  bar.append(task, counterBox, timerBox, ...(declareOn ? [declareBtn] : []), exitBtn);
+  if (!panelLayout) bar.append(task, counterBox, timerBox, ...(declareOn ? [declareBtn] : []), exitBtn);
   const wrap = h(doc, "div", "tbsim__wrap");
   const frame = h(doc, "div", "tbsim__frame");
   const canvas = h(doc, "div", "tbsim__canvas");
@@ -1484,18 +1502,68 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
     return f ? { menu: view.menu, item: f.item, root: true } : null;
   }
 
-  function drawBar(): void {
+  /** The counters the scenario lets the participant see (decision 121). */
+  function counterList(): SimPanelCounter[] {
     const c = run.counters();
-    counterBox.replaceChildren();
-    const add = (label: string, n: number) => { const s = h(doc, "span", "", `${label} `); s.append(h(doc, "b", "", String(n))); counterBox.append(s); };
-    if (counters.actions) add("Действий", c.actions);
-    if (counters.errors) add("Ошибок", c.errors);
+    const list: SimPanelCounter[] = [];
+    if (counters.actions) list.push({ label: "Действий", value: c.actions });
+    if (counters.errors) list.push({ label: "Ошибок", value: c.errors });
     // Without routes there is no progress, so no steps without it (decision 121).
-    if (counters.idle && scenario.routes.length) add("Лишних шагов", c.idle);
+    if (counters.idle && scenario.routes.length) list.push({ label: "Лишних шагов", value: c.idle });
+    return list;
+  }
+
+  function drawBar(): void {
     exitBtn.hidden = run.done();
     declareBtn.hidden = run.done();
+    if (panelLayout) {
+      drawPanel();
+      return;
+    }
+    counterBox.replaceChildren();
+    for (const { label, value } of counterList()) {
+      const s = h(doc, "span", "", `${label} `);
+      s.append(h(doc, "b", "", String(value)));
+      counterBox.append(s);
+    }
     // A run that has ended has no time left to count (card 11.3, problem 1).
     timerBox.hidden = run.done();
+  }
+
+  // ── The template's panel (П4в-9) ──
+  let panelKey = "";
+  let timerSlot: HTMLElement | null = null;
+  let timerText = limitMs ? mmss(limitMs) : "";
+  let timerWarning = false;
+  /** Re-renders the `sim.panel` layout when what it shows changed; the time goes to its slot, not through it. */
+  function drawPanel(): void {
+    const panel = simPanelView({
+      caption: options.caption ?? "Задание",
+      task: scenario.meta.task,
+      hasLimit: !!limitMs,
+      counters: counterList(),
+      declareOn,
+      done: run.done(),
+      labels,
+    });
+    const key = JSON.stringify(panel);
+    if (key === panelKey) return;
+    panelKey = key;
+    chrome!.render!(bar, { layout: panelLayout!, context: { sim: { panel } }, slots: { "sim-timer": timerText } });
+    // A layout without its own exit does not take the exit away: the participant must not be locked in.
+    if (!bar.querySelector('[data-action="sim-exit"]')) bar.append(exitBtn);
+    timerSlot = bar.querySelector<HTMLElement>('[data-slot="sim-timer"]');
+    paintTimer();
+  }
+
+  /** The task time on both markups: the built-in timer and the template's `sim-timer` slot. */
+  function paintTimer(): void {
+    timerNum.textContent = timerText;
+    timerBox.classList.toggle("is-warning", timerWarning);
+    if (timerSlot) {
+      timerSlot.textContent = timerText;
+      timerSlot.classList.toggle("is-warning", timerWarning);
+    }
   }
 
   function render(): void {
@@ -1563,7 +1631,9 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
         recorder.flush(true);
       }
       options.onFinish?.(result);
-      if (options.resultDialog !== false) showResult(result);
+      // Step П4в (П4в-1): in a test the host goes on at once; only the author's check keeps a window.
+      if (options.resultDialog === true) showResult(result);
+      else options.onClose?.(result);
     }
   }
 
@@ -1592,14 +1662,12 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
 
   function showResult(result: SimResult): void {
     const { box } = dialog();
-    const details = options.showDetails !== false;
-    const grade = gradeView(scenario, result, options.scoring, options.optimum?.[scenario.deviceId], details);
     // Step П4б (П4б-14; sim-scenario-task.html, 3.6): a run that is not judged is not graded, so its windows
     // never say a run is «counted as not done», and its «Провал» is not «Цель не достигнута».
     const research = !judged;
     const notCounted = research ? "Задание завершено без финала." : "Задание засчитано как невыполненное.";
     const title = research && result.outcome === "fail" ? UNJUDGED_FAIL_TITLE : TITLES[result.outcome];
-    box.append(h(doc, "h2", "", grade?.title ?? title));
+    box.append(h(doc, "h2", "", title));
     let text = "";
     if (result.outcome === "success") text = result.goal?.message ? `${result.goal.message}.` : "Задание выполнено.";
     else if (result.outcome === "partial") text = `Выполнено не полностью: ${failedChecks(result)}.`;
@@ -1614,18 +1682,15 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
     else if (result.outcome === "declared") text = "Вы завершили задание.";
     else if (result.outcome === "timeout") text = research ? "Задание завершено по времени." : "Задание завершено по времени и засчитано как невыполненное.";
     else text = notCounted;
-    box.append(h(doc, "p", "", grade?.text ?? text));
-    if (details) {
-      const k = h(doc, "div", "tbsim__kpis");
-      const kpi = (label: string, v: string) => { const d = h(doc, "div", "tbsim__kpi", label); d.append(h(doc, "b", "", v)); k.append(d); };
-      kpi("время", mmss(result.durationMs));
-      kpi("ошибок", String(result.counts.blocked + result.counts.wrongValues + result.counts.traps));
-      kpi("подсказок", String(result.counts.hints));
-      box.append(k);
-    }
-    if (grade && grade.rows.length) box.append(gradeTable(grade.rows));
+    box.append(h(doc, "p", "", text));
+    const k = h(doc, "div", "tbsim__kpis");
+    const kpi = (label: string, v: string) => { const d = h(doc, "div", "tbsim__kpi", label); d.append(h(doc, "b", "", v)); k.append(d); };
+    kpi("время", mmss(result.durationMs));
+    kpi("ошибок", String(result.counts.blocked + result.counts.wrongValues + result.counts.traps));
+    kpi("подсказок", String(result.counts.hints));
+    box.append(k);
     const actions = h(doc, "div", "tbsim__actions");
-    const back = h(doc, "button", "tbsim__btn tbsim__btn--primary", options.closeLabel ?? "Вернуться к вопросу");
+    const back = h(doc, "button", "tbsim__btn tbsim__btn--primary", "Закрыть");
     back.type = "button";
     back.addEventListener("click", () => options.onClose?.(result));
     actions.append(back);
@@ -1633,56 +1698,79 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
     back.focus();
   }
 
-  /** Step П4: the table «Оценка задания» of a run graded by axes (sim-scenario-task.html, 3.1–3.4). */
-  function gradeTable(rows: GradeRow[]): HTMLTableElement {
-    const table = h(doc, "table", "tbsim__grade");
-    table.setAttribute("aria-label", "Оценка задания");
-    const head = h(doc, "tr");
-    head.append(h(doc, "th", "", "Оценка задания"), h(doc, "th", "tbsim__num", "Значение"), h(doc, "th", "", "Почему"));
-    const thead = h(doc, "thead");
-    thead.append(head);
-    const tbody = h(doc, "tbody");
-    for (const row of rows) {
-      const tr = h(doc, "tr", row.total ? "is-total" : "");
-      const label = h(doc, "td");
-      if (row.total) label.append(h(doc, "b", "", row.label));
-      else label.textContent = row.label;
-      const value = h(doc, "td", "tbsim__num");
-      value.append(h(doc, "b", "", row.value));
-      tr.append(label, value, h(doc, "td", "", row.why));
-      tbody.append(tr);
-    }
-    table.append(thead, tbody);
-    return table;
+  /**
+   * A window of the player from the template's `sim.dialog` layout (П4в-9): rendered over the stage, its buttons
+   * bound by `data-action`. `cancel` — the action Esc means; `null` — Esc does nothing.
+   */
+  function chromeDialog(v: SimDialogView, onAction: (action: string, close: () => void) => void, cancel: string | null): void {
+    const host = h(doc, "div", "tbsim__chromedialog");
+    host.setAttribute("data-sim-dialog", v.kind);
+    shell.append(host);
+    chrome!.render!(host, { layout: dialogLayout!, context: { sim: { dialog: v } } });
+    const close = () => host.remove();
+    host.addEventListener("click", (e) => {
+      const el = (e.target as Element | null)?.closest?.("[data-action]");
+      const action = el?.getAttribute("data-action");
+      if (action) onAction(action, close);
+    });
+    host.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && cancel) { e.preventDefault(); onAction(cancel, close); }
+    });
+    host.querySelector<HTMLElement>(`[data-action="${cancel ?? SIM_DIALOG_ACTIONS.stay}"]`)?.focus();
   }
 
-  exitBtn.addEventListener("click", () => {
+  /** A window of the player is open: keys go to it, not to the run. */
+  const dialogOpen = () => !!shell.querySelector(".tbsim__veil, .tbsim__chromedialog");
+
+  function openExit(): void {
+    recorder?.panel("exit-open");
+    const stayed = () => recorder?.panel("exit-stay");
+    const left = () => { recorder?.panel("exit-leave"); react(run.exit()); };
+    if (dialogLayout) {
+      chromeDialog(simExitDialogView(judged, labels), (action, close) => {
+        if (action === SIM_DIALOG_ACTIONS.stay) { stayed(); close(); }
+        if (action === SIM_DIALOG_ACTIONS.leave) { close(); left(); }
+      }, null);
+      return;
+    }
+    const v = simExitDialogView(judged, labels);
     const { veil, box } = dialog();
     // Step П4б (sim-scenario-task.html, 3.5): a run that is not judged — the exit ends it without a finale.
-    const consequence = !judged ? "Задание завершится без финала." : "Задание будет засчитано как невыполненное.";
-    box.append(h(doc, "h2", "", "Выйти досрочно?"), h(doc, "p", "", `${consequence} Прогресс не сохранится.`));
+    box.append(...(v.title ? [h(doc, "h2", "", v.title)] : []), h(doc, "p", "", v.description));
     const actions = h(doc, "div", "tbsim__actions");
-    const stay = h(doc, "button", "tbsim__btn", "Продолжить выполнение");
-    const leave = h(doc, "button", "tbsim__btn tbsim__btn--danger", "Выйти");
+    const stay = h(doc, "button", "tbsim__btn", v.buttons[0].label);
+    const leave = h(doc, "button", "tbsim__btn tbsim__btn--danger", v.buttons[1].label);
     stay.type = leave.type = "button";
-    recorder?.panel("exit-open");
-    stay.addEventListener("click", () => { recorder?.panel("exit-stay"); veil.remove(); });
-    leave.addEventListener("click", () => { recorder?.panel("exit-leave"); veil.remove(); react(run.exit()); });
+    stay.addEventListener("click", () => { stayed(); veil.remove(); });
+    leave.addEventListener("click", () => { veil.remove(); left(); });
     actions.append(stay, leave);
     box.append(actions);
     stay.focus();
-  });
+  }
 
   // Step П4б (П4б-7; sim-scenario-task.html, 3.8): «Я закончил» asks first — the button stands beside
   // «Выйти досрочно», and a slip would end the run for good.
-  declareBtn.addEventListener("click", () => {
+  function openDeclare(): void {
+    const finish = () => {
+      const reaction = run.declare();
+      if (reaction.kind === "done") recorder?.panel("declare");
+      react(reaction);
+    };
+    const v = simDeclareDialogView(labels);
+    if (dialogLayout) {
+      chromeDialog(v, (action, close) => {
+        if (action === SIM_DIALOG_ACTIONS.stay) close();
+        if (action === SIM_DIALOG_ACTIONS.declare) { close(); finish(); }
+      }, SIM_DIALOG_ACTIONS.stay);
+      return;
+    }
     const { veil, box } = dialog();
     box.setAttribute("role", "dialog");
     box.setAttribute("aria-modal", "true");
-    box.append(h(doc, "h2", "", "Завершить задание?"), h(doc, "p", "", "Вернуться к заданию после этого будет нельзя."));
+    box.append(...(v.title ? [h(doc, "h2", "", v.title)] : []), ...(v.description ? [h(doc, "p", "", v.description)] : []));
     const actions = h(doc, "div", "tbsim__actions");
-    const stay = h(doc, "button", "tbsim__btn", "Продолжить выполнение");
-    const done = h(doc, "button", "tbsim__btn tbsim__btn--primary", "Завершить");
+    const stay = h(doc, "button", "tbsim__btn", v.buttons[0].label);
+    const done = h(doc, "button", "tbsim__btn tbsim__btn--primary", v.buttons[1].label);
     stay.type = done.type = "button";
     stay.addEventListener("click", () => veil.remove());
     veil.addEventListener("keydown", (e) => {
@@ -1690,14 +1778,23 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
     });
     done.addEventListener("click", () => {
       veil.remove();
-      const reaction = run.declare();
-      if (reaction.kind === "done") recorder?.panel("declare");
-      react(reaction);
+      finish();
     });
     actions.append(stay, done);
     box.append(actions);
     stay.focus();
-  });
+  }
+
+  exitBtn.addEventListener("click", openExit);
+  declareBtn.addEventListener("click", openDeclare);
+  // The template's panel: its buttons by `data-action`, through re-renders.
+  if (panelLayout) {
+    bar.addEventListener("click", (e) => {
+      const action = (e.target as Element | null)?.closest?.("[data-action]")?.getAttribute("data-action");
+      if (action === "sim-exit" && !run.done()) openExit();
+      if (action === "sim-declare" && declareOn && !run.done()) openDeclare();
+    });
+  }
 
   // ── Input ──
   function stagePoint(e: MouseEvent): { x: number; y: number } {
@@ -1759,7 +1856,7 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
 
   // The wheel over a scrolling frame scrolls it; Shift+wheel — a horizontal one (decision 4 of the plan).
   canvas.addEventListener("wheel", (e) => {
-    if (run.done() || shell.querySelector(".tbsim__veil")) return;
+    if (run.done() || dialogOpen()) return;
     const p = stagePoint(e);
     const v = listAt(p.x, p.y);
     if (!v) return;
@@ -1810,7 +1907,7 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
   /** Alt pressed with no other key before it is released highlights the menu bar. */
   let altAlone = false;
   const onKey = (e: KeyboardEvent) => {
-    if (run.done() || shell.querySelector(".tbsim__veil")) return;
+    if (run.done() || dialogOpen()) return;
     if (e.key === "Alt") { altAlone = true; e.preventDefault(); return; }
     altAlone = false;
     const combo = comboOf(e);
@@ -1836,7 +1933,7 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
   const onKeyUp = (e: KeyboardEvent) => {
     if (e.key !== "Alt" || !altAlone) return;
     altAlone = false;
-    if (run.done() || shell.querySelector(".tbsim__veil")) return;
+    if (run.done() || dialogOpen()) return;
     e.preventDefault();
     const reaction = run.key("Alt");
     if (reaction.kind !== "none") react(reaction);
@@ -1858,11 +1955,12 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
   const tick = setInterval(() => {
     if (!limitMs || run.done()) return;
     const left = limitMs - (clock() - startedAt);
-    timerNum.textContent = mmss(left);
-    timerBox.classList.toggle("is-warning", left <= 60_000);
+    timerText = mmss(left);
+    timerWarning = left <= 60_000;
+    paintTimer();
     if (left <= 0) react(run.timeout());
   }, 250);
-  if (limitMs) timerNum.textContent = mmss(limitMs);
+  if (limitMs) paintTimer();
 
   render();
   // The first layout pass needs the container's final size.
@@ -1906,7 +2004,7 @@ function mountUnreadable(root: HTMLElement, doc: Document, options: PlayerOption
   box.setAttribute("role", "alertdialog");
   box.append(h(doc, "h2", "", "Задание недоступно"), h(doc, "p", "", unplayableReason(options.scenario)));
   const actions = h(doc, "div", "tbsim__actions");
-  const back = h(doc, "button", "tbsim__btn tbsim__btn--primary", options.closeLabel ?? "Вернуться к вопросу");
+  const back = h(doc, "button", "tbsim__btn tbsim__btn--primary", "Закрыть");
   back.type = "button";
   back.addEventListener("click", () => options.onClose?.(null));
   actions.append(back);

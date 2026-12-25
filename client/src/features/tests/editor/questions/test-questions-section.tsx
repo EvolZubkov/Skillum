@@ -368,6 +368,7 @@ export function TestQuestionsSection({
         <ScenarioRun
           scenario={playing}
           caption="Проверка сценария · результат не сохраняется"
+          resultDialog
           onClose={() => setPlaying(null)}
           closeOnFullscreenExit
         />

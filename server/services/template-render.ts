@@ -30,6 +30,7 @@ import { resolveThemeParams } from "@shared/template/theme-params";
 import { supportsThemes } from "@shared/template/themes";
 import type { StoredDesignSettings } from "@shared/template/theme-params";
 import { resolveLabels, type LabelDeclaration, type LabelValues, type ResolvedLabels } from "@shared/template/labels";
+import { SIM_DIALOG_LAYOUT, SIM_LABEL_PREFIX, SIM_PANEL_LAYOUT } from "@shared/template/sim-chrome";
 import type { TemplateBlockOrder, ResultsBlockKey } from "@shared/template/results-order";
 import type { AttemptResult } from "@shared/schema";
 import {
@@ -224,6 +225,46 @@ function readBrandingManifest(dir: string): { params?: TemplateParamDef[]; theme
       params: Array.isArray(manifest.params) ? manifest.params : [],
       themes: manifest.themes,
     };
+  } catch {
+    return {};
+  }
+}
+
+/** Step П4в (П4в-9, П4в-11): what the web host's player draws its panel and windows from. */
+export interface SimChromePayload {
+  /** The template's `sim.panel` layout; absent — the player's built-in panel. */
+  panel?: string;
+  /** The template's `sim.dialog` layout; absent — the built-in windows. */
+  dialog?: string;
+  /** The resolved `sim.*` labels of the test; absent — the template declares none. */
+  labels?: ResolvedLabels;
+}
+
+/**
+ * The player's chrome of ONE template: its own `sim.panel` / `sim.dialog` layouts (no fallback to
+ * `default` — a template without them gets the core's built-in markup, П4в-9) and the test's wording of the
+ * `sim.*` labels, resolved by the same rule the SCORM build bakes into the package.
+ *
+ * @param dir the template directory
+ * @param design the test's design settings (`labels`)
+ */
+export function readSimChrome(dir: string, design?: { labels?: unknown } | null): SimChromePayload {
+  try {
+    const raw = readFileSafe(path.join(dir, "manifest.json"));
+    if (!raw) return {};
+    const manifest = JSON.parse(raw) as { layouts?: Record<string, unknown>; labels?: unknown };
+    const layout = (key: string) => {
+      const rel = manifest.layouts?.[key];
+      return typeof rel === "string" && rel ? readFileSafe(path.join(dir, rel)) || undefined : undefined;
+    };
+    const declarations = (Array.isArray(manifest.labels) ? (manifest.labels as LabelDeclaration[]) : [])
+      .filter((d) => typeof d?.key === "string" && d.key.startsWith(SIM_LABEL_PREFIX));
+    const panel = layout(SIM_PANEL_LAYOUT);
+    const dialog = layout(SIM_DIALOG_LAYOUT);
+    const labels = declarations.length
+      ? resolveLabels({ declarations, values: ((design?.labels ?? {}) as LabelValues), screen: "question" })
+      : null;
+    return { ...(panel ? { panel } : {}), ...(dialog ? { dialog } : {}), ...(labels ? { labels } : {}) };
   } catch {
     return {};
   }

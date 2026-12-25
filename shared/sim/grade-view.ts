@@ -16,7 +16,7 @@
  *   the step limit are shown under the test's rule of showing results (`showDetails`).
  */
 import type { SimResult } from "./contract";
-import { analyzeRun, axesRatio, type OptimumView } from "./analysis";
+import { analyzeRun, axesRatio, type OptimumView, type RunAnalysis } from "./analysis";
 import type { SimScoringInput } from "./grade";
 import { DEFAULT_SIM_PENALTIES, goalShare } from "./scoring";
 import type { PlayableScenario } from "./variant";
@@ -100,6 +100,9 @@ function accuracyWhy(result: SimResult, scoring: SimScoringInput): string {
  * @param scoring The resolved scoring of the question in the test.
  * @param optimum The baked optimum of the device played; absent — searched.
  * @param showDetails The test's rule of showing results.
+ * @param known The facts of the run when the caller has them already — step П4в: the card of the results
+ *   reads the route and the cost STORED with the run (the package keeps no protocol in its cell), so it does
+ *   not replay; absent — the run is analysed here.
  * @returns `null` when the run is not graded by axes — the dialog stays as it was before П4.
  */
 export function gradeView(
@@ -108,12 +111,13 @@ export function gradeView(
   scoring: SimScoringInput | null | undefined,
   optimum: OptimumView | null | undefined,
   showDetails: boolean,
+  known?: RunAnalysis,
 ): GradeView | null {
   if (scoring?.model !== "axes" || !result.axes) return null;
   const axes = result.axes;
   const efficiencyOn = scoring.axes?.efficiency !== false;
   const threshold = efficiencyOn ? (scoring.minEfficiency ?? null) : null;
-  const analysis = analyzeRun(play, result, { threshold, optimum: optimum ?? null });
+  const analysis = known ?? analyzeRun(play, result, { threshold, optimum: optimum ?? null });
   const reached = goalShare(result, scoring.countPartial ?? true) > 0;
   const belowThreshold = reached && analysis.belowThreshold;
 

@@ -78,6 +78,9 @@ import { isDeliverable, isMeasurementOnly, isSimulation } from "@shared/question
 import type { BakedOptimum } from "@shared/sim/grade";
 import { gradedSimAnswer } from "../services/sim/graded-answer";
 import { optimumForQuestion } from "../services/sim/optimum-cache";
+import { simRunCardsForAttempt } from "../services/sim/run-cards";
+import type { SimRunCard } from "@shared/sim/run-card";
+import type { BlockSetting } from "@shared/template/results-blocks";
 // PRD-50 FR-17: элементы разреза адаптивного прогона собирает хост — движок их вывести не может.
 import type { BreakdownItem } from "@shared/breakdown/types";
 // PRD-32: ONE address rule for a feedback attachment, and ONE source-priority rule for
@@ -606,8 +609,31 @@ function readResultHeadings(settings: Record<string, unknown>): ResultHeadings |
   return Object.keys(headings).length > 0 ? headings : null;
 }
 
+/** Is this a value of a three-position screen setting? The page settings are JSON and may carry anything. */
+function isBlockSetting(value: unknown): value is BlockSetting {
+  return value === "auto" || value === "show" || value === "hide";
+}
+
+/** {@link simRunCardsForAttempt}, never failing the results screen. */
+async function simRunCardsOrEmpty(
+  src: TestDataSource,
+  attempt: { testId: string; variantJson?: unknown; answersJson?: unknown },
+): Promise<SimRunCard[]> {
+  if (!attempt.variantJson) return [];
+  try {
+    return await simRunCardsForAttempt(src, {
+      testId: attempt.testId,
+      variantJson: attempt.variantJson,
+      answersJson: attempt.answersJson ?? null,
+    });
+  } catch (error) {
+    logger.warn("Карточки сценариев не собраны — " + (error as Error).message);
+    return [];
+  }
+}
+
 async function resultsMaterialForAttempt(
-  attempt: { testId: string; snapshotId: string | null },
+  attempt: { testId: string; snapshotId: string | null; variantJson?: unknown; answersJson?: unknown },
   liveTest: Test | undefined,
 ): Promise<MeasuresSource | undefined> {
   try {
@@ -700,6 +726,11 @@ async function resultsMaterialForAttempt(
       // переключатели блоков выше. Пустые строки отбрасывает общий построитель, здесь
       // только доставка написанного.
       resultHeadings: readResultHeadings(resultsSettings),
+      // Шаг П4в (П4в-4): карточки выданных сценариев — из той же ВЫДАННОЙ версии и сохранённых
+      // (уже оценённых сервером) ответов попытки. Своим `try`: не собрались карточки — нет только
+      // подблока, а балл и темы обязаны дойти до экрана.
+      simulations: await simRunCardsOrEmpty(src, attempt),
+      ...(isBlockSetting(resultsSettings.simulations) ? { simulationsBlock: resultsSettings.simulations } : {}),
     };
   } catch (error) {
     // The results screen must not fail because this material could not be read: the

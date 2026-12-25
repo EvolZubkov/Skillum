@@ -24,7 +24,8 @@ import { resolveTemplateDir } from "../services/template-dir";
 import { readResultsDeclarations } from "../services/template-render";
 import { resolveScreenLabels } from "../services/result-context";
 import { templateBlockOrder } from "@shared/template/results-order";
-import { isDeliverable } from "@shared/questions/question-type";
+import { isDeliverable, isSimulation } from "@shared/questions/question-type";
+import { SIM_LABEL_PREFIX } from "@shared/template/sim-chrome";
 import type { DesignSettings } from "@shared/schema";
 import { isSupportedTemplateApiVersion } from "../template-registry";
 import type { ExportData } from "./builders/test-json";
@@ -177,11 +178,16 @@ export async function buildScormExportData(
   // is not here: it carries its own overrides and is resolved by the report builder.
   const declarations = readResultsDeclarations(templateDir);
   const design = (rawDesignSettings ?? null) as DesignSettings | null;
+  // Step П4в (П4в-11): the words of the player's panel and windows — only the `sim.*` labels, and only in a test
+  // that delivers a scenario, so a package without one keeps its TEST_DATA byte for byte.
+  const hasScenario = exportSections.some((s) => s.questions.some((q) => isSimulation(q.type)));
+  const simDeclarations = hasScenario ? declarations.labels.filter((d) => d.key.startsWith(SIM_LABEL_PREFIX)) : [];
   const labels = declarations.labels.length
     ? {
         results: resolveScreenLabels(declarations.labels, design, "results"),
         "results.adaptive": resolveScreenLabels(declarations.labels, design, "results.adaptive"),
         "section-results": resolveScreenLabels(declarations.labels, design, "section-results"),
+        ...(simDeclarations.length ? { question: resolveScreenLabels(simDeclarations, design, "question") } : {}),
       }
     : null;
   // The ORDER is resolved per screen for the same reason, and for one more: the shipped

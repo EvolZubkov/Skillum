@@ -51,6 +51,8 @@ describe("след прогона на вебе", () => {
   it("окно правил участника говорит о записи", () => {
     const scenario: Scenario = exampleFull();
     render(<SimRulesDialog open scenario={scenario} penalties={null} onCancel={() => undefined} onStart={() => undefined} />);
-    expect(screen.getByText(SIM_RECORDED_LINE)).toBeTruthy();
+    // Step П4в: the window lives in a shadow root, drawn from the template's layout or the core's built-in markup.
+    const win = screen.getByTestId("sim-rules-window").shadowRoot!;
+    expect(win.textContent).toContain(SIM_RECORDED_LINE);
   });
 });

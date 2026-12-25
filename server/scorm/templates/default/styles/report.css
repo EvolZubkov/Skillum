@@ -247,6 +247,20 @@
 .tb-report__topic.is-fail .tb-report__topic-bar-fill { background: #ef4444; }
 .tb-report__topic.is-pass .tb-report__topic-bar-fill { background: #22c55e; }
 
+/* Шаг П4в (П4в-5): практические задания — карточка темы с колонкой строк прогона. Частичное
+   достижение цели красится янтарём, прогон без оценки — нейтрально (база карточки). */
+.tb-report__sims { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.tb-report__sim.is-partial .tb-report__topic-stripe,
+.tb-report__sim.is-partial .tb-report__topic-bar-fill { background: #f59e0b; }
+.tb-report__sim.is-partial .tb-report__topic-verdict { background: rgba(245, 158, 11, 0.2); color: #f59e0b; }
+.tb-report__sim.tb-tone--neutral .tb-report__topic-verdict { background: rgba(107, 114, 128, 0.25); color: #aca9a9; }
+.tb-report__sim-row { display: flex; justify-content: space-between; gap: 8px; font-size: 8px; line-height: 1.35; margin-bottom: 3px; }
+.tb-report__sim-row:last-child { margin-bottom: 0; }
+.tb-report__sim-row--total { font-weight: 700; }
+.tb-report__sim-label { color: #aca9a9; min-width: 0; overflow-wrap: anywhere; }
+.tb-report__sim-note { display: block; font-size: 7px; color: #8a8787; }
+.tb-report__sim-value { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
 /* PRD-50: полосы разреза по ключам. Тот же род, что полоса карточки выше — узкая
    дорожка с закруглением. Заливка нейтральна, пока у ключа нет применившегося
    порога; ширина всегда задаётся инлайн-стилем из макета (`barPercent`). Цвета
@@ -580,6 +594,9 @@
   color: rgba(28, 28, 43, 0.85);
   border-top-color: rgba(28, 28, 43, 0.12);
 }
+
+.tb-report.tb-report--continued .tb-report__sim-label,
+.tb-report.tb-report--continued .tb-report__sim-note { color: #5f5c6e; }
 
 .tb-report.tb-report--continued .tb-report__ring-track { stroke: #d9d7e3; }
 .tb-report.tb-report--continued .tb-report__topic-bar,

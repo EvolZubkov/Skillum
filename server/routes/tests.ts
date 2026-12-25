@@ -8,7 +8,7 @@ import { storage } from "../storage";
 import { db } from "../db";
 import { templates, feedbackContentSchema, passRuleSchema, drawBlueprintSchema, formSetSchema, retakePolicySchema, reportSettingsSchema, testIntroSchema, breakdownDisplaySchema, breakdownFeedbackSchema, breakdownInterpretationSchema, interpretationSchema, sectionGroupsSchema, questionScoringSchema, designSettingsSchema, simScoringSettingsSchema } from "@shared/schema";
 import { listActiveEligibilityPlugins } from "@shared/eligibility/registry";
-import { readScreenTemplate, readManifestContentTemplates, readVariantLayouts } from "../services/template-render";
+import { readScreenTemplate, readManifestContentTemplates, readVariantLayouts, readSimChrome } from "../services/template-render";
 import { withTemplateAssetBase } from "@shared/template/asset-base";
 import { declaredThemes, isTestTheme, supportsThemes, TEST_THEMES } from "@shared/template/themes";
 import { startImageForVariant, type StartVariantDecl } from "@shared/template/start-image";
@@ -718,6 +718,20 @@ router.get("/:id/screen-template/:screen", requireUserContext, requireTestScope(
         // (`images/x.png`); the web host prefixes it with this route, the SCORM
         // runtime with the package's `template/`.
         assetsBase,
+      });
+      return;
+    }
+    // Step П4в (П4в-9, П4в-11): the question screen's template also draws the scenario player's panel and
+    // windows; the layouts are read from the template itself, never from `default`.
+    if (req.params.screen === "question") {
+      const sim = readSimChrome(dir, test.designSettingsJson as { labels?: unknown } | null);
+      res.json({
+        ...payload,
+        sim: {
+          ...sim,
+          ...(sim.panel ? { panel: withTemplateAssetBase(sim.panel, assetsBase) } : {}),
+          ...(sim.dialog ? { dialog: withTemplateAssetBase(sim.dialog, assetsBase) } : {}),
+        },
       });
       return;
     }

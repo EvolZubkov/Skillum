@@ -65,6 +65,8 @@ export interface ReportPreviewModalProps {
   sectionGroups?: ReportPreviewTest["sectionGroups"];
   /** Лестница уровней адаптивного теста. */
   levelNames?: string[];
+  /** Шаг П4в: в тесте есть сценарий — образец печатает карточку практического задания. */
+  hasScenario?: boolean;
   /**
    * PRD-51 FR-18: ДОКУМЕНТ, собранный автором, — черновик, а не сохранённое. Отсутствует
    * (или пуст) — показывается документ по умолчанию шаблона: ровно его сегодня и получит
@@ -100,6 +102,7 @@ export function ReportPreviewModal({
   sectionGroups,
   intro,
   levelNames,
+  hasScenario,
   document,
 }: ReportPreviewModalProps) {
   const [outcome, setOutcome] = useState<ReportPreviewOutcome>("failed");
@@ -177,6 +180,7 @@ export function ReportPreviewModal({
       // тем, как открыть это окно, и не увидеть его здесь значит проверять вёрстку вместо
       // содержания.
       ...(intro ? { intro } : {}),
+      ...(hasScenario ? { hasScenario: true } : {}),
     };
     const design = params as Record<string, unknown>;
     // `isPreview` — тот же флаг, что и у выдачи: макет вправе пометить страницу образцом.
@@ -194,7 +198,7 @@ export function ReportPreviewModal({
     return adaptive
       ? buildAdaptiveReportContext(buildAdaptiveReportPreviewInput(test, outcome), opts)
       : buildReportContext(buildReportPreviewInput(test, outcome), opts);
-  }, [adaptive, testName, sections, levelNames, headings, breakdownDisplay, showTopicResults, showAttemptsCount, sectionGroups, intro, outcome, previewValues, params, bundle]);
+  }, [adaptive, testName, sections, levelNames, headings, breakdownDisplay, showTopicResults, showAttemptsCount, sectionGroups, intro, hasScenario, outcome, previewValues, params, bundle]);
 
   const cssVars = useMemo(
     () => buildTemplateCssVars(params, bundle?.manifest.params),

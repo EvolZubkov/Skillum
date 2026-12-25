@@ -82,7 +82,7 @@ describe("validateLabelDeclarations", () => {
 });
 
 /**
- * The 20 keys the results screens and their recommendations block need (PRD-49 spec §3
+ * The 30 keys the results screens and their recommendations block need (PRD-49 spec §3
  * table + PRD-50 FR-34's topic-verdict and group-counter wording). Order is not asserted
  * — the manifest is free to group them however it likes; only presence and a non-empty
  * `default` matter here (see {@link EMPTY_DEFAULT_ALLOWED} for the one deliberate
@@ -109,6 +109,18 @@ const EXPECTED_KEYS = [
   "topic.verdict.unknown",
   "group.counter",
   "section.eyebrow",
+  // Step П4в (П4в-4): the heading of the sub-block «Практические задания».
+  "results.simulations",
+  // Step П4в (П4в-11): the words of the player's chrome, group «Практическое задание».
+  "sim.panel.declare",
+  "sim.panel.exit",
+  "sim.panel.timer",
+  "sim.declare.title",
+  "sim.declare.text",
+  "sim.declare.ok",
+  "sim.dialog.continue",
+  "sim.exit.title",
+  "sim.rules.start",
 ];
 
 /**
@@ -132,7 +144,7 @@ const manifest = JSON.parse(
 ) as { labels?: LabelDecl[]; resultsBlockOrder?: Record<string, string[]> };
 
 describe("манифест «Стандартного»: объявление надписей (PRD-49)", () => {
-  it("объявляет все 20 ключей, с непустым default кроме заявленного исключения", () => {
+  it("объявляет все 30 ключей, с непустым default кроме заявленного исключения", () => {
     const declared = manifest.labels ?? [];
     expect(declared.map((d) => d.key).sort()).toEqual([...EXPECTED_KEYS].sort());
     for (const decl of declared) {
@@ -155,7 +167,7 @@ describe("манифест «Стандартного»: объявление н
     // блоком `{{#if isBreakdown}}`, что и на обычных, поэтому ключ объявлен и здесь;
     // вложенных полос там по-прежнему нет — только сводные.
     expect(manifest.resultsBlockOrder).toEqual({
-      default: ["summary", "scales", "indicators", "topics", "breakdown"],
+      default: ["summary", "scales", "indicators", "topics", "breakdown", "simulations"],
       "results.adaptive": ["topics", "scales", "indicators", "breakdown"],
     });
   });

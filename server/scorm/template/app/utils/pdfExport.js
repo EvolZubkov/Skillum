@@ -112,6 +112,11 @@ function pdfReportMeta() {
   if (typeof TEST_DATA !== 'undefined' && TEST_DATA && TEST_DATA.showTopicResults === false) {
     meta.showTopicResults = false;
   }
+  // Шаг П4в: подблок практических заданий — та же настройка экрана, что у экрана итогов (§5.2).
+  if (typeof vrSimulationsBlock === 'function') {
+    var simulationsBlock = vrSimulationsBlock();
+    if (simulationsBlock) meta.simulationsBlock = simulationsBlock;
+  }
   // Строка «Лучший результат за N попыток» — переключатель одного лишь документа.
   if (typeof TEST_DATA !== 'undefined' && TEST_DATA && TEST_DATA.showAttemptsCount === false) {
     meta.showAttemptsCount = false;
@@ -196,6 +201,9 @@ function pdfStandardInput(results) {
   // итогов (§5.2: документ не вправе показать иное, чем экран, с которого его скачали).
   var testRows = (typeof vrTestBreakdown === 'function') ? vrTestBreakdown(results) : [];
   if (testRows.length) input.breakdowns = testRows;
+  // Шаг П4в (П4в-5): карточки прогонов сценариев — тот же читатель, что у экрана итогов (§5.2).
+  var simCards = (typeof vrSimRunCards === 'function') ? vrSimRunCards(results) : [];
+  if (simCards.length) input.simulations = simCards;
   return input;
 }
 

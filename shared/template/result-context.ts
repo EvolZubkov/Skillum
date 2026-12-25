@@ -28,6 +28,7 @@ import type {
   CtxBreakdownRow,
 } from "./context";
 import type { BreakdownEntry } from "../breakdown/types";
+import type { SimRunCard } from "../sim/run-card";
 import { resolveBlockOrder, DEFAULT_BLOCK_ORDER, type ResultsBlockKey } from "./results-order";
 import { labelsTree } from "./labels";
 import { buildMeasureView, type CtxMeasureView, type RenderKind } from "./measure-view";
@@ -47,6 +48,8 @@ import {
 import {
   resolveResultsBlocks,
   resolveScoreDisplay,
+  resolveSimulationsBlock,
+  type BlockSetting,
   type ResultsBlocks,
   type ResultsBlockSettings,
 } from "./results-blocks";
@@ -84,6 +87,7 @@ const BLOCK_FLAG: Record<ResultsBlockKey, keyof CtxResultBlock> = {
   indicators: "isIndicators",
   topics: "isTopics",
   breakdown: "isBreakdown",
+  simulations: "isSimulations",
 };
 
 /** Ring geometry from `layouts/results.html` (`<circle r="63">`). */
@@ -294,6 +298,12 @@ export interface ResultInput {
    * summary block simply does not appear.
    */
   breakdowns?: BreakdownEntry[] | null;
+  /**
+   * Step П4в (П4в-4): one card per delivered scenario question, built by the host with the shared
+   * `simRunCard` from the stored answers. Absent/empty — the test delivered no scenario, and the context
+   * is byte-identical to what it was before the step.
+   */
+  simulations?: SimRunCard[] | null;
 }
 
 /** One scale or indicator as the host hands it over, before presentational shaping. */
@@ -767,6 +777,12 @@ export interface ResultContextOptions {
    */
   scoreDisplay?: Pick<ResultsBlockSettings, "scoreSummary" | "scoreBar">;
   /**
+   * Step П4в (П4в-4): the screen setting of the sub-block «Практические задания» (`simulations` of the
+   * «Итоги» variant). Lives OUTSIDE {@link measures} for the reason {@link scoreDisplay} does: a test with
+   * scenarios rarely has scales. Absent — `auto`.
+   */
+  simulationsBlock?: BlockSetting;
+  /**
    * Keep the per-topic "Баллов" row even when the test's score-summary block is
    * switched off (`blockSettings.scoreSummary: "hide"`). Set by the PDF report ONLY:
    * a downloaded document has no live toggle for the reader to flip, so it always
@@ -1212,6 +1228,8 @@ function attachBlocksAndLabels(
     // when the field the layout gates its own markup on carries something. The author's
     // switch and the attempt's records were both consulted where that field was built.
     breakdown: !!result.breakdown?.length,
+    // Step П4в: the same principle — the cards were filtered by the screen setting where they were set.
+    simulations: !!result.simulations?.length,
   };
   const labels = opts.labels ?? {};
   const order = resolveBlockOrder(opts.blockOrder, opts.templateBlockOrder ?? DEFAULT_BLOCK_ORDER);
@@ -1361,6 +1379,11 @@ export function buildResultContext(
   // PRD-50 FR-28: the summary block of the TEST scope — see {@link fillBreakdownBlock},
   // shared with the adaptive builder.
   fillBreakdownBlock(result, input.breakdowns, opts.breakdownDisplay, opts.labels, opts.barFill);
+  // Step П4в (П4в-4, П4в-6): the cards of the scenario runs, under the screen setting alone — the card is
+  // the details, and `showCorrectAnswers` governs only the banner of the question screen.
+  if (input.simulations?.length && resolveSimulationsBlock(opts.simulationsBlock, true)) {
+    result.simulations = input.simulations;
+  }
   // Вводный блок — первым, до всего остального (см. `CtxResult.introHtml`). Разметку
   // строит ядро, поэтому правило одно и то же для экрана и для отчёта.
   //

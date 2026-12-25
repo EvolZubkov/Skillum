@@ -545,8 +545,8 @@ export default function TakeTestPage() {
   const [scenarioDone, setScenarioDone] = useState(false);
   /**
    * «Сценарий в ИС» в обычном разделе (техдолг №5): «Пройти» на обложке открывает окно правил
-   * (`rules`), «Старт» в нём — плеер на весь экран (`run`); закрытие окна результата плеера
-   * возвращает к экрану вопроса. Смена вопроса закрывает и то, и другое.
+   * (`rules`), «Старт» в нём — плеер на весь экран (`run`); конец прогона сразу
+   * возвращает к экрану вопроса (шаг П4в: своего окна итога у плеера в тесте нет). Смена вопроса закрывает и то, и другое.
    */
   const [simDialog, setSimDialog] = useState<null | "rules" | "run">(null);
   const [testInfo, setTestInfo] = useState<Test | null>(null);
@@ -683,6 +683,8 @@ export default function TakeTestPage() {
     /** PRD-23: template declares a choice of palettes (see resolveSceneTheme). */
     themed?: boolean;
     design?: { logoUrl?: string };
+    /** Step П4в (П4в-9 — П4в-11): the template's layouts of the scenario player's panel and windows, the labels. */
+    sim?: { panel?: string; dialog?: string; labels?: Record<string, string> };
   } | null>(null);
   // PRD-19 Block D: обзор (review) screen template + visibility flag.
   const [reviewTpl, setReviewTpl] = useState<{
@@ -3670,8 +3672,8 @@ export default function TakeTestPage() {
 
   // «Сценарий в ИС»: задание-сценарий играется плеером на весь экран вместо экрана вопроса —
   // и в тесте «Сценарий», и пунктом роутера. Результат прогона — ответ на вопрос: сохраняется,
-  // как только прогон окончен. Закрытие окна результата в тесте «Сценарий» отправляет попытку
-  // (дальше — страницы «После теста» и экран итогов), а в роутере возвращает в хаб.
+  // как только прогон окончен. Конец прогона (шаг П4в: окна итога у плеера нет) в тесте «Сценарий»
+  // отправляет попытку (дальше — страницы «После теста» и экран итогов), а в роутере возвращает в хаб.
   const scenarioTaskIndex = scenarioTest
     ? 0
     : flatQuestions[currentIndex] && isScenarioItemKey(flatQuestions[currentIndex].topicId)
@@ -3700,8 +3702,6 @@ export default function TakeTestPage() {
           // The question screen's template skins the player, as the package document does.
           skin={questionTpl}
           caption={testInfo?.title}
-          showDetails={showCorrectAnswers}
-          closeLabel={scenarioTest ? "Перейти к итогам" : "Вернуться к разделам"}
           // Шаг П4: плеер оценивает прогон по оценке вопроса в тесте и запечённому оптимуму.
           scoring={simScoringOf(task as GradedQuestion)}
           optimum={(task as GradedQuestion).simOptimum ?? null}
@@ -3871,7 +3871,8 @@ export default function TakeTestPage() {
     };
     // «Сценарий в ИС» в обычном разделе (техдолг №5, эскиз sim-scenario-learner.html): прогон —
     // плеер на весь экран поверх страницы; результат — ответ на вопрос, как у любого типа, и
-    // фиксируется обычным «Далее». Закрытие окна результата возвращает к экрану вопроса.
+    // фиксируется обычным «Принять» и «Далее». Конец прогона возвращает к экрану вопроса: итог — общий
+    // баннер вердикта после «Принять» (шаг П4в, П4в-2).
     const currentScenario = isSimulation(currentQ.question.type)
       ? scenarioOf(currentQ.question.dataJson)
       : null;
@@ -3882,8 +3883,6 @@ export default function TakeTestPage() {
           // The question screen's template skins the player, as the package document does.
           skin={questionTpl}
           caption={testInfo?.title}
-          showDetails={showCorrectAnswers}
-          closeLabel="Вернуться к вопросу"
           // Шаг П4: плеер оценивает прогон по оценке вопроса в тесте и запечённому оптимуму.
           scoring={simScoringOf(currentQ.question as GradedQuestion)}
           optimum={(currentQ.question as GradedQuestion).simOptimum ?? null}
@@ -3923,6 +3922,8 @@ export default function TakeTestPage() {
           scenario={currentScenario}
           penalties={simPenalties}
           scoring={simResolved}
+          // Шаг П4в (П4в-9): окно правил рисует шаблон экрана вопроса.
+          skin={questionTpl}
           onCancel={() => setSimDialog(null)}
           onStart={() => setSimDialog("run")}
         />

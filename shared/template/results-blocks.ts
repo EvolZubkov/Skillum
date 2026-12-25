@@ -41,6 +41,11 @@ export interface ResultsBlockSettings {
   scalesChartKind?: ScalesChartKind;
   /** PRD-35's boolean, read only when the four-valued key is absent. */
   showCompetencyRadar?: boolean;
+  /**
+   * Step П4в (П4в-4): the sub-block «Практические задания». `auto` — shown when the attempt delivered at
+   * least one scenario question.
+   */
+  simulations?: BlockSetting;
 }
 
 /** What the test itself offers, used to answer `auto`. */
@@ -80,6 +85,18 @@ export function resolveResultsBlocks(
     indicators: resolve(settings.indicators, state.hasVisibleIndicators),
     scales: resolve(settings.scales, state.hasVisibleScales),
   };
+}
+
+/**
+ * Effective visibility of the sub-block «Практические задания» (step П4в, П4в-4).
+ *
+ * @param setting The screen setting `simulations`; an unknown value degrades to `auto`.
+ * @param hasRuns The attempt delivered at least one scenario question — the `auto` answer.
+ * @returns Whether the sub-block is printed. `show` without a single run still prints nothing: there is
+ *   no card to print.
+ */
+export function resolveSimulationsBlock(setting: BlockSetting | undefined, hasRuns: boolean): boolean {
+  return hasRuns && resolve(setting, true);
 }
 
 /**

@@ -1,0 +1,19 @@
+<!-- «Сценарий в ИС», шаг П4в (П4в-9): одно окно плеера на три случая — sim.dialog.kind: rules (правила перед
+     стартом), exit («Выйти досрочно?»), declare («Завершить задание?»). Заголовки и кнопки — надписи теста;
+     пункты правил и последствие выхода собирает ядро по настройкам оценки. Кнопки ядро слушает по
+     data-action. Контекст — sim.dialog (spec-template-platform.md). -->
+<div class="ou-modal-root tb-sim-modal" role="dialog" aria-modal="true" data-sim-kind="{{ sim.dialog.kind }}">
+  <div class="ou-modal__backdrop"></div>
+  <div class="ou-modal {{#if sim.dialog.isRules}}ou-modal--m{{/if}}{{#unless sim.dialog.isRules}}ou-modal--s{{/unless}} tb-sim-dialog tb-sim-dialog--{{ sim.dialog.kind }}">
+    <div class="ou-modal__head{{#unless sim.dialog.isRules}} ou-modal__head--icon{{/unless}}">
+      {{#if sim.dialog.isExit}}<span class="ou-modal__icon ou-modal__icon--warning"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg></span>{{/if}}
+      {{#if sim.dialog.isDeclare}}<span class="ou-modal__icon ou-modal__icon--info"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 16v-4"></path><path d="M12 8h.01"></path></svg></span>{{/if}}
+      <div class="ou-modal__head-text">
+        {{#if sim.dialog.title}}<p class="ou-modal__title">{{ sim.dialog.title }}</p>{{/if}}
+        {{#if sim.dialog.description}}<p class="ou-modal__desc">{{ sim.dialog.description }}</p>{{/if}}
+      </div>
+    </div>
+    {{#if sim.dialog.hasItems}}<div class="ou-modal__body"><ul class="ou-list--bulleted tb-sim-rules">{{#each sim.dialog.items}}<li>{{ this }}</li>{{/each}}</ul></div>{{/if}}
+    <div class="ou-modal__foot">{{#each sim.dialog.buttons}}<button type="button" class="ou-btn ou-btn--{{ tone }} ou-btn--m" data-action="{{ action }}">{{#if isStart}}<span class="ou-btn__ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" x2="14" y1="3" y2="10"></line><line x1="3" x2="10" y1="21" y2="14"></line></svg></span>{{/if}}<span>{{ label }}</span></button>{{/each}}</div>
+  </div>
+</div>

@@ -360,6 +360,7 @@ export function ScenarioBlock({
         <ScenarioRun
           scenario={value.scenario}
           caption="Проверка сценария · результат не сохраняется"
+          resultDialog
           onClose={() => setPlaying(false)}
           closeOnFullscreenExit
         />

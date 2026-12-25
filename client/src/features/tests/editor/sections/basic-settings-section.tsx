@@ -556,6 +556,8 @@ export function ReportContentPane({ model, updateModel, design }: SettingsSectio
   // не в модели теста, поэтому страницы читаются здесь — иначе предпросмотр печатал бы
   // название теста там, где слушателю уйдёт авторский заголовок документа.
   const pages = useContentPages(model.id, design?.draft.templateId);
+  // Шаг П4в: предпросмотр отчёта печатает карточку практического задания у теста со сценарием.
+  const hasScenario = useTestHasScenario(model);
   const resultsSettings = (pages.pages.find((p) => p.kind === "results")?.settingsJson ?? {}) as
     Record<string, unknown>;
   const heading = (key: string) => {
@@ -570,6 +572,7 @@ export function ReportContentPane({ model, updateModel, design }: SettingsSectio
   return (
       <ReportSettingsCard
         scope="content"
+        hasScenario={hasScenario}
         // Тест «Сценарий» печатает стандартный отчёт: его пункт — раздел темы-банка.
         mode={model.mode === "adaptive" ? "adaptive" : "standard"}
         draftTemplateId={design?.draft.templateId}
@@ -1280,9 +1283,10 @@ function RetakeBlock({ model, updateModel }: SettingsSectionProps) {
 /**
  * Steps П2 and П5 (wireframes 6.1 and 6.2): whether the test has a scenario — the «Сценарий» mode, a scenario item
  * of the router, or a «Сценарий в ИС» question in one of its topics. Only then does the drawer offer the trace
- * retention period. The questions are read only when the composition itself does not answer.
+ * retention period. The questions are read only when the composition itself does not answer. Step П4в (П4в-11): the
+ * group of labels «Практическое задание» in «Во время теста» is shown by the same rule.
  */
-function useTestHasScenario(model: TestEditorModel): boolean {
+export function useTestHasScenario(model: TestEditorModel): boolean {
   const byComposition = model.mode === "scenario" || (model.scenarioItems?.length ?? 0) > 0;
   const { data } = useEditorQuestions<{ id?: string; topicId?: string | null; type?: string }>(model.id, {
     enabled: !byComposition && model.sections.length > 0,

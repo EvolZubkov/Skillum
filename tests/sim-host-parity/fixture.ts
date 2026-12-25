@@ -33,6 +33,9 @@ export const SC_1 = "scenario-1";
 export const SC_2 = "scenario-2";
 export const SIM_Q1 = "sim-q1";
 export const SIM_Q2 = "sim-q2";
+/** Step П4в: a topic whose only question is a scenario — the scenario inside an ordinary section. */
+export const T_S = "topic-s";
+export const SIM_Q3 = "sim-q3";
 export const KEY_SC1 = `scenario:${SC_1}`;
 export const KEY_SC2 = `scenario:${SC_2}`;
 export const LEARNER_ID = "learner-parity";
@@ -75,6 +78,13 @@ export interface FixtureOptions {
    * the delivered count part ways — what the hub card shows then is Г1.
    */
   shortBankTopicA?: boolean;
+  /**
+   * Step П4в: topic S (one scenario question, {@link SIM_Q3}) goes FIRST in delivery — the scenario inside an
+   * ordinary section, fixed by «Принять» like any question.
+   */
+  simSection?: boolean;
+  /** «Показывать правильные ответы»: the verdict banner after «Принять». Default `false`. */
+  showCorrectAnswers?: boolean;
 }
 
 /** Single-choice question; the correct option is always the first one. */
@@ -109,6 +119,7 @@ export async function seedBank(h: Harness): Promise<void> {
     [T_B]: "Тема Б",
     [BANK_1]: "Банк сценариев 1",
     [BANK_2]: "Банк сценариев 2",
+    [T_S]: "Тема со сценарием",
   };
   for (const [id, name] of Object.entries(names)) {
     await db.insert(topics).values({ id, name, nameNormalized: name.toLowerCase() });
@@ -120,6 +131,7 @@ export async function seedBank(h: Harness): Promise<void> {
     choice("qb2", T_B, 2),
     simulation(SIM_Q1, BANK_1),
     simulation(SIM_Q2, BANK_2),
+    simulation(SIM_Q3, T_S),
   ] as never);
   await db.insert(users).values({
     id: LEARNER_ID,
@@ -151,6 +163,7 @@ export async function createRouterTest(h: Harness, options: FixtureOptions = {},
       questionOrder: "fixed",
       overallPassRuleJson: { type: "percent", value: 50 },
       allowAnswerChange: options.allowAnswerChange ?? false,
+      showCorrectAnswers: options.showCorrectAnswers ?? false,
       showSectionResults: options.showSectionResults ?? true,
       simScoringJson: {
         model: options.simModel ?? "penalties",
@@ -161,9 +174,12 @@ export async function createRouterTest(h: Harness, options: FixtureOptions = {},
         mode: "router_by_topics",
         router: {
           completionPolicy: options.completionPolicy ?? "all_required_completed",
-          itemOrder: options.topicLast
-            ? [`topic:${T_A}`, keySc1, keySc2, `topic:${T_B}`]
-            : [`topic:${T_A}`, keySc1, `topic:${T_B}`, keySc2],
+          itemOrder: [
+            ...(options.simSection ? [`topic:${T_S}`] : []),
+            ...(options.topicLast
+              ? [`topic:${T_A}`, keySc1, keySc2, `topic:${T_B}`]
+              : [`topic:${T_A}`, keySc1, `topic:${T_B}`, keySc2]),
+          ],
           sectionUnlockRules: {
             // The scenario opens only after topic A is PASSED — the rule that needs an outcome.
             [keySc1]: { mode: "after_sections_passed", sectionIds: [T_A] },
@@ -172,6 +188,9 @@ export async function createRouterTest(h: Harness, options: FixtureOptions = {},
       },
     } as never,
     sections: [
+      ...(options.simSection
+        ? [{ topicId: T_S, drawCount: 1, drawAll: true, topicPassRuleJson: { source: "custom", type: "percent", value: 60 } }]
+        : []),
       options.shortBankTopicA
         ? { topicId: T_A, drawCount: 3, drawAll: false, topicPassRuleJson: { source: "custom", type: "percent", value: 60 } }
         : { topicId: T_A, drawCount: 2, drawAll: true, topicPassRuleJson: { source: "custom", type: "percent", value: 60 } },
