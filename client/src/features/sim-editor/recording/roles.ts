@@ -25,6 +25,9 @@
  * A fragment keeps the frame the analysis found beside the one the author fitted (stage И3, task Р21): the found one is
  * searched against the screen the fragment opened over, whether the author chose the role or not.
  *
+ * **A layer the scenario has** (stage И3, task Р23): a fragment over a scene of the scenario whose hidden element shows
+ * the same picture at the same place is that element — the import makes no new one and uploads nothing.
+ *
  * Candidates and fragments belong only to scenes started earlier, of the same size; on an import into an existing
  * scenario also to the scenes of its device, passed in by the caller.
  *
@@ -86,7 +89,11 @@ export type FrameRole =
   /** The frame is another shot of an earlier scene; `difference` is from the scene's frame it is closest to. */
   | { kind: "candidate"; scene: SceneRef; difference: Difference; obscured: boolean }
   /** A part of the frame is a layer over an earlier scene. */
-  | { kind: "fragment"; scene: SceneRef; rect: Rect; source: FragmentSource; found: FoundFrame }
+  | {
+    kind: "fragment"; scene: SceneRef; rect: Rect; source: FragmentSource; found: FoundFrame;
+    /** The hidden element of a scene of the scenario that shows the same: no new element (task Р23). */
+    layer?: string;
+  }
   /** The frame is part of the wheel series `series` of {@link Roles.series}. */
   | { kind: "scroll"; series: number }
   /** The frame does not go into the scenario. */
@@ -150,6 +157,56 @@ export interface ExistingScene {
   zones?: readonly ScenarioZone[];
   /** Its places of text fields, in pixels of its image: typing into one of them gives no new field (Р20). */
   fields?: readonly ScenarioField[];
+  /** Its hidden elements with an image: a fragment that shows the same is one of them (task Р23). */
+  layers?: readonly ScenarioLayer[];
+}
+
+/** A hidden element of a scene of the scenario. */
+export interface ScenarioLayer {
+  id: string;
+  /** Its place, in pixels of the frames. */
+  rect: Rect;
+  /** Its image, of any size: it is compared stretched over `rect`; null when it does not read. */
+  pixels: () => Promise<Pixels | null>;
+}
+
+/** How far the place of a hidden element may stand from the frame of a fragment, px a side (task Р23). */
+const LAYER_SLACK = 4;
+/** The mean difference of a channel under which the picture of a hidden element is the same. */
+const LAYER_MEAN = 8;
+
+/**
+ * Whether the frame shows a hidden element at its place: the place within {@link LAYER_SLACK} of the fragment's frame
+ * and, sampled every second pixel, the mean difference of the colour under {@link LAYER_MEAN} (task Р23).
+ *
+ * @param own - The pixels of the frame.
+ * @param rect - The frame of the fragment.
+ * @param layer - The hidden element.
+ * @returns `true` — the fragment is that element.
+ */
+export async function sameLayer(own: Pixels, rect: Rect, layer: ScenarioLayer): Promise<boolean> {
+  const r = layer.rect;
+  if (Math.abs(r.x - rect.x) > LAYER_SLACK || Math.abs(r.y - rect.y) > LAYER_SLACK
+    || Math.abs(r.w - rect.w) > LAYER_SLACK || Math.abs(r.h - rect.h) > LAYER_SLACK) return false;
+  const px = await layer.pixels();
+  if (!px || !px.width || !px.height) return false;
+  let sum = 0;
+  let n = 0;
+  for (let y = 0; y < r.h; y += 2) {
+    for (let x = 0; x < r.w; x += 2) {
+      const fx = r.x + x;
+      const fy = r.y + y;
+      if (fx < 0 || fy < 0 || fx >= own.width || fy >= own.height) continue;
+      const lx = Math.min(px.width - 1, Math.floor((x * px.width) / r.w));
+      const ly = Math.min(px.height - 1, Math.floor((y * px.height) / r.h));
+      const a = (fy * own.width + fx) * 4;
+      const b = (ly * px.width + lx) * 4;
+      sum += Math.abs(own.data[a] - px.data[b]) + Math.abs(own.data[a + 1] - px.data[b + 1])
+        + Math.abs(own.data[a + 2] - px.data[b + 2]);
+      n += 3;
+    }
+  }
+  return n > 0 && sum / n < LAYER_MEAN;
 }
 
 /** A place of a text field on a scene of the scenario. */
@@ -166,6 +223,8 @@ export interface ScenarioZone {
   id: string;
   /** Its title, else its id. */
   name: string;
+  /** The hidden element it belongs to, if any (task Р23). */
+  element?: string;
   /** Its bounds. */
   rect: Rect;
   /** The scene its reaction leads to without conditions, or null. */
@@ -244,7 +303,7 @@ export async function assignRoles(input: RolesInput): Promise<Roles> {
   const scrollOf = await scrollSeries(input, frames, notes, series);
 
   for (const v of passage.visits) {
-    if (v.first) roles.set(v.frame, await roleOf(v));
+    if (v.first) roles.set(v.frame, await withLayer(v.frame, await roleOf(v)));
     const scene = sceneOfRole(roles.get(v.frame));
     visitScene.push(scene ?? (v.index > 0 ? visitScene[v.index - 1] : null));
   }
@@ -254,6 +313,18 @@ export async function assignRoles(input: RolesInput): Promise<Roles> {
     if (want !== undefined && s.frames.includes(want)) s.image = want;
   }
   return { roles, scenes, series, notes, visitScene };
+
+  /** A fragment over a scene of the scenario that shows one of its hidden elements: that element (task Р23). */
+  async function withLayer(frame: number, role: FrameRole): Promise<FrameRole> {
+    if (role.kind !== "fragment" || role.scene.kind !== "existing") return role;
+    const key = role.scene.key;
+    const layers = (input.existing ?? []).find((e) => e.key === key)?.layers ?? [];
+    if (!layers.length) return role;
+    const own = await input.pixels(frame);
+    if (!own) return role;
+    for (const l of layers) if (await sameLayer(own, role.rect, l)) return { ...role, layer: l.id };
+    return role;
+  }
 
   /** The scene a key names, when it is there; a scene of the recording only when started before the frame. */
   function sceneOfKey(key: SceneKey): SceneRef | null {
@@ -387,7 +458,8 @@ export async function assignRoles(input: RolesInput): Promise<Roles> {
       const role = roles.get(prevFrame);
       if (scene.kind === "existing") {
         const e = (input.existing ?? []).find((x) => x.key === scene.key)!;
-        if (role?.kind === "candidate") {
+        // Another shot of it or a scrolled one: that frame is the screen, not the image of the scene (task Р23).
+        if (role?.kind === "candidate" || role?.kind === "scroll") {
           return { scene, print: prints.get(prevFrame) ?? null, pixels: () => input.pixels(prevFrame) };
         }
         return { scene, print: e.print, pixels: e.pixels };

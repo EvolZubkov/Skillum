@@ -4,8 +4,9 @@
  * cards 19.47, 19.48): the frames the scenes take go to the media library one request each, as a batch of
  * screenshots does, and nothing is created until the last one is stored.
  *
- * - **Which frames.** The image of each scene of the plan and, until stage И3, the frame of each fragment: candidates,
- *   skipped frames and the frames of a scrolled list are not uploaded.
+ * - **Which frames.** The image of each scene of the plan and the cut of each fragment by its frame (stage И3, task
+ *   Р23): candidates, skipped frames, the frames of a scrolled list and a fragment that is a hidden element of the
+ *   scenario already are not uploaded. A cut stored by an attempt before with another size is cut and sent again.
  * - **Weight** (decision 7). The limits of the scenario format stay: 2 MB and 3840 px. A PNG up to 2 MB goes as it is;
  *   a heavier one is compressed to lossless WebP; still heavier — to WebP with losses, quality 90 and lower by 5 down
  *   to 70: «сжат с потерями». A frame that does not fit even at 70, or is wider or taller than 3840 px, is not
@@ -17,6 +18,9 @@
  */
 import { MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, megabytes } from "@shared/sim/limits";
 import type { DecodedImage } from "@/features/questions/scenario/compress-image";
+import { cropPixels } from "../fragment/cut";
+import { pngFile } from "../fragment/encode";
+import type { Pixels, Rect } from "./compare";
 import type { StoredFrame } from "./import-apply";
 import type { ImportPlan } from "./plan";
 
@@ -120,9 +124,44 @@ export async function prepareFrame(frame: number, bytes: Uint8Array, codec: Fram
 export function framesToUpload(plan: ImportPlan, order: readonly number[]): number[] {
   const need = new Set<number>([
     ...plan.scenes.map((s) => s.image),
-    ...plan.elements.filter((e) => e.kind === "layer").map((e) => e.source),
+    ...plan.elements.filter((e) => e.kind === "layer" && !e.existing).map((e) => e.source),
   ]);
   return order.filter((f) => need.has(f));
+}
+
+/**
+ * The state of an attempt before without the cuts whose frame the author changed since: they are cut again.
+ *
+ * @param before - The state of the attempt before, if any.
+ * @param cuts - The frames of the fragments now, by frame.
+ * @returns The state to go on from.
+ */
+export function keepCuts(before: UploadState | null, cuts: ReadonlyMap<number, Rect>): UploadState | null {
+  if (!before) return null;
+  const stale = [...before.stored].filter(([f, x]) => {
+    const r = cuts.get(f);
+    return r !== undefined && (x.w !== r.w || x.h !== r.h);
+  }).map(([f]) => f);
+  if (!stale.length) return before;
+  const stored = new Map(before.stored);
+  const compression = new Map(before.compression);
+  for (const f of stale) {
+    stored.delete(f);
+    compression.delete(f);
+  }
+  return { ...before, stored, compression };
+}
+
+/**
+ * The cut of a fragment as a PNG (task Р23): the pixels of its frame copied out, as the dialog of a fragment does.
+ *
+ * @param px - The pixels of the frame.
+ * @param rect - The frame of the fragment.
+ * @returns The PNG, or null when the browser does not encode it.
+ */
+export async function cutPng(px: Pixels, rect: Rect): Promise<Uint8Array | null> {
+  const file = await pngFile(cropPixels(px, rect), "cut");
+  return file ? new Uint8Array(await file.arrayBuffer()) : null;
 }
 
 /** Where a frame of the upload is. */

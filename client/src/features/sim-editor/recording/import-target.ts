@@ -8,7 +8,8 @@
  * - **Devices.** Each device by its screen, CSS px: a part of the recording with the same screen goes into it.
  * - **Scenes to compare with.** The scenes of the device the frames go into, with the fingerprints of their images and
  *   their zones: a frame that shows one of them is its candidate, a click on one of its zones is that zone. The zones
- *   are brought to the pixels of the frames by the ratio of the scales.
+ *   are brought to the pixels of the frames by the ratio of the scales. Also its hidden elements with an image: a
+ *   fragment that shows one of them is that element (task Р23).
  * - **Finals, routes, names, fields, stages.** The scenes with «Завершить прогон» on entry, the names of the routes (a
  *   new route takes a free name), the names of the scenes, the count of the fields, the stages: new scenes go to the
  *   end of the stage the author picks, by default the stage of the last scene of the device.
@@ -19,7 +20,7 @@ import { BACKGROUND_ELEMENT_ID } from "../document/commands";
 import { decodeInBrowser, type FrameDecoder } from "./analyse";
 import { fingerprint, type Pixels } from "./compare";
 import type { ExistingDevice, ExistingScenario } from "./plan";
-import type { ExistingScene, ScenarioField, ScenarioZone } from "./roles";
+import type { ExistingScene, ScenarioField, ScenarioLayer, ScenarioZone } from "./roles";
 
 /** The scenario a recording is imported into. */
 export interface ImportTarget {
@@ -31,6 +32,8 @@ export interface ImportTarget {
   variants: readonly Variant[];
   /** The images by media id: their addresses. */
   media: ReadonlyMap<string, string>;
+  /** The images by media id: their own sizes, for an element without its own (task Р23). */
+  sizes?: ReadonlyMap<string, { w: number; h: number }>;
   /** The fields of the scenario, by id: a typed text on a place of one of them is that field (Р20). */
   fields: ReadonlyMap<string, FieldDef>;
 }
@@ -82,6 +85,7 @@ export function importTarget(s: Scenario): ImportTarget | null {
     stages: (s.stages ?? []).map((x) => ({ id: x.id, title: x.title })),
     variants: s.variants,
     media: new Map(s.media.map((m) => [m.id, m.file])),
+    sizes: new Map(s.media.map((m) => [m.id, { w: m.w, h: m.h }])),
     fields: new Map((s.fields ?? []).map((f) => [f.id, f])),
   };
 }
@@ -170,11 +174,12 @@ export async function existingScenes(
     }
     if (!px) continue;
     const got = px;
-    const zones: ScenarioZone[] = (scene.zones ?? []).filter((z) => !z.element && !z.in).map((z) => {
+    const zones: ScenarioZone[] = (scene.zones ?? []).filter((z) => !z.in).map((z) => {
       const b = boundsOf(z);
       return {
         id: z.id,
         name: z.title?.trim() || z.id,
+        ...(z.element ? { element: z.element } : {}),
         rect: { x: Math.round(b.x * k), y: Math.round(b.y * k), w: Math.round(b.w * k), h: Math.round(b.h * k) },
         goto: gotoOf(z),
       };
@@ -188,7 +193,27 @@ export async function existingScenes(
       const rect = scale({ x: pl.x ?? 0, y: pl.y ?? 0, w: pl.w, h: pl.h });
       fields.push({ id: pl.field, name: def.title?.trim() || pl.field, rect });
     }
-    out.push({ key: scene.id, print: fingerprint(got), pixels: async () => got, zones, fields });
+    // Its hidden elements with an image, read when a fragment is compared with one (task Р23).
+    const layers: ScenarioLayer[] = [];
+    for (const e of (scene.elements ?? []).slice(1)) {
+      if (!e.hidden || !e.media || e.scroll !== undefined) continue;
+      const url = target.media.get(e.media);
+      const size = target.sizes?.get(e.media);
+      const w = e.w ?? size?.w;
+      const h = e.h ?? size?.h;
+      if (!url || w === undefined || h === undefined) continue;
+      let once: Promise<Pixels | null> | null = null;
+      const pixels = () => (once ??= (async () => {
+        try {
+          const b = await read(url);
+          return b ? await decode(b) : null;
+        } catch {
+          return null;
+        }
+      })());
+      layers.push({ id: e.id, rect: scale({ x: e.x, y: e.y, w, h }), pixels });
+    }
+    out.push({ key: scene.id, print: fingerprint(got), pixels: async () => got, zones, fields, layers });
   }
   return out;
 }

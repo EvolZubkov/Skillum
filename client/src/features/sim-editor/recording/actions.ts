@@ -23,7 +23,8 @@
  *
  * - **A zone of the scenario** (decision 6, card 19.42): on an import into a scenario a click on a scene of it whose
  *   frame overlaps a zone of that scene by more than half is that zone — no new zone, only a milestone; the draft
- *   carries the zone and its frame. Text typed into a place of a text field of such a scene is that field (Р20).
+ *   carries the zone and its frame. Text typed into a place of a text field of such a scene is that field (Р20). On a
+ *   fragment that is a hidden element of the scenario, a zone of that element (task Р23).
  *
  * Rectangles are in pixels of the frame, also for owners that are fragments: stage И3 moves them to the fragment.
  */
@@ -321,9 +322,11 @@ async function zoneFor(
   if (rect) found = "image";
   else rect = buttonAround(e.x, e.y, input.dpr, frameSize(input.rec, v.frame));
   if (frag) rect = intersect(rect, frag.rect) ?? rect;
-  const own = scene.kind === "existing" && !frag
-    ? input.existing?.find((x) => x.key === scene.key)?.zones?.find((z) => overlapShare(z.rect, rect!) > 0.5)
-    : undefined;
+  // On a layer that is a hidden element of the scenario, its zones (task Р23); on the scene, the zones of the scene.
+  const pool = scene.kind === "existing" ? input.existing?.find((x) => x.key === scene.key)?.zones ?? [] : [];
+  const bound = frag ? frag.layer ?? null : null;
+  const own = frag && !bound ? undefined
+    : pool.find((z) => (z.element ?? null) === bound && overlapShare(z.rect, rect!) > 0.5);
   if (own) {
     const known = zones.find((z) => z.scenario?.id === own.id && sameOwner(z.owner, owner));
     if (known) return known;

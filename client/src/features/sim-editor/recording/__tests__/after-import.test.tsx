@@ -24,7 +24,8 @@ import { framesToUpload } from "../import-upload";
 import { confirmMark, markIssues, readMarks, type ImportMark } from "../marks";
 import { NameBook } from "../names";
 import { summaryLines, type ImportPlan } from "../plan";
-import { decodePng } from "./png";
+import { cropPixels } from "../../fragment/cut";
+import { decodePng, encodePng } from "./png";
 
 const decode = async (b: Uint8Array) => decodePng(b);
 const MB = 1024 * 1024;
@@ -148,9 +149,14 @@ describe("отчёт над холстом", () => {
     const s0 = first.r.scenario;
     const target = importTarget(s0)!;
     const byFile = new Map(first.a.rec.frames.map((f) => [`/api/media/f${f.id}`, f.file]));
+    // The image of a layer is the cut of its frame, as the window uploads it (stage И3).
+    const layers = new Map(s0.variants[0].scenes.flatMap((x) => (x.elements ?? []).slice(1))
+      .map((e) => [s0.media.find((m) => m.id === e.media)!.file, { x: e.x, y: e.y, w: e.w!, h: e.h! }]));
     const read = async (url: string) => {
       const got = await archive.frame(byFile.get(url)!);
-      return got.ok ? got.bytes : null;
+      if (!got.ok) return null;
+      const box = layers.get(url);
+      return box ? encodePng(cropPixels(decodePng(got.bytes), box)) : got.bytes;
     };
     const existing = await existingScenes(target, target.variants[0], 1, { decode, read });
     const a = await analyseRecording({ archive, decode, existing });
@@ -158,6 +164,12 @@ describe("отчёт над холстом", () => {
     const { plan, r } = importOf(a, model, s0, "main.skrec");
     expect(plan.counts).toMatchObject({ scenes: 0, zones: 0, fields: 0, keys: 0 });
     expect(r.counts).toMatchObject({ scenes: 0, zones: 0, fields: 0, keys: 0, layers: 0 });
+    // The menu and the dialog are the hidden elements the first import made: no new one, nothing uploaded.
+    expect(plan.elements.filter((e) => e.kind === "layer").map((e) => e.existing))
+      .toEqual(["element-002", "element-003"]);
+    expect(framesToUpload(plan, a.passage.visits.map((v) => v.frame))).toEqual([]);
+    expect(r.scenario.variants[0].scenes.map((x) => x.elements?.length)).toEqual(s0.variants[0].scenes
+      .map((x) => x.elements?.length));
     expect(r.scenario.fields).toEqual(s0.fields);
     expect(r.scenario.mediaFolders).toEqual(s0.mediaFolders);
     expect(r.folder).toBeNull();
@@ -245,7 +257,8 @@ describe("заготовки в свойствах", () => {
     const { r } = await newImport("main");
     const by = draftsByScene(r.scenario, r.marks, r.device);
     expect([...by.values()].reduce((a, b) => a + b, 0)).toBe(6);
-    expect(by.get("scene-3")).toBe(2);
+    // The zones of the dialog over «Сцена 003» lie on that scene, on its element (stage И3).
+    expect(by.get("scene-3")).toBe(3);
     expect(draftCount(r.scenario, r.marks)).toBe(6);
     expect(readMarks(JSON.parse(JSON.stringify(r.marks)))).toEqual(r.marks);
     expect(confirmMark(r.marks, r.marks.find((m) => m.kind === "origin")!)).toBe(r.marks);

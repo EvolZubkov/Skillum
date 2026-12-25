@@ -159,6 +159,8 @@ export interface PlannedElement {
   name: string;
   /** The frame of the fragment, or the index of the series. */
   source: number;
+  /** A layer that is a hidden element of a scene of the scenario: its id — no new element, no upload (task Р23). */
+  existing?: string;
 }
 
 /** The final of the import. */
@@ -353,10 +355,11 @@ export function buildPlan(input: PlanInput): ImportPlan {
   scenes.sort((a, b) => at(a.row) - at(b.row) || a.visit - b.visit);
 
   const elements: PlannedElement[] = [];
-  const elementRows: { row: string; kind: PlannedElement["kind"]; source: number; visit: number }[] = [];
+  const elementRows: { row: string; kind: PlannedElement["kind"]; source: number; visit: number; existing?: string }[]
+    = [];
   for (const [frame, r] of roles.roles) {
     if (r.kind === "fragment") elementRows.push({ row: `element:${frame}`, kind: "layer", source: frame,
-      visit: firstVisit.get(frame)! });
+      visit: firstVisit.get(frame)!, ...(r.layer ? { existing: r.layer } : {}) });
   }
   for (const s of roles.series) {
     elementRows.push({ row: `series:${s.index}`, kind: "scroll", source: s.index,
@@ -365,7 +368,10 @@ export function buildPlan(input: PlanInput): ImportPlan {
   elementRows.sort((a, b) => a.visit - b.visit);
   for (const e of elementRows) {
     const name = nameOrTemplate(own(e.row), names.name("element", e.row));
-    if (e.visit < cut) elements.push({ kind: e.kind, row: e.row, name, source: e.source });
+    if (e.visit < cut) {
+      const existing = e.existing ? { existing: e.existing } : {};
+      elements.push({ kind: e.kind, row: e.row, name, source: e.source, ...existing });
+    }
   }
   elements.sort((a, b) => at(a.row) - at(b.row));
 
@@ -416,7 +422,10 @@ export function buildPlan(input: PlanInput): ImportPlan {
     const k = actions.keys[ki];
     const at = k.visible !== null ? `frag:${k.visible}` : k.scene.kind === "new" ? `new:${k.scene.index}`
       : `existing:${k.scene.key}`;
-    if (k.visible === null && k.scene.kind === "existing" && existing?.sceneKeys?.get(k.scene.key)?.includes(k.keys)) {
+    // Also a key on a layer that is a hidden element of that scene (task Р23).
+    const vr = k.visible !== null ? roles.roles.get(k.visible) : undefined;
+    const theirs = k.visible === null || (vr?.kind === "fragment" && !!vr.layer);
+    if (theirs && k.scene.kind === "existing" && existing?.sceneKeys?.get(k.scene.key)?.includes(k.keys)) {
       continue;
     }
     keyBindings.add(`${at}|${k.keys}`);
@@ -518,7 +527,7 @@ export function buildPlan(input: PlanInput): ImportPlan {
       addedZones,
       fields: fields.length + addedFields,
       addedFields,
-      layers: elements.filter((e) => e.kind === "layer").length,
+      layers: elements.filter((e) => e.kind === "layer" && !e.existing).length,
       keys: keyBindings.size,
       scrolls: elements.filter((e) => e.kind === "scroll").length,
       milestones: route ? route.steps.length : 0,

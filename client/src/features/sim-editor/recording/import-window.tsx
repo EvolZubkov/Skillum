@@ -44,11 +44,11 @@ import type { Difference, Rect } from "./compare";
 import type { ApplyInput } from "./import-apply";
 import { CompareView, FrameView, frameSide, type CompareSide } from "./import-center";
 import {
-  fragmentChoice, fragmentCompare, fragmentFound, fragmentView, placesOutside, uncutLine,
+  fragmentChoice, fragmentCompare, fragmentFound, fragmentRect, fragmentView, placesOutside, uncutLine,
 } from "./import-fragment";
 import {
-  browserFrameCodec, framesToUpload, prepareFrame, runUpload, startUpload, uploadDone, type UploadDeps,
-  type UploadState,
+  browserFrameCodec, cutPng, framesToUpload, keepCuts, prepareFrame, runUpload, startUpload, uploadDone,
+  type UploadDeps, type UploadState,
 } from "./import-upload";
 import { UploadPanel, UploadProgress, uploadTags } from "./import-upload-view";
 import { storeMedia } from "../start/start-view";
@@ -256,7 +256,10 @@ export interface ImportWindowProps {
   /** Every frame stored: the editor makes the scenario (task Р18). */
   onImport?: (input: ImportReady) => void;
   /** Preparing and storing the frames: the browser's and the server's by default. */
-  uploadDeps?: Partial<Pick<UploadDeps, "prepare" | "store" | "timeoutMs">>;
+  uploadDeps?: Partial<Pick<UploadDeps, "prepare" | "store" | "timeoutMs">> & {
+    /** The PNG of the cut of a fragment; by default the browser's canvas (task Р23). */
+    cut?: (frame: number, rect: Rect) => Promise<Uint8Array | null>;
+  };
 }
 
 /** What the window hands over once the frames are stored. */
@@ -353,12 +356,24 @@ export function ImportWindow(props: ImportWindowProps) {
   const runImport = async () => {
     const frozen = { model, session, plan, file };
     const order = analysis.passage.visits.filter((v) => v.first).map((v) => v.frame);
-    const start = startUpload(framesToUpload(plan, order), stored.current);
+    // A fragment goes to the library as the cut of its frame (task Р23).
+    const cuts = new Map<number, Rect>();
+    for (const e of plan.elements) {
+      const r = e.kind === "layer" && !e.existing ? fragmentRect(model, session, e.source) : null;
+      if (r) cuts.set(e.source, r);
+    }
+    const cut = uploadDeps?.cut ?? (async (f: number, r: Rect) => {
+      const px = await analysis.pixels(f);
+      return px ? cutPng(px, r) : null;
+    });
+    const start = startUpload(framesToUpload(plan, order), keepCuts(stored.current, cuts));
     halted.current = false;
     setUpload(start);
     const byId = new Map(analysis.rec.frames.map((f) => [f.id, f]));
     const end = await runUpload(start, {
       read: async (f) => {
+        const box = cuts.get(f);
+        if (box) return cut(f, box);
         const r = byId.get(f);
         const got = r ? await analysis.archive.frame(r.file) : null;
         return got?.ok ? got.bytes : null;
@@ -731,9 +746,12 @@ export function ImportWindow(props: ImportWindowProps) {
     const r = model.analysis.roles.roles.get(frameId);
     const sceneKind = r?.kind === "candidate" || r?.kind === "fragment" ? r.kind : null;
     const scenes = sceneKind && !isReturn ? sceneSelect(model, plan, frameId, sceneKind) : null;
-    const sceneDesc = sceneKind === "fragment"
-      ? "Фрагмент станет скрытым элементом этой сцены, клик, открывший его, — реакцией «Показать»"
-      : r?.kind === "candidate" ? `Разбор: отличие ${differenceWords(r.difference)}` : null;
+    const sceneDesc = r?.kind === "fragment" && r.layer
+      ? `Совпадает со скрытым элементом «${r.layer}» этой сцены: новый элемент не создаётся, клик, открывший его, — `
+        + "реакцией «Показать»"
+      : sceneKind === "fragment"
+        ? "Фрагмент станет скрытым элементом этой сцены, клик, открывший его, — реакцией «Показать»"
+        : r?.kind === "candidate" ? `Разбор: отличие ${differenceWords(r.difference)}` : null;
     const lines = visitLines(model, current.key);
     const events = visit ? eventLines(model, plan, visit) : [];
     const ret = isReturn && visit ? returnRole(model, plan, current, visit) : null;

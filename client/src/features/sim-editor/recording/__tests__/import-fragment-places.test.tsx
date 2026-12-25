@@ -123,11 +123,16 @@ describe("зоны и поля на фрагменте: модель", () => {
       { file: `/api/media/f${f.id}`, ...size.get(f.id)! }]));
     const r = applyImport(s0, { model, session: s, plan, stored });
     const scenes = r.scenario.variants[0].scenes;
-    const zoneAt = (rect: Rect) => scenes.find((sc) => (sc.zones ?? [])
-      .some((z) => "x" in z && z.x === rect.x && z.y === rect.y && z.w === rect.w && z.h === rect.h))?.title;
-    expect(zoneAt({ x: 300, y: 200, w: 40, h: 20 })).toBe("Сцена 002");
-    expect(zoneAt(INNER)).not.toBe("Сцена 002");
-    expect(zoneAt(INNER)).toBeTruthy();
+    const zoneAt = (rect: Rect) => {
+      for (const sc of scenes) {
+        const z = (sc.zones ?? []).find((x) => "x" in x && x.x === rect.x && x.y === rect.y && x.w === rect.w);
+        if (z) return [sc.title, z.element ?? null];
+      }
+      return null;
+    };
+    // Both on «Сцена 002»: the one inside the frame on the element of the menu, the one outside on the scene itself.
+    expect(zoneAt({ x: 300, y: 200, w: 40, h: 20 })).toEqual(["Сцена 002", null]);
+    expect(zoneAt(INNER)).toEqual(["Сцена 002", "element-002"]);
   });
 });
 

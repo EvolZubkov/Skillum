@@ -24,6 +24,7 @@ import {
   framesToUpload, prepareFrame, runUpload, startUpload, uploadDone, uploadLine, type FrameCodec, type UploadState,
 } from "../import-upload";
 import { ImportWindow, type ImportReady } from "../import-window";
+import type { Rect } from "../compare";
 import { NameBook } from "../names";
 import { decodePng } from "./png";
 
@@ -91,14 +92,14 @@ describe("импорт одной правкой", () => {
       ["Экран 480 × 300", { w: 480, h: 300 }, "custom"],
     ]);
     const v = s.variants[0];
-    // Until stage И3 a fragment is a scene of its own, named as its element.
-    const layers = plan.elements.filter((e) => e.kind === "layer").map((e) => e.name);
-    expect(layers).toHaveLength(2);
-    expect(v.scenes.map((x) => x.title)).toEqual(["Сцена 001", "Сцена 002", "Сцена 003", "Сцена 004", ...layers]);
+    // A fragment is a hidden element of the scene it opened over (stage И3): no scene of its own.
+    expect(plan.elements.filter((e) => e.kind === "layer").map((e) => e.name)).toEqual(["Элемент 002", "Элемент 003"]);
+    expect(v.scenes.map((x) => x.title)).toEqual(["Сцена 001", "Сцена 002", "Сцена 003", "Сцена 004"]);
     expect(v.start).toBe(v.scenes[0].id);
     expect(s.mediaFolders).toEqual([{ id: "folder-1", title: "main" }]);
+    const titleOf = (f: number) => (f === 5 ? "Кадр 5 · меню" : f === 8 ? "Кадр 8 · окно" : `Кадр ${f}`);
     expect(s.media.map((m) => [m.title, m.folder, m.file])).toEqual(
-      frames.map((f) => [`Кадр ${f}`, "folder-1", `/api/media/f${f}`]),
+      frames.map((f) => [titleOf(f), "folder-1", `/api/media/f${f}`]),
     );
     // Zones: one per draft, the clicks 4 and 6 «Сохранить и закрыть» one zone; each leads to the next scene.
     const zones = scenesOf(s).flatMap((x) => x.zones ?? []);
@@ -294,6 +295,7 @@ describe("загрузка кадров", () => {
     const s0 = emptyScenario({ title: "Регистрация", task: "Задание" });
     let fail = true;
     const ready: ImportReady[] = [];
+    const cuts: [number, Rect][] = [];
     render(
       <ImportWindow
         file="main.skrec"
@@ -308,6 +310,10 @@ describe("загрузка кадров", () => {
             if (file.name === "Кадр 5.png" && fail) { fail = false; throw new Error("HTTP 502"); }
             return `/api/media/f${/\d+/.exec(file.name)![0]}`;
           },
+          cut: async (f, rect) => {
+            cuts.push([f, rect]);
+            return new Uint8Array([f]);
+          },
         }}
       />,
     );
@@ -319,6 +325,9 @@ describe("загрузка кадров", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Повторить" })); });
     await waitFor(() => expect(ready).toHaveLength(1));
     expect([...ready[0].stored.keys()]).toEqual([1, 2, 5, 6, 8, 9]);
+    // The fragments go as the cuts of their frames; the cut that failed is cut again on «Повторить».
+    expect(cuts).toEqual([[5, { x: 10, y: 32, w: 260, h: 100 }], [5, { x: 10, y: 32, w: 260, h: 100 }],
+      [8, { x: 140, y: 90, w: 200, h: 120 }]]);
     const r = applyImport(s0, ready[0]);
     expect(errorsOf(r.scenario)).toEqual([]);
   });
