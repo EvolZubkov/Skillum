@@ -3,12 +3,14 @@
  * @description The report of an import over the canvas, plan of the recording import, stage И2, task Р19 (decision 19;
  * cards 19.49, 19.53, 19.54): what was made, in the title, and the facts to read once, a line each — the frames
  * compressed with losses or not uploaded, the candidates not used, the zones whose clicks led to different scenes, the
- * steps of the pass left out of the route, then the lines of the analysis ({@link reportLines}). The report is not
+ * steps of the pass left out of the route, the wheel series that made no panorama (stage И4, card 19.38), then the
+ * lines of the analysis ({@link reportLines}). The report is not
  * stored: × closes it for good.
  */
 import type { Scenario } from "@shared/sim/contract";
 import type { ApplyResult } from "./import-apply";
 import type { ImportModel } from "./import-session";
+import { seriesProblems, seriesStitches } from "./import-scroll";
 import { uploadName, weight, type UploadState } from "./import-upload";
 import { plural, reportLines, type ImportPlan } from "./plan";
 
@@ -117,6 +119,13 @@ export function importReport(input: ImportReportInput): ImportReport {
     lines.push({ text: `Маршрут «${result.route.title}»: ${n} ${plural(n, ["шаг", "шага", "шагов"])} прохода не вехи`,
       detail: "проход ушёл с пути сценария и вернулся" });
   }
+  // A series with a gap or nothing moving in its area: its frames go to the report, not into a panorama (card 19.38).
+  const problems = seriesProblems(model);
+  model.analysis.roles.series.filter((x) => !seriesStitches(x)).forEach((x, i) => {
+    const n = x.frames.length;
+    lines.push({ text: problems[i], detail: `${n > 1 ? "кадры" : "кадр"} ${x.frames.join(", ")} в сценарий не `
+      + `${n > 1 ? "вошли" : "вошёл"}, прокручиваемого элемента нет` });
+  });
   const { rec, passage, roles, actions } = model.analysis;
   for (const text of reportLines({ rec, passage, roles, actions, plan })) lines.push({ text });
   return { title, lines };

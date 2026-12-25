@@ -668,6 +668,9 @@ export function ImportWindow(props: ImportWindowProps) {
     ? seriesView(model, session, plan, current.key) : null;
   const svFrame = sv ? analysis.rec.frames.find((f) => f.id === sv.first) : undefined;
   const pano = useSeriesPanorama(analysis, sv && !pending ? sv.series : null);
+  // The clicks and the turns of the wheel on the first frame of the series, as on any frame (card 19.38).
+  const svPoints = sv && current ? analysis.passage.visits.filter((v) => v.frame === sv.first)
+    .flatMap((v) => overlaysOf(model, session, plan, current.key, v).points) : [];
   const setArea = (r: Rect | null) => {
     if (!sv || !svFrame) return;
     dispatch({ type: "area", start: sv.series.start, rect: r ? clampRect(r, svFrame.size) : null });
@@ -1135,7 +1138,8 @@ export function ImportWindow(props: ImportWindowProps) {
                     fragment={{ rect: fv.rect, onRect: setFragRect }}
                   />
                 ) : sv && svFrame ? (
-                  <SeriesCenter view={sv} frame={svFrame} url={image(svFrame.id)} pano={pano} onArea={setArea}
+                  <SeriesCenter view={sv} frame={svFrame} url={image(svFrame.id)} pano={pano} points={svPoints}
+                    onArea={setArea}
                     onStitch={() => setStitching(sv.series.start)} />
                 ) : fv && frame ? (
                   <>

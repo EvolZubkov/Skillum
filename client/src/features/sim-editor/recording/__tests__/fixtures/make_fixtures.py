@@ -12,6 +12,8 @@ Samples:
 - ``many.skrec`` -- the participant goes between the desk and the inbox five times (``rec-many``).
 - ``self-pause.skrec`` -- a screen that changes by itself and a change across a pause of the recording.
 - ``wayland.skrec`` -- the main pass in the reduced mode: no clicks, no scale (``rec-wayland``).
+- ``scroll.skrec`` -- desk, inbox, two notches of the wheel and a click on a row the wheel brought into view, which
+  opens the form (stage И4, task Р28): the zone of that click lies in the scrolled list, below its first view.
 - ``missing-frame.skrec`` -- the main pass with the file of frame 10 taken out of the archive.
 
 Run from the repository root, with the Python the recorder supports (3.9 and later)::
@@ -237,6 +239,18 @@ def wayland_script() -> Dict[str, Any]:
     }
 
 
+def scroll_script() -> Dict[str, Any]:
+    """Desk, inbox, two notches of the wheel, a click on a row below the first view of the list, the form."""
+    screens = [at(DESK, 0), inbox(1100, 0), inbox(2550, 20), inbox(2850, 40), at(FORM, 4100)]
+    events = [
+        click(1000, 70, 52),
+        wheel(2500, 200, 150),
+        wheel(2800, 200, 150),
+        click(4000, 200, 250),
+    ]
+    return {**main_script(), "screens": screens, "input": events, "end": 5500}
+
+
 def record(name: str, script: Dict[str, Any], *flags: str) -> str:
     """Write the script next to the samples and let the recorder record it."""
     path = os.path.join(HERE, f"{name}.fake.json")
@@ -269,6 +283,7 @@ def build() -> List[Tuple[str, str]]:
     record("many", many_script())
     record("self-pause", self_pause_script())
     record("wayland", wayland_script(), "--no-clicks")
+    record("scroll", scroll_script())
     without(main_path, os.path.join(HERE, "missing-frame.skrec"), "frames/0010.png")
     return [(n, os.path.getsize(os.path.join(HERE, n))) for n in sorted(os.listdir(HERE)) if n.endswith(".skrec")]
 

@@ -15,6 +15,7 @@ import { Icon } from "../window/icons";
 import type { Analysis } from "./analyse";
 import type { Rect } from "./compare";
 import { FrameEdit } from "./import-frame";
+import type { FramePoint } from "./import-places";
 import type { NameField, RoleKind, RoleSelect } from "./import-rows";
 import { AREA_HINT, AREA_NOTE, type SeriesView } from "./import-scroll";
 import { Field, Head, KeyValues, NameInput, RectField, RoleField } from "./import-side";
@@ -84,6 +85,8 @@ export interface SeriesCenterProps {
   frame: RecFrame;
   url: string | undefined;
   pano: Stitched | null;
+  /** The clicks and the turns of the wheel on the first frame. */
+  points: readonly FramePoint[];
   onArea: (r: Rect) => void;
   /** Opens the stitching window of step 10 for the series (card 19.39). */
   onStitch: () => void;
@@ -111,7 +114,7 @@ export function SeriesCenter(p: SeriesCenterProps) {
             frame={p.frame}
             url={p.url}
             places={[]}
-            points={[]}
+            points={p.points}
             suggest={null}
             selected={null}
             hint={null}
@@ -167,8 +170,8 @@ export interface SeriesPanelProps {
 }
 
 /**
- * The properties of a wheel series (card 19.38): the head, the role, the scrolled area, the name of the element and the
- * series itself.
+ * The properties of a wheel series (card 19.38): the head, the role, the scrolled area, the name of the element, the
+ * series itself and the stitch.
  *
  * @param p - The series and the handlers.
  * @returns The properties.
@@ -190,6 +193,7 @@ export function SeriesPanel(p: SeriesPanelProps) {
         onReset={() => p.onArea(null)}
       />
       {p.nameField && <NameInput field={p.nameField} onName={p.onName} />}
+      <Field label="Серия прокрутки"><KeyValues rows={view.lines} /></Field>
       <Field label="Склейка" desc="Порядок кадров, флажки «в склейке» и швы правятся в окне склейки, как в шаге 10">
         <div>
           <Button variant="secondary" size="s" leadingIcon={<Icon name="images" />} onClick={p.onStitch}>
@@ -197,7 +201,6 @@ export function SeriesPanel(p: SeriesPanelProps) {
           </Button>
         </div>
       </Field>
-      <Field label="Серия прокрутки"><KeyValues rows={view.lines} /></Field>
     </div>
   );
 }
