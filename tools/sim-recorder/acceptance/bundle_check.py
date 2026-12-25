@@ -149,6 +149,11 @@ def common(data: Dict[str, Any], names: set, kinds: set, mark: bool = True) -> L
         ("every frame file present", all(f["file"] in names for f in frames)),
         ("clicks inside have a frame", all(e.get("frame") for e in events if e["type"] == "click" and e["inside"])),
         ("dpr known", isinstance(data["capture"]["dpr"], (int, float))),
+        # Decision 16 of the import plan: the title goes with every frame of a window target, never with a
+        # region or the whole screen.
+        ("frame titles follow the target (%s)" % data["capture"]["target"],
+         all(f.get("title") for f in frames) if data["capture"]["target"] == "window"
+         else not any("title" in f for f in frames)),
     ]
 
 

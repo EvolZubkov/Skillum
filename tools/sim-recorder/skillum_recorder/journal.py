@@ -90,6 +90,9 @@ class Recording:
             "overflow": frame.overflow,
             "obscured": [{"x": r[0], "y": r[1], "w": r[2], "h": r[3]} for r in frame.obscured],
         }
+        if frame.title:
+            # A hint for the name of the scene in the editor (decision 16 of the import plan).
+            entry["title"] = frame.title
         self.frames.append(entry)
         self._by_digest[digest] = frame_id
         self.workdir.append("frames", entry)

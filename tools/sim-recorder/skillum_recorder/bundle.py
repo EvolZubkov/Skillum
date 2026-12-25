@@ -1,4 +1,4 @@
-"""Working folder of a recording and the ``.recording.zip`` bundle built from it.
+"""Working folder of a recording and the ``.skrec`` bundle built from it.
 
 While recording, everything goes to a working folder ``<name>.recording/`` next to the
 future bundle: frames as PNG files, frame and event entries appended line by line to
@@ -22,7 +22,9 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 WORKDIR_SUFFIX = ".recording"
-BUNDLE_SUFFIX = ".recording.zip"
+#: The bundle is a ZIP archive with its own extension (decision 17 of the import plan): a
+#: double ``.zip`` extension made it look like a common archive.
+BUNDLE_SUFFIX = ".skrec"
 
 
 @dataclass
@@ -134,7 +136,7 @@ def load_recording(workdir: str) -> Dict[str, Any]:
 
 
 def build_bundle(workdir: str, out_path: str, remove_workdir: bool = True) -> BundleInfo:
-    """Pack a working folder into a ``.recording.zip`` bundle.
+    """Pack a working folder into a ``.skrec`` bundle.
 
     The bundle is written under a temporary name and renamed when complete, so a failed
     build never leaves a half-written bundle under the final name.

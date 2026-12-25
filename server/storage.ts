@@ -474,8 +474,12 @@ export interface IStorage {
 
   /** «Сценарий в ИС»: черновик сценария вопроса и автокопия (решение 102). */
   getScenarioDraft(questionId: string): Promise<ScenarioDraft | undefined>;
-  saveScenarioDraft(questionId: string, scenario: unknown, baseRevision: number, userId: string, at: Date): Promise<ScenarioDraftSave>;
-  writeScenarioAutosave(questionId: string, autosave: unknown, userId: string, at: Date): Promise<ScenarioDraft>;
+  saveScenarioDraft(
+    questionId: string, scenario: unknown, baseRevision: number, userId: string, at: Date, marks?: unknown,
+  ): Promise<ScenarioDraftSave>;
+  writeScenarioAutosave(
+    questionId: string, autosave: unknown, userId: string, at: Date, marks?: unknown,
+  ): Promise<ScenarioDraft>;
   clearScenarioAutosave(questionId: string): Promise<void>;
   deleteScenarioDraft(questionId: string): Promise<boolean>;
 
@@ -1552,12 +1556,16 @@ export class DatabaseStorage implements IStorage {
     return this.scenarioDraftsRepo.getScenarioDraft(questionId);
   }
 
-  saveScenarioDraft(questionId: string, scenario: unknown, baseRevision: number, userId: string, at: Date): Promise<ScenarioDraftSave> {
-    return this.scenarioDraftsRepo.saveScenarioDraft(questionId, scenario, baseRevision, userId, at);
+  saveScenarioDraft(
+    questionId: string, scenario: unknown, baseRevision: number, userId: string, at: Date, marks?: unknown,
+  ): Promise<ScenarioDraftSave> {
+    return this.scenarioDraftsRepo.saveScenarioDraft(questionId, scenario, baseRevision, userId, at, marks);
   }
 
-  writeScenarioAutosave(questionId: string, autosave: unknown, userId: string, at: Date): Promise<ScenarioDraft> {
-    return this.scenarioDraftsRepo.writeScenarioAutosave(questionId, autosave, userId, at);
+  writeScenarioAutosave(
+    questionId: string, autosave: unknown, userId: string, at: Date, marks?: unknown,
+  ): Promise<ScenarioDraft> {
+    return this.scenarioDraftsRepo.writeScenarioAutosave(questionId, autosave, userId, at, marks);
   }
 
   clearScenarioAutosave(questionId: string): Promise<void> {

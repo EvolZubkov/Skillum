@@ -13,6 +13,8 @@
  * another card it asks the window for the action of the new pair, which the milestone moves to (card 10.7, discrepancy 1
  * of the Э8 plan). Esc drops the arrow.
  *
+ * After the import of a recording a card names its drafts, «заготовок N» (task Р19, card 19.52).
+ *
  * The tools of the map stand on the toolbar of the window (finding 6 of the Э8 acceptance, owner decision 2026-10-17):
  * the map gives its scale through {@link MapViewHandle} and `onScale`; the legend is a card over the map, bottom left.
  * The minimap (card 10.11, PLAN_sim_minimap.md) is a card bottom right, in both views: the scenes as blocks and the
@@ -63,6 +65,9 @@ export interface PendingLink {
   to: string;
 }
 
+/** The tip of «заготовок N» on a card (card 19.52). */
+const DRAFTS_TIP = "Заготовки из записи: проверьте";
+
 /** Props of {@link MapView}. */
 export interface MapViewProps {
   scenario: Scenario;
@@ -95,6 +100,8 @@ export interface MapViewProps {
   above?: ReactNode;
   /** The minimap is shown (card 10.11); absent — it is not. */
   minimap?: boolean;
+  /** The drafts of an import on each scene (task Р19, card 19.52): «заготовок N» on the card. */
+  drafts?: ReadonlyMap<string, number>;
 }
 
 /** The scale of the map, driven from the toolbar of the window. */
@@ -186,12 +193,14 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
     return { x: MARGIN + g.col * COL_W, y: MARGIN + g.row * ROW_H };
   }, [layout]);
   const width = MARGIN * 2 + Math.max(1, layout.cols) * COL_W - (COL_W - CARD_W) + FINAL_W;
-  const height = MARGIN * 2 + Math.max(1, layout.rows) * ROW_H - (ROW_H - CARD_H) + (p.transitions ? META_H : 0);
+  const tall = !!p.transitions || (p.drafts?.size ?? 0) > 0;
+  const height = MARGIN * 2 + Math.max(1, layout.rows) * ROW_H - (ROW_H - CARD_H) + (tall ? META_H : 0);
 
   const trans = p.transitions ?? null;
   const transOn = trans !== null;
   const hiddenKey = trans?.hidden.join("|") ?? "";
-  const cardH = transOn ? CARD_H + META_H : CARD_H;
+  const draftsOn = (p.drafts?.size ?? 0) > 0;
+  const cardH = tall ? CARD_H + META_H : CARD_H;
   const dt = useMemo(() => (transOn ? deviceTransitions(scenario, device) : null), [transOn, scenario, device]);
   // Every pair, the filter aside: a selected scene keeps the scenes it is linked with in full (card 10.32).
   const allLines = useMemo(() => (dt ? transitionLines(dt.all, device) : []), [dt, device]);
@@ -515,6 +524,12 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
             const end = sceneFinishes(scenario, sc);
             const facts = dt ? cardFacts(dt, sc.id) : null;
             const texts = facts ? cardTexts(facts) : null;
+            const drafts = p.drafts?.get(sc.id) ?? 0;
+            const draftTag = (
+              <span className="tb-simed-mapcard__warn" title={DRAFTS_TIP}>
+                <Icon name="triangle-alert" size={12} />{`заготовок ${drafts}`}
+              </span>
+            );
             const faded = (p.optimum && !p.optimum.scenes.includes(sc.id)) || (transOn && selScene !== null && !selected && !linked.has(sc.id));
             return (
               <div
@@ -541,8 +556,11 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
                     {facts.unreachable ? <span className="tb-simed-mapcard__warn" title={UNREACHABLE_TIP}><Icon name="triangle-alert" size={12} />{texts.ins}</span> : <span>{texts.ins}</span>}
                     <span aria-hidden="true">·</span>
                     {facts.deadEnd ? <span className="tb-simed-mapcard__warn" title={DEAD_END_TIP}><Icon name="triangle-alert" size={12} />{texts.outs}</span> : <span>{texts.outs}</span>}
+                    {drafts > 0 && <span aria-hidden="true">·</span>}
+                    {drafts > 0 && draftTag}
                   </div>
                 )}
+                {!facts && draftsOn && <div className="tb-simed-mapcard__meta">{drafts > 0 && draftTag}</div>}
                 {selected && !transOn && (
                   <span
                     className="tb-simed-mapcard__dot"

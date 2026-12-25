@@ -155,7 +155,7 @@ class ControllerTest(unittest.TestCase):
         self.finish(c)
         self.assertEqual(self.surface.panel["state"], SAVED)
         self.assertIsNone(self.surface.frame)
-        self.assertTrue(self.surface.panel["file"].endswith(".recording.zip"))
+        self.assertTrue(self.surface.panel["file"].endswith(".skrec"))
         c.action("folder")
         self.assertTrue(self.surface.revealed[0][1])
         c.key("Escape")
@@ -296,13 +296,13 @@ class ControllerTest(unittest.TestCase):
         c = self.make()
         c.picked("window", (100, 50, 40, 20), 1)
         self.run_for(c, 1000)
-        os.makedirs(os.path.join(self.dir, "тест.recording.zip"))  # the bundle cannot be written
+        os.makedirs(os.path.join(self.dir, "тест.skrec"))  # the bundle cannot be written
         self.finish(c)
         self.assertEqual(c.model.state, FAILED)
         self.assertEqual(self.surface.panel["line"], texts.kept_line(c.recorder.session.recording.frame_count()))
         c.action("workdir")
         self.assertFalse(self.surface.revealed[-1][1])
-        os.rmdir(os.path.join(self.dir, "тест.recording.zip"))
+        os.rmdir(os.path.join(self.dir, "тест.skrec"))
         c.action("retry")
         c.wait_build()
         c.tick()
@@ -318,7 +318,7 @@ class ControllerTest(unittest.TestCase):
         c.picked("window", (100, 50, 40, 20), 1)
         self.assertEqual(c.model.frames, 0)
         self.finish(c)
-        self.assertEqual(sorted(os.listdir(self.dir)), ["тест-2.recording.zip", "тест.recording.zip"])
+        self.assertEqual(sorted(os.listdir(self.dir)), ["тест-2.skrec", "тест.skrec"])
 
 
 class FailureReasonTest(unittest.TestCase):

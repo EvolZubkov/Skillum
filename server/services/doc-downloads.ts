@@ -48,6 +48,13 @@ export const DOC_DOWNLOADS: readonly DocDownload[] = [
     capability: "tests.read",
   },
   {
+    id: "sim-recorder",
+    file: "sim-recorder-guide.pdf",
+    filename: "Как записать проход задания для сценария.pdf",
+    label: "Как записать проход задания для сценария",
+    capability: "tests.read",
+  },
+  {
     id: "import-workbook",
     file: "import-workbook-guide.pdf",
     filename: "Как заполнить шаблон импорта.pdf",

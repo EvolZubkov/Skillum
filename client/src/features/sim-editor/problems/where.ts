@@ -2,8 +2,8 @@
  * @module features/sim-editor/problems/where
  * @description Places of problems in the problems panel (cards 13.1, 3.12): the label of the link
  * «→» that leads to the object — «Операции › Согласовать», «Карточка документа › рег. номер», an event of the
- * «Реакции» tab «Карточка документа › Клик «Сохранить»» (decision Э4-12) — and the walk over problems with F8 and
- * Shift+F8.
+ * «Реакции» tab «Карточка документа › Клик «Сохранить»» (decision Э4-12), a zone of an element «Сцена 002 · элемент
+ * «element-002» › Клик 3» (card 19.49) — and the walk over problems with F8 and Shift+F8.
  */
 import type { Scenario } from "@shared/sim/contract";
 import { commandText, isAttribute } from "../document/consoles";
@@ -47,6 +47,17 @@ export function problemTarget(w: IssueWhere): ProblemTarget {
 const path = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(" › ");
 
 /**
+ * The scene of a zone or a field place bound to an element, with that element (card 19.49): «Сцена 002 · элемент
+ * «element-002»».
+ *
+ * @param scene - The title of the scene.
+ * @param element - The element it belongs to, if any.
+ * @returns The part of the label.
+ */
+const onElement = (scene: string | undefined, element: string | undefined) =>
+  (element && scene ? `${scene} · элемент «${element}»` : scene);
+
+/**
  * The label of the place of a problem.
  *
  * @param s - The scenario.
@@ -72,9 +83,15 @@ export function whereLabel(s: Scenario, w: IssueWhere): string {
     case "device": return path("Устройства", device?.title ?? w.device);
     case "scene": return path(device?.title ?? w.device, sceneTitle);
     case "element": return path(sceneTitle, w.element);
-    case "zone": return path(sceneTitle, scene?.zones?.find((z) => z.id === w.zone)?.title ?? w.zone);
+    case "zone": {
+      const z = scene?.zones?.find((x) => x.id === w.zone);
+      return path(onElement(sceneTitle, z?.element), z?.title ?? w.zone);
+    }
     case "key": return path(sceneTitle, w.key);
-    case "fieldPlace": return path(sceneTitle, s.fields?.find((f) => f.id === w.field)?.title ?? w.field);
+    case "fieldPlace": {
+      const pl = scene?.fields?.find((x) => x.field === w.field);
+      return path(onElement(sceneTitle, pl?.element), s.fields?.find((f) => f.id === w.field)?.title ?? w.field);
+    }
     case "event": return path(sceneTitle, scene ? eventTitle(s, scene, eventOf(w.event)) : w.event);
     case "route": return path("Маршруты", device?.routes?.find((r) => r.id === w.route)?.title ?? w.route);
     case "menu": return path("Меню", s.menus?.find((m) => m.id === w.menu)?.title ?? w.menu);

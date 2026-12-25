@@ -58,6 +58,9 @@ import { finishPlaces, type EventPlace } from "./goal-facts";
 import { goalCheckName } from "../document/goal";
 import { eventOf, eventSelection, eventTitle, sourceSelection } from "../reactions/reactions-model";
 import type { FragmentTarget, MarkState } from "../fragment/target";
+import type { DraftNote } from "../recording/draft-note";
+import { DraftBanner } from "../recording/draft-view";
+import type { ImportMark } from "../recording/marks";
 
 /** The hint of «Реакции» of a scene (card 4.1). */
 export const SCENE_REACTIONS_HINT = "Здесь — реакции на вход в сцену. Реакции зон, клавиш и полей — в их свойствах или во вкладке «Реакции»";
@@ -334,6 +337,10 @@ export interface InspectorProps {
   /** «Добавить область действия» of a dictionary command (card 17.8): the window offers the modes at that point. */
   onConsoleAddScope?: (console: string, command: string, at: { x: number; y: number }) => void;
   onModeAddOut?: (console: string, mode: string, at: { x: number; y: number }) => void;
+  /** What the import of a recording says of the selection (task Р19): the line of a draft and «Из записи». */
+  draft?: DraftNote | null;
+  /** «Границы верны», «Место верно», «Переход верен» of the line of a draft. */
+  onConfirmDraft?: (m: ImportMark) => void;
 }
 
 /** The inspector. */
@@ -383,6 +390,7 @@ export function Inspector(p: InspectorProps) {
       </div>
     </div>
   );
+  const draft = p.draft && <DraftBanner note={p.draft} onConfirm={(m) => p.onConfirmDraft?.(m)} />;
   if (pending) {
     return (
       <div className="ou-formgroup ou-formgroup--one">
@@ -536,6 +544,7 @@ export function Inspector(p: InspectorProps) {
     return (
       <div className="ou-formgroup ou-formgroup--one">
         {heading}
+        {draft}
         {variant && scene && (
           <EventPanel
             key={`${sel.scene}|${sel.event}`}
@@ -557,6 +566,7 @@ export function Inspector(p: InspectorProps) {
     return (
       <div className="ou-formgroup ou-formgroup--one">
         {heading}
+        {draft}
         {variant && scene && place && (
           <FieldPlacePanel
             scenario={p.scenario}
@@ -625,6 +635,7 @@ export function Inspector(p: InspectorProps) {
     return (
       <div className="ou-formgroup ou-formgroup--one">
         {heading}
+        {draft}
         {device && <DevicePanel key={device.id} scenario={p.scenario} device={device} apply={p.apply} onPreset={(k) => p.onPreset?.(device.id, k)} />}
       </div>
     );
@@ -713,6 +724,7 @@ export function Inspector(p: InspectorProps) {
     return (
       <div className="ou-formgroup ou-formgroup--one">
         {heading}
+        {sel.kind === "zone" && draft}
         {variant && scene && zone && (
           <ZonePanel
             scenario={p.scenario}
@@ -830,6 +842,7 @@ export function Inspector(p: InspectorProps) {
     return (
       <div className="ou-formgroup ou-formgroup--one">
         {heading}
+        {sel.kind === "route" && draft}
         {v && sel.kind === "section" && (
           <RoutesPanel
             scenario={p.scenario}

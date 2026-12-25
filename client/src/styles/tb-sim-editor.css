@@ -280,6 +280,103 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 .tb-simed-margin { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--ou-warning-default) 30%, transparent) 0 var(--ou-space-1), transparent var(--ou-space-1) var(--ou-space-2)); outline: 1px dashed var(--ou-warning-default); }
 /* A file dragged over an element of the canvas: that element takes it (plan Э3, task 9). */
 .tb-simed-el.is-droptarget { outline: 2px dashed var(--ou-accent-default); outline-offset: -1px; }
+/* A pass recording dragged over the canvas (recording import, card 19.3): the whole scene is the target. */
+.tb-simed-recdrop { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; pointer-events: none; outline: 2px dashed var(--ou-accent-default); outline-offset: -1px; background: color-mix(in srgb, var(--ou-bg-page) 72%, transparent); }
+.tb-simed-recdrop__msg { display: flex; flex-direction: column; align-items: center; gap: var(--ou-space-2); padding: var(--ou-space-6) var(--ou-space-8); border-radius: var(--ou-radius-m); background: var(--ou-bg-elevated); box-shadow: var(--ou-shadow-md); text-align: center; }
+.tb-simed-recdrop__ico { display: inline-flex; color: var(--ou-accent-default); }
+/* The import window of a recording (cards 19.6, 19.7): a working dialog, not a viewer — it follows the screen but stops
+   at 1920 px. A strip on top, then three columns: the list grows from 320 px to 400 px, the properties keep 360 px, the
+   rest is the frame's; the frame fits it at its own proportions and stands centred at the top, as the scene on the
+   canvas. The summary and the buttons are the foot. */
+.tb-simed-recmodal .ou-modal { max-width: 1920px; }
+/* The buttons keep their width: a long summary wraps instead of pushing them out of the dialog. */
+.tb-simed-recmodal .ou-modal__foot > :last-child { flex-shrink: 0; }
+.tb-simed-recimport { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--ou-space-4); }
+.tb-simed-recimport__cols { flex: 1 1 0; min-height: 0; }
+.tb-simed-recimport__grid { position: relative; height: 100%; display: grid; gap: var(--ou-space-6); grid-template-columns: minmax(320px, 400px) minmax(0, 1fr) 360px; }
+.tb-simed-recimport__list { min-width: 0; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
+.tb-simed-recimport__side { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--ou-space-4); }
+.tb-simed-recimport__props { flex: 1 1 0; min-height: 0; overflow: auto; }
+.tb-simed-recimport__frame { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--ou-space-2); }
+.tb-simed-recview { flex: 1 1 0; min-height: 0; container-type: size; }
+.tb-simed-recview > .tb-simed-canvas { width: min(100cqw, calc(100cqh * var(--tb-rec-ar))); aspect-ratio: var(--tb-rec-ar); margin: 0 auto; }
+/* Р16: the frame with what is fitted on it fills the column under the line of how to fit it and «Добавить». */
+.tb-simed-recedit { flex: 1 1 0; min-height: 0; }
+.tb-simed-recedit .tb-simed-zone, .tb-simed-recedit .tb-simed-field { cursor: move; touch-action: none; }
+.tb-simed-recedit .tb-simed-handle { cursor: nwse-resize; touch-action: none; }
+.tb-simed-recedit .tb-simed-canvas.is-drawing, .tb-simed-recedit .tb-simed-canvas.is-drawing * { cursor: crosshair; }
+.tb-simed-recimg { user-select: none; -webkit-user-drag: none; }
+/* Р21: the frame of a fragment on the whole frame and beside its scene — dragged by its body and its handles. */
+.tb-simed-recwin.tb-simed-recfrag { z-index: auto; cursor: move; touch-action: none; }
+.tb-simed-recfrag > .tb-simed-handle { cursor: nwse-resize; touch-action: none; }
+/* A draft zone from a click and a place of a draft field: the guess of the importer, until the author fits it. */
+.tb-simed-zone--draft { --tb-zc: var(--ou-warning-default); border-style: dashed; }
+.tb-simed-field--draft { border-style: dashed; border-color: var(--ou-warning-default); background: color-mix(in srgb, var(--ou-warning-default) 10%, transparent); }
+.tb-simed-num--derived { background: var(--ou-bg-elevated); color: var(--ou-accent-default); border: 1px solid var(--ou-accent-default); font-weight: 600; }
+/* A point of the recording on the frame: a zero-size anchor, the dot or the badge centred on it. */
+.tb-simed-canvas > .tb-simed-recat { width: 0; height: 0; z-index: 4; pointer-events: none; }
+.tb-simed-recat > .tb-simed-num { top: calc(-1 * var(--ou-space-3)); left: calc(-1 * var(--ou-space-3)); }
+.tb-simed-recdot { position: absolute; top: calc(-1 * var(--ou-space-1)); left: calc(-1 * var(--ou-space-1)); width: var(--ou-space-2); height: var(--ou-space-2); border-radius: var(--ou-radius-pill); background: var(--ou-warning-default); box-shadow: 0 0 0 1px var(--ou-bg-elevated); }
+/* Р17: the scale of a Wayland recording in the strip — as wide as «175 %» needs, not the default width of a select. */
+.tb-simed-recscale { --ou-select-min-width: 120px; }
+/* The progress of the upload of the frames where the summary stands (task Р18, cards 19.47, 19.48). */
+.tb-simed-recprogress { width: 360px; }
+/* A pause of the recording in the list: a line between rows, not a frame. */
+.ou-tree__node.tb-simed-recpause > .ou-tree__row { color: var(--ou-fg-muted); cursor: default; }
+.tb-simed-recimg { inset: 0; width: 100%; height: 100%; }
+/* A row of the list in two lines: the name of the scene or of the element, under it the files of the recording. */
+.tb-simed-reclabel { display: flex; flex-direction: column; min-width: 0; }
+.tb-simed-reclabel > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Under 1440 px the list folds to a rail of miniatures with the role tags, the frame takes the room; the full list
+   opens over the frame by the button at the head of the rail. */
+.tb-simed-recimport__grid.is-narrow { grid-template-columns: 180px minmax(0, 1fr) 320px; }
+.tb-simed-recimport__grid.is-narrow:not(.is-overlay) .tb-simed-recimport__list .ou-tree__label { display: none; }
+.tb-simed-recimport__grid.is-overlay .tb-simed-recimport__list { position: absolute; z-index: 5; top: 0; bottom: 0; left: 0; width: 400px; padding: var(--ou-space-2); border-radius: var(--ou-radius-m); background: var(--ou-bg-elevated); box-shadow: var(--ou-shadow-md); }
+.tb-simed-recrailhead { display: flex; align-items: center; gap: var(--ou-space-2); padding-bottom: var(--ou-space-2); }
+/* Р15: the tree of the list, the visits, the image of the scene, the comparison of a candidate, the order of the rows. */
+.tb-simed-recimport__grid:has(.tb-simed-reccompare) { grid-template-columns: 320px minmax(0, 1fr) 360px; }
+.tb-simed-recimport__grid:has(.tb-simed-recseries) { grid-template-columns: 320px minmax(0, 1fr) 360px; }
+.tb-simed-recimport__side { container: recside / size; }
+.tb-simed-recimport__side.has-block > .tb-simed-recimport__props { flex: none; overflow: visible; }
+.tb-simed-recimport__scene { flex: none; padding-top: var(--ou-space-4); border-top: 1px solid var(--ou-border-soft); }
+.tb-simed-recimport__visits { flex: 1 1 0; min-height: 100px; display: flex; flex-direction: column; }
+.tb-simed-recimport__visits > .ou-formfield { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.ou-tree__node.tb-simed-recsib > .ou-tree__row { box-shadow: inset 3px 0 0 var(--ou-accent-default); border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.ou-tree__row.is-dropbefore { box-shadow: inset 0 2px 0 var(--ou-accent-default); }
+.ou-tree__row.is-dropafter { box-shadow: inset 0 -2px 0 var(--ou-accent-default); }
+.tb-simed-recgrip { display: inline-flex; color: var(--ou-fg-muted); cursor: grab; }
+.tb-simed-recimport__grid.is-narrow:not(.is-overlay) .tb-simed-recimport__list .tb-simed-recgrip { display: none; }
+.tb-simed-recorder { display: flex; align-items: center; gap: var(--ou-space-2); margin-bottom: var(--ou-space-2); padding: var(--ou-space-2) var(--ou-space-3); border-radius: var(--ou-radius-s); background: var(--ou-bg-surface-2); }
+.tb-simed-recorder > :first-child { flex: 1 1 0; min-width: 0; }
+.tb-simed-recvisits { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.tb-simed-recvisit { display: grid; grid-template-columns: 36px auto minmax(0, 1fr); gap: var(--ou-space-2); align-items: center; padding: var(--ou-space-1) var(--ou-space-2); border: 0; border-radius: var(--ou-radius-s); background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.tb-simed-recvisit:hover { background: var(--ou-bg-hover); }
+.tb-simed-recvisit.is-current { background: color-mix(in srgb, var(--ou-accent-default) 10%, transparent); }
+.tb-simed-recvisit[aria-expanded="true"] { border-radius: var(--ou-radius-s) var(--ou-radius-s) 0 0; }
+.tb-simed-recvisit > .ou-text:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-simed-recvisit__events { display: flex; flex-direction: column; gap: var(--ou-space-2); padding: var(--ou-space-1) var(--ou-space-2) var(--ou-space-2); border-radius: 0 0 var(--ou-radius-s) var(--ou-radius-s); background: color-mix(in srgb, var(--ou-accent-default) 10%, transparent); }
+@container recside (max-height: 520px) { .tb-simed-recscene__more { display: none; } }
+.tb-simed-reccompare { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--ou-space-4); align-items: start; }
+.tb-simed-reccompare .tb-simed-canvas { width: 100%; aspect-ratio: var(--tb-rec-ar); }
+/* A wheel series (stage И4, card 19.38): its first frame with the area, the panorama to look at beside it. */
+.tb-simed-recseries {
+  flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--ou-space-4);
+}
+.tb-simed-recseries > * { min-height: 0; display: flex; flex-direction: column; gap: var(--ou-space-1); }
+.tb-simed-recseries .tb-simed-panoview { padding: 0; justify-content: flex-start; background: none; }
+.tb-simed-panoview--open { cursor: zoom-in; }
+.tb-simed-pano--view { width: 100%; }
+.tb-simed-pano--view .tb-simed-pano__seam { cursor: default; border-top-width: 1px; }
+.tb-simed-pano--view .tb-simed-pano__seam--x { border-left-width: 1px; }
+.tb-simed-recwin { position: absolute; outline: 2px dashed var(--ou-info-default); outline-offset: -1px; z-index: 3; }
+.tb-simed-recwin--diff { outline-color: var(--ou-warning-default); background: color-mix(in srgb, var(--ou-warning-default) 12%, transparent); }
+.tb-simed-recwin__tag--below { bottom: auto; top: calc(100% + var(--ou-space-1)); left: auto; right: 0; }
+.tb-simed-recskip { opacity: .5; }
+.tb-simed-recrole .ou-select__value .tb-simed-recopt__hint { display: none; }
+.tb-simed-recopt { display: flex; flex-direction: column; min-width: 0; white-space: normal; }
+.tb-simed-recopt__thumb { width: 48px; height: 30px; object-fit: cover; border-radius: var(--ou-radius-xs); }
+.tb-simed-recloupe { position: absolute; z-index: 4; width: 160px; height: 160px; border: 2px solid var(--ou-bg-elevated); border-radius: 50%; box-shadow: var(--ou-shadow-md); background-repeat: no-repeat; image-rendering: pixelated; pointer-events: none; }
+.tb-simed-recloupe__cross { position: absolute; left: 50%; top: 50%; width: var(--ou-space-3); height: var(--ou-space-3); transform: translate(-50%, -50%); border: 1px solid var(--ou-fg-default); box-shadow: 0 0 0 1px var(--ou-bg-elevated); }
 /* The reason «Связать с папкой…» is off (card 12.19): one width, as drawn. */
 .tb-simed-linkoff .ou-tip__bubble { width: 240px; }
 .tb-simed-addoff .ou-tip__bubble { width: 240px; }

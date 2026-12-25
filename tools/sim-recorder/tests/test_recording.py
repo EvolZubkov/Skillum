@@ -96,6 +96,24 @@ class RecordingTest(unittest.TestCase):
         self.assertEqual(events[4]["frame"], 2)
         self.assertEqual(events[7]["frame"], 1)  # white again: the saved white frame
 
+    def test_frame_title(self) -> None:
+        # The title of the target window goes with each frame that has one (decision 16 of the import plan);
+        # a repeated image keeps the title of its first capture, a screen without a title gives none.
+        script = dict(SCRIPT, screens=[dict(s) for s in SCRIPT["screens"]])
+        script["screens"][0]["title"] = "СЭД · Рабочий стол"
+        script["screens"][1]["title"] = "СЭД · Входящие документы"
+        script["screens"][3]["title"] = "СЭД · Другой заголовок"
+        _, recording, _ = self.record(script)
+        self.assertEqual(errors(recording, load_schema(), load_schema()), [])
+        self.assertEqual([f.get("title") for f in recording["frames"]],
+                         ["СЭД · Рабочий стол", "СЭД · Входящие документы", None])
+
+    def test_bundle_extension(self) -> None:
+        # The bundle has its own extension (decision 17 of the import plan); inside it is the same ZIP archive.
+        info, _, files = self.record()
+        self.assertTrue(info.path.endswith("проход.skrec"))
+        self.assertIn("recording.json", files)
+
     def test_meta(self) -> None:
         _, recording, _ = self.record()
         self.assertEqual(recording["name"], "проход")
@@ -116,7 +134,7 @@ class RecordingTest(unittest.TestCase):
     def test_working_folder_removed_after_build(self) -> None:
         self.record()
         self.assertEqual(find_unfinished(self.dir), [])
-        self.assertEqual(sorted(os.listdir(self.dir)), ["проход.recording.zip"])
+        self.assertEqual(sorted(os.listdir(self.dir)), ["проход.skrec"])
 
     def test_recovery_after_crash(self) -> None:
         backend = FakeBackend(SCRIPT)
@@ -131,11 +149,11 @@ class RecordingTest(unittest.TestCase):
         self.assertEqual(unfinished, [recording.workdir.path])
         loaded = load_recording(unfinished[0])
         self.assertEqual(errors(loaded, load_schema(), load_schema()), [])
-        info = build_bundle(unfinished[0], os.path.join(self.dir, "сбой.recording.zip"))
+        info = build_bundle(unfinished[0], os.path.join(self.dir, "сбой.skrec"))
         self.assertEqual(info.frames, 2)
 
     def test_unique_names(self) -> None:
-        open(os.path.join(self.dir, "запись.recording.zip"), "w").close()
+        open(os.path.join(self.dir, "запись.skrec"), "w").close()
         os.makedirs(os.path.join(self.dir, "запись-2.recording"))
         self.assertEqual(unique_base(self.dir, "запись"), "запись-3")
 

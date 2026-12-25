@@ -813,7 +813,7 @@ class X11Backend(Backend):
         rect = intersect(area, bounds)
         return Layout(rect, [], False, []) if rect is not None else None
 
-    def _frame(self, layout: Layout) -> Optional[Frame]:
+    def _frame(self, layout: Layout, title: Optional[str] = None) -> Optional[Frame]:
         try:
             pixels = self.conn.grab(layout.rect)
         except OSError:
@@ -827,7 +827,7 @@ class X11Backend(Backend):
         x, y, width, height = layout.rect
         return Frame(
             t=self.now(), width=width, height=height, pixels=pixels, origin=(x, y),
-            windows=layout.windows, overflow=layout.overflow, obscured=layout.obscured,
+            windows=layout.windows, overflow=layout.overflow, obscured=layout.obscured, title=title or None,
         )
 
     def grab(self) -> Optional[Frame]:
@@ -851,7 +851,8 @@ class X11Backend(Backend):
         layout = compose(window_stack(self.conn, target, self._own_pid), target, frame_rect, self.grow, bounds)
         if layout is None or intersect(layout.rect, bounds) is None:
             return None
-        return self._frame(layout)
+        # The title names the screen of the system only when the target is the window itself.
+        return self._frame(layout, None if self.screen else self.conn.text(target))
 
     def poll_input(self) -> List[InputEvent]:
         events = []

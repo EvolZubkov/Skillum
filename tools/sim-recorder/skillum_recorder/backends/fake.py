@@ -11,14 +11,15 @@ Script format::
       "platform": {"os": "test", "session": "fake"},
       "capture": {"target": "window", "title": "Test", "dpr": 1},
       "screens": [
-        {"t": 0, "color": [255, 255, 255], "boxes": [{"x": 10, "y": 10, "w": 50, "h": 20, "color": [0, 0, 255]}]},
+        {"t": 0, "color": [255, 255, 255], "title": "Test · Start", "boxes": [{"x": 10, "y": 10, "w": 50, "h": 20, "color": [0, 0, 255]}]},
         {"t": 1500, "color": [240, 240, 240], "obscured": [[0, 0, 10, 10]]}
       ],
       "input": [{"kind": "click", "t": 1400, "x": 30, "y": 20}],
       "end": 4000
     }
 
-A screen lasts from its ``t`` until the next screen's ``t``.
+A screen lasts from its ``t`` until the next screen's ``t``. ``title`` is the title of the target window while the
+screen lasts; a screen without it gives frames without a title.
 
 Module: skillum_recorder.backends.fake
 """
@@ -125,6 +126,7 @@ class FakeBackend(Backend):
             windows=[FamilyWindow(w["kind"], tuple(w["rect"])) for w in screen.get("windows", [])],  # type: ignore[arg-type]
             overflow=bool(screen.get("overflow")),
             obscured=[tuple(r) for r in screen.get("obscured", [])],  # type: ignore[misc]
+            title=screen.get("title"),  # type: ignore[arg-type]
         )
 
     def poll_input(self) -> List[InputEvent]:

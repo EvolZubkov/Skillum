@@ -167,7 +167,7 @@ class UiModelTest(unittest.TestCase):
         model.failed(texts.no_space_reason(int(6.4 * 1024 * 1024)), 23)
         self.assertEqual(model.view(0)["line"], "23 кадра остались в папке записи")
         model.retry()
-        model.saved("запись-2026-12-23-1405.recording.zip", 23, 192_000, int(6.4 * 1024 * 1024))
+        model.saved("запись-2026-12-23-1405.skrec", 23, 192_000, int(6.4 * 1024 * 1024))
         view = model.view(0)
         self.assertEqual((view["state"], view["line"]), (SAVED, "23 кадра · 3 мин 12 с · 6,4 МБ"))
         model.new_recording()

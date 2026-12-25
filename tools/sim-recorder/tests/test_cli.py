@@ -34,7 +34,7 @@ class CliTest(unittest.TestCase):
 
     def test_fake_walkthrough(self) -> None:
         self.assertEqual(self.run_main("--fake", EXAMPLE, "--out", self.dir, "--name", "демо", "--no-gui"), 0)
-        self.assertEqual(os.listdir(self.dir), ["демо.recording.zip"])
+        self.assertEqual(os.listdir(self.dir), ["демо.skrec"])
 
     def test_without_capture_layer(self) -> None:
         with mock.patch("sys.platform", "sunos5"):
@@ -49,7 +49,7 @@ class CliTest(unittest.TestCase):
         with open(os.path.join(self.dir, "старая.recording", "meta.json"), "w", encoding="utf-8") as stream:
             stream.write('{"format": "skillum.sim-recording", "version": 1}')
         self.assertEqual(self.run_main("--recover", "--out", self.dir), 0)
-        self.assertEqual(os.listdir(self.dir), ["старая.recording.zip"])
+        self.assertEqual(os.listdir(self.dir), ["старая.skrec"])
 
 
 class _PickBackend:

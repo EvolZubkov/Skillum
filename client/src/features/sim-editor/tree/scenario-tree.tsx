@@ -21,6 +21,10 @@ import { Icon } from "../window/icons";
 import { selectionKey, type Selection } from "../document/selection";
 import { ancestorsOf, visibleRows, type TreeItem } from "./tree-model";
 
+/** The sign of a row an import left for the author to check (card 19.49): its name and its tip. */
+export const DRAFT_LABEL = "Заготовка из записи";
+export const DRAFT_TIP = "Заготовка из записи: проверьте";
+
 /** Where a dragged row lands: the line before or after a row, and the row whose branch receives it. */
 export interface TreeDrop {
   /** The key of the row the line stands at. */
@@ -411,6 +415,14 @@ export function ScenarioTree(p: ScenarioTreeProps) {
             {it.warn && (
               <span role="img" aria-label={it.warn} title={it.warn} style={{ display: "inline-flex", color: "var(--ou-warning-default)" }}>
                 <Icon name="triangle-alert" />
+              </span>
+            )}
+            {it.draft && (
+              <span
+                role="img" aria-label={DRAFT_LABEL} title={DRAFT_TIP}
+                style={{ display: "inline-flex", color: "var(--ou-warning-default)" }}
+              >
+                <Icon name="triangle-alert" size={14} />
               </span>
             )}
             {it.meta !== undefined && !selected && <span className="ou-tree__meta">{it.meta}</span>}

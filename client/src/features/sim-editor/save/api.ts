@@ -3,9 +3,11 @@
  * @description The editor window's calls to the scenario draft addresses of stage Э1
  * (`server/routes/scenario-drafts.ts`, plan Э2 decisions Э2-8, Э2-10, Э2-11): read the draft, save it
  * from a revision, publish it, return the published version, write and clear the autosave, read an
- * archive for the window without saving it, build an archive from the window's document.
+ * archive for the window without saving it, build an archive from the window's document. The draft marks of an
+ * import (plan of the recording import, stage И2, task Р12) travel with the save and the autosave.
  */
 import type { Scenario } from "@shared/sim/contract";
+import type { ImportMark } from "../recording/marks";
 
 /** A person who saved. */
 export interface Person {
@@ -29,7 +31,10 @@ export interface DraftView {
   publishedAt: string | null;
   /** The question's prompt: the task of a new scenario. */
   task: string;
-  autosave: { scenario: unknown; by: Person | null; at: string | null } | null;
+  /** The autosave, with its draft marks of imports. */
+  autosave: { scenario: unknown; by: Person | null; at: string | null; importMarks?: unknown[] } | null;
+  /** The draft marks of imports of the saved draft; absent or empty — none. */
+  importMarks?: unknown[];
   /** The published scenario as stored; `null` — none. */
   publishedScenario?: unknown;
 }
@@ -102,9 +107,11 @@ const json = (method: string, body?: unknown): RequestInit => ({
 /** Reads the draft. */
 export const readDraft = (id: string) => call<DraftView>(base(id));
 
-/** Saves the draft from a revision; the answer carries the checks of what was saved. */
-export const saveDraft = (id: string, scenario: Scenario, revision: number) =>
-  call<{ revision: number; savedAt: string; errors: string[]; warnings: string[] }>(base(id), json("PUT", { scenario, revision }));
+/** Saves the draft from a revision, with the draft marks of imports; the answer carries the checks. */
+export const saveDraft = (id: string, scenario: Scenario, revision: number, marks: readonly ImportMark[] = []) =>
+  call<{ revision: number; savedAt: string; errors: string[]; warnings: string[] }>(
+    base(id), json("PUT", { scenario, revision, marks }),
+  );
 
 /** Publishes the saved draft of a revision. */
 export const publishDraft = (id: string, revision: number) => call<unknown>(`${base(id)}/publish`, json("POST", { revision }));
@@ -112,8 +119,9 @@ export const publishDraft = (id: string, revision: number) => call<unknown>(`${b
 /** Returns the published version: removes the draft and the autosave. */
 export const revertDraft = (id: string) => call<null>(base(id), json("DELETE"));
 
-/** Writes the autosave. */
-export const writeAutosave = (id: string, scenario: Scenario) => call<{ at: string }>(`${base(id)}/autosave`, json("PUT", { scenario }));
+/** Writes the autosave, with the draft marks of imports. */
+export const writeAutosave = (id: string, scenario: Scenario, marks: readonly ImportMark[] = []) =>
+  call<{ at: string }>(`${base(id)}/autosave`, json("PUT", { scenario, marks }));
 
 /** Clears the autosave. */
 export const clearAutosave = (id: string) => call<null>(`${base(id)}/autosave`, json("DELETE"));
