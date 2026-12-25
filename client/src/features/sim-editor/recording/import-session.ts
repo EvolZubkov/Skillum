@@ -1,80 +1,114 @@
 /**
  * @module features/sim-editor/recording/import-session
- * @description The state of the import window and what its parts show, plan of the recording import, stage И2, task
- * Р14 (decision 3, cards 19.6, 19.7, 19.12). Pure: works on the analysis (`./analyse`) and the plan (`./plan`).
+ * @description The state of the import window, plan of the recording import, stage И2, tasks Р14 and Р15 (decisions
+ * 3, 4, 16; cards 19.6, 19.8, 19.12, 19.19–19.23, 19.40, 19.41). Pure: works on the analysis (`./analyse`) and the plan
+ * (`./plan`); what the parts of the window show is `./import-rows`.
  *
- * - **Session.** The window keeps what the author did in it and nothing else: the names given to scenes and elements
- *   by row, and the selected row. The plan is computed from the analysis and the session on every change; the book of
- *   names lives as long as the window, so a number given stays (decision 16).
- * - **Rows.** A row of the list stands for a scene, an element (a fragment, a wheel series) or a frame that is no
- *   scene (a candidate, a skipped frame), in the order of the plan. The tree of the list, the visits and the change of
- *   roles are task Р15.
- * - **Edits.** Closing the window with edits asks first (card 19.12); the text names the edits by kind and count, a
- *   single one directly.
+ * - **Stable keys.** The plan names the row of a scene by its index (`scene:3`), and the indices move when a role
+ *   changes. The session keeps everything by a key that does not move: a scene by the frame that starts it
+ *   (`scene@6`), anything else by its plan key (`element:5`, `series:0`, `frame:10`).
+ * - **What the author did:** the names of scenes and elements; the roles chosen for frames and the frame used in a
+ *   scene (they go to the analysis again, `reanalyse`); the order of the rows; the selection — one row, or several
+ *   with Ctrl and Shift — and the selected visit; the folded scenes. Names, roles, frames of scenes and the order are
+ *   edits: Ctrl+Z takes back the last one, closing the window asks first (card 19.12).
+ * - **Order** (cards 19.40, 19.41). A scene stands with its elements and its candidates under it: the author moves
+ *   whole blocks among the rows, and an element among the elements of its scene; candidates stay under their scene.
+ *   The plan takes the rows in that order: the start, the final and the order of the milestones follow it.
  */
 import type { Analysis } from "./analyse";
-import { NameBook, nameOrTemplate, titleHints } from "./names";
-import { buildPlan, clock, type ImportPlan } from "./plan";
-import type { FrameRole, SceneRef } from "./roles";
-import type { RecFrame, Recording } from "./schema";
-import type { Visit } from "./visits";
+import { NameBook, nameOrTemplate } from "./names";
+import { buildPlan, defaultRows, type ImportPlan } from "./plan";
+import type { FrameRole, RoleChoice, Roles, SceneKey } from "./roles";
+
+/** The edits Ctrl+Z takes back. */
+export interface SessionEditsState {
+  /** The names the author gave, by stable key. */
+  own: ReadonlyMap<string, string>;
+  /** The roles the author chose, by frame. */
+  choices: ReadonlyMap<number, RoleChoice>;
+  /** The frame used in a scene, by the frame that starts it. */
+  images: ReadonlyMap<number, number>;
+  /** The order of the blocks and the elements by stable key; null — the order of the pass. */
+  order: readonly string[] | null;
+  /** The rows the author moved: they carry the mark «перенесена». */
+  moved: ReadonlySet<string>;
+}
 
 /** What the author did in the window. */
-export interface ImportSession {
-  /** The names the author gave, by row key. */
-  own: ReadonlyMap<string, string>;
-  /** The selected row. */
+export interface ImportSession extends SessionEditsState {
+  /** The selected row, by stable key: its properties are shown. */
   selected: string;
+  /** More selected rows, with Ctrl or Shift (card 19.41). */
+  extra: readonly string[];
+  /** The row a Shift range starts at. */
+  anchor: string;
+  /** The selected visit, by index of the pass; null — the first visit of the selected row. */
+  visit: number | null;
+  /** Folded scenes, by stable key. */
+  collapsed: ReadonlySet<string>;
+  /** The edits before the last ones, the latest last. */
+  undo: readonly SessionEditsState[];
 }
 
 /** A change of the session. */
 export type SessionAction =
-  | { type: "select"; row: string }
-  | { type: "name"; row: string; name: string };
+  /** A click on a row: alone, with Ctrl (`toggle`) or with Shift (`range`, over the visible rows). */
+  | { type: "select"; row: string; mode?: "one" | "toggle" | "range"; visible?: readonly string[] }
+  | { type: "selectAll"; visible: readonly string[] }
+  /** Esc with several rows selected: back to the current one. */
+  | { type: "selectOne" }
+  | { type: "visit"; visit: number; row: string }
+  | { type: "name"; row: string; name: string }
+  /** Roles of frames, null — back to what the rules give. */
+  | { type: "role"; choices: readonly (readonly [number, RoleChoice | null])[] }
+  | { type: "image"; first: number; frame: number }
+  | { type: "order"; order: readonly string[] | null; moved: readonly string[] }
+  | { type: "fold"; row: string; open: boolean }
+  | { type: "undo" };
 
-/** The role of a row, as its tag and the counts of the strip name it. */
-export type RowRole = "scene" | "candidate" | "fragment" | "scroll" | "skip" | "existing" | "visit";
-
-/** A row of the list. */
-export interface RowView {
-  key: string;
-  role: RowRole;
-  /** The first line: the name of the scene or of the element, «Кадр N» for a frame. */
-  name: string;
-  /** The second line: the files of the recording it is made of and their time. */
-  files: string;
-  /** The frame its miniature and the middle of the window show. */
-  frame: number;
-  /** The start and the final of the run. */
-  start: boolean;
-  final: boolean;
+/** The model of the window: the analysis it shows and the book of names, made once per window. */
+export interface ImportModel {
+  analysis: Analysis;
+  names: NameBook;
 }
 
-/** The tone of the tag of a role. */
-export type RoleTone = "accent" | "warning" | "info" | "neutral";
+/**
+ * The model of the window for its first analysis.
+ *
+ * @param analysis - The analysis.
+ * @returns The model.
+ */
+export function importModel(analysis: Analysis): ImportModel {
+  return { analysis, names: new NameBook() };
+}
 
-/** The words of the roles: the select, the tag, the tone (cards 19.6, 19.19). */
-export const ROLE_TEXT: Record<RowRole, { name: string; tag: string; tone: RoleTone }> = {
-  scene: { name: "Новая сцена", tag: "Новая сцена", tone: "accent" },
-  candidate: { name: "Кандидат на замену", tag: "Кандидат", tone: "warning" },
-  fragment: { name: "Фрагмент на сцену", tag: "Фрагмент", tone: "info" },
-  scroll: { name: "Прокрутка", tag: "Прокрутка", tone: "info" },
-  skip: { name: "Пропустить", tag: "Пропустить", tone: "neutral" },
-  existing: { name: "Сцена сценария", tag: "в сценарии", tone: "neutral" },
-  visit: { name: "Новая сцена", tag: "Новая сцена", tone: "accent" },
-};
-
-/** The order of the counts of the strip (card 19.6). */
-const COUNT_ORDER: readonly RowRole[] = ["scene", "candidate", "fragment", "scroll", "skip"];
+/** The first row of the order of the pass, by stable key. */
+export function firstRow(m: ImportModel): string {
+  const rows = defaultRows(m.analysis.passage, m.analysis.roles);
+  return rows.length ? stableOf(m.analysis.roles, rows[0]) : "";
+}
 
 /**
- * The session the window opens with: no edits, the first row selected.
+ * The session the window opens with: no edits, the given row selected.
  *
- * @param rows - The rows of the plan.
+ * @param selected - The stable key of the first row.
  * @returns The session.
  */
-export function initialSession(rows: readonly string[]): ImportSession {
-  return { own: new Map(), selected: rows[0] ?? "" };
+export function initialSession(selected: string): ImportSession {
+  return {
+    own: new Map(), choices: new Map(), images: new Map(), order: null, moved: new Set(),
+    selected, extra: [], anchor: selected, visit: null, collapsed: new Set(), undo: [],
+  };
+}
+
+/** The edits of a session, as a snapshot for Ctrl+Z. */
+function editsOf(s: ImportSession): SessionEditsState {
+  return { own: s.own, choices: s.choices, images: s.images, order: s.order, moved: s.moved };
+}
+
+/** A session with its edits changed and the old ones kept for Ctrl+Z. */
+function edited(s: ImportSession, change: Partial<SessionEditsState>): ImportSession {
+  return { ...s, ...change, undo: [...s.undo, editsOf(s)].slice(-100) };
 }
 
 /**
@@ -85,28 +119,234 @@ export function initialSession(rows: readonly string[]): ImportSession {
  * @returns The new session.
  */
 export function sessionReducer(s: ImportSession, a: SessionAction): ImportSession {
-  if (a.type === "select") return s.selected === a.row ? s : { ...s, selected: a.row };
-  const own = new Map(s.own);
-  const name = a.name.trim();
-  if (name) own.set(a.row, name);
-  else own.delete(a.row);
-  return { ...s, own };
-}
-
-/** The window state: the analysis, the book of names and the session. */
-export interface ImportModel {
-  analysis: Analysis;
-  names: NameBook;
+  switch (a.type) {
+    case "select": {
+      const mode = a.mode ?? "one";
+      if (mode === "one") return { ...s, selected: a.row, extra: [], anchor: a.row, visit: null };
+      if (mode === "toggle") {
+        const all = [s.selected, ...s.extra];
+        if (all.includes(a.row)) {
+          const left = all.filter((k) => k !== a.row);
+          if (!left.length) return s;
+          return { ...s, selected: left[left.length - 1], extra: left.slice(0, -1), visit: null };
+        }
+        return { ...s, selected: a.row, extra: all, anchor: a.row, visit: null };
+      }
+      const visible = a.visible ?? [];
+      const from = visible.indexOf(s.anchor);
+      const to = visible.indexOf(a.row);
+      if (from < 0 || to < 0) return { ...s, selected: a.row, extra: [], anchor: a.row, visit: null };
+      const range = visible.slice(Math.min(from, to), Math.max(from, to) + 1);
+      return { ...s, selected: a.row, extra: range.filter((k) => k !== a.row), visit: null };
+    }
+    case "selectAll": {
+      if (!a.visible.length) return s;
+      return { ...s, extra: a.visible.filter((k) => k !== s.selected) };
+    }
+    case "selectOne":
+      return s.extra.length ? { ...s, extra: [] } : s;
+    case "visit":
+      return { ...s, selected: a.row, extra: [], anchor: a.row, visit: a.visit };
+    case "name": {
+      const own = new Map(s.own);
+      const name = a.name.trim();
+      if ((own.get(a.row) ?? "") === name) return s;
+      if (name) own.set(a.row, name);
+      else own.delete(a.row);
+      return edited(s, { own });
+    }
+    case "role": {
+      const choices = new Map(s.choices);
+      for (const [frame, choice] of a.choices) {
+        if (choice) choices.set(frame, choice);
+        else choices.delete(frame);
+      }
+      return sameChoices(choices, s.choices) ? s : edited(s, { choices });
+    }
+    case "image": {
+      const images = new Map(s.images);
+      if (a.frame === a.first) images.delete(a.first);
+      else images.set(a.first, a.frame);
+      return edited(s, { images });
+    }
+    case "order": {
+      const moved = a.order === null ? new Set<string>() : new Set([...s.moved, ...a.moved]);
+      return edited(s, { order: a.order, moved });
+    }
+    case "fold": {
+      const collapsed = new Set(s.collapsed);
+      if (a.open) collapsed.delete(a.row);
+      else collapsed.add(a.row);
+      return { ...s, collapsed };
+    }
+    case "undo": {
+      const last = s.undo[s.undo.length - 1];
+      if (!last) return s;
+      return { ...s, ...last, undo: s.undo.slice(0, -1) };
+    }
+  }
 }
 
 /**
- * The model of the window: the book of names is made once, so the numbers stay through every recomputation.
+ * The stable key of a plan row: `scene:3` — `scene@6` by the frame that starts the scene; any other row as it is.
  *
- * @param analysis - The analysis.
- * @returns The model.
+ * @param roles - The roles the row key is of.
+ * @param row - The plan key.
+ * @returns The stable key.
  */
-export function importModel(analysis: Analysis): ImportModel {
-  return { analysis, names: new NameBook() };
+export function stableOf(roles: Roles, row: string): string {
+  if (!row.startsWith("scene:")) return row;
+  const s = roles.scenes[Number(row.slice(6))];
+  return s ? `scene@${s.first}` : row;
+}
+
+/**
+ * The plan row of a stable key: `scene@6` — `scene:3`; a scene that is gone (its frame took another role) gives the
+ * row of its frame.
+ *
+ * @param roles - The roles.
+ * @param key - The stable key.
+ * @returns The plan key.
+ */
+export function rowOf(roles: Roles, key: string): string {
+  if (!key.startsWith("scene@")) return key;
+  const first = Number(key.slice(6));
+  const s = roles.scenes.find((x) => x.first === first);
+  if (s) return `scene:${s.index}`;
+  const r = roles.roles.get(first);
+  if (r?.kind === "fragment") return `element:${first}`;
+  if (r?.kind === "scroll") return `series:${r.series}`;
+  return `frame:${first}`;
+}
+
+/** The stable key of the scene a scene key names. */
+export const sceneStable = (key: SceneKey) => (key.kind === "new" ? `scene@${key.first}` : `existing:${key.key}`);
+
+/** The row a frame stands in: its scene, its element, or the row of the frame itself (a candidate, a skipped frame). */
+export function frameRow(roles: Roles, frame: number): string {
+  const r = roles.roles.get(frame);
+  if (!r) return `frame:${frame}`;
+  if (r.kind === "scene") return `scene@${roles.scenes[r.index].first}`;
+  if (r.kind === "fragment") return `element:${frame}`;
+  if (r.kind === "scroll") return `series:${r.series}`;
+  const sc = r.kind === "candidate" && r.scene.kind === "new" ? roles.scenes[r.scene.index] : null;
+  if (sc && sc.image === frame) return `scene@${sc.first}`;
+  return `frame:${frame}`;
+}
+
+/** Whether a stable key is an element row: it stands under a scene. */
+const isElementKey = (k: string) => k.startsWith("element:") || k.startsWith("series:");
+
+/**
+ * The scene an element row stands under, by stable key: a fragment under the scene it lies over, a wheel series under
+ * the scene of the frame it starts on; null for one of an existing scene or of no scene.
+ *
+ * @param roles - The roles.
+ * @param key - The stable key of the element row.
+ * @returns The stable key of the scene, or null.
+ */
+export function ownerOf(roles: Roles, key: string): string | null {
+  let ref: FrameRole | undefined;
+  if (key.startsWith("element:")) {
+    ref = roles.roles.get(Number(key.slice(8)));
+    if (ref?.kind === "fragment" && ref.scene.kind === "new") return `scene@${roles.scenes[ref.scene.index].first}`;
+    return null;
+  }
+  if (key.startsWith("series:")) {
+    const s = roles.series[Number(key.slice(7))];
+    if (!s) return null;
+    const row = frameRow(roles, s.start);
+    return row.startsWith("scene@") ? row : null;
+  }
+  return null;
+}
+
+/** Whether a plan row is a candidate of a scene of the recording: it stands under its scene, not in the order. */
+function isCandidateRow(roles: Roles, row: string): boolean {
+  if (!row.startsWith("frame:")) return false;
+  const r = roles.roles.get(Number(row.slice(6)));
+  return r?.kind === "candidate" && r.scene.kind === "new";
+}
+
+/** A block of the list: a top row with the elements under it. */
+export interface Block {
+  top: string;
+  elements: string[];
+}
+
+/**
+ * The blocks of the list in the author's order (stable keys): the order kept where its rows are still there, the rows
+ * it does not know at their place in the pass, every element under its scene.
+ *
+ * @param m - The model.
+ * @param order - The author's order, or null.
+ * @returns The blocks.
+ */
+export function blocksOf(m: ImportModel, order: readonly string[] | null): Block[] {
+  const { roles, passage } = m.analysis;
+  const pass = defaultRows(passage, roles).filter((r) => !isCandidateRow(roles, r)).map((r) => stableOf(roles, r));
+  const items = reconcile(order, pass);
+  const owner = new Map(items.filter(isElementKey).map((k) => [k, ownerOf(roles, k)]));
+  const tops = items.filter((k) => !isElementKey(k) || owner.get(k) === null || !items.includes(owner.get(k)!));
+  return tops.map((top) => ({
+    top,
+    elements: isElementKey(top) ? [] : items.filter((k) => isElementKey(k) && owner.get(k) === top),
+  }));
+}
+
+/**
+ * Merge an order with the rows there are: the order where its keys still exist, a new key right after the key before
+ * it in the pass.
+ *
+ * @param order - The author's order, or null.
+ * @param pass - The keys in the order of the pass.
+ * @returns The keys.
+ */
+export function reconcile(order: readonly string[] | null, pass: readonly string[]): string[] {
+  if (!order) return [...pass];
+  const there = new Set(pass);
+  const out = order.filter((k, i) => there.has(k) && order.indexOf(k) === i);
+  for (let i = 0; i < pass.length; i++) {
+    const k = pass[i];
+    if (out.includes(k)) continue;
+    let at = 0;
+    for (let j = i - 1; j >= 0; j--) {
+      const p = out.indexOf(pass[j]);
+      if (p >= 0) { at = p + 1; break; }
+    }
+    out.splice(at, 0, k);
+  }
+  return out;
+}
+
+/** The order of the blocks as one list of stable keys: each top, then its elements. */
+export const flatOrder = (blocks: readonly Block[]) => blocks.flatMap((b) => [b.top, ...b.elements]);
+
+/**
+ * The rows of the plan in the author's order: each block, then the candidates of its scene.
+ *
+ * @param m - The model.
+ * @param s - The session.
+ * @returns The plan keys.
+ */
+export function planRows(m: ImportModel, s: Pick<ImportSession, "order">): string[] {
+  const { roles, passage } = m.analysis;
+  const pass = defaultRows(passage, roles);
+  if (!s.order) return pass;
+  const candidates = pass.filter((r) => isCandidateRow(roles, r));
+  const rows: string[] = [];
+  for (const b of blocksOf(m, s.order)) {
+    const top = rowOf(roles, b.top);
+    rows.push(top, ...b.elements.map((k) => rowOf(roles, k)));
+    if (top.startsWith("scene:")) {
+      const index = Number(top.slice(6));
+      rows.push(...candidates.filter((r) => {
+        const role = roles.roles.get(Number(r.slice(6)));
+        return role?.kind === "candidate" && role.scene.kind === "new" && role.scene.index === index;
+      }));
+    }
+  }
+  return rows;
 }
 
 /**
@@ -116,344 +356,180 @@ export function importModel(analysis: Analysis): ImportModel {
  * @param s - The session.
  * @returns The plan.
  */
-export function planOf(m: ImportModel, s: Pick<ImportSession, "own">): ImportPlan {
+export function planOf(m: ImportModel, s: Pick<ImportSession, "own" | "order">): ImportPlan {
   const { rec, passage, roles, actions, dpr } = m.analysis;
-  return buildPlan({ rec, passage, roles, actions, names: m.names, dpr, own: s.own });
+  const own = new Map<string, string>();
+  for (const [k, v] of s.own) own.set(rowOf(roles, k), v);
+  const rows = s.order ? planRows(m, s) : undefined;
+  return buildPlan({ rec, passage, roles, actions, names: m.names, dpr, own, rows });
 }
 
-/** The file of a frame without its folder: `frames/0001.png` — `0001.png`. */
-export const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
-
-/** The name of a template-named thing or the author's, by its row. */
-function elementName(m: ImportModel, s: Pick<ImportSession, "own">, row: string): string {
-  return nameOrTemplate(s.own.get(row), m.names.name("element", row));
+/** The name of a scene or an element: the author's or the template, by stable key. */
+export function nameOfKey(m: ImportModel, s: Pick<ImportSession, "own">, key: string): string {
+  if (key.startsWith("scene@")) return nameOrTemplate(s.own.get(key), m.names.name("scene", key.slice(6)));
+  return nameOrTemplate(s.own.get(key), m.names.name("element", key));
 }
 
-/**
- * The rows of the list in the order of the plan.
- *
- * @param m - The model.
- * @param s - The session.
- * @param plan - The plan of the session.
- * @returns The rows.
- */
-export function rowViews(m: ImportModel, s: Pick<ImportSession, "own">, plan: ImportPlan): RowView[] {
-  const { rec, roles } = m.analysis;
-  const frames = new Map(rec.frames.map((f) => [f.id, f]));
-  const fileOf = (id: number) => fileName(frames.get(id)?.file ?? "");
-  const timeOf = (id: number) => clock(frames.get(id)?.t ?? 0);
-  const at = (id: number) => `${fileOf(id)} · ${timeOf(id)}`;
-  const isStart = (ref: SceneRef) => plan.start !== null && sameRef(plan.start, ref);
-  const isFinal = (ref: SceneRef) => plan.final !== null && sameRef(plan.final.scene, ref);
-  const out: RowView[] = [];
-  for (const key of plan.rows) {
-    const [kind, id] = splitKey(key);
-    if (kind === "scene") {
-      const sc = roles.scenes[Number(id)];
-      const ref: SceneRef = { kind: "new", index: sc.index };
-      out.push({ key, role: "scene", name: plan.sceneName(ref), files: at(sc.image), frame: sc.image,
-        start: isStart(ref), final: isFinal(ref) });
-    } else if (kind === "element") {
-      const frame = Number(id);
-      out.push({ key, role: "fragment", name: elementName(m, s, key), files: at(frame), frame, start: false,
-        final: false });
-    } else if (kind === "series") {
-      const sr = roles.series[Number(id)];
-      const all = [sr.start, ...sr.frames];
-      const first = all[0];
-      const last = all[all.length - 1];
-      const files = all.length > 2
-        ? `${fileOf(first)}–${fileOf(last)}`
-        : all.map(fileOf).join(", ");
-      const time = first === last ? timeOf(first) : `${timeOf(first)}–${timeOf(last)}`;
-      out.push({ key, role: "scroll", name: elementName(m, s, key), files: `${files} · ${time}`, frame: first,
-        start: false, final: false });
-    } else if (kind === "frame") {
-      const frame = Number(id);
-      const r = roles.roles.get(frame);
-      out.push({ key, role: r?.kind === "skip" ? "skip" : "candidate", name: `Кадр ${frame}`, files: at(frame),
-        frame, start: false, final: false });
-    } else if (kind === "existing") {
-      const ref: SceneRef = { kind: "existing", key: id };
-      out.push({ key, role: "existing", name: plan.sceneName(ref), files: "", frame: 0, start: false,
-        final: isFinal(ref) });
-    } else if (kind === "visit") {
-      const v = m.analysis.passage.visits[Number(id)];
-      const sc = plan.scenes.find((x) => x.row === key);
-      out.push({ key, role: "visit", name: sc?.name ?? key, files: `${fileOf(v.frame)} · ${clock(v.t)}`,
-        frame: v.frame, start: false, final: sc ? isFinal(sc.ref) : false });
-    }
-  }
-  return out;
-}
-
-/** The kind and the id of a row key: `scene:3` — `["scene", "3"]`. */
-export function splitKey(key: string): [string, string] {
-  const at = key.indexOf(":");
-  return [key.slice(0, at), key.slice(at + 1)];
-}
-
-/** Whether two scene references name one scene. */
-function sameRef(a: SceneRef, b: SceneRef): boolean {
-  return a.kind === b.kind && (a.kind === "new" ? a.index === (b as typeof a).index : a.key === (b as typeof a).key);
-}
-
-/**
- * The counts of the strip: frames by role (card 19.6).
- *
- * @param roles - The roles of the frames.
- * @returns The counts in the order of the strip, the roles without frames left out.
- */
-export function roleCounts(roles: ReadonlyMap<number, FrameRole>): { role: RowRole; count: number }[] {
-  const by = new Map<RowRole, number>();
-  const kind: Record<FrameRole["kind"], RowRole> = {
-    scene: "scene", candidate: "candidate", fragment: "fragment", scroll: "scroll", skip: "skip",
-  };
-  for (const r of roles.values()) by.set(kind[r.kind], (by.get(kind[r.kind]) ?? 0) + 1);
-  return COUNT_ORDER.filter((r) => by.get(r)).map((role) => ({ role, count: by.get(role)! }));
-}
-
-/** The words of how the recorder took a frame, when the pass does not say how the screen came. */
-const TRIGGER_TEXT: Record<RecFrame["trigger"], string> = {
-  start: "старт",
-  settle: "экран успокоился",
-  timer: "по таймеру",
-  click: "клик",
-  key: "клавиша",
-  scroll: "прокрутка",
-  hotkey: "клавиша рекордера",
-};
-
-/**
- * How the screen of a visit came, as the head of the properties says it: «старт», «клик», «клавиша», «прокрутка»,
- * «ввод текста», «экран сменился сам», «после паузы».
- *
- * @param rec - The description.
- * @param v - The visit.
- * @returns The words.
- */
-export function causeText(rec: Recording, v: Visit): string {
-  const c = v.cause;
-  if (c.kind === "start") return "старт";
-  if (c.kind === "time") return "экран сменился сам";
-  if (c.kind === "pause") return "после паузы";
-  if (c.kind === "action") {
-    const e = rec.events[c.event];
-    if (e.type === "click") return "клик";
-    if (e.type === "key") return "клавиша";
-    if (e.type === "wheel") return "прокрутка";
-    if (e.type === "text") return "ввод текста";
-  }
-  const f = rec.frames.find((x) => x.id === v.frame);
-  return f ? TRIGGER_TEXT[f.trigger] : "";
-}
-
-/** What the recorder recorded, as the head of the window names it: «окно «СЭД»», «область экрана», «весь экран». */
-export function targetText(rec: Recording): string {
-  if (rec.capture.target === "region") return "область экрана";
-  if (rec.capture.target === "screen") return "весь экран";
-  const titles = [...new Set(rec.frames.map((f) => f.title ?? "").filter(Boolean))];
-  const common = commonTitle(titles.length ? titles : [rec.capture.title ?? ""]);
-  return common ? `окно «${common}»` : "окно";
-}
-
-/** The part every title starts with up to a separator, or the one title as it is. */
-function commonTitle(titles: readonly string[]): string {
-  if (titles.length === 1) {
-    const t = titles[0].trim();
-    const cut = t.indexOf(" · ");
-    return cut > 0 ? t.slice(0, cut) : t;
-  }
-  let head = titles[0];
-  for (const t of titles) {
-    let i = 0;
-    while (i < head.length && i < t.length && head[i] === t[i]) i++;
-    head = head.slice(0, i);
-  }
-  const sep = [" · ", " — ", " – ", " - ", " | ", ": "].reduce((m, s) => Math.max(m, head.lastIndexOf(s)), -1);
-  return sep > 0 ? head.slice(0, sep).trim() : "";
-}
-
-/**
- * The line under the title of the window: «регистрация-входящего.skrec · Windows 11, окно «СЭД» · кадров 10 · 0:42 ·
- * рекордер 0.3.0» (cards 19.5, 19.6).
- *
- * @param file - The name of the file.
- * @param rec - The description.
- * @returns The line.
- */
-export function windowDesc(file: string, rec: Recording): string {
-  const end = Math.max(0, ...rec.frames.map((f) => f.t), ...rec.events.map((e) => e.t));
-  return `${file} · ${rec.platform.os}, ${targetText(rec)} · кадров ${rec.frames.length} · ${clock(end)} · `
-    + `рекордер ${rec.recorder}`;
-}
-
-/** The facts of the head of the properties of a row. */
-export interface RowHead {
-  /** «Кадр 1». */
-  title: string;
-  /** «0:00 · старт · 1920 × 1200». */
-  meta: string;
-  /** «Заголовок окна: «СЭД · Рабочий стол»», or null without one. */
-  windowTitle: string | null;
-}
-
-/**
- * The head of the properties of a row: the frame, when it was taken, how the screen came, its size and its title.
- *
- * @param m - The model.
- * @param row - The row.
- * @returns The head.
- */
-export function rowHead(m: ImportModel, row: RowView): RowHead {
-  const { rec, passage } = m.analysis;
-  const f = rec.frames.find((x) => x.id === row.frame);
-  const v = passage.visits.find((x) => x.frame === row.frame && x.first);
-  const parts = [clock(f?.t ?? 0)];
-  if (v) parts.push(causeText(rec, v));
-  if (f) parts.push(`${f.size.w} × ${f.size.h}`);
-  return {
-    title: `Кадр ${row.frame}`,
-    meta: parts.filter(Boolean).join(" · "),
-    windowTitle: f?.title ? `Заголовок окна: «${f.title}»` : null,
-  };
-}
-
-/**
- * The hint of the name of every new scene from the title of the window that starts it, the common part of the titles
- * cut off (decision 16).
- *
- * @param m - The model.
- * @returns The hint by scene index, null without a title.
- */
-export function sceneTitleHints(m: ImportModel): (string | null)[] {
-  const { rec, roles } = m.analysis;
-  const frames = new Map(rec.frames.map((f) => [f.id, f]));
-  return titleHints(roles.scenes.map((s) => frames.get(s.first)?.title ?? null));
-}
-
-/** What the field «Название сцены» or «Название элемента» shows. */
-export interface NameField {
-  label: "Название сцены" | "Название элемента";
-  value: string;
-  /** The template name the row has without the author's. */
-  template: string;
-  /** The name the window title offers, or null. */
-  hint: string | null;
-  /** Whether the author named it. */
-  own: boolean;
-  /** The line under the field. */
-  desc: string;
-  /** «Такое название уже у сцены кадра 6», or null. */
-  taken: string | null;
-}
-
-/**
- * The name field of a row, or null for a row whose name is not edited here (a candidate, a skipped frame, a scene of
- * the scenario).
- *
- * @param m - The model.
- * @param s - The session.
- * @param plan - The plan.
- * @param row - The row.
- * @returns The field.
- */
-export function nameField(
-  m: ImportModel,
-  s: Pick<ImportSession, "own">,
-  plan: ImportPlan,
-  row: RowView,
-): NameField | null {
-  const own = s.own.get(row.key);
-  if (row.role === "fragment" || row.role === "scroll") {
-    const template = m.names.name("element", row.key);
-    return {
-      label: "Название элемента", value: own ?? template, template, hint: null, own: own !== undefined,
-      desc: own !== undefined ? `Своё название · по шаблону — «${template}»` : "По шаблону «Элемент 00#»",
-      taken: null,
-    };
-  }
-  if (row.role !== "scene" && row.role !== "visit") return null;
-  const [kind, id] = splitKey(row.key);
-  const key = kind === "scene" ? String(m.analysis.roles.scenes[Number(id)].first) : row.key;
-  const template = m.names.name("scene", key);
-  const hint = kind === "scene" ? sceneTitleHints(m)[Number(id)] : null;
-  const value = own ?? template;
-  const desc = own !== undefined
-    ? `Своё название · по шаблону — «${template}»`
-    : hint
-      ? `По шаблону «Сцена 00#» · заголовок окна — «${hint}»`
-      : "По шаблону «Сцена 00#» · заголовка окна у кадра нет";
-  const other = plan.scenes.find((x) => x.row !== row.key && x.name === value);
-  const taken = other ? `Такое название уже у сцены кадра ${other.image}` : null;
-  return { label: "Название сцены", value, template, hint, own: own !== undefined, desc, taken };
-}
-
-/**
- * What a row is in the scenario, under the field «Роль»: «Старт — первая сцена записи», «Финал — последняя новая
- * сцена записи», the scene a candidate or a fragment belongs to.
- *
- * @param m - The model.
- * @param plan - The plan.
- * @param row - The row.
- * @returns The line, or null.
- */
-export function roleDesc(m: ImportModel, plan: ImportPlan, row: RowView): string | null {
-  if (row.start) return "Старт — первая сцена записи";
-  if (row.final) return "Финал — последняя новая сцена записи";
-  const r = m.analysis.roles.roles.get(row.frame);
-  if (row.role === "candidate" && r?.kind === "candidate") {
-    return `Кандидат на изображение сцены «${plan.sceneName(r.scene)}»`;
-  }
-  if (row.role === "fragment" && r?.kind === "fragment") return `Ляжет поверх сцены «${plan.sceneName(r.scene)}»`;
-  if (row.role === "skip") return "Кадр в сценарий не идёт";
-  return null;
-}
-
-/** The edits of the session, by kind. */
+/** The edits of the session by kind (card 19.12). */
 export interface SessionEdits {
-  /** Names of scenes and of elements the author gave: the row and the name. */
   sceneNames: { row: string; name: string }[];
   elementNames: { row: string; name: string }[];
+  /** Frames whose role the author chose. */
+  roles: number[];
+  /** Scenes whose frame the author changed. */
+  images: number[];
+  /** Whether the author changed the order of the rows. */
+  order: boolean;
 }
 
 /**
- * The edits of the session (card 19.12): what closing the window would lose.
+ * The edits of the session: what closing the window would lose.
  *
  * @param s - The session.
  * @returns The edits by kind.
  */
-export function sessionEdits(s: Pick<ImportSession, "own">): SessionEdits {
+export function sessionEdits(s: SessionEditsState): SessionEdits {
   const sceneNames: SessionEdits["sceneNames"] = [];
   const elementNames: SessionEdits["elementNames"] = [];
-  for (const [row, name] of s.own) {
-    const [kind] = splitKey(row);
-    (kind === "element" || kind === "series" ? elementNames : sceneNames).push({ row, name });
-  }
-  return { sceneNames, elementNames };
+  for (const [row, name] of s.own) (isElementKey(row) ? elementNames : sceneNames).push({ row, name });
+  const order = s.order !== null;
+  return { sceneNames, elementNames, roles: [...s.choices.keys()], images: [...s.images.keys()], order };
 }
 
+/** How many edits there are. */
+const editCount = (e: SessionEdits) =>
+  e.sceneNames.length + e.elementNames.length + e.roles.length + e.images.length + (e.order ? 1 : 0);
+
 /** Whether the session has edits. */
-export const hasEdits = (e: SessionEdits) => e.sceneNames.length + e.elementNames.length > 0;
+export const hasEdits = (e: SessionEdits) => editCount(e) > 0;
 
 /**
  * The text of the question before closing (card 19.12): one edit named directly — «название сцены «Карточка
- * входящего документа»», several by kind and count — «названия сцен 2, названия элементов 1».
+ * входящего документа»», several by kind and count — «названия сцен 2, роли кадров 1».
  *
  * @param e - The edits.
  * @returns «Правки в окне пропадут: …».
  */
 export function closeText(e: SessionEdits): string {
-  const total = e.sceneNames.length + e.elementNames.length;
-  if (total === 1) {
+  if (editCount(e) === 1) {
     const one = e.sceneNames[0]
       ? `название сцены «${e.sceneNames[0].name}»`
-      : `название элемента «${e.elementNames[0].name}»`;
+      : e.elementNames[0]
+        ? `название элемента «${e.elementNames[0].name}»`
+        : e.roles.length
+          ? `роль кадра ${e.roles[0]}`
+          : e.images.length
+            ? `кадр сцены кадра ${e.images[0]}`
+            : "порядок строк";
     return `Правки в окне пропадут: ${one}.`;
   }
   // Several edits are counted as the summary counts: «названия сцен 2», the word of many whatever the count.
   const parts: string[] = [];
   if (e.sceneNames.length) parts.push(`названия сцен ${e.sceneNames.length}`);
   if (e.elementNames.length) parts.push(`названия элементов ${e.elementNames.length}`);
+  if (e.roles.length) parts.push(`роли кадров ${e.roles.length}`);
+  if (e.images.length) parts.push(`кадры сцен ${e.images.length}`);
+  if (e.order) parts.push("порядок строк");
   return `Правки в окне пропадут: ${parts.join(", ")}.`;
+}
+
+/**
+ * The roles with the frames the author used in scenes, without a new analysis: «Использовать в сцене» changes no
+ * role, only the frame a scene takes its image from (card 19.22).
+ *
+ * @param roles - The roles.
+ * @param images - The frame used in a scene, by the frame that starts it.
+ * @returns The roles with those images.
+ */
+export function withImages(roles: Roles, images: ReadonlyMap<number, number>): Roles {
+  if (!images.size) return roles;
+  const scenes = roles.scenes.map((sc) => {
+    const want = images.get(sc.first);
+    return want !== undefined && sc.frames.includes(want) && want !== sc.image ? { ...sc, image: want } : sc;
+  });
+  return { ...roles, scenes };
+}
+
+/** Whether two maps of choices name the same roles. */
+export function sameChoices(a: ReadonlyMap<number, RoleChoice>, b: ReadonlyMap<number, RoleChoice>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [k, v] of a) if (JSON.stringify(b.get(k)) !== JSON.stringify(v)) return false;
+  return true;
+}
+
+/**
+ * Move the selected rows one place up or down (Alt+↑↓, «Выше», «Ниже»; cards 19.26, 19.40, 19.41): a top row moves
+ * with its block among the blocks, an element among the elements of its scene; the selected keep their order.
+ *
+ * @param m - The model.
+ * @param s - The session.
+ * @param keys - The selected stable keys.
+ * @param delta - −1 up, +1 down.
+ * @returns The new order and the moved keys, or null when nothing can move.
+ */
+export function moveRows(
+  m: ImportModel,
+  s: Pick<ImportSession, "order">,
+  keys: readonly string[],
+  delta: -1 | 1,
+): { order: string[]; moved: string[] } | null {
+  const blocks = blocksOf(m, s.order).map((b) => ({ ...b, elements: [...b.elements] }));
+  const sel = new Set(keys);
+  let any = false;
+  const shift = <T>(list: T[], picked: (x: T) => boolean) => {
+    const idx = list.map((x, i) => (picked(x) ? i : -1)).filter((i) => i >= 0);
+    const walk = delta < 0 ? idx : [...idx].reverse();
+    for (const i of walk) {
+      const j = i + delta;
+      if (j < 0 || j >= list.length || picked(list[j])) continue;
+      [list[i], list[j]] = [list[j], list[i]];
+      any = true;
+    }
+  };
+  shift(blocks, (b) => sel.has(b.top));
+  for (const b of blocks) shift(b.elements, (k) => sel.has(k));
+  if (!any) return null;
+  const moved = keys.filter((k) => !k.startsWith("frame:") || blocks.some((b) => b.top === k));
+  return { order: flatOrder(blocks), moved };
+}
+
+/**
+ * Put the dragged rows before or after a row (cards 19.40, 19.41): blocks among blocks, elements among the elements
+ * of their scene.
+ *
+ * @param m - The model.
+ * @param s - The session.
+ * @param keys - The dragged stable keys.
+ * @param target - The row of the drop.
+ * @param after - After the target, not before it.
+ * @returns The new order and the moved keys, or null when the drop does not fit.
+ */
+export function dropRows(
+  m: ImportModel,
+  s: Pick<ImportSession, "order">,
+  keys: readonly string[],
+  target: string,
+  after: boolean,
+): { order: string[]; moved: string[] } | null {
+  const blocks = blocksOf(m, s.order).map((b) => ({ ...b, elements: [...b.elements] }));
+  const sel = new Set(keys);
+  if (sel.has(target)) return null;
+  const tops = blocks.filter((b) => sel.has(b.top));
+  const elements = keys.filter((k) => blocks.some((b) => b.elements.includes(k)));
+  if (tops.length && elements.length) return null;
+  if (tops.length) {
+    const host = blocks.find((b) => b.top === target || b.elements.includes(target));
+    if (!host || sel.has(host.top)) return null;
+    const rest = blocks.filter((b) => !sel.has(b.top));
+    const at = rest.indexOf(host) + (after || host.top !== target ? 1 : 0);
+    rest.splice(at, 0, ...tops);
+    return { order: flatOrder(rest), moved: tops.map((b) => b.top) };
+  }
+  const home = blocks.find((b) => elements.every((k) => b.elements.includes(k)));
+  if (!home || !home.elements.includes(target) && home.top !== target) return null;
+  const rest = home.elements.filter((k) => !sel.has(k));
+  const at = home.top === target ? 0 : rest.indexOf(target) + (after ? 1 : 0);
+  rest.splice(at, 0, ...elements);
+  home.elements = rest;
+  return { order: flatOrder(blocks), moved: elements };
 }

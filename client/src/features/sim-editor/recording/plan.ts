@@ -698,6 +698,7 @@ export function reportLines(input: ReportInput): string[] {
   for (const n of roles.notes) {
     if (n.kind === "broken") lines.push(`Кадр ${n.frame} пропущен: файла нет или он не PNG`);
     else if (n.kind === "overflow") lines.push(`Кадр ${n.frame}: окно системы вышло за кадр, кадр — новая сцена`);
+    else if (n.kind === "skipped") lines.push(`Кадр ${n.frame} пропущен`);
     else {
       const last = n.frames[n.frames.length - 1];
       const range = n.frames.length > 1 ? `Кадры ${n.frames[0]}–${last}` : `Кадр ${n.frames[0]}`;

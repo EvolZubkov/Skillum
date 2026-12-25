@@ -17,8 +17,8 @@
  */
 import { draftActions, type Actions } from "./actions";
 import type { RecordingArchive } from "./archive";
-import type { Pixels } from "./compare";
-import { assignRoles, type ExistingScene, type Roles } from "./roles";
+import type { Fingerprint, Pixels } from "./compare";
+import { assignRoles, type ExistingScene, type RoleChoice, type Roles } from "./roles";
 import type { Recording } from "./schema";
 import { passageOf, type Passage } from "./visits";
 
@@ -60,6 +60,13 @@ export interface Analysis {
   dpr: number;
   /** The pixels of a frame, decoded again on demand. */
   pixels: (frame: number) => Promise<Pixels | null>;
+  /** The fingerprints of the frames, kept for the next run and for the differences the window shows. */
+  prints: Map<number, Fingerprint | null>;
+  /** The scenes of the scenario the recording goes into. */
+  existing?: readonly ExistingScene[];
+  /** The roles the author chose, by frame, and the frame used in a scene, by the frame that starts it. */
+  choices: ReadonlyMap<number, RoleChoice>;
+  images: ReadonlyMap<number, number>;
 }
 
 /** The run was cancelled. */
@@ -229,7 +236,8 @@ export async function analyseRecording(input: AnalyseInput): Promise<Analysis> {
 
   report();
   const passage = passageOf(rec);
-  const roles = await assignRoles({ rec, passage, pixels, existing: input.existing });
+  const prints = new Map<number, Fingerprint | null>();
+  const roles = await assignRoles({ rec, passage, pixels, existing: input.existing, prints });
   if (signal?.aborted) throw new AnalysisCancelled();
   stage = "buttons";
   report();
@@ -238,7 +246,29 @@ export async function analyseRecording(input: AnalyseInput): Promise<Analysis> {
   if (signal?.aborted) throw new AnalysisCancelled();
   seen.buttons = new Set(clicked);
   report();
-  return { archive, rec, passage, roles, actions, dpr, pixels };
+  return {
+    archive, rec, passage, roles, actions, dpr, pixels, prints, existing: input.existing,
+    choices: new Map(), images: new Map(),
+  };
+}
+
+/**
+ * The analysis again after the author changed a role or the frame of a scene (task Р15): the fingerprints are reused,
+ * only the frames the roles and the drafts look into are decoded.
+ *
+ * @param prev - The analysis so far.
+ * @param change - The author's roles and frames of scenes.
+ * @returns The new analysis.
+ */
+export async function reanalyse(
+  prev: Analysis,
+  change: { choices: ReadonlyMap<number, RoleChoice>; images: ReadonlyMap<number, number> },
+): Promise<Analysis> {
+  const { rec, passage, pixels, prints, existing, dpr } = prev;
+  const { choices, images } = change;
+  const roles = await assignRoles({ rec, passage, pixels, existing, prints, choices, images });
+  const actions = await draftActions({ rec, passage, roles, pixels, dpr });
+  return { ...prev, roles, actions, choices, images };
 }
 
 /** The names of the stages (card 19.5). */

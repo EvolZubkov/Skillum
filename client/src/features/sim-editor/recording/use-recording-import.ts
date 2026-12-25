@@ -17,7 +17,7 @@ import {
   type AnalysisProgress,
 } from "./analyse";
 import type { RecordingArchive } from "./archive";
-import { windowDesc } from "./import-session";
+import { windowDesc } from "./import-rows";
 import type { OpenedRecording } from "./use-recording-entry";
 
 /** Where the way from the opened recording stands. */

@@ -15,6 +15,8 @@ export type MenuCommand =
   | "revert" | "exportFile" | "loadFile" | "close"
   /** The recording import (plan of the recording import, task Р13): «Файл › Импортировать…», «Справка › Рекордер…». */
   | "importRecording" | "recorderHelp"
+  /** The row menu of the import window (task Р15, card 19.26). */
+  | "recRowUp" | "recRowDown" | "recRowCrop" | "recRowSkip"
   | "layerAll" | "layerRoute" | "levelRoute" | "transFilter" | "showExits" | "showMinimap"
   | "showFields" | "showZones" | "showOrder" | "showFocus" | "toggleChecks" | "toggleTheme" | "setTheme" | "addToFocus"
   | "newMenuBar" | "newMenuDrop" | "newMenuContext" | "placeMenu"

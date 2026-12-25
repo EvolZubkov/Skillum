@@ -24,6 +24,12 @@
  *
  * Candidates and fragments belong only to scenes started earlier, of the same size; on an import into an existing
  * scenario also to the scenes of its device, passed in by the caller.
+ *
+ * **The author's choices** (task Р15, cards 19.19–19.23): a role the author chose in the import window comes before the
+ * rules, except for a frame that does not decode; a scene is named by the frame that starts it ({@link SceneKey}),
+ * since the indices of the scenes move when a role changes. The frame used in a scene («Использовать в сцене») is set
+ * after the default image. The fingerprints of the frames may be kept between runs, so a change of a role does not
+ * decode every frame again.
  */
 import { analyseSeries, type Seam } from "../media/stitch";
 import { boundaryAround } from "./actions";
@@ -51,7 +57,7 @@ export type SceneRef = { kind: "new"; index: number } | { kind: "existing"; key:
  * Where the frame of a fragment comes from (card 19.29): the recorder's window, the dimming, a closed boundary inside a
  * difference almost the whole frame, the whole difference, or the centre of the frame when nothing differs.
  */
-export type FragmentSource = "window" | "dim" | "boundary" | "difference" | "center";
+export type FragmentSource = "window" | "dim" | "boundary" | "difference" | "center" | "author";
 
 /** A difference covering at least this share of the frame is «almost the whole frame» (card 19.29). */
 const WIDE_DIFFERENCE = 0.5;
@@ -67,7 +73,7 @@ export type FrameRole =
   /** The frame is part of the wheel series `series` of {@link Roles.series}. */
   | { kind: "scroll"; series: number }
   /** The frame does not go into the scenario. */
-  | { kind: "skip"; reason: "broken" | "no-scroll" };
+  | { kind: "skip"; reason: "broken" | "no-scroll" | "author" };
 
 /** A scene of the recording. */
 export interface RecScene {
@@ -102,7 +108,9 @@ export type RoleNote =
   /** The frame has no file or is not a PNG. */
   | { kind: "broken"; frame: number }
   /** The wheel did not move anything: the series frames are skipped. */
-  | { kind: "no-scroll"; frames: number[] };
+  | { kind: "no-scroll"; frames: number[] }
+  /** The author skipped the frame (card 19.20). */
+  | { kind: "skipped"; frame: number };
 
 /** The result of {@link assignRoles}. */
 export interface Roles {
@@ -131,7 +139,24 @@ export interface RolesInput {
   pixels: (frame: number) => Promise<Pixels | null>;
   /** The scenes of the device the frames go into, on an import into an existing scenario. */
   existing?: readonly ExistingScene[];
+  /** The roles the author chose, by frame. */
+  choices?: ReadonlyMap<number, RoleChoice>;
+  /** The frame used in a scene, by the frame that starts the scene. */
+  images?: ReadonlyMap<number, number>;
+  /** The fingerprints of the frames, kept between runs; filled here. */
+  prints?: Map<number, Fingerprint | null>;
 }
+
+/** A scene as the author names it: by the frame that starts it, or by the key of a scene of the scenario. */
+export type SceneKey = { kind: "new"; first: number } | { kind: "existing"; key: string };
+
+/** A role the author chose for a frame (card 19.19). */
+export type RoleChoice =
+  | { kind: "scene" }
+  | { kind: "candidate"; scene: SceneKey }
+  | { kind: "fragment"; scene: SceneKey; rect?: Rect }
+  | { kind: "scroll" }
+  | { kind: "skip" };
 
 /** Windows of the target that make a fragment (card 19.24). */
 const FRAGMENT_WINDOWS: ReadonlySet<string> = new Set(["menu", "popup", "dialog"]);
@@ -159,7 +184,7 @@ export async function assignRoles(input: RolesInput): Promise<Roles> {
   const series: RecSeries[] = [];
   const notes: RoleNote[] = [];
   const visitScene: (SceneRef | null)[] = [];
-  const prints = new Map<number, Fingerprint | null>();
+  const prints = input.prints ?? new Map<number, Fingerprint | null>();
 
   const printOf = async (id: number): Promise<Fingerprint | null> => {
     if (!prints.has(id)) {
@@ -183,7 +208,50 @@ export async function assignRoles(input: RolesInput): Promise<Roles> {
     visitScene.push(scene ?? (v.index > 0 ? visitScene[v.index - 1] : null));
   }
   chooseImages(rec, scenes);
+  for (const s of scenes) {
+    const want = input.images?.get(s.first);
+    if (want !== undefined && s.frames.includes(want)) s.image = want;
+  }
   return { roles, scenes, series, notes, visitScene };
+
+  /** The scene a key names, when it is there; a scene of the recording only when started before the frame. */
+  function sceneOfKey(key: SceneKey): SceneRef | null {
+    if (key.kind === "existing") return (input.existing ?? []).some((e) => e.key === key.key) ? key : null;
+    const s = scenes.find((x) => x.first === key.first);
+    return s ? { kind: "new", index: s.index } : null;
+  }
+
+  /** The role the author chose, or null when it cannot apply (its scene is gone). */
+  async function chosenRole(v: Visit, frame: RecFrame, print: Fingerprint, c: RoleChoice): Promise<FrameRole | null> {
+    if (c.kind === "skip") {
+      notes.push({ kind: "skipped", frame: v.frame });
+      return { kind: "skip", reason: "author" };
+    }
+    if (c.kind === "scene") return newScene(frame);
+    if (c.kind === "scroll") {
+      const s = scrollOf.get(v.frame);
+      return s === undefined || s === null ? null : { kind: "scroll", series: s };
+    }
+    const ref = sceneOfKey(c.scene);
+    if (!ref) return null;
+    const behind = ref.kind === "new"
+      ? { print: await printOf(scenes[ref.index].first), pixels: () => input.pixels(scenes[ref.index].first) }
+      : (() => {
+        const e = (input.existing ?? []).find((x) => x.key === ref.key)!;
+        return { print: e.print, pixels: e.pixels };
+      })();
+    if (!behind.print) return null;
+    if (c.kind === "candidate") {
+      if (ref.kind === "new") scenes[ref.index].frames.push(v.frame);
+      const d = difference(behind.print, print);
+      return { kind: "candidate", scene: ref, difference: d, obscured: frame.obscured.length > 0 };
+    }
+    if (c.rect) return { kind: "fragment", scene: ref, rect: { ...c.rect }, source: "author" };
+    const [scenePx, own] = await Promise.all([behind.pixels(), input.pixels(v.frame)]);
+    if (!scenePx || !own) return null;
+    const found = fragmentRect(frame, { print: behind.print, pixels: scenePx }, own);
+    return { kind: "fragment", scene: ref, rect: found.rect, source: found.source };
+  }
 
   /** The role of a frame at its first visit. */
   async function roleOf(v: Visit): Promise<FrameRole> {
@@ -192,6 +260,11 @@ export async function assignRoles(input: RolesInput): Promise<Roles> {
     if (!print) {
       notes.push({ kind: "broken", frame: v.frame });
       return { kind: "skip", reason: "broken" };
+    }
+    const chosen = input.choices?.get(v.frame);
+    if (chosen) {
+      const role = await chosenRole(v, frame, print, chosen);
+      if (role) return role;
     }
     const inSeries = scrollOf.get(v.frame);
     if (inSeries !== undefined) {

@@ -305,6 +305,39 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 .tb-simed-recimport__grid.is-narrow:not(.is-overlay) .tb-simed-recimport__list .ou-tree__label { display: none; }
 .tb-simed-recimport__grid.is-overlay .tb-simed-recimport__list { position: absolute; z-index: 5; top: 0; bottom: 0; left: 0; width: 400px; padding: var(--ou-space-2); border-radius: var(--ou-radius-m); background: var(--ou-bg-elevated); box-shadow: var(--ou-shadow-md); }
 .tb-simed-recrailhead { display: flex; align-items: center; gap: var(--ou-space-2); padding-bottom: var(--ou-space-2); }
+/* Р15: the tree of the list, the visits, the image of the scene, the comparison of a candidate, the order of the rows. */
+.tb-simed-recimport__grid:has(.tb-simed-reccompare) { grid-template-columns: 320px minmax(0, 1fr) 360px; }
+.tb-simed-recimport__side { container: recside / size; }
+.tb-simed-recimport__side.has-block > .tb-simed-recimport__props { flex: none; overflow: visible; }
+.tb-simed-recimport__scene { flex: none; padding-top: var(--ou-space-4); border-top: 1px solid var(--ou-border-soft); }
+.tb-simed-recimport__visits { flex: 1 1 0; min-height: 100px; display: flex; flex-direction: column; }
+.tb-simed-recimport__visits > .ou-formfield { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.ou-tree__node.tb-simed-recsib > .ou-tree__row { box-shadow: inset 3px 0 0 var(--ou-accent-default); border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.ou-tree__row.is-dropbefore { box-shadow: inset 0 2px 0 var(--ou-accent-default); }
+.ou-tree__row.is-dropafter { box-shadow: inset 0 -2px 0 var(--ou-accent-default); }
+.tb-simed-recgrip { display: inline-flex; color: var(--ou-fg-muted); cursor: grab; }
+.tb-simed-recimport__grid.is-narrow:not(.is-overlay) .tb-simed-recimport__list .tb-simed-recgrip { display: none; }
+.tb-simed-recorder { display: flex; align-items: center; gap: var(--ou-space-2); margin-bottom: var(--ou-space-2); padding: var(--ou-space-2) var(--ou-space-3); border-radius: var(--ou-radius-s); background: var(--ou-bg-surface-2); }
+.tb-simed-recorder > :first-child { flex: 1 1 0; min-width: 0; }
+.tb-simed-recvisits { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.tb-simed-recvisit { display: grid; grid-template-columns: 36px auto minmax(0, 1fr); gap: var(--ou-space-2); align-items: center; padding: var(--ou-space-1) var(--ou-space-2); border: 0; border-radius: var(--ou-radius-s); background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.tb-simed-recvisit:hover { background: var(--ou-bg-hover); }
+.tb-simed-recvisit.is-current { background: color-mix(in srgb, var(--ou-accent-default) 10%, transparent); }
+.tb-simed-recvisit[aria-expanded="true"] { border-radius: var(--ou-radius-s) var(--ou-radius-s) 0 0; }
+.tb-simed-recvisit > .ou-text:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-simed-recvisit__events { display: flex; flex-direction: column; gap: var(--ou-space-2); padding: var(--ou-space-1) var(--ou-space-2) var(--ou-space-2); border-radius: 0 0 var(--ou-radius-s) var(--ou-radius-s); background: color-mix(in srgb, var(--ou-accent-default) 10%, transparent); }
+@container recside (max-height: 520px) { .tb-simed-recscene__more { display: none; } }
+.tb-simed-reccompare { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--ou-space-4); align-items: start; }
+.tb-simed-reccompare .tb-simed-canvas { width: 100%; aspect-ratio: var(--tb-rec-ar); }
+.tb-simed-recwin { position: absolute; outline: 2px dashed var(--ou-info-default); outline-offset: -1px; z-index: 3; }
+.tb-simed-recwin--diff { outline-color: var(--ou-warning-default); background: color-mix(in srgb, var(--ou-warning-default) 12%, transparent); }
+.tb-simed-recwin__tag--below { bottom: auto; top: calc(100% + var(--ou-space-1)); left: auto; right: 0; }
+.tb-simed-recskip { opacity: .5; }
+.tb-simed-recrole .ou-select__value .tb-simed-recopt__hint { display: none; }
+.tb-simed-recopt { display: flex; flex-direction: column; min-width: 0; white-space: normal; }
+.tb-simed-recopt__thumb { width: 48px; height: 30px; object-fit: cover; border-radius: var(--ou-radius-xs); }
+.tb-simed-recloupe { position: absolute; z-index: 4; width: 160px; height: 160px; border: 2px solid var(--ou-bg-elevated); border-radius: 50%; box-shadow: var(--ou-shadow-md); background-repeat: no-repeat; image-rendering: pixelated; pointer-events: none; }
+.tb-simed-recloupe__cross { position: absolute; left: 50%; top: 50%; width: var(--ou-space-3); height: var(--ou-space-3); transform: translate(-50%, -50%); border: 1px solid var(--ou-fg-default); box-shadow: 0 0 0 1px var(--ou-bg-elevated); }
 /* The reason «Связать с папкой…» is off (card 12.19): one width, as drawn. */
 .tb-simed-linkoff .ou-tip__bubble { width: 240px; }
 .tb-simed-addoff .ou-tip__bubble { width: 240px; }
