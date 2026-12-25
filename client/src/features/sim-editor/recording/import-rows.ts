@@ -724,6 +724,22 @@ export function eventLines(m: ImportModel, plan: ImportPlan, v: Visit): EventLin
         continue;
       }
       const zone = actions.zones.find((z) => z.clicks.some((c) => c.event === i));
+      if (zone?.scenario) {
+        // A zone of the scenario (card 19.42): no new zone, the reaction stays; a differing transition is reported.
+        const click = zone.clicks.find((c) => c.event === i)!;
+        const o = click.outcome;
+        const differs = o.kind === "goto" && !(o.scene.kind === "existing" && o.scene.key === zone.scenario.goto);
+        const reaction = zone.scenario.goto
+          ? `у зоны — на «${plan.sceneName({ kind: "existing", key: zone.scenario.goto })}»` : "у зоны перехода нет";
+        const becomes = `зона сценария «${zone.scenario.name}»: рамки совпадают больше чем наполовину — новой зоны `
+          + "нет · " + (differs && o.kind === "goto"
+            ? `в записи — переход на «${plan.sceneName(o.scene)}», ${reaction}: реакция не меняется, расхождение — `
+              + "в отчёт"
+            : "реакция не меняется")
+          + milestone(i);
+        out.push({ icon: "mouse-pointer-click", what, becomes });
+        continue;
+      }
       if (zone) {
         const click = zone.clicks.find((c) => c.event === i)!;
         const kept = plan.zones.indexOf(zone.index);

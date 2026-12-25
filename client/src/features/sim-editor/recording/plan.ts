@@ -5,8 +5,14 @@
  * roles (`./roles`) and the drafts (`./actions`) found into what the import would create, and words the summary and
  * the report of the import window.
  *
- * - **Device** (decision 6): the screen of a part is its frame size divided by the DPR. A screen that fits a device of
- *   the scenario goes into it; parts with one screen share one new device «Экран W × H».
+ * - **Device** (decision 6, task Р17, cards 19.44–19.46): the screen of a part is its frame size divided by the DPR. A
+ *   screen that fits a device of the scenario goes into it; parts with one screen share one new device «Экран W × H».
+ *   A later part that fits nothing is fitted into the device of the first part with margins, so the transition between
+ *   the parts stays; the first part that fits nothing gets a new device. The author may choose for each part: a new
+ *   device with its name, fit into a device (with margins or cropped), or skip the part. A transition between two
+ *   devices is impossible: it goes to the report.
+ * - **Zones of the scenario** (decision 6, card 19.42): a click on a zone of a scene of the scenario gives no new zone,
+ *   only a milestone; a recorded transition the reaction of the zone does not make goes to the report.
  * - **Rows** (cards 19.40, 19.41): the start, the final and the order of the milestones follow the order of the rows
  *   given as a parameter; the transitions stay as recorded. The rows are keys: `scene:<index>`, `visit:<index>` (a
  *   return made a scene by the author), `existing:<key>`, `element:<frame>`, `series:<index>`, `frame:<id>`
@@ -89,10 +95,34 @@ export interface PlanInput {
   zoneRects?: ReadonlyMap<number, Rect>;
   /** Zones and places of fields the author drew, by the row they lie on (cards 19.15, 19.17). */
   added?: readonly { kind: "zone" | "field"; row: string }[];
+  /** Where the frames of a part go, by part index (cards 19.44, 19.46); the default when omitted. */
+  parts?: ReadonlyMap<number, PartChoice>;
+}
+
+/** Where the frames of a part go (decision 6). */
+export type PartChoice =
+  /** A device of the scenario, or the new device of an earlier part (`new:<part>`), of the same screen. */
+  | { kind: "device"; device: string }
+  /** A new device of its own; the name of the author, else «Экран W × H». */
+  | { kind: "new"; name?: string }
+  /** Fitted into a device of another screen: with margins or cropped. */
+  | { kind: "fit"; device: string; how: "pad" | "crop" }
+  | { kind: "skip" };
+
+/** A part of the recording and where it goes. */
+export interface PlannedPart {
+  index: number;
+  /** Its screen, CSS px. */
+  screen: { w: number; h: number };
+  choice: PartChoice;
+  /** The author chose it. */
+  own: boolean;
 }
 
 /** A device the frames go into. */
 export interface PlannedDevice {
+  /** The id of the scenario's device, or `new:<part>` — the part that made the new one. */
+  key: string;
   /** The screen, CSS px. */
   screen: { w: number; h: number };
   /** The parts of the recording that go into it. */
@@ -100,6 +130,8 @@ export interface PlannedDevice {
   /** The id of the scenario's device, or null for a new one. */
   existing: string | null;
   name: string;
+  /** The parts fitted into it from another screen. */
+  fit: { part: number; how: "pad" | "crop" }[];
 }
 
 /** A scene the import creates. */
@@ -177,13 +209,19 @@ export type PlanNote =
   /** A scene of the scenario changed by itself: the import does not give it a transition. */
   | { kind: "time-existing"; visit: number; scene: string; delayMs: number }
   /** After milestone `after` the transition does not lead to the scene of row `row` (both from 1). */
-  | { kind: "route-mismatch"; after: number; row: number };
+  | { kind: "route-mismatch"; after: number; row: number }
+  /** A click on a zone of the scenario led elsewhere than its reaction does: the reaction stays (card 19.42). */
+  | { kind: "zone-differs"; event: number; zone: string; recorded: SceneRef; reaction: string | null }
+  /** A transition between two devices: not imported (card 19.46). */
+  | { kind: "cross-device"; event: number; to: SceneRef };
 
 /** The plan of an import. */
 export interface ImportPlan {
   /** A new scenario, or an import into an existing one. */
   into: "new" | "scenario";
   devices: PlannedDevice[];
+  /** The parts of the recording and where each goes. */
+  parts: PlannedPart[];
   /** The rows the plan was made by. */
   rows: string[];
   /** Whether the rows differ from the order of the pass. */
@@ -351,9 +389,19 @@ export function buildPlan(input: PlanInput): ImportPlan {
       }),
     });
   }
-  const zones = [...new Set(before.filter((s) => s.kind === "zone").map((s) => (s as { zone: number }).zone))].sort(
-    (a, b) => a - b,
-  );
+  // A zone of the scenario is no new zone: only its milestone stays.
+  const zones = [...new Set(before.flatMap((s) => (s.kind === "zone" ? [s.zone] : [])))]
+    .filter((z) => !actions.zones[z].scenario)
+    .sort((a, b) => a - b);
+  for (const s of before) {
+    if (s.kind !== "zone") continue;
+    const z = actions.zones[s.zone];
+    const o = z.clicks.find((c) => c.event === s.event)!.outcome;
+    if (!z.scenario || o.kind !== "goto") continue;
+    if (o.scene.kind === "existing" && o.scene.key === z.scenario.goto) continue;
+    notes.push({ kind: "zone-differs", event: s.event, zone: z.scenario.name, recorded: o.scene,
+      reaction: z.scenario.goto });
+  }
   const keys = before.flatMap((s) => (s.kind === "key" ? [s.key] : []));
   const fieldBase = existing?.fieldCount ?? 0;
   const fields = before
@@ -409,7 +457,8 @@ export function buildPlan(input: PlanInput): ImportPlan {
   }
 
   const times = timeTransitions();
-  const devices = devicesOf();
+  const { devices, parts } = devicesOf();
+  crossDevice();
   // A click left outside the fitted frame of its zone is a zone of its own.
   const split = zones.reduce((n, z) => {
     const r = input.zoneRects?.get(z);
@@ -426,6 +475,7 @@ export function buildPlan(input: PlanInput): ImportPlan {
   return {
     into: existing ? "scenario" : "new",
     devices,
+    parts,
     rows,
     reordered,
     scenes,
@@ -539,26 +589,87 @@ export function buildPlan(input: PlanInput): ImportPlan {
     return out;
   }
 
-  /** The devices of the parts. */
-  function devicesOf(): PlannedDevice[] {
+  /** The devices of the parts and where each part goes. */
+  function devicesOf(): { devices: PlannedDevice[]; parts: PlannedPart[] } {
     const out: PlannedDevice[] = [];
+    const planned: PlannedPart[] = [];
+    const fits = (a: { w: number; h: number }, b: { w: number; h: number }) =>
+      Math.abs(a.w - b.w) <= 1 && Math.abs(a.h - b.h) <= 1;
+    const deviceOf = (key: string): PlannedDevice | null => {
+      const known = out.find((d) => d.key === key);
+      if (known) return known;
+      const d = existing?.devices.find((x) => x.id === key);
+      if (!d) return null;
+      const made: PlannedDevice = { key, screen: d.scene, parts: [], existing: d.id, name: d.name, fit: [] };
+      out.push(made);
+      return made;
+    };
+    const fresh = (part: number, screen: { w: number; h: number }, name?: string) => {
+      const d: PlannedDevice = { key: `new:${part}`, screen, parts: [part], existing: null,
+        name: name?.trim() || `Экран ${screen.w} × ${screen.h}`, fit: [] };
+      out.push(d);
+      return d;
+    };
     for (const p of passage.parts) {
       const screen = screenOf(p.size, input.dpr);
-      const match = existing?.devices.find(
-        (d) => Math.abs(d.scene.w - screen.w) <= 1 && Math.abs(d.scene.h - screen.h) <= 1,
-      );
-      const same = out.find((d) => d.screen.w === screen.w && d.screen.h === screen.h);
-      if (same) same.parts.push(p.index);
-      else {
-        out.push({
-          screen,
-          parts: [p.index],
-          existing: match ? match.id : null,
-          name: match ? match.name : `Экран ${screen.w} × ${screen.h}`,
-        });
+      const own = input.parts?.get(p.index);
+      let choice: PartChoice | null = own ?? null;
+      if (choice?.kind === "skip") { planned.push({ index: p.index, screen, choice, own: true }); continue; }
+      if (choice?.kind === "fit" || choice?.kind === "device") {
+        const d = deviceOf(choice.device);
+        if (d) {
+          d.parts.push(p.index);
+          if (choice.kind === "fit") d.fit.push({ part: p.index, how: choice.how });
+          planned.push({ index: p.index, screen, choice, own: true });
+          continue;
+        }
+        choice = null;
+      }
+      if (choice?.kind === "new") {
+        fresh(p.index, screen, choice.name);
+        planned.push({ index: p.index, screen, choice, own: true });
+        continue;
+      }
+      // The default.
+      const match = existing?.devices.find((d) => fits(d.scene, screen));
+      const same = match ? deviceOf(match.id) : out.find((d) => fits(d.screen, screen)) ?? null;
+      if (same) {
+        same.parts.push(p.index);
+        planned.push({ index: p.index, screen, choice: { kind: "device", device: same.key }, own: false });
+      } else if (out.length) {
+        out[0].parts.push(p.index);
+        out[0].fit.push({ part: p.index, how: "pad" });
+        planned.push({ index: p.index, screen, choice: { kind: "fit", device: out[0].key, how: "pad" }, own: false });
+      } else {
+        fresh(p.index, screen);
+        planned.push({ index: p.index, screen, choice: { kind: "new" }, own: false });
       }
     }
-    return out;
+    return { devices: out.filter((d) => d.parts.length), parts: planned };
+  }
+
+  /** The transitions of the kept steps between two devices: impossible, a report line each. */
+  function crossDevice(): void {
+    const partDevice = new Map<number, string>();
+    for (const d of devices) for (const p of d.parts) partDevice.set(p, d.key);
+    const deviceOfScene = (ref: SceneRef): string | null => {
+      if (ref.kind === "existing") return null;
+      const s = scenes.find((x) => sameScene(x.ref, ref));
+      const v = s ? passage.visits[s.visit] : undefined;
+      return v ? partDevice.get(v.part) ?? null : null;
+    };
+    for (const s of before) {
+      const o: Outcome = s.kind === "zone"
+        ? actions.zones[s.zone].clicks.find((c) => c.event === s.event)!.outcome
+        : s.kind === "key" ? actions.keys[s.key].outcome : { kind: "none" };
+      if (o.kind !== "goto") continue;
+      const v = passage.visits[stepVisit(s)];
+      const here = partDevice.get(v.part) ?? null;
+      const there = deviceOfScene(o.scene);
+      if (here !== null && there !== null && here !== there) {
+        notes.push({ kind: "cross-device", event: s.event, to: o.scene });
+      }
+    }
   }
 }
 
@@ -759,6 +870,13 @@ export function reportLines(input: ReportInput): string[] {
     } else if (n.kind === "time-existing") {
       const name = plan.sceneName({ kind: "existing", key: n.scene });
       lines.push(`Сцена «${name}» сменилась сама через ${durationText(n.delayMs)}: в сценарии перехода нет`);
+    } else if (n.kind === "zone-differs") {
+      const zone = n.reaction ? `на «${plan.sceneName({ kind: "existing", key: n.reaction })}»` : "без перехода";
+      lines.push(`${actionName(n.event)}: в записи — переход на «${plan.sceneName(n.recorded)}», у зоны сценария `
+        + `«${n.zone}» — ${zone}: реакция не меняется`);
+    } else if (n.kind === "cross-device") {
+      lines.push(`${actionName(n.event)}: переход на «${plan.sceneName(n.to)}» ведёт на другое устройство — `
+        + "не импортируется");
     }
   }
   return lines;

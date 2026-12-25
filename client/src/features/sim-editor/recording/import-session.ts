@@ -18,10 +18,13 @@
  *   field fitted or confirmed, a draft zone deleted, zones and places of fields the author drew, the final the author
  *   marked. A draft is named by the event that made it (`zone@12` by its first click, `field@15` by its text series),
  *   since the indices of the drafts move when a role changes; a drawn place by the row it lies on.
+ * - **Device and scenario** (task Р17, cards 19.42, 19.44–19.46). Where the frames of each part go, the scale of a
+ *   recording without one, the stage of the new scenes on an import into a scenario.
  */
 import type { Analysis } from "./analyse";
 import { NameBook, nameOrTemplate } from "./names";
-import { buildPlan, defaultRows, type FinalMark, type ImportPlan } from "./plan";
+import type { ImportTarget } from "./import-target";
+import { buildPlan, defaultRows, type FinalMark, type ImportPlan, type PartChoice } from "./plan";
 import type { Rect } from "./compare";
 import type { FrameRole, RoleChoice, Roles, SceneKey } from "./roles";
 
@@ -63,6 +66,12 @@ export interface SessionEditsState {
   added: readonly AddedPlace[];
   /** The final the author marked; null — the rule. */
   final: FinalChoice | null;
+  /** Where the frames of a part go, by part index (task Р17, cards 19.44, 19.46). */
+  parts: ReadonlyMap<number, PartChoice>;
+  /** The scale of a recording without one (Wayland, card 19.45); null — 1. */
+  dpr: number | null;
+  /** The stage new scenes go to on an import into a scenario (card 19.42); null — the default. */
+  stage: string | null;
 }
 
 /** What the author did in the window. */
@@ -103,6 +112,9 @@ export type SessionAction =
   | { type: "addedRect"; id: number; rect: Rect }
   | { type: "drop"; id: number }
   | { type: "final"; final: FinalChoice | null }
+  | { type: "part"; part: number; choice: PartChoice | null }
+  | { type: "dpr"; dpr: number | null }
+  | { type: "stage"; stage: string | null }
   | { type: "undo" };
 
 /** The model of the window: the analysis it shows and the book of names, made once per window. */
@@ -114,6 +126,8 @@ export interface ImportModel {
    * more; null or absent — none.
    */
   finalVisit?: number | null;
+  /** The scenario the recording goes into (task Р17); absent — a new scenario. */
+  target?: ImportTarget | null;
 }
 
 /**
@@ -142,6 +156,7 @@ export function initialSession(selected: string): ImportSession {
   return {
     own: new Map(), choices: new Map(), images: new Map(), order: null, moved: new Set(),
     rects: new Map(), confirmed: new Set(), removed: new Set(), added: [], final: null,
+    parts: new Map(), dpr: null, stage: null,
     selected, extra: [], anchor: selected, visit: null, collapsed: new Set(), undo: [],
   };
 }
@@ -151,6 +166,7 @@ function editsOf(s: ImportSession): SessionEditsState {
   return {
     own: s.own, choices: s.choices, images: s.images, order: s.order, moved: s.moved,
     rects: s.rects, confirmed: s.confirmed, removed: s.removed, added: s.added, final: s.final,
+    parts: s.parts, dpr: s.dpr, stage: s.stage,
   };
 }
 
@@ -247,6 +263,17 @@ export function sessionReducer(s: ImportSession, a: SessionAction): ImportSessio
       return edited(s, { added: s.added.filter((p) => p.id !== a.id) });
     case "final":
       return JSON.stringify(s.final) === JSON.stringify(a.final) ? s : edited(s, { final: a.final });
+    case "part": {
+      if (JSON.stringify(s.parts.get(a.part) ?? null) === JSON.stringify(a.choice)) return s;
+      const parts = new Map(s.parts);
+      if (a.choice) parts.set(a.part, a.choice);
+      else parts.delete(a.part);
+      return edited(s, { parts });
+    }
+    case "dpr":
+      return s.dpr === a.dpr ? s : edited(s, { dpr: a.dpr });
+    case "stage":
+      return s.stage === a.stage ? s : edited(s, { stage: a.stage });
     case "undo": {
       const last = s.undo[s.undo.length - 1];
       if (!last) return s;
@@ -426,7 +453,8 @@ export function planRows(m: ImportModel, s: Pick<ImportSession, "order">): strin
  */
 export function planOf(
   m: ImportModel,
-  s: Pick<ImportSession, "own" | "order"> & Partial<Pick<ImportSession, "rects" | "removed" | "added" | "final">>,
+  s: Pick<ImportSession, "own" | "order">
+    & Partial<Pick<ImportSession, "rects" | "removed" | "added" | "final" | "parts">>,
 ): ImportPlan {
   const { rec, passage, roles, actions, dpr } = m.analysis;
   const own = new Map<string, string>();
@@ -443,6 +471,7 @@ export function planOf(
   const finalMark = s.final ? finalMarkOf(m, s.final) : null;
   return buildPlan({
     rec, passage, roles, actions, names: m.names, dpr, own, rows, removedZones, zoneRects, added, finalMark,
+    existing: m.target?.scenario, parts: s.parts,
   });
 }
 
@@ -500,6 +529,11 @@ export interface SessionEdits {
   addedFields: number;
   /** Whether the author marked the final. */
   final: boolean;
+  /** Parts whose device the author chose. */
+  parts: number;
+  /** Whether the author set the scale, the stage of new scenes. */
+  dpr: boolean;
+  stage: boolean;
 }
 
 /**
@@ -521,13 +555,17 @@ export function sessionEdits(s: SessionEditsState): SessionEdits {
     addedZones: s.added.filter((p) => p.kind === "zone").length,
     addedFields: s.added.filter((p) => p.kind === "field").length,
     final: s.final !== null,
+    parts: s.parts.size,
+    dpr: s.dpr !== null,
+    stage: s.stage !== null,
   };
 }
 
 /** How many edits there are. */
 const editCount = (e: SessionEdits) =>
   e.sceneNames.length + e.elementNames.length + e.roles.length + e.images.length + (e.order ? 1 : 0)
-  + e.zoneRects + e.fieldRects + e.removed + e.addedZones + e.addedFields + (e.final ? 1 : 0);
+  + e.zoneRects + e.fieldRects + e.removed + e.addedZones + e.addedFields + (e.final ? 1 : 0)
+  + e.parts + (e.dpr ? 1 : 0) + (e.stage ? 1 : 0);
 
 /** Whether the session has edits. */
 export const hasEdits = (e: SessionEdits) => editCount(e) > 0;
@@ -550,7 +588,10 @@ export function closeText(e: SessionEdits): string {
                 : e.fieldRects ? "место поля"
                   : e.removed ? "удалённая заготовка зоны"
                     : e.addedZones ? "добавленная зона"
-                      : e.addedFields ? "добавленное поле" : "финал";
+                      : e.addedFields ? "добавленное поле"
+                        : e.final ? "финал"
+                          : e.parts ? "устройство части"
+                            : e.dpr ? "масштаб экрана" : "этап новых сцен";
     return `Правки в окне пропадут: ${one}.`;
   }
   // Several edits are counted as the summary counts: «названия сцен 2», the word of many whatever the count.
@@ -567,6 +608,9 @@ export function closeText(e: SessionEdits): string {
   add(e.addedZones, "добавленные зоны");
   add(e.addedFields, "добавленные поля");
   if (e.final) parts.push("финал");
+  add(e.parts, "устройства частей");
+  if (e.dpr) parts.push("масштаб экрана");
+  if (e.stage) parts.push("этап новых сцен");
   return `Правки в окне пропадут: ${parts.join(", ")}.`;
 }
 

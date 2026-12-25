@@ -242,7 +242,7 @@ export async function analyseRecording(input: AnalyseInput): Promise<Analysis> {
   stage = "buttons";
   report();
   const dpr = input.dpr ?? rec.capture.dpr ?? 1;
-  const actions = await draftActions({ rec, passage, roles, pixels, dpr });
+  const actions = await draftActions({ rec, passage, roles, pixels, dpr, existing: input.existing });
   if (signal?.aborted) throw new AnalysisCancelled();
   seen.buttons = new Set(clicked);
   report();
@@ -253,22 +253,30 @@ export async function analyseRecording(input: AnalyseInput): Promise<Analysis> {
 }
 
 /**
- * The analysis again after the author changed a role or the frame of a scene (task Р15): the fingerprints are reused,
- * only the frames the roles and the drafts look into are decoded.
+ * The analysis again after the author changed a role or the frame of a scene (task Р15), the scale of a Wayland
+ * recording or the device whose scenes the frames are compared with (task Р17): the fingerprints are reused, only the
+ * frames the roles and the drafts look into are decoded.
  *
  * @param prev - The analysis so far.
- * @param change - The author's roles and frames of scenes.
+ * @param change - The author's roles and frames of scenes; the scale and the scenes of the scenario, when changed.
  * @returns The new analysis.
  */
 export async function reanalyse(
   prev: Analysis,
-  change: { choices: ReadonlyMap<number, RoleChoice>; images: ReadonlyMap<number, number> },
+  change: {
+    choices: ReadonlyMap<number, RoleChoice>;
+    images: ReadonlyMap<number, number>;
+    dpr?: number;
+    existing?: readonly ExistingScene[] | null;
+  },
 ): Promise<Analysis> {
-  const { rec, passage, pixels, prints, existing, dpr } = prev;
+  const { rec, passage, pixels, prints } = prev;
   const { choices, images } = change;
+  const dpr = change.dpr ?? prev.dpr;
+  const existing = change.existing === undefined ? prev.existing : change.existing ?? undefined;
   const roles = await assignRoles({ rec, passage, pixels, existing, prints, choices, images });
-  const actions = await draftActions({ rec, passage, roles, pixels, dpr });
-  return { ...prev, roles, actions, choices, images };
+  const actions = await draftActions({ rec, passage, roles, pixels, dpr, existing });
+  return { ...prev, roles, actions, choices, images, dpr, existing };
 }
 
 /** The names of the stages (card 19.5). */

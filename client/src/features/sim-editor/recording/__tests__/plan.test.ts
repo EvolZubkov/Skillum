@@ -288,7 +288,9 @@ describe("импорт в существующий сценарий", () => {
     expect([plan.operation, plan.goal]).toEqual([null, []]);
     expect(plan.route?.name).toBe("Записанный проход 2");
     expect(plan.fields).toEqual([{ index: 0, name: "Поле 3" }]);
-    expect(plan.devices).toEqual([{ screen: { w: 400, h: 300 }, parts: [0], existing: "d1", name: "Монитор WUXGA" }]);
+    expect(plan.devices).toEqual([{
+      key: "d1", screen: { w: 400, h: 300 }, parts: [0], existing: "d1", name: "Монитор WUXGA", fit: [],
+    }]);
     expect(plan.counts).toMatchObject({ devices: 0, scenes: 2, milestones: 4 });
     expect(summaryLines(plan, "r")).toEqual([
       "Будет создано: сцен 2, зон 2, полей 1, слоёв 0, сочетаний 1 · кадры лягут в папку галереи „r“",
@@ -310,17 +312,19 @@ describe("импорт в существующий сценарий", () => {
     const big = plain(60, 500, 375);
     const b = await build([{ id: 1, t: 0, px: big, size: { w: 500, h: 375 } }], [], { dpr: 1.25, existing: [] });
     const plan = b.plan({ existing: scenario() });
-    expect(plan.devices).toEqual([{ screen: { w: 400, h: 300 }, parts: [0], existing: "d1", name: "Монитор WUXGA" }]);
+    expect(plan.devices).toEqual([{
+      key: "d1", screen: { w: 400, h: 300 }, parts: [0], existing: "d1", name: "Монитор WUXGA", fit: [],
+    }]);
     const other = b.plan({ existing: scenario({ devices: [] }), dpr: 1 });
     expect(other.devices).toEqual([
-      { screen: { w: 500, h: 375 }, parts: [0], existing: null, name: "Экран 500 × 375" },
+      { key: "new:0", screen: { w: 500, h: 375 }, parts: [0], existing: null, name: "Экран 500 × 375", fit: [] },
     ]);
     expect(summaryLines(other, "r")[0]).toBe(
       "Будет создано: устройство 1, сцен 1, зон 0, полей 0, слоёв 0, сочетаний 0 · кадры лягут в папку галереи „r“",
     );
   });
 
-  it("две части разного размера: устройство на каждую, одна подходит к сценарию", async () => {
+  it("две части разного размера: вторая, ни к чему не подходящая, вписана в устройство первой", async () => {
     const b = await build(
       [{ id: 1, t: 0, px: desk }, { id: 2, t: 2000, px: plain(120, 500, 375), size: { w: 500, h: 375 } }],
       [click(500, 1, 20, 20)],
@@ -328,11 +332,11 @@ describe("импорт в существующий сценарий", () => {
     );
     expect(b.passage.parts).toHaveLength(2);
     const plan = b.plan({ existing: scenario() });
-    expect(plan.devices.map((d) => [d.parts, d.existing, d.name])).toEqual([
-      [[0], "d1", "Монитор WUXGA"],
-      [[1], null, "Экран 500 × 375"],
+    expect(plan.devices.map((d) => [d.parts, d.existing, d.name, d.fit])).toEqual([
+      [[0, 1], "d1", "Монитор WUXGA", [{ part: 1, how: "pad" }]],
     ]);
-    expect(plan.counts.devices).toBe(1);
+    expect(plan.parts[1]).toMatchObject({ choice: { kind: "fit", device: "d1", how: "pad" }, own: false });
+    expect(plan.counts.devices).toBe(0);
   });
 });
 

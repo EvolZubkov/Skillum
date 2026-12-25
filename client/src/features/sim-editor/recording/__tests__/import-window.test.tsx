@@ -128,7 +128,7 @@ describe("окно «Разбор записи»", () => {
     vi.useFakeTimers();
     const closed = vi.fn();
     const o = opened();
-    const { result } = renderHook(() => useRecordingImport(o, closed, { analyse: async () => analysis }));
+    const { result } = renderHook(() => useRecordingImport(o, closed, null, { analyse: async () => analysis }));
     await act(async () => { await Promise.resolve(); });
     expect(result.current.phase.kind).toBe("ready");
   });
@@ -151,7 +151,7 @@ describe("окно «Разбор записи»", () => {
       });
       return new Promise<Analysis>(() => {});
     };
-    const { result } = renderHook(() => useRecordingImport(o, closed, { analyse: never }));
+    const { result } = renderHook(() => useRecordingImport(o, closed, null, { analyse: never }));
     expect(result.current.phase).toMatchObject({ kind: "parsing", shown: false });
     act(() => { vi.advanceTimersByTime(999); });
     expect(result.current.phase).toMatchObject({ shown: false });
@@ -174,7 +174,7 @@ describe("окно «Разбор записи»", () => {
     const closed = vi.fn();
     const o = opened();
     const fail = async () => { throw new AnalysisOutOfMemory(87); };
-    const { result } = renderHook(() => useRecordingImport(o, closed, { analyse: fail }));
+    const { result } = renderHook(() => useRecordingImport(o, closed, null, { analyse: fail }));
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(result.current.phase).toMatchObject({
       kind: "failed",

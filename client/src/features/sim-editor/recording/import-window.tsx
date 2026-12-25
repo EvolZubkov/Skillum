@@ -21,6 +21,10 @@
  *   it.
  *   «Сделать финалом» under the events of a visit, «Финал» returns the rule.
  *
+ * - **Device and scenario** (task Р17, cards 19.42, 19.44–19.46): the banners over the list; a part of the recording
+ *   in the list, its «Куда лягут кадры»; the scale of a Wayland recording in the strip; «Этап новых сцен» on an import
+ *   into a scenario.
+ *
  * A change of a role goes to the analysis again (`reanalyse`), the frame used in a scene is set at once. The import
  * itself is task Р18: «Импортировать» is unavailable until then.
  */
@@ -32,6 +36,20 @@ import { PopupMenu } from "../window/popup-menu";
 import { leftText, progressLine, reanalyse, stageLine, type Analysis } from "./analyse";
 import type { Difference, Rect } from "./compare";
 import { CompareView } from "./import-center";
+import { Banners, PartPanel, ScaleLine, StageField } from "./import-device";
+import {
+  choiceOfOption,
+  importBanners,
+  optionOfChoice,
+  partFrames,
+  partHead,
+  partNodes,
+  partOptions,
+  scaleLine,
+  showParts,
+  stageField,
+} from "./import-parts";
+import { deviceFor, existingScenes, type ImportTarget } from "./import-target";
 import { FrameEdit, type DrawTool } from "./import-frame";
 import { clampRect, objectView, overlaysOf, surfaceOf } from "./import-places";
 import { RowTree } from "./import-list";
@@ -62,6 +80,7 @@ import {
   sceneOfKey,
   sceneSelect,
   selectedVisit,
+  visitsOf,
   skipBlocked,
   suggestField,
   treeRows,
@@ -100,7 +119,7 @@ import {
   Visits,
 } from "./import-side";
 import { NameBook } from "./names";
-import { summaryLines } from "./plan";
+import { screenOf, summaryLines, type PartChoice } from "./plan";
 import { useFrameImages, type ImportPhase } from "./use-recording-import";
 
 /** The width of the browser window under which the list folds to a rail (card 19.7, decided 2026-12-25). */
@@ -209,6 +228,8 @@ function frameOfStable(key: string): number | null {
 export interface ImportWindowProps {
   file: string;
   analysis: Analysis;
+  /** The scenario the recording goes into, or null for a new one. */
+  target?: ImportTarget | null;
   /** Closes the window without a trace. */
   onClose: () => void;
 }
@@ -220,9 +241,9 @@ export interface ImportWindowProps {
  * @param p - The file, the analysis and the close.
  * @returns The window.
  */
-export function ImportWindow({ file, analysis: first, onClose }: ImportWindowProps) {
+export function ImportWindow({ file, analysis: first, target = null, onClose }: ImportWindowProps) {
   const names = useMemo(() => new NameBook(), []);
-  const baseModel = useMemo<ImportModel>(() => ({ analysis: first, names }), [first, names]);
+  const baseModel = useMemo<ImportModel>(() => ({ analysis: first, names, target }), [first, names, target]);
   const [analysis, setAnalysis] = useState(first);
   const [session, dispatch] = useReducer(sessionReducer, null, () => initialSession(firstRow(baseModel)));
   const effective = useMemo(
@@ -231,8 +252,8 @@ export function ImportWindow({ file, analysis: first, onClose }: ImportWindowPro
   );
   const finalVisit = session.final?.kind === "visit" ? session.final.visit : null;
   const model = useMemo<ImportModel>(
-    () => ({ analysis: effective, names, finalVisit }),
-    [effective, names, finalVisit],
+    () => ({ analysis: effective, names, finalVisit, target }),
+    [effective, names, finalVisit, target],
   );
   const plan = useMemo(() => planOf(model, session), [model, session]);
   // The final the rule gives, named by the way back from the author's one.
@@ -254,17 +275,28 @@ export function ImportWindow({ file, analysis: first, onClose }: ImportWindowPro
   const [loupe, setLoupe] = useState({ on: false, k: 3 });
   const [tool, setTool] = useState<DrawTool | null>(null);
   const [picked, setPicked] = useState<{ row: string; visit: number | null; key: string } | null>(null);
+  // A part of the recording selected in the list (cards 19.44, 19.46): its properties replace those of the row.
+  const [partSel, setPartSel] = useState<number | null>(null);
   const dragged = useRef<string[]>([]);
   const seq = useRef(0);
 
-  // A change of a role goes to the analysis again; the latest change wins.
+  // A change of a role or of the scale goes to the analysis again; the latest change wins. Another scale is another
+  // screen: the frames are compared with the scenes of the device of that screen.
   useEffect(() => {
-    if (sameChoices(session.choices, analysis.choices)) return;
+    const dpr = session.dpr ?? first.dpr;
+    if (sameChoices(session.choices, analysis.choices) && dpr === analysis.dpr) return;
     const n = ++seq.current;
-    void reanalyse(analysis, { choices: session.choices, images: session.images }).then((next) => {
+    void (async () => {
+      let existing: Awaited<ReturnType<typeof existingScenes>> | null | undefined;
+      const part = analysis.passage.parts[0];
+      if (dpr !== analysis.dpr && target && part) {
+        const device = deviceFor(target, screenOf(part.size, dpr));
+        existing = device ? await existingScenes(target, device, dpr) : null;
+      }
+      const next = await reanalyse(analysis, { choices: session.choices, images: session.images, dpr, existing });
       if (n === seq.current) setAnalysis(next);
-    });
-  }, [session.choices]); // eslint-disable-line react-hooks/exhaustive-deps
+    })();
+  }, [session.choices, session.dpr]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A row that is gone after a change of roles hands the selection to the row its frame stands in now.
   const current = all.find((r) => r.key === session.selected)
@@ -281,6 +313,7 @@ export function ImportWindow({ file, analysis: first, onClose }: ImportWindowPro
     dispatch({ type: "select", row, mode, visible: visible.map((r) => r.key) });
     setPicked(null);
     setTool(null);
+    setPartSel(null);
     if (mode === "one") setOverlay(false);
   };
   const move = (delta: -1 | 1) => {
@@ -437,16 +470,19 @@ export function ImportWindow({ file, analysis: first, onClose }: ImportWindowPro
   });
 
   const visit = current ? selectedVisit(model, session, current.key) : null;
-  const frameId = visit?.frame ?? current?.frame ?? 0;
+  const onPart = partSel !== null && showParts(plan) && analysis.passage.parts[partSel] ? partSel : null;
+  const frameId = onPart !== null
+    ? partFrames(model, analysis.passage.parts[onPart])[0] ?? 0
+    : visit?.frame ?? current?.frame ?? 0;
   const frame = analysis.rec.frames.find((f) => f.id === frameId);
   const block = current ? sceneBlock(model, current.key, frameId) : null;
   const imageFrame = block ? analysis.rec.frames.find((f) => f.id === block.image) : undefined;
   const diff = block && block.kind === "candidate" ? frameDifference(model, block.image, frameId) : null;
-  const compare = !!(block && block.kind === "candidate" && imageFrame && frame);
+  const compare = onPart === null && !!(block && block.kind === "candidate" && imageFrame && frame);
   const skipped = current?.role === "skip";
   const surface = current ? surfaceOf(model, current.key) : null;
-  const canDraw = !!surface && !!visit && !!frame && !skipped && !compare && !extra.length;
-  const marks = current && !extra.length
+  const canDraw = onPart === null && !!surface && !!visit && !!frame && !skipped && !compare && !extra.length;
+  const marks = current && !extra.length && onPart === null
     ? overlaysOf(model, session, plan, current.key, visit)
     : { places: [], points: [], suggest: null };
   const pickedKey = picked && current && picked.row === current.key && picked.visit === (visit?.index ?? null)
@@ -484,7 +520,45 @@ export function ImportWindow({ file, analysis: first, onClose }: ImportWindowPro
       : visit && !compare ? keyHint(model, visit) : null;
   const gridClass = `tb-simed-recimport__grid${narrow ? " is-narrow" : ""}${narrow && overlay ? " is-overlay" : ""}`;
 
+  // The parts of the recording and where each goes (cards 19.44–19.46); the stage of new scenes (card 19.42).
+  const parts = showParts(plan)
+    ? partNodes(model, plan, tree.map((t) => ({ key: t.key, visit: visitsOf(model, t.key)[0]?.index ?? 0 })))
+    : null;
+  const part = onPart !== null ? plan.parts.find((x) => x.index === onPart) ?? null : null;
+  const stage = stageField(model, plan, session.stage);
+  const stageNode = stage ? <StageField field={stage} onStage={(v) => dispatch({ type: "stage", stage: v })} /> : null;
+  const setPart = (index: number, choice: PartChoice) => {
+    const was = plan.parts.find((x) => x.index === index)?.choice;
+    dispatch({ type: "part", part: index, choice });
+    // A skipped part gives no scenes: its frames take the role «Пропустить», and back again.
+    const frames = partFrames(model, analysis.passage.parts[index]);
+    if (choice.kind === "skip" && was?.kind !== "skip") {
+      dispatch({ type: "role", choices: frames.map((f) => [f, { kind: "skip" }] as const) });
+    } else if (choice.kind !== "skip" && was?.kind === "skip") {
+      dispatch({ type: "role", choices: frames.map((f) => [f, null] as const) });
+    }
+  };
   const side = (() => {
+    if (part) {
+      const c = part.choice;
+      return {
+        props: (
+          <PartPanel
+            head={partHead(model, plan, part.index)}
+            options={partOptions(model, plan, part.index)}
+            value={optionOfChoice(c)}
+            name={c.kind === "new" ? (plan.devices.find((d) => d.key === `new:${part.index}`)?.name ?? "") : null}
+            how={c.kind === "fit" ? c.how : null}
+            onPick={(v) => setPart(part.index, choiceOfOption(v, c.kind === "fit" ? c.how : "pad"))}
+            onName={(name) => setPart(part.index, { kind: "new", ...(name ? { name } : {}) })}
+            onHow={(how) => { if (c.kind === "fit") setPart(part.index, { ...c, how }); }}
+            stage={stageNode}
+          />
+        ),
+        visits: null,
+        scene: null,
+      };
+    }
     if (!current) return { props: null, visits: null, scene: null };
     if (extra.length) {
       const no = (k: string) => all.findIndex((r) => r.key === k) + 1;
@@ -577,6 +651,7 @@ export function ImportWindow({ file, analysis: first, onClose }: ImportWindowPro
           <Field label="Автодополнение" desc={suggest.desc}><Text variant="body-s">{suggest.text}</Text></Field>
         )}
         {fin.field && <FinalField field={fin.field} onReset={() => dispatch({ type: "final", final: null })} />}
+        {stageNode}
         {scenes && (
           <SceneField
             value={scenes.value}
@@ -616,6 +691,8 @@ export function ImportWindow({ file, analysis: first, onClose }: ImportWindowPro
     return { props, visits, scene };
   })();
   const hasBlock = side.visits !== null;
+  const banners = importBanners(model, plan);
+  const scale = scaleLine(model, plan);
 
   return (
     <>
@@ -647,7 +724,16 @@ export function ImportWindow({ file, analysis: first, onClose }: ImportWindowPro
       >
         <div className="tb-simed-recimport">
           <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2 ou-stack--wrap">
-            {plan.devices.map((d) => (
+            {scale && (
+              <ScaleLine
+                dpr={session.dpr ?? analysis.dpr}
+                screen={scale.screen}
+                device={scale.device}
+                fits={scale.fits}
+                onDpr={(dpr) => dispatch({ type: "dpr", dpr })}
+              />
+            )}
+            {!scale && plan.devices.map((d) => (
               <div
                 key={`${d.name}:${d.parts.join(",")}`}
                 className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2"
@@ -664,6 +750,7 @@ export function ImportWindow({ file, analysis: first, onClose }: ImportWindowPro
               ))}
             </span>
           </div>
+          <Banners items={banners} />
           <div className="tb-simed-recimport__cols">
             <div className={gridClass}>
               <div className="tb-simed-recimport__list">
@@ -682,7 +769,7 @@ export function ImportWindow({ file, analysis: first, onClose }: ImportWindowPro
                 )}
                 <RowTree
                   rows={tree}
-                  selected={current?.key ?? ""}
+                  selected={part ? "" : current?.key ?? ""}
                   extra={extra}
                   collapsed={session.collapsed}
                   image={image}
@@ -700,6 +787,9 @@ export function ImportWindow({ file, analysis: first, onClose }: ImportWindowPro
                     dragged.current = chosen.includes(row) ? chosen.filter(movable) : [row];
                   }}
                   onResetOrder={() => dispatch({ type: "order", order: null, moved: [] })}
+                  parts={parts}
+                  selectedPart={part ? part.index : null}
+                  onPart={(i) => { setPartSel(i); setPicked(null); setTool(null); }}
                 />
               </div>
               <div className="tb-simed-recimport__frame">

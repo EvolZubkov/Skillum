@@ -4,7 +4,8 @@
  * Р14 (card 19.5): the analysis runs in the browser; the window «Разбор записи» shows only when it lasts longer than
  * 1 s, so a short recording does not flash it; «Отменить» or Esc stops it without a trace; a failure stays in the same
  * window with its reason. Also the images of the frames for the list and the middle of the window, read from the
- * archive as they are shown and dropped when the window closes.
+ * archive as they are shown and dropped when the window closes. Task Р17: on an import into a scenario the frames are
+ * compared with the scenes of the device of their screen (`./import-target`).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -17,6 +18,9 @@ import {
   type AnalysisProgress,
 } from "./analyse";
 import type { RecordingArchive } from "./archive";
+import { deviceFor, existingScenes, type ExistingOptions, type ImportTarget } from "./import-target";
+import { screenOf } from "./plan";
+import type { ExistingScene } from "./roles";
 import { windowDesc } from "./import-rows";
 import type { OpenedRecording } from "./use-recording-entry";
 
@@ -27,8 +31,8 @@ export type ImportPhase =
   | { kind: "parsing"; file: string; desc: string; progress: AnalysisProgress | null; shown: boolean }
   /** The analysis failed: the reason and the advice, in the same window. */
   | { kind: "failed"; file: string; desc: string; message: string; advice: string | null }
-  /** The import window. */
-  | { kind: "ready"; file: string; analysis: Analysis };
+  /** The import window; the scenario it imports into, or null for a new one. */
+  | { kind: "ready"; file: string; analysis: Analysis; target: ImportTarget | null };
 
 /** The advice after a lack of memory (card 19.5). */
 export const MEMORY_ADVICE = "Закройте другие вкладки браузера и откройте запись снова. Сценарий не изменился.";
@@ -52,6 +56,8 @@ export function failureText(e: unknown): { message: string; advice: string | nul
 export interface RecordingImportOptions {
   analyse?: (input: AnalyseInput) => Promise<Analysis>;
   delayMs?: number;
+  /** The decoder and the reader of the images of the scenes of the scenario. */
+  scenes?: ExistingOptions;
 }
 
 /**
@@ -59,17 +65,22 @@ export interface RecordingImportOptions {
  *
  * @param opened - The opened recording, or null.
  * @param onClosed - Forgets the opened recording: the way ended (cancelled, failed and closed, the window closed).
+ * @param target - The scenario of the editor as an import target, or null for a new scenario; read when a recording
+ *   opens.
  * @param options - The analysis and the delay of the window, for the tests.
  * @returns The phase and the actions.
  */
 export function useRecordingImport(
   opened: OpenedRecording | null,
   onClosed: () => void,
+  target: ImportTarget | null = null,
   options: RecordingImportOptions = {},
 ) {
   // The analysis and the delay are read when a recording opens: a new function on every render starts nothing anew.
   const opts = useRef(options);
   opts.current = options;
+  const into = useRef(target);
+  into.current = target;
   const [phase, setPhase] = useState<ImportPhase>({ kind: "idle" });
   const abort = useRef<AbortController | null>(null);
 
@@ -84,14 +95,28 @@ export function useRecordingImport(
     const timer = setTimeout(() => {
       setPhase((p) => (p.kind === "parsing" ? { ...p, shown: true } : p));
     }, opts.current.delayMs ?? PARSING_DIALOG_DELAY_MS);
-    analyse({
+    const goal = into.current;
+    const rec = opened.archive.description;
+    const dpr = rec.capture.dpr ?? 1;
+    const first = rec.frames[0];
+    const device = goal && first ? deviceFor(goal, screenOf(first.size, dpr)) : null;
+    const run = (existing?: ExistingScene[]) => analyse({
       archive: opened.archive,
       signal: ctl.signal,
+      existing,
       onProgress: (progress) => {
         setPhase((p) => (p.kind === "parsing" && !ctl.signal.aborted ? { ...p, progress } : p));
       },
-    }).then(
-      (analysis) => { if (!ctl.signal.aborted) setPhase({ kind: "ready", file, analysis }); },
+    });
+    // Without scenes to read the analysis starts at once; otherwise after their images are read.
+    const started = goal && device
+      ? existingScenes(goal, device, dpr, opts.current.scenes).then((existing) => {
+        if (ctl.signal.aborted) throw new AnalysisCancelled();
+        return run(existing);
+      })
+      : run();
+    started.then(
+      (analysis) => { if (!ctl.signal.aborted) setPhase({ kind: "ready", file, analysis, target: goal }); },
       (e: unknown) => {
         if (ctl.signal.aborted || e instanceof AnalysisCancelled) return;
         setPhase({ kind: "failed", file, desc, ...failureText(e) });

@@ -8,7 +8,8 @@
  * same menu. A double click or F2 renames a scene or an element in place. After a move a bar over the list says what
  * follows from the order and returns the order of the recording. Task Р16 (cards 19.11, 19.34, 19.36, 19.37): the tags
  * «сам · N с», «после паузы», «автодополнение», the row of a return made the final, the line of a pause of the
- * recording after the row it began on.
+ * recording after the row it began on. Task Р17 (cards 19.44, 19.46): the rows grouped under the parts of the
+ * recording, each part with the device its frames go into.
  */
 import { useState, type DragEvent, type MouseEvent } from "react";
 import { IconButton, Tag } from "@skillum/ui-kit";
@@ -39,6 +40,11 @@ export interface RowTreeProps {
   onDrop: (target: string, after: boolean) => void;
   onDragStart: (row: string) => void;
   onResetOrder: () => void;
+  /** The parts the rows are grouped under (task Р17, cards 19.44, 19.46), or null. */
+  parts?: readonly { index: number; title: string; meta: string; rows: readonly string[] }[] | null;
+  /** The selected part, or null. */
+  selectedPart?: number | null;
+  onPart?: (index: number) => void;
 }
 
 /** The marks of a row: the start, the final, the frame used in the scene, a moved row. */
@@ -241,16 +247,37 @@ export function RowTree(p: RowTreeProps) {
       )}
       <ul className="ou-tree ou-tree--guides ou-tree--compact" role="tree" aria-label="Кадры записи"
         aria-multiselectable="true">
-        {p.rows.map((r) => [node(r), ...r.pauses.map((t) => (
-          <li key={`${r.key}:${t}`} className="ou-tree__node is-leaf tb-simed-recpause" role="treeitem"
-            aria-selected={false}>
-            <div className="ou-tree__row">
-              <span className="ou-tree__toggle" aria-hidden="true" />
-              <span className="tb-simed-phead__ico"><Icon name="circle-pause" size={16} /></span>
-              <span className="ou-tree__label">{t}</span>
-            </div>
-          </li>
-        ))])}
+        {(p.parts ?? [null]).map((part) => {
+          const rows = part ? p.rows.filter((r) => part.rows.includes(r.key)) : p.rows;
+          const body = rows.map((r) => [node(r), ...r.pauses.map((t) => (
+            <li key={`${r.key}:${t}`} className="ou-tree__node is-leaf tb-simed-recpause" role="treeitem"
+              aria-selected={false}>
+              <div className="ou-tree__row">
+                <span className="ou-tree__toggle" aria-hidden="true" />
+                <span className="tb-simed-phead__ico"><Icon name="circle-pause" size={16} /></span>
+                <span className="ou-tree__label">{t}</span>
+              </div>
+            </li>
+          ))]);
+          if (!part) return body;
+          const sel = p.selectedPart === part.index;
+          return (
+            <li key={`part:${part.index}`} className={`ou-tree__node is-open${sel ? " is-selected" : ""}`}
+              role="treeitem" aria-selected={sel} aria-expanded>
+              <div className="ou-tree__row" data-key={`part:${part.index}`} onClick={() => p.onPart?.(part.index)}>
+                <span className="ou-tree__toggle" aria-hidden="true" />
+                <span className="tb-simed-phead__ico"><Icon name="monitor" size={16} /></span>
+                <span className="ou-tree__label">
+                  <span className="tb-simed-reclabel">
+                    <span>{part.title}</span>
+                    <span className="ou-text ou-text--caption ou-text--tone-muted">{part.meta}</span>
+                  </span>
+                </span>
+              </div>
+              <ul className="ou-tree__children" role="group">{body}</ul>
+            </li>
+          );
+        })}
       </ul>
     </>
   );

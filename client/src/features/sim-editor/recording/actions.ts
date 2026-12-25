@@ -21,6 +21,10 @@
  * - **Autocompletion** (decision 13, card 19.11): a region that appeared after the series outside the field place and
  *   is gone after the next click or key; a click into it chooses a value — no zone, a report line.
  *
+ * - **A zone of the scenario** (decision 6, card 19.42): on an import into a scenario a click on a scene of it whose
+ *   frame overlaps a zone of that scene by more than half is that zone — no new zone, only a milestone; the draft
+ *   carries the zone and its frame.
+ *
  * Rectangles are in pixels of the frame, also for owners that are fragments: stage И3 moves them to the fragment.
  */
 import {
@@ -33,7 +37,7 @@ import {
   type Pixels,
   type Rect,
 } from "./compare";
-import type { FrameRole, Roles, SceneRef } from "./roles";
+import type { ExistingScene, FrameRole, Roles, SceneRef, ScenarioZone } from "./roles";
 import type { RecClick, RecKey, RecText, Recording } from "./schema";
 import type { Passage, Visit } from "./visits";
 
@@ -84,6 +88,8 @@ export interface ZoneDraft {
   /** `image` — the boundary around the point; `button` — the typical button around it. */
   found: "image" | "button";
   clicks: ZoneClick[];
+  /** The zone of the scenario the clicks fell on (decision 6): no new zone is made; null — a zone of the import. */
+  scenario: ScenarioZone | null;
 }
 
 /** A key draft. */
@@ -155,6 +161,8 @@ export interface ActionsInput {
   pixels: (frame: number) => Promise<Pixels | null>;
   /** The scale of the frames; `capture.dpr` or what the author chose for a Wayland recording. */
   dpr: number;
+  /** The scenes of the scenario the recording goes into, with their zones. */
+  existing?: readonly ExistingScene[];
 }
 
 /**
@@ -311,9 +319,19 @@ async function zoneFor(
   if (rect) found = "image";
   else rect = buttonAround(e.x, e.y, input.dpr, frameSize(input.rec, v.frame));
   if (frag) rect = intersect(rect, frag.rect) ?? rect;
-  const same = zones.find((z) => sameOwner(z.owner, owner) && overlapShare(z.rect, rect!) > 0.5);
+  const own = scene.kind === "existing" && !frag
+    ? input.existing?.find((x) => x.key === scene.key)?.zones?.find((z) => overlapShare(z.rect, rect!) > 0.5)
+    : undefined;
+  if (own) {
+    const known = zones.find((z) => z.scenario?.id === own.id && sameOwner(z.owner, owner));
+    if (known) return known;
+    const zone: ZoneDraft = { index: zones.length, owner, rect: { ...own.rect }, found, clicks: [], scenario: own };
+    zones.push(zone);
+    return zone;
+  }
+  const same = zones.find((z) => !z.scenario && sameOwner(z.owner, owner) && overlapShare(z.rect, rect!) > 0.5);
   if (same) return same;
-  const zone: ZoneDraft = { index: zones.length, owner, rect, found, clicks: [] };
+  const zone: ZoneDraft = { index: zones.length, owner, rect, found, clicks: [], scenario: null };
   zones.push(zone);
   return zone;
 }

@@ -129,6 +129,19 @@ export interface ExistingScene {
   print: Fingerprint;
   /** Its image, for the edges of a dimmed window. */
   pixels: () => Promise<Pixels | null>;
+  /** Its zones, in pixels of its image (decision 6): a click on one of them gives no new zone. */
+  zones?: readonly ScenarioZone[];
+}
+
+/** A zone of a scene of the scenario. */
+export interface ScenarioZone {
+  id: string;
+  /** Its title, else its id. */
+  name: string;
+  /** Its bounds. */
+  rect: Rect;
+  /** The scene its reaction leads to without conditions, or null. */
+  goto: string | null;
 }
 
 /** The input of {@link assignRoles}. */
