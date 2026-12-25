@@ -9,7 +9,7 @@
 import type { Scenario } from "@shared/sim/contract";
 import type { ApplyResult } from "./import-apply";
 import type { ImportModel } from "./import-session";
-import { weight, type UploadState } from "./import-upload";
+import { uploadName, weight, type UploadState } from "./import-upload";
 import { plural, reportLines, type ImportPlan } from "./plan";
 
 /** A line of the report: the fact and, under it, what became of it. */
@@ -28,7 +28,7 @@ export interface ImportReport {
 export interface ImportReportInput {
   model: ImportModel;
   plan: ImportPlan;
-  upload: Pick<UploadState, "compression" | "refused">;
+  upload: Pick<UploadState, "compression" | "refused" | "names">;
   result: ApplyResult;
 }
 
@@ -57,8 +57,10 @@ export function importReport(input: ImportReportInput): ImportReport {
   const lines: ReportLine[] = [];
   let title: string;
   const made = `сцен ${c.scenes}, зон ${c.zones}`;
+  // The panoramas of the wheel series, when the import made any (task Р27).
+  const scrolls = c.scrolls ? `, прокручиваемых элементов ${c.scrolls}` : "";
   if (plan.into === "new") {
-    const parts = [`${made}, полей ${c.fields}, слоёв ${c.layers}, сочетаний ${c.keys}`];
+    const parts = [`${made}, полей ${c.fields}, слоёв ${c.layers}, сочетаний ${c.keys}${scrolls}`];
     const v = s.variants.find((x) => x.id === result.device);
     const finals = plan.final && plan.operation;
     if (v?.start) parts.push(finals ? "старт и финал" : "старт");
@@ -67,25 +69,27 @@ export function importReport(input: ImportReportInput): ImportReport {
     title = `Черновик собран: ${parts.join(", ")}`;
   } else if (c.devices > 0) {
     const v = s.variants.find((x) => x.id === result.device);
-    title = `Черновик собран на новом устройстве «${v?.title ?? result.device}»: ${made}, слоёв ${c.layers}`
+    title = `Черновик собран на новом устройстве «${v?.title ?? result.device}»: ${made}, слоёв ${c.layers}${scrolls}`
       + (route ? ` · ${route}` : "");
     const start = v?.scenes.find((x) => x.id === v.start);
     lines.push({ text: "Старт, финал и цель сценария — прежние",
       detail: start ? `у устройства своя стартовая сцена «${start.title ?? start.id}»` : undefined });
   } else {
-    title = `Запись добавлена в сценарий: ${made}, слоёв ${c.layers}${route ? ` · ${route}` : ""} · старт, финал `
-      + "и цель прежние";
+    title = `Запись добавлена в сценарий: ${made}, слоёв ${c.layers}${scrolls}${route ? ` · ${route}` : ""} · `
+      + "старт, финал и цель прежние";
   }
 
   for (const [frame, z] of [...upload.compression].sort((a, b) => a[0] - b[0])) {
     if (z.kind !== "lossy") continue;
     const lossless = z.lossless !== null ? " и в WebP без потерь" : "";
-    lines.push({ text: `Кадр ${frame} сжат с потерями`,
+    lines.push({ text: `${uploadName(upload, frame)} сжат с потерями`,
       detail: `PNG ${weight(z.png)} тяжелее 2 МБ${lossless} · загружен WebP качества ${Math.round(z.quality * 100)}, `
         + weight(z.size) });
   }
   for (const [frame, why] of [...upload.refused].sort((a, b) => a[0] - b[0])) {
-    lines.push({ text: `Кадр ${frame} не загружен`, detail: `${why} · его сцены не созданы` });
+    // A tile not stored leaves its panorama without an element (task Р27).
+    const what = upload.names?.has(frame) ? "панорама не создана" : "его сцены не созданы";
+    lines.push({ text: `${uploadName(upload, frame)} не загружен`, detail: `${why} · ${what}` });
   }
   const used = new Set(plan.scenes.map((x) => x.image));
   const candidates = [...model.analysis.roles.roles]

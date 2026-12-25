@@ -159,7 +159,10 @@ export interface PlannedElement {
   name: string;
   /** The frame of the fragment, or the index of the series. */
   source: number;
-  /** A layer that is a hidden element of a scene of the scenario: its id — no new element, no upload (task Р23). */
+  /**
+   * A layer that is a hidden element, or a series that is a scrolling element, of a scene of the scenario: its id — no
+   * new element, no upload (tasks Р23, Р27).
+   */
   existing?: string;
 }
 
@@ -364,7 +367,7 @@ export function buildPlan(input: PlanInput): ImportPlan {
   // A series with a gap or nothing moving in its area makes no panorama, so no element (task Р25, card 19.38).
   for (const s of roles.series.filter((x) => !x.gap && !x.still)) {
     elementRows.push({ row: `series:${s.index}`, kind: "scroll", source: s.index,
-      visit: firstVisit.get(s.frames[0] ?? s.start)! });
+      visit: firstVisit.get(s.frames[0] ?? s.start)!, ...(s.element ? { existing: s.element } : {}) });
   }
   elementRows.sort((a, b) => a.visit - b.visit);
   for (const e of elementRows) {
@@ -531,7 +534,7 @@ export function buildPlan(input: PlanInput): ImportPlan {
       addedFields,
       layers: elements.filter((e) => e.kind === "layer" && !e.existing).length,
       keys: keyBindings.size,
-      scrolls: elements.filter((e) => e.kind === "scroll").length,
+      scrolls: elements.filter((e) => e.kind === "scroll" && !e.existing).length,
       milestones: route ? route.steps.length : 0,
       times: times.length,
     },
@@ -805,8 +808,8 @@ export function summaryLines(plan: ImportPlan, folder: string): string[] {
     `сочетаний ${c.keys}`,
     ...(c.scrolls ? [`прокручиваемых элементов ${c.scrolls}`] : []),
   ];
-  // Only the images of new scenes and layers go to the gallery (card 19.42): none — no folder either.
-  const gallery = c.scenes + c.layers > 0 ? `кадры лягут в папку галереи „${folder}“`
+  // Only the images of new scenes, layers and panoramas go to the gallery (card 19.42): none — no folder either.
+  const gallery = c.scenes + c.layers + c.scrolls > 0 ? `кадры лягут в папку галереи „${folder}“`
     : "в галерею кадры не ложатся: ни один не использован в сцене";
   const lines = [`Будет создано: ${created.join(", ")} · ${gallery}`];
 

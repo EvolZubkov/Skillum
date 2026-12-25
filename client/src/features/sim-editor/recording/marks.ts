@@ -14,6 +14,8 @@
  * - **Field place** (card 19.15): the place found by the difference of frames, the right value unknown — «Поле из
  *   записи: проверьте место и задайте верное значение»; a place the author confirmed in the import window has no pin
  *   and leaves «задайте верное значение»; a field with a right value leaves «проверьте место»; both done — no mark.
+ *   A place typed over the list of a wheel series (stage И4, task Р27) stays on the scene, since a field cannot lie
+ *   inside a scroll, and its mark names the scrolling element it lies over until the place moves.
  * - **Pause** (decision 18, card 19.49): a transition on entry across a pause of the recording — «Переход после паузы
  *   записи: замените действием» until the entry reactions of the scene change.
  * - **No transition** (decision 18, card 19.42): the screen changed by itself on a scene of the scenario, and the
@@ -52,6 +54,8 @@ export interface FieldMark {
   pin: string | null;
   /** How the place was found. */
   note?: string;
+  /** The scrolling element the place lies over (task Р27): the place stays while the list under it moves. */
+  over?: string;
 }
 
 /** A transition on entry across a pause of the recording (card 19.49). */
@@ -112,6 +116,9 @@ export const MARK_TEXT = {
   field: "Поле из записи: проверьте место и задайте верное значение",
   fieldPlace: "Поле из записи: проверьте место",
   fieldValue: "Поле из записи: задайте верное значение",
+  fieldOver: (element: string, value: boolean) =>
+    `Поле из записи лежит на прокручиваемом элементе ${element}: проверьте место${value ? " и задайте верное значение"
+      : ""}`,
   pause: "Переход после паузы записи: замените действием",
   noTime: (seconds: number) => `Сцена сменилась сама через ${seconds} с: в сценарии перехода нет`,
 } as const;
@@ -288,7 +295,8 @@ export function readMarks(value: unknown): ImportMark[] {
     if (!str(r.device) || !str(r.scene)) return false;
     switch (r.kind) {
       case "zone": return str(r.zone) && typeof r.pin === "string";
-      case "field": return str(r.field) && (r.pin === null || typeof r.pin === "string");
+      case "field": return str(r.field) && (r.pin === null || typeof r.pin === "string")
+        && (r.over === undefined || str(r.over));
       case "pause": return typeof r.pin === "string";
       case "no-time": return typeof r.pin === "string" && typeof r.seconds === "number";
       case "leads": return str(r.zone) && str(r.text) && typeof r.pin === "string";
@@ -315,8 +323,8 @@ export function markIssues(s: Scenario, marks: readonly ImportMark[]): Validatio
         break;
       case "field": {
         const left = fieldLeft(s, m)!;
-        const message = left.place && left.value ? MARK_TEXT.field
-          : left.place ? MARK_TEXT.fieldPlace : MARK_TEXT.fieldValue;
+        const message = left.place && m.over ? MARK_TEXT.fieldOver(m.over, left.value)
+          : left.place && left.value ? MARK_TEXT.field : left.place ? MARK_TEXT.fieldPlace : MARK_TEXT.fieldValue;
         out.push({ level: "warning", message, where: { kind: "fieldPlace", device, scene, field: m.field } });
         break;
       }

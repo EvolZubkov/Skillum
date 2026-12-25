@@ -44,18 +44,22 @@ import { Icon } from "../window/icons";
 import { item, type MenuCommand, type PopupEntry } from "../window/menus";
 import { PopupMenu } from "../window/popup-menu";
 import { leftText, progressLine, reanalyse, stageLine, type Analysis } from "./analyse";
-import type { Difference, Rect } from "./compare";
+import type { Difference, Pixels, Rect } from "./compare";
 import type { ApplyInput } from "./import-apply";
 import { CompareView, FrameView, frameSide, type CompareSide } from "./import-center";
 import {
   fragmentChoice, fragmentCompare, fragmentFound, fragmentRect, fragmentView, placesOutside, uncutLine,
 } from "./import-fragment";
-import { seriesEditOf, seriesProblems, seriesSeed, seriesView } from "./import-scroll";
+import {
+  seriesEditOf, seriesProblems, seriesSeed, seriesSignature, seriesTiles, seriesView, tileKey, tileOf, tileRect,
+} from "./import-scroll";
 import { SeriesCenter, SeriesPanel, useSeriesPanorama } from "./import-scroll-view";
 import {
-  browserFrameCodec, cutPng, framesToUpload, keepCuts, prepareFrame, runUpload, startUpload, uploadDone,
+  browserFrameCodec, cutPng, dropStale, framesToUpload, keepCuts, prepareFrame, runUpload, startUpload, uploadDone,
   type UploadDeps, type UploadState,
 } from "./import-upload";
+import { stitchSeries as stitchPanorama } from "../media/stitch";
+import { tileName } from "../media/slice";
 import { UploadPanel, UploadProgress, uploadTags } from "./import-upload-view";
 import { storeMedia } from "../start/start-view";
 import { StitchDialog, type StitchEdits, type StitchSeed } from "../media/stitch-dialog";
@@ -269,6 +273,8 @@ export interface ImportWindowProps {
   uploadDeps?: Partial<Pick<UploadDeps, "prepare" | "store" | "timeoutMs">> & {
     /** The PNG of the cut of a fragment; by default the browser's canvas (task Р23). */
     cut?: (frame: number, rect: Rect) => Promise<Uint8Array | null>;
+    /** The PNG of a tile of the panorama of a series; by default stitched and cut in the browser (task Р27). */
+    tile?: (series: RecSeries, rect: Rect) => Promise<Uint8Array | null>;
   };
 }
 
@@ -332,6 +338,8 @@ export function ImportWindow(props: ImportWindowProps) {
   const [stitching, setStitching] = useState<number | null>(null);
   const stored = useRef<UploadState | null>(null);
   const halted = useRef(false);
+  // What the tiles stored by the attempt before were cut from, by series (task Р27).
+  const tileSigs = useRef(new Map<number, string>());
 
   // A change of a role or of the scale goes to the analysis again; the latest change wins. Another scale is another
   // screen: the frames are compared with the scenes of the device of that screen.
@@ -384,19 +392,57 @@ export function ImportWindow(props: ImportWindowProps) {
       const px = await analysis.pixels(f);
       return px ? cutPng(px, r) : null;
     });
-    const start = startUpload(framesToUpload(plan, order), keepCuts(stored.current, cuts));
+    // The panorama of each wheel series goes in the same batch, cut into tiles after the frames (task Р27).
+    const tiles: number[] = [];
+    const names = new Map<number, string>();
+    const sigs = new Map<number, string>();
+    for (const e of plan.elements) {
+      const s = e.kind === "scroll" && !e.existing ? analysis.roles.series[e.source] : undefined;
+      if (!s) continue;
+      sigs.set(s.index, seriesSignature(s));
+      seriesTiles(s).forEach((_, i) => {
+        tiles.push(tileKey(s.index, i));
+        names.set(tileKey(s.index, i), tileName(e.name, i));
+      });
+    }
+    const before = dropStale(keepCuts(stored.current, cuts), (k) => {
+      const t = tileOf(k);
+      return t !== null && sigs.get(t.series) !== tileSigs.current.get(t.series);
+    });
+    tileSigs.current = sigs;
+    const panoramas = new Map<number, Promise<Pixels | null>>();
+    const panorama = (s: RecSeries) => {
+      let got = panoramas.get(s.index);
+      if (!got) {
+        got = (async () => {
+          const px = await Promise.all(s.stitch.map(analysis.pixels));
+          if (px.some((x) => !x)) return null;
+          return stitchPanorama(px.map((x) => x!), s.area, s.axis, s.seams.map((x) => x.shift)).pixels;
+        })();
+        panoramas.set(s.index, got);
+      }
+      return got;
+    };
+    const tile = uploadDeps?.tile ?? (async (s: RecSeries, r: Rect) => {
+      const px = await panorama(s);
+      return px ? cutPng(px, r) : null;
+    });
+    const start = startUpload([...framesToUpload(plan, order), ...tiles], before, names);
     halted.current = false;
     setUpload(start);
     const byId = new Map(analysis.rec.frames.map((f) => [f.id, f]));
     const end = await runUpload(start, {
       read: async (f) => {
+        const t = tileOf(f);
+        const s = t ? analysis.roles.series[t.series] : undefined;
+        if (t && s) return tile(s, tileRect(s, seriesTiles(s)[t.tile]));
         const box = cuts.get(f);
         if (box) return cut(f, box);
         const r = byId.get(f);
         const got = r ? await analysis.archive.frame(r.file) : null;
         return got?.ok ? got.bytes : null;
       },
-      prepare: uploadDeps?.prepare ?? ((f, bytes) => prepareFrame(f, bytes, browserFrameCodec)),
+      prepare: uploadDeps?.prepare ?? ((f, bytes) => prepareFrame(f, bytes, browserFrameCodec, names.get(f))),
       store: uploadDeps?.store ?? ((f) => storeMedia(f)),
       timeoutMs: uploadDeps?.timeoutMs,
       cancelled: () => halted.current,

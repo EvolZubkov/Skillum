@@ -29,6 +29,10 @@
  * **A layer the scenario has** (stage И3, task Р23): a fragment over a scene of the scenario whose hidden element shows
  * the same picture at the same place is that element — the import makes no new one and uploads nothing.
  *
+ * **A scrolling element the scenario has** (stage И4, task Р27): a series that starts on a candidate of a scene of the
+ * scenario, whose scrolling element of the same axis covers most of the scrolled area, is that element — the import
+ * makes no panorama and uploads no tiles; the zones of the clicks inside the area lie in it.
+ *
  * Candidates and fragments belong only to scenes started earlier, of the same size; on an import into an existing
  * scenario also to the scenes of its device, passed in by the caller.
  *
@@ -133,6 +137,8 @@ export interface RecSeries {
   gap: boolean;
   /** Nothing moved inside the area the author set: the series makes no panorama until the area is fitted. */
   still: boolean;
+  /** The scrolling element of the scene of the scenario the series is (task Р27): no new element, no tiles. */
+  element?: string;
 }
 
 /** What the author did to a wheel series in the stitching window (task Р26, card 19.39), by frame. */
@@ -181,6 +187,38 @@ export interface ExistingScene {
   fields?: readonly ScenarioField[];
   /** Its hidden elements with an image: a fragment that shows the same is one of them (task Р23). */
   layers?: readonly ScenarioLayer[];
+  /** Its scrolling elements: a series on the scene whose area one of them covers is that element (task Р27). */
+  scrolls?: readonly ScenarioScroll[];
+}
+
+/** A scrolling element of a scene of the scenario (task Р27). */
+export interface ScenarioScroll {
+  id: string;
+  axis: ScrollAxis;
+  /** Its frame, in pixels of the frames. */
+  rect: Rect;
+}
+
+/** The share of the smaller of the frame and the area they must share for a series to be the element (task Р27). */
+const SCROLL_COVER = 0.5;
+
+/**
+ * The scrolling element of the scenario a series is (task Р27): one of the same axis whose frame shares at least half
+ * of the smaller of the two with the area of the series.
+ *
+ * @param scrolls - The scrolling elements of the scene.
+ * @param s - The series.
+ * @returns Its id, or undefined.
+ */
+export function scrollOfScenario(scrolls: readonly ScenarioScroll[], s: Pick<RecSeries, "axis" | "area">):
+  string | undefined {
+  const a = s.area;
+  return scrolls.find((e) => {
+    const r = e.rect;
+    const w = Math.min(a.x + a.w, r.x + r.w) - Math.max(a.x, r.x);
+    const h = Math.min(a.y + a.h, r.y + r.h) - Math.max(a.y, r.y);
+    return e.axis === s.axis && w > 0 && h > 0 && w * h >= SCROLL_COVER * Math.min(a.w * a.h, r.w * r.h);
+  })?.id;
 }
 
 /** A hidden element of a scene of the scenario. */
@@ -332,6 +370,14 @@ export async function assignRoles(input: RolesInput): Promise<Roles> {
     if (v.first) roles.set(v.frame, await withLayer(v.frame, await roleOf(v)));
     const scene = sceneOfRole(roles.get(v.frame));
     visitScene.push(scene ?? (v.index > 0 ? visitScene[v.index - 1] : null));
+  }
+  // A series that starts on a scene of the scenario may be its scrolling element (task Р27).
+  for (const s of series) {
+    const r = roles.get(s.start);
+    if (r?.kind !== "candidate" || r.scene.kind !== "existing") continue;
+    const key = r.scene.key;
+    const id = scrollOfScenario((input.existing ?? []).find((e) => e.key === key)?.scrolls ?? [], s);
+    if (id) s.element = id;
   }
   chooseImages(rec, scenes);
   for (const s of scenes) {

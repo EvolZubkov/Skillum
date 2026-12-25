@@ -11,6 +11,9 @@
  *   a heavier one is compressed to lossless WebP; still heavier — to WebP with losses, quality 90 and lower by 5 down
  *   to 70: «сжат с потерями». A frame that does not fit even at 70, or is wider or taller than 3840 px, is not
  *   uploaded, and the import goes on without its scenes.
+ * - **Tiles** (stage И4, task Р27): the panorama of each wheel series is cut into tiles that go in the same batch,
+ *   after the frames, under keys below zero and named after the element («Элемент 001 · 1»); tiles stored by an
+ *   attempt before for another stitch of their series are cut and sent again.
  * - **A failure of the server** (card 19.48). The upload stops at the frame, the scenario stays as it was; «Повторить»
  *   goes on from it, the frames already stored are not sent again.
  *
@@ -76,9 +79,12 @@ const LIMIT = megabytes(MAX_IMAGE_BYTES).replace(",0", "");
  * @param frame - The number of the frame: the file is «Кадр N».
  * @param bytes - Its PNG.
  * @param codec - The decoder and the encoder.
+ * @param name - The name of the file without extension, when it is not a frame: a tile (task Р27).
  * @returns The file to store, or why it is not uploaded.
  */
-export async function prepareFrame(frame: number, bytes: Uint8Array, codec: FrameCodec): Promise<PreparedFrame> {
+export async function prepareFrame(
+  frame: number, bytes: Uint8Array, codec: FrameCodec, name = `Кадр ${frame}`,
+): Promise<PreparedFrame> {
   let image: DecodedImage;
   try {
     image = await codec.decode(bytes);
@@ -90,7 +96,6 @@ export async function prepareFrame(frame: number, bytes: Uint8Array, codec: Fram
     if (w > MAX_IMAGE_SIDE) return { ok: false, reason: `Шире ${MAX_IMAGE_SIDE} px` };
     if (h > MAX_IMAGE_SIDE) return { ok: false, reason: `Выше ${MAX_IMAGE_SIDE} px` };
     const png = bytes.length;
-    const name = `Кадр ${frame}`;
     const webp = (blob: Blob) => new File([blob], `${name}.webp`, { type: "image/webp" });
     if (png <= MAX_IMAGE_BYTES) {
       return { ok: true, file: new File([bytes as BlobPart], `${name}.png`, { type: "image/png" }), w, h,
@@ -153,6 +158,26 @@ export function keepCuts(before: UploadState | null, cuts: ReadonlyMap<number, R
 }
 
 /**
+ * The state of an attempt before without the tiles of the series whose stitch changed since (task Р27).
+ *
+ * @param before - The state of the attempt before, if any.
+ * @param stale - Whether the tile under a key is of another stitch now.
+ * @returns The state to go on from.
+ */
+export function dropStale(before: UploadState | null, stale: (key: number) => boolean): UploadState | null {
+  if (!before) return null;
+  const keys = [...before.stored.keys()].filter(stale);
+  if (!keys.length) return before;
+  const stored = new Map(before.stored);
+  const compression = new Map(before.compression);
+  for (const k of keys) {
+    stored.delete(k);
+    compression.delete(k);
+  }
+  return { ...before, stored, compression };
+}
+
+/**
  * The cut of a fragment as a PNG (task Р23): the pixels of its frame copied out, as the dialog of a fragment does.
  *
  * @param px - The pixels of the frame.
@@ -180,16 +205,30 @@ export interface UploadState {
   error: { frame: number; text: string } | null;
   /** The frame on its way. */
   current: number | null;
+  /** The names of what is not a frame — the tiles of the panoramas (task Р27); a frame is «Кадр N». */
+  names?: ReadonlyMap<number, string>;
 }
+
+/**
+ * How the upload names a key: a tile by its name, a frame «Кадр N».
+ *
+ * @param s - The upload.
+ * @param key - The key.
+ * @returns The name.
+ */
+export const uploadName = (s: Pick<UploadState, "names">, key: number): string => s.names?.get(key) ?? `Кадр ${key}`;
 
 /**
  * The state of an upload that begins, the frames stored before kept.
  *
  * @param frames - The frames to upload.
  * @param before - The state of the attempt before, if any.
+ * @param names - The names of the tiles among them (task Р27).
  * @returns The state.
  */
-export function startUpload(frames: readonly number[], before: UploadState | null = null): UploadState {
+export function startUpload(
+  frames: readonly number[], before: UploadState | null = null, names?: ReadonlyMap<number, string>,
+): UploadState {
   const stored = new Map<number, StoredFrame>();
   const compression = new Map<number, Compression>();
   const status = new Map<number, FrameStatus>();
@@ -204,7 +243,8 @@ export function startUpload(frames: readonly number[], before: UploadState | nul
       status.set(f, "waiting");
     }
   }
-  return { frames, status, stored, compression, refused: new Map(), error: null, current: null };
+  return { frames, status, stored, compression, refused: new Map(), error: null, current: null,
+    ...(names?.size ? { names } : {}) };
 }
 
 /** How the frames are read, prepared and stored. */
@@ -303,9 +343,10 @@ export function uploadLine(s: UploadState): { text: string; pct: number; lossy: 
   const lossy = [...s.compression.values()].filter((c) => c.kind === "lossy").length;
   const pct = total ? Math.round((done / total) * 100) : 100;
   if (s.error) {
-    return { text: `Загрузка остановлена: ${done} из ${total} · Кадр ${s.error.frame} не загружен`, pct, lossy };
+    return { text: `Загрузка остановлена: ${done} из ${total} · ${uploadName(s, s.error.frame)} не загружен`, pct,
+      lossy };
   }
-  const now = s.current !== null ? ` · Кадр ${s.current}` : "";
+  const now = s.current !== null ? ` · ${uploadName(s, s.current)}` : "";
   return { text: `Загрузка кадров: ${done} из ${total}${now}`, pct, lossy };
 }
 

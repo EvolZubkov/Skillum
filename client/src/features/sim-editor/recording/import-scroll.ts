@@ -11,7 +11,12 @@
  *   so, and the series makes no scrolling element.
  * - **The properties**: the head «Запись › Элемент», the role with the frames it is on, the field «Прокручиваемая
  *   область» with where the found one came from, «Серия прокрутки» — the wheel, the scene, the frames.
+ * - **The panorama in the scenario** (task Р27): its length, the tiles it is cut into within the image limits, their
+ *   keys in the upload of the import beside the frames, and where each frame of the stitch stands in it — the start of
+ *   the element and the zones of the clicks inside the area are measured by it.
  */
+import { MAX_IMAGE_SIDE } from "@shared/sim/limits";
+import { tileSpans } from "../document/scroll-objects";
 import type { Rect } from "./compare";
 import type { ImportModel, ImportSession } from "./import-session";
 import { clock, plural, type ImportPlan } from "./plan";
@@ -250,4 +255,81 @@ export function seriesEditOf(e: StitchEdits, series: RecSeries): { edit: SeriesE
     edit: plain ? null : { order, off, manual: { ...e.manual }, pinned: e.pinned.map(Number) },
     rect: found ? null : a,
   };
+}
+
+/**
+ * The length of the panorama of a series along its axis (task Р27): the area and every shift after it.
+ *
+ * @param s - The series.
+ * @returns Pixels.
+ */
+export function panoramaLength(s: Pick<RecSeries, "axis" | "area" | "seams">): number {
+  return (s.axis === "y" ? s.area.h : s.area.w) + s.seams.reduce((sum, x) => sum + x.shift, 0);
+}
+
+/**
+ * The tiles the panorama of a series is cut into (task Р27): as a pasted long image is, within the image limits.
+ *
+ * @param s - The series.
+ * @returns The start and the length of each tile along the axis.
+ */
+export function seriesTiles(s: Pick<RecSeries, "axis" | "area" | "seams">): { from: number; length: number }[] {
+  return tileSpans(panoramaLength(s), MAX_IMAGE_SIDE);
+}
+
+/**
+ * The rectangle of a tile in the panorama.
+ *
+ * @param s - The series.
+ * @param span - The tile.
+ * @returns The rectangle, panorama pixels.
+ */
+export function tileRect(s: Pick<RecSeries, "axis" | "area">, span: { from: number; length: number }): Rect {
+  return s.axis === "y" ? { x: 0, y: span.from, w: s.area.w, h: span.length }
+    : { x: span.from, y: 0, w: span.length, h: s.area.h };
+}
+
+/** The tiles of a series in an upload stand under keys no frame has: below zero (task Р27). */
+const TILES_PER_SERIES = 1000;
+
+/**
+ * The key of a tile in the upload of an import.
+ *
+ * @param series - The index of the series.
+ * @param tile - The tile, from 0.
+ * @returns A negative key.
+ */
+export const tileKey = (series: number, tile: number): number => -(series * TILES_PER_SERIES + tile + 1);
+
+/**
+ * The tile a key of the upload names.
+ *
+ * @param key - The key.
+ * @returns The series and the tile, or null for a frame.
+ */
+export function tileOf(key: number): { series: number; tile: number } | null {
+  if (key >= 0) return null;
+  const n = -key - 1;
+  return { series: Math.floor(n / TILES_PER_SERIES), tile: n % TILES_PER_SERIES };
+}
+
+/**
+ * What the tiles of a series depend on (task Р27): tiles stored by an attempt before with another one are cut again.
+ *
+ * @param s - The series.
+ * @returns A string.
+ */
+export const seriesSignature = (s: RecSeries): string =>
+  JSON.stringify([s.stitch, s.area, s.axis, s.seams.map((x) => x.shift)]);
+
+/**
+ * Where a frame of a series stands in its panorama along the axis (task Р27): the shifts before it in the stitch.
+ *
+ * @param s - The series.
+ * @param frame - The frame.
+ * @returns Pixels, or null for a frame out of the stitch.
+ */
+export function offsetOf(s: Pick<RecSeries, "stitch" | "seams">, frame: number): number | null {
+  const i = s.stitch.indexOf(frame);
+  return i < 0 ? null : s.seams.slice(0, i).reduce((sum, x) => sum + x.shift, 0);
 }

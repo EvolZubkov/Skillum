@@ -20,7 +20,7 @@ import { BACKGROUND_ELEMENT_ID } from "../document/commands";
 import { decodeInBrowser, type FrameDecoder } from "./analyse";
 import { fingerprint, type Pixels } from "./compare";
 import type { ExistingDevice, ExistingScenario } from "./plan";
-import type { ExistingScene, ScenarioField, ScenarioLayer, ScenarioZone } from "./roles";
+import type { ExistingScene, ScenarioField, ScenarioLayer, ScenarioScroll, ScenarioZone } from "./roles";
 
 /** The scenario a recording is imported into. */
 export interface ImportTarget {
@@ -213,7 +213,10 @@ export async function existingScenes(
       })());
       layers.push({ id: e.id, rect: scale({ x: e.x, y: e.y, w, h }), pixels });
     }
-    out.push({ key: scene.id, print: fingerprint(got), pixels: async () => got, zones, fields, layers });
+    // Its scrolling elements: a series over one of them is that element (task Р27).
+    const scrolls: ScenarioScroll[] = (scene.elements ?? []).flatMap((e) => (e.scroll && e.w !== undefined
+      && e.h !== undefined ? [{ id: e.id, axis: e.scroll, rect: scale({ x: e.x, y: e.y, w: e.w, h: e.h }) }] : []));
+    out.push({ key: scene.id, print: fingerprint(got), pixels: async () => got, zones, fields, layers, scrolls });
   }
   return out;
 }

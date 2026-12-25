@@ -22,6 +22,7 @@ import { layerFields, nameField, sceneSelect, treeRows, type RowView } from "../
 import { firstRow, initialSession, planOf, sessionReducer, type ImportModel } from "../import-session";
 import { existingScenes, importTarget, newScenarioDevices } from "../import-target";
 import { framesToUpload } from "../import-upload";
+import { seriesTiles, tileKey, tileRect } from "../import-scroll";
 import { confirmMark, markIssues, readMarks, type ImportMark } from "../marks";
 import { NameBook } from "../names";
 import { summaryLines, type ImportPlan } from "../plan";
@@ -38,7 +39,7 @@ async function sample(name: string) {
   return o.archive;
 }
 
-/** Imports a recording: every frame of the plan stored. */
+/** Imports a recording: every frame of the plan stored, and the tiles of its panoramas (task Р27). */
 function importOf(a: Analysis, model: ImportModel, s0: Scenario, file: string) {
   const session = sessionReducer(initialSession(firstRow(model)), { type: "stage", stage: "st2" });
   const plan: ImportPlan = planOf(model, session);
@@ -47,6 +48,12 @@ function importOf(a: Analysis, model: ImportModel, s0: Scenario, file: string) {
   const stored = new Map<number, StoredFrame>(
     framesToUpload(plan, order).map((f) => [f, { file: `/api/media/f${f}`, ...size.get(f)! }]),
   );
+  for (const e of plan.elements) {
+    const s = e.kind === "scroll" && !e.existing ? a.roles.series[e.source] : undefined;
+    if (!s) continue;
+    seriesTiles(s).forEach((span, i) => stored.set(tileKey(s.index, i), { file: `/api/media/t${i}`,
+      ...tileRect(s, span) }));
+  }
   const r: ApplyResult = applyImport(s0, { model, session, plan, stored, file });
   return { plan, r };
 }
@@ -90,7 +97,8 @@ describe("отчёт над холстом", () => {
       refused: new Map([[9, "Шире 3840 px"]]),
     };
     const rep = importReport({ model, plan, upload, result: r });
-    expect(rep.title).toBe("Черновик собран: сцен 4, зон 5, полей 1, слоёв 2, сочетаний 1, старт и финал, цель, "
+    expect(rep.title).toBe("Черновик собран: сцен 4, зон 5, полей 1, слоёв 2, сочетаний 1, прокручиваемых элементов 1, "
+      + "старт и финал, цель, "
       + "маршрут «Записанный проход» из 8 вех");
     expect(rep.lines.slice(0, 3)).toEqual([
       { text: "Кадр 2 сжат с потерями",
@@ -126,7 +134,8 @@ describe("отчёт над холстом", () => {
     const model: ImportModel = { analysis: a, names: new NameBook(), target };
     const { plan, r } = importOf(a, model, s0, "main.skrec");
     expect(importReport({ model, plan, upload: NO_UPLOAD, result: r }).title).toBe("Запись добавлена в сценарий: "
-      + "сцен 3, зон 5, слоёв 2 · маршрут «Записанный проход» из 9 вех · старт, финал и цель прежние");
+      + "сцен 3, зон 5, слоёв 2, прокручиваемых элементов 1 · маршрут «Записанный проход» из 9 вех · старт, финал и "
+      + "цель прежние");
     const leads = r.marks.find((m) => m.kind === "leads")!;
     const text = "Маршрут «Записанный проход»: после вехи 1 «Входящие» запись ведёт на «Сцена 001», "
       + "зона — на «Входящие»";
@@ -151,7 +160,7 @@ describe("отчёт над холстом", () => {
     const target = importTarget(s0)!;
     const byFile = new Map(first.a.rec.frames.map((f) => [`/api/media/f${f.id}`, f.file]));
     // The image of a layer is the cut of its frame, as the window uploads it (stage И3).
-    const layers = new Map(s0.variants[0].scenes.flatMap((x) => (x.elements ?? []).slice(1))
+    const layers = new Map(s0.variants[0].scenes.flatMap((x) => (x.elements ?? []).slice(1)).filter((e) => e.media)
       .map((e) => [s0.media.find((m) => m.id === e.media)!.file, { x: e.x, y: e.y, w: e.w!, h: e.h! }]));
     const read = async (url: string) => {
       const got = await archive.frame(byFile.get(url)!);

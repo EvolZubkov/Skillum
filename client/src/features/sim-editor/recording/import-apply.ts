@@ -12,13 +12,21 @@
  *   another size does (card 12.12); the zones and places follow it. The scenes of a part with another density are
  *   brought to the scale of the device. A new scenario loses the empty devices that got nothing.
  * - **Scenes** (decisions 11, 16): a scene per new scene of the plan, named as there, its frame as the background; on
- *   an import into a scenario at the end of the chosen stage. Until stage И4 a scrolled list is not made.
+ *   an import into a scenario at the end of the chosen stage.
  * - **Layers** (stage И3, task Р23; cards 19.24, 19.29, 19.43): a fragment is a hidden element on the scene it opened
  *   over, its image the cut of its frame («Кадр 5 · меню»), its id after its name — «Элемент 002» is `element-002`,
  *   since an id is Latin; a fragment that is a hidden element of the scenario already is that element. The click that
  *   opened it gets «Показать», a zone on it that closed it «Скрыть», a zone on it that led to another scene «Скрыть»
  *   and the transition — the visibility of an element lasts the whole run. A key pressed on it (Esc) is a key of the
  *   scene with the branch «если элемент виден» and «Скрыть». Zones and places of fields on it carry `element`.
+ * - **Scrolling elements** (stage И4, task Р27; card 19.38): a wheel series that stitches is a scrolling element on the
+ *   scene its start frame shows, its frame the scrolled area, its tiles the panorama cut within the image limits and
+ *   stored with the frames («Элемент 001 · 1» in the folder of the recording), its `start` where the start frame stands
+ *   in the panorama; the frames of the series make no scenes. A series that is a scrolling element of the scenario is
+ *   that element. A zone of a click inside the area on a frame of the stitch lies in the element, `in`, in panorama
+ *   coordinates: where its frame stands plus its place in the area. A field place there stays on the scene, since a
+ *   field cannot lie inside a scroll, and its draft mark says it lies over the list. On a device of another scale the
+ *   panorama is not made.
  * - **Zones** (decisions 5, 15): a zone per draft kept, «Клик N» after its first click, the reaction «Перейти» to the
  *   scene of the next visit, «Показать» or «Скрыть» of a layer; clicks of one zone that led to different scenes take
  *   the transition of the last one, the pass went on from it. A click left outside the fitted frame of its zone is a
@@ -53,6 +61,7 @@ import { BACKGROUND_ELEMENT_ID } from "../document/commands";
 import { allSceneIds, maxSerial, nextMediaId, suffixedId } from "../document/ids";
 import { numberedTitle } from "../document/stages";
 import { fitFrame } from "../media/replace";
+import { tileName } from "../media/slice";
 import { buttonAround, type Outcome } from "./actions";
 import type { Rect } from "./compare";
 import { placeSurface } from "./import-fragment";
@@ -63,7 +72,8 @@ import { placeHow } from "./import-rows";
 import { fieldKey, rowOf, zoneKey, type ImportModel, type SessionEditsState } from "./import-session";
 import { enterPin, placePin, reactionPin, zonePin, type ImportMark } from "./marks";
 import { clock, type ImportPlan, type PlannedDevice } from "./plan";
-import type { SceneRef } from "./roles";
+import { offsetOf, seriesTiles, tileKey } from "./import-scroll";
+import type { RecSeries, SceneRef } from "./roles";
 
 /** A frame stored in the media library. */
 export interface StoredFrame {
@@ -94,6 +104,8 @@ export interface ApplyCounts {
   fields: number;
   /** Layers made: hidden elements of the fragments, those of the scenario not counted. */
   layers: number;
+  /** Scrolling elements made, those of the scenario not counted (task Р27). */
+  scrolls: number;
   keys: number;
   milestones: number;
   /** Devices made. */
@@ -187,6 +199,7 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
   const folderId = `folder-${maxSerial(folders.map((f) => f.id), "folder-") + 1}`;
   const rootFolders = new Set(folders.filter((f) => f.parent === undefined).map((f) => f.title));
   const folderTitle = numberedTitle(rec.name, rootFolders);
+  // `frame` orders the folder: a tile stands after the frame its series starts on (task Р27).
   const added: { frame: number; item: Scenario["media"][number] }[] = [];
   const mediaOf = new Map<number, string>();
   const issued: string[] = [];
@@ -250,7 +263,8 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
     return x2 - x1 >= 1 && y2 - y1 >= 1 ? { x: x1, y: y1, w: x2 - x1, h: y2 - y1 } : null;
   };
 
-  const counts: ApplyCounts = { scenes: 0, zones: 0, fields: 0, layers: 0, keys: 0, milestones: 0, devices: 0 };
+  const counts: ApplyCounts = { scenes: 0, zones: 0, fields: 0, layers: 0, scrolls: 0, keys: 0, milestones: 0,
+    devices: 0 };
   // Scenes: those of the plan; then the layers on them.
   let serial = Math.max(input.serial ?? 0, maxSerial(allSceneIds(s), "scene-"));
   const made = new Map<string, { device: string; id: string; scene: Scene }>();
@@ -310,6 +324,14 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
   const layerOf = new Map<number, Owner & { element: string }>();
   const elementIds = new Set([...s.variants.flatMap((v) => v.scenes), ...[...made.values()].map((m) => m.scene)]
     .flatMap((x) => (x.elements ?? []).map((e) => e.id)));
+  /** The id of a new element of a row: after its name, «Элемент 002» is `element-002`, since an id is Latin. */
+  const elementId = (row: string): string => {
+    const n = templateNumber("element", model.names.name("element", row));
+    const base = `element-${String(n ?? elementIds.size + 1).padStart(3, "0")}`;
+    const id = elementIds.has(base) ? suffixedId(base, elementIds) : base;
+    elementIds.add(id);
+    return id;
+  };
   for (const e of plan.elements) {
     const r = e.kind === "layer" ? roles.roles.get(e.source) : undefined;
     if (r?.kind !== "fragment") continue;
@@ -324,15 +346,79 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
     const word = r.found.window === "menu" ? "меню" : "окно";
     const mediaId = rect ? imageOf(e.source, `Кадр ${e.source} · ${word}`) : null;
     if (!rect || !mediaId) continue;
-    const n = templateNumber("element", model.names.name("element", e.row));
-    const base = `element-${String(n ?? elementIds.size + 1).padStart(3, "0")}`;
-    const id = elementIds.has(base) ? suffixedId(base, elementIds) : base;
-    elementIds.add(id);
+    const id = elementId(e.row);
     const sc = editable(at);
     sc.elements = [...(sc.elements ?? []), { id, media: mediaId, ...rect, hidden: true }];
     layerOf.set(e.source, { ...at, element: id });
     counts.layers += 1;
   }
+
+  // Scrolling elements: one per wheel series, on the scene its start frame shows (task Р27).
+  const scrollOf: { scene: string; element: string; frame: Rect; series: RecSeries }[] = [];
+  for (const e of plan.elements) {
+    const sr = e.kind === "scroll" ? roles.series[e.source] : undefined;
+    const startVisit = sr ? firstVisit.get(sr.start) : undefined;
+    if (!sr || startVisit === undefined) continue;
+    const at = sceneOfRef(plan.visitScene[startVisit]);
+    if (!at) continue;
+    if (e.existing) {
+      const el = editable(at).elements?.find((x) => x.id === e.existing);
+      if (el?.w !== undefined && el.h !== undefined) {
+        scrollOf.push({ scene: at.id, element: el.id, frame: { x: el.x, y: el.y, w: el.w, h: el.h }, series: sr });
+      }
+      continue;
+    }
+    const p = placementOf(passage.visits[startVisit].part);
+    // The tiles are the pixels of the recording: on a device of another scale they would not fit the frame.
+    const rect = p && p.k === 1 ? onScene(sr.area, p) : null;
+    const spans = seriesTiles(sr);
+    const files = spans.map((_, i) => stored.get(tileKey(sr.index, i)));
+    if (!rect || rect.w !== sr.area.w || rect.h !== sr.area.h || files.some((f) => !f)) continue;
+    const tiles = files.map((f, i) => {
+      const id = nextMediaId(s, issued);
+      issued.push(id);
+      added.push({ frame: sr.start + (i + 1) / (spans.length + 1),
+        item: { id, title: tileName(e.name, i), folder: folderId, file: f!.file, w: f!.w, h: f!.h } });
+      return id;
+    });
+    const id = elementId(e.row);
+    const start = offsetOf(sr, sr.start) ?? 0;
+    const sc = editable(at);
+    sc.elements = [...(sc.elements ?? []), { id, scroll: sr.axis, tiles, ...rect, ...(start ? { start } : {}) }];
+    scrollOf.push({ scene: at.id, element: id, frame: rect, series: sr });
+    counts.scrolls += 1;
+  }
+  /** The scrolling element of a scene whose frame holds the centre of a rectangle of the scene. */
+  const scrollAt = (scene: string, r: Rect) => {
+    const cx = r.x + r.w / 2;
+    const cy = r.y + r.h / 2;
+    return scrollOf.find((x) => x.scene === scene && cx >= x.frame.x && cy >= x.frame.y
+      && cx < x.frame.x + x.frame.w && cy < x.frame.y + x.frame.h) ?? null;
+  };
+  /**
+   * A rectangle of a scene inside the area of a series on a frame of its stitch: the zone lies in the scrolling
+   * element, in panorama coordinates (task Р27); null — it stays on the scene.
+   */
+  const inScroll = (scene: string, visit: number, r: Rect): { in: string; rect: Rect } | null => {
+    const frame = passage.visits[visit]?.frame;
+    const x = scrollAt(scene, r);
+    const off = x && frame !== undefined ? offsetOf(x.series, frame) : null;
+    if (x && off !== null) {
+      const f = x.frame;
+      const left = Math.max(r.x, f.x);
+      const top = Math.max(r.y, f.y);
+      const w = Math.min(r.x + r.w, f.x + f.w) - left;
+      const h = Math.min(r.y + r.h, f.y + f.h) - top;
+      const along = x.series.axis === "y";
+      return { in: x.element, rect: { x: left - f.x + (along ? 0 : off), y: top - f.y + (along ? off : 0), w, h } };
+    }
+    return null;
+  };
+  /** The shape of a zone of a scene: in a scrolling element when it lies in its area (task Р27). */
+  const shapeOf = (at: Owner, visit: number, r: Rect): Rect & { in?: string } => {
+    const got = at.element ? null : inScroll(at.id, visit, r);
+    return got ? { ...got.rect, in: got.in } : r;
+  };
   /** The scene a zone, a key or a place lies on: its scene, or the scene of its fragment with the element. */
   const ownerScene = (scene: SceneRef, fragment: number | null): Owner | null =>
     fragment !== null ? layerOf.get(fragment) ?? null : sceneOfRef(scene);
@@ -426,7 +512,7 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
     const to = targets[targets.length - 1];
     const last = led[led.length - 1];
     const id = nextZone();
-    const zone: Zone = { id, title: `Клик ${clickNo.get(lead.event) ?? 1}`, ...rect,
+    const zone: Zone = { id, title: `Клик ${clickNo.get(lead.event) ?? 1}`, ...shapeOf(at, lead.visit, rect),
       ...(lead.action !== "click" ? { action: lead.action } : {}), ...(at.element ? { element: at.element } : {}),
       ...react(last.outcome, last.visit, at) };
     addZone(at, zone);
@@ -445,7 +531,7 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
       const size = passage.parts[passage.visits[c.visit].part].size;
       const r = onScene(buttonAround(e.x, e.y, dpr, size), p);
       if (!r) continue;
-      const own2: Zone = { id: nextZone(), title: `Клик ${clickNo.get(c.event) ?? 1}`, ...r,
+      const own2: Zone = { id: nextZone(), title: `Клик ${clickNo.get(c.event) ?? 1}`, ...shapeOf(at, c.visit, r),
         ...(c.action !== "click" ? { action: c.action } : {}), ...(at.element ? { element: at.element } : {}),
         ...react(c.outcome, c.visit, at) };
       addZone(at, own2);
@@ -516,10 +602,14 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
     sc.fields = [...(sc.fields ?? []), place];
     fieldOf.set(f.index, { scene: at.id, field: def });
     const checked = session.rects.has(key) || session.confirmed.has(key);
-    if (!checked || d.value === null) {
-      const pin = checked ? null : placePin(place);
-      const note = `место найдено ${placeHow(model, f.index)}`;
-      marks.push({ kind: "field", device: at.device, scene: at.id, field: def.id, pin, note });
+    // A place over the list of a series stays on the scene: its mark says so until it moves (task Р27).
+    const over = at.element ? undefined : scrollAt(at.id, rect)?.element;
+    if (!checked || d.value === null || over) {
+      const pin = checked && !over ? null : placePin(place);
+      const note = `место найдено ${placeHow(model, f.index)}`
+        + (over ? `, лежит на прокручиваемом элементе ${over} — список под ним прокрутится, а поле останется` : "");
+      marks.push({ kind: "field", device: at.device, scene: at.id, field: def.id, pin, note,
+        ...(over ? { over } : {}) });
     }
   }
   // A text typed into a field of the scenario: that field, its place and right value as they are (Р20).
@@ -543,7 +633,7 @@ export function applyImport(s: Scenario, input: ApplyInput): ApplyResult {
     if (a.kind === "zone") {
       const titles = new Set((sc.zones ?? []).map((z) => z.title ?? ""));
       do addedZoneNo += 1; while (titles.has(`Зона ${addedZoneNo}`));
-      addZone(at, { id: nextZone(), title: `Зона ${addedZoneNo}`, ...rect,
+      addZone(at, { id: nextZone(), title: `Зона ${addedZoneNo}`, ...shapeOf(at, a.visit, rect),
         ...(at.element ? { element: at.element } : {}) });
     } else {
       addedNo += 1;

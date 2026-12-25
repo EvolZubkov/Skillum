@@ -296,6 +296,7 @@ describe("загрузка кадров", () => {
     let fail = true;
     const ready: ImportReady[] = [];
     const cuts: [number, Rect][] = [];
+    const tiles: [number, Rect][] = [];
     render(
       <ImportWindow
         file="main.skrec"
@@ -304,8 +305,9 @@ describe("загрузка кадров", () => {
         onClose={() => {}}
         onImport={(r) => ready.push(r)}
         uploadDeps={{
-          prepare: async (f) => ({ ok: true, file: new File(["x"], `Кадр ${f}.png`), w: 480, h: 300,
-            compression: { kind: "none", png: 1 } }),
+          // A tile of the panorama of the wheel series (task Р27) is 440 × 260, the frames 480 × 300.
+          prepare: async (f) => ({ ok: true, file: new File(["x"], `Кадр ${f}.png`), w: f < 0 ? 440 : 480,
+            h: f < 0 ? 260 : 300, compression: { kind: "none", png: 1 } }),
           store: async (file) => {
             if (file.name === "Кадр 5.png" && fail) { fail = false; throw new Error("HTTP 502"); }
             return `/api/media/f${/\d+/.exec(file.name)![0]}`;
@@ -314,21 +316,28 @@ describe("загрузка кадров", () => {
             cuts.push([f, rect]);
             return new Uint8Array([f]);
           },
+          tile: async (s, rect) => {
+            tiles.push([s.index, rect]);
+            return new Uint8Array([9]);
+          },
         }}
       />,
     );
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Импортировать" })); });
-    expect(await screen.findByText("Загрузка остановлена: 2 из 6 · Кадр 5 не загружен")).toBeTruthy();
+    expect(await screen.findByText("Загрузка остановлена: 2 из 7 · Кадр 5 не загружен")).toBeTruthy();
     expect(screen.getAllByText("не загружен").length).toBeGreaterThan(0);
     expect(screen.getAllByText("загружен").length).toBeGreaterThanOrEqual(2);
     expect(ready).toHaveLength(0);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Повторить" })); });
     await waitFor(() => expect(ready).toHaveLength(1));
-    expect([...ready[0].stored.keys()]).toEqual([1, 2, 5, 6, 8, 9]);
+    // The panorama goes after the frames, as one tile.
+    expect([...ready[0].stored.keys()]).toEqual([1, 2, 5, 6, 8, 9, -1]);
+    expect(tiles).toEqual([[0, { x: 0, y: 0, w: 440, h: 260 }]]);
     // The fragments go as the cuts of their frames; the cut that failed is cut again on «Повторить».
     expect(cuts).toEqual([[5, { x: 10, y: 32, w: 260, h: 100 }], [5, { x: 10, y: 32, w: 260, h: 100 }],
       [8, { x: 140, y: 90, w: 200, h: 120 }]]);
     const r = applyImport(s0, ready[0]);
     expect(errorsOf(r.scenario)).toEqual([]);
+    expect(r.counts.scrolls).toBe(1);
   });
 });
