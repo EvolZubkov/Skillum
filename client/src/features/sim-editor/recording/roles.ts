@@ -22,6 +22,9 @@
  *    share, inside it is new content: a window drawn inside the page (decision 3, card 19.29).
  * 8. **Новая сцена** otherwise.
  *
+ * A fragment keeps the frame the analysis found beside the one the author fitted (stage И3, task Р21): the found one is
+ * searched against the screen the fragment opened over, whether the author chose the role or not.
+ *
  * Candidates and fragments belong only to scenes started earlier, of the same size; on an import into an existing
  * scenario also to the scenes of its device, passed in by the caller.
  *
@@ -55,9 +58,23 @@ export type SceneRef = { kind: "new"; index: number } | { kind: "existing"; key:
 
 /**
  * Where the frame of a fragment comes from (card 19.29): the recorder's window, the dimming, a closed boundary inside a
- * difference almost the whole frame, the whole difference, or the centre of the frame when nothing differs.
+ * difference almost the whole frame, that whole difference when no boundary is found (`wide`), the box of a smaller
+ * difference, or the centre of the frame when nothing differs; `author` — the author fitted it (task Р21).
  */
-export type FragmentSource = "window" | "dim" | "boundary" | "difference" | "center" | "author";
+export type FragmentSource = "window" | "dim" | "boundary" | "wide" | "difference" | "center" | "author";
+
+/**
+ * The frame of a fragment the analysis found, kept beside the one the author fitted: «Вернуть найденную рамку» puts it
+ * back, the line under the numbers says where it came from (task Р21, cards 19.24, 19.29, 19.43).
+ */
+export interface FoundFrame {
+  rect: Rect;
+  source: Exclude<FragmentSource, "author">;
+  /** The kind of the recorder's window (`menu`, `popup`, `dialog`), by `window`. */
+  window?: string;
+  /** The number of regions of the difference, by `difference`; 0 — many. */
+  regions?: number;
+}
 
 /** A difference covering at least this share of the frame is «almost the whole frame» (card 19.29). */
 const WIDE_DIFFERENCE = 0.5;
@@ -69,7 +86,7 @@ export type FrameRole =
   /** The frame is another shot of an earlier scene; `difference` is from the scene's frame it is closest to. */
   | { kind: "candidate"; scene: SceneRef; difference: Difference; obscured: boolean }
   /** A part of the frame is a layer over an earlier scene. */
-  | { kind: "fragment"; scene: SceneRef; rect: Rect; source: FragmentSource }
+  | { kind: "fragment"; scene: SceneRef; rect: Rect; source: FragmentSource; found: FoundFrame }
   /** The frame is part of the wheel series `series` of {@link Roles.series}. */
   | { kind: "scroll"; series: number }
   /** The frame does not go into the scenario. */
@@ -270,11 +287,20 @@ export async function assignRoles(input: RolesInput): Promise<Roles> {
       const d = difference(behind.print, print);
       return { kind: "candidate", scene: ref, difference: d, obscured: frame.obscured.length > 0 };
     }
-    if (c.rect) return { kind: "fragment", scene: ref, rect: { ...c.rect }, source: "author" };
-    const [scenePx, own] = await Promise.all([behind.pixels(), input.pixels(v.frame)]);
-    if (!scenePx || !own) return null;
-    const found = fragmentRect(frame, { print: behind.print, pixels: scenePx }, own);
-    return { kind: "fragment", scene: ref, rect: found.rect, source: found.source };
+    // The screen the fragment opened over, when it is of that scene: the rules find the frame against it too, so the
+    // found frame is the same whether the author chose the role or not.
+    const prev = previousScreen(v);
+    const over = prev && prev.print && JSON.stringify(prev.scene) === JSON.stringify(ref)
+      ? { print: prev.print, pixels: prev.pixels } : behind;
+    const [scenePx, own] = await Promise.all([over.pixels(), input.pixels(v.frame)]);
+    if (!scenePx || !own) {
+      return c.rect ? { kind: "fragment", scene: ref, rect: { ...c.rect }, source: "author",
+        found: { rect: { ...c.rect }, source: "center" } } : null;
+    }
+    const found = fragmentRect(frame, { print: over.print!, pixels: scenePx }, own);
+    // The frame the author fitted stands; the found one stays beside it for «Вернуть найденную рамку».
+    if (c.rect) return { kind: "fragment", scene: ref, rect: { ...c.rect }, source: "author", found };
+    return { kind: "fragment", scene: ref, rect: { ...found.rect }, source: found.source, found };
   }
 
   /** The role of a frame at its first visit. */
@@ -308,7 +334,10 @@ export async function assignRoles(input: RolesInput): Promise<Roles> {
     }
     if (before && before.print) {
       const win = windowFragment(frame, before.print, print);
-      if (win) return { kind: "fragment", scene: before.scene, rect: win, source: "window" };
+      if (win) {
+        const found: FoundFrame = { rect: { ...win.rect }, source: "window", window: win.kind };
+        return { kind: "fragment", scene: before.scene, rect: { ...win.rect }, source: "window", found };
+      }
     }
 
     const samples: SceneSample<SceneRef>[] = [];
@@ -329,7 +358,8 @@ export async function assignRoles(input: RolesInput): Promise<Roles> {
         const behind = await before.pixels();
         const own = await input.pixels(v.frame);
         const rect = behind && own ? refineDimmed(behind, own, dim.box, dim.k) : dim.box;
-        return { kind: "fragment", scene: before.scene, rect, source: "dim" };
+        const found: FoundFrame = { rect: { ...rect }, source: "dim" };
+        return { kind: "fragment", scene: before.scene, rect, source: "dim", found };
       }
     }
     return newScene(frame);
@@ -447,9 +477,9 @@ async function scrollSeries(
  * @param frame - The frame.
  * @param behind - The fingerprint of the screen before it.
  * @param print - The fingerprint of the frame.
- * @returns The window rectangle, or null.
+ * @returns The window rectangle and its kind, or null.
  */
-function windowFragment(frame: RecFrame, behind: Fingerprint, print: Fingerprint): Rect | null {
+function windowFragment(frame: RecFrame, behind: Fingerprint, print: Fingerprint): { rect: Rect; kind: string } | null {
   if (!sameSize(behind, print)) return null;
   const inside = frame.windows.filter(
     (w) =>
@@ -468,7 +498,7 @@ function windowFragment(frame: RecFrame, behind: Fingerprint, print: Fingerprint
   for (const w of [...inside].sort((a, b) => b.rect.w * b.rect.h - a.rect.w * a.rect.h)) {
     const grown = { x: w.rect.x - CELL, y: w.rect.y - CELL, w: w.rect.w + 2 * CELL, h: w.rect.h + 2 * CELL };
     const out = d.many ? Infinity : d.regions.filter((r) => !within(r, grown)).reduce((s, r) => s + r.w * r.h, 0);
-    if (out <= OUTSIDE_SLACK * frame.size.w * frame.size.h) return { ...w.rect };
+    if (out <= OUTSIDE_SLACK * frame.size.w * frame.size.h) return { rect: { ...w.rect }, kind: w.kind };
   }
   return null;
 }
@@ -570,16 +600,16 @@ function lineShare(a: number, b: number, test: (p: number) => boolean): number {
  * @param frame - The frame.
  * @param scene - The image of the scene the fragment goes on, its fingerprint and pixels.
  * @param own - The pixels of the frame.
- * @returns The rectangle and where it came from.
+ * @returns The rectangle, where it came from and what tells more of it.
  */
 export function fragmentRect(
   frame: RecFrame,
   scene: { print: Fingerprint; pixels: Pixels },
   own: Pixels,
-): { rect: Rect; source: FragmentSource } {
+): FoundFrame {
   const print = fingerprint(own);
   const win = windowFragment(frame, scene.print, print);
-  if (win) return { rect: win, source: "window" };
+  if (win) return { rect: win.rect, source: "window", window: win.kind };
   if (sameSize(scene.print, print)) {
     const dim = dimmedWindow(scene.print, print);
     if (dim) return { rect: refineDimmed(scene.pixels, own, dim.box, dim.k), source: "dim" };
@@ -589,8 +619,9 @@ export function fragmentRect(
       const mid = { x: Math.round(b.x + b.w / 2), y: Math.round(b.y + b.h / 2) };
       const edge = boundaryAround(own, mid.x, mid.y, { w: b.w - 1, h: b.h - 1 });
       if (edge) return { rect: edge, source: "boundary" };
+      return { rect: { ...b }, source: "wide" };
     }
-    if (d.bounds) return { rect: d.bounds, source: "difference" };
+    if (d.bounds) return { rect: { ...d.bounds }, source: "difference", regions: d.many ? 0 : d.regions.length };
   }
   const w = Math.round(own.width / 2);
   const h = Math.round(own.height / 2);

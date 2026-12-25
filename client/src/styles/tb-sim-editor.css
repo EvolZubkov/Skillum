@@ -301,6 +301,9 @@ tr.tb-simed-drop-after > td { box-shadow: inset 0 -2px 0 var(--ou-accent-default
 .tb-simed-recedit .tb-simed-handle { cursor: nwse-resize; touch-action: none; }
 .tb-simed-recedit .tb-simed-canvas.is-drawing, .tb-simed-recedit .tb-simed-canvas.is-drawing * { cursor: crosshair; }
 .tb-simed-recimg { user-select: none; -webkit-user-drag: none; }
+/* Р21: the frame of a fragment on the whole frame and beside its scene — dragged by its body and its handles. */
+.tb-simed-recwin.tb-simed-recfrag { z-index: auto; cursor: move; touch-action: none; }
+.tb-simed-recfrag > .tb-simed-handle { cursor: nwse-resize; touch-action: none; }
 /* A draft zone from a click and a place of a draft field: the guess of the importer, until the author fits it. */
 .tb-simed-zone--draft { --tb-zc: var(--ou-warning-default); border-style: dashed; }
 .tb-simed-field--draft { border-style: dashed; border-color: var(--ou-warning-default); background: color-mix(in srgb, var(--ou-warning-default) 10%, transparent); }

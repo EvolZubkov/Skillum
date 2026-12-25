@@ -72,6 +72,7 @@ describe("assignRoles", () => {
       scene: { kind: "new", index: 1 },
       rect: menu,
       source: "window",
+      found: { rect: menu, source: "window", window: "menu" },
     });
     expect(r.visitScene[2]).toEqual({ kind: "new", index: 1 });
   });
@@ -94,7 +95,8 @@ describe("assignRoles", () => {
   it("окно внутри страницы по затемнению — фрагмент с рамкой точно по краю окна", async () => {
     const win = { x: 103, y: 77, w: 150, h: 90 };
     const r = await rolesOf([{ id: 1, px: desk }, { id: 2, px: form }, { id: 3, px: dimmedWith(form, win, 0.5) }]);
-    expect(r.roles.get(3)).toEqual({ kind: "fragment", scene: { kind: "new", index: 1 }, rect: win, source: "dim" });
+    expect(r.roles.get(3)).toEqual({ kind: "fragment", scene: { kind: "new", index: 1 }, rect: win, source: "dim",
+      found: { rect: win, source: "dim" } });
   });
 
   it("чужое окно поверх — кандидат сцены предыдущего кадра, хоть и отличается сильно", async () => {
@@ -200,12 +202,14 @@ describe("fragmentRect", () => {
     expect(fragmentRect(frame({ windows: [{ kind: "menu", rect: menu }] }), scene, withMenu)).toEqual({
       rect: menu,
       source: "window",
+      window: "menu",
     });
     const win = { x: 103, y: 77, w: 150, h: 90 };
     expect(fragmentRect(frame(), scene, dimmedWith(form, win, 0.6))).toEqual({ rect: win, source: "dim" });
     expect(fragmentRect(frame(), scene, withMenu)).toEqual({
       rect: { x: 56, y: 56, w: 128, h: 96 },
       source: "difference",
+      regions: 1,
     });
     expect(fragmentRect(frame(), scene, form)).toEqual({ rect: { x: 100, y: 75, w: 200, h: 150 }, source: "center" });
   });
@@ -220,7 +224,7 @@ describe("fragmentRect", () => {
     });
     expect(fragmentRect(frame(), scene, page)).toEqual({
       rect: { x: 0, y: 0, w: SCREEN.w, h: SCREEN.h },
-      source: "difference",
+      source: "wide",
     });
   });
 });

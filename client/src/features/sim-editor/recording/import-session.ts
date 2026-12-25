@@ -74,6 +74,8 @@ export interface SessionEditsState {
   dpr: number | null;
   /** The stage new scenes go to on an import into a scenario (card 19.42); null — the default. */
   stage: string | null;
+  /** Fragments whose cut the author cancelled with «Полный кадр», by frame (task Р21, card 19.25). */
+  uncut: ReadonlySet<number>;
 }
 
 /** What the author did in the window. */
@@ -117,6 +119,8 @@ export type SessionAction =
   | { type: "part"; part: number; choice: PartChoice | null }
   | { type: "dpr"; dpr: number | null }
   | { type: "stage"; stage: string | null }
+  /** «Вырезка | Полный кадр» of a fragment (card 19.25): `cut` false cancels the cut, true cuts again. */
+  | { type: "cut"; frame: number; cut: boolean }
   | { type: "undo" };
 
 /** The model of the window: the analysis it shows and the book of names, made once per window. */
@@ -160,7 +164,7 @@ export function initialSession(selected: string): ImportSession {
   return {
     own: new Map(), choices: new Map(), images: new Map(), order: null, moved: new Set(),
     rects: new Map(), confirmed: new Set(), removed: new Set(), added: [], final: null,
-    parts: new Map(), dpr: null, stage: null,
+    parts: new Map(), dpr: null, stage: null, uncut: new Set(),
     selected, extra: [], anchor: selected, visit: null, collapsed: new Set(), undo: [],
   };
 }
@@ -170,7 +174,7 @@ function editsOf(s: ImportSession): SessionEditsState {
   return {
     own: s.own, choices: s.choices, images: s.images, order: s.order, moved: s.moved,
     rects: s.rects, confirmed: s.confirmed, removed: s.removed, added: s.added, final: s.final,
-    parts: s.parts, dpr: s.dpr, stage: s.stage,
+    parts: s.parts, dpr: s.dpr, stage: s.stage, uncut: s.uncut,
   };
 }
 
@@ -278,6 +282,13 @@ export function sessionReducer(s: ImportSession, a: SessionAction): ImportSessio
       return s.dpr === a.dpr ? s : edited(s, { dpr: a.dpr });
     case "stage":
       return s.stage === a.stage ? s : edited(s, { stage: a.stage });
+    case "cut": {
+      if (s.uncut.has(a.frame) !== a.cut) return s;
+      const uncut = new Set(s.uncut);
+      if (a.cut) uncut.delete(a.frame);
+      else uncut.add(a.frame);
+      return edited(s, { uncut });
+    }
     case "undo": {
       const last = s.undo[s.undo.length - 1];
       if (!last) return s;
@@ -538,6 +549,8 @@ export interface SessionEdits {
   /** Whether the author set the scale, the stage of new scenes. */
   dpr: boolean;
   stage: boolean;
+  /** Fragments whose cut is cancelled. */
+  uncut: number;
 }
 
 /**
@@ -562,6 +575,7 @@ export function sessionEdits(s: SessionEditsState): SessionEdits {
     parts: s.parts.size,
     dpr: s.dpr !== null,
     stage: s.stage !== null,
+    uncut: s.uncut.size,
   };
 }
 
@@ -569,7 +583,7 @@ export function sessionEdits(s: SessionEditsState): SessionEdits {
 const editCount = (e: SessionEdits) =>
   e.sceneNames.length + e.elementNames.length + e.roles.length + e.images.length + (e.order ? 1 : 0)
   + e.zoneRects + e.fieldRects + e.removed + e.addedZones + e.addedFields + (e.final ? 1 : 0)
-  + e.parts + (e.dpr ? 1 : 0) + (e.stage ? 1 : 0);
+  + e.parts + (e.dpr ? 1 : 0) + (e.stage ? 1 : 0) + e.uncut;
 
 /** Whether the session has edits. */
 export const hasEdits = (e: SessionEdits) => editCount(e) > 0;
@@ -595,7 +609,8 @@ export function closeText(e: SessionEdits): string {
                       : e.addedFields ? "добавленное поле"
                         : e.final ? "финал"
                           : e.parts ? "устройство части"
-                            : e.dpr ? "масштаб экрана" : "этап новых сцен";
+                            : e.dpr ? "масштаб экрана"
+                              : e.stage ? "этап новых сцен" : "отменённая вырезка фрагмента";
     return `Правки в окне пропадут: ${one}.`;
   }
   // Several edits are counted as the summary counts: «названия сцен 2», the word of many whatever the count.
@@ -615,6 +630,7 @@ export function closeText(e: SessionEdits): string {
   add(e.parts, "устройства частей");
   if (e.dpr) parts.push("масштаб экрана");
   if (e.stage) parts.push("этап новых сцен");
+  add(e.uncut, "отменённые вырезки фрагментов");
   return `Правки в окне пропадут: ${parts.join(", ")}.`;
 }
 

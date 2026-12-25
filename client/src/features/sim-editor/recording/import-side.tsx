@@ -14,6 +14,8 @@
  *   or a place the author drew — its frame in numbers and the way back to the found one, what the recording says of it,
  *   «Границы верны» / «Место верно» or «Удалить». Of a row: «Как пришёл» of a visit that came by itself or after a
  *   pause, «Финал» with the way back to the rule, «Сделать финалом» under the events of a visit (cards 19.33–19.37).
+ * - **A fragment** (stage И3, task Р21, cards 19.24, 19.29, 19.43): «Рамка фрагмента» right under the role — its
+ *   numbers, where it was found and «Вернуть найденную рамку»; «Сравнить со сценой» under the scene.
  */
 import type { ReactNode } from "react";
 import { Button, IconButton, Select, Tag, Text } from "@skillum/ui-kit";
@@ -307,8 +309,8 @@ function KeyValues({ rows }: { rows: { label: string; value: string }[] }) {
   );
 }
 
-/** The frame of a zone or a place in numbers, the line of where it came from and the way back to it. */
-function RectField(p: {
+/** The frame of a zone, a place or a fragment in numbers, the line of where it came from and the way back to it. */
+export function RectField(p: {
   label: string;
   rect: Rect;
   found?: string;
@@ -338,6 +340,23 @@ function RectField(p: {
         )}
       </div>
     </Field>
+  );
+}
+
+/**
+ * «Сравнить со сценой» of a fragment (card 19.28): pressed — the image of the scene beside the frame.
+ *
+ * @param p - Whether the comparison is on and the switch.
+ * @returns The button.
+ */
+export function CompareButton(p: { on: boolean; onToggle: () => void }) {
+  return (
+    <div className="ou-stack ou-stack--row">
+      <Button variant="secondary" size="s" leadingIcon={<Icon name="columns-2" />} aria-pressed={p.on}
+        onClick={p.onToggle}>
+        Сравнить со сценой
+      </Button>
+    </div>
   );
 }
 

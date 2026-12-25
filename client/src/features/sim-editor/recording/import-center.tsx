@@ -8,11 +8,17 @@
  * - **A candidate to replace** beside the frame used in its scene: the areas where they differ outlined on both. Over
  *   the pair the switch of the loupe (Z): while it is on, the loupe follows the pointer on one frame and stands at the
  *   same point of the other, the wheel changes its enlargement from ×2 to ×8.
+ * - **A fragment beside its scene** (stage И3, task Р21, card 19.28): the same pair, the frame of the fragment on both;
+ *   dragging it or its handles on either side moves it on both.
  */
-import { useState, type CSSProperties, type MouseEvent, type WheelEvent } from "react";
-import { IconButton, Text } from "@skillum/ui-kit";
+import {
+  useState, type CSSProperties, type MouseEvent, type PointerEvent as ReactPointerEvent, type WheelEvent,
+} from "react";
+import { IconButton, Tag, Text } from "@skillum/ui-kit";
 import { Icon } from "../window/icons";
 import type { Rect } from "./compare";
+import { HANDLES, dragRect } from "./import-frame";
+import { clampRect } from "./import-places";
 import type { RecFrame } from "./schema";
 import { clock } from "./plan";
 
@@ -24,11 +30,11 @@ export const LOUPE_MIN = 2;
 export const LOUPE_MAX = 8;
 
 /** The style of a rectangle in frame pixels, as a share of the frame. */
-const boxStyle = (r: Rect, f: RecFrame): CSSProperties => ({
-  left: `${(r.x / f.size.w) * 100}%`,
-  top: `${(r.y / f.size.h) * 100}%`,
-  width: `${(r.w / f.size.w) * 100}%`,
-  height: `${(r.h / f.size.h) * 100}%`,
+const boxStyle = (r: Rect, s: { w: number; h: number }): CSSProperties => ({
+  left: `${(r.x / s.w) * 100}%`,
+  top: `${(r.y / s.h) * 100}%`,
+  width: `${(r.w / s.w) * 100}%`,
+  height: `${(r.h / s.h) * 100}%`,
 });
 
 /** Props of {@link FrameView}. */
@@ -54,31 +60,45 @@ export function FrameView({ frame, url, dim, alt }: FrameViewProps) {
   );
 }
 
+/** One side of a comparison: a frame of the recording or the image of a scene of the scenario. */
+export interface CompareSide {
+  /** What it shows, for `data-frame`: the frame number, or the scene. */
+  id: string;
+  size: { w: number; h: number };
+  url: string | undefined;
+  /** The line under it: «Кадр 6 · 0:05 · в сцене». */
+  caption: string;
+  alt: string;
+}
+
 /** Props of {@link CompareView}. */
 export interface CompareViewProps {
-  /** The frame used in the scene. */
-  image: RecFrame;
-  /** The selected candidate. */
-  frame: RecFrame;
-  url: (frame: number) => string | undefined;
+  /** The image of the scene. */
+  left: CompareSide;
+  /** The selected frame. */
+  right: CompareSide;
   /** The areas where they differ. */
   rects: readonly Rect[];
-  /** «Отличается одна область 120 × 32 px». */
-  note: string;
+  /** The lines over the pair. */
+  notes: readonly string[];
   /** The loupe: on, and its enlargement. */
   loupe: { on: boolean; k: number };
   onLoupe: (loupe: { on: boolean; k: number }) => void;
+  /** The frame of a fragment, on both and dragged on either (card 19.28); absent — a candidate. */
+  fragment?: { rect: Rect; onRect: (r: Rect) => void };
 }
 
 /**
- * A candidate beside the frame used in its scene (card 19.21).
+ * A frame beside the image of its scene: a candidate (card 19.21), a fragment (card 19.28).
  *
- * @param p - The two frames, their difference and the loupe.
+ * @param p - The two images, their difference and the loupe.
  * @returns The comparison.
  */
 export function CompareView(p: CompareViewProps) {
   const [point, setPoint] = useState<{ fx: number; fy: number; w: number; h: number } | null>(null);
-  const ar = p.image.size.w / p.image.size.h;
+  const [drag, setDrag] = useState<{ handle: number | null; from: { x: number; y: number }; now: Rect } | null>(null);
+  const size = p.right.size;
+  const ar = p.left.size.w / p.left.size.h;
   const move = (e: MouseEvent<HTMLDivElement>) => {
     if (!p.loupe.on) return;
     const b = e.currentTarget.getBoundingClientRect();
@@ -91,7 +111,34 @@ export function CompareView(p: CompareViewProps) {
     const k = Math.min(LOUPE_MAX, Math.max(LOUPE_MIN, p.loupe.k + (e.deltaY < 0 ? 1 : -1)));
     if (k !== p.loupe.k) p.onLoupe({ ...p.loupe, k });
   };
-  const lens = (f: RecFrame) => {
+  /** A point of the pointer in frame pixels, by the canvas it is over. */
+  const at = (e: { clientX: number; clientY: number; currentTarget: Element }) => {
+    const canvas = e.currentTarget.closest(".tb-simed-canvas");
+    const b = canvas?.getBoundingClientRect();
+    if (!b || !b.width || !b.height) return { x: 0, y: 0 };
+    return { x: ((e.clientX - b.left) / b.width) * size.w, y: ((e.clientY - b.top) / b.height) * size.h };
+  };
+  const start = (e: ReactPointerEvent<HTMLElement>, handle: number | null) => {
+    if (e.button !== 0 || !p.fragment) return;
+    e.stopPropagation();
+    e.preventDefault();
+    try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch { /* jsdom has no capture */ }
+    setDrag({ handle, from: at(e), now: p.fragment.rect });
+  };
+  const dragTo = (e: ReactPointerEvent<HTMLElement>) => {
+    if (!drag || !p.fragment) return;
+    const now = at(e);
+    const r = dragRect(p.fragment.rect, drag.handle, now.x - drag.from.x, now.y - drag.from.y);
+    setDrag({ ...drag, now: clampRect(r, size) });
+  };
+  const end = () => {
+    if (!drag || !p.fragment) return;
+    setDrag(null);
+    const r = drag.now;
+    const o = p.fragment.rect;
+    if (r.x !== o.x || r.y !== o.y || r.w !== o.w || r.h !== o.h) p.fragment.onRect(r);
+  };
+  const lens = (s: CompareSide) => {
     if (!p.loupe.on || !point) return null;
     const { fx, fy, w, h } = point;
     const k = p.loupe.k;
@@ -102,7 +149,7 @@ export function CompareView(p: CompareViewProps) {
     const top = y + 24 + LENS > h ? y - 24 - LENS : y + 24;
     const style: CSSProperties = {
       left, top,
-      backgroundImage: p.url(f.id) ? `url("${p.url(f.id)}")` : undefined,
+      backgroundImage: s.url ? `url("${s.url}")` : undefined,
       backgroundSize: `${w * k}px ${h * k}px`,
       backgroundPosition: `${LENS / 2 - x * k}px ${LENS / 2 - y * k}px`,
     };
@@ -112,33 +159,51 @@ export function CompareView(p: CompareViewProps) {
       </div>
     );
   };
-  const one = (f: RecFrame, label: string) => (
+  const frag = p.fragment ? (drag?.now ?? p.fragment.rect) : null;
+  const one = (s: CompareSide) => (
     <div className="ou-stack ou-stack--gap-1">
       <div
         className="tb-simed-canvas"
         style={{ "--tb-rec-ar": String(ar) } as CSSProperties}
-        data-frame={f.id}
+        data-frame={s.id}
         onMouseMove={move}
         onMouseLeave={() => setPoint(null)}
         onWheel={wheel}
       >
-        {p.url(f.id) && <img className="tb-simed-recimg" src={p.url(f.id)} alt={`Кадр ${f.id}`} />}
+        {s.url && <img className="tb-simed-recimg" src={s.url} alt={s.alt} draggable={false} />}
         {p.rects.map((r) => (
           <div key={`${r.x}:${r.y}:${r.w}:${r.h}`} className="tb-simed-recwin tb-simed-recwin--diff"
-            style={boxStyle(r, f)} />
+            style={boxStyle(r, size)} />
         ))}
-        {lens(f)}
+        {frag && (
+          <div className="tb-simed-recwin tb-simed-recfrag" style={boxStyle(frag, size)} title="Рамка фрагмента"
+            data-place="fragment" onPointerDown={(e) => start(e, null)} onPointerMove={dragTo} onPointerUp={end}
+            onPointerCancel={() => setDrag(null)}>
+            {HANDLES.map(([hx, hy], i) => (
+              <span
+                key={i}
+                className={`tb-simed-handle${hx === 0.5 || hy === 0.5 ? " tb-simed-handle--mid" : ""}`}
+                style={{ left: `${hx * 100}%`, top: `${hy * 100}%` }}
+                data-handle={i}
+                onPointerDown={(e) => start(e, i)}
+                onPointerMove={dragTo}
+                onPointerUp={end}
+              />
+            ))}
+            <span className="tb-simed-zone__tag tb-simed-recwin__tag--below">
+              <Tag size="s" tone="info">{`фрагмент · ${frag.w} × ${frag.h}`}</Tag>
+            </span>
+          </div>
+        )}
+        {lens(s)}
       </div>
-      <Text variant="body-s" tone="muted">{`Кадр ${f.id} · ${clock(f.t)} · ${label}`}</Text>
+      <Text variant="body-s" tone="muted">{s.caption}</Text>
     </div>
   );
   return (
     <>
       <div className="ou-stack ou-stack--gap-0">
-        <Text variant="body-s" tone="muted">{p.note}</Text>
-        <Text variant="body-s" tone="muted">
-          {`Пока не использован в сцене, в ней остаётся кадр ${p.image.id}; кадр ${p.frame.id} в сценарий не попадёт`}
-        </Text>
+        {p.notes.map((n) => <Text key={n} variant="body-s" tone="muted">{n}</Text>)}
       </div>
       <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
         <IconButton
@@ -156,9 +221,22 @@ export function CompareView(p: CompareViewProps) {
         </Text>
       </div>
       <div className="tb-simed-reccompare">
-        {one(p.image, "в сцене")}
-        {one(p.frame, "кандидат")}
+        {one(p.left)}
+        {one(p.right)}
       </div>
     </>
   );
+}
+
+/**
+ * A frame of the recording as one side of a comparison.
+ *
+ * @param f - The frame.
+ * @param url - Its address.
+ * @param label - «в сцене», «кандидат», «фрагмент».
+ * @returns The side.
+ */
+export function frameSide(f: RecFrame, url: string | undefined, label: string): CompareSide {
+  const caption = `Кадр ${f.id} · ${clock(f.t)} · ${label}`;
+  return { id: String(f.id), size: f.size, url, caption, alt: `Кадр ${f.id}` };
 }

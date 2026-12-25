@@ -12,6 +12,10 @@
  * - **«Добавить»** over the frame: «Зона» (R) and «Поле» (F); while one is on, a drag from corner to corner draws it,
  *   the release selects it.
  * - **The area of an autocompletion** on its frame: outlined, it becomes nothing.
+ * - **A fragment** (stage И3, task Р21, cards 19.24, 19.25): cut — only the part of the frame inside the frame of the
+ *   fragment is shown, in its proportions, not larger than its natural size, and everything on it counts from the frame
+ *   (`view`); «Полный кадр» — the whole frame with the frame of the fragment to fit by dragging and by its handles
+ *   (`fragment`), without handles while a zone or a place is selected.
  */
 import { useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { Button, Tag, Text } from "@skillum/ui-kit";
@@ -24,23 +28,38 @@ import type { RecFrame } from "./schema";
 export type DrawTool = "zone" | "field";
 
 /** The handles: their share of the width and the height of the frame. */
-const HANDLES: readonly (readonly [number, number])[] = [
+export const HANDLES: readonly (readonly [number, number])[] = [
   [0, 0], [0.5, 0], [1, 0], [0, 0.5], [1, 0.5], [0, 1], [0.5, 1], [1, 1],
 ];
 
-/** The style of a rectangle in frame pixels, as a share of the frame. */
-const boxStyle = (r: Rect, f: RecFrame): CSSProperties => ({
-  left: `${(r.x / f.size.w) * 100}%`,
-  top: `${(r.y / f.size.h) * 100}%`,
-  width: `${(r.w / f.size.w) * 100}%`,
-  height: `${(r.h / f.size.h) * 100}%`,
+/** The key of the frame of a fragment among what is dragged on the frame. */
+export const FRAGMENT_KEY = "fragment";
+
+/** The style of a rectangle in frame pixels, as a share of the part of the frame shown. */
+const boxStyle = (r: Rect, v: Rect): CSSProperties => ({
+  left: `${((r.x - v.x) / v.w) * 100}%`,
+  top: `${((r.y - v.y) / v.h) * 100}%`,
+  width: `${(r.w / v.w) * 100}%`,
+  height: `${(r.h / v.h) * 100}%`,
 });
 
 /** The style of a point in frame pixels. */
-const atStyle = (x: number, y: number, f: RecFrame): CSSProperties => ({
-  left: `${(x / f.size.w) * 100}%`,
-  top: `${(y / f.size.h) * 100}%`,
+const atStyle = (x: number, y: number, v: Rect): CSSProperties => ({
+  left: `${((x - v.x) / v.w) * 100}%`,
+  top: `${((y - v.y) / v.h) * 100}%`,
 });
+
+/**
+ * A rectangle kept inside another one: the part of the frame shown, a fragment.
+ *
+ * @param r - The rectangle, frame px.
+ * @param box - Where it must stay, frame px.
+ * @returns The rectangle, whole pixels, at least {@link MIN_SIDE} a side.
+ */
+export function clampInto(r: Rect, box: Rect): Rect {
+  const c = clampRect({ ...r, x: r.x - box.x, y: r.y - box.y }, { w: box.w, h: box.h });
+  return { ...c, x: c.x + box.x, y: c.y + box.y };
+}
 
 /**
  * The frame after a drag: the body moves it, a handle moves its sides.
@@ -86,6 +105,10 @@ export interface FrameEditProps {
   onSelect: (key: string | null) => void;
   onRect: (key: string, rect: Rect) => void;
   onDraw: (kind: DrawTool, rect: Rect) => void;
+  /** The part of the frame shown, frame px: the cut of a fragment; absent — the whole frame. */
+  view?: Rect;
+  /** The frame of a fragment to fit on the whole frame («Полный кадр»); `handles` — it is the one being fitted. */
+  fragment?: { rect: Rect; handles: boolean } | null;
 }
 
 type Drag =
@@ -102,13 +125,15 @@ export function FrameEdit(p: FrameEditProps) {
   const { frame: f } = p;
   const canvas = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
-  const ar = f.size.w / f.size.h;
+  const whole: Rect = { x: 0, y: 0, w: f.size.w, h: f.size.h };
+  const v = p.view ?? whole;
+  const ar = v.w / v.h;
   const toFrame = (e: { clientX: number; clientY: number }) => {
     const b = canvas.current?.getBoundingClientRect();
-    if (!b || !b.width || !b.height) return { x: 0, y: 0 };
+    if (!b || !b.width || !b.height) return { x: v.x, y: v.y };
     return {
-      x: Math.max(0, Math.min(f.size.w, ((e.clientX - b.left) / b.width) * f.size.w)),
-      y: Math.max(0, Math.min(f.size.h, ((e.clientY - b.top) / b.height) * f.size.h)),
+      x: v.x + Math.max(0, Math.min(v.w, ((e.clientX - b.left) / b.width) * v.w)),
+      y: v.y + Math.max(0, Math.min(v.h, ((e.clientY - b.top) / b.height) * v.h)),
     };
   };
   const capture = (e: ReactPointerEvent) => {
@@ -118,7 +143,7 @@ export function FrameEdit(p: FrameEditProps) {
     if (e.button !== 0 || p.tool) return;
     e.stopPropagation();
     e.preventDefault();
-    if (p.selected !== o.key) p.onSelect(o.key);
+    if (p.selected !== o.key && o.key !== FRAGMENT_KEY) p.onSelect(o.key);
     capture(e);
     setDrag({ kind: "move", key: o.key, handle, from: toFrame(e), rect: o.rect, now: o.rect });
   };
@@ -134,14 +159,14 @@ export function FrameEdit(p: FrameEditProps) {
     if (!drag) return;
     const at = toFrame(e);
     if (drag.kind === "draw") { setDrag({ ...drag, now: spanRect(drag.from, at) }); return; }
-    const now = clampRect(dragRect(drag.rect, drag.handle, at.x - drag.from.x, at.y - drag.from.y), f.size);
+    const now = clampInto(dragRect(drag.rect, drag.handle, at.x - drag.from.x, at.y - drag.from.y), v);
     setDrag({ ...drag, now });
   };
   const up = () => {
     if (!drag) return;
     setDrag(null);
     if (drag.kind === "draw") {
-      if (p.tool && drag.now.w >= MIN_SIDE && drag.now.h >= MIN_SIDE) p.onDraw(p.tool, clampRect(drag.now, f.size));
+      if (p.tool && drag.now.w >= MIN_SIDE && drag.now.h >= MIN_SIDE) p.onDraw(p.tool, clampInto(drag.now, v));
       return;
     }
     const r = drag.now;
@@ -176,16 +201,41 @@ export function FrameEdit(p: FrameEditProps) {
         <div
           ref={canvas}
           className={`tb-simed-canvas${p.tool ? " is-drawing" : ""}`}
-          style={{ "--tb-rec-ar": String(ar) } as CSSProperties}
+          style={{ "--tb-rec-ar": String(ar), ...(p.view ? { maxWidth: `${v.w}px` } : {}) } as CSSProperties}
           data-frame={f.id}
           onPointerDown={down}
           onPointerMove={moveTo}
           onPointerUp={up}
           onPointerCancel={() => setDrag(null)}
         >
-          {p.url && <img className="tb-simed-recimg" src={p.url} alt={`Кадр ${f.id}`} draggable={false} />}
+          {p.url && (
+            <img className="tb-simed-recimg" src={p.url} alt={`Кадр ${f.id}`} draggable={false}
+              style={p.view ? { ...boxStyle(whole, v), maxWidth: "none", maxHeight: "none" } : undefined} />
+          )}
+          {p.fragment && (() => {
+            const o: Overlay = { key: FRAGMENT_KEY, kind: "zone", rect: p.fragment.rect, draft: false, added: false,
+              num: null, tag: "", addedTag: null, title: "Рамка фрагмента" };
+            const r = rectOf(o);
+            return (
+              <div className="tb-simed-recwin tb-simed-recfrag" style={boxStyle(r, v)} title={o.title}
+                data-place={FRAGMENT_KEY} onPointerDown={(e) => startMove(e, o, null)}>
+                {p.fragment.handles && HANDLES.map(([hx, hy], i) => (
+                  <span
+                    key={i}
+                    className={`tb-simed-handle${hx === 0.5 || hy === 0.5 ? " tb-simed-handle--mid" : ""}`}
+                    style={{ left: `${hx * 100}%`, top: `${hy * 100}%` }}
+                    data-handle={i}
+                    onPointerDown={(e) => startMove(e, o, i)}
+                  />
+                ))}
+                <span className="tb-simed-zone__tag tb-simed-recwin__tag--below">
+                  <Tag size="s" tone="info">{`фрагмент · ${r.w} × ${r.h}`}</Tag>
+                </span>
+              </div>
+            );
+          })()}
           {p.suggest && (
-            <div className="tb-simed-recwin tb-simed-recwin--diff" style={boxStyle(p.suggest, f)}>
+            <div className="tb-simed-recwin tb-simed-recwin--diff" style={boxStyle(p.suggest, v)}>
               <span className="tb-simed-zone__tag">
                 <Tag size="s" tone="warning">{`автодополнение · ${p.suggest.w} × ${p.suggest.h}`}</Tag>
               </span>
@@ -201,7 +251,7 @@ export function FrameEdit(p: FrameEditProps) {
               <div
                 key={o.key}
                 className={cls}
-                style={boxStyle(r, f)}
+                style={boxStyle(r, v)}
                 title={o.title}
                 data-place={o.key}
                 onPointerDown={(e) => startMove(e, o, null)}
@@ -225,7 +275,7 @@ export function FrameEdit(p: FrameEditProps) {
             );
           })}
           {p.points.map((pt, i) => (
-            <span key={i} className="tb-simed-recat" style={atStyle(pt.x, pt.y, f)} title={pt.title}>
+            <span key={i} className="tb-simed-recat" style={atStyle(pt.x, pt.y, v)} title={pt.title}>
               {pt.kind === "click"
                 ? <span className="tb-simed-recdot" />
                 : <span className="tb-simed-num tb-simed-num--derived"><Icon name="mouse" size={12} /></span>}
@@ -234,7 +284,7 @@ export function FrameEdit(p: FrameEditProps) {
           {drag?.kind === "draw" && (
             <div
               className={`${p.tool === "field" ? "tb-simed-field" : "tb-simed-zone"} is-selected`}
-              style={boxStyle(drag.now, f)}
+              style={boxStyle(drag.now, v)}
             >
               <span className="tb-simed-zone__tag tb-simed-recwin__tag--below">
                 <Tag size="s" tone="accent">{`${Math.round(drag.now.w)} × ${Math.round(drag.now.h)}`}</Tag>
