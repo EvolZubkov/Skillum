@@ -556,6 +556,8 @@ async function fieldOf(
   const lastIdx = prev.length ? prev[prev.length - 1] : null;
   const last = lastIdx !== null ? rec.events[lastIdx] : null;
   const click = last && last.type === "click" && last.frame === beforeId && last.inside ? (last as RecClick) : null;
+  // Or the click that only drew the focus ring of the field, and so opened this visit on the same screen (task Р29).
+  const opener = prev.length ? null : focusVisitClick(input, v);
 
   let region: Rect;
   let source: FieldDraft["source"] = "frame";
@@ -574,6 +576,13 @@ async function fieldOf(
     // Typing keeps the background of its field; a button the text enabled, or another restyle, changes its fill.
     const bySize = [...d.regions].sort((a, b) => b.w * b.h - a.w * a.h);
     region = bySize.find((r) => keepsBackground(before, after, r)) ?? bySize[0];
+    const o = opener !== null ? (rec.events[opener] as RecClick) : null;
+    const near = o ? d.regions.find((r) => distance(r, o.x, o.y) <= FOCUS_REACH) : undefined;
+    if (o && near) {
+      region = near;
+      source = "click";
+      focus = opener;
+    }
   }
 
   // The empty field on the frame before the typing gives the edges: searched from the focus click, else from the
@@ -581,7 +590,8 @@ async function fieldOf(
   const maxField = { w: before.width, h: BUTTON.h * MAX_BUTTONS * input.dpr };
   // Without a click the search starts on the field's own background next to the middle, not on a character: a letter
   // of the placeholder is a closed shape of its own.
-  const from = focus !== null && click ? { x: click.x, y: click.y } : onBackground(before, region);
+  const at = focus !== null ? (rec.events[focus] as RecClick) : null;
+  const from = at ? { x: at.x, y: at.y } : onBackground(before, region);
   const edge = boundaryAround(before, from.x, from.y, maxField);
   const rect = edge && intersect(edge, region) ? edge : region;
 
@@ -633,6 +643,29 @@ async function fieldOf(
   const shows = afterRole?.kind === "candidate" || (afterRole?.kind === "fragment" && afterRole.element !== undefined);
   const typing = suggestFrame === afterId || !shows ? [] : [afterId];
   return { draft, suggestClick, suggestFrame, typing };
+}
+
+/**
+ * The click that opened a visit when it only changed the look of its scene: the next frame is the same scene with the
+ * focus ring of the field drawn (task Р29, the stand recordings of 2026-12-25).
+ *
+ * @param input - The input of the drafts.
+ * @param v - The visit a text series begins.
+ * @returns The index of the click, or null.
+ */
+function focusVisitClick(input: ActionsInput, v: Visit): number | null {
+  if (v.cause.kind !== "action" || v.index === 0) return null;
+  const e = input.rec.events[v.cause.event];
+  const was = input.passage.visits[v.index - 1];
+  const here = input.roles.visitScene[v.index];
+  const there = input.roles.visitScene[was.index];
+  if (e.type !== "click" || !e.inside || e.button !== "left" || !here || !there || !sameScene(here, there)) return null;
+  // A click that showed a window is its opener, not the focus of a field inside it.
+  const shown = (frame: number) => {
+    const r = input.roles.roles.get(frame);
+    return r?.kind === "fragment" ? elementOf(frame, r) : null;
+  };
+  return shown(v.frame) === shown(was.frame) ? v.cause.event : null;
 }
 
 /** The quantized colour of a pixel, 4 bits a channel. */

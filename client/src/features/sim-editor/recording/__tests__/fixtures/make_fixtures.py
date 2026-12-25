@@ -15,6 +15,9 @@ Samples:
 - ``scroll.skrec`` -- desk, inbox, two notches of the wheel and a click on a row the wheel brought into view, which
   opens the form (stage И4, task Р28): the zone of that click lies in the scrolled list, below its first view.
 - ``missing-frame.skrec`` -- the main pass with the file of frame 10 taken out of the archive.
+- ``tab.skrec`` -- a form of three fields filled from the keyboard (stage И5, task Р29): a click into the first field
+  draws its focus ring, Tab moves the ring to the next field and at last to «Сохранить», Enter saves. Every press
+  only redraws the ring, so the frames before and after it differ in the field it left and the one it reached.
 
 Run from the repository root, with the Python the recorder supports (3.9 and later)::
 
@@ -251,6 +254,52 @@ def scroll_script() -> Dict[str, Any]:
     return {**main_script(), "screens": screens, "input": events, "end": 5500}
 
 
+TAB_FIELDS = [(100, 70), (100, 120), (100, 170)]
+TAB_RING = [30, 110, 230]
+
+
+def tab_form(t: int, focus: int, typed: int) -> Dict[str, Any]:
+    """The form of ``tab.skrec``: ``typed`` fields filled, the ring on field ``focus`` (3 -- on «Сохранить»)."""
+    boxes = [box(0, 0, W, 40, [200, 210, 225])]
+    for k, (x, y) in enumerate(TAB_FIELDS):
+        if k == focus:
+            boxes += [box(x - 1, y - 1, 202, 26, TAB_RING), box(x + 1, y + 1, 198, 22, [255, 255, 255])]
+        else:
+            boxes += [box(x, y, 200, 24, [80, 80, 80]), box(x + 1, y + 1, 198, 22, [255, 255, 255])]
+        if k < typed:
+            boxes.append(box(x + 6, y + 8, 40 + 20 * k, 8, [10, 10, 10]))
+    if focus == 3:
+        boxes.append(box(297, 247, 146, 34, TAB_RING))
+    boxes += button(300, 250, 140, 28)
+    return screen(t, FORM_BG, boxes, "СЭД · Карточка корреспондента")
+
+
+def tab_script() -> Dict[str, Any]:
+    """A click into the first field, then Tab from field to field and onto «Сохранить», Enter."""
+    screens = [
+        tab_form(0, -1, 0),
+        tab_form(1100, 0, 0),
+        tab_form(1400, 0, 1),
+        tab_form(2300, 1, 1),
+        tab_form(2600, 1, 2),
+        tab_form(3500, 2, 2),
+        tab_form(3800, 2, 3),
+        tab_form(4700, 3, 3),
+        at(DONE, 5600),
+    ]
+    events = [
+        click(1000, 150, 82),
+        *typing(1300, "ivan"),
+        key(2200, "Tab"),
+        *typing(2500, "petr"),
+        key(3400, "Tab"),
+        *typing(3700, "otdel"),
+        key(4600, "Tab"),
+        key(5500, "Enter"),
+    ]
+    return {**main_script(), "screens": screens, "input": events, "end": 7000}
+
+
 def record(name: str, script: Dict[str, Any], *flags: str) -> str:
     """Write the script next to the samples and let the recorder record it."""
     path = os.path.join(HERE, f"{name}.fake.json")
@@ -284,6 +333,7 @@ def build() -> List[Tuple[str, str]]:
     record("self-pause", self_pause_script())
     record("wayland", wayland_script(), "--no-clicks")
     record("scroll", scroll_script())
+    record("tab", tab_script())
     without(main_path, os.path.join(HERE, "missing-frame.skrec"), "frames/0010.png")
     return [(n, os.path.getsize(os.path.join(HERE, n))) for n in sorted(os.listdir(HERE)) if n.endswith(".skrec")]
 

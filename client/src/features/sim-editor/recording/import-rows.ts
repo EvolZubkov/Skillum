@@ -1295,7 +1295,9 @@ export function placeHow(m: ImportModel, field: number): string {
   if (f.missed !== null) return `${whole}: клик в ${clock(rec.events[f.missed].t)} пришёлся вне изменившейся области`;
   const v = passage.visits[f.visit];
   const at = v ? v.events.indexOf(f.event) : -1;
-  const prev = at > 0 ? rec.events[v.events[at - 1]] : undefined;
+  // The Tab that moved the focus may be the last event of the visit before, when it redrew the focus ring (Р29).
+  const cause = at === 0 && v.cause.kind === "action" ? rec.events[v.cause.event] : undefined;
+  const prev = at > 0 ? rec.events[v.events[at - 1]] : cause;
   if (prev?.type === "key" && prev.keys === "Tab") return `${whole}: клика перед вводом нет, фокус пришёл по Tab`;
   return `${whole}: клика перед вводом нет`;
 }
