@@ -60,7 +60,11 @@ export interface Size {
 /** A frame `[x, y, w, h]` in stage pixels. */
 export type Rect4 = [number, number, number, number];
 
-/** What a scenario is for: judging a skill, or studying behaviour without a verdict. */
+/**
+ * What a stored scenario file says it is for. Step П4б: the field is no longer read nor written —
+ * whether a run is graded is the TEST's decision, and what the run is judged by is the goal
+ * (`goal.checks`). Stored files keep it (П4б-16); the type stays to describe them.
+ */
 export type ScenarioKind = "control" | "research";
 
 /**
@@ -106,7 +110,11 @@ export interface Settings {
   hints?: { enabled?: boolean; afterStalls?: number };
   /** Which counters the participant sees; every one defaults to `false`. */
   counters?: { actions?: boolean; errors?: boolean; idle?: boolean };
-  /** Research only: the participant may finish by «Я закончил»; default `true`. */
+  /**
+   * The participant may finish by «Я закончил»; default `true`. Applies to a run that is not graded
+   * (the test uses the scenario as a simulation, or the scenario has no goal) — a graded run has one
+   * end point, the final (step П4б, П4б-6).
+   */
   finishButton?: boolean;
   /** Default costs by action kind. */
   costs?: ActionCosts;
@@ -400,6 +408,12 @@ export interface MenuPlace {
   on?: string[];
   /** Reactions of an item on this scene instead of the description's. */
   override?: Record<string, Reactions>;
+  /**
+   * Context menus on a scrolling element only (decision 111): reactions of items at one row — a zone inside the
+   * element (`in`) — instead of the place's: `{ "<zone>": { "<item>": reactions } }`. The other rows, and the other
+   * items of this row, behave by the place.
+   */
+  rows?: Record<string, Record<string, Reactions>>;
   close?: Reactions;
 }
 
@@ -741,6 +755,11 @@ export interface Variant {
 
 /** A goal check. */
 export interface GoalCheck {
+  /**
+   * Step П4б: the key a test overrides the check's weight and criticality by. Absent in stored
+   * files — read as `check-1`, `check-2`… by position (`goalCheckId`).
+   */
+  id?: string;
   title?: string;
   /** Conditions over field values and operations. */
   when: When;
@@ -750,7 +769,7 @@ export interface GoalCheck {
   weight?: number;
 }
 
-/** The goal of a control scenario — common to every device. */
+/** The goal of a scenario — common to every device; a scenario without it can only be observed. */
 export interface Goal {
   checks: GoalCheck[];
 }
@@ -760,7 +779,8 @@ export interface Scenario {
   $schema?: string;
   format: typeof SCENARIO_FORMAT;
   version: typeof CONTRACT_VERSION;
-  kind: ScenarioKind;
+  /** Stored files only: not read and not written since step П4б (see {@link ScenarioKind}). */
+  kind?: ScenarioKind;
   meta: ScenarioMeta;
   settings?: Settings;
   look?: Look;
@@ -768,11 +788,10 @@ export interface Scenario {
   media: MediaItem[];
   mediaFolders?: MediaFolder[];
   fields?: FieldDef[];
-  /** Control only. */
   operations?: OperationDef[];
   menus?: MenuDef[];
   consoles?: ConsoleDef[];
-  /** Control only, required there. */
+  /** What a graded run is judged by; absent — the scenario can only be observed (step П4б). */
   goal?: Goal;
   stages?: StageDef[];
   variants: Variant[];
@@ -785,8 +804,8 @@ export interface Scenario {
  *
  * `success` — «Завершить прогон» with every goal check passed; `partial` — every critical check
  * passed, some others did not; `fail` — a critical check failed, «Провал», or a route foul;
- * `finale` — a research finale; `declared` — the participant said «Я закончил»; `exited` — left
- * early; `timeout` — the scenario's own limit ran out.
+ * `finale` — «Завершить прогон» of a run that is not judged; `declared` — the participant said
+ * «Я закончил»; `exited` — left early; `timeout` — the scenario's own limit ran out.
  */
 export type Outcome = "success" | "partial" | "fail" | "finale" | "declared" | "exited" | "timeout";
 
@@ -862,7 +881,9 @@ export interface CheckResult {
   /** The first field in the check's conditions; `op:<id>` for a check over operations only. */
   field: string;
   passed: boolean;
+  /** The criticality the check was judged with: the scenario's, or the test's override (П4б-8). */
   critical: boolean;
+  /** The weight the check was judged with: the scenario's, or the test's override (П4б-8). */
   weight: number;
 }
 
@@ -878,7 +899,12 @@ export interface SimResult {
   startedAt: string;
   durationMs: number;
   outcome: Outcome;
-  /** The end of a control run, if reached. */
+  /**
+   * Step П4б: did the run judge the goal. Absent in older results — derived from the outcome
+   * (`isJudgedResult`): `finale` and `declared` were not judged, every other outcome was.
+   */
+  judged?: boolean;
+  /** The end of a judged run, if reached. */
   goal: {
     scene: string;
     message?: string;
@@ -890,7 +916,7 @@ export interface SimResult {
     /** Version 3, `abort` only: the name of the error. */
     error?: string;
   } | null;
-  /** The research finale reached, if any. */
+  /** The finale reached, if any: the end of a run that is not judged, or the named final of a judged one. */
   finale?: { scene: string; title: string; target: boolean } | null;
   counts: {
     actions: number;
@@ -903,9 +929,21 @@ export interface SimResult {
   };
   /** Sum of the costs of accepted actions; absent in results of version 1. */
   cost?: number;
+  /**
+   * Step П4: the route the run took (v2-design.md, 4.3) — only of a run that reached the finale with
+   * every milestone of the route passed; `null` — none. Absent in results graded before П4.
+   */
+  route?: { id: string; title: string } | null;
+  /** Step П4: the cost of the cheapest way `C*` of the device played; `null` — not known. */
+  optimum?: number | null;
+  /**
+   * Step П4: the four axes of the `axes` scoring model, each in [0; 1] rounded to 0.0001. Present only
+   * when the test grades the scenario by axes: the axes are the TEST's grade, not a fact of the run.
+   */
+  axes?: { result: number; efficiency: number; accuracy: number; time: number };
   /** Fouls, in order. */
   traps: { id: string; error: string; t: number }[];
-  /** Version 3, control only: operations done, in order of the first mark. */
+  /** Version 3: operations done, in order of the first mark; written in every run since step П4б. */
   operations?: { id: string; t: number }[];
   /** Final field values as strings: text; a check box `true` / `false`; a choice's option value. */
   fields: Record<string, string>;

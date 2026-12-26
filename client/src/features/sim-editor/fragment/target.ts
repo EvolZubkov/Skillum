@@ -11,6 +11,8 @@
 import type { Box, FieldPlacement, MediaItem, Scenario, Scene } from "@shared/sim/contract";
 import type { Screenshot } from "../document/commands";
 import { replaceElementMedia, sceneOf, withSceneOf } from "../document/objects";
+import { setScrollAxis } from "../document/scroll-objects";
+import { isShortScroll } from "@shared/sim/scroll";
 import type { Selection } from "../document/selection";
 import { addMedia } from "../gallery/media-model";
 import type { CutRect } from "./cut";
@@ -80,7 +82,9 @@ export function markFrame(place: FieldPlacement, option: string | undefined): Bo
  */
 function elementImage(s: Scenario, scene: Scene, element: string): { media: MediaItem; frame: Box } | undefined {
   const e = scene.elements?.find((x) => x.id === element);
-  const m = e ? s.media.find((x) => x.id === e.media) : undefined;
+  // With nothing to scroll (card 18.3) the element's picture is its only tile.
+  const id = e?.media ?? (e && isShortScroll(e, new Map(s.media.map((x) => [x.id, x]))) ? e.tiles![0] : undefined);
+  const m = id !== undefined ? s.media.find((x) => x.id === id) : undefined;
   if (!e || !m) return undefined;
   return { media: m, frame: { x: e.x, y: e.y, w: e.w ?? m.w, h: e.h ?? m.h } };
 }
@@ -190,7 +194,10 @@ export function placeFragment(s: Scenario, t: FragmentTarget, shot: Screenshot, 
     const kx = img.frame.w / img.media.w;
     const ky = img.frame.h / img.media.h;
     const box = { x: img.frame.x + frame.x * kx, y: img.frame.y + frame.y * ky, w: frame.w * kx, h: frame.h * ky };
-    const next = replaceElementMedia(doc, t.device, t.scene, t.element, media, box);
+    const placed = replaceElementMedia(doc, t.device, t.scene, t.element, media, box);
+    // The scroll the author switched on stays: the cut becomes the only tile (card 18.3).
+    const axis = sc?.elements?.find((x) => x.id === t.element)?.scroll;
+    const next = placed && axis !== undefined ? setScrollAxis(placed, t.device, t.scene, t.element, axis) ?? placed : placed;
     return next ? { scenario: next, media, select: { kind: "element", device: t.device, scene: t.scene, element: t.element } } : null;
   }
   if (t.kind === "level") {

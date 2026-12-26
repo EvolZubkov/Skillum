@@ -1,11 +1,12 @@
 /**
  * @module features/sim-editor/__tests__/save
  * @description Plan Э2, task 8: the autosave in this browser and its transfer, the calls to the draft
- * addresses (409 is a conflict, a failed network is offline), the restore banner's time.
+ * addresses (409 is a conflict, a failed network is offline, the draft marks of imports go along), the restore
+ * banner's time.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { emptyScenario } from "@shared/sim/presets";
-import { DraftRequestError, OfflineError, buildArchive, readArchive, saveDraft } from "../save/api";
+import { DraftRequestError, OfflineError, buildArchive, readArchive, saveDraft, writeAutosave } from "../save/api";
 import { clearLocalAutosave, pickAutosave, readLocalAutosave, writeLocalAutosave } from "../save/autosave";
 import { plural, stampLabel } from "../window/save-status";
 import { fileSummary } from "../save/save-dialogs";
@@ -45,6 +46,19 @@ describe("адреса черновика", () => {
     expect(e).toBeInstanceOf(DraftRequestError);
     expect(e.status).toBe(409);
     expect(e.body.revision).toBe(5);
+  });
+
+  it("сохранение и автокопия несут пометки заготовок импорта (И2, Р12)", async () => {
+    const answer = JSON.stringify({ revision: 1, savedAt: "x", at: "x" });
+    const fetchMock = vi.fn(async () => new Response(answer, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const marks = [{ kind: "pause" as const, device: "d", scene: "s", pin: "null" }];
+    await saveDraft("q1", doc, 0, marks);
+    await writeAutosave("q1", doc);
+    const calls = fetchMock.mock.calls as unknown as [string, RequestInit][];
+    const bodies = calls.map(([, init]) => JSON.parse(String(init.body)));
+    expect(bodies[0]).toMatchObject({ revision: 0, marks });
+    expect(bodies[1].marks).toEqual([]);
   });
 
   it("сбой сети — нет связи", async () => {

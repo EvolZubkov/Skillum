@@ -23,6 +23,7 @@ import type { CtxScalesChart } from "./scales-chart";
 import type { CtxScaleBars } from "./scale-bars";
 import type { CtxRecommendations } from "./recommendations";
 import type { CtxCoursePassCondition, CtxCoursePassPoints } from "./pass-condition";
+import type { SimRunCard } from "../sim/run-card";
 
 /** Test-level info shown on the start screen and as the screen title (`course.*`). */
 export interface CtxCourse {
@@ -359,6 +360,13 @@ export interface CtxResult {
    */
   breakdown?: CtxBreakdownRow[];
   /**
+   * Step П4в (П4в-4): one card per delivered scenario question, in the order of delivery — built by the
+   * core (`shared/sim/run-card`), printed by the sub-block «Практические задания» of the results screen
+   * and by the report block `simulations`. Absent when the test delivered no scenario or the author hid
+   * the sub-block (the screen setting `simulations`).
+   */
+  simulations?: SimRunCard[];
+  /**
    * PRD-50 FR-25: the cards that belong to no group, in their own order — printed AFTER
    * all groups, as they are printed today. Travels beside {@link topicGroups} because the
    * DSL cannot filter a list: without it a group-aware layout has no way to tell which of
@@ -457,7 +465,7 @@ export interface CtxResult {
  * ask `{{#if key == "scales"}}`, only whether a path is truthy.
  */
 export interface CtxResultBlock {
-  key: "summary" | "scales" | "indicators" | "topics" | "breakdown";
+  key: "summary" | "scales" | "indicators" | "topics" | "breakdown" | "simulations";
   /** Effective heading; an empty string means the author switched the heading off. */
   heading: string;
   isSummary?: boolean;
@@ -466,6 +474,8 @@ export interface CtxResultBlock {
   isTopics?: boolean;
   /** PRD-50 FR-28: the test-scope breakdown block (`result.breakdown`). */
   isBreakdown?: boolean;
+  /** Step П4в (П4в-4): the runs of the scenario questions (`result.simulations`). */
+  isSimulations?: boolean;
 }
 
 /** What the results layout binds its footer against (`result.nav`). */

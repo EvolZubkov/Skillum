@@ -1,7 +1,7 @@
 {
   "id": "default",
   "name": "Стандартный",
-  "version": "1.29.0",
+  "version": "1.31.0",
   "templateApiVersion": "1.0",
   "description": "Базовый одноколоночный плеер. Используется по умолчанию для обратной совместимости.",
   "themes": [
@@ -275,6 +275,7 @@
     { "key": "results.scales", "group": "Второй уровень", "label": "Подзаголовок шкал", "default": "По шкалам" },
     { "key": "results.indicators", "group": "Второй уровень", "label": "Подзаголовок показателей", "default": "По показателям" },
     { "key": "results.topics", "group": "Второй уровень", "label": "Подзаголовок тем", "default": "По темам", "defaults": { "report": "Результаты по темам" } },
+    { "key": "results.simulations", "group": "Второй уровень", "label": "Подзаголовок практических заданий", "default": "Практические задания" },
     { "key": "results.breakdown", "group": "Второй уровень", "label": "Заголовок блока разреза", "default": "Разрез результата" },
     { "key": "recommendations.courses", "group": "Группы рекомендаций", "label": "Подпись группы курсов", "default": "Пройти обучение", "defaults": { "report": "Рекомендации по курсам" } },
     { "key": "recommendations.events", "group": "Группы рекомендаций", "label": "Подпись группы мероприятий", "default": "Мероприятия", "defaults": { "report": "Рекомендуемые мероприятия" } },
@@ -288,10 +289,19 @@
     { "key": "topic.verdict.failed", "group": "Карточка темы", "label": "Вердикт: не пройдено", "default": "Не пройдено" },
     { "key": "topic.verdict.unknown", "group": "Карточка темы", "label": "Вердикт: нет порога", "default": "" },
     { "key": "group.counter", "group": "Группы разделов", "label": "Формат счётчика блока", "default": "{passed} / {total}" },
-    { "key": "section.eyebrow", "group": "Итоги раздела", "label": "Надпись над итогами раздела", "default": "Итоги раздела" }
+    { "key": "section.eyebrow", "group": "Итоги раздела", "label": "Надпись над итогами раздела", "default": "Итоги раздела" },
+    { "key": "sim.panel.declare", "group": "Практическое задание", "label": "Кнопка «Я закончил»", "default": "Я закончил", "required": true, "description": "Только в прогоне без оценки." },
+    { "key": "sim.panel.exit", "group": "Практическое задание", "label": "Кнопка «Выйти досрочно»", "default": "Выйти досрочно", "required": true },
+    { "key": "sim.panel.timer", "group": "Практическое задание", "label": "Подпись таймера", "default": "осталось" },
+    { "key": "sim.declare.title", "group": "Практическое задание", "label": "Заголовок окна «Завершить задание?»", "default": "Завершить задание?" },
+    { "key": "sim.declare.text", "group": "Практическое задание", "label": "Текст окна «Завершить задание?»", "default": "Вернуться к заданию после этого будет нельзя." },
+    { "key": "sim.declare.ok", "group": "Практическое задание", "label": "Кнопка «Завершить»", "default": "Завершить", "required": true },
+    { "key": "sim.dialog.continue", "group": "Практическое задание", "label": "Кнопка «Продолжить выполнение»", "default": "Продолжить выполнение", "required": true },
+    { "key": "sim.exit.title", "group": "Практическое задание", "label": "Заголовок окна «Выйти досрочно?»", "default": "Выйти досрочно?", "description": "Последствие выхода («засчитано как невыполненное» или «завершится без финала») пишет ядро по настройкам оценки — его не переписать. Так же пункты окна правил." },
+    { "key": "sim.rules.start", "group": "Практическое задание", "label": "Кнопка «Старт» в окне правил", "default": "Старт", "required": true }
   ],
   "resultsBlockOrder": {
-    "default": ["summary", "scales", "indicators", "topics", "breakdown"],
+    "default": ["summary", "scales", "indicators", "topics", "simulations", "breakdown"],
     "results.adaptive": ["topics", "scales", "indicators", "breakdown"]
   },
   "contentTemplates": [
@@ -455,6 +465,23 @@
           "key": "scales",
           "type": "select",
           "label": "Шкалы",
+          "default": "auto",
+          "options": [
+            "auto",
+            "show",
+            "hide"
+          ],
+          "optionLabels": {
+            "auto": "Автоматически",
+            "show": "Показывать",
+            "hide": "Скрывать"
+          }
+        },
+        {
+          "key": "simulations",
+          "type": "select",
+          "label": "Практические задания",
+          "description": "«Автоматически» — подблок есть, если участнику выдан хотя бы один сценарий. Состав строк — оси, маршрут, время, ошибки и подсказки — не зависит от «Показывать правильные ответы».",
           "default": "auto",
           "options": [
             "auto",
@@ -1590,6 +1617,16 @@
       "placeholders": [{"key": "title", "type": "text", "label": "Заголовок блока", "required": false}, {"key": "lead", "type": "html", "label": "Подводка", "required": false}]
     },
     {
+      "key": "report.block.simulations",
+      "label": "Практические задания: карточки",
+      "kind": "report.block",
+      "block": "simulations",
+      "kinds": ["report"],
+      "layoutFile": "layouts/report/simulations.html",
+      "isDefault": true,
+      "placeholders": [{"key": "title", "type": "text", "label": "Заголовок блока", "required": false}, {"key": "lead", "type": "html", "label": "Подводка", "required": false}]
+    },
+    {
       "key": "report.block.breakdown",
       "label": "Сводный разрез: полосы по ключам",
       "kind": "report.block",
@@ -1739,7 +1776,7 @@
     }
   ],
   "reportDocument": {
-    "report": ["header", "summary", "page-break", "intro", "topics", "breakdown", "scales", "indicators", "recommendations", "courses", "events"],
+    "report": ["header", "summary", "page-break", "intro", "topics", "simulations", "breakdown", "scales", "indicators", "recommendations", "courses", "events"],
     "report.adaptive": ["header", "page-break", "intro", "topics", "breakdown", "scales", "indicators", "recommendations", "courses"]
   },
   "rendererPlugins": [],
@@ -1756,7 +1793,9 @@
     "system.blocked": "layouts/system.blocked.html",
     "system.transition": "layouts/system.transition.html",
     "report": "layouts/report.html",
-    "report.adaptive": "layouts/report.adaptive.html"
+    "report.adaptive": "layouts/report.adaptive.html",
+    "sim.panel": "layouts/sim/panel.html",
+    "sim.dialog": "layouts/sim/dialog.html"
   },
   "assets": {
     "styles": [

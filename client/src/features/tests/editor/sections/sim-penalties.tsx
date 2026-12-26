@@ -14,10 +14,10 @@ import type { SimScoringSettings } from "@shared/schema";
 
 /** Подписи штрафов — в порядке эскиза. */
 export const SIM_PENALTY_LABEL: Record<keyof SimPenalties, string> = {
-  miss: "Промах — щелчок мимо действий экрана",
+  miss: "Промах — клик мимо действий экрана",
   blocked: "Недоступное действие — условие действия не выполнено",
   wrongValue: "Неверное значение в поле",
-  detour: "Шаг в сторону — действие мимо основного и других путей",
+  detour: "Сход с маршрута — действие, которого маршрут не допускает",
   trap: "Ловушка",
   hint: "Подсказка",
 };
@@ -46,10 +46,12 @@ export interface SimPenaltiesTableProps {
   /** Подпись таблицы для чтения с экрана. */
   label: string;
   testIdPrefix: string;
+  /** Какие штрафы показать; нет — все. В модели по осям — только штрафы точности (П4-15). */
+  keys?: ReadonlyArray<keyof SimPenalties>;
 }
 
 /** Таблица «Штраф — В этом тесте». */
-export function SimPenaltiesTable({ value, inherited, onChange, disabled, label, testIdPrefix }: SimPenaltiesTableProps) {
+export function SimPenaltiesTable({ value, inherited, onChange, disabled, label, testIdPrefix, keys = SIM_PENALTY_KEYS }: SimPenaltiesTableProps) {
   const set = (key: keyof SimPenalties, raw: string) => {
     const share = percentToShare(raw);
     if (share === undefined) return;
@@ -67,7 +69,7 @@ export function SimPenaltiesTable({ value, inherited, onChange, disabled, label,
         </tr>
       </thead>
       <tbody>
-        {SIM_PENALTY_KEYS.map((key) => {
+        {keys.map((key) => {
           const own = value?.[key];
           return (
             <tr key={key}>

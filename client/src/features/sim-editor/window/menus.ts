@@ -13,8 +13,14 @@ import { insertObjectItems } from "../canvas/menus";
 export type MenuCommand =
   | KeyCommand
   | "revert" | "exportFile" | "loadFile" | "close"
+  /** The recording import (plan of the recording import, task Р13): «Файл › Импортировать…», «Справка › Рекордер…». */
+  | "importRecording" | "recorderHelp"
+  /** The row menu of the import window (task Р15, card 19.26). */
+  | "recRowUp" | "recRowDown" | "recRowCrop" | "recRowSkip"
   | "layerAll" | "layerRoute" | "levelRoute" | "transFilter" | "showExits" | "showMinimap"
   | "showFields" | "showZones" | "showOrder" | "showFocus" | "toggleChecks" | "toggleTheme" | "setTheme" | "addToFocus"
+  /** A context menu place (cards 7.12, 18.10): `arg` — the object, or `<zone>/<item>` of a row. */
+  | "contextAddObject" | "contextAddRow"
   | "newMenuBar" | "newMenuDrop" | "newMenuContext" | "placeMenu"
   | "insertElement" | "insertZone" | "insertFieldPlace" | "insertKey" | "insertMenu" | "insertPanorama"
   | "insertScene" | "insertStage" | "insertRoute" | "insertGoalCheck" | "insertDevice"
@@ -237,6 +243,7 @@ export function editorMenus(s: MenuState): EditorMenu[] {
         DIV,
         item("exportFile", "Вы&грузить", "download"),
         item("loadFile", "&Загрузить…", "upload"),
+        item("importRecording", "&Импортировать запись прохода…", "film"),
         DIV,
         item("close", "За&крыть", "x"),
       ],
@@ -330,6 +337,7 @@ export function editorMenus(s: MenuState): EditorMenu[] {
       entries: [
         item("keysHelp", "Сочетания &клавиш", "keyboard"),
         item("authorGuide", "&Руководство автора", "book-open"),
+        item("recorderHelp", "Рекордер &прохода…", "film"),
       ],
     },
   ];

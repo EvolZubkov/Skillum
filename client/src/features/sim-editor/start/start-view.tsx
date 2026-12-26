@@ -7,6 +7,9 @@
  * would have stood (decision 94). The gallery (plan Э3, task 8) uses the same upload and report for a folder: the
  * report then names the folder and says nothing of scenes, and every file loading shows its share as a tile and a row.
  * The fonts of «Вид информационной системы» (plan Э4, decision Э4-10) use the same report for their own upload.
+ *
+ * Recording import, stage И2, task Р13 (card 19.1): the drop area of a new scenario takes a pass recording `.skrec` as
+ * well; a drop with a recording in it opens the recording, and the other files of the drop wait in the report.
  */
 import { useCallback, useRef, useState } from "react";
 import { Button, FileUploader, IconButton, Text } from "@skillum/ui-kit";
@@ -143,9 +146,19 @@ export function useScreenshotUpload(
     }
   }, [report, deps, addShots]);
 
+  /** Files of a drop not loaded this time (card 19.1): the report lists them with the reason. */
+  const refuse = useCallback((refused: RefusedFile[]) => {
+    if (!refused.length) return;
+    setReport({
+      over: true, total: refused.length, done: 0, refusing: refused.length, scenes: 0, refused,
+      first: null, loading: [], folder: null,
+    });
+  }, []);
+
   return {
     report,
     load,
+    refuse,
     repick,
     cancel: () => { cancelled.current = true; },
     close: () => setReport(null),
@@ -255,24 +268,41 @@ export function UploadReport({ upload, of = "screenshots" }: UploadReportProps) 
   );
 }
 
+/** Props of {@link StartUploader}. */
+export interface StartUploaderProps {
+  upload: ScreenshotUpload;
+  /**
+   * Takes the files of a drop when there is a recording among them (card 19.1); returns whether it took them. Absent —
+   * the area takes screenshots only.
+   */
+  onRecording?: (files: File[]) => boolean;
+}
+
+/** What the drop area of a new scenario says; with the recording import, of the `.skrec` too (card 19.1). */
+const START_FORMATS = "PNG, JPEG или WebP · до 2 МБ и 3840 px по стороне, тяжёлый PNG сжимается без потери качества"
+  + " · скриншоты лягут в галерею, и каждый станет сценой";
+
+/** What the drop area adds of a recording (card 19.1). */
+const START_RECORDING = "файл записи прохода .skrec откроется в окне импорта";
+
 /**
  * The drop area of a device without scenes (card 2.1).
  *
- * @param p - The upload.
+ * @param p - The upload and the recording import.
  * @returns The drop area.
  */
-export function StartUploader({ upload }: { upload: ScreenshotUpload }) {
+export function StartUploader({ upload, onRecording }: StartUploaderProps) {
   return (
     <FileUploader
       aria-label="Загрузить изображения"
       icon={<Icon name="upload" size={24} />}
       title="Перетащите скриншоты системы"
-      description="PNG, JPEG или WebP · до 2 МБ и 3840 px по стороне, тяжёлый PNG сжимается без потери качества · скриншоты лягут в галерею, и каждый станет сценой"
+      description={onRecording ? `${START_FORMATS} · ${START_RECORDING}` : START_FORMATS}
       cta="Выбрать файлы"
       accept={IMAGE_ACCEPT}
       multiple
       disabled={upload.report !== null && !upload.report.over}
-      onFiles={(files) => void upload.load(files)}
+      onFiles={(files) => { if (!onRecording?.(files)) void upload.load(files); }}
     />
   );
 }

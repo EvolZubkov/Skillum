@@ -10,23 +10,37 @@
  *
  * Этап К1 (решения 133 и 136): ряд «Неверная команда» — нормализованная строка консоли; шеврон в ячейке раскрывает
  * под рядом строки, как их набрали, с числом участников.
+ *
+ * Шаг П6 (PLAN_sim_trace_analytics.md, задача 2; эскиз 1.2): страница — вкладками (П6-1), вкладка и устройство — в
+ * адресе (`simTab`, `device`); справа в строке вкладок — выбор устройства, когда их у сценария больше одного (П6-4).
+ * «Сводка» — восемь плиток с медианами эффективности и потерянности (П6-3), «Исходы», «Отвлечения и вставки» по следу
+ * (П6-17), «По сценам» с колонкой «До первого действия» (П6-18), «Типичные ошибки». Карта промахов ушла на вкладку
+ * «Карта» (П6-2).
+ *
+ * Задача 3 плана (эскиз 2.1): вкладка «Маршруты» — `sim-routes.tsx`, свой запрос, открывается только с вкладкой.
+ * Задача 5 (эскиз 2.11): вкладка «Прогоны» — `sim-runs.tsx`; «Прогоны с отвлечениями» в блоке «Отвлечения и вставки»
+ * открывает её одним шагом истории сразу с фильтром «С отвлечениями».
  */
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight } from "lucide-react";
 
 import {
-  Card, CardBody, CardHeader, DataGrid, Grid, IconButton, PageNav, Stack, Tag, Text,
+  Button, Card, CardBody, CardHeader, DataGrid, Grid, IconButton, Select, Stack, Tabs, Tag, Text,
 } from "@skillum/ui-kit";
 
 import { LoadingState } from "@/components/loading-state";
 import { pluralize } from "@/lib/i18n";
 
 import { percentOfShare } from "../format";
-import { ItemRestTile, Tile } from "./item-breakdown";
+import { ItemRestTile, missingCaption, Tile } from "./item-breakdown";
 import type { ItemRestView } from "./item-rest";
 import { Labelled, Scale } from "./question-distribution";
 import { num } from "./psychometrics-format";
+import { DEVICE_PARAM, useAddressParam, useAddressPatch, withDevice } from "./sim-address";
+import { MapTab } from "./sim-map";
+import { RoutesTab } from "./sim-routes";
+import { RunsTab } from "./sim-runs";
 import { TermHint } from "./term-hint";
 
 type Outcome = "success" | "partial" | "fail" | "exited" | "timeout";
@@ -44,9 +58,13 @@ export interface SimulationStatsView {
   scenes: Array<{
     id: string;
     title: string;
+    /** П6-4: устройство сцены — в разрезе «все устройства» при нескольких устройствах. */
+    device: string | null;
     onPath: boolean;
     reached: number;
     medianMs: number | null;
+    /** П6-18: медиана от первого входа до первого действия, мс. */
+    firstActionMs: number | null;
     missesPerRun: number | null;
     hintShare: number | null;
     flag: { kind: "bottleneck" | "abandon" | "hints" | "detour"; note?: string } | null;
@@ -67,6 +85,8 @@ export interface SimulationStatsView {
     title: string;
     /** Чем состояние отличается от входа в сцену; `null` — вид при входе. */
     stateLabel: string | null;
+    /** П6-4: устройство состояния, когда в разрезе их несколько. */
+    device?: string | null;
     stage: { w: number; h: number };
     /** `crop` — what the frame of a scrolling element cuts off its tile, in image pixels (step 10). */
     layers: Array<{ file: string; x: number; y: number; w: number; h: number; crop?: { top: number; right: number; bottom: number; left: number } }>;
@@ -74,7 +94,29 @@ export interface SimulationStatsView {
     runs: number;
   }>;
   missRuns: number;
+  /** П6-4: устройства сценария; выбор — когда их больше одного. */
+  devices: Array<{ id: string; title: string }>;
+  device: string | null;
+  /** П6-3. */
+  efficiency: { median: number | null; runs: number; threshold: number | null; belowShare: number | null; noOptimum: boolean };
+  lostness: { median: number | null; runs: number; overShare: number | null };
+  /** Прогонов со следом. */
+  traced: number;
+  /** П6-17; `null` — следа нет ни у одного прогона. */
+  distractions: {
+    away: { runs: number; medianMs: number | null; overMinute: number };
+    fullscreen: { runs: number; medianMs: number | null; notReturned: number };
+    foreignPaste: { runs: number; fields: Array<{ title: string; runs: number }> };
+    taskCopy: { runs: number; fields: Array<{ title: string; runs: number }> };
+  } | null;
 }
+
+/** Вкладки страницы сценария (П6-1); «Прогоны» приходят задачей 5 плана. */
+const SIM_TABS = ["summary", "routes", "map", "runs"] as const;
+type SimTab = (typeof SIM_TABS)[number];
+
+/** Параметр адреса: вкладка страницы сценария. */
+const TAB_PARAM = "simTab";
 
 /** Цвет исхода — тот же, что в полосе таблицы вопросов. */
 const OUTCOME_COLOR: Record<Outcome, string> = {
@@ -191,40 +233,100 @@ export interface SimulationAnalyticsProps {
   /** Дискриминативность из разбора вопроса; `null` — разбора нет. */
   itemRest: ItemRestView | null;
   topicName?: string;
+  /** Порог наблюдений аналитики: медианы на меньшем числе прогонов — «мало данных» (эскиз 1.2). */
+  minObservations?: number;
+}
+
+/** Признак блока «Отвлечения и вставки»: подпись, число прогонов и «Подробно». */
+interface DistractionRow {
+  key: string;
+  label: string;
+  runs: number;
+  detail: string;
+}
+
+/** «в «Тему» — 5 %, в «Рег. номер» — 1 %»: поля с долей прогонов со следом. */
+function fieldShares(fields: Array<{ title: string; runs: number }>, traced: number): string {
+  return fields.map((f) => `в «${f.title}» — ${percentOfShare(f.runs / traced)}`).join(", ");
+}
+
+/** «Рег. номер» и «Тему» — перечень полей. */
+function fieldList(fields: Array<{ title: string }>): string {
+  const names = fields.map((f) => `«${f.title}»`);
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} и ${names[names.length - 1]}` : names[0] ?? "";
 }
 
 /**
- * Аналитика вопроса-сценария.
+ * Ряды «Отвлечений и вставок» (П6-17, эскиз 1.2). Подписи не называют признак нарушением.
  *
- * @param props - тест, вопрос, условия страницы и коэффициент разбора
- * @returns плитки и четыре карточки эскиза
+ * @param d признаки по прогонам со следом
+ * @param traced прогонов со следом
  */
-export function SimulationAnalytics({ testId, questionId, search, itemRest, topicName }: SimulationAnalyticsProps) {
-  const url = `/api/analytics/tests/${testId}/questions/${questionId}/simulation${search}`;
-  const { data, isLoading } = useQuery<SimulationStatsView>({ queryKey: [url] });
-  const [stateKey, setStateKey] = useState<string | null>(null);
-  // Открыта сцена, выбранная в рейле; до выбора — та, где промахов больше всего.
-  const map = useMemo(() => {
-    if (!data) return null;
-    const chosen = data.missMap.find(s => s.stateKey === stateKey);
-    if (chosen) return chosen;
-    return [...data.missMap].sort((a, b) => b.points.length - a.points.length)[0] ?? null;
-  }, [data, stateKey]);
+function distractionRows(d: NonNullable<SimulationStatsView["distractions"]>, traced: number): DistractionRow[] {
+  const share = (n: number) => percentOfShare(n / traced);
+  return [
+    {
+      key: "away",
+      label: "Уходили со вкладки",
+      runs: d.away.runs,
+      detail: d.away.runs === 0 ? "" : `медиана ${clock(d.away.medianMs ?? 0)} · дольше минуты — у ${share(d.away.overMinute)}`,
+    },
+    {
+      key: "fullscreen",
+      label: "Выходили из полного экрана",
+      runs: d.fullscreen.runs,
+      detail: d.fullscreen.runs === 0
+        ? ""
+        : `медиана ${clock(d.fullscreen.medianMs ?? 0)} · ${d.fullscreen.notReturned === 0 ? "все вернулись" : `не вернулись — ${share(d.fullscreen.notReturned)}`}`,
+    },
+    {
+      key: "paste",
+      label: "Вставляли текст не из сценария",
+      runs: d.foreignPaste.runs,
+      detail: fieldShares(d.foreignPaste.fields, traced),
+    },
+    {
+      key: "copy",
+      label: "Копировали текст задания",
+      runs: d.taskCopy.runs,
+      detail: d.taskCopy.runs === 0
+        ? ""
+        : d.taskCopy.fields.length > 0
+          ? `вставляли в ${fieldList(d.taskCopy.fields)}; само по себе не нарушение`
+          : "само по себе не нарушение",
+    },
+  ];
+}
 
-  if (isLoading || !data) return <LoadingState message="Считаем прогоны..." />;
+/** Свойства вкладки «Сводка». */
+interface SummaryProps {
+  data: SimulationStatsView;
+  itemRest: ItemRestView | null;
+  topicName?: string;
+  minObservations: number;
+  /** «Прогоны с отвлечениями»: вкладка «Прогоны» с фильтром. */
+  onDistractedRuns: () => void;
+}
 
+/**
+ * Вкладка «Сводка» (эскиз 1.2): восемь плиток, «Исходы», «Отвлечения и вставки», «По сценам», «Типичные ошибки».
+ *
+ * @param props - данные страницы, коэффициент разбора и тема
+ */
+function SummaryTab({ data, itemRest, topicName, minObservations, onDistractedRuns }: SummaryProps) {
   const count = (o: Outcome) => data.outcomes.find(x => x.outcome === o)?.runs ?? 0;
   const share = (n: number) => (data.runs > 0 ? n / data.runs : 0);
   const noProtocol = data.withProtocol === 0;
   const protocolNote = data.withProtocol === data.runs
     ? runsWord(data.runs)
     : `протокол есть у ${data.withProtocol} ${pluralize(data.withProtocol, "прогона", "прогонов", "прогонов")} из ${data.runs}: у загруженных из выгрузки LMS его нет`;
-  const totalMisses = data.missMap.reduce((sum, s) => sum + s.points.length, 0);
-  const missRuns = data.missRuns;
+  const eff = data.efficiency;
+  const lost = data.lostness;
+  const distractions = data.distractions;
 
   return (
     <Stack gap={4}>
-      <Grid cols={3} gap={1}>
+      <Grid cols={4} gap={1}>
         <Tile
           entry="simGoal"
           value={percentOfShare(share(count("success") + count("partial")))}
@@ -253,6 +355,37 @@ export function SimulationAnalytics({ testId, questionId, search, itemRest, topi
           value={percentOfShare(share(data.hints.runs))}
           caption={data.hints.topScene ? `чаще всего в «${data.hints.topScene}»` : "подсказок не было"}
         />
+        {eff.median !== null && eff.runs < minObservations
+          ? <Tile entry="simEfficiency" value="мало данных" empty caption={missingCaption(minObservations, eff.runs)} />
+          : eff.median === null
+          ? (
+            <Tile
+              entry="simEfficiency"
+              value="нет данных"
+              empty
+              caption={eff.noOptimum
+                ? "у сценария нет маршрутов и целевого финала"
+                : noProtocol ? "протоколов нет" : "ни один прогон с протоколом не дошёл до финала"}
+            />
+          )
+          : (
+            <Tile
+              entry="simEfficiency"
+              value={num(eff.median)}
+              caption={`по ${eff.runs} ${pluralize(eff.runs, "прогону", "прогонам", "прогонам")}, дошедшим до финала${eff.threshold !== null && eff.belowShare !== null ? ` · ниже порога ${num(eff.threshold, 1)} — ${percentOfShare(eff.belowShare)}` : ""}`}
+            />
+          )}
+        {lost.median !== null && lost.runs < minObservations
+          ? <Tile entry="simLostness" value="мало данных" empty caption={missingCaption(minObservations, lost.runs)} />
+          : lost.median === null
+          ? <Tile entry="simLostness" value="нет данных" empty caption={noProtocol ? "протоколов нет" : "у сценария нет лучшего маршрута"} />
+          : (
+            <Tile
+              entry="simLostness"
+              value={num(lost.median)}
+              caption={`по ${lost.runs} ${pluralize(lost.runs, "прогону", "прогонам", "прогонам")} с протоколом · больше 0,4 — у ${percentOfShare(lost.overShare)}`}
+            />
+          )}
       </Grid>
 
       <Card variant="outlined">
@@ -271,6 +404,28 @@ export function SimulationAnalytics({ testId, questionId, search, itemRest, topi
         </CardBody>
       </Card>
 
+      {distractions && data.traced > 0 ? (
+        <Card variant="outlined">
+          <CardHeader
+            title="Отвлечения и вставки"
+            subtitle={`По следу ${data.traced} ${pluralize(data.traced, "прогона", "прогонов", "прогонов")}${data.traced < data.runs ? ` из ${data.runs} · у прогонов без следа не известно` : ""}`}
+            trail={<Button variant="secondary" size="s" onClick={onDistractedRuns}>Прогоны с отвлечениями</Button>}
+          />
+          <CardBody>
+            <DataGrid
+              className="tb-psy-grid"
+              columns={[
+                { key: "label", width: "34%", frozen: true, header: "Признак", render: (row: DistractionRow) => <Labelled label={row.label} /> },
+                { key: "runs", width: "22%", align: "center" as const, header: <TermHint entry="simDistractionRuns" />, render: (row: DistractionRow) => <Scale share={row.runs / data.traced} /> },
+                { key: "detail", width: "44%", header: "Подробно", render: (row: DistractionRow) => <Text variant="body-s">{row.detail}</Text> },
+              ]}
+              rows={distractionRows(distractions, data.traced)}
+              rowKey={row => row.key}
+            />
+          </CardBody>
+        </Card>
+      ) : null}
+
       <Card variant="outlined">
         <CardHeader title="По сценам" subtitle={`В порядке основного пути · ${protocolNote}`} />
         <CardBody>
@@ -280,13 +435,14 @@ export function SimulationAnalytics({ testId, questionId, search, itemRest, topi
             <DataGrid
               className="tb-psy-grid"
               columns={[
-                { key: "title", width: "26%", frozen: true, header: "Сцена", render: (row: typeof data.scenes[number]) => <Labelled label={row.title} sub={row.onPath ? undefined : "вне основного пути"} /> },
-                { key: "reached", width: "20%", align: "center" as const, header: <TermHint entry="simReach" />, render: (row: typeof data.scenes[number]) => <Scale share={row.reached / data.withProtocol} /> },
-                { key: "time", width: "13%", align: "center" as const, header: <TermHint entry="simSceneTime" />, render: (row: typeof data.scenes[number]) => <Text variant="body-s" tone={row.medianMs === null ? "muted" : undefined}>{row.medianMs === null ? "—" : clock(row.medianMs)}</Text> },
-                { key: "misses", width: "13%", align: "center" as const, header: <TermHint entry="simSceneMisses" />, render: (row: typeof data.scenes[number]) => <Text variant="body-s" tone={row.missesPerRun === null ? "muted" : undefined}>{row.missesPerRun === null ? "—" : num(row.missesPerRun, 1)}</Text> },
-                { key: "hint", width: "11%", align: "center" as const, header: <TermHint entry="simSceneHint" />, render: (row: typeof data.scenes[number]) => <Text variant="body-s" tone={row.hintShare === null ? "muted" : undefined}>{row.hintShare === null ? "—" : percentOfShare(row.hintShare)}</Text> },
+                { key: "title", width: "24%", frozen: true, header: "Сцена", render: (row: typeof data.scenes[number]) => <Labelled label={row.title} sub={[row.device, row.onPath ? null : "вне основного пути"].filter(Boolean).join(" · ") || undefined} /> },
+                { key: "reached", width: "17%", align: "center" as const, header: <TermHint entry="simReach" />, render: (row: typeof data.scenes[number]) => <Scale share={row.reached / data.withProtocol} /> },
+                { key: "time", width: "11%", align: "center" as const, header: <TermHint entry="simSceneTime" />, render: (row: typeof data.scenes[number]) => <Text variant="body-s" tone={row.medianMs === null ? "muted" : undefined}>{row.medianMs === null ? "—" : clock(row.medianMs)}</Text> },
+                { key: "first", width: "12%", align: "center" as const, header: <TermHint entry="simFirstAction" />, render: (row: typeof data.scenes[number]) => <Text variant="body-s" tone={row.firstActionMs === null ? "muted" : undefined}>{row.firstActionMs === null ? "—" : clock(row.firstActionMs)}</Text> },
+                { key: "misses", width: "11%", align: "center" as const, header: <TermHint entry="simSceneMisses" />, render: (row: typeof data.scenes[number]) => <Text variant="body-s" tone={row.missesPerRun === null ? "muted" : undefined}>{row.missesPerRun === null ? "—" : num(row.missesPerRun, 1)}</Text> },
+                { key: "hint", width: "10%", align: "center" as const, header: <TermHint entry="simSceneHint" />, render: (row: typeof data.scenes[number]) => <Text variant="body-s" tone={row.hintShare === null ? "muted" : undefined}>{row.hintShare === null ? "—" : percentOfShare(row.hintShare)}</Text> },
                 {
-                  key: "flag", width: "17%", align: "center" as const, header: "Что не так",
+                  key: "flag", width: "15%", align: "center" as const, header: "Что не так",
                   render: (row: typeof data.scenes[number]) => (row.flag ? (
                     <Stack gap={1} align="center">
                       <Tag tone={FLAG[row.flag.kind].tone} size="s">{FLAG[row.flag.kind].label}</Tag>
@@ -312,73 +468,71 @@ export function SimulationAnalytics({ testId, questionId, search, itemRest, topi
           )}
         </CardBody>
       </Card>
+    </Stack>
+  );
+}
 
-      <Card variant="outlined">
-        <CardHeader
-          title="Карта промахов"
-          subtitle={`Где щёлкали мимо действий экрана · ${totalMisses} ${pluralize(totalMisses, "промах", "промаха", "промахов")} в ${missRuns} ${pluralize(missRuns, "прогоне", "прогонах", "прогонах")}`}
-        />
-        <CardBody>
-          {map && totalMisses > 0 ? (
-            <div className="tb-miss-body">
-              {/* Рейл сцен (эскиз, замечание владельца): все сцены по основному пути, затем вне
-                  его; у сцены — число промахов, «нет» — промахов не было. Щелчок — сразу карта. */}
-              <PageNav
-                orientation="vertical"
-                variant="rail"
-                aria-label="Сцены сценария"
-                value={map.stateKey}
-                onChange={id => setStateKey(id)}
-                // Пункт — состояние экрана: вид сцены при входе и, под ним, состояния с другими
-                // открытыми слоями, где промахивались. Карта рисует ровно то, что было на экране.
-                items={data.missMap.map(state => {
-                  const onPath = data.scenes.find(scene => scene.id === state.sceneId)?.onPath ?? true;
-                  return {
-                    id: state.stateKey,
-                    label: state.stateLabel ? (
-                      <Stack gap={0}>
-                        <span>{state.title}</span>
-                        <Text variant="body-xs" tone="muted">{state.stateLabel}</Text>
-                      </Stack>
-                    ) : state.title,
-                    count: state.points.length > 0 ? state.points.length : "нет",
-                    group: onPath ? "Основной путь" : "Вне основного пути",
-                  };
-                })}
-                data-testid="sim-miss-rail"
+/**
+ * Аналитика вопроса-сценария: вкладки и выбор устройства над ними (П6-1, П6-4).
+ *
+ * @param props - тест, вопрос, условия страницы и коэффициент разбора
+ * @returns строка вкладок и содержимое открытой
+ */
+export function SimulationAnalytics({ testId, questionId, search, itemRest, topicName, minObservations = 0 }: SimulationAnalyticsProps) {
+  const [tabParam, setTab] = useAddressParam(TAB_PARAM);
+  const [device, setDevice] = useAddressParam(DEVICE_PARAM);
+  const patchAddress = useAddressPatch();
+  const tab: SimTab = (SIM_TABS as readonly string[]).includes(tabParam) ? (tabParam as SimTab) : "summary";
+  const url = `/api/analytics/tests/${testId}/questions/${questionId}/simulation${withDevice(search, device)}`;
+  const { data, isLoading } = useQuery<SimulationStatsView>({ queryKey: [url] });
+
+  if (isLoading || !data) return <LoadingState message="Считаем прогоны..." />;
+
+  return (
+    <Stack gap={4}>
+      <Stack direction="row" gap={4} align="center" justify="between">
+        <Stack grow gap={0}>
+          <Tabs
+            value={tab}
+            onChange={(id: string) => setTab(id === "summary" ? "" : id)}
+            hidePanel
+            listAriaLabel="Разделы аналитики сценария"
+            items={[
+              { id: "summary", label: "Сводка" },
+              { id: "routes", label: "Маршруты" },
+              { id: "map", label: "Карта" },
+              { id: "runs", label: "Прогоны" },
+            ]}
+          />
+        </Stack>
+        {data.devices.length > 1 ? (
+          <Stack direction="row" gap={2} align="center">
+            <Text variant="body-s" tone="muted">Устройство</Text>
+            <Select
+              size="s"
+              aria-label="Устройство"
+              value={data.device ?? ""}
+              onChange={(value: string) => setDevice(value)}
+              options={[{ value: "", label: "Все устройства" }, ...data.devices.map(d => ({ value: d.id, label: d.title }))]}
+            />
+          </Stack>
+        ) : null}
+      </Stack>
+      {tab === "map"
+        ? <MapTab testId={testId} questionId={questionId} query={withDevice(search, device)} summary={data} />
+        : tab === "routes"
+          ? <RoutesTab testId={testId} questionId={questionId} query={withDevice(search, device)} />
+          : tab === "runs"
+            ? <RunsTab testId={testId} questionId={questionId} query={withDevice(search, device)} />
+            : (
+              <SummaryTab
+                data={data}
+                itemRest={itemRest}
+                topicName={topicName}
+                minObservations={minObservations}
+                onDistractedRuns={() => patchAddress({ [TAB_PARAM]: "runs", runAway: "with" })}
               />
-            <div className="tb-miss-map" style={{ aspectRatio: `${map.stage.w} / ${map.stage.h}` }} data-testid="sim-miss-map">
-              {map.layers.map((layer, index) => (
-                <img
-                  key={`${layer.file}-${index}`}
-                  src={layer.file}
-                  alt={index === 0 ? `Сцена «${map.title}»${map.stateLabel ? ` ${map.stateLabel}` : ""}` : ""}
-                  className="tb-miss-map__layer"
-                  style={{
-                    left: `${(layer.x / map.stage.w) * 100}%`,
-                    top: `${(layer.y / map.stage.h) * 100}%`,
-                    width: `${(layer.w / map.stage.w) * 100}%`,
-                    height: `${(layer.h / map.stage.h) * 100}%`,
-                    ...(layer.crop ? {
-                      clipPath: `inset(${(layer.crop.top / layer.h) * 100}% ${(layer.crop.right / layer.w) * 100}% ${(layer.crop.bottom / layer.h) * 100}% ${(layer.crop.left / layer.w) * 100}%)`,
-                    } : {}),
-                  }}
-                />
-              ))}
-              {map.points.map(([x, y], index) => (
-                <span
-                  key={index}
-                  className="tb-miss-dot"
-                  style={{ left: `${(x / map.stage.w) * 100}%`, top: `${(y / map.stage.h) * 100}%` }}
-                />
-              ))}
-            </div>
-            </div>
-          ) : (
-            <Text variant="body-s" tone="muted">{noProtocol ? "Протоколов нет: прогоны загружены из выгрузки LMS." : "Промахов не было."}</Text>
-          )}
-        </CardBody>
-      </Card>
+            )}
     </Stack>
   );
 }

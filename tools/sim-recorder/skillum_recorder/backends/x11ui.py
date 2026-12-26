@@ -45,7 +45,7 @@ from .. import layout as L
 from .. import raster as R
 from .. import style as S
 from .. import ttf
-from ..geometry import free_place, grow as _grow, intersect, union
+from ..geometry import Trail, crop, free_place, grow as _grow, intersect, keep_on, union, wait_for_image
 from ..gui import Controller, Surface
 from ..png import bgrx_to_rgb
 from ..ui_model import Settings
@@ -59,6 +59,8 @@ _Target = Tuple[Rect, str, Optional[int], bool, Tuple[float, float]]
 #: How long the compositor gets to repaint after a window of the recorder was hidden,
 #: before the screen is captured.
 SETTLE_S = 0.08
+#: How long the picker waits for KWin to fade it out before the first frame is captured.
+PICKER_GONE_S = 0.6
 #: How often the panel and the frame are raised over windows the user brought up.
 RAISE_MS = 1000
 #: The pointer over the panel expanded from the strip keeps it open; at most this often.
@@ -416,7 +418,10 @@ class Panel:
         self.origin = (0, 0)
         self.crop = (0, 0)
         self._place: Optional[Tuple[int, int]] = None
+        self._kept: Optional[Tuple[int, int]] = None
+        self._kept_near: Optional[Rect] = None
         self._drag: Optional[Tuple[int, int, int, int]] = None
+        self.trail = Trail(time.monotonic)
         self._key: Any = None
         self._focused = False
         self._held = 0.0
@@ -450,8 +455,39 @@ class Panel:
             return work[0] + work[2] // 2, work[1]
         if self._place is not None:
             return self._place
-        saved = self.settings.panel
         card = (scene.card[0] * scale, scene.card[1] * scale)
+        if self._kept is not None and self._kept_near == self.near:
+            # The content changed (Pause became "Продолжить", a warning came): the panel
+            # stays where it stood; a wider card only steps aside along the same row.
+            kept = self._beside(self._kept, card, work)
+            if kept is not None:
+                return kept
+        found = self._search(card, work)
+        self._kept, self._kept_near = found, self.near
+        return found
+
+    def _beside(self, at: Tuple[int, int], card: Tuple[float, float], work: Rect) -> Optional[Tuple[int, int]]:
+        """The kept place for a card of a new width, moved sideways off the target if need be."""
+        cw, ch = _ceil(card[0]), _ceil(card[1])
+        top = at[1]
+        keep = _grow(self.near, _ceil(self._margin())) if self.near is not None else None
+        options = [at[0]]
+        if keep is not None:
+            options += sorted((keep[0] + keep[2] + cw // 2 + 1, keep[0] - (cw - cw // 2) - 1),
+                              key=lambda cx: abs(cx - at[0]))
+        for cx in options:
+            rect = (cx - cw // 2, top, cw, ch)
+            if rect[0] < work[0] or rect[1] < work[1] or rect[0] + cw > work[0] + work[2] \
+                    or rect[1] + ch > work[1] + work[3]:
+                continue
+            if keep is None or intersect(rect, keep) is None:
+                return cx, top
+        return None
+
+    def _search(self, card: Tuple[float, float], work: Rect) -> Tuple[int, int]:
+        """A new place: the remembered one if it is free, else the first free candidate."""
+        scale = self.ui.scale
+        saved = self.settings.panel
         if saved:
             rect = (int(saved[0] - card[0] / 2), int(saved[1]), _ceil(card[0]), _ceil(card[1]))
             inside = any(intersect(rect, m) == rect for m in self.ui.conn.monitors())
@@ -536,6 +572,7 @@ class Panel:
         self._key = None
         self.hover = None
         self._focused = False
+        self._kept = None
 
     def rects(self) -> List[Rect]:
         return [r for r in (w.rect() if w is not None else None for w in (self.window, self.tip)) if r is not None]
@@ -551,7 +588,12 @@ class Panel:
     def _follow(self, sx: int, sy: int) -> None:
         assert self._drag is not None
         px, py, cx, top = self._drag
-        self._place = (cx + sx - px, top + sy - py)
+        place = (cx + sx - px, top + sy - py)
+        if self.scene is not None:
+            s = self.ui.scale
+            area = self.ui.conn.work_area(self.ui.monitor_at(sx, sy))
+            place = keep_on(place[0], place[1], self.scene.card[0] * s, self.scene.card[1] * s, area)
+        self._place = place
         self.render()
 
     def _cursor(self) -> None:
@@ -596,12 +638,14 @@ class Panel:
             elif self.view is not None and not self.view.get("strip") and self.scene is not None:
                 cx, top = self.place(self.scene)
                 self._drag = (b.x_root, b.y_root, cx, top)
+                self.trail.start(self.rects())
             return
         if kind == X.ButtonRelease and ev.xbutton.button == 1:
             b = ev.xbutton
             if self._drag is not None:
                 self._follow(b.x_root, b.y_root)
                 self._drag = None
+                self.trail.end()
                 self.settings.panel = self._place
                 self._save(self.settings)
                 return
@@ -657,6 +701,7 @@ class Picker:
         self.target: Optional[_Target] = None
         self.drag: Optional[Tuple[int, int, Rect]] = None
         self._cursor_shape = 0
+        self.grabbed = False
 
     @property
     def visible(self) -> bool:
@@ -692,23 +737,66 @@ class Picker:
         self._track(cx, cy, paint=False)
         self._compose(self.screen)
         self.window.show(self.back, self.screen)
+        self.grabbed = False
         for _ in range(50):
-            if X.x11.XGrabKeyboard(ui.dpy, self.window.win, True, X.GrabModeAsync, X.GrabModeAsync,
-                                   X.CurrentTime) == X.GrabSuccess:
+            if self.keep_keyboard():
                 break
             time.sleep(0.01)
         self._set_cursor()
+
+    def keep_keyboard(self) -> bool:
+        """Take the keyboard for Esc and the mode digits; ``True`` once it is held.
+
+        Another program may hold the keyboard when the picker opens: KDE keeps it for a
+        moment after its "trust this launcher?" question. The grab is therefore tried again
+        on every turn of the loop while the picker is up, and until it succeeds the picker
+        takes the input focus, which brings the keys to it as soon as that grab ends.
+        """
+        if self.grabbed or not self.visible:
+            return self.grabbed
+        ui = self.ui
+        if X.x11.XGrabKeyboard(ui.dpy, self.window.win, True, X.GrabModeAsync, X.GrabModeAsync,
+                               X.CurrentTime) == X.GrabSuccess:
+            self.grabbed = True
+        else:
+            X.x11.XSetInputFocus(ui.dpy, self.window.win, X.RevertToParent, X.CurrentTime)
+        return self.grabbed
 
     def close(self) -> None:
         """Hide the picker and let the compositor repaint before the next capture."""
         if not self.visible:
             return
+        bar = self._bar_rect()
         X.x11.XUngrabKeyboard(self.ui.dpy, X.CurrentTime)
+        self.grabbed = False
         self.window.hide()
         self.drag = None
         self.back = None
         self.window.canvas = None
         self.ui.settle()
+        if bar is not None:
+            self._wait_gone(bar)
+
+    def _wait_gone(self, bar: Rect) -> None:
+        """Wait until the place of the bar shows the frozen screen again.
+
+        KWin fades a hidden window out, and on a slow machine the fade outlasts
+        :data:`SETTLE_S`: the first frame caught the bar and the dimming. The place of the
+        bar is the first to tell, as the whole picker is one window.
+        """
+        rect = intersect(bar, self.screen)
+        if rect is None or len(self.shot) != self.screen[2] * self.screen[3] * 4:
+            return
+        want = bgrx_to_rgb(crop(self.shot, self.screen[2], rect, 4))
+        conn = self.ui.conn
+
+        def grab() -> Optional[bytes]:
+            try:
+                return bgrx_to_rgb(conn.grab_bgrx(rect))
+            except OSError:
+                return None
+
+        wait_for_image(grab, want, PICKER_GONE_S, time.monotonic, time.sleep)
 
     # -- what is drawn ------------------------------------------------------------------------
 
@@ -1045,6 +1133,8 @@ class X11Surface(Surface):
 
     def own_rects(self) -> List[Rect]:
         rects = self.holes()
+        if self.panel is not None:
+            rects += self.panel.trail.rects()
         if self.picker is not None and self.picker.visible:
             rects.append(self.picker.screen)
         return rects
@@ -1145,6 +1235,8 @@ def run(controller_factory: Callable[[Surface], Controller], settings: Settings,
                     break
             if surface.running and time.monotonic() >= next_tick:
                 next_tick = time.monotonic() + poll_ms / 1000.0
+                if surface.picker is not None:
+                    surface.picker.keep_keyboard()
                 try:
                     controller.tick()
                 except Exception:  # noqa: BLE001 - report and go on, as on Windows

@@ -12,7 +12,7 @@
  */
 
 /** Screens a label can carry a distinct default for. */
-export type LabelScreen = "results" | "results.adaptive" | "section-results" | "report";
+export type LabelScreen = "results" | "results.adaptive" | "section-results" | "report" | "question";
 
 /** A label as the template manifest declares it (`manifest.labels[]`). */
 export interface LabelDeclaration {
@@ -25,6 +25,13 @@ export interface LabelDeclaration {
   default: string;
   /** Per-screen defaults, for the screens whose wording differs from the shared one. */
   defaults?: Partial<Record<LabelScreen, string>>;
+  /**
+   * Step П4в (П4в-11): the label cannot be switched off — a button without words is no button. The editor shows
+   * no «Показывать» switch for it, and a stored `on: false` or an empty text falls back to the default.
+   */
+  required?: boolean;
+  /** Step П4в: what the editor says under the field, in place of its generic hint. */
+  description?: string;
 }
 
 /** What the test stores for a label. Absent key = the template default stands. */
@@ -85,8 +92,10 @@ export function resolveLabels({
   const out: ResolvedLabels = {};
   for (const decl of declarations) {
     const fallback = pick(decl, screen);
-    const shared = applyLayer(values[decl.key], fallback);
-    const own = applyLayer(overrides[decl.key], shared ?? fallback);
+    // A required label ignores the switch: it is always printed (П4в-11).
+    const layer = (value: LabelValue | undefined) => (decl.required && value ? { text: value.text } : value);
+    const shared = applyLayer(layer(values[decl.key]), fallback);
+    const own = applyLayer(layer(overrides[decl.key]), shared ?? fallback);
     out[decl.key] = own ?? shared ?? fallback;
   }
   return out;

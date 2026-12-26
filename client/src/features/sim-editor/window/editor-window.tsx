@@ -16,11 +16,13 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useParams } from "wouter";
 import { Button, Chip, EmptyState, ModalDialog, Spinner, Text, useToast } from "@skillum/ui-kit";
-import type { Box, EventRef, Scenario } from "@shared/sim/contract";
+import type { Box, EventRef, MenuPlace, Reactions, Scenario } from "@shared/sim/contract";
+import { itemReactions } from "@shared/sim/menus";
 import { sameOn } from "@shared/sim/routes";
 import type { Point } from "@shared/sim/geometry";
 import { emptyScenario } from "@shared/sim/presets";
 import { ScenarioReadError, asScenario } from "@shared/sim/upgrade";
+import { scenarioHasGoal } from "@shared/sim/goal";
 import "@/styles/tb-sim-editor.css";
 import { useTheme } from "@/components/theme-provider";
 import {
@@ -73,7 +75,7 @@ import { RestoreBanner, SaveDialogs } from "../save/save-dialogs";
 import { useSave } from "../save/use-save";
 import { placeOf, runBatch, titleOf } from "../start/batch";
 import { DEFAULT_DEPS, FolderUploader, IMAGE_ACCEPT, StartUploader, UploadReport, useScreenshotUpload, type ShotPlace } from "../start/start-view";
-import { GalleryView } from "../gallery/gallery-view";
+import { GalleryView, draggingFiles } from "../gallery/gallery-view";
 import type { ImageActions } from "../gallery/image-panel";
 import {
   addFolder, addMedia, deleteFolder, deleteMedia, FOLDER_NAME_ERRORS, TILE_TIP, tileUses, folderContents, folderNameError, folderOf, imagesIn,
@@ -117,14 +119,16 @@ import { addDevice, copyFromDevice, copyScenesTo, deleteDevice, layoutCount, mov
 import { addStage, numberedTitle, placeScene, renameStage, scenePlaces, stagedNotice, withStagedScenes, type ScenePlace, type StagedScenes } from "../document/stages";
 import { DeviceCopyDialog, DeviceStartDialog, MirrorDialog, PasteClearDialog, PasteRecalcDialog, shotText } from "../inspector/device-dialogs";
 import type { TreeDrop } from "../tree/scenario-tree";
-import { addGoalCheck, addOperation, deleteOperation, newOperationTitle, removeGoalCheck, renameOperationId } from "../document/goal";
+import { addGoalCheck, addOperation, deleteOperation, newOperationTitle, removeGoalCheck, renameOperationId, withCheckIds } from "../document/goal";
 import { firstGoalAtoms, type EventPlace } from "../inspector/goal-facts";
 import type { Pipette } from "../inspector/look-fields";
 import { addKey, removeKey } from "../document/keys";
 import { addToFocus } from "../document/focus-order";
 import {
-  addMenuDef, framePick, framesBlocked, levelMenu, placeLevel, placeMenu, removeLevel, removeMenuDef, removeMenuPlace, setItemFrame, setLevel, setMenuDef,
+  addMenuDef, framePick, framesBlocked, levelMenu, placeLevel, placeMenu, placeOf as menuPlaceOf, removeLevel, removeMenuDef, removeMenuPlace, setContextOn, setItemFrame,
+  setLevel, setMenuDef, setRowOverride,
 } from "../document/menus";
+import { contextObjectItems, contextRowItems } from "./context-place-items";
 import {
   consoleAction, consoleRowMenu, hiddenAction, insertConsoleItems, isConsoleRow, modeCommandItems, renameAction, scopeModeItems, targetModeItems,
   type ConsoleAction,
@@ -142,7 +146,22 @@ import { addBranch, makeFinale, reactionsOfEvent, withEvent } from "../document/
 import { EMPTY_WHEN } from "../document/conditions";
 import { eventOf, eventSelection, eventTitle, newEffect, reactionsTree, sourceSelection } from "../reactions/reactions-model";
 import { ScenarioTree } from "../tree/scenario-tree";
-import { buildTree, defaultExpanded, openByDefault, routeColor, thumbOf, type TreeItem } from "../tree/tree-model";
+import {
+  buildTree, defaultExpanded, markDrafts, openByDefault, routeColor, thumbOf, type TreeItem,
+} from "../tree/tree-model";
+import { confirmMark, draftKeys, markIssues, readMarks } from "../recording/marks";
+import { canvasDrafts, draftCount, draftNote, draftsByScene } from "../recording/draft-note";
+import { ImportReportBanner } from "../recording/draft-view";
+import { importReport, type ImportReport } from "../recording/import-report";
+import { browserSystem, useRecorder } from "../recording/recorder-files";
+import { imagesOnly, startDrop, useRecordingEntry } from "../recording/use-recording-entry";
+import { useRecordingImport } from "../recording/use-recording-import";
+import { ImportWindow, ParsingDialog } from "../recording/import-window";
+import { importTarget, newScenarioDevices } from "../recording/import-target";
+import { applyImport } from "../recording/import-apply";
+import {
+  RecorderDialog, RecordingInput, RecordingRefusalDialog, RecordingStartCard,
+} from "../recording/recording-entry-view";
 import { Icon } from "./icons";
 import { LeftPanel, type LeftTab } from "./left-panel";
 import { Menubar, type MenubarHandle } from "./menubar";
@@ -307,6 +326,12 @@ export interface OpenedDocument {
  * @param html - The prompt.
  * @returns The text.
  */
+/** The place of a menu on a scene of a device, if it stands there. */
+const placeOfScene = (s: Scenario, device: string, scene: string, menu: string): MenuPlace | undefined => {
+  const sc = sceneOf(s, device, scene);
+  return sc ? menuPlaceOf(sc, menu) : undefined;
+};
+
 const plainText = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 
 /**
@@ -320,7 +345,10 @@ export function openDocument(view: DraftView): OpenedDocument {
   const fresh = () => emptyScenario({ title: NEW_SCENARIO_TITLE, task: plainText(view.task ?? "") });
   if (view.scenario === null || view.scenario === undefined) return { scenario: fresh(), fresh: true, readError: null, staged: null };
   try {
-    const read = asScenario(view.scenario as never);
+    // Step П4б (decisions П4б-3, П4б-9): the kind left the model, and every goal check carries its key; the first
+    // save writes the document so.
+    const { kind: _kind, ...stored } = asScenario(view.scenario as never);
+    const read = withCheckIds(stored);
     const staged = withStagedScenes(read);
     return { scenario: staged?.scenario ?? read, fresh: false, readError: null, staged };
   } catch (e) {
@@ -514,7 +542,7 @@ export interface EditorWindowProps {
 export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const opened = useMemo(() => openDocument(draft), [draft]);
   const [st, dispatch] = useReducer(editorReducer, opened, (o): EditorState => ({
-    ...initEditorState(o.scenario, { saved: !o.fresh && !o.staged }),
+    ...initEditorState(o.scenario, { saved: !o.fresh && !o.staged, marks: readMarks(draft.importMarks) }),
     selection: initialSelection(o.scenario),
   }));
   const present = st.history.present;
@@ -529,6 +557,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     questionId,
     view: draft,
     present,
+    marks: st.marks,
     dirty,
     dispatch,
     onFailure: (f) => toast({ tone: "error", title: f.title, description: f.description }),
@@ -546,11 +575,13 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   const routeErrors = useCallback((dev: string, route: string) => checks.issues
     .filter((x) => x.level === "error" && x.where.kind === "route" && x.where.device === dev && x.where.route === route)
     .map((x) => x.message), [checks.issues]);
-  const issues = useMemo(() => orderProblems(checks.issues), [checks.issues]);
+  // The draft marks of imports (plan of the recording import, task Р12) speak in «Проверки» as warnings.
+  const marked = useMemo(() => markIssues(present, st.marks), [present, st.marks]);
+  const issues = useMemo(() => orderProblems([...checks.issues, ...marked]), [checks.issues, marked]);
   // Why a route of the device cannot be recorded (finding 2 of the Э8 acceptance): route errors do not block it.
   const recordHintOf = useCallback((dev: string) => recordBlocker(present, checks.issues, dev), [present, checks.issues]);
   const errors = checks.errors.length;
-  const warnings = checks.warnings.length;
+  const warnings = checks.warnings.length + marked.length;
   const status = saveStatus({
     dirty, offline: save.facts.offline, hasDraft: save.facts.hasDraft, savedAt: save.facts.savedAt,
     everPublished: save.facts.everPublished, publishedAt: save.facts.publishedAt, errors,
@@ -649,17 +680,38 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   // The arrow of a new transition being drawn on the map: from which scene of which device (card 10.28).
   const [linkDrag, setLinkDrag] = useState<{ device: string; from: string } | null>(null);
 
-  const root = useMemo(() => buildTree(present), [present]);
+  const root = useMemo(() => markDrafts(buildTree(present), draftKeys(present, st.marks)), [present, st.marks]);
   const autoOpen = useMemo(() => openByDefault(root), [root]);
   const [expanded, setExpanded] = useState<string[]>(() => defaultExpanded(buildTree(opened.scenario)));
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<OpenMenu | null>(null);
+  // «Переопределить у строки» opens the new override in the «Реакции» tab from inside the command runner (card 18.10).
+  const openEventRef = useRef<((where: Selection) => void) | null>(null);
   // A target clicked on the second level without a route chosen: the menu «Для какого маршрута» is open for it (card 10.23).
   const levelAsk = useRef<{ device: string; scene: string; on: EventRef } | null>(null);
   const [askDelete, setAskDelete] = useState<{ device: string; scene: string } | null>(null);
   // Deleting a console, a mode or a dictionary command that takes more than its row asks first (card 17.7).
   const [askConsole, setAskConsole] = useState<Extract<ConsoleAction, { kind: "ask" }> | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
+  // The entries of the recording import (plan of the recording import, task Р13): the file, the refusal, the recorder.
+  const recEntry = useRecordingEntry();
+  // The analysis of the opened recording and the import window (task Р14).
+  const recTarget = useMemo(() => importTarget(present), [present]);
+  const recImport = useRecordingImport(recEntry.opened, recEntry.closeOpened, recTarget);
+  // The report of the last import over the canvas (decision 19): not stored, × closes it for good.
+  const [recReport, setRecReport] = useState<ImportReport | null>(null);
+  const recDevices = useMemo(() => (recTarget ? undefined : newScenarioDevices(present)), [recTarget, present]);
+  const recorder = useRecorder();
+  const system = useMemo(() => browserSystem(), []);
+  const [recorderOpen, setRecorderOpen] = useState(false);
+  /** A start-screen drop with a recording (card 19.1): the recording opens, the rest waits in the report. */
+  const startRecording = (files: File[]): boolean => {
+    const d = startDrop(files);
+    if (!d) return false;
+    upload.refuse(d.refused);
+    void recEntry.open(d.recording);
+    return true;
+  };
   const [problem, setProblem] = useState<number | null>(null);
   const menubar = useRef<MenubarHandle>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -2389,6 +2441,31 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "addToFocus":
         if (cur?.kind === "focusOrder" && arg) apply("Добавить в обход", (d) => addToFocus(d, cur.device, cur.scene, arg));
         return;
+      // «Добавить объект» of a context menu place (card 7.12); «Вся сцена» takes the place of every other object.
+      case "contextAddObject":
+        if (cur?.kind === "menuPlace" && arg) {
+          apply("Добавить объект меню", (d) => {
+            const place = placeOfScene(d, cur.device, cur.scene, cur.menu);
+            return place ? setContextOn(d, cur.device, cur.scene, cur.menu, arg === "scene" ? ["scene"] : [...(place.on ?? []), arg]) : null;
+          });
+        }
+        return;
+      // «Переопределить у строки» (card 18.10): the row starts from the item's reactions on all rows, then the
+      // «Реакции» tab opens them.
+      case "contextAddRow": {
+        const slash = arg?.indexOf("/") ?? -1;
+        if (cur?.kind !== "menuPlace" || !arg || slash < 0) return;
+        const row = arg.slice(0, slash);
+        const item = arg.slice(slash + 1);
+        const place = placeOfScene(doc, cur.device, cur.scene, cur.menu);
+        const it = (doc.menus ?? []).flatMap((m) => m.items).find((x) => x.id === item);
+        if (!place || !it) return;
+        const base = itemReactions(place, it);
+        const own: Reactions = { branches: base.branches ?? [], ...(base.otherwise ? { otherwise: base.otherwise } : {}) };
+        apply("Переопределить у строки", (d) => setRowOverride(d, cur.device, cur.scene, cur.menu, row, item, own));
+        openEventRef.current?.(eventSelection(cur.device, cur.scene, { place: cur.menu, item, row }));
+        return;
+      }
       case "openFieldDef": if (cur?.kind === "fieldPlace") dispatch({ type: "select", where: { kind: "field", field: cur.field } }); return;
       // The rows of menus (card 3.24). A frame row brings its item: the menu was opened on it.
       // A level opens the description it shows — the submenu, as «Открыть описание» of its properties does.
@@ -2466,6 +2543,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "revert": if (save.facts.everPublished && (save.facts.hasDraft || dirty)) save.openRevert(); break;
       case "exportFile": void save.exportFile(); break;
       case "loadFile": fileInput.current?.click(); break;
+      case "importRecording": recEntry.pick(); break;
       case "close": save.requestClose(); break;
       case "undo": dispatch({ type: "undo" }); break;
       case "redo": dispatch({ type: "redo" }); break;
@@ -2679,7 +2757,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "nextProblem": goProblem(stepProblem(issues, problem, 1)); break;
       case "prevProblem": goProblem(stepProblem(issues, problem, -1)); break;
       case "keysHelp": setKeysOpen(true); break;
-      case "authorGuide": window.open("/api/docs/test-authoring", "_blank", "noopener"); break;
+      case "recorderHelp": setRecorderOpen(true); break;
+      case "authorGuide": window.open("/api/docs/sim-scenario", "_blank", "noopener"); break;
       case "scenarioProps": dispatch({ type: "select", where: { kind: "scenario" } }); break;
       case "contextMenu": {
         const inTree = !!document.activeElement?.closest(".tb-simed-left");
@@ -2954,6 +3033,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
     setLeftTab("reactions");
     dispatch({ type: "select", where });
   };
+  openEventRef.current = openEvent;
 
   /** «Убрать вариант» (decision 96): without references at once, else the dialog of card 5.9. */
   const onRemoveOption = (field: string, value: string) => {
@@ -3275,6 +3355,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       center = (
         <MapView
           minimap={showMinimap}
+          drafts={draftsByScene(present, st.marks, mapDev.id)}
           ref={mapView}
           onScale={setMapScale}
           scenario={present}
@@ -3431,7 +3512,14 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
   } else if (noScenes) {
     center = variant && present.variants.length > 1
       ? <FolderUploader upload={upload} device={variant.title} size={shotText(variant)} />
-      : <StartUploader upload={upload} />;
+      : (
+        <div className="ou-formgroup ou-formgroup--one" style={{ gridTemplateColumns: "minmax(0,1fr)" }}>
+          <StartUploader upload={upload} onRecording={startRecording} />
+          <RecordingStartCard
+            entry={recEntry} info={recorder} system={system} onRecorder={() => setRecorderOpen(true)}
+          />
+        </div>
+      );
   } else if (device && shownScene) {
     center = (
       <SceneCanvas
@@ -3448,6 +3536,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         tool={tool}
         showZones={showZones}
         showFields={showFields}
+        drafts={canvasDrafts(present, st.marks, device, shownScene)}
         menuView={menuViewOf(sel, shownScene)}
         menuPick={menuPick && menuPick.scene === shownScene ? menuPick : null}
         onMenuFrame={(item, frame) => {
@@ -3487,6 +3576,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           const r = addElement(stRef.current.history.present, device, shownScene, media, at);
           if (r) apply("Добавить элемент", () => r.scenario, selectionOf(device, shownScene, r.created[0]));
         }}
+        onDropRecording={recEntry.drop}
         onDropFiles={(files, at, element) => {
           const file = files.find((f) => f.type.startsWith("image/")) ?? files[0];
           if (!file) return;
@@ -3627,6 +3717,21 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
                 </div>
               )}
               structure={(
+                // A pass recording dropped on the tree imports as on the canvas (card 19.3).
+                <div
+                  style={{ display: "contents" }}
+                  onDragOver={(e) => {
+                    if (!draggingFiles(e) || imagesOnly(e.dataTransfer.items)) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "copy";
+                  }}
+                  onDrop={(e) => {
+                    const files = Array.from(e.dataTransfer.files);
+                    if (!files.length || files.every((f) => f.type.startsWith("image/"))) return;
+                    e.preventDefault();
+                    recEntry.drop(files);
+                  }}
+                >
                 <ScenarioTree
                   root={root}
                   selection={sel}
@@ -3661,11 +3766,15 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
                     if (r) apply("Добавить сцену", () => r.scenario, { kind: "scene", device: w.device, scene: r.created });
                   }}
                 />
+                </div>
               )}
             />
         )}
         <section className="tb-simed-center">
           <UploadReport upload={upload} />
+          {recReport && view === "scene" && (
+            <ImportReportBanner report={recReport} onClose={() => setRecReport(null)} />
+          )}
           {center}
         </section>
         {prefs.right && (
@@ -3696,6 +3805,8 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
             ) : (
             <Inspector
               scenario={present}
+              draft={pipette || linkSel ? null : draftNote(present, st.marks, sel)}
+              onConfirmDraft={(m) => dispatch({ type: "marks", marks: confirmMark(stRef.current.marks, m) })}
               selection={pipette ? pipette.sel : linkSel ?? sel}
               routeHint={linkSel ? linkHint : null}
               onOpenSceneExits={(dev, sc) => { dispatch({ type: "select", where: { kind: "scene", device: dev, scene: sc } }); setMapScene(null); setShowExits(true); setView("scene"); }}
@@ -3771,6 +3882,18 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
               }}
               onMenuPick={startMenuPick}
               onMenuImage={(level) => { if (sel?.kind === "menuPlace" || sel?.kind === "menuLevel") setLevelPick({ device: sel.device, scene: sel.scene, menu: sel.menu, level }); }}
+              onMenuAddObject={(at) => {
+                if (sel?.kind !== "menuPlace") return;
+                const sc = sceneOf(present, sel.device, sel.scene);
+                const place = sc && menuPlaceOf(sc, sel.menu);
+                if (sc && place) setMenu({ label: "Добавить объект", at, entries: contextObjectItems(sc, place) });
+              }}
+              onMenuAddRow={(at) => {
+                if (sel?.kind !== "menuPlace") return;
+                const sc = sceneOf(present, sel.device, sel.scene);
+                const place = sc && menuPlaceOf(sc, sel.menu);
+                if (sc && place) setMenu({ label: "Переопределить у строки", at, entries: contextRowItems(present, sc, place) });
+              }}
               onFocusAddMenu={(at, items) => setMenu({
                 label: "Добавить в обход",
                 at,
@@ -3805,7 +3928,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         errors={errors}
         warnings={warnings}
         save={status}
-        summary={scenarioSummary(present.kind === "research" ? "research" : "control", variant?.title ?? "", variant?.scenes.length ?? 0)}
+        summary={scenarioSummary(scenarioHasGoal(present), variant?.title ?? "", variant?.scenes.length ?? 0)}
         checks={prefs.checks ? <ProblemsList scenario={present} issues={issues} current={problem} onGo={(_w, i) => goProblem(i)} /> : null}
         onOpenChecks={() => setPrefs({ ...prefs, checks: true })}
         onCloseChecks={() => setPrefs({ ...prefs, checks: false })}
@@ -4249,6 +4372,33 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
         );
       })()}
       <KeysHelp open={keysOpen} onClose={() => setKeysOpen(false)} />
+      <RecorderDialog open={recorderOpen} onClose={() => setRecorderOpen(false)} info={recorder} system={system} />
+      <RecordingRefusalDialog entry={recEntry} info={recorder} system={system} />
+      <RecordingInput entry={recEntry} />
+      <ParsingDialog phase={recImport.phase} onClose={recImport.close} />
+      {recImport.phase.kind === "ready" && (
+        <ImportWindow
+          file={recImport.phase.file}
+          analysis={recImport.phase.analysis}
+          target={recImport.phase.target}
+          scenario={recImport.phase.target ? present : null}
+          devices={recDevices}
+          onClose={recImport.close}
+          onImport={(ready) => {
+            // The whole import is one edit (task Р18): Ctrl+Z takes it back with its gallery folder.
+            const s = stRef.current;
+            const r = applyImport(s.history.present, { ...ready, serial: s.sceneSerial });
+            apply("Импорт записи прохода", () => r.scenario,
+              r.scene ? { kind: "scene", device: r.device, scene: r.scene } : undefined);
+            dispatch({ type: "marks", marks: [...s.marks, ...r.marks] });
+            setRecReport(importReport({ model: ready.model, plan: ready.plan, upload: ready.upload, result: r }));
+            // The drafts are to check: «Проверки» open with them (card 19.49).
+            if (!prefs.checks) setPrefs({ ...prefs, checks: true });
+            setView("scene");
+            recImport.close();
+          }}
+        />
+      )}
       <SaveDialogs save={save} onPickFile={() => fileInput.current?.click()} />
       <input
         ref={libraryInput}
@@ -4331,6 +4481,15 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
           start={runOpen.start}
           mediaUrl={(f) => f}
           onBack={() => setRunOpen(null)}
+          drafts={{
+            count: draftCount(present, st.marks),
+            // «К заготовкам» (card 19.50): back to the editor, on the first draft of the «Проверки».
+            onGo: () => {
+              setRunOpen(null);
+              setView("scene");
+              goProblem(issues.findIndex((x) => marked.includes(x)));
+            },
+          }}
           optimum={(() => { const why = optimumHintOf(runDevice); return why ? { hint: why } : { onShow: () => showOptimum(runDevice) }; })()}
           onExport={(events, result, startScene) => {
             downloadRunProtocol(questionId, { scenario: present, device: runDevice, events, result, ...(startScene !== undefined ? { startScene } : {}) }).catch((e: Error) =>

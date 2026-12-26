@@ -8,6 +8,7 @@ import questionsRouter from "./questions";
 import scenarioDraftsRouter from "./scenario-drafts";
 import testsRouter from "./tests";
 import attemptsRouter from "./attempts";
+import simTraceRouter from "./sim-trace";
 import assignmentsRouter from "./assignments";
 import analyticsRouter from "./analytics/index";
 import savedFiltersRouter from "./saved-filters";
@@ -31,6 +32,7 @@ import homeRouter from "./home";
 import reportRouter from "./report";
 import mediaRouter from "./media";
 import docsRouter from "./docs";
+import simRecorderRouter from "./sim-recorder";
 
 export {
   foldersRouter,
@@ -94,6 +96,8 @@ export const routerConfig = [
   // Скачивание руководств («Материалы» на главной); право проверяется на каждый
   // документ отдельно. Префиксно — до общих "/api".
   { path: "/api/docs", router: docsRouter },
+  // «Сценарий в ИС», импорт записи: рекордер прохода раздаёт сама платформа (решение 9).
+  { path: "/api/sim-recorder", router: simRecorderRouter },
   // Сохранённые фильтры списков (банк, «Тесты», «Пользователи»). Префиксно — до общих "/api".
   { path: "/api/saved-filters", router: savedFiltersRouter },
   { path: "/api/users", router: usersRouter },
@@ -103,6 +107,7 @@ export const routerConfig = [
   { path: "/api/questions", router: questionsRouter },
   { path: "/api/tests", router: testsRouter },
   { path: "/api", router: attemptsRouter },
+  { path: "/api", router: simTraceRouter }, // steps П2 and П5: chunks of a scenario run's full trace
   { path: "/api", router: assignmentsRouter },
   { path: "/api/analytics", router: analyticsRouter },
   { path: "/api", router: analyticsRouter }, // для /api/export/*

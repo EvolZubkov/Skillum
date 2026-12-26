@@ -9,7 +9,8 @@
  *     the editor draft via updateModel.
  *   - Limits pane: timeLimitMinutes / maxAttempts (number or null) +
  *     showCorrectAnswers checkbox + the retake block (PRD-6).
- *   - Integration pane: telemetryEnabled (адреса в форме нет — он в конфигурации системы).
+ *   - Integration pane: telemetryEnabled (адреса в форме нет — он в конфигурации системы), срок хранения следа
+ *     сценария (только тесту со сценарием).
  *   - Pass-rules pane: decisionPolicy / overall rule / per-topic source.
  *   - Adaptive pane: mode warning, master toggle, per-topic accordion +
  *     level CRUD (add / edit / remove) + level links CRUD.
@@ -66,6 +67,7 @@ function baseModel(overrides: Partial<TestEditorModel> = {}): TestEditorModel {
       feedbackEvents: [],
       webhookUrl: "",
       telemetryEnabled: false,
+      simTraceRetentionDays: 365,
     },
     runtime: { timeLimitMinutes: null, maxAttempts: null, showCorrectAnswers: false, allowReturnToUnanswered: true, allowFreeSectionNavigation: false, allowAnswerChange: false, quickAdvance: false, showSectionResults: true, skipReviewWhenComplete: false, closeSectionOnLeave: false, copyProtection: true, protectionWatermark: false, protectionHideOnBlur: false, lmsAttemptResult: "best" as const },
     passRules: {
@@ -603,6 +605,28 @@ describe("<IntegrationPane /> — «Интеграция»", () => {
     render(<IntegrationPane model={model} updateModel={updateModel} />);
     fireEvent.click(screen.getByTestId("settings-telemetry-checkbox"));
     expect(runUpdater(updateModel, model).basic.telemetryEnabled).toBe(true);
+  });
+
+  // Шаги П2 и П5, эскизы 6.1 и 6.2: срок хранения следа — только тесту со сценарием.
+  it("стандартному тесту без сценария срок хранения следа не предлагает (6.2)", () => {
+    render(<IntegrationPane model={baseModel()} updateModel={vi.fn()} />);
+    expect(screen.queryByTestId("settings-sim-trace-retention")).toBeNull();
+  });
+
+  it("тест «Сценарий»: срок хранения следа «1 год» и выбор другого (6.1)", () => {
+    const updateModel = vi.fn();
+    const model = baseModel({ mode: "scenario" });
+    render(<IntegrationPane model={model} updateModel={updateModel} />);
+    expect(screen.getByTestId("settings-sim-trace-retention")).toHaveTextContent("1 год");
+    expect(screen.getByText(/По истечении срока след удаляется, оценка и ответы остаются/)).toBeInTheDocument();
+    selectOption("settings-sim-trace-retention", "3 месяца");
+    expect(runUpdater(updateModel, model).basic.simTraceRetentionDays).toBe(90);
+  });
+
+  it("пункт-сценарий роутера тоже открывает срок хранения следа", () => {
+    const model = baseModel({ scenarioItems: [{ topicId: "t-1", topicName: "Банк", questionId: null }] });
+    render(<IntegrationPane model={model} updateModel={vi.fn()} />);
+    expect(screen.getByTestId("settings-sim-trace-retention")).toBeInTheDocument();
   });
 });
 

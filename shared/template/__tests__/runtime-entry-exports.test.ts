@@ -48,6 +48,9 @@ const REQUIRED = [
   // issue #34: выбор текста обратной связи по режиму — рантайм пакета зовёт его
   // через TBTemplate вместо трёх собственных копий правила.
   "feedbackTextFor",
+  // «Сценарий в ИС», шаг П4: оценка прогона в тесте — engine.js и плеер пакета зовут их через TBTemplate.
+  "simulationScore",
+  "gradeSimRun",
 ] as const;
 
 describe("runtime-entry public surface", () => {

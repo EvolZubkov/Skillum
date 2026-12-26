@@ -73,6 +73,10 @@ var TBQType = (function () {
   function isMeasurementOnly(q) {
     if (!q) return false;
     if (distributesBudget(q.type)) return true;
+    // Шаг П4б (П4б-10): сценарий, который тест не оценивает, в балл и вердикт не входит. Признак —
+    // нет цели в содержании вопроса (`data` в пакете, `dataJson` на сервере) или `graded: false`
+    // в запечённой оценке вопроса (`scoring`).
+    if (isUngradedScenario(q)) return true;
     // The key travels as `correctJson` on the server and as `correct` in the baked
     // payload; accept both so no caller has to reshape its question first.
     var key = (q.correctJson !== undefined && q.correctJson !== null) ? q.correctJson : q.correct;
@@ -105,6 +109,18 @@ var TBQType = (function () {
     return type === 'simulation';
   }
 
+  /** Зеркало shared/questions/question-type.ts → isUngradedScenario (шаг П4б). */
+  function isUngradedScenario(q) {
+    if (!q || !isSimulation(q.type)) return false;
+    var scoring = q.scoring;
+    if (scoring && scoring.kind === 'simulation' && scoring.graded === false) return true;
+    var content = q.data || q.dataJson;
+    var scenario = content && content.scenario;
+    if (!scenario || typeof scenario !== 'object') return false;
+    var checks = scenario.goal && scenario.goal.checks;
+    return !Array.isArray(checks) || checks.length === 0;
+  }
+
   /** Зеркало shared/questions/question-type.ts → isDeliverable. */
   function isDeliverable(type) {
     return !isSimulation(type);
@@ -121,6 +137,7 @@ var TBQType = (function () {
     hasBlanks: hasBlanks,
     isOpenText: isOpenText,
     isMeasurementOnly: isMeasurementOnly,
+    isUngradedScenario: isUngradedScenario,
   };
 }());
 

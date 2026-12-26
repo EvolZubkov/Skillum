@@ -51,7 +51,7 @@ describe("ScaleProfilePanel", () => {
 
     const segments = container.querySelectorAll(".ou-progress__stack-seg");
     expect(segments).toHaveLength(3);
-    expect(screen.getByText("Высокий — 33 %")).toBeTruthy();
+    expect(screen.getByText("Высокий — 33%")).toBeTruthy();
   });
 
   it("шкалу без полос толкования называет прямо, а не оставляет пустую полосу", () => {

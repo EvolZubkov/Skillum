@@ -26,7 +26,7 @@ Usage::
 
     python acceptance/win_gui_walkthrough.py OUT_DIR [--keep] [--dist FOLDER]
 
-``--dist`` runs the unpacked delivery ``skillum-recorder-win.zip`` (``pythonw.exe
+``--dist`` runs the unpacked delivery ``skillum-recorder-win-X.Y.Z.zip`` (``pythonw.exe
 recorder.pyz``) with no installed Python in ``PATH``: the smoke run of stage R6.
 
 Module: acceptance.win_gui_walkthrough
@@ -144,7 +144,7 @@ def views() -> Dict[str, dict]:
     out["paused"] = m.view(0)
     m.resume()
     m.done()
-    m.saved("x.recording.zip", 3, 1000, 1000)
+    m.saved("x.skrec", 3, 1000, 1000)
     out["saved"] = m.view(0)
     return out
 
@@ -313,7 +313,7 @@ def run_window(out_dir: str, v: Dict[str, dict]) -> List[str]:
         time.sleep(1.0)
         panel = recorder_windows(proc.pid)["panel"]
         gui.click(*panel_point(proc.pid, v["recording"], "done"))
-        bundle = os.path.join(out_dir, "приёмка-р4-окно.recording.zip")
+        bundle = os.path.join(out_dir, "приёмка-р4-окно.skrec")
         end = time.time() + 20
         while not os.path.exists(bundle) and time.time() < end:
             time.sleep(0.2)
@@ -383,7 +383,7 @@ def run_region(out_dir: str, v: Dict[str, dict]) -> List[str]:
         gui.press("Ctrl", "Shift", "Alt", "S", guarded=False)
         time.sleep(0.8)
         gui.press("Ctrl", "Shift", "Alt", "D", guarded=False)
-        bundle = os.path.join(out_dir, "приёмка-р4-область.recording.zip")
+        bundle = os.path.join(out_dir, "приёмка-р4-область.skrec")
         end = time.time() + 20
         while not os.path.exists(bundle) and time.time() < end:
             time.sleep(0.2)
@@ -434,7 +434,7 @@ def run_screen(out_dir: str, v: Dict[str, dict]) -> List[str]:
         gui.press("Ctrl", "Shift", "Alt", "S", guarded=False)
         time.sleep(1.0)
         gui.click(*panel_point(proc.pid, v["recording"], "done"))
-        bundle = os.path.join(out_dir, "приёмка-р4-экран.recording.zip")
+        bundle = os.path.join(out_dir, "приёмка-р4-экран.skrec")
         end = time.time() + 30
         while not os.path.exists(bundle) and time.time() < end:
             time.sleep(0.2)
@@ -480,7 +480,7 @@ def main() -> int:
     finally:
         if not keep:
             for name in os.listdir(out_dir):
-                if name.endswith((".recording.zip", ".recording")):
+                if name.endswith((".skrec", ".recording")):
                     path = os.path.join(out_dir, name)
                     (shutil.rmtree if os.path.isdir(path) else os.remove)(path)
     for problem in problems:

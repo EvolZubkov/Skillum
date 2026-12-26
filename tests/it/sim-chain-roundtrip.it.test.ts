@@ -55,7 +55,7 @@ const FIXED_QUESTION = "sim-fixed-1";
 const KEY_RANDOM = `scenario:${SC_RANDOM}`;
 const KEY_FIXED = `scenario:${SC_FIXED}`;
 
-const PENALTIES = { penalties: { miss: 0.5, wrongValue: 0.25, hint: 0.1 }, countPartial: true };
+const PENALTIES = { model: "penalties", penalties: { miss: 0.5, wrongValue: 0.25, hint: 0.1 }, countPartial: true };
 
 /** Pass rule of a scenario item as authored: `custom`, percent, 80. */
 const scenarioPassRule = { source: "custom", type: "percent", value: 80 };
@@ -88,13 +88,16 @@ const plainQuestion = (id: string, topicId: string) => ({
   correctJson: { index: 0 },
 });
 
-/** Scenario question of a bank topic: the contract is irrelevant to the chain. */
+/**
+ * Scenario question of a bank topic. The chain reads only that a scenario is published: the format
+ * and the contract version, which `scenarioPool` checks for a random draw.
+ */
 const scenarioQuestion = (id: string, topicId: string) => ({
   id,
   topicId,
   type: "simulation" as const,
   prompt: `Сценарий ${id}`,
-  dataJson: { scenario: {} },
+  dataJson: { scenario: { format: "skillum.sim-scenario", version: 3 } },
   correctJson: {},
 });
 

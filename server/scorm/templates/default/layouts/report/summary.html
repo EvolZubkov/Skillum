@@ -32,7 +32,7 @@
       </div>
       <div class="tb-report__metric">
         <div class="tb-report__metric-num" data-path="report.earnedPointsLabel"></div>
-        <div class="tb-report__metric-lbl">баллов</div>
+        <div class="tb-report__metric-lbl">{{#if report.earnedPointsCaption}}{{ report.earnedPointsCaption }}{{/if}}{{#unless report.earnedPointsCaption}}баллов{{/unless}}</div>
       </div>
     </div>
 

@@ -31,7 +31,7 @@ describe("ScoreDistribution", () => {
     render(<ScoreDistribution buckets={BUCKETS} completed={10} thresholdPercent={75} selection={FULL} />);
 
     expect(screen.getByText(/10 завершённых прохождений/)).toBeTruthy();
-    expect(screen.getByText(/проходной балл 75 %/)).toBeTruthy();
+    expect(screen.getByText(/проходной балл 75%/)).toBeTruthy();
   });
 
   it("говорит, что порога нет, а не молчит о нём", () => {
@@ -157,8 +157,8 @@ describe("TopicBreakdown", () => {
   it("prints whole percents of the topic and of the subtopic under it", () => {
     renderTopics([LAW]);
 
-    expect(numbersOf("Право и комплаенс")).toEqual(["486", "66 %", "64 %", "70 %"]);
-    expect(numbersOf("Антикоррупция")).toEqual(["240", "63 %", "58 %", "70 %"]);
+    expect(numbersOf("Право и комплаенс")).toEqual(["486", "66%", "64%", "70%"]);
+    expect(numbersOf("Антикоррупция")).toEqual(["240", "63%", "58%", "70%"]);
   });
 
   it("prints points out of the maximum, the share of those who reached stays a percent", async () => {
@@ -166,41 +166,41 @@ describe("TopicBreakdown", () => {
     await userEvent.click(screen.getByRole("button", { name: "В баллах" }));
 
     expect(screen.getByText("Распределение результатов, баллы")).toBeTruthy();
-    expect(numbersOf("Право и комплаенс")).toEqual(["486", "13,2 из 20", "64 %", "14"]);
-    expect(numbersOf("Антикоррупция")).toEqual(["240", "5 из 8", "58 %", "5,6"]);
+    expect(numbersOf("Право и комплаенс")).toEqual(["486", "13,2 из 20", "64%", "14"]);
+    expect(numbersOf("Антикоррупция")).toEqual(["240", "5 из 8", "58%", "5,6"]);
   });
 
   it("names the range where the maximum differs between passages", async () => {
     renderTopics([plain({ maxPoints: { min: 16, max: 20 }, thresholdPoints: { min: 11.2, max: 14 } })]);
     await userEvent.click(screen.getByRole("button", { name: "В баллах" }));
 
-    expect(numbersOf("Охрана труда")).toEqual(["486", "13,2максимум 16–20", "64 %", "11,2–14"]);
+    expect(numbersOf("Охрана труда")).toEqual(["486", "13,2максимум 16–20", "64%", "11,2–14"]);
   });
 
   it("a threshold that differs is a range without a line on the plot", () => {
     renderTopics([plain({ threshold: { min: 60, max: 70 } })]);
 
-    expect(numbersOf("Охрана труда")[3]).toBe("60–70 %");
+    expect(numbersOf("Охрана труда")[3]).toBe("60–70%");
     expect(document.querySelector("tbody .ou-boxplot__threshold")).toBeNull();
   });
 
   it("no threshold: dashes, however many passages there are", () => {
     renderTopics([plain({ passedShare: null, threshold: null, thresholdPoints: null })]);
 
-    expect(numbersOf("Охрана труда")).toEqual(["486", "66 %", "—", "—"]);
+    expect(numbersOf("Охрана труда")).toEqual(["486", "66%", "—", "—"]);
   });
 
   it("too few passages: words instead of the mean, the share and the plot", () => {
     renderTopics([plain({ inSample: 7, percents: spreadOf(7, 60) })]);
 
-    expect(numbersOf("Охрана труда")).toEqual(["7", "мало данных", "мало данных", "70 %"]);
+    expect(numbersOf("Охрана труда")).toEqual(["7", "мало данных", "мало данных", "70%"]);
     expect(screen.getByText("мало данных · 7 прохождений")).toBeTruthy();
   });
 
   it("questions of the topic were not delivered to anybody", () => {
     renderTopics([plain({ inSample: 0, passedShare: null, percents: null, points: null, maxPoints: null })]);
 
-    expect(numbersOf("Охрана труда")).toEqual(["0", "—", "—", "70 %"]);
+    expect(numbersOf("Охрана труда")).toEqual(["0", "—", "—", "70%"]);
     expect(screen.getByText("вопросы темы не выдавались")).toBeTruthy();
   });
 
@@ -282,7 +282,7 @@ describe("PassTrend", () => {
     render(<PassTrend points={MONTHS} minObservations={10} measurement={false} selection={FULL} />);
 
     expect(columns()).toEqual([
-      "Декабрь 2025. Прохождений: 54. С исходом: 50. Успешных: 37 · 74 %",
+      "Декабрь 2025. Прохождений: 54. С исходом: 50. Успешных: 37 · 74%",
       "Январь 2026. Прохождений: 7. С исходом: 6. Успешных: 5 · мало данных",
     ]);
     expect(document.querySelectorAll(".ou-barline__dot")).toHaveLength(1);
@@ -308,11 +308,11 @@ describe("PassTrend", () => {
 });
 
 /**
- * План сверки 5.9: деления оси долей — целые проценты. Четыре равных шага от 37 % давали
+ * План сверки 5.9: деления оси долей — целые проценты. Четыре равных шага от 37% давали
  * 9,25 / 18,5 / 27,75, и подписи обрезались левым полем диаграммы.
  */
 describe("shareAxis — круглые деления оси", () => {
-  it("при 37 % — шаг 10, верх 50: над столбиком остаётся место для подписи", () => {
+  it("при 37% — шаг 10, верх 50: над столбиком остаётся место для подписи", () => {
     expect(shareAxis(37)).toEqual({ max: 50, ticks: [0, 10, 20, 30, 40, 50] });
   });
 
@@ -329,7 +329,7 @@ describe("shareAxis — круглые деления оси", () => {
     expect(shareAxis(8)).toEqual({ max: 15, ticks: [0, 5, 10, 15] });
   });
 
-  it("высокие — шаг 20 и не выше 100 %", () => {
+  it("высокие — шаг 20 и не выше 100%", () => {
     expect(shareAxis(97)).toEqual({ max: 100, ticks: [0, 20, 40, 60, 80, 100] });
   });
 

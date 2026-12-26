@@ -10,6 +10,8 @@
  * failing test: a type added to `QUESTION_TYPES` without a decision on each trait
  * fails here before it can reach a consumer.
  */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   QUESTION_TYPES,
@@ -19,6 +21,7 @@ import {
   hasGradedContent,
   hasOptionList,
   isMeasurementOnly,
+  isUngradedScenario,
   isOpenText,
   isSimulation,
   isSingleIndexChoice,
@@ -143,6 +146,59 @@ describe("измерительный вопрос", () => {
     expect(isMeasurementOnly({ type: "multiple", correctJson: {} })).toBe(false);
     expect(isMeasurementOnly({ type: "matching", correctJson: {} })).toBe(false);
     expect(isMeasurementOnly({ type: "ranking", correctJson: {} })).toBe(false);
+  });
+});
+
+describe("сценарий, который тест не оценивает (шаги П4 и П4б, П4б-10)", () => {
+  // Stored files: a research one has no goal, a control one has its checks; the kind is not read.
+  const research = { scenario: { kind: "research" } };
+  const control = { scenario: { kind: "control", goal: { checks: [{ when: { field: "num", is: "1" } }] } } };
+  const simulation = { kind: "simulation", graded: false };
+
+  it("исследовательский — измерительный: и на сервере (dataJson), и в пакете (data)", () => {
+    expect(isMeasurementOnly({ type: "simulation", correctJson: {}, dataJson: research })).toBe(true);
+    expect(isMeasurementOnly({ type: "simulation", correct: {}, data: research })).toBe(true);
+  });
+
+  it("контрольный и сценарий без данных судятся, как раньше", () => {
+    expect(isMeasurementOnly({ type: "simulation", correctJson: {}, dataJson: control })).toBe(false);
+    expect(isMeasurementOnly({ type: "simulation", correctJson: {} })).toBe(false);
+    expect(isMeasurementOnly({ type: "simulation", correctJson: {}, dataJson: {} })).toBe(false);
+  });
+
+  it("сценарий с целью, который тест использует как симуляцию, — измерительный; вид файла не читается", () => {
+    expect(isMeasurementOnly({ type: "simulation", correctJson: {}, dataJson: control, scoring: simulation })).toBe(true);
+    expect(isMeasurementOnly({ type: "simulation", correctJson: {}, dataJson: control, scoring: { kind: "simulation", graded: true } })).toBe(false);
+    expect(isUngradedScenario({ type: "simulation", dataJson: { scenario: { kind: "control" } } })).toBe(true);
+    expect(isUngradedScenario({ type: "simulation", dataJson: { scenario: { kind: "research", goal: control.scenario.goal } } })).toBe(false);
+    // A foreign scoring shape says nothing about a scenario.
+    expect(isUngradedScenario({ type: "single", scoring: simulation })).toBe(false);
+  });
+
+  it("тест из одних исследовательских сценариев не оценивает, смешанный — оценивает", () => {
+    expect(hasGradedContent([{ type: "simulation", dataJson: research }])).toBe(false);
+    expect(hasGradedContent([{ type: "simulation", dataJson: research }, { type: "simulation", dataJson: control }])).toBe(true);
+  });
+
+  it("двойник пакета отвечает так же", () => {
+    const src = readFileSync(resolve(process.cwd(), "server/scorm/template/app/utils/qtype.js"), "utf8");
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval
+    const TBQType = new Function(`${src}\nreturn TBQType;`)() as { isMeasurementOnly: (q: unknown) => boolean };
+    expect(TBQType.isMeasurementOnly({ type: "simulation", correct: {}, data: research })).toBe(true);
+    expect(TBQType.isMeasurementOnly({ type: "simulation", correct: {}, data: control })).toBe(false);
+    expect(TBQType.isMeasurementOnly({ type: "simulation", correct: {} })).toBe(false);
+    expect(TBQType.isMeasurementOnly({ type: "simulation", correct: {}, data: control, scoring: simulation })).toBe(true);
+  });
+
+  it("двойник инспектора отладочного плеера отвечает так же", () => {
+    const src = readFileSync(resolve(process.cwd(), "server/scorm/debug-player/assets/inspector-compute.js"), "utf8");
+    const body = src.slice(src.indexOf("function isMeasureOnly"));
+    const fn = body.slice(0, body.indexOf("\n  function ", 10));
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval
+    const isMeasureOnly = new Function(`${fn}\nreturn isMeasureOnly;`)() as (q: unknown) => boolean;
+    expect(isMeasureOnly({ type: "simulation", data: research })).toBe(true);
+    expect(isMeasureOnly({ type: "simulation", data: control })).toBe(false);
+    expect(isMeasureOnly({ type: "simulation", data: control, scoring: simulation })).toBe(true);
   });
 });
 

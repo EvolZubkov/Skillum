@@ -53,6 +53,19 @@
  * scroll it through the run (`scroll`). A zone inside a scroll is drawn — outline, focus, hint — where it stands now
  * and clipped by the frame.
  *
+ * Narrow window (PLAN_sim_narrow_screen.md; player-screens.md, card 2.1): with `narrowScreen` the player first checks
+ * the container width (shared/sim/devices, `narrowScreen`); too narrow for every device — the stub `learn-narrow`
+ * with «Пропустить задание» or «Вернуться к вопросу» as the host allows, and the run starts once the window grows
+ * wide enough. A container of width 0 (hidden, not laid out, squeezed by a neighbour) makes the player wait for the
+ * first real measure, with neither stub nor run, so no task time is spent unseen (section 7, Н-16 — Н-18). A window
+ * narrowed during a run keeps the run (Э6-11).
+ *
+ * Replay view (step П6, PLAN_sim_trace_analytics.md, П6-9): with `view` the player draws a run the host drives — the
+ * replay of a participant's run in the analytics. No bar, no input (the stage is inert), no timers of its own: the run's
+ * clock and the zoom («вписать» or the frame at its own size) are the host's; the host feeds the run the inputs of the
+ * protocol (`shared/sim/replay.applyProtocolInput`) and calls `redraw`, and draws its own marks in `overlay`, a layer
+ * in scene pixels over the scene. Without `view` nothing of this is set up.
+ *
  * Fullscreen is the host's business: the host requests it on the element it mounts the player
  * into (it needs the participant's click), the player only fills its container.
  *
@@ -62,12 +75,12 @@
  * targets therefore go through the container's root node, never straight through `document`.
  */
 import { createRun, type MenuView, type Reaction, type SimRun } from "./engine";
-import { chooseDevice, deviceFit } from "./devices";
+import { chooseDevice, deviceFit, narrowScreen } from "./devices";
 import { recolorPixels } from "./recolor";
 import { diffScenes, elementBox, fieldStacking } from "./diff";
 import { boundsOf, contains, radiusOf, svgPoints, type ZoneShape } from "./geometry";
 import { frameLength, isScrolling, maxScroll, panoramaOf, type Panorama, type ScrollingElement } from "./scroll";
-import { placeBox } from "./hints";
+import { hintBubblePlace, placeBox } from "./hints";
 import { applyMask, maskTemplate } from "./mask";
 import { DEFAULT_RING, DEFAULT_TEXT, frameCss, placeCovers, placeFrame, placeholderColor, placeTextStyle, placeTrailing, shadowFilter, textCss } from "./field-look";
 import type {
@@ -91,7 +104,19 @@ import type {
 } from "./contract";
 import { asScenario, unplayableReason, type ScenarioInput } from "./upgrade";
 import { isPlayable, playable, type PlayableScenario } from "./variant";
+import {
+  SIM_DIALOG_ACTIONS,
+  simDeclareDialogView,
+  simExitDialogView,
+  simLabel,
+  simPanelView,
+  type SimChrome,
+  type SimDialogView,
+  type SimPanelCounter,
+} from "../template/sim-chrome";
+import { gradeSimRun, judgesRun, type BakedOptimum, type SimScoringInput } from "./grade";
 import { CONSOLE_CSS, mountConsole, type ConsoleWindow } from "./console-view";
+import { TraceRecorder, attachTraceInput, traceHead, traceStateKey, type PlayerTraceOptions } from "./trace";
 
 /** Options of a mounted player. */
 export interface PlayerOptions {
@@ -104,7 +129,7 @@ export interface PlayerOptions {
   device?: Device | string;
   /** URL of a media or font file given its path (`media/x.png`, a media-library address). */
   mediaUrl: (file: string) => string;
-  /** Called once when the run ends, before the result dialog shows. */
+  /** Called once when the run ends, before `onClose` or the result window. */
   onFinish?: (result: SimResult) => void;
   /**
    * The author's test run: the scene to start on instead of the scenario's start
@@ -120,21 +145,74 @@ export interface PlayerOptions {
   /** Outline the active zones and field places of the scene over it (the author's «Показать зоны»). */
   showZones?: boolean;
   /**
-   * Show the result dialog when the run ends. Default `true`; the author's test run shows the
-   * result beside the player and turns it off.
+   * The author's check of a scenario (the drawers' «Проверка сценария»): show the result window when the run
+   * ends — outcome, time, errors and hints, «Закрыть». Default `false`. Step П4в (П4в-1): a run inside a test
+   * has no result window of its own — the verdict is the common banner of the question screen and the
+   * sub-block «Практические задания» of the test's results, both drawn by the template; the editor's test run
+   * shows the result beside the player.
    */
   resultDialog?: boolean;
-  /** Called when the participant closes the result dialog; `null` — the scenario could not be played. */
+  /**
+   * The player is done: without the result window — right after `onFinish`, so the host goes on at once (the
+   * question screen, the hub, the test's results); with it — when the author closes it; `null` — the
+   * participant left a scenario that could not be played.
+   */
   onClose?: (result: SimResult | null) => void;
-  /** Show time, errors and hints in the result dialog (the test's result policy decides). */
-  showDetails?: boolean;
+  /**
+   * Step П4: the resolved scoring of the question in the test. When given, the run is graded when it ends
+   * (`shared/sim/grade.gradeSimRun`) BEFORE `onFinish`: the result handed over carries the route, the
+   * optimum and — under the axes model — the axes.
+   * Absent — the author's test run: the result stays as the engine gave it.
+   */
+  scoring?: SimScoringInput | null;
+  /** Step П4: the optimum the server baked for the question (`simOptimum`); absent — searched if needed. */
+  optimum?: BakedOptimum | null;
+  /**
+   * Step П4б (П4б-5): does the run judge the goal. Absent — the test's decision in `scoring` (`graded`)
+   * and whether the scenario has a goal (`judgesRun`); the author's test run without a scoring judges a
+   * scenario with a goal. A scenario without a goal is never judged. The overrides of the goal checks
+   * come from `scoring.checks`.
+   */
+  judged?: boolean;
   /** Caption above the task text, e.g. «Задание · вопрос 4 из 12». */
   caption?: string;
   /**
-   * Label of the button that closes the result dialog. Defaults to «Вернуться к вопросу» — the
-   * scenario as a question; a «Сценарий» test, where the test's results come next, says so.
+   * Step П4в (П4в-9 — П4в-11): the test's template draws the panel and the windows — its `sim.panel` and
+   * `sim.dialog` layouts through the shared renderer, with the test's labels. Absent, or a layout missing —
+   * the built-in markup (the author's tools, a template that knows no scenarios); the labels apply to both.
    */
-  closeLabel?: string;
+  chrome?: SimChrome | null;
+  /**
+   * A participant's run: check the window width first (PLAN_sim_narrow_screen.md; player-screens.md, card
+   * 2.1). When no device of the scenario fits the width even at its lower scale limit, the stub
+   * «Это задание выполняется на большом экране» is drawn instead of the run. Absent — no check (the author's
+   * test runs): below the limit the scene scrolls, as it always did.
+   */
+  narrowScreen?: {
+    /** Second line of the stub's head, e.g. «Вопрос 4 из 12». */
+    subtitle?: string;
+    /** The test lets the question be skipped: the button «Пропустить задание». */
+    onSkip?: () => void;
+    /** No skip, but the question screen is behind the player: the button «Вернуться к вопросу». */
+    onBack?: () => void;
+  };
+  /**
+   * Steps П2 and П5 (PLAN_sim_trace.md, П2-1): write the full trace of the run — raw input in scene px — and hand
+   * each ready chunk to `send`. Absent — the compact profile: nothing is written and no listener is set. The
+   * trace never touches grading.
+   */
+  trace?: PlayerTraceOptions;
+  /**
+   * Step П6 (П6-9): the replay view — see the module description. `now` — the run's clock, ms; `zoom` — `fit` scales the
+   * scene to the whole area, `actual` shows it at its own size and lets the area scroll.
+   */
+  view?: PlayerViewOptions;
+}
+
+/** Step П6 (П6-9): what the host of a replay view decides. */
+export interface PlayerViewOptions {
+  now: () => number;
+  zoom: () => "fit" | "actual";
 }
 
 /** A mounted player. */
@@ -144,6 +222,14 @@ export interface MountedPlayer {
   /** Turn the outlines of zones and field places on or off without restarting the run. */
   setShowZones(on: boolean): void;
   destroy(): void;
+  /** Step П6, a replay view: draw the run as it stands now and fit the scene again. */
+  redraw?(): void;
+  /** Step П6, a replay view: the host's layer over the scene, in scene pixels, scaled with it. */
+  overlay?: HTMLElement;
+  /** Step П6, a replay view: the area the scene is shown in (it scrolls at `actual`). */
+  viewport?: HTMLElement;
+  /** Step П6, a replay view: scene pixels to screen pixels now. */
+  scale?(): number;
 }
 
 /** Default delay of a hover zone, ms. */
@@ -225,6 +311,8 @@ const CSS = `
 .tbsim__zonebox.is-poly{border:0;background:none}
 .tbsim__zonebox polygon{fill:rgba(107,43,217,.08);stroke:var(--tbsim-accent,#6b2bd9);stroke-width:2;stroke-dasharray:6 4}
 .tbsim__veil{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(22,24,29,.45);z-index:10}
+.tbsim__chrome{flex:none}
+.tbsim__chromedialog{position:absolute;inset:0;z-index:10}
 .tbsim__dialog{width:min(480px,calc(100% - 32px));padding:24px;border-radius:14px;background:#fff;box-shadow:0 12px 40px rgba(0,0,0,.3);display:flex;flex-direction:column;gap:16px}
 .tbsim__dialog h2{margin:0;font-size:20px}
 .tbsim__dialog p{margin:0;color:#5b6270}
@@ -232,6 +320,11 @@ const CSS = `
 .tbsim__kpi{padding:12px;border:1px solid #dfe3e8;border-radius:10px;display:flex;flex-direction:column;gap:4px;color:#5b6270;font-size:12px}
 .tbsim__kpi b{font-size:22px;color:#16181d;font-variant-numeric:tabular-nums}
 .tbsim__actions{display:flex;justify-content:flex-end;gap:8px}
+.tbsim--narrow{background:var(--ou-bg-elevated,#fff);color:var(--ou-fg-default,#16181d);user-select:text}
+.tbsim__narrowhead{flex:none;display:flex;flex-direction:column;gap:var(--ou-space-1,4px);padding:var(--ou-space-4,16px);border-bottom:1px solid var(--ou-border-soft,#dfe3e8)}
+.tbsim__narrowtitle{font:var(--ou-text-heading-s,600 16px/1.4 sans-serif);color:var(--ou-fg-default,#16181d)}
+.tbsim__narrowsub{font:var(--ou-text-body-s,13px/1.4 sans-serif);color:var(--ou-fg-muted,#5b6270)}
+.tbsim__narrowbody{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:var(--ou-space-6,24px) var(--ou-space-4,16px);overflow:auto}
 `;
 
 /** The root node a player lives in: the document itself or a shadow root inside it. */
@@ -392,14 +485,156 @@ const TITLES: Record<Outcome, string> = {
   declared: "Задание завершено",
 };
 
+/** Step П4б (П4б-14): the title of «Провал» in a run that is not judged — there is no goal to miss. */
+const UNJUDGED_FAIL_TITLE = "Задание завершено";
+
 /**
- * Mount a player into a container and start the run.
+ * Mount a player into a container and start the run — or, with `narrowScreen` and a window too narrow for
+ * every device of the scenario, the stub `learn-narrow` instead, which starts the run once the window grows
+ * wide enough.
  *
  * @param root    Container to fill (position: relative or fixed); usually the fullscreen element.
  * @param options Scenario, media resolver and callbacks.
  * @returns The run and a destroy function.
  */
 export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
+  if (!options.narrowScreen || !narrowWindow(root, options)) return startPlayer(root, options);
+  return mountNarrow(root, options);
+}
+
+/**
+ * How the container fits the scenario (Н-1, Н-2, Н-16, Н-19): `"wait"` while its width is not above 0, the width
+ * needed and the width now when it is too narrow, `null` when it is wide enough or the scenario cannot be read.
+ */
+function narrowWindow(root: HTMLElement, options: PlayerOptions): "wait" | { need: number; have: number } | null {
+  if (isPlayable(options.scenario)) return null;
+  try {
+    const width = root.getBoundingClientRect().width;
+    if (!(width > 0)) {
+      // Readability first: an unreadable scenario gets its own window at once, not a wait.
+      asScenario(options.scenario);
+      return "wait";
+    }
+    const narrow = narrowScreen(asScenario(options.scenario), width - WRAP_PADDING);
+    return narrow ? { need: narrow.need + WRAP_PADDING, have: Math.round(width) } : null;
+  } catch {
+    // A scenario the player cannot read gets its own window from `startPlayer`.
+    return null;
+  }
+}
+
+/** Lucide `monitor`, 32 px: the art of the stub (sim-scenario-task.html, `learn-narrow`). */
+const ICON_MONITOR =
+  '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>';
+
+/**
+ * The stub of a window too narrow for the scenario (player-screens.md, card 2.1; PLAN_sim_narrow_screen.md,
+ * Н-4, Н-7 — Н-10, Н-14): the test title and the question number, the explanation with the width needed and
+ * the width now, and «Пропустить задание» or «Вернуться к вопросу» as the host allows. No run, no timer, no
+ * result. A resize that makes the window wide enough takes the stub down and starts the run.
+ *
+ * It may start with a wait instead (Н-16): the container is 0 px wide, so nothing is drawn until a measure above 0
+ * says stub or run. Both the wait and the stub listen to the window `resize` (a frame that was widened) and to a
+ * `ResizeObserver` on the container where the environment has one (a container shown or a neighbour collapsed
+ * without the window changing, Н-17).
+ */
+function mountNarrow(root: HTMLElement, options: PlayerOptions): MountedPlayer {
+  const doc = root.ownerDocument;
+  ensureStyle(scopeOf(root), doc);
+  const narrow = options.narrowScreen ?? {};
+  let inner: MountedPlayer | null = null;
+  let shell: HTMLElement | null = null;
+
+  function draw(need: number, have: number): void {
+    shell?.remove();
+    shell = h(doc, "div", "tbsim tbsim--narrow");
+    const head = h(doc, "div", "tbsim__narrowhead");
+    head.append(h(doc, "span", "tbsim__narrowtitle", options.caption ?? ""));
+    if (narrow.subtitle) head.append(h(doc, "span", "tbsim__narrowsub", narrow.subtitle));
+    const body = h(doc, "div", "tbsim__narrowbody");
+    const empty = h(doc, "div", "ou-empty");
+    const art = h(doc, "div", "ou-empty__art");
+    art.innerHTML = ICON_MONITOR;
+    const content = h(doc, "div", "ou-empty__content");
+    const advice = narrow.onSkip
+      ? "Откройте тест на компьютере или пропустите задание и вернитесь к нему позже."
+      : "Откройте тест на компьютере.";
+    content.append(
+      h(doc, "p", "ou-empty__title", "Это задание выполняется на большом экране"),
+      h(doc, "p", "ou-empty__desc", `Окну нужно не меньше ${need} px в ширину, сейчас ${have} px. ${advice}`),
+    );
+    empty.append(art, content);
+    const action = narrow.onSkip
+      ? { label: "Пропустить задание", fn: narrow.onSkip }
+      : narrow.onBack
+        ? { label: "Вернуться к вопросу", fn: narrow.onBack }
+        : null;
+    if (action) {
+      const actions = h(doc, "div", "ou-empty__actions");
+      const btn = h(doc, "button", "ou-btn ou-btn--secondary ou-btn--m", action.label);
+      btn.type = "button";
+      btn.addEventListener("click", () => action.fn());
+      actions.append(btn);
+      empty.append(actions);
+    }
+    body.append(empty);
+    shell.append(head, body);
+    root.append(shell);
+  }
+
+  const view = doc.defaultView;
+  const Observer = (view as (Window & { ResizeObserver?: typeof ResizeObserver }) | null)?.ResizeObserver;
+  let observer: ResizeObserver | null = null;
+  let destroyed = false;
+
+  function unwatch(): void {
+    view?.removeEventListener("resize", onResize);
+    observer?.disconnect();
+    observer = null;
+  }
+
+  function onResize(): void {
+    if (inner || destroyed) return;
+    const now = narrowWindow(root, options);
+    // Width 0 again: keep waiting, and keep a stub already drawn rather than blink it away.
+    if (now === "wait") return;
+    if (now) {
+      draw(now.need, now.have);
+      return;
+    }
+    unwatch();
+    shell?.remove();
+    shell = null;
+    inner = startPlayer(root, options);
+  }
+
+  const first = narrowWindow(root, options);
+  if (first && first !== "wait") draw(first.need, first.have);
+  view?.addEventListener("resize", onResize);
+  if (typeof Observer === "function") {
+    observer = new Observer(() => onResize());
+    observer.observe(root);
+  }
+
+  return {
+    get run() {
+      return inner?.run ?? null;
+    },
+    setShowZones(on) {
+      inner?.setShowZones(on);
+    },
+    destroy() {
+      destroyed = true;
+      unwatch();
+      shell?.remove();
+      shell = null;
+      inner?.destroy();
+    },
+  };
+}
+
+/** Mount the run itself (see {@link mountPlayer}). */
+function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
   const doc = root.ownerDocument;
   // Focus and stylesheet are per root node: inside a shadow root `document.activeElement` is the
   // shadow HOST, never the field being typed into.
@@ -423,9 +658,17 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   const media = new Map<string, MediaItem>(scenario.media.map((m) => [m.id, m]));
   const fieldDefs = new Map<string, FieldDef>(scenario.fields.map((f) => [f.id, f]));
   const look: Look = scenario.look;
-  const clock = () => Date.now();
+  const viewOpts = options.view ?? null;
+  const clock = viewOpts ? viewOpts.now : () => Date.now();
   const startedAt = clock();
-  const run = createRun(scenario, { now: clock, startScene: options.startScene });
+  // П4б-2, П4б-5: the test decides whether the run is judged; the scenario — what it is judged by.
+  const judged = (options.judged ?? judgesRun(scenario, options.scoring)) && scenario.hasGoal;
+  const run = createRun(scenario, {
+    now: clock,
+    startScene: options.startScene,
+    judged,
+    ...(options.scoring?.checks ? { checks: options.scoring.checks } : {}),
+  });
   let zonesShown = options.showZones === true;
   const counters = scenario.settings.counters ?? {};
   const limitMs = scenario.settings.limitSeconds ? scenario.settings.limitSeconds * 1000 : null;
@@ -435,22 +678,40 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   const shell = h(doc, "div", "tbsim");
   if (look.selection?.background) shell.style.setProperty("--tbsim-sel-bg", look.selection.background);
   if (look.selection?.color) shell.style.setProperty("--tbsim-sel-fg", look.selection.color);
-  const bar = h(doc, "div", "tbsim__bar");
+  // Step П4в (П4в-9 — П4в-11): the panel and the windows from the test's template, the words from its labels.
+  const chrome = options.chrome ?? null;
+  const labels = chrome?.labels ?? null;
+  const panelLayout = chrome?.render && chrome.panel ? chrome.panel : null;
+  const dialogLayout = chrome?.render && chrome.dialog ? chrome.dialog : null;
+  const bar = h(doc, "div", panelLayout ? "tbsim__chrome" : "tbsim__bar");
   const task = h(doc, "div", "tbsim__task");
   task.append(h(doc, "span", "tbsim__cap", options.caption ?? "Задание"), h(doc, "span", "", scenario.meta.task));
   const counterBox = h(doc, "div", "tbsim__counters");
   const timerBox = h(doc, "div", "tbsim__timer");
   const timerNum = h(doc, "b");
-  if (limitMs) timerBox.append(h(doc, "span", "", "осталось"), timerNum);
-  const exitBtn = h(doc, "button", "tbsim__btn", "Выйти досрочно");
+  const timerLabel = simLabel(labels, "sim.panel.timer");
+  if (limitMs) timerBox.append(...(timerLabel ? [h(doc, "span", "", timerLabel)] : []), timerNum);
+  // Step П4б (П4б-6, П4б-7; sim-scenario-task.html, 3.7): «Я закончил» — only in a run that is not judged,
+  // and only when the author left it on; a judged run has one end, its final.
+  const declareOn = !judged && scenario.settings.finishButton !== false;
+  const declareBtn = h(doc, "button", "tbsim__btn", simLabel(labels, "sim.panel.declare"));
+  declareBtn.type = "button";
+  const exitBtn = h(doc, "button", "tbsim__btn", simLabel(labels, "sim.panel.exit"));
   exitBtn.type = "button";
-  bar.append(task, counterBox, timerBox, exitBtn);
+  if (!panelLayout) bar.append(task, counterBox, timerBox, ...(declareOn ? [declareBtn] : []), exitBtn);
   const wrap = h(doc, "div", "tbsim__wrap");
   const frame = h(doc, "div", "tbsim__frame");
   const canvas = h(doc, "div", "tbsim__canvas");
   frame.append(canvas);
   wrap.append(frame);
-  shell.append(bar, wrap);
+  // П6-9: a replay view has the host's own header and task line, and takes no input.
+  if (viewOpts) {
+    shell.append(wrap);
+    shell.classList.add("tbsim--view");
+    shell.setAttribute("inert", "");
+  } else {
+    shell.append(bar, wrap);
+  }
   root.append(shell);
 
   // «Показать зоны»: the outlines lie over the screen but under what pops up over it — an open list (z-index 4) and
@@ -460,6 +721,34 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   const overlay = h(doc, "div");
   overlay.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:5";
   canvas.append(zoneLayer, overlay);
+  // П6-9: the replay host's marks — the pointer, the trail, the keys — over everything of the scene.
+  const hostLayer = viewOpts ? h(doc, "div") : null;
+  if (hostLayer) {
+    hostLayer.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:7";
+    canvas.append(hostLayer);
+  }
+
+  // ── Trace (steps П2 and П5) ──
+  const traceOpts = options.trace;
+  const recorder = traceOpts
+    ? new TraceRecorder({
+        run: run.result().startedAt,
+        head: traceHead(doc, {
+          startedAt: run.result().startedAt,
+          device: scenario.deviceId,
+          deviceType: scenario.device,
+          stage: run.stage(),
+          rules: traceOpts.rulesShown === true,
+        }),
+        now: () => clock() - startedAt,
+        send: (chunk) => traceOpts.send(chunk),
+      })
+    : null;
+  /** The last scene state, hint and choice values written, to write only changes. */
+  let tracedState = "";
+  let tracedHint = false;
+  const tracedValues = new Map<string, string>();
+  let tracedSize = "";
 
   // ── Scale ──
   let scale = 1;
@@ -467,15 +756,28 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     const stage = run.stage();
     const r = wrap.getBoundingClientRect();
     const area = { w: Math.max(1, r.width - WRAP_PADDING), h: Math.max(1, r.height - WRAP_PADDING) };
-    // The limits are of the device screen; the screenshot is that screen times its DPR.
-    const shown = deviceFit({ id: scenario.deviceId, screen: scenario.screen, scale: scenario.scale }, area);
-    scale = shown.scale / scenario.dpr;
-    wrap.classList.toggle("is-scroll", shown.scroll);
+    if (viewOpts) {
+      // П6-9: the whole scene in the area, or the scene at its own size in a scrolling area.
+      const actual = viewOpts.zoom() === "actual";
+      scale = actual ? 1 : Math.min(area.w / stage.w, area.h / stage.h);
+      wrap.classList.toggle("is-scroll", actual);
+    } else {
+      // The limits are of the device screen; the screenshot is that screen times its DPR.
+      const shown = deviceFit({ id: scenario.deviceId, screen: scenario.screen, scale: scenario.scale }, area);
+      scale = shown.scale / scenario.dpr;
+      wrap.classList.toggle("is-scroll", shown.scroll);
+    }
     frame.style.width = `${stage.w * scale}px`;
     frame.style.height = `${stage.h * scale}px`;
     canvas.style.width = `${stage.w}px`;
     canvas.style.height = `${stage.h}px`;
     canvas.style.transform = `scale(${scale})`;
+    const view = doc.defaultView;
+    const size = `${view?.innerWidth ?? 0}x${view?.innerHeight ?? 0}x${Math.round(scale * 1000)}`;
+    if (recorder && size !== tracedSize) {
+      tracedSize = size;
+      recorder.record({ kind: "resize", a: view?.innerWidth ?? 0, b: view?.innerHeight ?? 0, c: scale * 1000 });
+    }
   }
   const onResize = () => fit();
   doc.defaultView?.addEventListener("resize", onResize);
@@ -498,6 +800,8 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   function armDue(): void {
     cancel(dueTimer);
     dueTimer = null;
+    // A replay view: the host's clock fires what is due.
+    if (viewOpts) return;
     const due = run.nextDue();
     if (due === null) return;
     dueTimer = later(() => {
@@ -577,6 +881,7 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     if (r.kind !== "scroll") { react(r); return true; }
     const v = scrollViews.get(id);
     if (v) drawScroll(v);
+    recorder?.record({ kind: "scroll", a: id, b: run.scrollPos(id) });
     drawOverlay();
     armDue();
     return true;
@@ -727,6 +1032,7 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     const def = fieldDefs.get(p.field);
     const input = h(doc, "input", "tbsim__input");
     input.type = "text";
+    input.dataset.field = p.field;
     input.setAttribute("aria-label", def?.title ?? p.field);
     const mask = def?.kind === "text" ? def.mask : undefined;
     // «Текст в пустом поле» (decision 144): in focus a masked field shows the template of its mask instead; without
@@ -1019,16 +1325,12 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
       bubble.append(h(doc, "b", "", "Подсказка"), h(doc, "span", "", hint.text), closeButton());
       const stage = run.stage();
       bubble.style.fontSize = `${Math.round(stage.h / 45)}px`;
-      const first = hint.marks[0]?.box;
-      if (first) {
-        const below = first.y + first.h + 16;
-        bubble.style.left = `${Math.max(0, Math.min(first.x, stage.w - 540))}px`;
-        if (below + 160 < stage.h) bubble.style.top = `${below}px`;
-        else bubble.style.bottom = `${stage.h - first.y + 16}px`;
-      } else {
-        bubble.style.left = `${Math.max(0, stage.w / 2 - 260)}px`;
-        bubble.style.top = "24px";
-      }
+      // Under the outline, or beside the frame of a list when the zone is hidden by scrolling (card 18.13).
+      const at = hintBubblePlace(hint.marks[0], stage);
+      bubble.style.left = `${at.left}px`;
+      if (at.top !== undefined) bubble.style.top = `${at.top}px`;
+      else bubble.style.bottom = `${at.bottom}px`;
+      bubble.style.maxWidth = `${at.maxWidth}px`;
       overlay.append(bubble);
     }
     const sel = run.selection();
@@ -1248,17 +1550,68 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     return f ? { menu: view.menu, item: f.item, root: true } : null;
   }
 
-  function drawBar(): void {
+  /** The counters the scenario lets the participant see (decision 121). */
+  function counterList(): SimPanelCounter[] {
     const c = run.counters();
-    counterBox.replaceChildren();
-    const add = (label: string, n: number) => { const s = h(doc, "span", "", `${label} `); s.append(h(doc, "b", "", String(n))); counterBox.append(s); };
-    if (counters.actions) add("Действий", c.actions);
-    if (counters.errors) add("Ошибок", c.errors);
+    const list: SimPanelCounter[] = [];
+    if (counters.actions) list.push({ label: "Действий", value: c.actions });
+    if (counters.errors) list.push({ label: "Ошибок", value: c.errors });
     // Without routes there is no progress, so no steps without it (decision 121).
-    if (counters.idle && scenario.routes.length) add("Лишних шагов", c.idle);
+    if (counters.idle && scenario.routes.length) list.push({ label: "Лишних шагов", value: c.idle });
+    return list;
+  }
+
+  function drawBar(): void {
     exitBtn.hidden = run.done();
+    declareBtn.hidden = run.done();
+    if (panelLayout) {
+      drawPanel();
+      return;
+    }
+    counterBox.replaceChildren();
+    for (const { label, value } of counterList()) {
+      const s = h(doc, "span", "", `${label} `);
+      s.append(h(doc, "b", "", String(value)));
+      counterBox.append(s);
+    }
     // A run that has ended has no time left to count (card 11.3, problem 1).
     timerBox.hidden = run.done();
+  }
+
+  // ── The template's panel (П4в-9) ──
+  let panelKey = "";
+  let timerSlot: HTMLElement | null = null;
+  let timerText = limitMs ? mmss(limitMs) : "";
+  let timerWarning = false;
+  /** Re-renders the `sim.panel` layout when what it shows changed; the time goes to its slot, not through it. */
+  function drawPanel(): void {
+    const panel = simPanelView({
+      caption: options.caption ?? "Задание",
+      task: scenario.meta.task,
+      hasLimit: !!limitMs,
+      counters: counterList(),
+      declareOn,
+      done: run.done(),
+      labels,
+    });
+    const key = JSON.stringify(panel);
+    if (key === panelKey) return;
+    panelKey = key;
+    chrome!.render!(bar, { layout: panelLayout!, context: { sim: { panel } }, slots: { "sim-timer": timerText } });
+    // A layout without its own exit does not take the exit away: the participant must not be locked in.
+    if (!bar.querySelector('[data-action="sim-exit"]')) bar.append(exitBtn);
+    timerSlot = bar.querySelector<HTMLElement>('[data-slot="sim-timer"]');
+    paintTimer();
+  }
+
+  /** The task time on both markups: the built-in timer and the template's `sim-timer` slot. */
+  function paintTimer(): void {
+    timerNum.textContent = timerText;
+    timerBox.classList.toggle("is-warning", timerWarning);
+    if (timerSlot) {
+      timerSlot.textContent = timerText;
+      timerSlot.classList.toggle("is-warning", timerWarning);
+    }
   }
 
   function render(): void {
@@ -1270,7 +1623,34 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     drawBar();
     syncFocus();
     armDue();
+    traceRender();
     options.onProtocol?.(run.result().events);
+  }
+
+  /** Write what the redraw changed: the scene state, the hint, the values of check and choice fields. */
+  function traceRender(): void {
+    if (!recorder || recorder.isClosed) return;
+    const scene = run.scene();
+    const state = `${scene.id}\n${traceStateKey((scene.elements ?? []).map((el) => el.id), (id) => run.isVisible(id))}`;
+    if (state !== tracedState) {
+      tracedState = state;
+      const [id, key] = state.split("\n");
+      recorder.record({ kind: "state", a: id, b: key });
+    }
+    const hintNow = run.hint() !== null;
+    if (hintNow !== tracedHint) {
+      tracedHint = hintNow;
+      recorder.panel(hintNow ? "hint-shown" : "hint-closed");
+    }
+    // Text fields are written as typed (the `input` listener); check and choice fields change by clicks.
+    for (const def of fieldDefs.values()) {
+      if (def.kind === "text") continue;
+      const value = run.value(def.id);
+      if (tracedValues.get(def.id) === value) continue;
+      const first = !tracedValues.has(def.id);
+      tracedValues.set(def.id, value);
+      if (!first) recorder.record({ kind: "value", a: def.id, b: value });
+    }
   }
 
   // ── Feedback ──
@@ -1293,9 +1673,15 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     if (run.done() && !finishedShown) {
       finishedShown = true;
       cancel(dueTimer);
-      const result = run.result();
+      const result = gradedResult(run.result());
+      if (recorder) {
+        recorder.record({ kind: "end", a: result.outcome });
+        recorder.flush(true);
+      }
       options.onFinish?.(result);
-      if (options.resultDialog !== false) showResult(result);
+      // Step П4в (П4в-1): in a test the host goes on at once; only the author's check keeps a window.
+      if (options.resultDialog === true) showResult(result);
+      else options.onClose?.(result);
     }
   }
 
@@ -1311,34 +1697,48 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   const failedChecks = (result: SimResult) => (result.goal?.checks ?? []).filter((c) => !c.passed)
     .map((c) => c.title || fieldDefs.get(c.field)?.title || c.field).join(", ");
 
+  /**
+   * Step П4: the finished run graded for the test. Without a scoring (the author's test run) it stays as
+   * it is. By penalties without a baked optimum it stays as it is too: the route and the optimum are not
+   * worth a search in the participant's browser; the server adds them when it grades the attempt.
+   */
+  function gradedResult(result: SimResult): SimResult {
+    if (options.scoring === undefined) return result;
+    if (options.scoring?.model !== "axes" && !options.optimum) return result;
+    return gradeSimRun(scenario, result, options.scoring, options.optimum);
+  }
+
   function showResult(result: SimResult): void {
     const { box } = dialog();
-    box.append(h(doc, "h2", "", TITLES[result.outcome]));
+    // Step П4б (П4б-14; sim-scenario-task.html, 3.6): a run that is not judged is not graded, so its windows
+    // never say a run is «counted as not done», and its «Провал» is not «Цель не достигнута».
+    const research = !judged;
+    const notCounted = research ? "Задание завершено без финала." : "Задание засчитано как невыполненное.";
+    const title = research && result.outcome === "fail" ? UNJUDGED_FAIL_TITLE : TITLES[result.outcome];
+    box.append(h(doc, "h2", "", title));
     let text = "";
     if (result.outcome === "success") text = result.goal?.message ? `${result.goal.message}.` : "Задание выполнено.";
     else if (result.outcome === "partial") text = `Выполнено не полностью: ${failedChecks(result)}.`;
     else if (result.outcome === "fail") {
       if (result.goal?.end === "abort") {
         const parts = [result.goal.message, result.goal.error ? `Ошибка: ${result.goal.error}` : ""].filter(Boolean);
-        text = parts.length ? `${parts.join(". ")}.` : "Задание засчитано как невыполненное.";
+        text = parts.length ? `${parts.join(". ")}.` : notCounted;
       } else {
         text = `Не выполнено: ${failedChecks(result)}.`;
       }
     } else if (result.outcome === "finale") text = result.finale?.title ? `${result.finale.title}.` : "Задание завершено.";
     else if (result.outcome === "declared") text = "Вы завершили задание.";
-    else if (result.outcome === "timeout") text = "Задание завершено по времени и засчитано как невыполненное.";
-    else text = "Задание засчитано как невыполненное.";
+    else if (result.outcome === "timeout") text = research ? "Задание завершено по времени." : "Задание завершено по времени и засчитано как невыполненное.";
+    else text = notCounted;
     box.append(h(doc, "p", "", text));
-    if (options.showDetails !== false) {
-      const k = h(doc, "div", "tbsim__kpis");
-      const kpi = (label: string, v: string) => { const d = h(doc, "div", "tbsim__kpi", label); d.append(h(doc, "b", "", v)); k.append(d); };
-      kpi("время", mmss(result.durationMs));
-      kpi("ошибок", String(result.counts.blocked + result.counts.wrongValues + result.counts.traps));
-      kpi("подсказок", String(result.counts.hints));
-      box.append(k);
-    }
+    const k = h(doc, "div", "tbsim__kpis");
+    const kpi = (label: string, v: string) => { const d = h(doc, "div", "tbsim__kpi", label); d.append(h(doc, "b", "", v)); k.append(d); };
+    kpi("время", mmss(result.durationMs));
+    kpi("ошибок", String(result.counts.blocked + result.counts.wrongValues + result.counts.traps));
+    kpi("подсказок", String(result.counts.hints));
+    box.append(k);
     const actions = h(doc, "div", "tbsim__actions");
-    const back = h(doc, "button", "tbsim__btn tbsim__btn--primary", options.closeLabel ?? "Вернуться к вопросу");
+    const back = h(doc, "button", "tbsim__btn tbsim__btn--primary", "Закрыть");
     back.type = "button";
     back.addEventListener("click", () => options.onClose?.(result));
     actions.append(back);
@@ -1346,19 +1746,103 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
     back.focus();
   }
 
-  exitBtn.addEventListener("click", () => {
+  /**
+   * A window of the player from the template's `sim.dialog` layout (П4в-9): rendered over the stage, its buttons
+   * bound by `data-action`. `cancel` — the action Esc means; `null` — Esc does nothing.
+   */
+  function chromeDialog(v: SimDialogView, onAction: (action: string, close: () => void) => void, cancel: string | null): void {
+    const host = h(doc, "div", "tbsim__chromedialog");
+    host.setAttribute("data-sim-dialog", v.kind);
+    shell.append(host);
+    chrome!.render!(host, { layout: dialogLayout!, context: { sim: { dialog: v } } });
+    const close = () => host.remove();
+    host.addEventListener("click", (e) => {
+      const el = (e.target as Element | null)?.closest?.("[data-action]");
+      const action = el?.getAttribute("data-action");
+      if (action) onAction(action, close);
+    });
+    host.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && cancel) { e.preventDefault(); onAction(cancel, close); }
+    });
+    host.querySelector<HTMLElement>(`[data-action="${cancel ?? SIM_DIALOG_ACTIONS.stay}"]`)?.focus();
+  }
+
+  /** A window of the player is open: keys go to it, not to the run. */
+  const dialogOpen = () => !!shell.querySelector(".tbsim__veil, .tbsim__chromedialog");
+
+  function openExit(): void {
+    recorder?.panel("exit-open");
+    const stayed = () => recorder?.panel("exit-stay");
+    const left = () => { recorder?.panel("exit-leave"); react(run.exit()); };
+    if (dialogLayout) {
+      chromeDialog(simExitDialogView(judged, labels), (action, close) => {
+        if (action === SIM_DIALOG_ACTIONS.stay) { stayed(); close(); }
+        if (action === SIM_DIALOG_ACTIONS.leave) { close(); left(); }
+      }, null);
+      return;
+    }
+    const v = simExitDialogView(judged, labels);
     const { veil, box } = dialog();
-    box.append(h(doc, "h2", "", "Выйти досрочно?"), h(doc, "p", "", "Задание будет засчитано как невыполненное. Прогресс не сохранится."));
+    // Step П4б (sim-scenario-task.html, 3.5): a run that is not judged — the exit ends it without a finale.
+    box.append(...(v.title ? [h(doc, "h2", "", v.title)] : []), h(doc, "p", "", v.description));
     const actions = h(doc, "div", "tbsim__actions");
-    const stay = h(doc, "button", "tbsim__btn", "Продолжить выполнение");
-    const leave = h(doc, "button", "tbsim__btn tbsim__btn--danger", "Выйти");
+    const stay = h(doc, "button", "tbsim__btn", v.buttons[0].label);
+    const leave = h(doc, "button", "tbsim__btn tbsim__btn--danger", v.buttons[1].label);
     stay.type = leave.type = "button";
-    stay.addEventListener("click", () => veil.remove());
-    leave.addEventListener("click", () => { veil.remove(); react(run.exit()); });
+    stay.addEventListener("click", () => { stayed(); veil.remove(); });
+    leave.addEventListener("click", () => { veil.remove(); left(); });
     actions.append(stay, leave);
     box.append(actions);
     stay.focus();
-  });
+  }
+
+  // Step П4б (П4б-7; sim-scenario-task.html, 3.8): «Я закончил» asks first — the button stands beside
+  // «Выйти досрочно», and a slip would end the run for good.
+  function openDeclare(): void {
+    const finish = () => {
+      const reaction = run.declare();
+      if (reaction.kind === "done") recorder?.panel("declare");
+      react(reaction);
+    };
+    const v = simDeclareDialogView(labels);
+    if (dialogLayout) {
+      chromeDialog(v, (action, close) => {
+        if (action === SIM_DIALOG_ACTIONS.stay) close();
+        if (action === SIM_DIALOG_ACTIONS.declare) { close(); finish(); }
+      }, SIM_DIALOG_ACTIONS.stay);
+      return;
+    }
+    const { veil, box } = dialog();
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-modal", "true");
+    box.append(...(v.title ? [h(doc, "h2", "", v.title)] : []), ...(v.description ? [h(doc, "p", "", v.description)] : []));
+    const actions = h(doc, "div", "tbsim__actions");
+    const stay = h(doc, "button", "tbsim__btn", v.buttons[0].label);
+    const done = h(doc, "button", "tbsim__btn tbsim__btn--primary", v.buttons[1].label);
+    stay.type = done.type = "button";
+    stay.addEventListener("click", () => veil.remove());
+    veil.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.preventDefault(); veil.remove(); }
+    });
+    done.addEventListener("click", () => {
+      veil.remove();
+      finish();
+    });
+    actions.append(stay, done);
+    box.append(actions);
+    stay.focus();
+  }
+
+  exitBtn.addEventListener("click", openExit);
+  declareBtn.addEventListener("click", openDeclare);
+  // The template's panel: its buttons by `data-action`, through re-renders.
+  if (panelLayout) {
+    bar.addEventListener("click", (e) => {
+      const action = (e.target as Element | null)?.closest?.("[data-action]")?.getAttribute("data-action");
+      if (action === "sim-exit" && !run.done()) openExit();
+      if (action === "sim-declare" && declareOn && !run.done()) openDeclare();
+    });
+  }
 
   // ── Input ──
   function stagePoint(e: MouseEvent): { x: number; y: number } {
@@ -1420,7 +1904,7 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
 
   // The wheel over a scrolling frame scrolls it; Shift+wheel — a horizontal one (decision 4 of the plan).
   canvas.addEventListener("wheel", (e) => {
-    if (run.done() || shell.querySelector(".tbsim__veil")) return;
+    if (run.done() || dialogOpen()) return;
     const p = stagePoint(e);
     const v = listAt(p.x, p.y);
     if (!v) return;
@@ -1471,7 +1955,7 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   /** Alt pressed with no other key before it is released highlights the menu bar. */
   let altAlone = false;
   const onKey = (e: KeyboardEvent) => {
-    if (run.done() || shell.querySelector(".tbsim__veil")) return;
+    if (run.done() || dialogOpen()) return;
     if (e.key === "Alt") { altAlone = true; e.preventDefault(); return; }
     altAlone = false;
     const combo = comboOf(e);
@@ -1497,23 +1981,37 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
   const onKeyUp = (e: KeyboardEvent) => {
     if (e.key !== "Alt" || !altAlone) return;
     altAlone = false;
-    if (run.done() || shell.querySelector(".tbsim__veil")) return;
+    if (run.done() || dialogOpen()) return;
     e.preventDefault();
     const reaction = run.key("Alt");
     if (reaction.kind !== "none") react(reaction);
   };
-  doc.addEventListener("keydown", onKey);
-  doc.addEventListener("keyup", onKeyUp);
+  // A replay view takes no keys: they are the host's (play, pause, steps).
+  if (!viewOpts) {
+    doc.addEventListener("keydown", onKey);
+    doc.addEventListener("keyup", onKeyUp);
+  }
+  const detachTrace = recorder
+    ? attachTraceInput({
+        doc,
+        canvas,
+        shell,
+        scale: () => scale,
+        fieldOf: (el) => (el && (el as HTMLElement).classList?.contains("tbsim__input") ? (el as HTMLElement).dataset.field ?? null : null),
+        recorder,
+      })
+    : null;
 
   // ── Timer ──
   const tick = setInterval(() => {
-    if (!limitMs || run.done()) return;
+    if (!limitMs || run.done() || viewOpts) return;
     const left = limitMs - (clock() - startedAt);
-    timerNum.textContent = mmss(left);
-    timerBox.classList.toggle("is-warning", left <= 60_000);
+    timerText = mmss(left);
+    timerWarning = left <= 60_000;
+    paintTimer();
     if (left <= 0) react(run.timeout());
   }, 250);
-  if (limitMs) timerNum.textContent = mmss(limitMs);
+  if (limitMs) paintTimer();
 
   render();
   // The first layout pass needs the container's final size.
@@ -1525,7 +2023,24 @@ export function mountPlayer(root: HTMLElement, options: PlayerOptions): MountedP
       zonesShown = on;
       drawOverlay();
     },
+    ...(viewOpts && hostLayer
+      ? {
+          redraw() {
+            render();
+            fit();
+          },
+          overlay: hostLayer,
+          viewport: wrap,
+          scale: () => scale,
+        }
+      : {}),
     destroy() {
+      // The host closes the player before the run ended (a closed tab, a left page): what is written goes out.
+      if (recorder && !recorder.isClosed) {
+        recorder.record({ kind: "end", a: "closed" });
+        recorder.flush(true);
+      }
+      detachTrace?.();
       clearInterval(tick);
       timers.forEach((id) => clearTimeout(id));
       timers.clear();
@@ -1551,7 +2066,7 @@ function mountUnreadable(root: HTMLElement, doc: Document, options: PlayerOption
   box.setAttribute("role", "alertdialog");
   box.append(h(doc, "h2", "", "Задание недоступно"), h(doc, "p", "", unplayableReason(options.scenario)));
   const actions = h(doc, "div", "tbsim__actions");
-  const back = h(doc, "button", "tbsim__btn tbsim__btn--primary", options.closeLabel ?? "Вернуться к вопросу");
+  const back = h(doc, "button", "tbsim__btn tbsim__btn--primary", "Закрыть");
   back.type = "button";
   back.addEventListener("click", () => options.onClose?.(null));
   actions.append(back);

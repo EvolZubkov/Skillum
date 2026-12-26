@@ -32,9 +32,11 @@ import {
 } from "../services/content-guard";
 import {
   visibleTopicScope,
+  manageableTopicScope,
   canManageTopicContent,
   isAdminOrSuper,
 } from "../services/topic-access";
+import { hasPermission } from "@shared/access";
 import { allocationDataSchema } from "@shared/schema";
 import { distributesBudget } from "@shared/questions/question-type";
 import type { Question } from "@shared/schema";
@@ -234,31 +236,41 @@ interface ExportQuery {
 // банком (в них есть хотя бы один сценарий) и что в каждой лежит — сводка сценария и вес его
 // изображений. Только видимые автору темы. Отдельный маршрут, а не общий список вопросов:
 // редактору теста незачем тянуть весь банк ради одного типа.
+//
+// `editable` — может ли читатель править вопросы темы: тот же предикат, что у `canManageQuestion`
+// (разрешение `questions.manage` и тема в `manageableTopicScope`), чтобы ящик теста не предлагал
+// «Открыть в редакторе» и «Создать сценарий в банке» там, где сервер откажет (карточка 5.3).
+// Вопрос без опубликованного сценария (заготовка «Новый сценарий») в банк не входит, и тема, где
+// есть только такие, банком не считается (карточка 5.1).
 router.get("/scenario-banks", requirePermission("questions.read"), async (req: Request, res: Response) => {
   try {
-    const scope = await visibleTopicScope(req.effectiveRoles ?? [], req.currentUser?.id ?? "");
+    const roles = req.effectiveRoles ?? [];
+    const userId = req.currentUser?.id ?? "";
+    const scope = await visibleTopicScope(roles, userId);
+    const manageable = await manageableTopicScope(roles, userId);
+    const mayManage = hasPermission(roles, "questions.manage");
     const topics = await storage.getTopics();
     const visibleTopics = topics.filter((topic) => scope.all || scope.ids.has(topic.id));
     const banks = [];
     for (const topic of visibleTopics) {
-      const scenarios = (await storage.getQuestionsByTopic(topic.id)).filter((q) => isSimulation(q.type));
-      if (scenarios.length === 0) continue;
+      const published = (await storage.getQuestionsByTopic(topic.id))
+        .filter((q) => isSimulation(q.type))
+        .map((q) => ({ q, scenario: scenarioOf(q.dataJson) }))
+        .filter((entry): entry is { q: Question; scenario: NonNullable<ReturnType<typeof scenarioOf>> } => entry.scenario !== null);
+      if (published.length === 0) continue;
       banks.push({
         topicId: topic.id,
         topicName: topic.name,
+        editable: mayManage && (manageable.all || manageable.ids.has(topic.id)),
         scenarios: await Promise.all(
-          scenarios.map(async (q) => {
-            const scenario = scenarioOf(q.dataJson);
-            if (!scenario) return null;
-            return {
-              questionId: q.id,
-              summary: summarizeScenario(scenario),
-              mediaBytes: await scenarioMediaBytes(scenario),
-              // Для «Сыграть» фиксированного сценария прямо из ящика теста.
-              scenario,
-            };
-          }),
-        ).then((items) => items.filter(Boolean)),
+          published.map(async ({ q, scenario }) => ({
+            questionId: q.id,
+            summary: summarizeScenario(scenario),
+            mediaBytes: await scenarioMediaBytes(scenario),
+            // Для «Запустить» прямо из ящика теста.
+            scenario,
+          })),
+        ),
       });
     }
     res.json(banks);
@@ -885,7 +897,7 @@ router.get(
       if (testId) {
         const test = await storage.getTest(testId);
         if (test) {
-          const safeName = test.title.replace(/[^a-zA-Zа-яА-Я0-9]/g, "_").slice(0, 30);
+          const safeName = test.title.replace(/[^a-zA-Zа-яА-ЯёЁ0-9]/g, "_").slice(0, 30);
           filename = `questions_${safeName}_${timestamp}.xlsx`;
         }
       }

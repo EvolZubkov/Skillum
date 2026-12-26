@@ -4,8 +4,14 @@ What is built (spec ``docs/specs/sim-scenario/recorder.md``, section 3):
 
 - ``recorder.pyz`` — a ``zipapp`` of ``skillum_recorder`` sources, runs on any Python 3.9+;
 - ``skillum-recorder.desktop`` — the Linux launcher, put next to ``recorder.pyz``;
-- ``skillum-recorder-win.zip`` — the Windows delivery without an installed Python: the
-  official embeddable Python (amd64), trimmed, plus ``recorder.pyz`` and ``record.cmd``.
+- ``skillum-recorder-win-X.Y.Z.zip`` — the Windows delivery without an installed Python:
+  the official embeddable Python (amd64), trimmed, plus ``recorder.pyz`` and ``record.cmd``.
+  Only this file carries the recorder's version in its name: the Linux launcher looks for
+  ``recorder.pyz`` by that exact name;
+- ``manifest.json`` — what the platform hands out (plan of the recording import, decision 9): the
+  recorder's version, the recording format it writes and, for every file built, its kind, size and
+  SHA-256. At a release the files and the manifest go to ``server/assets/sim-recorder/`` as they are:
+  ``--publish`` copies them there and removes the files of the previous release.
 
 The embeddable runtime comes from the Python Install Manager (``py install --target``),
 which checks the signature of the python.org index; it is cached in
@@ -28,6 +34,7 @@ Usage::
 
     python tools/sim-recorder/build.py            # npm run sim:recorder:build
     python tools/sim-recorder/build.py --no-win   # recorder.pyz and the launcher only
+    python tools/sim-recorder/build.py --publish  # and put the release into server/assets/sim-recorder/
 
 Module: build
 """
@@ -36,6 +43,8 @@ from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -46,10 +55,19 @@ import zipapp
 import zipfile
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
+from skillum_recorder import FORMAT_ID, FORMAT_VERSION, __version__
+from skillum_recorder.shortcut import desktop_text
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 PACKAGE = "skillum_recorder"
 OUT = os.path.join(REPO, "out", "sim-recorder")
+
+#: Where the platform serves the recorder from (``server/services/sim-recorder.ts``).
+ASSETS = os.path.join(REPO, "server", "assets", "sim-recorder")
+
+#: The manifest of a build, written last: the platform reads it to list the files.
+MANIFEST = "manifest.json"
 
 #: The runtime tag of the Python Install Manager: the latest stable embeddable, amd64.
 EMBED_TAG = "PythonEmbed\\3.15-64"
@@ -103,18 +121,9 @@ sys.exit(run())
 #: ``start`` returns at once, so the console window of ``cmd`` closes before recording.
 RECORD_CMD = '@start "" "%~dp0pythonw.exe" "%~dp0recorder.pyz" %*\r\n'
 
-#: ``%k`` is the path of the launcher itself: ``recorder.pyz`` is looked up beside it.
-DESKTOP = """[Desktop Entry]
-Type=Application
-Name=Skillum Recorder
-Name[ru]=Рекордер прохода Skillum
-Comment=Record a pass through an information system for a Skillum scenario
-Comment[ru]=Записать проход задания в окне информационной системы
-Exec=sh -c "exec python3 \\\\"\\\\$(dirname \\\\"\\\\$1\\\\")/recorder.pyz\\\\"" sh %k
-Icon=camera-photo
-Terminal=false
-Categories=Utility;
-"""
+#: ``%k`` is the path of the launcher itself: ``recorder.pyz`` is looked up beside it, and
+#: the first run writes its absolute path into the launcher (``skillum_recorder.shortcut``).
+DESKTOP = desktop_text()
 
 
 # -- recorder.pyz ------------------------------------------------------------------------------
@@ -330,12 +339,76 @@ def kb(size: int) -> str:
 # -- main -------------------------------------------------------------------------------------
 
 
+def win_zip_name(version: str = __version__) -> str:
+    """The file name of the Windows delivery: ``skillum-recorder-win-X.Y.Z.zip``."""
+    return "skillum-recorder-win-%s.zip" % version
+
+
+#: The kinds of the delivered files, in the order the platform lists them.
+FILE_KINDS = ("windows", "pyz", "desktop")
+
+
+def file_kind(name: str) -> Optional[str]:
+    """The kind of a delivered file by its name, or ``None`` for anything else in the build folder."""
+    if re.fullmatch(r"skillum-recorder-win-\d+\.\d+\.\d+\.zip", name):
+        return "windows"
+    return {"recorder.pyz": "pyz", "skillum-recorder.desktop": "desktop"}.get(name)
+
+
+def sha256(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def write_manifest(out_dir: str, version: str = __version__) -> str:
+    """Describe the delivered files of ``out_dir`` in ``manifest.json``; return its path."""
+    files = []
+    for name in os.listdir(out_dir):
+        kind = file_kind(name)
+        path = os.path.join(out_dir, name)
+        if kind and os.path.isfile(path):
+            files.append({"name": name, "kind": kind, "size": os.path.getsize(path), "sha256": sha256(path)})
+    files.sort(key=lambda f: (FILE_KINDS.index(f["kind"]), f["name"]))
+    manifest = {"recorder": version, "format": {"id": FORMAT_ID, "version": FORMAT_VERSION}, "files": files}
+    path = os.path.join(out_dir, MANIFEST)
+    with open(path, "w", encoding="utf-8", newline="\n") as stream:
+        json.dump(manifest, stream, ensure_ascii=False, indent=2)
+        stream.write("\n")
+    return path
+
+
+def publish(out_dir: str, target: str = ASSETS) -> List[str]:
+    """Put the release described by the manifest of ``out_dir`` into ``target``; return the copied names.
+
+    Every delivered file and the manifest of an earlier release are removed from ``target`` first, so the
+    platform never lists an archive of another version; anything else there (``.gitkeep``) stays. The
+    manifest is copied last: a server that reads the folder meanwhile sees either no manifest or a full one.
+    """
+    with open(os.path.join(out_dir, MANIFEST), encoding="utf-8") as stream:
+        names = [f["name"] for f in json.load(stream)["files"]]
+    missing = [n for n in names if not os.path.isfile(os.path.join(out_dir, n))]
+    if missing:
+        raise SystemExit("В %s нет файлов из манифеста: %s" % (out_dir, ", ".join(missing)))
+    os.makedirs(target, exist_ok=True)
+    for old in os.listdir(target):
+        if file_kind(old) or old == MANIFEST:
+            os.remove(os.path.join(target, old))
+    for name in names + [MANIFEST]:
+        shutil.copyfile(os.path.join(out_dir, name), os.path.join(target, name))
+    return names + [MANIFEST]
+
+
 def main(argv: Optional[Iterable[str]] = None) -> int:
     """Build the delivery and print what was built and how large it is."""
     parser = argparse.ArgumentParser(description="Сборка поставки рекордера прохода")
     parser.add_argument("--out", default=OUT, help="папка сборки (по умолчанию out/sim-recorder)")
     parser.add_argument("--embed", help="распакованный embeddable Python вместо скачивания")
     parser.add_argument("--no-win", action="store_true", help="без поставки для Windows")
+    parser.add_argument("--publish", action="store_true",
+                        help="положить выпуск в server/assets/sim-recorder/, убрав файлы прежнего")
     args = parser.parse_args(None if argv is None else list(argv))
     os.makedirs(args.out, exist_ok=True)
     pyz = build_pyz(args.out)
@@ -343,7 +416,11 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
     print("%s  %s" % (pyz, kb(os.path.getsize(pyz))))
     print(desktop)
     if args.no_win:
-        return 0
+        for old in os.listdir(args.out):  # a manifest must not name an archive of an earlier build
+            if file_kind(old) == "windows":
+                os.remove(os.path.join(args.out, old))
+        print(write_manifest(args.out))
+        return finish(args)
     embed = args.embed or fetch_embed(os.path.join(args.out, "cache"))
     keep = needed_modules(embed)
     runtime = os.path.join(args.out, "skillum-recorder-win")
@@ -352,7 +429,10 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
     shutil.copyfile(pyz, os.path.join(runtime, "recorder.pyz"))
     with open(os.path.join(runtime, "record.cmd"), "w", encoding="ascii", newline="") as stream:
         stream.write(RECORD_CMD)
-    archive = os.path.join(args.out, "skillum-recorder-win.zip")
+    for old in os.listdir(args.out):  # an archive of another version must not be uploaded by mistake
+        if re.fullmatch(r"skillum-recorder-win(-\d+\.\d+\.\d+)?\.zip", old):
+            os.remove(os.path.join(args.out, old))
+    archive = os.path.join(args.out, win_zip_name())
     _, failed = probe(runtime, HERE, recorder_modules())
     if failed:
         raise SystemExit("Урезанная среда не импортирует модули рекордера:\n" + "\n".join(failed))
@@ -364,6 +444,17 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
     print("  стандартная библиотека: %d из %d файлов" % (kept, total))
     print("  без урезания: %s" % kb(folder_size(embed)))
     print("%s  %s, после распаковки %s" % (archive, kb(os.path.getsize(archive)), kb(folder_size(runtime))))
+    print(write_manifest(args.out))
+    return finish(args)
+
+
+def finish(args: argparse.Namespace) -> int:
+    """Publish the build when asked to; return the exit code."""
+    if args.publish:
+        if args.no_win:
+            raise SystemExit("Выпуск без поставки для Windows не публикуется: уберите --no-win.")
+        for name in publish(args.out):
+            print("-> %s" % os.path.join(ASSETS, name))
     return 0
 
 

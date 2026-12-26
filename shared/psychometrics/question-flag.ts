@@ -71,7 +71,7 @@ function num(value: number | null): string {
 
 /** Процент целым, с неразрывным пробелом: «62 %». */
 function percent(value: number | null): string {
-  return value === null ? "—" : `${Math.round(value)} %`;
+  return value === null ? "—" : `${Math.round(value)}%`;
 }
 
 /** «наблюдение / наблюдения / наблюдений». */

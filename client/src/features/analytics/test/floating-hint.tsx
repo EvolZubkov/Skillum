@@ -14,7 +14,7 @@
  * этом остаётся в разметке триггера скрытым (`ou-sr-only`): его читает экранный диктор, и
  * связь «термин — пояснение» не зависит от того, открыт ли пузырь.
  */
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Popover } from "@skillum/ui-kit";
 
 /** Свойства подсказки. */
@@ -29,6 +29,8 @@ export interface FloatingHintProps {
   placement?: "top" | "bottom" | "left" | "right";
   /** Класс триггера — метка для раскладки (например, заголовка колонки). */
   className?: string;
+  /** Положение триггера: на карте сценария он — зона сцены поверх скриншота (шаг П6). */
+  style?: CSSProperties;
 }
 
 /**
@@ -37,7 +39,7 @@ export interface FloatingHintProps {
  * @param props - триггер, текст подсказки, заголовок и сторона открытия
  * @returns триггер со скрытым для глаз текстом подсказки и пузырём в портале
  */
-export function FloatingHint({ children, content, title, placement = "bottom", className }: FloatingHintProps) {
+export function FloatingHint({ children, content, title, placement = "bottom", className, style }: FloatingHintProps) {
   const anchor = useRef<HTMLSpanElement | null>(null);
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -46,6 +48,7 @@ export function FloatingHint({ children, content, title, placement = "bottom", c
     <span
       ref={anchor}
       className={className}
+      style={style}
       // Подсказка открывается и с клавиатуры: термин в заголовке — не кнопка, но до пояснения
       // к нему должен дотянуться и тот, кто не пользуется мышью.
       tabIndex={0}

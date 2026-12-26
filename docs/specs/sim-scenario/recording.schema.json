@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://skillum.example/schemas/sim-recording-1.json",
   "title": "Запись прохода рекордера, recording.json",
-  "description": "Описание записи внутри <имя>.recording.zip. Спецификация: docs/specs/sim-scenario/recorder.md, раздел 7. Координаты — физические пиксели кадра от левого верхнего угла, время t — миллисекунды от старта записи.",
+  "description": "Описание записи внутри <имя>.skrec — ZIP-архива записи. Спецификация: docs/specs/sim-scenario/recorder.md, раздел 7. Координаты — физические пиксели кадра от левого верхнего угла, время t — миллисекунды от старта записи.",
   "type": "object",
   "required": ["format", "version", "recorder", "createdAt", "name", "platform", "capture", "signals", "frames", "events"],
   "additionalProperties": false,
@@ -84,7 +84,8 @@
           }
         },
         "overflow": { "type": "boolean" },
-        "obscured": { "type": "array", "items": { "$ref": "#/$defs/rect" } }
+        "obscured": { "type": "array", "items": { "$ref": "#/$defs/rect" } },
+        "title": { "type": "string" }
       }
     },
     "event": {

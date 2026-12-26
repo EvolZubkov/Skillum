@@ -43,10 +43,12 @@ const errWord = (n) => {
  * @param {Array<'view'|'next'|'panels'>} [o.over] groups moved into «Ещё»; the panel toggles leave first
  * @param {boolean} [o.moreOpen] the «Ещё» menu is open
  * @param {object} [o.moreView] state of the toggles shown in «Ещё», as `moreItems` takes it
+ * @param {string} [o.sceneGo] state the button «Сцена» opens instead of `scene`
+ * @param {string} [o.mapGo] state the button «Карта» opens instead of the default map state
  * @returns {string}
  */
 export function header(o = {}) {
-  const { sub = 'Контрольный · Монитор WUXGA · 16 сцен', mode = 'scene', err = 0, warn = 2, empty, save = 'ok', runGo = 'run', menu, runMenu, devices = DEVICES.slice(0, 1), devicesOpen, noCanvas, compact, over = [], moreOpen, moreView = {} } = o;
+  const { sub = 'Монитор WUXGA · 16 сцен', mode = 'scene', err = 0, warn = 2, empty, save = 'ok', runGo = 'run', menu, runMenu, devices = DEVICES.slice(0, 1), devicesOpen, noCanvas, compact, over = [], moreOpen, moreView = {}, sceneGo, mapGo } = o;
   // The device to run on: a select right of «Тестовый прогон», in every state with that button; the button just runs
   // (owner, 2026-10-18). With one device the select shows it and offers nothing else.
   // In a narrow window the select of the device becomes an icon button with the same list (owner, 2026-12-22).
@@ -93,7 +95,7 @@ export function header(o = {}) {
   const more = over.length ? `${vsep}<span style="position:relative;display:inline-flex">${ibtn('ellipsis', 'Ещё', { s: 'l', active: moreOpen }).replace('<button ', `<button aria-haspopup="menu"${moreOpen ? ' aria-expanded="true"' : ''} `)}${moreMenu}</span>` : '';
   // From the scene, «Карта» opens the second level of the scene on the canvas, in the map view chosen last (owner,
   // 2026-12-14); the sketch shows it with «Маршруты» as that view.
-  const modeBtns = group(`${ibtn('square-mouse-pointer', 'Сцена (Alt+1)', { s: 'm', active: mode !== 'map' && mode !== 'gallery', go: 'scene' })}${ibtn('waypoints', 'Карта (Alt+2)', { s: 'm', active: mode === 'map', go: mode === 'map' || mode === 'gallery' ? 'map' : 'scene-ms-all' })}${ibtn('layout-grid', 'Галерея изображений (Alt+3)', { s: 'm', active: mode === 'gallery', go: 'library' })}`);
+  const modeBtns = group(`${ibtn('square-mouse-pointer', 'Сцена (Alt+1)', { s: 'm', active: mode !== 'map' && mode !== 'gallery', go: sceneGo ?? 'scene' })}${ibtn('waypoints', 'Карта (Alt+2)', { s: 'm', active: mode === 'map', go: mapGo ?? (mode === 'map' || mode === 'gallery' ? 'map' : 'scene-ms-all') })}${ibtn('layout-grid', 'Галерея изображений (Alt+3)', { s: 'm', active: mode === 'gallery', go: 'library' })}`);
   // Only the menu bar on top (decision 90): the name goes to the window title, the window closes with its own × or
   // «Файл › Закрыть» — a header with a title and a × would repeat the window frame.
   // The theme switch at the right edge of the toolbar (owner, 2026-12-23): apart from the groups, pushed by its margin,
@@ -125,7 +127,8 @@ export function header(o = {}) {
 
 /**
  * Tree node.
- * @param {object} o go: wireframe state a click on the row leads to
+ * @param {object} o go: wireframe state a click on the row leads to; moreGo: the state the «…» of a selected row opens;
+ *   moreMenu: a menu open under that «…»
  * @returns {string}
  */
 /**
@@ -140,7 +143,7 @@ export const fieldIcon = (id) => (Object.values(S).some((s) => (s.fields ?? []).
 export function node(o) {
   const { label, meta = '', tags = '', thumb, sel, open, kids, icon, mono } = o;
   const leaf = !kids;
-  return `<li class="ou-tree__node${leaf ? ' is-leaf' : ''}${open ? ' is-open' : ''}${sel ? ' is-selected' : ''}${o.cls ? ` ${o.cls}` : ''}" role="treeitem"><div class="ou-tree__row"${o.go ? ` onclick="showState(null,'${o.go}')"` : ''}><button type="button" class="ou-tree__toggle"${open ? ' aria-expanded="true"' : ''} aria-label="${open ? 'Свернуть' : 'Развернуть'}">${ic('chevron-right', 12)}</button>${thumb ? `<img class="tb-simed-thumb" src="${thumb}" alt="" />` : ''}${icon ? `<span class="ou-tree__ico"${o.iconColor ? ` style="color:${o.iconColor}"` : ''}>${ic(icon, 16)}</span>` : ''}<span class="ou-tree__label" title="${String(label).replace(/<[^>]*>/g, '').replace(/"/g, '&quot;')}">${mono ? `<span class="ou-text ou-text--mono-s">${label}</span>` : label}</span>${tags}${meta && !sel ? `<span class="ou-tree__meta">${meta}</span>` : ''}${o.trail ?? ''}${sel ? `${o.addOff ? `<span class="ou-tip is-open" data-placement="left">${ibtn('plus', 'Добавить', { s: 'xs', dis: true })}<span class="ou-tip__bubble ou-tip__bubble--wrap" role="tooltip" style="width:var(--wf-size-240)">${o.addOff}</span></span>` : (!leaf || o.canAdd) && !o.noAdd ? ibtn('plus', 'Добавить', { s: 'xs' }) : ''}${ibtn('ellipsis', 'Действия', { s: 'xs' })}` : ''}</div>${kids ? `<ul class="ou-tree__children" role="group">${kids}</ul>` : ''}</li>`;
+  return `<li class="ou-tree__node${leaf ? ' is-leaf' : ''}${open ? ' is-open' : ''}${sel ? ' is-selected' : ''}${o.cls ? ` ${o.cls}` : ''}" role="treeitem"><div class="ou-tree__row"${o.go ? ` onclick="showState(null,'${o.go}')"` : ''}><button type="button" class="ou-tree__toggle"${open ? ' aria-expanded="true"' : ''} aria-label="${open ? 'Свернуть' : 'Развернуть'}">${ic('chevron-right', 12)}</button>${thumb ? `<img class="tb-simed-thumb" src="${thumb}" alt="" />` : ''}${icon ? `<span class="ou-tree__ico"${o.iconColor ? ` style="color:${o.iconColor}"` : ''}>${ic(icon, 16)}</span>` : ''}<span class="ou-tree__label" title="${String(label).replace(/<[^>]*>/g, '').replace(/"/g, '&quot;')}">${mono ? `<span class="ou-text ou-text--mono-s">${label}</span>` : label}</span>${tags}${meta && !sel ? `<span class="ou-tree__meta">${meta}</span>` : ''}${o.trail ?? ''}${sel ? `${o.addOff ? `<span class="ou-tip is-open" data-placement="left">${ibtn('plus', 'Добавить', { s: 'xs', dis: true })}<span class="ou-tip__bubble ou-tip__bubble--wrap" role="tooltip" style="width:var(--wf-size-240)">${o.addOff}</span></span>` : (!leaf || o.canAdd) && !o.noAdd ? ibtn('plus', 'Добавить', { s: 'xs' }) : ''}${o.moreMenu ? `<span style="position:relative;display:inline-flex">${ibtn('ellipsis', 'Действия', { s: 'xs', active: true })}${o.moreMenu}</span>` : o.moreGo ? ibtn('ellipsis', 'Действия', { s: 'xs', go: o.moreGo }).replace('onclick="', 'onclick="event.stopPropagation();') : ibtn('ellipsis', 'Действия', { s: 'xs' })}` : ''}</div>${kids ? `<ul class="ou-tree__children" role="group">${kids}</ul>` : ''}</li>`;
 }
 
 /**
@@ -248,6 +251,9 @@ function sceneKids(id, sel, o) {
  * @param {boolean} [o.sceneFolded] the selected scene stands folded, so the rows after it stay in view
  * @param {boolean} [o.devicesFolded] «Устройства» stands folded although there are several devices
  * @param {string[]} [o.copied] devices past the first that already hold copies of its scenes and routes
+ * @param {Object<string, Object<string, {n: number, html: string}>>} [o.extraScenes] scene rows a recording import put
+ *   under a device of a stage, by stage id and device id: they replace the rows of that device folder
+ * @param {Object<string, string>} [o.extraRoutes] route rows a recording import added, by device id
  * @param {string[]} [o.devFold] device folders of stages that stand folded, as `stageId:deviceId`
  * @param {number} [o.sceneCount] count of «Сцены» when a state puts its own scene rows in (`empty-loaded`)
  * @param {{kind: 'scene'|'stage', before: string}} [o.place] «Вставка» picks the place of a new scene or stage: the
@@ -295,10 +301,11 @@ export function tree(o = {}) {
    * @returns {string}
    */
   const stageBody = (list, stageId) => devs.map((d, i) => {
-    const has = i === 0 || filled(d);
-    const scenes = list.length ? list.map((id) => `${i === 0 ? lineBefore(id) : ''}${sceneNode(id, d.id)}`).join('') : emptyRow;
+    const extra = o.extraScenes?.[stageId]?.[d.id];
+    const has = i === 0 || filled(d) || !!extra;
+    const scenes = extra ? extra.html : list.length ? list.map((id) => `${i === 0 ? lineBefore(id) : ''}${sceneNode(id, d.id)}`).join('') : emptyRow;
     return node({
-      label: d.title, icon: d.icon, meta: has ? `сцен ${list.length}` : 'сцен 0', open: !(o.devFold ?? []).includes(`${stageId}:${d.id}`),
+      label: d.title, icon: d.icon, meta: extra ? `сцен ${extra.n}` : has ? `сцен ${list.length}` : 'сцен 0', open: !(o.devFold ?? []).includes(`${stageId}:${d.id}`),
       sel: sel.kind === 'stage-device' && sel.id === `${stageId}:${d.id}`,
       tags: has ? '' : tag('нет сцен', 'error'), kids: has ? scenes : emptyRow,
     });
@@ -326,11 +333,11 @@ export function tree(o = {}) {
   const goalOps = o.goalOps ?? [];
   const inGoal = (id) => goalOps.includes(id) || SC.goal.checks.some((c) => c.operation === id);
   const opKids = empty ? '' : OPERATIONS.map((x) => node({ label: x.title, icon: 'list-checks', meta: inGoal(x.id) ? 'в цели' : 'не задействована', sel: sel.kind === 'operation' && sel.id === x.id })).join('');
-  const operations = o.research ? '' : node({ label: 'Операции', icon: 'list-checks', meta: String(empty ? 0 : OPERATIONS.length), open: sel.kind === 'operation', kids: opKids, cls: noPlace });
+  const operations = node({ label: 'Операции', icon: 'list-checks', meta: String(empty || o.research ? 0 : OPERATIONS.length), open: sel.kind === 'operation', kids: o.research ? '' : opKids, cls: noPlace });
   // A goal check is a condition over fields and operations (decision 86): named after its field or operation.
   const checkKids = empty ? '' : SC.goal.checks.map((c) => node({ label: checkName(c), icon: 'circle-check', meta: `${c.critical ? 'критичная · ' : ''}вес ${c.weight}`, sel: sel.kind === 'check' && sel.id === checkKey(c) })).join('');
   // With neither fields nor operations a goal check has nothing to name: «+» is unavailable and says why (owner, 2026-12-13).
-  const goal = o.research ? '' : node({ label: 'Цель', icon: 'target', meta: `проверок ${empty ? 0 : SC.goal.checks.length + goalOps.length}`, open: sel.kind === 'check' || sel.kind === 'goal', sel: sel.kind === 'goal', canAdd: true, addOff: empty && sel.kind === 'goal' ? 'Сначала добавьте поле или операцию: условию проверки нужно, что проверять' : undefined, kids: checkKids, cls: noPlace });
+  const goal = node({ label: 'Цель', icon: 'target', meta: `проверок ${empty || o.research ? 0 : SC.goal.checks.length + goalOps.length}`, open: sel.kind === 'check' || sel.kind === 'goal', sel: sel.kind === 'goal', canAdd: true, addOff: empty && sel.kind === 'goal' ? 'Сначала добавьте поле или операцию: условию проверки нужно, что проверять' : undefined, kids: checkKids, cls: noPlace });
   // «Вид информационной системы» (decision 48): the look inside the frame and the scenario's fonts, one node of the common part.
   const look = node({ label: 'Вид информационной системы', icon: 'palette', meta: empty ? '' : 'Golos Text', sel: sel.kind === 'look', go: sel.kind === 'look' || o.place ? undefined : 'look', cls: noPlace });
   const deviceKids = devs.map((d) => node({ label: d.title, icon: d.icon, meta: d.size, sel: sel.kind === 'device' && sel.id === d.id })).join('');
@@ -339,8 +346,11 @@ export function tree(o = {}) {
   const routeNodes = ROUTES.map((r) => node({ label: r.title, icon: 'route', iconColor: r.color, meta: `оценка ${r.rating}`, sel: sel.kind === 'route' && sel.id === r.id })).join('');
   const routesOpen = sel.kind === 'route' || sel.kind === 'routes';
   // Routes lie under their device too, one device included (decision 113).
-  const routeKids = devs.map((d, i) => node({ label: d.title, icon: d.icon, meta: i === 0 || filled(d) ? String(ROUTES.length) : '0', open: i === 0 && routesOpen, kids: i === 0 ? routeNodes : filled(d) ? ROUTES.map((x) => node({ label: x.title, icon: 'route', iconColor: x.color, meta: `оценка ${x.rating}` })).join('') : '' })).join('');
-  const routes = (o.routes ?? !!o.focus) && !empty ? node({ label: 'Маршруты', icon: 'route', meta: String(ROUTES.length), open: routesOpen || !!o.routesOpen, sel: sel.kind === 'routes', kids: routeKids, cls: noPlace }) : '';
+  const xr = o.extraRoutes ?? {};
+  const own = (d, i) => (i === 0 || filled(d) ? ROUTES.length : 0);
+  const routeKids = devs.map((d, i) => node({ label: d.title, icon: d.icon, meta: String(own(d, i) + (xr[d.id] ? 1 : 0)), open: (i === 0 && routesOpen) || !!xr[d.id], kids: (i === 0 ? routeNodes : filled(d) ? ROUTES.map((x) => node({ label: x.title, icon: 'route', iconColor: x.color, meta: `оценка ${x.rating}` })).join('') : '') + (xr[d.id] ?? '') })).join('');
+  const nRoutes = ROUTES.length + Object.keys(xr).length;
+  const routes = (o.routes ?? !!o.focus) && !empty ? node({ label: 'Маршруты', icon: 'route', meta: String(nRoutes), open: routesOpen || !!o.routesOpen || !!Object.keys(xr).length, sel: sel.kind === 'routes', kids: routeKids, cls: noPlace }) : '';
   // «Сцены» (owner, 2026-12-12): the scenes, or the stages holding them, are a section of the root like «Поля» and
   // «Маршруты», not a run of rows among the sections. Without stages the scenes lie straight in it.
   const nScenes = o.sceneCount ?? (empty ? 0 : ids.length);
@@ -443,6 +453,7 @@ export function phead(parent, title, actions = '') {
  * @param {string} [p.overlay] modal or popover over the window
  * @param {boolean} [p.map] map mode layout
  * @param {number} [p.fit] width of the editor window in pixels, for the states of a narrow screen (owner, 2026-12-22)
+ *   — with it the overlay lies inside the window frame, so a modal is as wide as that window
  * @returns {string}
  */
 export function state(p) {
@@ -495,8 +506,8 @@ ${headOut}
 ${p.banner ?? ''}
 ${body}
 ${dockHtml}
-</div>
-${p.overlay ?? ''}
+${p.fit ? p.overlay ?? '' : ''}</div>
+${p.fit ? '' : p.overlay ?? ''}
 </div>`;
 }
 

@@ -7,10 +7,10 @@
  * `C(«Ctrl+N») = 9,5` = `C*`; the example's threshold is 0,7.
  */
 import { describe, it, expect } from "vitest";
-import { actionLabel, analyzeRun, axesOf, axesRatio, efficiency, lostness, mainPathScenes, timeAxis } from "@shared/sim/analysis";
+import { actionLabel, analyzeRun, axesOf, axesRatio, efficiency, firstActionDelays, lostness, mainPathScenes, optimumOfView, timeAxis, viewOfOptimum } from "@shared/sim/analysis";
 import { playable } from "@shared/sim/variant";
 import { DEFAULT_SIM_PENALTIES } from "@shared/sim/scoring";
-import type { Scenario, SimResult } from "@shared/sim/contract";
+import type { Scenario, SimEvent, SimResult } from "@shared/sim/contract";
 import type { SimRun } from "@shared/sim/engine";
 import { exampleE1 } from "./helpers/sim-example";
 import { clickZone, fillCard, saveAndConfirm, startRun, toCardByButton } from "./helpers/sim-drive";
@@ -42,6 +42,9 @@ describe("эффективность: формулы подраздела 2.4", 
   });
   it("оптимум неизвестен и маршрута нет — ось не участвует", () => {
     expect(efficiency(12, null, null, undefined)).toBeNull();
+  });
+  it("оптимум неизвестен и маршрута нет — ось не участвует и при оценке «прочих путей» (П4-5, таблица 2.4)", () => {
+    expect(efficiency(12, null, null, 0.8)).toBeNull();
   });
 });
 
@@ -120,6 +123,41 @@ describe("разбор прогона примера", () => {
   });
 });
 
+describe("порог и оптимум от вызывающего (П4)", () => {
+  it("разрешённый порог заменяет порог сценария; null — порога нет", () => {
+    const s = exampleE1();
+    const four = play(s, toolbar(4));
+    expect(analyzeRun(s, four, { threshold: 0.75 }).belowThreshold).toBe(true);
+    const five = play(s, toolbar(5));
+    expect(analyzeRun(s, five, { threshold: null }).belowThreshold).toBe(false);
+    expect(analyzeRun(s, five).belowThreshold).toBe(true);
+  });
+
+  it("запечённый оптимум даёт тот же разбор, что поиск", () => {
+    const s = exampleE1();
+    const result = play(s, toolbar(2));
+    const baked = viewOfOptimum(optimumOfView(playable(s)));
+    expect(baked).toMatchObject({ best: 9.5, routes: { toolbar: 10, keys: 9.5 } });
+    expect(analyzeRun(s, result, { optimum: baked })).toEqual(analyzeRun(s, result));
+  });
+
+  it("разбор читает запечённый оптимум, а не ищет", () => {
+    const s = exampleE1();
+    const result = play(s, toolbar());
+    const a = analyzeRun(s, result, { optimum: { best: 5, bestScenes: 3, routes: { toolbar: 8 } } });
+    expect(a).toMatchObject({ optimum: 5, route: { id: "toolbar", cost: 8 } });
+    expect(a.efficiency).toBeCloseTo(0.8);
+  });
+
+  it("оси округлены до 0,0001", () => {
+    const s = exampleE1();
+    const result = play(s, toolbar(1));
+    const axes = axesOf(result, analyzeRun(s, result), AXES);
+    expect(axes.efficiency).toBe(0.9091);
+    for (const v of Object.values(axes)) expect(Math.round(v * 10_000)).toBe(v * 10_000);
+  });
+});
+
 describe("потерянность и время", () => {
   it("индекс потерянности Смита: идеальный прогон — 0", () => {
     const run = { events: [{ t: 0, type: "enter", scene: "a" }, { t: 1, type: "enter", scene: "b" }] } as Pick<SimResult, "events">;
@@ -175,3 +213,26 @@ describe("чтения сценария для аналитики вопроса
     expect(actionLabel(play, "form", "nope")).toBeNull();
   });
 });
+
+describe("до первого действия (шаг П6, П6-18)", () => {
+  it("от первого входа до первого действия; подсказка действием не считается; повторный вход не перезаписывает", () => {
+    const events: SimEvent[] = [
+      { t: 0, type: "enter", scene: "home" },
+      { t: 400, type: "hint", scene: "home", target: "x" },
+      { t: 900, type: "action", scene: "home", id: "go" },
+      { t: 900, type: "enter", scene: "card" },
+      { t: 5_900, type: "value", scene: "card", field: "num", value: "1", correct: false },
+      { t: 6_000, type: "action", scene: "card", id: "back" },
+      { t: 6_000, type: "enter", scene: "home" },
+      { t: 6_100, type: "miss", scene: "home", x: 1, y: 1 },
+      { t: 7_000, type: "enter", scene: "empty" },
+      { t: 9_000, type: "exit" },
+    ];
+    expect(Object.fromEntries(firstActionDelays(events, "home"))).toEqual({ home: 900, card: 5_000 });
+  });
+
+  it("протокол без входов начинается со стартовой сцены в 0", () => {
+    expect(Object.fromEntries(firstActionDelays([{ t: 300, type: "miss", scene: "home", x: 1, y: 1 }], "home"))).toEqual({ home: 300 });
+  });
+});
+

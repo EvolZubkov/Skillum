@@ -16,6 +16,7 @@ import { loadEnv } from "./config-loader.mjs";
 import { randomUUID } from "crypto";
 import { ensureBody } from "./middleware/ensure-body";
 import { startSuspiciousRefresh } from "./routes/analytics/suspicious-refresh";
+import { startSimTraceRetention } from "./services/sim-trace-retention";
 
 process.on("uncaughtException", async (err) => {
   // Пишем в файл через logger, затем закрываем БД и выходим.
@@ -204,6 +205,8 @@ app.use((req, res, next) => {
       // Э3.4: фоновый пересчёт вопросов под подозрением по тестам — корзина «Требует внимания»
       // и колонка вкладки «Тесты» читают готовое число.
       startSuspiciousRefresh();
+      // Шаги П2 и П5: раз в сутки удаляется след прогонов сценария старше срока хранения его теста.
+      startSimTraceRetention();
     });
 
     // Graceful shutdown handlers

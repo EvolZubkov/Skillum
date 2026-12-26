@@ -62,8 +62,8 @@ describe("the table", () => {
     render();
     await screen.findByText("Склад");
     expect(names()).toEqual(["Итого", "Офис", "Склад", "Без группы"]);
-    expect(cells("Склад")).toEqual(["Склад", "58", "21", "8", "29", "50 %"]);
-    expect(cells("Итого")[5]).toBe("69,1 %");
+    expect(cells("Склад")).toEqual(["Склад", "58", "21", "8", "29", "50%"]);
+    expect(cells("Итого")[5]).toBe("69,1%");
   });
 
   it("keeps «Итого» first and «Без группы» last whatever the order", async () => {
@@ -187,7 +187,7 @@ describe("the people", () => {
     await open("Склад");
 
     expect(dialog().getByRole("heading", { name: "Склад" })).toBeTruthy();
-    expect(dialog().getByText(/^Назначено 4 · завершили 1 \(25.%\)$/)).toBeTruthy();
+    expect(dialog().getByText(/^Назначено 4 · завершили 1 \(25%\)$/)).toBeTruthy();
     expect(dialog().getByText("Дата назначения")).toBeTruthy();
     expect(listed()).toEqual([["Абрамов", "14.08.2026", "15.09.2026"], ["Дёмина", "02.09.2026", "—"]]);
 

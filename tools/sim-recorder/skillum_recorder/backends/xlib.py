@@ -14,14 +14,24 @@ import ctypes.util
 from typing import Optional
 
 
-def _load(names) -> Optional[ctypes.CDLL]:
+def _load(names, open_lib=ctypes.CDLL, find=ctypes.util.find_library) -> Optional[ctypes.CDLL]:
+    """Open the first library of ``names`` that loads, else the one the linker cache names.
+
+    The linker cache can name a library that is no longer on disk; that counts as absent,
+    so an optional library never stops the recorder from starting.
+    """
     for name in names:
         try:
-            return ctypes.CDLL(name)
+            return open_lib(name)
         except OSError:
             continue
-    found = ctypes.util.find_library(names[0].split(".so")[0][3:])
-    return ctypes.CDLL(found) if found else None
+    found = find(names[0].split(".so")[0][3:])
+    if not found:
+        return None
+    try:
+        return open_lib(found)
+    except OSError:
+        return None
 
 
 x11 = _load(["libX11.so.6", "libX11.so"])

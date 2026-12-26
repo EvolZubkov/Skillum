@@ -8,6 +8,8 @@
  * through the window's reducer: the frames of a drag as a preview, the release as one edit (decision Э3-3). The line
  * over the canvas says what the author can do now; the line under it names the scene and counts its objects. A file
  * dragged from the computer replaces the image of the element it is dropped on, or becomes a new element (plan Э3, task 9).
+ * A drag of files that are not all images may carry a pass recording (recording import, task Р13, card 19.3): the whole
+ * canvas is the target, and the release hands the files to the import.
  *
  * Stage Э4 draws the places of fields in the same markup layer (decision Э4-7; cards 5.4–5.8): a text field and the
  * closed field of a list as a frame, a check box and every option of a choice as a mark inside a dashed hit area; the
@@ -49,6 +51,7 @@ import {
   stagedDoc, viewKey, type Scroller, type ScrollView,
 } from "./scroll-stage";
 import { draggedMedia, draggingFiles } from "../gallery/gallery-view";
+import { imagesOnly } from "../recording/use-recording-entry";
 import type { Box, FieldPlacement, Scenario, Scene, Zone } from "@shared/sim/contract";
 import type { Point } from "@shared/sim/geometry";
 import { isTextField } from "../keymap";
@@ -192,10 +195,17 @@ export interface SceneCanvasProps {
   onDropMedia?: (media: string, at: Point) => void;
   /** Files dropped from the computer: the element under the point gets the first one, else it is a new element there. */
   onDropFiles?: (files: File[], at: Point, element: string | null) => void;
+  /** Files dropped that are not all images: the recording import takes them (card 19.3). */
+  onDropRecording?: (files: File[]) => void;
   /** The pipette is on (card 8.8): a click takes the colour of a pixel of the scene. */
   pipette?: boolean;
   /** The caption at the right of the line under the canvas: what was just taken from the screenshot (cards 5.14, 5.16). */
   note?: string;
+  /**
+   * The drafts of an import on the scene (task Р19, card 19.49): `zone:<id>`, `field:<id>` — a dashed warning frame
+   * with its name, selected or not.
+   */
+  drafts?: ReadonlySet<string>;
   /** The colour a click of the pipette took. */
   onPick?: (color: string) => void;
   /** «Показывать выходы со сцены» (card 6.16). */
@@ -302,7 +312,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
   const [space, setSpace] = useState(false);
   const [ghost, setGhost] = useState<{ media: string; at: Point } | null>(null);
   // A file dragged over the canvas: the element it would replace, `null` for a new element.
-  const [fileOver, setFileOver] = useState<{ element: string | null } | null>(null);
+  const [fileOver, setFileOver] = useState<{ element: string | null; recording?: boolean } | null>(null);
   const press = useRef<{ drag: Drag | { kind: "pan"; view: View; client: Point }; client: Point; moved: boolean } | null>(null);
   const props = useRef(p);
   props.current = p;
@@ -315,6 +325,9 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
   const [panoEl, setPanoEl] = useState<string | null>(null);
   const panoRef = useRef(panoEl);
   panoRef.current = panoEl;
+  // The scale of the scene the author looked at last: the panorama laid whole opens at it (card 18.5).
+  const sceneScale = useRef<number | null>(null);
+  if (!panoEl && view) sceneScale.current = view.scale;
   /**
    * A change of the document made on the canvas: on the staged document, or on the panorama laid whole, and back to the
    * real one (`canvas/scroll-stage`). `adopt` — a new zone inside a frame lies in its panorama.
@@ -402,9 +415,10 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
     if (vp.w === 0 || vp.h === 0) return;
     fitted.current = true;
     if (panoRef.current) {
-      // The panorama laid whole is a column: it fits the width of the view and is scrolled by the wheel (card 18.5).
-      // It opens on what the frame shows on the canvas, marked there, as the browser keeps the place of a page.
-      const scale = Math.max(0.05, Math.min(vp.w / sceneW, 1));
+      // The panorama laid whole is a column at the scale of the canvas the author came from, no wider than the view, and
+      // is scrolled by the wheel (card 18.5): the rows keep their size. It opens on what the frame shows on the canvas,
+      // marked there, as the browser keeps the place of a page.
+      const scale = Math.max(0.05, Math.min(vp.w / sceneW, sceneScale.current ?? 1, 1));
       const host = realHostsRef.current.get(panoRef.current);
       const mid = host?.el.scroll === "y" ? (host.pos + host.el.h / 2) * scale : 0;
       const panY = mid ? Math.min(0, Math.max(vp.h - sceneH * scale, vp.h / 2 - mid)) : 0;
@@ -847,6 +861,14 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
     const own = selected && single?.kind === "element" && hasHandles(scene, single) ? <span style={boxStyle(f)}>{handles(f)}</span> : null;
     const host = scrollers.get(el.id);
     if (host) {
+      // The selected scrolling element carries its tag above the frame, outside the frame's clip (card 18.2); with nothing
+      // to scroll it is drawn as a plain element: no tag, no pale panorama (card 18.3).
+      const ownScroll = own && host.max > 0 ? (
+        <span style={boxStyle(f)}>
+          <span className="tb-simed-zone__tag"><Tag tone="accent" size="s">{`${el.id} · прокрутка`}</Tag></span>
+          {handles(f)}
+        </span>
+      ) : own;
       return (
         <Fragment key={el.id}>
           <ScrollFrame
@@ -855,10 +877,10 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
             scale={scale}
             cls={marks.trim()}
             style={filter ? { filter } : undefined}
-            ghost={selected && !panoShown}
+            ghost={selected && !panoShown && host.max > 0}
             onScroll={panoShown ? undefined : (pos) => setSview((v) => scrollView(v, sceneId, host, pos))}
           />
-          {own}
+          {ownScroll}
         </Fragment>
       );
     }
@@ -889,16 +911,19 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
   const boxZones = zones.filter((z) => !isPolygon(z)).map((z) => {
     const selected = isSel({ kind: "zone", id: z.id });
     const f = frameOf(shownV, scene, { kind: "zone", id: z.id })!;
-    const cls = ["tb-simed-zone", z.shape === "ellipse" ? "tb-simed-zone--ellipse" : "", selected ? "is-selected" : "", fadeOthers && !selected ? "is-faded" : ""].filter(Boolean).join(" ");
+    const draft = !!p.drafts?.has(`zone:${z.id}`);
+    const cls = ["tb-simed-zone", z.shape === "ellipse" ? "tb-simed-zone--ellipse" : "",
+      draft ? "tb-simed-zone--draft" : "",
+      selected ? "is-selected" : "", fadeOthers && !selected ? "is-faded" : ""].filter(Boolean).join(" ");
     const radius = z.shape !== "ellipse" && z.radius ? { borderRadius: `${z.radius * scale}px` } : {};
     return (
       <div key={z.id} className={cls} style={{ ...boxStyle(f), ...radius, ...cutOf(z, f) }} title={z.title ?? z.id}>
-        {selected && single && (
-          <>
-            <span className="tb-simed-zone__tag"><Tag tone="accent" size="s">{z.title ?? z.id}</Tag></span>
-            {handles(f)}
-          </>
+        {(draft || (selected && single)) && (
+          <span className="tb-simed-zone__tag">
+            <Tag tone={draft ? "warning" : "accent"} size="s">{z.title ?? z.id}</Tag>
+          </span>
         )}
+        {selected && single && handles(f)}
       </div>
     );
   });
@@ -926,6 +951,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
       option={selection.option ?? null}
       boxStyle={boxStyle}
       handles={handles}
+      draft={!!p.drafts?.has(`field:${pl.field}`)}
     />
   )) : [];
   /**
@@ -962,16 +988,16 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
     />
   ));
 
-  // A zone of an element: the element framed with a dashed line and named (card 4.6); a zone inside a panorama names
-  // the element it lies in (card 18.4).
+  // A zone of an element: the element framed with a dashed line and named (card 4.6). A zone inside a panorama has no
+  // such frame: the frame of the scroll already shows where it lies, the properties name the element (card 18.4).
   let owner: ReactNode = null;
-  const ownerId = singleZone?.in ?? singleZone?.element;
+  const ownerId = singleZone?.in === undefined ? singleZone?.element : undefined;
   if (ownerId && !panoShown) {
     const f = frameOf(shownV, scene, { kind: "element", id: ownerId });
     if (f) {
       owner = (
         <div className="tb-simed-group" style={boxStyle({ x: f.x - 4, y: f.y - 4, w: f.w + 8, h: f.h + 8 })}>
-          <span className="tb-simed-group__tag"><Tag tone="info" size="s">{`${singleZone?.in ? "Внутри прокрутки" : "Элемент"}: ${ownerId}`}</Tag></span>
+          <span className="tb-simed-group__tag"><Tag tone="info" size="s">{`Элемент: ${ownerId}`}</Tag></span>
         </div>
       );
     }
@@ -1006,6 +1032,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
 
   let fact: StatusFact | null = null;
   if (ghost) fact = { kind: "dropMedia", scene: scene.title ?? scene.id };
+  else if (fileOver?.recording) fact = { kind: "dropRecording" };
   else if (fileOver) fact = { kind: "dropFile", scene: scene.title ?? scene.id, element: fileOver.element };
   else if (marquee && marqueeHit) {
     fact = {
@@ -1036,10 +1063,13 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
   ) : null;
 
   // The scroll of the selected element, or of the element the selected zone lies in, under the canvas (card 18.2).
-  const capHost = panoShown ? undefined : single?.kind === "element" ? scrollers.get(single.id) : singleZone?.in !== undefined ? scrollers.get(singleZone.in) : undefined;
+  // Not shown when there is nothing to scroll (card 18.3).
+  const capFound = panoShown ? undefined : single?.kind === "element" ? scrollers.get(single.id) : singleZone?.in !== undefined ? scrollers.get(singleZone.in) : undefined;
+  const capHost = capFound && capFound.max > 0 ? capFound : undefined;
   const capY = capHost?.el.scroll === "y";
+  // It stands in the row of the scene's summary, right after it, as in the sketch.
   const scrollCaption = capHost ? (
-    <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
+    <span className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
       <Icon name={capY ? "arrow-down-up" : "arrow-left-right"} size={14} />
       <Text variant="body-s" tone="muted">{`Прокрутка «${capHost.el.id}»: ${positionText(capHost)}`}</Text>
       <IconButton
@@ -1053,7 +1083,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
       <Button variant="ghost" size="s" leadingIcon={<Icon name={capY ? "unfold-vertical" : "unfold-horizontal"} />} onClick={() => setPanoEl(capHost.el.id)}>
         Развернуть панораму
       </Button>
-    </div>
+    </span>
   ) : null;
 
   // The panorama laid whole (card 18.5): the seams of its tiles and the frame of what the canvas shows.
@@ -1064,7 +1094,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
         const seam: Box = panoHost.el.scroll === "y" ? { x: 0, y: t.offset, w: sceneW, h: 0 } : { x: t.offset, y: 0, w: 0, h: sceneH };
         return (
           <div key={t.offset} className={`tb-simed-tileseam${panoHost.el.scroll === "x" ? " tb-simed-tileseam--x" : ""}`} style={boxStyle(seam)}>
-            <span><Tag tone="neutral" size="s">{`Плитка ${i + 2}`}</Tag></span>
+            <span><Tag tone="neutral" size="s">{`плитка ${i + 1} · плитка ${i + 2}`}</Tag></span>
           </div>
         );
       })}
@@ -1111,6 +1141,12 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
         onDoubleClick={onDoubleClick}
         onContextMenu={onContextMenu}
         onDragOver={(e) => {
+          if (draggingFiles(e) && p.onDropRecording && !imagesOnly(e.dataTransfer.items)) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "copy";
+            if (!fileOver?.recording) setFileOver({ element: null, recording: true });
+            return;
+          }
           if (draggingFiles(e) && p.onDropFiles) {
             e.preventDefault();
             e.dataTransfer.dropEffect = "copy";
@@ -1127,6 +1163,13 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
         }}
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) { setGhost(null); setFileOver(null); } }}
         onDrop={(e) => {
+          const dropped = draggingFiles(e) ? Array.from(e.dataTransfer.files) : [];
+          if (dropped.length && p.onDropRecording && !dropped.every((f) => f.type.startsWith("image/"))) {
+            e.preventDefault();
+            setFileOver(null);
+            p.onDropRecording(dropped);
+            return;
+          }
           if (draggingFiles(e) && p.onDropFiles) {
             e.preventDefault();
             setFileOver(null);
@@ -1143,6 +1186,15 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
         }}
       >
         <div className="tb-simed-canvas" style={{ left: view.panX, top: view.panY, width: sceneW * scale, height: sceneH * scale }}>
+          {fileOver?.recording && (
+            <div className="tb-simed-recdrop">
+              <div className="tb-simed-recdrop__msg">
+                <span className="tb-simed-recdrop__ico"><Icon name="film" size={32} /></span>
+                <Text variant="heading-s">Отпустите, чтобы импортировать запись прохода</Text>
+                <Text variant="body-m" tone="muted">Сцены добавятся к сценарию, открытая сцена не изменится</Text>
+              </div>
+            </div>
+          )}
           {els.flatMap((node, i) => [node, looksOn(i)])}
           {looksOn(-1)}
           {conPlaces.length > 0 && (
@@ -1223,8 +1275,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
           </div>
         )}
       </div>
-      {scrollCaption}
-      <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
+      <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2 ou-stack--wrap">
         {panoHost ? (
           <Text variant="body-s" tone="muted">
             {`Панорама ${panoHost.pano.w} × ${panoHost.pano.h} · плиток ${panoHost.pano.tiles.length} · рамкой отмечено, что видно на холсте · зоны рисуются здесь в координатах панорамы`}
@@ -1234,6 +1285,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(funct
             {caption.title} · <span className="ou-text ou-text--mono-s">{caption.id}</span>{caption.rest}
           </Text>
         )}
+        {scrollCaption}
         {p.pipette ? <><span className="ou-grow" /><Text variant="body-s" tone="muted">{PIPETTE_STATUS}</Text></>
           : p.note && <><span className="ou-grow" /><Text variant="body-s" tone="muted" role="status">{p.note}</Text></>}
       </div>
@@ -1284,6 +1336,8 @@ interface FieldPlaceViewProps {
   option: string | null;
   boxStyle: (b: Box) => React.CSSProperties;
   handles: (b: Box) => ReactNode;
+  /** A draft of an import (card 19.49): a text field place is a dashed warning frame with its name. */
+  draft?: boolean;
 }
 
 /**
@@ -1375,8 +1429,11 @@ function FieldPlaceView(p: FieldPlaceViewProps) {
   const box = placeBox(place);
   if (!box) return null;
   return (
-    <div className={`tb-simed-field${sel}`} style={boxStyle(box)} title={p.title}>
-      {single && tag(`Поле: ${p.title}`)}
+    <div className={`tb-simed-field${p.draft ? " tb-simed-field--draft" : ""}${sel}`} style={boxStyle(box)}
+      title={p.title}>
+      {p.draft
+        ? <span className="tb-simed-zone__tag"><Tag tone="warning" size="s">{p.title}</Tag></span>
+        : single && tag(`Поле: ${p.title}`)}
       {single && handles(box)}
     </div>
   );

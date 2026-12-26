@@ -8,26 +8,26 @@ import { NBSP, percent, percentNumber, percentOfShare } from "../format";
 
 describe("percent", () => {
   it("печатает целое с неразрывным пробелом", () => {
-    expect(percent(61.6)).toBe(`62${NBSP}%`);
-    expect(percent(0)).toBe(`0${NBSP}%`);
+    expect(percent(61.6)).toBe(`62%`);
+    expect(percent(0)).toBe(`0%`);
   });
 
-  it("на отсутствующей величине — прочерк, а не «0 %»", () => {
+  it("на отсутствующей величине — прочерк, а не «0%»", () => {
     expect(percent(null)).toBe("—");
     expect(percent(undefined)).toBe("—");
     expect(percent(Number.NaN)).toBe("—");
   });
 
   it("десятую печатает только в точном формате и только когда она есть", () => {
-    expect(percent(65.84, { precise: true })).toBe(`65,8${NBSP}%`);
-    expect(percent(70, { precise: true })).toBe(`70${NBSP}%`);
-    expect(percent(69.96, { precise: true })).toBe(`70${NBSP}%`);
+    expect(percent(65.84, { precise: true })).toBe(`65,8%`);
+    expect(percent(70, { precise: true })).toBe(`70%`);
+    expect(percent(69.96, { precise: true })).toBe(`70%`);
   });
 });
 
 describe("percentOfShare", () => {
   it("переводит долю в проценты", () => {
-    expect(percentOfShare(0.62)).toBe(`62${NBSP}%`);
+    expect(percentOfShare(0.62)).toBe(`62%`);
     expect(percentOfShare(null)).toBe("—");
   });
 });

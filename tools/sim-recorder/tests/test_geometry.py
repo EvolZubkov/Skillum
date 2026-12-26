@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import unittest
 
-from skillum_recorder.geometry import StackWindow, compose, contains, intersect, union
+from skillum_recorder.geometry import StackWindow, Trail, compose, contains, crop, intersect, keep_on, union, wait_for_image
 
 MAIN = StackWindow(1, (100, 100, 800, 600), True)
 
@@ -81,6 +81,56 @@ class ComposeTest(unittest.TestCase):
         self.assertTrue(clipped.overflow)
         self.assertIsNone(compose([MAIN], 1, MAIN.rect, bounds=(2000, 0, 10, 10)))
 
+
+
+class TrailTest(unittest.TestCase):
+    def test_the_start_place_counts_while_dragging_and_a_while_after(self) -> None:
+        now = [10.0]
+        trail = Trail(lambda: now[0], linger_s=1.0)
+        self.assertEqual(trail.rects(), [])
+        trail.start([(0, 0, 50, 20)])
+        now[0] = 100.0  # a long drag: still counts
+        self.assertEqual(trail.rects(), [(0, 0, 50, 20)])
+        trail.end()
+        now[0] = 100.9
+        self.assertEqual(trail.rects(), [(0, 0, 50, 20)])
+        now[0] = 101.0
+        self.assertEqual(trail.rects(), [])
+        trail.end()  # a second release without a drag changes nothing
+        self.assertEqual(trail.rects(), [])
+
+
+class KeepOnTest(unittest.TestCase):
+    def test_a_card_stays_on_its_monitor(self) -> None:
+        area = (1532, 0, 1532, 1612)
+        self.assertEqual(keep_on(2000, 4, 504, 74, area), (2000, 4))  # inside: unchanged
+        self.assertEqual(keep_on(2900, 4, 504, 74, area), (3064 - 252, 4))  # beyond the right edge
+        self.assertEqual(keep_on(1600, -30, 504, 74, area), (1532 + 252, 0))  # left and top
+        self.assertEqual(keep_on(2000, 1600, 504, 74, area), (2000, 1612 - 74))  # bottom
+        self.assertEqual(keep_on(2000, 4, 2000, 74, area), (1532 + 1000, 4))  # wider than the area
+
+
+class PickerGoneTest(unittest.TestCase):
+    def test_crop(self) -> None:
+        image = bytes(range(4 * 3 * 3))  # 4 x 3 pixels, RGB
+        self.assertEqual(crop(image, 4, (1, 1, 2, 2)), image[15:21] + image[27:33])
+        self.assertEqual(crop(image, 3, (0, 0, 1, 1), bpp=4), image[:4])
+
+    def test_waits_for_the_fade_to_end(self) -> None:
+        clock = [0.0]
+        shots = [b"bar", b"dim", b"clean", b"clean"]
+        got = wait_for_image(lambda: shots.pop(0), b"clean", 0.6, lambda: clock[0],
+                             lambda s: clock.__setitem__(0, clock[0] + s))
+        self.assertTrue(got)
+        self.assertEqual(shots, [b"clean"])
+
+    def test_gives_up_after_the_timeout(self) -> None:
+        clock = [0.0]
+        got = wait_for_image(lambda: b"changed", b"frozen", 0.1, lambda: clock[0],
+                             lambda s: clock.__setitem__(0, clock[0] + s))
+        self.assertFalse(got)
+        self.assertLessEqual(clock[0], 0.12)
+        self.assertFalse(wait_for_image(lambda: None, b"x", 1, lambda: 0.0, lambda s: None))
 
 if __name__ == "__main__":
     unittest.main()

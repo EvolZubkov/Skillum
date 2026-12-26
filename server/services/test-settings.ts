@@ -16,6 +16,7 @@ import {
   type ReportDocumentMode,
 } from "../storage/report-blocks-repository";
 import { randomUUID } from "node:crypto";
+import { SIM_TRACE_RETENTION_DEFAULT_DAYS } from "@shared/sim/trace-retention";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "../db";
 import {
@@ -60,6 +61,19 @@ import {
   normalizeCardImageEntries,
   pruneCardImageEntries,
 } from "@shared/template/router-card-images";
+
+// ─── New-test defaults ───────────────────────────────────────────────────────
+
+/**
+ * The scenario scoring a NEW test is stored with (П4-3): the model is «axes» unless the caller sent one.
+ * Only `create` uses it — an update stores what it is sent, so a test made before П4 stays on penalties.
+ *
+ * @param value The scenario scoring sent with the new test.
+ * @returns The value to store.
+ */
+export function newTestSimScoring(value: SimScoringSettings | null | undefined): SimScoringSettings {
+  return value?.model ? value : { ...(value ?? {}), model: "axes" };
+}
 
 // ─── Error types ─────────────────────────────────────────────────────────────
 
@@ -191,6 +205,8 @@ export interface TestPayload {
    */
   sectionGroupsJson?: SectionGroup[] | null;
   telemetryEnabled?: boolean;
+  /** Steps П2 and П5: how long the full trace of the test's scenario runs is kept, days. */
+  simTraceRetentionDays?: number;
   timeLimitMinutes?: number | null;
   maxAttempts?: number | null;
   showCorrectAnswers?: boolean;
@@ -392,6 +408,7 @@ export class TestSettingsService {
         status,
         published,
         telemetryEnabled: payload.test.telemetryEnabled ?? false,
+        simTraceRetentionDays: payload.test.simTraceRetentionDays ?? SIM_TRACE_RETENTION_DEFAULT_DAYS,
         feedbackJson: payload.test.feedbackJson ?? null,
         flowPolicyJson: payload.test.flowPolicyJson ?? null,
         retakePolicyJson: (payload.test.retakePolicyJson as never) ?? null,
@@ -439,7 +456,9 @@ export class TestSettingsService {
         designSettingsJson: (payload.test.designSettingsJson as Record<string, unknown>) ?? {},
         folderId: payload.test.folderId ?? null,
         defaultQuestionPoints: payload.test.defaultQuestionPoints ?? null,
-        simScoringJson: payload.test.simScoringJson ?? null,
+        // «Сценарий в ИС», П4-3: новый тест оценивает сценарии по осям, если модель не прислана.
+        // Тесты, заведённые раньше, хранят поле без модели — для них это по-прежнему штрафы.
+        simScoringJson: newTestSimScoring(payload.test.simScoringJson),
       }).returning();
 
       await this._insertSections(tx, id, payload.sections);

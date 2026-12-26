@@ -10,23 +10,26 @@
  *   (decision 124).
  * - The place of a level (7.4): «Картинка уровня» with «Заменить», «Место и размер», «Реакции пунктов на этой сцене» —
  *   «по описанию» or «своя» with ↺, the card of the picked item with «Переопределить на этой сцене».
- * - The place of a context menu (7.8): «Открывается на» as chips, «Добавить объект» (7.12, after its acceptance),
- *   «Картинка меню», «Образец в редакторе: точка клика», the reactions of its items, «Открытие».
+ * - The place of a context menu (7.8): «Открывается на» as chips, «Добавить объект» (7.12), «Картинка меню»,
+ *   «Образец в редакторе: точка клика», the reactions of its items, «Открытие».
+ * - On a scrolling element (18.10, decision 111) the menu acts on every row: the chip says «· все строки», the items'
+ *   reactions are «на всех строках», «Своё у строк» lists the rows — zones inside the element — that override items,
+ *   with «Переопределить у строки»; «Выделение строки» and «Открытие и закрытие» say how the player treats a row.
  */
 import {
-  Accordion, AccordionItem, Button, FormField, IconButton, SegmentedControl, Select, Slider, Switch, Tag, Text,
+  Accordion, AccordionItem, Button, Card, FormField, IconButton, SegmentedControl, Select, Slider, Switch, Tag, Text,
 } from "@skillum/ui-kit";
 import { useState } from "react";
 import type { Color, MenuDef, MenuPlace, Scenario, Scene } from "@shared/sim/contract";
 import { DEFAULT_TOLERANCE } from "@shared/sim/recolor";
 import { RECOLOR_PAIRS } from "@shared/sim/field-look";
 import {
-  addMenuItem, levelItems, MENU_KIND_TITLE, menuWhere, removeMenuItem, setContextOn, setLevel, setMenuDef, setMenuItem, setOverride,
+  addMenuItem, levelItems, MENU_KIND_TITLE, menuWhere, removeMenuItem, removeRow, setContextOn, setLevel, setMenuDef, setMenuItem, setOverride,
 } from "../document/menus";
 import { hasReactions } from "../document/reactions";
 import type { Selection } from "../document/selection";
-import { eventSelection } from "../reactions/reactions-model";
-import { contextObjectTitle } from "../tree/tree-model";
+import { branchRows, eventSelection } from "../reactions/reactions-model";
+import { contextObjectLabel, contextScroller } from "../tree/tree-model";
 import { Icon } from "../window/icons";
 import { CommitInput, NumberField } from "./fields";
 import { ColorField, type Pipette } from "./look-fields";
@@ -45,6 +48,18 @@ const CLOSE_NOTE = "Закрывает меню плеер: Esc — один у�
 /** The caption about where a context menu opens (card 7.8). */
 const CONTEXT_NOTE =
   "В плеере картинка появляется у указателя, левым верхним углом в точке клика; не помещается в сцену — открывается в другую сторону, затем сдвигается внутрь";
+/** The hint of «Открывается на» for any object (card 7.8). */
+const ON_HINT = "Зона, место поля, элемент или вся сцена; правый клик по объекту открывает меню";
+/** The hint of «Открывается на» on a scrolling element (card 18.10). */
+const ON_SCROLL_HINT = "Меню на прокручиваемом элементе действует на все его строки. Открывается у указателя и ограничено краем сцены, а не рамкой";
+/** The hint of «Своё у строк» (card 18.10). */
+const ROWS_HINT = "Строка-зона внутри прокрутки переопределяет реакции пунктов; остальные строки ведут себя по месту на элементе";
+/** «Выделение строки» (card 18.10; v2-design 1.4, decided at step 10). */
+const ROW_FOCUS_TEXT = "Правый клик выделяет строку её видом в фокусе — «Своё изображение» в свойствах зоны. Нет своего изображения — строка не выделяется";
+/** «Открытие» of a context menu (card 7.8). */
+const OPEN_TEXT = "Правый клик — 1 шаг; Shift+F10 или клавиша меню на объекте в фокусе — 0,5, выделен первый пункт. Закрытие — лишний шаг";
+/** «Открытие и закрытие» on a scrolling element (card 18.10). */
+const OPEN_SCROLL_TEXT = "Правый клик — 1; Shift+F10 на строке в фокусе — 0,5. Колесо и любая прокрутка при открытом меню закрывают его — лишний шаг, 0,5";
 
 /** A row «icon · text · meta · chevron» of «Где стоит». */
 function WhereRow(p: { text: string; meta: string; onGo: () => void }) {
@@ -293,8 +308,10 @@ export interface MenuPlacePanelProps {
   onPickImage?: (level: string) => void;
   /** «Вырезать фрагмент» of the picture of a level (card 12.14). */
   onFragment?: (level: string) => void;
-  /** «Добавить объект» of a context menu (card 7.12); absent — waits for its acceptance. */
+  /** «Добавить объект» of a context menu (card 7.12). */
   onAddObject?: (at: { x: number; y: number }) => void;
+  /** «Переопределить у строки» of a context menu on a scrolling element (card 18.10): the rows and their items. */
+  onAddRow?: (at: { x: number; y: number }) => void;
 }
 
 /** «Описание» with «Открыть описание». */
@@ -316,14 +333,14 @@ function DescRow(p: { def: MenuDef; onSelect: (sel: Selection) => void }) {
  * @param p - The items, the place and what applies a change.
  * @returns The table and the card of the picked item.
  */
-function ItemReactions(p: MenuPlacePanelProps & { items: { id: string; title: string }[] }) {
+function ItemReactions(p: MenuPlacePanelProps & { items: { id: string; title: string }[]; label?: string }) {
   const { place, device, scene } = p;
   const [picked, setPicked] = useState<string | null>(null);
   const cur = p.items.find((it) => it.id === picked) ?? p.items.find((it) => place.override?.[it.id]) ?? p.items[0];
   const descOf = (item: string) => (p.scenario.menus ?? []).find((m) => m.items.some((it) => it.id === item));
   return (
     <>
-      <FormField label="Реакции пунктов на этой сцене">
+      <FormField label={p.label ?? "Реакции пунктов на этой сцене"}>
         <div className="ou-stack ou-stack--gap-0">
           {p.items.map((it) => (
             <div key={it.id} className={`tb-simed-routescene${cur?.id === it.id ? " is-selected" : ""}`} role="button" tabIndex={0} onClick={() => setPicked(it.id)} onKeyDown={(e) => { if (e.key === "Enter") setPicked(it.id); }}>
@@ -427,15 +444,17 @@ function ContextPlace(p: MenuPlacePanelProps & { def: MenuDef }) {
   const { scenario: s, place, def, device, scene } = p;
   const root = place.levels?.find((l) => l.item === def.id);
   const media = root ? s.media.find((m) => m.id === root.media) : undefined;
+  const scrollIcon = (o: string) => { const e = contextScroller(scene, o); return e ? (e.scroll === "x" ? "arrow-left-right" : "arrow-down-up") : undefined; };
+  const scroll = (place.on ?? []).some((o) => contextScroller(scene, o) !== undefined);
   return (
     <>
       <DescRow def={def} onSelect={p.onSelect} />
-      <FormField label="Открывается на" hint="Зона, место поля, элемент или вся сцена; правый клик по объекту открывает меню">
+      <FormField label="Открывается на" hint={scroll ? ON_SCROLL_HINT : ON_HINT}>
         <div className="ou-stack ou-stack--row ou-stack--gap-1 ou-stack--wrap">
           {(place.on ?? []).map((o) => (
             <span key={o} className="ou-chip ou-chip--s ou-chip--removable">
-              <span className="ou-chip__icon"><Icon name="mouse-pointer-click" size={14} /></span>
-              <span className="ou-chip__label">{contextObjectTitle(s, scene, o)}</span>
+              <span className="ou-chip__icon"><Icon name={scrollIcon(o) ?? "mouse-pointer-click"} size={14} /></span>
+              <span className="ou-chip__label">{contextObjectLabel(s, scene, o)}</span>
               <button type="button" className="ou-chip__close" aria-label="Убрать объект" onClick={() => p.apply("Убрать объект меню", (d) => setContextOn(d, device, scene.id, place.menu, (place.on ?? []).filter((x) => x !== o)))}>
                 <Icon name="x" size={10} />
               </button>
@@ -448,7 +467,6 @@ function ContextPlace(p: MenuPlacePanelProps & { def: MenuDef }) {
             size="s"
             leadingIcon={<Icon name="plus" />}
             disabled={!p.onAddObject}
-            title={p.onAddObject ? undefined : "Появится на следующих этапах редактора"}
             onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); p.onAddObject?.({ x: r.left, y: r.bottom + 4 }); }}
           >
             Добавить объект
@@ -476,16 +494,92 @@ function ContextPlace(p: MenuPlacePanelProps & { def: MenuDef }) {
         </FormField>
       )}
       <Text variant="caption" tone="muted">{CONTEXT_NOTE}</Text>
-      <ItemReactions {...p} items={def.items} />
+      <ItemReactions {...p} items={def.items} label={scroll ? "Реакции пунктов на всех строках" : undefined} />
       {root && (
         <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
           <Button variant="secondary" size="s" leadingIcon={<Icon name="square-dashed-mouse-pointer" />} disabled={!p.onPick || !def.items.length} onClick={() => p.onPick?.(def.id)}>Расставить рамки</Button>
         </div>
       )}
-      <FormField label="Открытие">
-        <Text variant="body-s">Правый клик — 1 шаг; Shift+F10 или клавиша меню на объекте в фокусе — 0,5, выделен первый пункт. Закрытие — лишний шаг</Text>
+      {scroll && <RowOverrides {...p} def={def} />}
+      {scroll && (
+        <FormField label="Выделение строки">
+          <Text variant="body-s">{ROW_FOCUS_TEXT}</Text>
+        </FormField>
+      )}
+      <FormField label={scroll ? "Открытие и закрытие" : "Открытие"}>
+        <Text variant="body-s">{scroll ? OPEN_SCROLL_TEXT : OPEN_TEXT}</Text>
       </FormField>
     </>
+  );
+}
+
+/**
+ * «Своё у строк» of a context menu on a scrolling element (card 18.10): a card per row — a zone inside the element —
+ * with the items it overrides, their reactions in words and the way to the «Реакции» tab; «Переопределить у строки».
+ *
+ * @param p - The place and its description.
+ * @returns The field.
+ */
+function RowOverrides(p: MenuPlacePanelProps & { def: MenuDef }) {
+  const { scenario: s, place, def, device, scene } = p;
+  const v = s.variants.find((x) => x.id === device);
+  const items = def.items.filter((it) => it.submenu === undefined);
+  const lines = (r: Parameters<typeof branchRows>[3]) => {
+    const rows = branchRows(s, v, scene, r, false);
+    if (!rows.length) return [NO_REACTIONS];
+    return rows.map((rx) => {
+      const acts = rx.acts.join(", ");
+      const text = rx.cond ? `Если ${rx.cond}: ${acts}` : rx.mark?.tip === "Иначе" ? `Иначе: ${acts}` : acts;
+      return text.replace(/^./, (c) => c.toUpperCase());
+    });
+  };
+  return (
+    <FormField label="Своё у строк" hint={ROWS_HINT}>
+      <div className="ou-stack ou-stack--gap-1">
+        {Object.entries(place.rows ?? {}).map(([row, own]) => {
+          const z = (scene.zones ?? []).find((x) => x.id === row);
+          const overridden = items.filter((it) => own[it.id]);
+          return (
+            <Card key={row} variant="outlined" size="sm">
+              <div className="ou-card__header">
+                <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1 ou-stack--full">
+                  <Icon name="mouse-pointer-click" size={14} />
+                  <Text variant="body-s" weight="semibold">{`Строка «${z?.title ?? row}»`}</Text>
+                  <span className="ou-grow" />
+                  <IconButton icon={<Icon name="x" size={14} />} aria-label="Убрать переопределение" title="Убрать переопределение" size="xs" onClick={() => p.apply("Убрать переопределение у строки", (d) => removeRow(d, device, scene.id, place.menu, row))} />
+                </div>
+              </div>
+              <div className="ou-card__body">
+                <div className="ou-stack ou-stack--gap-1">
+                  {overridden.map((it) => (
+                    <div key={it.id} className="ou-stack ou-stack--gap-0">
+                      <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1 ou-stack--full">
+                        <Text variant="body-s" weight="semibold">{it.title}</Text>
+                        <span className="ou-grow" />
+                        {p.onOpenEvent && <IconButton icon={<Icon name="arrow-right" size={14} />} aria-label="Открыть во вкладке «Реакции»" title="Открыть во вкладке «Реакции»" size="xs" onClick={() => p.onOpenEvent!(eventSelection(device, scene.id, { place: place.menu, item: it.id, row }))} />}
+                      </div>
+                      {lines(own[it.id]).map((t, i) => <Text key={i} variant="body-s">{t}</Text>)}
+                    </div>
+                  ))}
+                  {overridden.length < items.length && <Text variant="caption" tone="muted">Остальные пункты — как на всех строках</Text>}
+                </div>
+              </div>
+            </Card>
+          );
+        })}
+        <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1">
+          <Button
+            variant="ghost"
+            size="s"
+            leadingIcon={<Icon name="plus" />}
+            disabled={!p.onAddRow}
+            onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); p.onAddRow?.({ x: r.left, y: r.bottom + 4 }); }}
+          >
+            Переопределить у строки
+          </Button>
+        </div>
+      </div>
+    </FormField>
   );
 }
 

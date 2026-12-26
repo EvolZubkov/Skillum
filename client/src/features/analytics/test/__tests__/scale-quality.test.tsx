@@ -109,8 +109,8 @@ describe("ScaleQualityPanel", () => {
     })]} />);
 
     expect(screen.getByText(termOrText("Мёртвый пункт"))).toBeTruthy();
-    // Подпись — дословно из эскиза wf-scales: «94 % в одной градации».
-    expect(screen.getByText(termOrText("94 % в одной градации"))).toBeTruthy();
+    // Подпись — дословно из эскиза wf-scales: «94% в одной градации».
+    expect(screen.getByText(termOrText("94% в одной градации"))).toBeTruthy();
     expect(screen.queryByText(termOrText("Работает"))).toBeNull();
   });
 
@@ -277,11 +277,11 @@ describe("ScaleQualityPanel", () => {
       // Пробел перед знаком неразрывный (единый формат процентов, Э1) — здесь важны слова и числа.
       const items = [...bubble.querySelectorAll("ol > li")].map(li => li.textContent?.replace(/ /g, " "));
       expect(items).toEqual([
-        "Никогда — 10 %",
-        "Редко — 20 %",
-        "Иногда — 40 %",
-        "Часто — 20 %",
-        "Всегда — 10 %",
+        "Никогда — 10%",
+        "Редко — 20%",
+        "Иногда — 40%",
+        "Часто — 20%",
+        "Всегда — 10%",
       ]);
     });
   });

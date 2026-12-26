@@ -54,7 +54,6 @@ export const ACCEPTED = Object.freeze({
   'field-commit': '2026-12-12', // 6.7
   'reactions-choice': '2026-12-12', // 6.8
   'reactions-hover': '2026-12-12', // 6.9
-  'end-finish': '2026-12-12', // 6.10
   'end': '2026-12-12', // 6.11
   'end-cond': '2026-12-12', // 6.12
   'reactions-op': '2026-12-12', // 6.13
@@ -69,7 +68,6 @@ export const ACCEPTED = Object.freeze({
   'menu-context': '2026-12-12', // 7.8
   'menu-frame-edit': '2026-12-12', // 7.9
   'goal-check': '2026-12-12', // 8.4
-  'research': '2026-12-12', // 8.5
   'stage': '2026-12-12', // 8.6
   'look': '2026-12-12', // 8.7
   'look-pick': '2026-12-12', // 8.8
@@ -118,9 +116,6 @@ export const ACCEPTED = Object.freeze({
   'scene-ms-trap': '2026-12-12', // 10.30
   'run-device': '2026-12-12', // 11.1
   'run': '2026-12-12', // 11.2
-  'run-done': '2026-12-12', // 11.3
-  'run-axes': '2026-12-12', // 11.4
-  'run-research': '2026-12-12', // 11.5
   'route-record': '2026-12-12', // 11.6
   'run-context': '2026-12-12', // 11.7
   'images-open': '2026-12-12', // 12.1
@@ -153,7 +148,6 @@ export const ACCEPTED = Object.freeze({
   'library-folder-synced': '2026-12-13', // 12.20
   'load-confirm': '2026-12-12', // 13.9
   'load-error': '2026-12-12', // 13.10
-  'scenario': '2026-12-12', // 8.1
   'scene-ms-fail': '2026-12-12', // 10.19
   'save-revert': '2026-12-12', // 13.5
   'empty': '2026-12-12', // 2.1
@@ -162,8 +156,6 @@ export const ACCEPTED = Object.freeze({
   'tree-menu-element': '2026-12-12', // 3.14
   'keys-help': '2026-12-12', // 3.18
   'canvas-menu-element': '2026-12-12', // 4.15
-  'scenario-settings': '2026-12-12', // 8.2
-  'scenario-settings-research': '2026-12-12', // 8.3
   'canvas-marquee': '2026-12-13', // 4.16
   'canvas-menu-insert': '2026-12-13', // 4.17
   'insert-gallery': '2026-12-13', // 4.18
@@ -204,4 +196,126 @@ export const ACCEPTED = Object.freeze({
   'fragment-mark': '2026-12-22', // 12.15
   'fragment-polygon': '2026-12-22', // 12.27
   'fragment-mark-size': '2026-12-22', // 12.28
+  'scenario': '2026-12-25', // 8.1
+  'scenario-settings': '2026-12-25', // 8.2
+  'scenario-settings-research': '2026-12-25', // 8.3
+  'research': '2026-12-25', // 8.5
+  'stage-delete': '2026-12-25', // 8.19
+  'research-finale-new': '2026-12-25', // 8.20
+  'toolbar-narrow': '2026-12-25', // 3.25
+  'toolbar-narrow-map': '2026-12-25', // 3.26
+  'toolbar-narrow-1280': '2026-12-25', // 3.27
+  'toolbar-more': '2026-12-25', // 3.28
+  'end-finish': '2026-12-25', // 6.10
+  'scene-exit-drag': '2026-12-25', // 6.18
+  'focus-order-clicks': '2026-12-25', // 7.11
+  'menu-context-object': '2026-12-25', // 7.12
+  'device-custom': '2026-12-25', // 9.11
+  'map-transitions': '2026-12-25', // 10.31
+  'map-transitions-scene': '2026-12-25', // 10.32
+  'map-transitions-sel': '2026-12-25', // 10.33
+  'scene-ms-transitions': '2026-12-25', // 10.34
+  'map-transitions-filter': '2026-12-25', // 10.35
+  'map-transitions-filtered': '2026-12-25', // 10.36
+  'map-transitions-check': '2026-12-25', // 10.37
+  'map-mini-narrow': '2026-12-25', // 10.38
+  'scroll-paste-long': '2026-12-25', // 18.1
+  'scroll-element': '2026-12-25', // 18.2
+  'scroll-zone': '2026-12-25', // 18.4
+  'scroll-element-short': '2026-12-25', // 18.3
+  'scroll-panorama': '2026-12-25', // 18.5
+  'scroll-stitch-pick': '2026-12-25', // 18.6
+  'scroll-stitch-problem': '2026-12-25', // 18.8
+  'scroll-tiles': '2026-12-25', // 18.9
+  'scroll-stitch-order': '2026-12-25', // 18.15
+  'scene-ms-scroll': '2026-12-25', // 18.14
+  'run-scroll-hint': '2026-12-25', // 18.13
+  'run-scroll': '2026-12-25', // 18.12
+  'scroll-checks': '2026-12-25', // 18.11
+  'scroll-context': '2026-12-25', // 18.10
+  'scroll-stitch': '2026-12-25', // 18.7
+  'consoles': '2026-12-25', // 17.1
+  'console-commands': '2026-12-25', // 17.2
+  'console-command': '2026-12-25', // 17.3
+  'console-subcommand': '2026-12-25', // 17.4
+  'console-pattern': '2026-12-25', // 17.5
+  'console-dict': '2026-12-25', // 17.7
+  'console-graph-route': '2026-12-25', // 17.14
+  'console-checks': '2026-12-25', // 17.16
+  'console-place': '2026-12-25', // 17.15
+  'run-console': '2026-12-25', // 17.18
+  'run-console-usage': '2026-12-25', // 17.19
+  'run-console-graph': '2026-12-25', // 17.17
+  'run-console-tab': '2026-12-25', // 17.21
+  'run-console-busy': '2026-12-25', // 17.22
+  'console-graph-route-ms': '2026-12-25', // 17.23
+  'run-console-ask': '2026-12-25', // 17.20
+  'console-ask': '2026-12-25', // 17.13
+  'console-print': '2026-12-25', // 17.12
+  'console-attr': '2026-12-25', // 17.11
+  'console-graph-here': '2026-12-25', // 17.10
+  'console-graph-edge': '2026-12-25', // 17.9
+  'console-dict-scope': '2026-12-25', // 17.8
+  'console-graph': '2026-12-25', // 17.6
+  'rec-start': '2026-12-25', // 19.1
+  'rec-start-other': '2026-12-25', // 19.2
+  'rec-drop': '2026-12-25', // 19.3
+  'rec-menu-file': '2026-12-25', // 19.4
+  'rec-parsing': '2026-12-25', // 19.5
+  'rec-import-narrow': '2026-12-25', // 19.7
+  'rec-done-existing': '2026-12-25', // 19.53
+  'rec-help': '2026-12-25', // 19.59
+  'rec-help-menu': '2026-12-25', // 19.58
+  'rec-error-file': '2026-12-25', // 19.57
+  'rec-error-version': '2026-12-25', // 19.56
+  'rec-done-pause': '2026-12-25', // 19.55
+  'rec-done-device': '2026-12-25', // 19.54
+  'rec-done-map': '2026-12-25', // 19.52
+  'rec-done-added': '2026-12-25', // 19.51
+  'rec-run-done': '2026-12-25', // 19.50
+  'rec-done': '2026-12-25', // 19.49
+  'rec-device-add': '2026-12-25', // 19.44
+  'rec-wayland': '2026-12-25', // 19.45
+  'rec-field': '2026-12-25', // 19.16
+  'rec-progress-error': '2026-12-25', // 19.48
+  'rec-progress': '2026-12-25', // 19.47
+  'rec-parts': '2026-12-25', // 19.46
+  'rec-import': '2026-12-25', // 19.6
+  'rec-scene-name': '2026-12-25', // 19.8
+  'rec-tab': '2026-12-25', // 19.9
+  'rec-skip': '2026-12-25', // 19.20
+  'rec-close-confirm': '2026-12-25', // 19.12
+  'rec-fragment-full': '2026-12-25', // 19.25
+  'rec-scroll-stitch': '2026-12-25', // 19.39
+  'rec-scene-pick': '2026-12-25', // 19.23
+  'rec-variant-taken': '2026-12-25', // 19.22
+  'rec-existing': '2026-12-25', // 19.42
+  'rec-pause': '2026-12-25', // 19.37
+  'rec-fragment-field-added': '2026-12-25', // 19.30
+  'rec-fragment-compare': '2026-12-25', // 19.28
+  'rec-row-menu': '2026-12-25', // 19.26
+  'rec-zone': '2026-12-25', // 19.13
+  'rec-zone-added': '2026-12-25', // 19.15
+  'rec-field-miss': '2026-12-25', // 19.18
+  'rec-draw': '2026-12-25', // 19.14
+  'rec-auto': '2026-12-25', // 19.36
+  'rec-frame-scene': '2026-12-25', // 19.19
+  'rec-crop': '2026-12-25', // 19.43
+  'rec-reorder': '2026-12-25', // 19.40
+  'rec-field-added': '2026-12-25', // 19.17
+  'rec-variants': '2026-12-25', // 19.21
+  'rec-fragment-zone-added': '2026-12-25', // 19.27
+  'rec-fragment': '2026-12-25', // 19.24
+  'rec-return-field-added': '2026-12-25', // 19.32
+  'rec-suggest': '2026-12-25', // 19.11
+  'rec-final-set': '2026-12-25', // 19.34
+  'rec-final': '2026-12-25', // 19.33
+  'rec-reorder-many': '2026-12-25', // 19.41
+  'rec-return': '2026-12-25', // 19.31
+  'rec-many': '2026-12-25', // 19.35
+  'rec-fragment-diff': '2026-12-25', // 19.29
+  'rec-key': '2026-12-25', // 19.10
+  'rec-scroll': '2026-12-25', // 19.38
+  'rec-layer-candidates': '2026-12-25', // 19.60
+  'rec-tab-miss': '2026-12-25', // 19.61
 });

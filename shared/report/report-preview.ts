@@ -31,6 +31,7 @@ import type {
   TopicInput,
 } from "../template/result-context";
 import type { BarFillSetting } from "../template/bar-fill";
+import type { SimRunCard } from "../sim/run-card";
 
 /** Исход попытки, который показывает предпросмотр (FR-19). */
 export type ReportPreviewOutcome = "passed" | "failed";
@@ -102,7 +103,31 @@ export interface ReportPreviewTest {
    * текст исхода напечатать, решает построитель по вердикту образца.
    */
   intro?: TestIntroLike | null;
+  /**
+   * Шаг П4в (П4в-5): в тесте есть сценарий — образец получает карточку практического задания, и автор
+   * видит блок `simulations` таким, каким его получит слушатель. Отсутствие — заданий нет, блок пуст.
+   */
+  hasScenario?: boolean;
 }
+
+/**
+ * Шаг П4в: образец карточки практического задания — те же строки, что собирает `simRunCard` у прогона
+ * по осям с распознанным маршрутом.
+ */
+const DEMO_SIM_CARD: SimRunCard = {
+  title: "Практическое задание",
+  statusLabel: "Цель достигнута",
+  passClass: "is-pass",
+  graded: true,
+  percent: 72,
+  rows: [
+    { label: "Маршрут", value: "Основной путь" },
+    { label: "Результат", value: "100%", note: "цель достигнута" },
+    { label: "Эффективность пути", value: "80%", note: "12 шагов; по маршруту «Основной путь» хватает 9,5" },
+    { label: "Точность", value: "90%", note: "1 неверное значение" },
+    { label: "Итог", value: "72%", note: "произведение осей, доля цены задания", total: true },
+  ],
+};
 
 /**
  * Слушатель в предпросмотре обозначается нейтрально — персональных данных нет (FR-18).
@@ -272,6 +297,8 @@ export function buildReportPreviewInput(
       // Блоки разделов: их разбирает тот же построитель, что и в выдаче, поэтому счётчик
       // в предпросмотре считается ровно так же, как его увидит слушатель.
       ...(test.sectionGroups?.length ? { sectionGroups: test.sectionGroups } : {}),
+      // Шаг П4в: карточка практического задания — только у теста со сценарием.
+      ...(test.hasScenario ? { simulations: [DEMO_SIM_CARD] } : {}),
     },
   };
 }

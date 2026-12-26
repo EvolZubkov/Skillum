@@ -355,6 +355,31 @@
       {{/unless}}
       {{/if}}
 
+      <!-- Шаг П4в (П4в-4): ПРАКТИЧЕСКИЕ ЗАДАНИЯ — карточка на выданный сценарий, та же, что у
+           темы. Строки собирает ядро (`shared/sim/run-card`): у оценённого прогона — маршрут, оси
+           с пояснением и итог, у прогона без оценки — финал, время, ошибки и подсказки. Полоса —
+           только у оценённого: прогону без оценки нечего откладывать на ней. -->
+      {{#if isSimulations}}
+      <div class="tb-topics-grid tb-sim-results">
+        {{#each @root.result.simulations}}
+        <div class="ou-card tb-topic-card tb-sim-result">
+          <div class="ou-card__body">
+            <div class="tb-topic-card__main">
+              <span class="tb-topic-card__name">{{title}}</span>
+              {{#if statusLabel}}<span class="ou-tag ou-tag--s {{passClass}}">{{statusLabel}}</span>{{/if}}
+              {{#if graded}}<div class="ou-progress ou-progress--s tb-topic-card__bar {{passClass}}"><div class="ou-progress__track"><div class="ou-progress__fill" style="width: {{percent}}%"></div></div></div>{{/if}}
+              {{#if rows}}
+              <div class="tb-stat-rows">
+                {{#each rows}}<div class="ou-stat-row ou-stat-row--compact{{#if total}} tb-sim-result__total{{/if}}"><div class="ou-stat-row__body"><div class="ou-stat-row__title">{{label}}</div>{{#if note}}<div class="ou-stat-row__sub">{{note}}</div>{{/if}}</div><span class="tb-stat-val">{{value}}</span></div>{{/each}}
+              </div>
+              {{/if}}
+            </div>
+          </div>
+        </div>
+        {{/each}}
+      </div>
+      {{/if}}
+
       <!-- PRD-50 (FR-28/FR-33): СВОДНЫЙ РАЗРЕЗ по всему тесту. Список ключей, и никогда не
            разложение теста на части: ключи не обязаны разбивать выборку. Ключ, выданный в
            нескольких разделах, стоит здесь ОДНОЙ строкой — ядро свело его отдельным

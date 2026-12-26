@@ -810,6 +810,16 @@ export function remapRefs(
       count += r.count;
       out[k] = r.value;
     }
+    // The rows of a context menu are keyed by their zones (decision 111): a renamed zone takes its row along.
+    if (typeof out.menu === "string" && out.rows && typeof out.rows === "object" && !Array.isArray(out.rows)) {
+      const rows = out.rows as Record<string, unknown>;
+      if (Object.keys(rows).some((z) => zones.has(z))) {
+        out.rows = Object.fromEntries(Object.entries(rows).map(([z, own]) => {
+          if (zones.has(z)) count += 1;
+          return [zones.get(z) ?? z, own];
+        }));
+      }
+    }
     return { value: out, count };
   }
   return { value, count: 0 };

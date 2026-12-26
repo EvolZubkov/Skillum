@@ -35,6 +35,7 @@ import {
   ProtectionPane,
   ReportContentPane,
   ScenarioSettingsPane,
+  useTestHasScenario,
   VerdictPane,
 } from "./basic-settings-section";
 import { CompositionSection } from "./topics-structure-section";
@@ -42,7 +43,8 @@ import { StructureSection } from "./start-pages-section";
 import { ScoringSection } from "./scoring-section";
 import { ScalesSection } from "./scales-section";
 import { ResultVariablesSection } from "./result-variables-section";
-import { ResultsBlockOrderPane, ResultsLabelsPane } from "./results-labels-pane";
+import { ResultsBlockOrderPane, ResultsLabelsPane, withoutSimLabels } from "./results-labels-pane";
+import { SimLabelsPane } from "./sim-labels-pane";
 import { SectionPane } from "./design-section";
 import { BreakdownFeedbackCard } from "./breakdown-feedback-card";
 import { ProfileFeedbackCard, profileVariables } from "./profile-feedback-card";
@@ -414,6 +416,9 @@ export function FeedbackTab({
   // лестницы сложности нет вовсе. Это единственное место рейла с таким правилом: у
   // «Вкладов вопросов» пункт остаётся видимым и погашенным, потому что там настройка
   // ЕСТЬ и лишь ждёт первой шкалы.
+  // Шаг П4в (П4в-4): подблок «Практические задания» и его подзаголовок предлагаются только тесту со
+  // сценарием — у теста без сценария подблоку печатать нечего.
+  const hasScenario = useTestHasScenario(model);
   const items: RailEntry<FeedbackRail>[] = [
     { key: "during", label: "Во время теста" },
     { key: "results", label: "Состав итогов" },
@@ -454,6 +459,16 @@ export function FeedbackTab({
       {active === "during" && (
         <>
           <DuringTestPane model={model} updateModel={updateModel} />
+          {/* Шаг П4в (П4в-11, эскиз 7.4): слова панели и окон плеера — надписи шаблона `sim.*`, и только в
+              тесте со сценарием. */}
+          {design && !design.templateMissing && (
+            <SimLabelsPane
+              model={model}
+              declarations={design.template?.manifest.labels ?? []}
+              labels={design.draft.labels ?? {}}
+              onChange={design.setLabels}
+            />
+          )}
           {/* Э2.4: что уже написано у вопросов этого теста. Только чтение: обратная связь
               принадлежит ВОПРОСУ, тот же вопрос стоит и в других тестах. */}
           <QuestionFeedbackRegistry model={model} onOpenQuestion={onOpenQuestion} />
@@ -472,7 +487,7 @@ export function FeedbackTab({
               templateOrder={templateBlockOrder(
                 design.template?.manifest.resultsBlockOrder,
                 "results",
-              )}
+              ).filter((key) => hasScenario || key !== "simulations")}
               labels={design.draft.labels ?? {}}
               declarations={design.template?.manifest.labels ?? []}
               readOnly={false}
@@ -482,7 +497,10 @@ export function FeedbackTab({
           <BreakdownDisplayPane model={model} updateModel={updateModel} />
           {design && !design.templateMissing && (
             <ResultsLabelsPane
-              declarations={design.template?.manifest.labels ?? []}
+              // Надписи плеера (`sim.*`) правятся в «Во время теста», не среди итогов.
+              declarations={withoutSimLabels(design.template?.manifest.labels ?? []).filter(
+                (d) => hasScenario || d.key !== "results.simulations",
+              )}
               labels={design.draft.labels ?? {}}
               onChange={design.setLabels}
             />

@@ -19,7 +19,8 @@
  * признаком `computed`, потому что расхождение двух источников иначе читается как порча
  * данных.
  */
-import { isMeasurementOnly } from "@shared/questions/question-type";
+import { isMeasurementOnly, isSimulation } from "@shared/questions/question-type";
+import { isJudgedResult } from "@shared/sim/goal";
 import type { QuestionOutcome } from "@shared/scoring/aggregate";
 import { checkAnswer } from "../../utils/check-answer";
 import type { Question, QuestionScoring } from "@shared/schema";
@@ -45,6 +46,16 @@ export interface AnswerOutcome {
 export interface EffectiveScoring {
   points: number;
   scoring?: QuestionScoring | null;
+}
+
+/**
+ * Шаг П4б (П4б-11): ответ на сценарий — прогон, который не судил цель (`judged: false`, у старого
+ * результата — финал или «Я закончил»). Исход такого ответа — по ответу, а не по настройке теста.
+ */
+function unjudgedRun(question: Question, answer: unknown): boolean {
+  if (!isSimulation(question.type)) return false;
+  if (typeof answer !== "object" || answer === null || typeof (answer as { outcome?: unknown }).outcome !== "string") return false;
+  return !isJudgedResult(answer as { outcome: never; judged?: boolean });
 }
 
 /** Список исходов из `attempts.result_json`, если он там есть. */
@@ -86,7 +97,9 @@ export function outcomeFor(
   // Признак, а не перечень типов: короткий ответ БЕЗ правил неоцениваем ровно так же, как
   // шкала без эталона, и назвать его «неверно» значит показать ошибку там, где ошибиться
   // не во что (§5.3, FR-16).
-  if (isMeasurementOnly(question)) {
+  // Шаг П4б (П4б-11): прогон сценария, который не судил цель, нейтрален всегда — как бы тест ни
+  // был настроен позже; признак вопроса читается с оценкой ЭТОГО теста (`graded`).
+  if (isMeasurementOnly({ ...question, scoring: effective.scoring ?? null }) || unjudgedRun(question, answer)) {
     return { result: "neutral", earned: 0, possible: 0, computed: true };
   }
 

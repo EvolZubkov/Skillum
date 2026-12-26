@@ -16,7 +16,8 @@
  * - L4 итоги раздела — `sectionResult` контекста экрана (оба хоста строят его одной функцией);
  * - L5 запуск плеера — см. `player-double.ts`;
  * - L6 ответ на сценарий — сжатый прогон без протокола;
- * - L7 итог попытки — балл, вердикт и вердикты пунктов.
+ * - L7 итог попытки — балл, вердикт и вердикты пунктов;
+ * - L8 баннер вердикта на экране вопроса — тон и заголовок общего `feedbackBanner` (шаг П4в).
  */
 import type { PackageHost } from "./package-host";
 import type { WebHost } from "./web-host";
@@ -37,6 +38,29 @@ export interface StepSnapshot {
   sectionResult: unknown;
   /** The open player's mount (L5 is compared per mount elsewhere; anchors read it here). */
   mount: PlayerMount | null;
+  /** L8: the verdict banner on a question screen, `null` when there is none. */
+  banner: Banner | null;
+}
+
+/** L8: the common verdict banner (`feedbackBanner`) — its tone and its title line. */
+export interface Banner {
+  tone: string;
+  title: string;
+}
+
+/** Reads the verdict banner out of markup: the package's live DOM or the web's `feedbackHtml`. */
+function bannerOf(root: ParentNode | null): Banner | null {
+  const el = root?.querySelector(".feedback-block.ou-banner");
+  if (!el) return null;
+  const tone = /ou-banner--(success|warning|error|info)/.exec(el.getAttribute("class") ?? "")?.[1] ?? "";
+  return { tone, title: (el.querySelector(".ou-banner__title")?.textContent ?? "").trim() };
+}
+
+function webBanner(html: unknown): Banner | null {
+  if (typeof html !== "string" || !html) return null;
+  const box = new DOMParser().parseFromString("<body></body>", "text/html").createElement("div");
+  box.innerHTML = html;
+  return bannerOf(box);
 }
 
 /**
@@ -92,6 +116,7 @@ export function packageStep(host: PackageHost, player: PlayerDouble): StepSnapsh
     footer,
     sectionResult: screen === "section-results" ? (lastSection?.sectionResult ?? null) : null,
     mount: player.active ? (player.mounts[player.mounts.length - 1] ?? null) : null,
+    banner: screen === "question" ? bannerOf(doc.querySelector("#app")) : null,
   };
 }
 
@@ -119,6 +144,7 @@ export function webStep(web: WebHost, player: PlayerDouble): StepSnapshot {
         : null,
     sectionResult: screen === "section-results" ? (s!.props.context?.sectionResult ?? null) : null,
     mount: player.active ? (player.mounts[player.mounts.length - 1] ?? null) : null,
+    banner: screen === "question" ? webBanner(s!.props.feedbackHtml) : null,
   };
 }
 
@@ -136,7 +162,18 @@ export function webDelivery(variant: { sections: Array<{ topicId: string; questi
 export function compactRun(host: PackageHost, answer: unknown): unknown {
   if (answer == null) return null;
   const c = host.window.TBSimRun.compact(answer);
-  return JSON.parse(JSON.stringify(c));
+  return sortKeys(JSON.parse(JSON.stringify(c)));
+}
+
+/**
+ * Keys in one order. The web's answer comes back from a `jsonb` column, which keeps its own key order
+ * (step П4: the axes object came back as `time, result, accuracy, efficiency`); the order is not a
+ * divergence of the hosts.
+ */
+function sortKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.keys(value).sort().map((k) => [k, sortKeys((value as Record<string, unknown>)[k])]));
 }
 
 /** L7 from the package: what it reported to the LMS. */
@@ -181,6 +218,20 @@ export function webFinal(result: any): FinalSnapshot {
  * from its DOM, the web's arrives as the raw string, and `disabled` vs `disabled=""` is not a
  * difference between hosts.
  */
+/**
+ * L9 (step П4в): the run cards of the results screen («Практические задания»), `null` when the screen has
+ * no such sub-block. The package's are read from the context its results screen was drawn with; the web's
+ * from the payload of the result route, which the result page hands to the renderer as it is.
+ */
+export function packageCards(host: PackageHost): unknown[] | null {
+  const ctx = [...host.rendered].reverse().find((c) => c && c.result && Array.isArray(c.result.blocks));
+  return ctx?.result?.simulations ?? null;
+}
+
+export function webCards(payload: any): unknown[] | null {
+  return payload?.render?.context?.result?.simulations ?? null;
+}
+
 export function normalizeHtml(html: string): string {
   const box = new DOMParser().parseFromString("<body></body>", "text/html").createElement("div");
   box.innerHTML = html;

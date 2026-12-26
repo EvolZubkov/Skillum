@@ -76,7 +76,7 @@ describe("core.textMetric", () => {
 
   it("applies decimals", () => {
     const html = textMetric(87.5, { decimals: 1 });
-    expect(html).toContain("87.5");
+    expect(html).toContain("87,5");
   });
 
   it("renders dash for null value", () => {

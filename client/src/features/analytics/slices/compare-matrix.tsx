@@ -106,13 +106,13 @@ function HowToRead({ unit }: { unit: Unit }) {
         <Stack direction="row" justify="between">
           <Text variant="body-xs" tone="muted">у столбца ниже</Text>
           <Text variant="body-xs" tone="muted">
-            {unit === "percent" ? `до 5${NBSP}п.${NBSP}п.` : `до 5${NBSP}% шкалы`}
+            {unit === "percent" ? `до 5${NBSP}п.${NBSP}п.` : `до 5% шкалы`}
           </Text>
           <Text variant="body-xs" tone="muted">у столбца выше</Text>
         </Stack>
       </Stack>
       <Text variant="body-xs" tone="muted">
-        {`Насыщеннее цвет — больше разница: от 5, от 10 и от 20${NBSP}% шкалы. Цвет не означает «хорошо» или «плохо».`}
+        {`Насыщеннее цвет — больше разница: от 5, от 10 и от 20% шкалы. Цвет не означает «хорошо» или «плохо».`}
       </Text>
     </Stack>
   );

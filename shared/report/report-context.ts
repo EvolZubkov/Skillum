@@ -53,6 +53,7 @@ import {
 import type { ResolvedLabels } from "../template/labels";
 import type { ReportInput, AdaptiveReportInput, ReportMeta } from "./report-html";
 import { formatTimestamp, pluralize } from "./report-html";
+import { formatPercent, formatPointsValue, pointsWord } from "../text/points";
 
 /** Блок `report.*` — то, чего на экране результатов нет (§5.3). */
 export interface ReportBlock {
@@ -98,6 +99,12 @@ export interface ReportBlock {
   correctLabel: string;
   /** Заработанные баллы с одним знаком после запятой, как печатает отчёт. */
   earnedPointsLabel: string;
+  /**
+   * The word printed under the points number: the author's «Подпись числа баллов», otherwise the
+   * word agreeing with the number («балл», «балла», «баллов»). Empty on the adaptive report, which
+   * prints no points.
+   */
+  earnedPointsCaption: string;
   /** Длина окружности дуги отчёта (радиус 44, СВОЙ, не как у кольца экрана). */
   ringDasharray: number;
   /** Смещение дуги отчёта. */
@@ -117,11 +124,6 @@ export interface ReportBlock {
 
 /** Геометрия дуги отчёта: радиус 44 против 63 у кольца экрана результатов. */
 const REPORT_RING_RADIUS = 44;
-
-/** Число с одним знаком после запятой — так печатает отчёт. */
-function fixed1(value: unknown): string {
-  return (Number(value) || 0).toFixed(1);
-}
 
 /** Полный контекст страницы отчёта. */
 export interface ReportRenderContext extends ResultRenderContext {
@@ -187,6 +189,17 @@ function labelsOption(opts: ReportContextOptions): { labels?: ResolvedLabels } {
   return labels && Object.keys(labels).length > 0 ? { labels } : {};
 }
 
+/**
+ * The caption under the points number as the results builder resolved it.
+ *
+ * @param base results context the report is built on
+ * @returns `labels.facts.points`, or an empty string when there is none
+ */
+function pointsCaption(base: ResultRenderContext): string {
+  const facts = (base.labels as { facts?: { points?: string } } | undefined)?.facts;
+  return facts?.points ?? "";
+}
+
 /** Колонки сетки тем — не больше трёх: на A4 шириной 595 px четвёртая нечитаема. */
 export function reportGridColumns(topicCount: number): number {
   if (topicCount <= 1) return 1;
@@ -221,6 +234,7 @@ function reportBlock(meta: ReportMeta, topicCount: number, opts: ReportContextOp
     hasTopics: topicCount > 0,
     correctLabel: "",
     earnedPointsLabel: "",
+    earnedPointsCaption: "",
     ringDasharray: 0,
     ringDashoffset: 0,
     courses: [],
@@ -312,6 +326,8 @@ export function buildReportContext(input: ReportInput, opts: ReportContextOption
     // Карточки тем — тот же переключатель, что гасит их на экране итогов (§5.2): документ не
     // печатает карточки там, где экран, с которого его скачали, их не печатает.
     ...(input.showTopicResults === false ? { showTopicResults: false } : {}),
+    // Шаг П4в: подблок практических заданий — та же настройка экрана, тем же приёмом.
+    ...(input.simulationsBlock ? { simulationsBlock: input.simulationsBlock } : {}),
     // PRD-50 FR-50: порог, по которому общий построитель решает, какие тексты подтем
     // читает слушатель. Передаётся ТЕМ ЖЕ приёмом, что настройки выше, и по той же
     // причине: без него правило теряет предмет сравнения и печатает всё написанное — то
@@ -373,7 +389,11 @@ export function buildReportContext(input: ReportInput, opts: ReportContextOption
   // хоста, который не научился слать флаг.
   if (!hasVerdict) report.attemptsCountLabel = "";
   report.correctLabel = `${input.result.correct}/${input.result.totalQuestions}`;
-  report.earnedPointsLabel = fixed1(input.result.earnedPoints);
+  report.earnedPointsLabel = formatPointsValue(input.result.earnedPoints);
+  // The labels tree of `base` already carries the screen's wording. A switched-off or absent
+  // caption still gets a word: the document prints three numbers in a row, and a bare one
+  // could not be read.
+  report.earnedPointsCaption = pointsCaption(base) || pointsWord(input.result.earnedPoints);
   report.ringDasharray = circumference;
   report.ringDashoffset = circumference - (circumference * percent) / 100;
   report.courses = rec.courses;
@@ -384,7 +404,7 @@ export function buildReportContext(input: ReportInput, opts: ReportContextOption
   const ctx: ReportRenderContext = { ...base, design: { ...(opts.design ?? {}) }, report };
 
   // Готовые подписи строки темы: отчёт печатает свои формулировки и свою точность
-  // («Пройден», «3.0/5.0»), экран — свои («Пройдено», «3 / 5»).
+  // («Пройден»), экран — свои («Пройдено»); числа пишутся одинаково.
   const rows = ctx.result.topicResults;
   if (Array.isArray(rows)) {
     rows.forEach((row, i) => {
@@ -415,8 +435,8 @@ export function buildReportContext(input: ReportInput, opts: ReportContextOption
               ? "Не пройден"
               : "";
       target.barPercent = topicPercent;
-      target.countsLabel = `${src.correct} из ${src.total} (${topicPercent}%)`;
-      target.pointsFixedLabel = `${fixed1(src.earnedPoints)}/${fixed1(src.possiblePoints)}`;
+      target.countsLabel = `${src.correct} из ${src.total} (${formatPercent(Number(src.percent) || 0)})`;
+      target.pointsFixedLabel = `${formatPointsValue(src.earnedPoints)} / ${formatPointsValue(src.possiblePoints)}`;
       // Признака `showFeedback` здесь больше нет: текст обратной связи темы печатается
       // ОДИН раз — в консолидированном блоке, который отчёт берёт из общего сборщика
       // (`buildResultContext` выше). Слот в карточке темы после консолидации мог только

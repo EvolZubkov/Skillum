@@ -151,6 +151,6 @@ describe("совместимость", () => {
     expect(topic.breakdown?.[0]?.interpretationHtml).toBeUndefined();
     // Остальная строка разреза не поехала: значение и ключ на месте.
     expect(topic.breakdown?.[0]?.key).toBe("Стратегия компании");
-    expect(topic.breakdown?.[0]?.valueLabel).toBe("50 %");
+    expect(topic.breakdown?.[0]?.valueLabel).toBe("50%");
   });
 });

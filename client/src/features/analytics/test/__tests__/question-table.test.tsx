@@ -46,7 +46,7 @@ const QUESTIONS = [
     presentations: 51, totalAnswers: 50, gradedAnswers: 50, correctAnswers: 10, correctPercent: 20,
     skipShare: 1, exposurePercent: 90, latencyMedianMs: 3_000, latencySampleSize: 50,
     reviewFlags: [
-      { kind: "fast-and-wrong", reason: "Отвечают за 3 с и мимо (20 % верных): условие, похоже, не читают" },
+      { kind: "fast-and-wrong", reason: "Отвечают за 3 с и мимо (20% верных): условие, похоже, не читают" },
     ],
   },
   {
@@ -207,13 +207,13 @@ describe("QuestionTable — психометрика в строке (PRD-66)", 
   });
 
   it("у задания с частичным кредитом трудность ВЫШЕ доли верных", () => {
-    // Ровно тот случай, ради которого колонка заменена: доля верных у этого задания 20 %,
+    // Ровно тот случай, ради которого колонка заменена: доля верных у этого задания 20%,
     // потому что полный балл берут немногие, а набирают его частями почти все.
     render(<QuestionTable questions={QUESTIONS} psychometrics={PSYCHO} />);
 
     const row = screen.getByText(termOrText("Быстрый и мимо")).closest("tr")!;
     expect(within(row).getByText(termOrText("0,79"))).toBeTruthy();
-    expect(within(row).queryByText(termOrText("20 %"))).toBeNull();
+    expect(within(row).queryByText(termOrText("20%"))).toBeNull();
   });
 
   it("авторская трудность — «Сложность: задана → по ответам» (Э4а), колонка «Трудность» одна", () => {
@@ -306,7 +306,7 @@ describe("QuestionTable — исключение из выдачи", () => {
     // FR-17b, эскиз окна (план сверки 5.8): что станет с вопросом, что сохранится, сколько
     // останется при какой квоте и когда исключение подействует.
     expect(screen.getByText(termOrText(/Вопрос остаётся в теме и в банке/))).toBeTruthy();
-    expect(screen.getByText(termOrText(/Право и комплаенс · 82 % показов при 41 % верных/))).toBeTruthy();
+    expect(screen.getByText(termOrText(/Право и комплаенс · 82% показов при 41% верных/))).toBeTruthy();
     expect(await screen.findByText(termOrText(/В теме останется 11 вопросов при квоте 10 на прохождение: выдача выполнима/))).toBeTruthy();
     expect(screen.getByText(termOrText(/ответы и статистика по вопросу сохраняются/))).toBeTruthy();
     expect(screen.getByText(termOrText("Подействует после новой публикации"))).toBeTruthy();
@@ -525,7 +525,7 @@ describe("QuestionTable — написанные ответы (PRD-57)", () => {
 
   /**
    * Этап Э1 UX-аудита: полоса — сегменты по всем вариантам, верный зелёный. Прежняя полоса
-   * показывала долю лидера, и 45 % неверного «Подарка» читались как 45 % верных.
+   * показывала долю лидера, и 45% неверного «Подарка» читались как 45% верных.
    */
   it("рисует полосу сегментами по всем вариантам, верный — зелёным", () => {
     const choice = {

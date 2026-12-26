@@ -484,7 +484,7 @@ async function sendWorkbook(res: Response, workbook: ExcelJS.Workbook, name: str
 
 /** Имя файла: тест и дата, без символов, которые ломают выгрузку на чужой машине. */
 function fileName(prefix: string, title: string): string {
-  const safe = title.replace(/[^a-zA-Zа-яА-Я0-9]/g, "_");
+  const safe = title.replace(/[^a-zA-Zа-яА-ЯёЁ0-9]/g, "_");
   return `${prefix}_${safe}_${new Date().toISOString().slice(0, 10)}.xlsx`;
 }
 

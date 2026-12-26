@@ -13,8 +13,9 @@
  * scene), then «Консоли» — each console with its «Режимы» and «Команды», the subcommands under their command. A scene
  * holds its console places in «Консоли» beside «Поля».
  */
-import type { ConsoleDef, FieldDef, FieldPlacement, Scenario, Scene, Variant } from "@shared/sim/contract";
+import type { ConsoleDef, FieldDef, FieldPlacement, Scenario, Scene, SceneElement, Variant } from "@shared/sim/contract";
 import { focusOrder } from "@shared/sim/focus";
+import { isShortScroll } from "@shared/sim/scroll";
 import { selectionKey, type Selection } from "../document/selection";
 import { goalCheckName } from "../document/goal";
 import { shotMismatch } from "../document/devices";
@@ -92,6 +93,8 @@ export interface TreeItem {
   iconColor?: string;
   /** A warning mark with this tip: a screenshot of another size (card 9.6). */
   warn?: string;
+  /** The sign «Заготовка из записи»: an object an import left for the author to check (card 19.49). */
+  draft?: boolean;
   /** The row can be dragged: a scene to another place, a device to another priority (cards 3.5, 9.2). */
   drag?: boolean;
   /** A field place the participant edits: the `user-pen` mark (card 3.15). */
@@ -180,14 +183,18 @@ function sceneChildren(s: Scenario, v: Variant, sc: Scene): TreeItem[] {
     const sel: Selection = { kind: "zone", device: v.id, scene: sc.id, zone: z.id };
     return { key: selectionKey(sel), sel, label: z.title ?? z.id, icon: "mouse-pointer-click", hidden: z.hidden === true, menu: true };
   };
+  const lib = new Map(s.media.map((m) => [m.id, m]));
   const elRows = elements.map((e, i): TreeItem => {
     const sel: Selection = { kind: "element", device: v.id, scene: sc.id, element: e.id };
     // A scrolling element (step 10) carries the sign of its axis instead of a thumbnail; its zones inside lie under it.
+    // With nothing to scroll (card 18.3) it keeps the thumbnail of its only tile, as a plain element.
     const bound = zones.filter((z) => z.element === e.id || z.in === e.id).map(zoneRow);
-    const scroll = e.scroll !== undefined ? (e.scroll === "y" ? "прокрутка по вертикали" : "прокрутка по горизонтали") : undefined;
+    const short = isShortScroll(e, lib);
+    const scroll = e.scroll !== undefined && !short ? (e.scroll === "y" ? "прокрутка по вертикали" : "прокрутка по горизонтали") : undefined;
+    const picture = short ? e.tiles![0] : e.media;
     return {
       key: selectionKey(sel), sel, label: e.id, mono: true,
-      ...(scroll ? { icon: e.scroll === "y" ? "arrow-down-up" : "arrow-left-right", iconTip: `${e.id} · ${scroll}` } : { thumb: s.media.find((m) => m.id === e.media)?.file }),
+      ...(scroll ? { icon: e.scroll === "y" ? "arrow-down-up" : "arrow-left-right", iconTip: `${e.id} · ${scroll}` } : { thumb: picture !== undefined ? lib.get(picture)?.file : undefined }),
       meta: bound.length ? `зон ${bound.length}` : undefined, menu: true,
       ...(i === 0 ? { locked: true } : { hidden: e.hidden === true }),
       ...(bound.length ? { children: bound, open: true } : {}),
@@ -391,6 +398,33 @@ export function contextObjectTitle(s: Scenario, sc: Scene, on: string): string {
 }
 
 /**
+ * The scrolling element a context menu object names, if it is one (decision 111): its menu acts on every row.
+ *
+ * @param sc - The scene.
+ * @param on - The object.
+ * @returns The element, or `undefined`.
+ */
+export function contextScroller(sc: Scene, on: string): SceneElement | undefined {
+  if (!on.startsWith("element:")) return undefined;
+  const e = (sc.elements ?? []).find((x) => x.id === on.slice(8));
+  return e?.scroll !== undefined ? e : undefined;
+}
+
+/**
+ * The label of an object a context menu opens on, as the chip and the canvas show it: a scrolling element is named
+ * with «все строки» (card 18.10), anything else by {@link contextObjectTitle}.
+ *
+ * @param s - The scenario.
+ * @param sc - The scene.
+ * @param on - The object.
+ * @returns The label.
+ */
+export function contextObjectLabel(s: Scenario, sc: Scene, on: string): string {
+  const title = contextObjectTitle(s, sc, on);
+  return contextScroller(sc, on) ? `${title} · все строки` : title;
+}
+
+/**
  * Scene rows of a device.
  *
  * @param s - The scenario.
@@ -442,7 +476,6 @@ const scenesMeta = (n: number) => `сцен ${n}`;
  * @returns The root row.
  */
 export function buildTree(s: Scenario): TreeItem {
-  const control = s.kind === "control";
   const kids: TreeItem[] = [];
   const section = (section: Selection & { kind: "section" }, label: string, icon: string, meta: string | undefined, children: TreeItem[], add: TreeAdd | undefined): TreeItem =>
     ({ key: selectionKey(section), sel: section, label, icon, meta, children, add });
@@ -460,7 +493,8 @@ export function buildTree(s: Scenario): TreeItem {
     attrs.map((f) => fieldRow(f, initialMeta(f))), "attributeMenu"));
   const consoles = s.consoles ?? [];
   kids.push(section({ kind: "section", section: "consoles" }, "Консоли", CONSOLE_ICON, String(consoles.length), consoles.map((c) => consoleRow(s, c)), "console"));
-  if (control) {
+  // Step П4б (decision П4б-13): «Операции» and «Цель» belong to any scenario.
+  {
     const inGoal = goalOperations(s);
     const ops = s.operations ?? [];
     kids.push(section({ kind: "section", section: "operations" }, "Операции", "list-checks", String(ops.length),
@@ -474,7 +508,7 @@ export function buildTree(s: Scenario): TreeItem {
       return { key: selectionKey(sel), sel, label: m.title ?? m.id, icon: MENU_ICON[m.kind], meta: `пунктов ${m.items.length}`, menu: true };
     }),
     "menuDef"));
-  if (control) {
+  {
     const checks = s.goal?.checks ?? [];
     const sel: Selection = { kind: "goal" };
     kids.push({
@@ -526,6 +560,23 @@ export function buildTree(s: Scenario): TreeItem {
 
   const root: Selection = { kind: "scenario" };
   return { key: selectionKey(root), sel: root, label: s.meta.title || "Сценарий", icon: "clipboard-list", children: kids };
+}
+
+/**
+ * The tree with the sign «Заготовка из записи» on the rows of the given keys (plan of the recording import, task Р12).
+ *
+ * @param root - The tree.
+ * @param keys - The selection keys of the marked rows (`../recording/marks`, `draftKeys`).
+ * @returns The same tree when nothing is marked, else a copy with `draft` on those rows.
+ */
+export function markDrafts(root: TreeItem, keys: ReadonlySet<string>): TreeItem {
+  if (!keys.size) return root;
+  const walk = (it: TreeItem): TreeItem => {
+    const children = it.children?.map(walk);
+    const draft = !it.placeholder && keys.has(it.key);
+    return draft || children ? { ...it, ...(children ? { children } : {}), ...(draft ? { draft: true } : {}) } : it;
+  };
+  return walk(root);
 }
 
 /**

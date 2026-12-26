@@ -286,7 +286,9 @@ CREATE TABLE "scenario_drafts" (
 	"saved_at" timestamp,
 	"autosave" jsonb,
 	"autosave_by" varchar(36),
-	"autosave_at" timestamp
+	"autosave_at" timestamp,
+	"import_marks" jsonb,
+	"autosave_marks" jsonb
 );
 
 CREATE TABLE "scorm_answers" (
@@ -360,6 +362,23 @@ CREATE TABLE "scorm_packages" (
 	"exported_at" timestamp NOT NULL,
 	"created_by" varchar(36) NOT NULL,
 	"is_active" boolean DEFAULT true NOT NULL
+);
+
+CREATE TABLE "sim_traces" (
+	"id" varchar(36) PRIMARY KEY NOT NULL,
+	"test_id" varchar(36) NOT NULL,
+	"attempt_id" varchar(36),
+	"scorm_attempt_id" varchar(36),
+	"question_id" varchar(36) NOT NULL,
+	"run_started_at" text NOT NULL,
+	"seq" integer NOT NULL,
+	"final" boolean DEFAULT false NOT NULL,
+	"truncated" boolean DEFAULT false NOT NULL,
+	"encoding" text NOT NULL,
+	"bytes" integer NOT NULL,
+	"body" "bytea" NOT NULL,
+	"received_at" timestamp NOT NULL,
+	CONSTRAINT "sim_traces_one_owner" CHECK (("sim_traces"."attempt_id" IS NULL) <> ("sim_traces"."scorm_attempt_id" IS NULL))
 );
 
 CREATE TABLE "templates" (
@@ -562,6 +581,7 @@ CREATE TABLE "tests" (
 	"attempt_return_term_hours" integer,
 	"lms_attempt_result" text DEFAULT 'last' NOT NULL,
 	"skip_review_when_complete" boolean DEFAULT false NOT NULL,
+	"sim_trace_retention_days" integer DEFAULT 365 NOT NULL,
 	"copy_protection" boolean DEFAULT true NOT NULL,
 	"protection_watermark" boolean DEFAULT false NOT NULL,
 	"protection_hide_on_blur" boolean DEFAULT false NOT NULL,
@@ -650,6 +670,9 @@ ALTER TABLE "result_variables" ADD CONSTRAINT "result_variables_test_id_tests_id
 ALTER TABLE "saved_list_filters" ADD CONSTRAINT "saved_list_filters_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "scales" ADD CONSTRAINT "scales_test_id_tests_id_fk" FOREIGN KEY ("test_id") REFERENCES "public"."tests"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "scenario_drafts" ADD CONSTRAINT "scenario_drafts_question_id_questions_id_fk" FOREIGN KEY ("question_id") REFERENCES "public"."questions"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "sim_traces" ADD CONSTRAINT "sim_traces_test_id_tests_id_fk" FOREIGN KEY ("test_id") REFERENCES "public"."tests"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "sim_traces" ADD CONSTRAINT "sim_traces_attempt_id_attempts_id_fk" FOREIGN KEY ("attempt_id") REFERENCES "public"."attempts"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "sim_traces" ADD CONSTRAINT "sim_traces_scorm_attempt_id_scorm_attempts_id_fk" FOREIGN KEY ("scorm_attempt_id") REFERENCES "public"."scorm_attempts"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "test_folder_access_grants" ADD CONSTRAINT "test_folder_access_grants_folder_id_test_folders_id_fk" FOREIGN KEY ("folder_id") REFERENCES "public"."test_folders"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "test_public_links" ADD CONSTRAINT "test_public_links_test_id_tests_id_fk" FOREIGN KEY ("test_id") REFERENCES "public"."tests"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "test_public_links" ADD CONSTRAINT "test_public_links_group_id_groups_id_fk" FOREIGN KEY ("group_id") REFERENCES "public"."groups"("id") ON DELETE set null ON UPDATE no action;
@@ -694,6 +717,9 @@ CREATE UNIQUE INDEX "scorm_attempts_session_attempt_idx" ON "scorm_attempts" USI
 CREATE UNIQUE INDEX "scorm_attempts_import_row_idx" ON "scorm_attempts" USING btree ("test_id","participant_key","started_at","attempt_key") WHERE "scorm_attempts"."origin" = 'import';
 CREATE INDEX "scorm_attempts_test_id_idx" ON "scorm_attempts" USING btree ("test_id");
 CREATE INDEX "scorm_packages_test_id_idx" ON "scorm_packages" USING btree ("test_id");
+CREATE UNIQUE INDEX "sim_traces_web_chunk_idx" ON "sim_traces" USING btree ("attempt_id","question_id","run_started_at","seq");
+CREATE UNIQUE INDEX "sim_traces_package_chunk_idx" ON "sim_traces" USING btree ("scorm_attempt_id","question_id","run_started_at","seq");
+CREATE INDEX "sim_traces_test_received_idx" ON "sim_traces" USING btree ("test_id","received_at");
 CREATE UNIQUE INDEX "test_access_grants_work_idx" ON "test_access_grants" USING btree ("test_id","user_id") WHERE "test_access_grants"."access_level" <> 'review';
 CREATE UNIQUE INDEX "test_access_grants_review_idx" ON "test_access_grants" USING btree ("test_id","user_id") WHERE "test_access_grants"."access_level" = 'review';
 CREATE INDEX "test_assignments_test_id_idx" ON "test_assignments" USING btree ("test_id");

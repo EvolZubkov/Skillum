@@ -1,6 +1,6 @@
 {
   "name": "skillum",
-  "version": "2.71.0",
+  "version": "2.80.0",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
   "contributors": [
@@ -42,6 +42,7 @@
     "sim:play": "tsx scripts/sim/play.ts",
     "sim:recorder:test": "python tools/sim-recorder/run_tests.py",
     "sim:recorder:build": "python tools/sim-recorder/build.py",
+    "sim:recorder:changelog": "python tools/sim-recorder/changelog.py",
     "scorm:player": "node scripts/scorm/scorm-player.mjs",
     "scorm:previews": "node scripts/docs/generate-prd1-template-previews.mjs",
     "icons:gen": "tsx scripts/build/gen-lucide-icons.ts",

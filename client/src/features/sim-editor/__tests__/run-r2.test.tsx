@@ -15,7 +15,8 @@ import type { ProtocolRow } from "@shared/sim/protocol-rows";
 import type { SimRun } from "@shared/sim/engine";
 import { playable } from "@shared/sim/variant";
 import { runFacts, type RunFacts } from "../run/run-facts";
-import { RunAxes, RunResult } from "../run/run-result";
+import { RunAxes, RunResult, milestonesText } from "../run/run-result";
+import { routeMarks } from "../run/record";
 import { withContextRows } from "../run/context-rows";
 import { editorMenus, NO_SCENES, type MenuEntry, type MenuState } from "../window/menus";
 import { exampleE1 } from "../../../../../tests/helpers/sim-example";
@@ -76,6 +77,26 @@ describe("итог прогона Р2", { timeout: 60_000 }, () => {
     expect(b.getAttribute("title")).toBe("Нужно больше одного маршрута устройства");
   });
 
+  it("одна дорожка маршрута: «Вехи: N из M, по порядку» и «веха N» на строках протокола (карточка 19.50)", () => {
+    const e1 = exampleE1();
+    const route = e1.variants[0].routes![0];
+    const s: Scenario = { ...e1, variants: e1.variants.map((v, i) => (i === 0 ? { ...v, routes: [route] } : v)) };
+    const r = play(s, toolbar);
+    const v = s.variants.find((x) => x.id === r.device)!;
+    const marks = routeMarks(r.events, v)!;
+    const n = route.milestones.length;
+    expect([marks.passed, marks.total]).toEqual([n, n]);
+    expect([...marks.tags.values()].map((t) => t.text)).toEqual(route.milestones.map((_, i) => `веха ${i + 1}`));
+    expect(milestonesText(marks)).toBe(`${n} из ${n}, по порядку`);
+    expect(milestonesText({ passed: 1, total: 3 })).toBe("1 из 3");
+    // Several routes: which of them the run walked is not one answer, so no milestones are counted.
+    expect(routeMarks(r.events, { ...v, routes: [route, route] })).toBeNull();
+    const view = playable(s, r.device);
+    const facts = { status: "done" as const, facts: runFacts(s, r) };
+    render(<RunResult result={r} scenario={view} facts={facts} milestones={marks} />);
+    expect(screen.getByText("Вехи").nextSibling?.textContent).toBe(`${n} из ${n}, по порядку`);
+  });
+
   it("досрочный выход и истёкшее время — эффективность «не оценивается», а не 1,00 модели", () => {
     const s = exampleE1();
     const done = play(s, toolbar);
@@ -100,8 +121,9 @@ describe("итог прогона Р2", { timeout: 60_000 }, () => {
 
   it("исследовательский итог: финал, эффективность, потерянность, входы в сцены рядом с числом сцен лучшего пути", () => {
     const s = exampleE1();
-    const r = { ...play(s, toolbar), finale: { scene: "done", title: "Зарегистрировал документ", target: true } };
-    const view = { ...playable(s, r.device), kind: "research" as const };
+    // Step П4б: the run did not judge its goal — the result says so, the scenario's kind is not read.
+    const r = { ...play(s, toolbar), outcome: "finale" as const, judged: false, finale: { scene: "done", title: "Зарегистрировал документ", target: true } };
+    const view = playable(s, r.device);
     const facts: RunFacts = {
       analysis: { cost: 14, optimum: 10.5, route: { id: "toolbar", title: "Кнопка «+ Создать»", rating: 1, cost: 11 }, efficiency: 0.79, lostness: 0.19, belowThreshold: false },
       entered: 12,

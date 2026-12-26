@@ -1,4 +1,4 @@
-"""Tests of the PNG encoder: a full decoder in the test reads back what was written.
+"""Tests of the PNG encoder and of the decoder that reads screenshots of system tools.
 
 Module: tests.test_png
 """
@@ -9,7 +9,7 @@ import struct
 import unittest
 import zlib
 
-from skillum_recorder.png import PNG_SIGNATURE, bgrx_to_rgb, encode_png
+from skillum_recorder.png import PNG_SIGNATURE, _chunk, bgrx_to_rgb, decode_image, decode_png, encode_png
 
 
 def _paeth(a: int, b: int, c: int) -> int:
@@ -20,34 +20,23 @@ def _paeth(a: int, b: int, c: int) -> int:
     return b if pb <= pc else c
 
 
-def decode_png(data: bytes):
-    """Decode an 8-bit RGB PNG with any filters; check every CRC on the way."""
-    assert data[:8] == PNG_SIGNATURE, "signature"
-    pos, chunks = 8, []
-    while pos < len(data):
-        (length,) = struct.unpack(">I", data[pos:pos + 4])
-        kind = data[pos + 4:pos + 8]
-        body = data[pos + 8:pos + 8 + length]
-        (crc,) = struct.unpack(">I", data[pos + 8 + length:pos + 12 + length])
-        assert crc == zlib.crc32(kind + body) & 0xFFFFFFFF, "crc of %r" % kind
-        chunks.append((kind, body))
-        pos += 12 + length
-    assert chunks[0][0] == b"IHDR" and chunks[-1][0] == b"IEND"
-    width, height, depth, colour, _, _, interlace = struct.unpack(">IIBBBBB", chunks[0][1])
-    assert (depth, colour, interlace) == (8, 2, 0)
-    raw = zlib.decompress(b"".join(body for kind, body in chunks if kind == b"IDAT"))
-    stride, out, prev = width * 3, bytearray(), bytearray(width * 3)
+def encode_filtered(width: int, height: int, pixels: bytes, bpp: int, filters) -> bytes:
+    """Encode a PNG whose rows use the given filters in turn, as image tools write them."""
+    stride, rows, prev = width * bpp, b"", bytes(width * bpp)
     for y in range(height):
-        kind = raw[y * (stride + 1)]
-        line = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        line = pixels[y * stride:(y + 1) * stride]
+        kind = filters[y % len(filters)]
+        out = bytearray()
         for i in range(stride):
-            left = line[i - 3] if i >= 3 else 0
+            left = line[i - bpp] if i >= bpp else 0
             up = prev[i]
-            corner = prev[i - 3] if i >= 3 else 0
-            line[i] = (line[i] + (0, left, up, (left + up) // 2, _paeth(left, up, corner))[kind]) & 0xFF
-        out += line
+            corner = prev[i - bpp] if i >= bpp else 0
+            guess = (0, left, up, (left + up) // 2, _paeth(left, up, corner))[kind]
+            out.append((line[i] - guess) & 0xFF)
+        rows += bytes([kind]) + bytes(out)
         prev = line
-    return width, height, bytes(out)
+    header = struct.pack(">IIBBBBB", width, height, 8, 2 if bpp == 3 else 6, 0, 0, 0)
+    return PNG_SIGNATURE + _chunk(b"IHDR", header) + _chunk(b"IDAT", zlib.compress(rows)) + _chunk(b"IEND", b"")
 
 
 class PngTest(unittest.TestCase):
@@ -69,6 +58,37 @@ class PngTest(unittest.TestCase):
         width, height = 400, 300
         rgb = b"\xff\xff\xff" * (width * height)
         self.assertLess(len(encode_png(width, height, rgb)), 2000)
+
+    def test_every_filter_rgb_and_rgba(self) -> None:
+        width, height = 9, 10
+        rgb = bytes((x * 37 + y * 11 + c * 90) % 256 for y in range(height) for x in range(width) for c in range(3))
+        rgba = b"".join(rgb[i:i + 3] + bytes([(i * 7) % 256]) for i in range(0, len(rgb), 3))
+        for filters in ([0], [1], [2], [3], [4], [0, 1, 2, 3, 4]):
+            self.assertEqual(decode_png(encode_filtered(width, height, rgb, 3, filters)), (width, height, rgb), filters)
+            self.assertEqual(decode_png(encode_filtered(width, height, rgba, 4, filters)), (width, height, rgb), filters)
+
+    def test_sub_on_a_wide_row(self) -> None:
+        width = 1000
+        rgb = bytes((x * 13 + c) % 256 for x in range(width) for c in range(3))
+        self.assertEqual(decode_png(encode_filtered(width, 1, rgb, 3, [1])), (width, 1, rgb))
+
+    def test_rejects_wrong_crc_and_variant(self) -> None:
+        data = bytearray(encode_png(2, 2, b"\x00" * 12))
+        data[-20] ^= 0xFF
+        with self.assertRaises(ValueError):
+            decode_png(bytes(data))
+        grey = PNG_SIGNATURE + _chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0))
+        grey += _chunk(b"IDAT", zlib.compress(b"\x00\x00")) + _chunk(b"IEND", b"")
+        with self.assertRaises(ValueError):
+            decode_png(grey)
+
+    def test_ppm(self) -> None:
+        data = b"P6\n# spectacle\n2 1\n255\n" + b"\x01\x02\x03\x04\x05\x06"
+        self.assertEqual(decode_image(data), (2, 1, b"\x01\x02\x03\x04\x05\x06"))
+        self.assertEqual(decode_image(encode_png(1, 1, b"\x07\x08\x09")), (1, 1, b"\x07\x08\x09"))
+        for bad in (b"P6 2 1 65535\n" + b"\x00" * 12, b"P6 2 1 255\n\x00", b"GIF89a"):
+            with self.assertRaises(ValueError):
+                decode_image(bad)
 
     def test_bgrx_to_rgb(self) -> None:
         self.assertEqual(bgrx_to_rgb(b"\x01\x02\x03\xff\x0a\x0b\x0c\x00"), b"\x03\x02\x01\x0c\x0b\x0a")

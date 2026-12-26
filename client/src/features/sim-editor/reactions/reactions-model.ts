@@ -27,7 +27,8 @@ import type { TreeItem } from "../tree/tree-model";
 export type EventSelection = Extract<Selection, { kind: "event" }>;
 
 /**
- * The key of an event inside a selection: `enter`, `zone:<id>`, `key:<id>`, `field:<id>`.
+ * The key of an event inside a selection: `enter`, `zone:<id>`, `key:<id>`, `field:<id>`, `menu:<menu>/<item>`,
+ * `over:<place>/<item>`, `row:<place>/<item>@<zone>`.
  *
  * @param e - The event.
  * @returns The key.
@@ -37,7 +38,7 @@ export function eventKey(e: SceneEvent): string {
   if ("zone" in e) return `zone:${e.zone}`;
   if ("key" in e) return `key:${e.key}`;
   if ("menu" in e) return `menu:${e.menu}/${e.item}`;
-  if ("place" in e) return `over:${e.place}/${e.item}`;
+  if ("place" in e) return e.row !== undefined ? `row:${e.place}/${e.item}@${e.row}` : `over:${e.place}/${e.item}`;
   return `field:${e.field}`;
 }
 
@@ -54,11 +55,15 @@ export function eventOf(key: string): SceneEvent {
   const id = key.slice(at + 1);
   if (kind === "zone") return { zone: id };
   if (kind === "key") return { key: id };
-  if (kind === "menu" || kind === "over") {
+  if (kind === "menu" || kind === "over" || kind === "row") {
     const slash = id.indexOf("/");
     const menu = id.slice(0, slash);
-    const item = id.slice(slash + 1);
-    return kind === "menu" ? { menu, item } : { place: menu, item };
+    const rest = id.slice(slash + 1);
+    if (kind === "row") {
+      const at = rest.lastIndexOf("@");
+      return { place: menu, item: rest.slice(0, at), row: rest.slice(at + 1) };
+    }
+    return kind === "menu" ? { menu, item: rest } : { place: menu, item: rest };
   }
   return { field: id };
 }
@@ -117,6 +122,7 @@ export function eventTitle(s: Scenario, scene: Scene, e: SceneEvent): string {
   }
   if ("key" in e) return scene.keys?.find((x) => x.id === e.key)?.keys ?? e.key;
   if ("field" in e) return fieldEventTitle(s, e.field);
+  if ("place" in e && e.row !== undefined) return `Пункт «${menuItemTitle(s, e.item)}» у строки «${scene.zones?.find((x) => x.id === e.row)?.title ?? e.row}»`;
   return `Пункт «${menuItemTitle(s, e.item)}»${"place" in e ? " на этой сцене" : ""}`;
 }
 
@@ -145,7 +151,8 @@ export function sourceText(s: Scenario, scene: Scene, e: SceneEvent): string | n
   if ("key" in e) return `Сочетание ${scene.keys?.find((x) => x.id === e.key)?.keys ?? e.key}`;
   if ("field" in e) return `Поле «${fieldTitle(s, e.field)}» на сцене`;
   const menu = "menu" in e ? e.menu : e.place;
-  return `Меню «${s.menus?.find((m) => m.id === menu)?.title ?? menu}»${"place" in e ? " на этой сцене" : ""}`;
+  const where = "place" in e ? (e.row !== undefined ? ` у строки «${scene.zones?.find((x) => x.id === e.row)?.title ?? e.row}»` : " на этой сцене") : "";
+  return `Меню «${s.menus?.find((m) => m.id === menu)?.title ?? menu}»${where}`;
 }
 
 /**

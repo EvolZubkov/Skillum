@@ -208,9 +208,60 @@ describe("конец прогона и цель", () => {
     fillCard(a);
     saveAndConfirm(a);
     expect(a.result()).toMatchObject({ outcome: "finale", goal: null, finale: { scene: "done", title: "Зарегистрировал", target: true } });
-    expect(a.result().operations).toBeUndefined();
+    // Step П4б: operations are facts of the run, written whether it is judged or not.
+    expect(a.result()).toMatchObject({ judged: false, operations: [] });
     const b = startRun(s).run;
     expect(b.declare()).toEqual({ kind: "done", outcome: "declared" });
+    // A scenario without a goal is never judged, whatever the test passes (П4б-2).
+    expect(startRun(s, { judged: true }).run.result().judged).toBe(false);
+  });
+
+  it("П4б: сценарий с целью как симуляция — финал вместо суда, «Я закончил» открыт, операции пишутся", () => {
+    const s = exampleE1();
+    scene(s, "done").onEnter = { branches: [{ effects: [{ finish: { finale: "Зарегистрировал", target: true } }] }] };
+    zone(s, "form-confirm", "confirm-ok").branches = [{ effects: [{ operation: "register" }, { goto: "done" }] }];
+    const a = startRun(s, { judged: false }).run;
+    toCardByButton(a);
+    fillCard(a);
+    saveAndConfirm(a);
+    const r = a.result();
+    expect(r).toMatchObject({ outcome: "finale", judged: false, goal: null, finale: { scene: "done", title: "Зарегистрировал", target: true } });
+    expect(r.operations!.map((o) => o.id)).toEqual(["register"]);
+    expect(startRun(s, { judged: false }).run.declare()).toEqual({ kind: "done", outcome: "declared" });
+    // Judged — the same run is judged by the goal, the name of the final beside the verdict.
+    const b = startRun(s).run;
+    toCardByButton(b);
+    fillCard(b);
+    saveAndConfirm(b);
+    expect(b.result()).toMatchObject({ outcome: "success", judged: true, finale: { scene: "done", title: "Зарегистрировал" } });
+    expect(startRun(s).run.declare()).toEqual({ kind: "none" });
+  });
+
+  it("П4б: «Я закончил» выключен автором — у симуляции тоже ничего не делает", () => {
+    const s = exampleE1();
+    s.settings = { ...(s.settings ?? {}), finishButton: false };
+    expect(startRun(s, { judged: false }).run.declare()).toEqual({ kind: "none" });
+  });
+
+  it("П4б: переопределения теста — вес и критичность проверки по ключу, результат несёт действовавшие", () => {
+    const s = exampleE1();
+    s.goal!.checks[3].id = "topic";
+    const wrongTopic = (checks: Record<string, { weight?: number; critical?: boolean }> | undefined) => {
+      const { run } = startRun(s, checks ? { checks } : {});
+      toCardByButton(run);
+      fillCard(run);
+      run.commitField("topic", "Другая тема");
+      saveAndConfirm(run);
+      return run.result();
+    };
+    expect(wrongTopic(undefined).outcome).toBe("partial");
+    const critical = wrongTopic({ topic: { critical: true } });
+    expect(critical.outcome).toBe("fail");
+    expect(critical.goal!.checks[3]).toMatchObject({ index: 3, passed: false, critical: true, weight: 1 });
+    // A check without an id is keyed by its position: «Корреспондент верный» is check-2.
+    const heavy = wrongTopic({ "check-2": { weight: 4 }, gone: { weight: 9 } });
+    expect(heavy.goal!.checks[1].weight).toBe(4);
+    expect(heavy.goal!.share).toBeCloseTo(7 / 8);
   });
 
   it("выход и время; «Я закончил» в контрольном ничего не делает", () => {

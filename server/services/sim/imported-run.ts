@@ -13,8 +13,15 @@
  * счётчики. Иначе сценарий в базе уже не тот, по которому шёл прогон (его правили после сборки
  * пакета), и сцены из повтора были бы чужими. Тогда сохраняются одни шаги — исход и счётчики, без
  * разбора по сценам.
+ *
+ * Шаг П4 (решение П4-20): повторённый прогон оценивается тем же `gradeSimRun`, что и у веба и пакета, —
+ * в ответ ложатся маршрут, оптимум и, если вопрос в тесте оценивается по осям, четыре оси. Балл при
+ * этом остаётся долей из файла: его посчитал пакет по своей модели, а пересчёт по нынешней настройке
+ * теста подменил бы его. Оси и маршрут нужны разбору прохождения и аналитике.
  */
 import { replayRun } from "@shared/sim/replay";
+import { gradeSimRun, judgesRun, type BakedOptimum, type SimScoringInput } from "@shared/sim/grade";
+import { scenarioHasGoal } from "@shared/sim/goal";
 import { decodeProtocol } from "@shared/sim/protocol-codec";
 import type { SimResult } from "@shared/sim/contract";
 import type { ScenarioInput } from "@shared/sim/upgrade";
@@ -36,9 +43,17 @@ export interface ImportedSimAnswer {
  * @param scenario сценарий вопроса, как он хранится сейчас; `null` — сценария нет
  * @param steps «Полученный ответ» блока вопроса — шаги `performance`
  * @param protocol закодированный протокол из блоков `sim_<id>_<n>`; `null` — не пришёл
+ * @param scoring разрешённая оценка вопроса в тесте (П4-20); нет — оси не пишутся
+ * @param optimum запечённый оптимум сценария; нет — ищется при оценке
  * @returns ответ к записи; `answer: null`, когда шаги не читаются
  */
-export function importedSimAnswer(scenario: ScenarioInput | null, steps: string, protocol: string | null): ImportedSimAnswer {
+export function importedSimAnswer(
+  scenario: ScenarioInput | null,
+  steps: string,
+  protocol: string | null,
+  scoring?: SimScoringInput | null,
+  optimum?: BakedOptimum | null,
+): ImportedSimAnswer {
   const reported = readSimRun(steps);
   if (!reported) return { answer: null, restored: false, rejected: false };
   if (!protocol) return { answer: steps, restored: false, rejected: false };
@@ -48,7 +63,12 @@ export function importedSimAnswer(scenario: ScenarioInput | null, steps: string,
 
   let replayed: SimResult;
   try {
-    replayed = replayRun(scenario, { events: decoded.events }).result;
+    // Шаг П4б: суд цели и переопределения проверок — решение теста, протокол их не несёт.
+    const sim = scoring ?? null;
+    replayed = replayRun(scenario, { events: decoded.events }, {
+      judged: judgesRun({ hasGoal: scenarioHasGoal(scenario) }, sim),
+      ...(sim?.checks ? { checks: sim.checks } : {}),
+    }).result;
   } catch {
     return { answer: steps, restored: false, rejected: true };
   }
@@ -60,6 +80,6 @@ export function importedSimAnswer(scenario: ScenarioInput | null, steps: string,
     && (Object.keys(reported.counts) as Array<keyof typeof reported.counts>)
       .every((key) => run.counts[key] === reported.counts[key]);
   return same
-    ? { answer: replayed, restored: true, rejected: false }
+    ? { answer: gradeSimRun(scenario, replayed, scoring ?? null, optimum ?? null), restored: true, rejected: false }
     : { answer: steps, restored: false, rejected: true };
 }

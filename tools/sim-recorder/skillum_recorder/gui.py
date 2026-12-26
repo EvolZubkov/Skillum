@@ -28,6 +28,9 @@ Rect = Tuple[int, int, int, int]
 
 #: Windows error "the disk is full".
 _ERROR_DISK_FULL = (39, 112)
+#: Input this long after the picker closed is still the picker's: the input thread may
+#: stamp the Esc or the click that closed it a little later than the picker saw it.
+QUIET_GRACE_MS = 250
 
 
 class Surface:
@@ -156,7 +159,8 @@ class Controller:
         self._save_settings = save_settings
         self.name = name
         self.model = UiModel(settings, busy_hotkeys=backend.busy_hotkeys(), strip_for_screen=strip,
-                             layout_toggle=backend.hotkey_conflict())
+                             layout_toggle=backend.hotkey_conflict(),
+                             no_input=not getattr(backend, "has_input", True))
         self.recorder: Optional[Recorder] = None
         self.bundle: Optional[BundleInfo] = None
         self._build: Optional[threading.Thread] = None
@@ -281,6 +285,7 @@ class Controller:
             self.model.select_mode(("window", "region", "screen")[int(name) - 1])
             self._remember()
         elif name == "Escape" and state == PICK:
+            self._quiet()
             self.model.escape()
         elif name == "Escape" and state in (SAVED, FAILED):
             self.model.close()
@@ -318,12 +323,24 @@ class Controller:
         else:
             self.recorder.session.change_target(t, kind, self.backend.capture().get("title"))
         self.backend.poll_input()  # the click that chose the target is not part of the walkthrough
+        self._quiet()
         self.model.target_chosen(t)
         self.render()
 
     def drop_input(self) -> None:
         """Forget input that arrived while the picker was open."""
         self.backend.poll_input()
+
+    def _quiet(self) -> None:
+        """The picker closes: the input of its last moments is the recorder's, not the IS's.
+
+        The keyboard and the mouse are read by a thread of their own, so the Esc or the click
+        that closed the picker may reach the queue after the picker handled it, when the
+        recording is on again, and with a stamp a little later than the moment the picker
+        handled it (:data:`QUIET_GRACE_MS`).
+        """
+        if self.recorder is not None:
+            self.recorder.quiet_until = self.backend.now() + QUIET_GRACE_MS
 
     # -- internals ----------------------------------------------------------------------------
 

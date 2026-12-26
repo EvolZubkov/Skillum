@@ -23,6 +23,7 @@
 
 import { resolvePsychoHash } from "@shared/questions/psycho-hash";
 import { isMeasurementOnly } from "@shared/questions/question-type";
+import { resolveSimScoring, type SimScoringLevel } from "@shared/sim/scoring";
 
 import { storage } from "../../storage";
 import {
@@ -493,15 +494,24 @@ export async function snapshotFacts(
     const snapshot = await storage.getSnapshot(id);
     if (!snapshot) continue;
     const content = snapshot.contentJson as {
-      test?: { quickAdvance?: boolean | null };
+      test?: { quickAdvance?: boolean | null; simScoringJson?: SimScoringLevel | null };
       questionsByTopic?: Record<string, Array<{ id: string; type: string; prompt: string; dataJson: unknown; correctJson: unknown; psychoHash?: string | null }>>;
+      questionScoring?: Array<{ questionId: string; scoringJson?: unknown }>;
     } | null;
     const stamps = new Map<string, string>();
     const gradedTopics = new Map<string, string>();
+    // Шаг П4б (П4б-11): решение теста о сценарии — из того же снимка, что и вопросы: умолчание теста и
+    // переопределение вопроса, разрешённые общей цепочкой.
+    const simOverride = new Map((content?.questionScoring ?? [])
+      .filter(row => (row.scoringJson as { kind?: unknown } | null | undefined)?.kind === "simulation")
+      .map(row => [row.questionId, row.scoringJson as SimScoringLevel]));
     for (const [topicId, questions] of Object.entries(content?.questionsByTopic ?? {})) {
       for (const question of questions) {
         stamps.set(question.id, resolvePsychoHash(question));
-        if (!isMeasurementOnly({ type: question.type, correctJson: question.correctJson })) {
+        const scoring = question.type === "simulation"
+          ? resolveSimScoring(content?.test?.simScoringJson ?? null, simOverride.get(question.id) ?? null)
+          : null;
+        if (!isMeasurementOnly({ type: question.type, correctJson: question.correctJson, dataJson: question.dataJson, scoring })) {
           gradedTopics.set(question.id, topicId);
         }
       }

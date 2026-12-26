@@ -172,6 +172,101 @@
     .ci-row--ok .ci-row__ico { color: var(--ou-accent-default); }
     .wf-sprite { display: none; }
   </style>
+<style>
+  /* Панель переключения состояний — образец эскиза редактора сценария (sim-scenario-editor.html):
+     разделы, номера карточек, «На рецензии / Приняты», поиск Ctrl+K, преамбула активного состояния. */
+.wf-nav {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  gap: var(--ou-space-2);
+  padding: var(--ou-space-2) var(--ou-space-4);
+  background: var(--ou-bg-elevated);
+  border-bottom: var(--wf-border-w) solid var(--ou-border-soft);
+  box-shadow: var(--ou-shadow-xs);
+}
+
+.wf-nav-title {
+  font: var(--ou-text-body-s);
+  font-weight: 600;
+  color: var(--ou-fg-muted);
+  margin-right: var(--ou-space-2);
+  white-space: nowrap;
+}
+
+.wf-nav button {
+  padding: var(--ou-space-1) var(--ou-space-3);
+  border: var(--wf-border-w) solid var(--ou-border-default);
+  border-radius: var(--ou-radius-s);
+  background: transparent;
+  color: var(--ou-fg-default);
+  font: var(--ou-text-body-s);
+  cursor: pointer;
+  transition: background 0.1s;
+}
+
+.wf-nav button:hover  { background: var(--ou-bg-hover); }
+.wf-nav button.active {
+  background: var(--ou-accent-default);
+  color: var(--ou-fg-on-accent);
+  border-color: var(--ou-accent-default);
+}
+
+.wf-nav-sep {
+  width: var(--wf-border-w); height: var(--ou-space-5);
+  background: var(--ou-border-soft);
+  margin: 0 var(--ou-space-2);
+}
+.wf-nav { position: fixed; top: 0; left: 0; right: 0; z-index: 9999; display: flex; align-items: center; gap: var(--ou-space-1); padding: var(--ou-space-1) var(--ou-space-4); background: var(--ou-bg-elevated); border-bottom: var(--wf-border-w) solid var(--ou-border-soft); box-shadow: var(--ou-shadow-xs); color: var(--ou-fg-default); flex-wrap: wrap; }
+.wf-nav-title { font: var(--ou-text-body-s); font-weight: 600; color: var(--ou-fg-muted); margin-left: var(--ou-space-1); white-space: nowrap; }
+.wf-nav { flex-direction: column; align-items: stretch; gap: var(--ou-space-1); }
+.wf-nav__row { display: flex; align-items: center; gap: var(--ou-space-1); flex-wrap: wrap; }
+.wf-nav__grow { flex: 1; }
+.wf-nav__states { padding-top: var(--ou-space-1); border-top: var(--wf-border-w) solid var(--ou-border-soft); }
+.wf-nav button.wf-nav-sec { border-color: transparent; font-weight: 600; }
+.wf-nav button.wf-nav-sec.active { background: transparent; color: var(--ou-accent-default); border-color: transparent; box-shadow: inset 0 calc(var(--wf-border-w) * -2) 0 var(--ou-accent-default); border-radius: 0; }
+.wf-nav-num { margin-right: var(--ou-space-1); font-variant-numeric: tabular-nums; font-weight: 600; }
+.wf-nav-step { margin-left: var(--ou-space-1); font: var(--ou-text-caption); color: var(--ou-fg-muted); }
+.wf-nav button.active .wf-nav-step { color: inherit; opacity: 0.8; }
+.wf-nav-found { display: none; color: var(--ou-fg-muted); }
+.wf-nav.is-searching .wf-nav-found { display: inline; }
+.wf-nav button.active .wf-nav-found { color: inherit; }
+.wf-nav-search { width: var(--wf-size-240); padding: var(--ou-space-1) var(--ou-space-2); border: var(--wf-border-w) solid var(--ou-border-soft); border-radius: var(--ou-radius-s); background: var(--ou-bg-page); color: var(--ou-fg-default); font: var(--ou-text-body-s); }
+.wf-nav-empty { font: var(--ou-text-body-s); color: var(--ou-fg-muted); }
+.wf-nav-cnt { margin-left: var(--ou-space-1); font: var(--ou-text-caption); font-weight: 400; color: var(--ou-fg-muted); font-variant-numeric: tabular-nums; }
+.wf-nav button.wf-nav-sec.active .wf-nav-cnt { color: inherit; opacity: 0.8; }
+.wf-nav-seg { display: inline-flex; gap: var(--ou-space-1); }
+.wf-nav-grp { flex-basis: 100%; font: var(--ou-text-caption); font-weight: 600; color: var(--ou-fg-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.wf-nav-grp[hidden] { display: none; }
+.wf-nav button[data-acc]:not(.active) { color: var(--ou-fg-muted); }
+.wf-nav-ok { display: inline-flex; margin-left: var(--ou-space-1); vertical-align: middle; color: var(--ou-success-default); }
+.wf-nav button.active .wf-nav-ok { color: inherit; }
+.wf-nav__pre { display: flex; align-items: flex-start; gap: var(--ou-space-4); padding: var(--ou-space-2) var(--ou-space-4); border-top: var(--wf-border-w) solid var(--ou-border-soft); background: var(--ou-bg-subtle); }
+.wf-nav__pre .wf-pre { flex: 1; min-width: 0; }
+.wf-nav__pre:not(:has(.wf-pre:not([hidden]))) { display: none; }
+.wf-pre__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ou-space-1) var(--ou-space-4); font: var(--ou-text-body-s); color: var(--ou-fg-muted); }
+.wf-pre__head b { color: var(--ou-fg-default); font-weight: 600; }
+.wf-pre__body { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--ou-space-1) var(--ou-space-4); margin: var(--ou-space-2) 0 0; font: var(--ou-text-body-s); }
+.wf-pre__body dt { color: var(--ou-fg-muted); }
+.wf-pre__body dd { margin: 0; color: var(--ou-fg-default); }
+.wf-pre code { font: var(--ou-text-mono-s); }
+.wf-nav.is-pre-folded .wf-pre__body { display: none; }
+.wf-pre__toggle { flex: none; }
+.wf-preamble { max-width: var(--wf-size-960); margin-bottom: var(--ou-space-8); }
+.wf-preamble h2 { font: var(--ou-text-heading-m); margin: 0 0 var(--ou-space-3); }
+.wf-preamble h3 { font: var(--ou-text-heading-s); margin: var(--ou-space-6) 0 var(--ou-space-1); }
+.wf-preamble p, .wf-preamble li { font: var(--ou-text-body-m); }
+.wf-pre--doc { padding: var(--ou-space-3) 0; border-bottom: var(--wf-border-w) solid var(--ou-border-soft); }
+.wf-pre__sec { color: var(--ou-fg-muted); margin: 0 0 var(--ou-space-2); }
+  .wf-nav, .wf-docs { --wf-border-w: thin; --wf-size-240: calc(var(--ou-space-6) * 10); --wf-size-960: calc(var(--ou-space-6) * 40); }
+  .wf-nav { position: fixed; top: 0; left: 0; right: 0; z-index: 9999; color: var(--ou-fg-default); }
+  .wf-state { display: none; }
+  .wf-state.active { display: block; }
+  .wf-docs ol { padding-left: var(--ou-space-6); }
+  .wf-docs { padding: var(--ou-space-6); padding-top: calc(var(--wf-nav-offset, var(--ou-space-12)) + var(--ou-space-6)); }
+</style>
 </head>
 <body class="ou ou--light ou--normal">
 
@@ -203,115 +298,42 @@
   <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol>  <symbol id="i-monitor-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15.033 9.44a.647.647 0 0 1 0 1.12l-4.065 2.352a.645.645 0 0 1-.968-.56V7.648a.645.645 0 0 1 .967-.56z"/><path d="M12 17v4"/><path d="M8 21h8"/><rect x="2" y="3" width="20" height="14" rx="2"/></symbol>
 </svg>
 
+<svg class="wf-nav-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden"><symbol id="i-circle-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></symbol></svg>
 <nav class="wf-nav" aria-label="Wireframe state switcher">
-  <button class="wf-btn active" type="button" onclick="showState(this,'s-sim-empty')">Вопрос: загрузка архива</button>
-  <button class="wf-btn" type="button" onclick="showState(this,'s-sim-loaded')">Вопрос: сценарий принят</button>
-  <button class="wf-btn" type="button" onclick="showState(this,'s-sim-errors')">Вопрос: ошибки импорта</button>
-  <span class="wf-nav-sep"></span>
-  <button class="wf-btn" type="button" onclick="showState(this,'s-sim-new')">Новый вопрос: редактор или архив</button>
-  <button class="wf-btn" type="button" onclick="showState(this,'s-sim-unpublished')">Вопрос: сценарий не опубликован</button>
-  <button class="wf-btn" type="button" onclick="showState(this,'s-sim-draft')">Вопрос: есть неопубликованные изменения</button>
-  <button class="wf-btn" type="button" onclick="showState(this,'s-sim-replace-draft')">Вопрос: замена архивом при черновике</button>
-  <span class="wf-nav-sep"></span>
-  <button class="wf-btn" type="button" onclick="showState(this,'s-sim-bank')">Банк: тема со сценариями</button>
-  <button class="wf-btn" type="button" onclick="showState(this,'s-sim-filters')">Банк: фильтр по типу</button>
-  <button class="wf-btn" type="button" onclick="showState(this,'s-sim-filtered')">Банк: только сценарии</button>
+<div class="wf-nav__row"><button type="button" class="wf-nav-sec active" title="Приняты 6 из 6" onclick="showSection(0)">Ящик вопроса<span class="wf-nav-cnt">6/6</span></button><button type="button" class="wf-nav-sec" title="Приняты 3 из 3" onclick="showSection(1)">Банк<span class="wf-nav-cnt">3/3</span></button>
+<span class="wf-nav__grow"></span><input class="wf-nav-search" type="search" placeholder="Найти состояние · Ctrl+K" aria-label="Найти состояние" oninput="searchStates(this.value)" />
+<span class="wf-nav-seg" role="group" aria-label="Показывать состояния"><button type="button" data-flt="review" onclick="setNavFilter('review')">На рецензии</button><button type="button" data-flt="accepted" onclick="setNavFilter('accepted')">Приняты</button><button type="button" data-flt="all" onclick="setNavFilter('all')">Все</button></span>
+<button type="button" onclick="showState(this,'docs')">Пояснения</button>
+<span class="wf-nav-sep"></span>
+<button type="button" onclick="toggleTheme(this)">Dark</button>
+<button type="button" onclick="toggleDensity(this)">Compact</button></div>
+<div class="wf-nav__row wf-nav__states"><span class="wf-nav-grp" data-sec="0" hidden>Приняты</span>
+<button type="button" class="active" data-sec="0" data-acc="1" data-name="1.1 новый вопрос: редактор или архив ящик вопроса s-sim-new" hidden onclick="showState(this,'s-sim-new')"><span class="wf-nav-found">Ящик вопроса · </span><span class="wf-nav-num">1.1</span>Новый вопрос: редактор или архив<span class="wf-nav-ok" title="Принято 2026-12-13"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button>
+<button type="button" data-sec="0" data-acc="1" data-name="1.2 сценарий не опубликован ящик вопроса s-sim-unpublished" hidden onclick="showState(this,'s-sim-unpublished')"><span class="wf-nav-found">Ящик вопроса · </span><span class="wf-nav-num">1.2</span>Сценарий не опубликован<span class="wf-nav-ok" title="Принято 2026-12-13"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button>
+<button type="button" data-sec="0" data-acc="1" data-name="1.3 сценарий принят ящик вопроса s-sim-loaded" hidden onclick="showState(this,'s-sim-loaded')"><span class="wf-nav-found">Ящик вопроса · </span><span class="wf-nav-num">1.3</span>Сценарий принят<span class="wf-nav-ok" title="Принято 2026-12-13"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button>
+<button type="button" data-sec="0" data-acc="1" data-name="1.4 есть неопубликованные изменения ящик вопроса s-sim-draft" hidden onclick="showState(this,'s-sim-draft')"><span class="wf-nav-found">Ящик вопроса · </span><span class="wf-nav-num">1.4</span>Есть неопубликованные изменения<span class="wf-nav-ok" title="Принято 2026-12-24"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button>
+<button type="button" data-sec="0" data-acc="1" data-name="1.5 замена архивом при черновике ящик вопроса s-sim-replace-draft" hidden onclick="showState(this,'s-sim-replace-draft')"><span class="wf-nav-found">Ящик вопроса · </span><span class="wf-nav-num">1.5</span>Замена архивом при черновике<span class="wf-nav-ok" title="Принято 2026-12-24"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button>
+<button type="button" data-sec="0" data-acc="1" data-name="1.6 архив не принят ящик вопроса s-sim-errors" hidden onclick="showState(this,'s-sim-errors')"><span class="wf-nav-found">Ящик вопроса · </span><span class="wf-nav-num">1.6</span>Архив не принят<span class="wf-nav-ok" title="Принято 2026-10-06"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button>
+<span class="wf-nav-grp" data-sec="1" hidden>Приняты</span>
+<button type="button" data-sec="1" data-acc="1" data-name="2.1 тема со сценариями банк s-sim-bank" hidden onclick="showState(this,'s-sim-bank')"><span class="wf-nav-found">Банк · </span><span class="wf-nav-num">2.1</span>Тема со сценариями<span class="wf-nav-ok" title="Принято 2026-10-06"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button>
+<button type="button" data-sec="1" data-acc="1" data-name="2.2 фильтр по типу банк s-sim-filters" hidden onclick="showState(this,'s-sim-filters')"><span class="wf-nav-found">Банк · </span><span class="wf-nav-num">2.2</span>Фильтр по типу<span class="wf-nav-ok" title="Принято 2026-10-06"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button>
+<button type="button" data-sec="1" data-acc="1" data-name="2.3 только сценарии банк s-sim-filtered" hidden onclick="showState(this,'s-sim-filtered')"><span class="wf-nav-found">Банк · </span><span class="wf-nav-num">2.3</span>Только сценарии<span class="wf-nav-ok" title="Принято 2026-10-06"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button><span class="wf-nav-empty" hidden>Нет состояний: в этом разделе или в поиске таких нет</span></div>
+<div class="wf-nav__pre"><div class="wf-pre" data-for="s-sim-new"><div class="wf-pre__head"><b>1.1 Новый вопрос: редактор или архив</b><span>Шаг пути 1 из 4: Создать вопрос «Сценарий»</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Начать сценарий: собрать его в редакторе с нуля или взять готовый архив.</dd><dt>Откуда</dt><dd>«Содержание» → тема → «Создать» → вопрос; автор выбрал тип «Сценарий». Сценария у вопроса ещё нет.</dd><dt>Что делает здесь</dt><dd>Заполняет тему и текст задания; кликает «Открыть в редакторе» или бросает архив на загрузчик. Клик проверяет и сохраняет вопрос, как «Сохранить», и открывает редактор в новой вкладке.</dd><dt>Куда дальше</dt><dd>Редактор сценария в новой вкладке (<code>/author/questions/:id/scenario</code>, пустой сценарий); <a href="?state=s-sim-loaded" onclick="showState(null,'s-sim-loaded');return false">1.3 Сценарий принят</a> — архив принят; <a href="?state=s-sim-errors" onclick="showState(null,'s-sim-errors');return false">1.6 Архив не принят</a> — архив не принят.</dd><dt>Основание</dt><dd>Э2, задача 0 (PLAN_sim_e2_window.md, Э2-17), согласовано 2026-12-13</dd></dl></div>
+<div class="wf-pre" data-for="s-sim-unpublished" hidden><div class="wf-pre__head"><b>1.2 Сценарий не опубликован</b><span>Шаг пути 2 из 4: Собрать или загрузить сценарий</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Показать, что у вопроса есть только черновик сценария и участник его пока не получит.</dd><dt>Откуда</dt><dd>Автор вернулся к вопросу, сценарий которого начат в редакторе и сохранён, но ни разу не опубликован; или сохранил вопрос без сценария.</dd><dt>Что делает здесь</dt><dd>Читает предупреждение; открывает редактор, чтобы закончить и опубликовать; или загружает архив — он заменит черновик при «Сохранить».</dd><dt>Куда дальше</dt><dd>Редактор в новой вкладке; <a href="?state=s-sim-loaded" onclick="showState(null,'s-sim-loaded');return false">1.3 Сценарий принят</a> после публикации — ящик перечитывает вопрос при возврате на вкладку; <a href="?state=s-sim-replace-draft" onclick="showState(null,'s-sim-replace-draft');return false">1.5 Замена архивом при черновике</a> — архив при черновике.</dd><dt>Основание</dt><dd>Э2, задача 0, согласовано 2026-12-13</dd></dl></div>
+<div class="wf-pre" data-for="s-sim-loaded" hidden><div class="wf-pre__head"><b>1.3 Сценарий принят</b><span>Шаг пути 3 из 4: Проверить и опубликовать</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Проверить сценарий вопроса и перейти к его правке.</dd><dt>Откуда</dt><dd>Автор открыл вопрос с опубликованным сценарием — загруженным архивом или опубликованным в редакторе; неопубликованных изменений нет.</dd><dt>Что делает здесь</dt><dd>Смотрит сводку; «Тестовый прогон» — плеер участника на весь экран по опубликованной версии; «Открыть в редакторе» — правка в новой вкладке; заменяет, скачивает или удаляет сценарий действиями карточки.</dd><dt>Куда дальше</dt><dd>Редактор в новой вкладке; прогон и обратно; <a href="?state=s-sim-errors" onclick="showState(null,'s-sim-errors');return false">1.6 Архив не принят</a> — замена архивом не удалась.</dd><dt>Основание</dt><dd>Э0, экран 1 (2026-10-06); строка кнопок — Э2, задача 0 (2026-12-13)</dd></dl></div>
+<div class="wf-pre" data-for="s-sim-draft" hidden><div class="wf-pre__head"><b>1.4 Есть неопубликованные изменения</b><span>Шаг пути 3 из 4: Проверить и опубликовать</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Не перепутать версию участников с правками, которые ещё в работе.</dd><dt>Откуда</dt><dd>Сценарий опубликован, а в редакторе после этого сохранён черновик — автором или соавтором.</dd><dt>Что делает здесь</dt><dd>Читает, когда и кем сохранён черновик и от какого времени версия участников; сводка и «Тестовый прогон» — по опубликованной версии; открывает редактор, чтобы продолжить или опубликовать.</dd><dt>Куда дальше</dt><dd>Редактор в новой вкладке; <a href="?state=s-sim-replace-draft" onclick="showState(null,'s-sim-replace-draft');return false">1.5 Замена архивом при черновике</a> — «Заменить архив» или «Удалить сценарий».</dd><dt>Основание</dt><dd>Э2, задача 0, согласовано 2026-12-13; строка о черновике переписана и принята 2026-12-24</dd></dl></div>
+<div class="wf-pre" data-for="s-sim-replace-draft" hidden><div class="wf-pre__head"><b>1.5 Замена архивом при черновике</b><span>Шаг пути 2 из 4: Собрать или загрузить сценарий</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Не потерять черновик редактора молча, загрузив архив поверх.</dd><dt>Откуда</dt><dd><a href="?state=s-sim-draft" onclick="showState(null,'s-sim-draft');return false">1.4 Есть неопубликованные изменения</a> или <a href="?state=s-sim-unpublished" onclick="showState(null,'s-sim-unpublished');return false">1.2 Сценарий не опубликован</a> с черновиком: автор выбрал архив для замены сценария.</dd><dt>Что делает здесь</dt><dd>Подтверждает «Заменить» — архив станет сценарием вопроса, черновик удалится при «Сохранить»; или «Отмена». То же окно с заголовком «Удалить сценарий?» — у удаления при черновике.</dd><dt>Куда дальше</dt><dd>«Заменить» — <a href="?state=s-sim-loaded" onclick="showState(null,'s-sim-loaded');return false">1.3 Сценарий принят</a> с новым сценарием или <a href="?state=s-sim-errors" onclick="showState(null,'s-sim-errors');return false">1.6 Архив не принят</a>; «Отмена» и × — обратно в <a href="?state=s-sim-draft" onclick="showState(null,'s-sim-draft');return false">1.4 Есть неопубликованные изменения</a>.</dd><dt>Основание</dt><dd>Э2, задача 0, согласовано 2026-12-13; строка о черновике под окном — как в 1.4, принята 2026-12-24</dd></dl></div>
+<div class="wf-pre" data-for="s-sim-errors" hidden><div class="wf-pre__head"><b>1.6 Архив не принят</b><span>Шаг пути 2 из 4: Собрать или загрузить сценарий</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Понять, почему архив не принят, и что исправить.</dd><dt>Откуда</dt><dd>Автор загрузил архив на загрузчик (<a href="?state=s-sim-new" onclick="showState(null,'s-sim-new');return false">1.1 Новый вопрос: редактор или архив</a>, <a href="?state=s-sim-unpublished" onclick="showState(null,'s-sim-unpublished');return false">1.2 Сценарий не опубликован</a>) или заменил сценарий архивом (<a href="?state=s-sim-loaded" onclick="showState(null,'s-sim-loaded');return false">1.3 Сценарий принят</a>).</dd><dt>Что делает здесь</dt><dd>Читает ошибки и предупреждения; заменяет архив другим или удаляет его.</dd><dt>Куда дальше</dt><dd><a href="?state=s-sim-loaded" onclick="showState(null,'s-sim-loaded');return false">1.3 Сценарий принят</a> — исправленный архив принят; загрузчик — архив удалён.</dd><dt>Основание</dt><dd>Э0, экран 1; проверки контракта — exchange-format.md, раздел 6</dd></dl></div>
+<div class="wf-pre" data-for="s-sim-bank" hidden><div class="wf-pre__head"><b>2.1 Тема со сценариями</b><span>Шаг пути 4 из 4: Найти сценарии в банке</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Увидеть, какие вопросы темы — сценарии.</dd><dt>Откуда</dt><dd>«Содержание» → «Темы и вопросы», раскрыта тема «Работа в СЭД».</dd><dt>Что делает здесь</dt><dd>Отличает вопросы-сценарии по пиктограмме monitor-play в начале строки; открывает вопрос кликом.</dd><dt>Куда дальше</dt><dd><a href="?state=s-sim-loaded" onclick="showState(null,'s-sim-loaded');return false">1.3 Сценарий принят</a> — ящик вопроса; <a href="?state=s-sim-filters" onclick="showState(null,'s-sim-filters');return false">2.2 Фильтр по типу</a> — «Фильтры».</dd><dt>Основание</dt><dd>Э0, экран 1; основа — approved/content-bank-explorer.html</dd></dl></div>
+<div class="wf-pre" data-for="s-sim-filters" hidden><div class="wf-pre__head"><b>2.2 Фильтр по типу</b><span>Шаг пути 4 из 4: Найти сценарии в банке</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Отобрать в банке только сценарии.</dd><dt>Откуда</dt><dd><a href="?state=s-sim-bank" onclick="showState(null,'s-sim-bank');return false">2.1 Тема со сценариями</a> → «Фильтры».</dd><dt>Что делает здесь</dt><dd>Отмечает «Сценарий» в фасете «Тип вопроса»; «Применить» применяет отбор, «Сбросить» очищает черновик фильтра.</dd><dt>Куда дальше</dt><dd><a href="?state=s-sim-filtered" onclick="showState(null,'s-sim-filtered');return false">2.3 Только сценарии</a> — «Применить»; клик вне панели закрывает её без применения.</dd><dt>Основание</dt><dd>Э0, экран 1; фасеты — PRD-70 FR-71</dd></dl></div>
+<div class="wf-pre" data-for="s-sim-filtered" hidden><div class="wf-pre__head"><b>2.3 Только сценарии</b><span>Шаг пути 4 из 4: Найти сценарии в банке</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Увидеть все сценарии банка и в каких темах они лежат.</dd><dt>Откуда</dt><dd><a href="?state=s-sim-filters" onclick="showState(null,'s-sim-filters');return false">2.2 Фильтр по типу</a> → «Применить».</dd><dt>Что делает здесь</dt><dd>Читает строку отбора; снимает условие на чипе или «Сбросить фильтры»; открывает сценарий кликом.</dd><dt>Куда дальше</dt><dd><a href="?state=s-sim-loaded" onclick="showState(null,'s-sim-loaded');return false">1.3 Сценарий принят</a> — ящик вопроса; <a href="?state=s-sim-bank" onclick="showState(null,'s-sim-bank');return false">2.1 Тема со сценариями</a> — фильтр снят.</dd><dt>Основание</dt><dd>Э0, экран 1</dd></dl></div><button type="button" class="wf-pre__toggle" onclick="togglePre(this)">Свернуть контекст</button></div>
 </nav>
 
-<!-- ════ s-sim-empty: вопрос «Сценарий» (дельта к s-q-drawer) ════ -->
-<div class="wf-state active" id="s-sim-empty">
-  <div class="ou-drawer-root" role="dialog" aria-modal="true" aria-labelledby="s-sim-empty-qd-title">
-    <div class="ou-drawer__backdrop"></div>
-    <aside class="ou-drawer ou-drawer--wide ou-drawer--right">
-      <header class="ou-drawer__head">
-        <div class="ou-drawer__head-text"><h1 id="s-sim-empty-qd-title" class="ou-drawer__title">Вопрос</h1><p class="ou-drawer__desc">Тема: Работа в СЭД</p></div>
-        <button type="button" class="ou-drawer__close" aria-label="Закрыть" onclick="showState(null,'s-sim-bank')"><svg width="16" height="16"><use href="#i-x"/></svg></button>
-      </header>
-      <div class="ou-drawer__body" tabindex="0">
-        <div class="qd-stack">
-          <!-- Тема — тот же одиночный выбор, что и был, плюс поиск: банк держит сотни
-               тем, и находить нужную глазами в плоском списке долго. Список фильтруется
-               по ПОДСТРОКЕ названия, совпадение подсвечивается; пустой запрос показывает
-               все темы, то есть поле работает и как обычный выпадающий список. Значение —
-               обычный текст (ни чипов, ни отметок-квадратов: тема у вопроса одна),
-               крестик сбрасывает выбор. Показано открытое состояние: меню лежит поверх
-               следующего поля, как и в жизни. -->
-          <div class="ou-select ou-field--m ou-field--full">
-            <label class="ou-field__lbl" for="s-sim-empty-qd-topic">Тема</label>
-            <div class="ou-select__control">
-              <button type="button" class="ou-field__box ou-select__trigger ou-select__trigger--clearable" id="s-sim-empty-qd-topic" aria-haspopup="listbox" aria-expanded="true">
-                <span class="ou-select__value">Работа в СЭД</span>
-                <svg class="ou-select__chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-              </button>
-              <button type="button" class="ou-select__clear" aria-label="Очистить тему"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
-            </div>
-          </div>
-          <div class="ou-formfield">
-            <label class="ou-formfield__lbl" for="s-sim-empty-qd-type">Тип вопроса</label>
-            <select class="ou-select ou-field--m" id="s-sim-empty-qd-type">
-              <option>Один ответ</option>
-              <option>Несколько ответов</option>
-              <option>Соответствие</option>
-              <option>Ранжирование</option>
-              <option>Шкала</option>
-              <option>Распределение баллов</option>
-              <option>Короткий ответ</option>
-              <option>Пропуски</option>
-              <option>Развёрнутый ответ</option>
-              <option selected>Сценарий</option>
-            </select>
-          </div>
-          <div class="ou-formfield">
-            <label class="ou-formfield__lbl" for="s-sim-empty-qd-prompt">Текст задания</label>
-            <div class="ou-textarea ou-textarea--m ou-textarea--full"><div class="ou-textarea__box"><textarea class="ou-textarea__input" id="s-sim-empty-qd-prompt" rows="3">Зарегистрируйте входящее письмо от ООО «Ромашка» с номером ВХ-1183 и темой «Запрос коммерческого предложения», исполнитель — Петрова.</textarea></div></div>
-          </div>
-          <div class="ou-formfield">
-            <span class="ou-formfield__lbl">Сценарий</span>
-            <div class="ou-uploader" role="button" tabindex="0" aria-label="Загрузить архив сценария">
-              <span class="ou-uploader__icon"><svg width="24" height="24"><use href="#i-upload"/></svg></span>
-              <span class="ou-uploader__title">Перетащите архив сценария</span>
-              <span class="ou-uploader__sub">.scenario.zip · scenario.json и изображения media/ · до 40 МБ</span>
-              <span class="ou-uploader__cta" aria-hidden="true">Выбрать файл</span>
-            </div>
-          </div>
-          <div class="ou-formfield">
-            <span class="ou-formfield__lbl">Сложность</span>
-            <div class="qd-diffrow">
-              <label class="ou-switch-field qd-diffrow__sw"><span class="ou-switch ou-switch--m"><input type="checkbox" onchange="this.closest('.ou-formfield').classList.toggle('is-na', this.checked)" /><span class="ou-switch__track"></span><span class="ou-switch__thumb"></span></span><span class="ou-switch-field__text"><span class="ou-switch-field__label">Не задано</span></span></label>
-              <div class="ou-slider ou-slider--h" aria-label="Сложность">
-                <div class="ou-slider__rail">
-                  <div class="ou-slider__fill" style="left:0%;right:60%"></div>
-                  <div class="ou-slider__marks"><span class="ou-slider__mark" style="left:0%"></span><span class="ou-slider__mark-lbl" style="left:0%">0</span><span class="ou-slider__mark" style="left:50%"></span><span class="ou-slider__mark-lbl" style="left:50%">50</span><span class="ou-slider__mark" style="left:100%"></span><span class="ou-slider__mark-lbl" style="left:100%">100</span></div>
-                  <div role="slider" tabindex="0" class="ou-slider__thumb" style="left:40%" aria-valuemin="0" aria-valuemax="100" aria-valuenow="40" aria-label="Сложность"></div>
-                </div>
-              </div>
-              <div class="ou-field ou-field--m qd-diffrow__num"><div class="ou-field__box"><input class="ou-field__input" type="number" min="0" max="100" value="40" aria-label="Сложность (число)" /></div></div>
-            </div>
-            <span class="qd-hint">0 — очень легко, 100 — очень сложно</span>
-          </div>
-          <div class="ou-formfield">
-            <span class="ou-formfield__lbl">Теги (подтемы)</span>
-            <div class="ou-field ou-field--m">
-              <div class="ou-field__box wf-tags-box">
-                <span class="ou-chip ou-chip--removable ou-chip--s"><button type="button" class="ou-chip__action">регистрация</button><button type="button" class="ou-chip__close" aria-label="Удалить тег регистрация"><svg width="10" height="10"><use href="#i-x"/></svg></button></span>
-                <span class="ou-chip ou-chip--removable ou-chip--s"><button type="button" class="ou-chip__action">справочники</button><button type="button" class="ou-chip__close" aria-label="Удалить тег справочники"><svg width="10" height="10"><use href="#i-x"/></svg></button></span>
-                <input class="wf-tags-input" type="text" placeholder="Добавить тег…" aria-label="Добавить тег" />
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-      <footer class="ou-drawer__foot">
-        <span class="qd-spacer"></span>
-        <button type="button" class="ou-btn ou-btn--ghost ou-btn--m" onclick="showState(null,'s-sim-bank')">Отмена</button>
-        <button type="button" class="ou-btn ou-btn--primary ou-btn--m">Сохранить</button>
-      </footer>
-    </aside>
-  </div>
-</div>
+
 
 <!-- ════ s-sim-new: новый вопрос «Сценарий» — редактор или архив (Э2, задача 0) ════ -->
-<div class="wf-state" id="s-sim-new">
+<!-- 1.1 Новый вопрос: редактор или архив -->
+<div id="wf-s-sim-new" class="wf-state active">
   <div class="ou-drawer-root" role="dialog" aria-modal="true" aria-labelledby="s-sim-new-qd-title">
     <div class="ou-drawer__backdrop"></div>
     <aside class="ou-drawer ou-drawer--wide ou-drawer--right">
@@ -360,7 +382,7 @@
           <div class="ou-formfield">
             <span class="ou-formfield__lbl">Сценарий</span>
             <div class="qd-stack qd-stack--tight">
-              <div><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-pencil"/></svg> Открыть редактор сценария</button></div>
+              <div><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-pencil"/></svg> Открыть в редакторе</button></div>
               <span class="qd-hint">Вопрос сохранится, и редактор откроется в новой вкладке. Или загрузите готовый архив:</span>
               <div class="ou-uploader" role="button" tabindex="0" aria-label="Загрузить архив сценария">
               <span class="ou-uploader__icon"><svg width="24" height="24"><use href="#i-upload"/></svg></span>
@@ -407,7 +429,8 @@
 </div>
 
 <!-- ════ s-sim-unpublished: вопрос сохранён, сценарий не опубликован (Э2, задача 0) ════ -->
-<div class="wf-state" id="s-sim-unpublished">
+<!-- 1.2 Сценарий не опубликован -->
+<div id="wf-s-sim-unpublished" class="wf-state">
   <div class="ou-drawer-root" role="dialog" aria-modal="true" aria-labelledby="s-sim-unpublished-qd-title">
     <div class="ou-drawer__backdrop"></div>
     <aside class="ou-drawer ou-drawer--wide ou-drawer--right">
@@ -457,7 +480,7 @@
             <span class="ou-formfield__lbl">Сценарий</span>
             <div class="qd-stack qd-stack--tight">
               <div class="ou-banner ou-banner--subtle ou-banner--warning" role="status"><span class="ou-banner__ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span><div class="ou-banner__body"><div class="ou-banner__title">Сценарий ещё не опубликован</div><div class="ou-banner__desc">Черновик сохранён 13.12 в 14:30. Пока сценарий не опубликован в редакторе, участник вместо задания увидит «Задание недоступно».</div></div></div>
-              <div><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-pencil"/></svg> Открыть редактор сценария</button></div>
+              <div><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-pencil"/></svg> Открыть в редакторе</button></div>
               <span class="qd-hint">Или загрузите готовый архив — он заменит черновик:</span>
               <div class="ou-uploader" role="button" tabindex="0" aria-label="Загрузить архив сценария">
               <span class="ou-uploader__icon"><svg width="24" height="24"><use href="#i-upload"/></svg></span>
@@ -504,7 +527,8 @@
 </div>
 
 <!-- ════ s-sim-loaded: вопрос «Сценарий» (дельта к s-q-drawer) ════ -->
-<div class="wf-state" id="s-sim-loaded">
+<!-- 1.3 Сценарий принят -->
+<div id="wf-s-sim-loaded" class="wf-state">
   <div class="ou-drawer-root" role="dialog" aria-modal="true" aria-labelledby="s-sim-loaded-qd-title">
     <div class="ou-drawer__backdrop"></div>
     <aside class="ou-drawer ou-drawer--wide ou-drawer--right">
@@ -562,7 +586,7 @@
               <div class="ou-file__actions">
                 <button type="button" class="ou-file__btn" aria-label="Заменить архив"><svg width="16" height="16"><use href="#i-upload"/></svg></button>
                 <button type="button" class="ou-file__btn" aria-label="Скачать архив"><svg width="16" height="16"><use href="#i-download"/></svg></button>
-                <button type="button" class="ou-file__btn ou-file__btn--danger" aria-label="Удалить архив"><svg width="16" height="16"><use href="#i-trash"/></svg></button>
+                <button type="button" class="ou-file__btn ou-file__btn--danger" aria-label="Удалить сценарий"><svg width="16" height="16"><use href="#i-trash"/></svg></button>
               </div>
             </div>
               <div class="ou-tag-group">
@@ -573,7 +597,7 @@
                 <span class="ou-tag ou-tag--neutral ou-tag--s">цель: 4 проверки</span>
                 <span class="ou-tag ou-tag--neutral ou-tag--s">лимит 5:00</span>
               </div>
-              <div class="qd-addrow ou-stack ou-stack--row ou-stack--wrap ou-stack--ai-center ou-stack--gap-2"><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-pencil"/></svg> Открыть редактор сценария</button><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-play"/></svg> Тестовый прогон</button></div>
+              <div class="qd-addrow ou-stack ou-stack--row ou-stack--wrap ou-stack--ai-center ou-stack--gap-2"><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-pencil"/></svg> Открыть в редакторе</button><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-play"/></svg> Тестовый прогон</button></div>
             </div>
           </div>
           <div class="ou-formfield">
@@ -613,7 +637,8 @@
 </div>
 
 <!-- ════ s-sim-draft: опубликован, есть неопубликованный черновик (Э2, задача 0) ════ -->
-<div class="wf-state" id="s-sim-draft">
+<!-- 1.4 Есть неопубликованные изменения -->
+<div id="wf-s-sim-draft" class="wf-state">
   <div class="ou-drawer-root" role="dialog" aria-modal="true" aria-labelledby="s-sim-draft-qd-title">
     <div class="ou-drawer__backdrop"></div>
     <aside class="ou-drawer ou-drawer--wide ou-drawer--right">
@@ -671,10 +696,10 @@
               <div class="ou-file__actions">
                 <button type="button" class="ou-file__btn" aria-label="Заменить архив" onclick="showState(null,'s-sim-replace-draft')"><svg width="16" height="16"><use href="#i-upload"/></svg></button>
                 <button type="button" class="ou-file__btn" aria-label="Скачать архив"><svg width="16" height="16"><use href="#i-download"/></svg></button>
-                <button type="button" class="ou-file__btn ou-file__btn--danger" aria-label="Удалить архив"><svg width="16" height="16"><use href="#i-trash"/></svg></button>
+                <button type="button" class="ou-file__btn ou-file__btn--danger" aria-label="Удалить сценарий"><svg width="16" height="16"><use href="#i-trash"/></svg></button>
               </div>
             </div>
-              <div class="ou-banner ou-banner--subtle ou-banner--info" role="status"><span class="ou-banner__ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></span><div class="ou-banner__body"><div class="ou-banner__title">Есть неопубликованные изменения</div><div class="ou-banner__desc">Черновик сохранила Иванова А. В. 13.12 в 14:30. Участники получают версию от 12.12, 14:05 — её показывают сводка и «Тестовый прогон».</div></div></div>
+              <div class="ou-banner ou-banner--subtle ou-banner--info" role="status"><span class="ou-banner__ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></span><div class="ou-banner__body"><div class="ou-banner__title">Есть неопубликованные изменения</div><div class="ou-banner__desc">Черновик сохранён 13.12 в 14:30, автор — Иванова А. В. Участники получают версию от 12.12, 14:05 — её показывают сводка и «Тестовый прогон».</div></div></div>
               <div class="ou-tag-group">
                 <span class="ou-tag ou-tag--neutral ou-tag--s">11 сцен</span>
                 <span class="ou-tag ou-tag--neutral ou-tag--s">12 изображений</span>
@@ -683,7 +708,7 @@
                 <span class="ou-tag ou-tag--neutral ou-tag--s">цель: 4 проверки</span>
                 <span class="ou-tag ou-tag--neutral ou-tag--s">лимит 5:00</span>
               </div>
-              <div class="qd-addrow ou-stack ou-stack--row ou-stack--wrap ou-stack--ai-center ou-stack--gap-2"><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-pencil"/></svg> Открыть редактор сценария</button><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-play"/></svg> Тестовый прогон</button></div>
+              <div class="qd-addrow ou-stack ou-stack--row ou-stack--wrap ou-stack--ai-center ou-stack--gap-2"><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-pencil"/></svg> Открыть в редакторе</button><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-play"/></svg> Тестовый прогон</button></div>
             </div>
           </div>
           <div class="ou-formfield">
@@ -723,7 +748,8 @@
 </div>
 
 <!-- ════ s-sim-replace-draft: замена архивом при черновике (Э2, задача 0) ════ -->
-<div class="wf-state" id="s-sim-replace-draft">
+<!-- 1.5 Замена архивом при черновике -->
+<div id="wf-s-sim-replace-draft" class="wf-state">
   <div class="ou-drawer-root" role="dialog" aria-modal="true" aria-labelledby="s-sim-replace-draft-qd-title">
     <div class="ou-drawer__backdrop"></div>
     <aside class="ou-drawer ou-drawer--wide ou-drawer--right">
@@ -781,10 +807,10 @@
               <div class="ou-file__actions">
                 <button type="button" class="ou-file__btn" aria-label="Заменить архив"><svg width="16" height="16"><use href="#i-upload"/></svg></button>
                 <button type="button" class="ou-file__btn" aria-label="Скачать архив"><svg width="16" height="16"><use href="#i-download"/></svg></button>
-                <button type="button" class="ou-file__btn ou-file__btn--danger" aria-label="Удалить архив"><svg width="16" height="16"><use href="#i-trash"/></svg></button>
+                <button type="button" class="ou-file__btn ou-file__btn--danger" aria-label="Удалить сценарий"><svg width="16" height="16"><use href="#i-trash"/></svg></button>
               </div>
             </div>
-              <div class="ou-banner ou-banner--subtle ou-banner--info" role="status"><span class="ou-banner__ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></span><div class="ou-banner__body"><div class="ou-banner__title">Есть неопубликованные изменения</div><div class="ou-banner__desc">Черновик сохранила Иванова А. В. 13.12 в 14:30. Участники получают версию от 12.12, 14:05 — её показывают сводка и «Тестовый прогон».</div></div></div>
+              <div class="ou-banner ou-banner--subtle ou-banner--info" role="status"><span class="ou-banner__ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></span><div class="ou-banner__body"><div class="ou-banner__title">Есть неопубликованные изменения</div><div class="ou-banner__desc">Черновик сохранён 13.12 в 14:30, автор — Иванова А. В. Участники получают версию от 12.12, 14:05 — её показывают сводка и «Тестовый прогон».</div></div></div>
               <div class="ou-tag-group">
                 <span class="ou-tag ou-tag--neutral ou-tag--s">11 сцен</span>
                 <span class="ou-tag ou-tag--neutral ou-tag--s">12 изображений</span>
@@ -793,7 +819,7 @@
                 <span class="ou-tag ou-tag--neutral ou-tag--s">цель: 4 проверки</span>
                 <span class="ou-tag ou-tag--neutral ou-tag--s">лимит 5:00</span>
               </div>
-              <div class="qd-addrow ou-stack ou-stack--row ou-stack--wrap ou-stack--ai-center ou-stack--gap-2"><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-pencil"/></svg> Открыть редактор сценария</button><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-play"/></svg> Тестовый прогон</button></div>
+              <div class="qd-addrow ou-stack ou-stack--row ou-stack--wrap ou-stack--ai-center ou-stack--gap-2"><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-pencil"/></svg> Открыть в редакторе</button><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><svg width="14" height="14"><use href="#i-play"/></svg> Тестовый прогон</button></div>
             </div>
           </div>
           <div class="ou-formfield">
@@ -836,7 +862,8 @@
 </div>
 
 <!-- ════ s-sim-errors: вопрос «Сценарий» (дельта к s-q-drawer) ════ -->
-<div class="wf-state" id="s-sim-errors">
+<!-- 1.6 Архив не принят -->
+<div id="wf-s-sim-errors" class="wf-state">
   <div class="ou-drawer-root" role="dialog" aria-modal="true" aria-labelledby="s-sim-errors-qd-title">
     <div class="ou-drawer__backdrop"></div>
     <aside class="ou-drawer ou-drawer--wide ou-drawer--right">
@@ -954,15 +981,16 @@
 </div>
 
 <!-- ════ s-sim-bank: тема — банк сценариев (дельта к s-default) ════ -->
-<div class="wf-state" id="s-sim-bank">
+<!-- 2.1 Тема со сценариями -->
+<div id="wf-s-sim-bank" class="wf-state">
   <div class="cb-wrap">
     <div class="cb-toolbar"><span class="cb-title">Темы и вопросы</span></div>
     <div class="cb-toolbar">
       <div class="cb-search"><div class="ou-field ou-field--m"><div class="ou-field__box"><span class="ou-field__icon"><svg width="16" height="16"><use href="#i-search"/></svg></span><input class="ou-field__input" type="text" placeholder="Поиск по темам и вопросам — фильтрует дерево…" aria-label="Поиск по темам и вопросам" /></div></div></div>
       <button type="button" class="ou-btn ou-btn--secondary ou-btn--m" onclick="showState(null,'s-sim-filters')"><svg width="16" height="16"><use href="#i-filter"/></svg> Фильтры</button>
       <span class="cb-spacer"></span>
-      <button type="button" class="ou-btn ou-btn--ghost ou-btn--m"><svg width="16" height="16"><use href="#i-expand-all"/></svg> Развернуть всё</button>
-      <button type="button" class="ou-btn ou-btn--ghost ou-btn--m"><svg width="16" height="16"><use href="#i-collapse-all"/></svg> Свернуть всё</button>
+      <button type="button" class="ou-btn ou-btn--ghost ou-btn--m"><svg width="16" height="16"><use href="#i-expand-all"/></svg> Развернуть все</button>
+      <button type="button" class="ou-btn ou-btn--ghost ou-btn--m"><svg width="16" height="16"><use href="#i-collapse-all"/></svg> Свернуть все</button>
     </div>
     <div class="cb-tree" aria-label="Папки, темы и вопросы">
       <div class="cb-thead"><div>Название</div><div>Сложность</div><div>Вопросов</div><div></div></div>
@@ -1033,15 +1061,16 @@
 </div>
 
 <!-- ════ s-sim-filters: тип «Сценарий» в панели фасетов (дельта к s-filters) ════ -->
-<div class="wf-state" id="s-sim-filters">
+<!-- 2.2 Фильтр по типу -->
+<div id="wf-s-sim-filters" class="wf-state">
   <div class="cb-wrap">
     <div class="cb-toolbar"><span class="cb-title">Темы и вопросы</span></div>
     <div class="cb-toolbar">
       <div class="cb-search"><div class="ou-field ou-field--m"><div class="ou-field__box"><span class="ou-field__icon"><svg width="16" height="16"><use href="#i-search"/></svg></span><input class="ou-field__input" type="text" placeholder="Поиск по темам и вопросам — фильтрует дерево…" aria-label="Поиск по темам и вопросам" /></div></div></div>
       <button type="button" class="ou-btn ou-btn--primary ou-btn--m" onclick="showState(null,'s-sim-bank')"><svg width="16" height="16"><use href="#i-filter"/></svg> Фильтры <span class="ou-tag ou-tag--neutral ou-tag--s">1</span></button>
       <span class="cb-spacer"></span>
-      <button type="button" class="ou-btn ou-btn--ghost ou-btn--m"><svg width="16" height="16"><use href="#i-expand-all"/></svg> Развернуть всё</button>
-      <button type="button" class="ou-btn ou-btn--ghost ou-btn--m"><svg width="16" height="16"><use href="#i-collapse-all"/></svg> Свернуть всё</button>
+      <button type="button" class="ou-btn ou-btn--ghost ou-btn--m"><svg width="16" height="16"><use href="#i-expand-all"/></svg> Развернуть все</button>
+      <button type="button" class="ou-btn ou-btn--ghost ou-btn--m"><svg width="16" height="16"><use href="#i-collapse-all"/></svg> Свернуть все</button>
     </div>
     <div class="cb-tree" aria-label="Папки, темы и вопросы">
       <div class="cb-thead"><div>Название</div><div>Сложность</div><div>Вопросов</div><div></div></div>
@@ -1118,6 +1147,9 @@
             <label class="ou-check"><input class="ou-check__input" type="checkbox"><span class="ou-check__box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></span><span class="ou-check__text"><span class="ou-check__lbl">Ранжирование</span></span></label>
             <label class="ou-check"><input class="ou-check__input" type="checkbox"><span class="ou-check__box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></span><span class="ou-check__text"><span class="ou-check__lbl">Шкала</span></span></label>
             <label class="ou-check"><input class="ou-check__input" type="checkbox"><span class="ou-check__box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></span><span class="ou-check__text"><span class="ou-check__lbl">Распределение баллов</span></span></label>
+            <label class="ou-check"><input class="ou-check__input" type="checkbox"><span class="ou-check__box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></span><span class="ou-check__text"><span class="ou-check__lbl">Короткий ответ</span></span></label>
+            <label class="ou-check"><input class="ou-check__input" type="checkbox"><span class="ou-check__box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></span><span class="ou-check__text"><span class="ou-check__lbl">Пропуски</span></span></label>
+            <label class="ou-check"><input class="ou-check__input" type="checkbox"><span class="ou-check__box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></span><span class="ou-check__text"><span class="ou-check__lbl">Развёрнутый ответ</span></span></label>
             <label class="ou-check"><input class="ou-check__input" type="checkbox" checked><span class="ou-check__box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></span><span class="ou-check__text"><span class="ou-check__lbl">Сценарий</span></span></label>
           </div>
         </div>
@@ -1160,7 +1192,7 @@
           </div>
         </div>
         <div class="cb-facet">
-          <span class="cb-facet__lbl">Автор</span>
+          <span class="cb-facet__lbl">Владелец</span>
           <select class="ou-select ou-field--m" aria-label="Автор"><option selected>Любой</option><option>Иванов И.</option><option>Петрова А.</option></select>
         </div>
         <div class="cb-facet cb-facet--wide">
@@ -1174,7 +1206,7 @@
         </div>
       </div>
       <div class="cb-filterpop__foot">
-        <button type="button" class="ou-btn ou-btn--ghost ou-btn--m">Сбросить всё</button>
+        <button type="button" class="ou-btn ou-btn--ghost ou-btn--m">Сбросить</button>
         <span class="qd-spacer"></span>
         <button type="button" class="ou-btn ou-btn--primary ou-btn--m" onclick="showState(null,'s-sim-filtered')">Применить</button>
       </div>
@@ -1184,19 +1216,20 @@
 </div>
 
 <!-- ════ s-sim-filtered: фильтр «Тип: Сценарий» (дельта к s-filtered) ════ -->
-<div class="wf-state" id="s-sim-filtered">
+<!-- 2.3 Только сценарии -->
+<div id="wf-s-sim-filtered" class="wf-state">
   <div class="cb-wrap">
     <div class="cb-toolbar"><span class="cb-title">Темы и вопросы</span></div>
     <div class="cb-toolbar">
       <div class="cb-search"><div class="ou-field ou-field--m"><div class="ou-field__box"><span class="ou-field__icon"><svg width="16" height="16"><use href="#i-search"/></svg></span><input class="ou-field__input" type="text" placeholder="Поиск по темам и вопросам — фильтрует дерево…" aria-label="Поиск по темам и вопросам" /></div></div></div>
       <button type="button" class="ou-btn ou-btn--secondary ou-btn--m" onclick="showState(null,'s-sim-filters')"><svg width="16" height="16"><use href="#i-filter"/></svg> Фильтры <span class="ou-tag ou-tag--neutral ou-tag--s">1</span></button>
       <span class="cb-spacer"></span>
-      <button type="button" class="ou-btn ou-btn--ghost ou-btn--m"><svg width="16" height="16"><use href="#i-expand-all"/></svg> Развернуть всё</button>
-      <button type="button" class="ou-btn ou-btn--ghost ou-btn--m"><svg width="16" height="16"><use href="#i-collapse-all"/></svg> Свернуть всё</button>
+      <button type="button" class="ou-btn ou-btn--ghost ou-btn--m"><svg width="16" height="16"><use href="#i-expand-all"/></svg> Развернуть все</button>
+      <button type="button" class="ou-btn ou-btn--ghost ou-btn--m"><svg width="16" height="16"><use href="#i-collapse-all"/></svg> Свернуть все</button>
     </div>
     <div class="cb-chips">
       <span class="ou-chip ou-chip--removable ou-chip--s"><button type="button" class="ou-chip__action">Тип: Сценарий</button><button type="button" class="ou-chip__close" aria-label="Убрать условие: Тип Сценарий"><svg width="10" height="10"><use href="#i-x"/></svg></button></span>
-      <button type="button" class="ou-btn ou-btn--ghost ou-btn--s">Очистить всё</button>
+      <button type="button" class="ou-btn ou-btn--ghost ou-btn--s">Сбросить фильтры</button>
     </div>
     <div class="cb-filternote">Показано 7 совпадений в 2 темах · дерево автоматически раскрыто</div>
     <div class="cb-tree" aria-label="Папки, темы и вопросы">
@@ -1264,40 +1297,27 @@
   </div>
   <div class="fab-wrap"><button class="ou-fab" type="button" aria-label="Создать" aria-expanded="false"><svg width="24" height="24" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
 </div>
-
-<section class="wf-notes">
-  <h3 class="wf-notes-title">Вход в редактор сценария — Э2, задача 0, согласовано владельцем 2026-12-13</h3>
-  <p>Путь автора: «Содержание» → тема → вопрос типа «Сценарий» → ящик вопроса → «Открыть редактор сценария» (новая вкладка) → правка, «Сохранить», «Опубликовать» → возврат на вкладку ящика, который перечитывает вопрос. Опубликованная версия — то, что видят тесты; черновик — только редактор и ящик. План: <code>docs/plans/PLAN_sim_e2_window.md</code>, Э2-17.</p>
-  <table>
-    <thead><tr><th>Состояние</th><th>Задача и откуда пришёл</th><th>Действия и куда дальше</th></tr></thead>
-    <tbody>
-      <tr><td><a href="?state=s-sim-new"><code>s-sim-new</code></a> — Новый вопрос: редактор или архив</td><td><b>Задача экрана.</b> Начать сценарий: собрать его в редакторе с нуля или взять готовый архив.<br><b>Откуда пришёл.</b> Автор в «Содержании» создал вопрос в теме и выбрал тип «Сценарий». Сценария у вопроса ещё нет.</td><td><b>Что делает.</b> Заполняет тему и текст задания; кликает «Открыть редактор сценария» или бросает архив на загрузчик. Клик по «Открыть редактор сценария» проверяет и сохраняет вопрос так же, как «Сохранить» (без темы и текста задания вопрос не сохранится и редактор не откроется), и открывает редактор в новой вкладке: <code>/author/questions/:id/scenario</code>, пустой сценарий (карточка 2.1 эскиза редактора). Текст задания становится заданием сценария. «Сохранить» без сценария вопрос тоже сохраняет — это s-sim-unpublished без черновика.<br><b>Куда дальше.</b> В редактор (новая вкладка), в s-sim-loaded — архив принят, в s-sim-errors — архив не принят; ящик остаётся открытым в своей вкладке.</td></tr>
-      <tr><td><a href="?state=s-sim-unpublished"><code>s-sim-unpublished</code></a> — Вопрос: сценарий не опубликован</td><td><b>Задача экрана.</b> Показать, что сценарий у вопроса есть только черновиком, и что участник его пока не получит.<br><b>Откуда пришёл.</b> Автор вернулся к вопросу, сценарий которого начат в редакторе и сохранён, но ни разу не опубликован; или сохранил вопрос без сценария.</td><td><b>Что делает.</b> Читает предупреждение; открывает редактор, чтобы закончить и опубликовать; или загружает готовый архив — он станет сценарием вопроса при «Сохранить», а черновик удалится (s-sim-replace-draft). Без черновика строки «Черновик сохранён» нет.<br><b>Куда дальше.</b> В редактор (новая вкладка); в s-sim-loaded после публикации в редакторе — ящик перечитывает вопрос, когда автор возвращается на вкладку.</td></tr>
-      <tr><td><a href="?state=s-sim-loaded"><code>s-sim-loaded</code></a> — Вопрос: сценарий принят (изменена строка кнопок)</td><td><b>Задача экрана.</b> Проверить сценарий вопроса и перейти к его правке.<br><b>Откуда пришёл.</b> Автор открыл вопрос с опубликованным сценарием — загруженным архивом или опубликованным в редакторе; неопубликованных изменений нет.</td><td><b>Что делает.</b> Смотрит сводку; кликает «Тестовый прогон» — плеер участника на весь экран по опубликованной версии; «Открыть редактор сценария» — правка в новой вкладке; заменяет, скачивает или удаляет архив действиями карточки.<br><b>Куда дальше.</b> В редактор; в прогон и обратно; в s-sim-errors при неудачной замене архива.</td></tr>
-      <tr><td><a href="?state=s-sim-draft"><code>s-sim-draft</code></a> — Вопрос: есть неопубликованные изменения</td><td><b>Задача экрана.</b> Не перепутать версию участников с правками, которые ещё в работе.<br><b>Откуда пришёл.</b> Сценарий опубликован, а в редакторе после этого сохранён черновик — автором или соавтором.</td><td><b>Что делает.</b> Читает, кто и когда сохранил черновик и от какого времени версия участников; сводка и «Тестовый прогон» — по опубликованной версии; открывает редактор, чтобы продолжить или опубликовать.<br><b>Куда дальше.</b> В редактор; в s-sim-replace-draft — «Заменить архив».</td></tr>
-      <tr><td><a href="?state=s-sim-replace-draft"><code>s-sim-replace-draft</code></a> — Вопрос: замена архивом при черновике</td><td><b>Задача экрана.</b> Не потерять черновик редактора молча, загрузив архив поверх.<br><b>Откуда пришёл.</b> s-sim-draft или s-sim-unpublished с черновиком: автор выбрал архив для замены сценария.</td><td><b>Что делает.</b> Подтверждает «Заменить» — архив становится сценарием вопроса, черновик удаляется при «Сохранить» вопроса; или «Отмена». То же подтверждение — у «Удалить сценарий» при черновике. Если редактор этого вопроса открыт в другой вкладке, его следующее «Сохранить» даст конфликт версий (карточка 13.7).<br><b>Куда дальше.</b> «Заменить» — в s-sim-loaded с новым сценарием (или s-sim-errors); «Отмена» и × — обратно в s-sim-draft.</td></tr>
-    </tbody>
-  </table>
+<div id="wf-docs" class="wf-state"><div class="wf-docs"><section class="wf-preamble"><h2>Вопрос «Сценарий» и банк сценариев: задача и путь автора</h2>
+<p>Сценарий в ИС — тип вопроса. Вопрос лежит в теме, тема со сценариями и есть банк, из которого тест берёт сценарий. В ящике вопроса автор открывает редактор сценария или загружает готовый архив, видит сводку и разницу между версией участников и черновиком. Карточки состояний — <code>docs/specs/sim-scenario/question-screens.md</code>, редактор — <code>sim-scenario-editor.html</code>. Путь автора:</p>
+<ol><li><b>Создать вопрос «Сценарий»</b> — В теме-банке автор создаёт вопрос, выбирает тип «Сценарий» и пишет текст задания. Разделы эскиза: «Ящик вопроса».</li><li><b>Собрать или загрузить сценарий</b> — Сценарий собирают в редакторе (новая вкладка) или берут готовым архивом .scenario.zip. Разделы эскиза: «Ящик вопроса».</li><li><b>Проверить и опубликовать</b> — Сводка, «Тестовый прогон» и разница между версией участников и черновиком редактора. Разделы эскиза: «Ящик вопроса».</li><li><b>Найти сценарии в банке</b> — В «Темах и вопросах» вопрос-сценарий виден по пиктограмме и находится фильтром по типу. Разделы эскиза: «Банк».</li></ol>
+<h3>Ящик вопроса</h3><p class="wf-pre__sec">Поле «Сценарий» ящика вопроса: вход в редактор, архив, черновик и версия участников.</p><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>1.1 Новый вопрос: редактор или архив</b><span>Шаг пути 1 из 4: Создать вопрос «Сценарий»</span><a href="?state=s-sim-new" onclick="showState(null,'s-sim-new');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Начать сценарий: собрать его в редакторе с нуля или взять готовый архив.</dd><dt>Откуда</dt><dd>«Содержание» → тема → «Создать» → вопрос; автор выбрал тип «Сценарий». Сценария у вопроса ещё нет.</dd><dt>Что делает здесь</dt><dd>Заполняет тему и текст задания; кликает «Открыть в редакторе» или бросает архив на загрузчик. Клик проверяет и сохраняет вопрос, как «Сохранить», и открывает редактор в новой вкладке.</dd><dt>Куда дальше</dt><dd>Редактор сценария в новой вкладке (<code>/author/questions/:id/scenario</code>, пустой сценарий); <a href="?state=s-sim-loaded" onclick="showState(null,'s-sim-loaded');return false">1.3 Сценарий принят</a> — архив принят; <a href="?state=s-sim-errors" onclick="showState(null,'s-sim-errors');return false">1.6 Архив не принят</a> — архив не принят.</dd><dt>Основание</dt><dd>Э2, задача 0 (PLAN_sim_e2_window.md, Э2-17), согласовано 2026-12-13</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>1.2 Сценарий не опубликован</b><span>Шаг пути 2 из 4: Собрать или загрузить сценарий</span><a href="?state=s-sim-unpublished" onclick="showState(null,'s-sim-unpublished');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Показать, что у вопроса есть только черновик сценария и участник его пока не получит.</dd><dt>Откуда</dt><dd>Автор вернулся к вопросу, сценарий которого начат в редакторе и сохранён, но ни разу не опубликован; или сохранил вопрос без сценария.</dd><dt>Что делает здесь</dt><dd>Читает предупреждение; открывает редактор, чтобы закончить и опубликовать; или загружает архив — он заменит черновик при «Сохранить».</dd><dt>Куда дальше</dt><dd>Редактор в новой вкладке; <a href="?state=s-sim-loaded" onclick="showState(null,'s-sim-loaded');return false">1.3 Сценарий принят</a> после публикации — ящик перечитывает вопрос при возврате на вкладку; <a href="?state=s-sim-replace-draft" onclick="showState(null,'s-sim-replace-draft');return false">1.5 Замена архивом при черновике</a> — архив при черновике.</dd><dt>Основание</dt><dd>Э2, задача 0, согласовано 2026-12-13</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>1.3 Сценарий принят</b><span>Шаг пути 3 из 4: Проверить и опубликовать</span><a href="?state=s-sim-loaded" onclick="showState(null,'s-sim-loaded');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Проверить сценарий вопроса и перейти к его правке.</dd><dt>Откуда</dt><dd>Автор открыл вопрос с опубликованным сценарием — загруженным архивом или опубликованным в редакторе; неопубликованных изменений нет.</dd><dt>Что делает здесь</dt><dd>Смотрит сводку; «Тестовый прогон» — плеер участника на весь экран по опубликованной версии; «Открыть в редакторе» — правка в новой вкладке; заменяет, скачивает или удаляет сценарий действиями карточки.</dd><dt>Куда дальше</dt><dd>Редактор в новой вкладке; прогон и обратно; <a href="?state=s-sim-errors" onclick="showState(null,'s-sim-errors');return false">1.6 Архив не принят</a> — замена архивом не удалась.</dd><dt>Основание</dt><dd>Э0, экран 1 (2026-10-06); строка кнопок — Э2, задача 0 (2026-12-13)</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>1.4 Есть неопубликованные изменения</b><span>Шаг пути 3 из 4: Проверить и опубликовать</span><a href="?state=s-sim-draft" onclick="showState(null,'s-sim-draft');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Не перепутать версию участников с правками, которые ещё в работе.</dd><dt>Откуда</dt><dd>Сценарий опубликован, а в редакторе после этого сохранён черновик — автором или соавтором.</dd><dt>Что делает здесь</dt><dd>Читает, когда и кем сохранён черновик и от какого времени версия участников; сводка и «Тестовый прогон» — по опубликованной версии; открывает редактор, чтобы продолжить или опубликовать.</dd><dt>Куда дальше</dt><dd>Редактор в новой вкладке; <a href="?state=s-sim-replace-draft" onclick="showState(null,'s-sim-replace-draft');return false">1.5 Замена архивом при черновике</a> — «Заменить архив» или «Удалить сценарий».</dd><dt>Основание</dt><dd>Э2, задача 0, согласовано 2026-12-13; строка о черновике переписана и принята 2026-12-24</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>1.5 Замена архивом при черновике</b><span>Шаг пути 2 из 4: Собрать или загрузить сценарий</span><a href="?state=s-sim-replace-draft" onclick="showState(null,'s-sim-replace-draft');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Не потерять черновик редактора молча, загрузив архив поверх.</dd><dt>Откуда</dt><dd><a href="?state=s-sim-draft" onclick="showState(null,'s-sim-draft');return false">1.4 Есть неопубликованные изменения</a> или <a href="?state=s-sim-unpublished" onclick="showState(null,'s-sim-unpublished');return false">1.2 Сценарий не опубликован</a> с черновиком: автор выбрал архив для замены сценария.</dd><dt>Что делает здесь</dt><dd>Подтверждает «Заменить» — архив станет сценарием вопроса, черновик удалится при «Сохранить»; или «Отмена». То же окно с заголовком «Удалить сценарий?» — у удаления при черновике.</dd><dt>Куда дальше</dt><dd>«Заменить» — <a href="?state=s-sim-loaded" onclick="showState(null,'s-sim-loaded');return false">1.3 Сценарий принят</a> с новым сценарием или <a href="?state=s-sim-errors" onclick="showState(null,'s-sim-errors');return false">1.6 Архив не принят</a>; «Отмена» и × — обратно в <a href="?state=s-sim-draft" onclick="showState(null,'s-sim-draft');return false">1.4 Есть неопубликованные изменения</a>.</dd><dt>Основание</dt><dd>Э2, задача 0, согласовано 2026-12-13; строка о черновике под окном — как в 1.4, принята 2026-12-24</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>1.6 Архив не принят</b><span>Шаг пути 2 из 4: Собрать или загрузить сценарий</span><a href="?state=s-sim-errors" onclick="showState(null,'s-sim-errors');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Понять, почему архив не принят, и что исправить.</dd><dt>Откуда</dt><dd>Автор загрузил архив на загрузчик (<a href="?state=s-sim-new" onclick="showState(null,'s-sim-new');return false">1.1 Новый вопрос: редактор или архив</a>, <a href="?state=s-sim-unpublished" onclick="showState(null,'s-sim-unpublished');return false">1.2 Сценарий не опубликован</a>) или заменил сценарий архивом (<a href="?state=s-sim-loaded" onclick="showState(null,'s-sim-loaded');return false">1.3 Сценарий принят</a>).</dd><dt>Что делает здесь</dt><dd>Читает ошибки и предупреждения; заменяет архив другим или удаляет его.</dd><dt>Куда дальше</dt><dd><a href="?state=s-sim-loaded" onclick="showState(null,'s-sim-loaded');return false">1.3 Сценарий принят</a> — исправленный архив принят; загрузчик — архив удалён.</dd><dt>Основание</dt><dd>Э0, экран 1; проверки контракта — exchange-format.md, раздел 6</dd></dl></div><h3>Банк</h3><p class="wf-pre__sec">«Темы и вопросы»: строка вопроса-сценария и фильтр «Тип: Сценарий». Остальное в разделе — по продукту.</p><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>2.1 Тема со сценариями</b><span>Шаг пути 4 из 4: Найти сценарии в банке</span><a href="?state=s-sim-bank" onclick="showState(null,'s-sim-bank');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Увидеть, какие вопросы темы — сценарии.</dd><dt>Откуда</dt><dd>«Содержание» → «Темы и вопросы», раскрыта тема «Работа в СЭД».</dd><dt>Что делает здесь</dt><dd>Отличает вопросы-сценарии по пиктограмме monitor-play в начале строки; открывает вопрос кликом.</dd><dt>Куда дальше</dt><dd><a href="?state=s-sim-loaded" onclick="showState(null,'s-sim-loaded');return false">1.3 Сценарий принят</a> — ящик вопроса; <a href="?state=s-sim-filters" onclick="showState(null,'s-sim-filters');return false">2.2 Фильтр по типу</a> — «Фильтры».</dd><dt>Основание</dt><dd>Э0, экран 1; основа — approved/content-bank-explorer.html</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>2.2 Фильтр по типу</b><span>Шаг пути 4 из 4: Найти сценарии в банке</span><a href="?state=s-sim-filters" onclick="showState(null,'s-sim-filters');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Отобрать в банке только сценарии.</dd><dt>Откуда</dt><dd><a href="?state=s-sim-bank" onclick="showState(null,'s-sim-bank');return false">2.1 Тема со сценариями</a> → «Фильтры».</dd><dt>Что делает здесь</dt><dd>Отмечает «Сценарий» в фасете «Тип вопроса»; «Применить» применяет отбор, «Сбросить» очищает черновик фильтра.</dd><dt>Куда дальше</dt><dd><a href="?state=s-sim-filtered" onclick="showState(null,'s-sim-filtered');return false">2.3 Только сценарии</a> — «Применить»; клик вне панели закрывает её без применения.</dd><dt>Основание</dt><dd>Э0, экран 1; фасеты — PRD-70 FR-71</dd></dl></div><div class="wf-pre wf-pre--doc"><div class="wf-pre__head"><b>2.3 Только сценарии</b><span>Шаг пути 4 из 4: Найти сценарии в банке</span><a href="?state=s-sim-filtered" onclick="showState(null,'s-sim-filtered');return false">Открыть эскиз</a></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Увидеть все сценарии банка и в каких темах они лежат.</dd><dt>Откуда</dt><dd><a href="?state=s-sim-filters" onclick="showState(null,'s-sim-filters');return false">2.2 Фильтр по типу</a> → «Применить».</dd><dt>Что делает здесь</dt><dd>Читает строку отбора; снимает условие на чипе или «Сбросить фильтры»; открывает сценарий кликом.</dd><dt>Куда дальше</dt><dd><a href="?state=s-sim-loaded" onclick="showState(null,'s-sim-loaded');return false">1.3 Сценарий принят</a> — ящик вопроса; <a href="?state=s-sim-bank" onclick="showState(null,'s-sim-bank');return false">2.1 Тема со сценариями</a> — фильтр снят.</dd><dt>Основание</dt><dd>Э0, экран 1</dd></dl></div>
 </section>
-
 <section class="wf-notes">
   <h3 class="wf-notes-title">Пояснения — только дельта «Сценарий»</h3>
   <table>
     <thead><tr><th>Элемент</th><th>Поведение</th><th>Модель / находка</th></tr></thead>
     <tbody>
       <tr><td>Тип «Сценарий» (дельта Э0)</td><td>В ящике остаются тема, текст задания, сложность и теги. Варианты ответа, «Случайный порядок вариантов» и медиа вопроса для типа неприменимы и скрыты: всё содержимое — в архиве</td><td>docs/specs/sim-scenario/plan-tests.md, Э1. <code>questions.type = simulation</code>, <code>dataJson</code> — <code>scenario.json</code> контракта</td></tr>
-      <tr><td>Загрузка архива</td><td>Архив <code>.scenario.zip</code>: <code>scenario.json</code> и <code>media/</code>. С 2026-12-13 (Э2, согласовано) рядом с загрузкой — «Открыть редактор сценария»; архив и редактор взаимозаменяемы</td><td>Изображения уходят в медиатеку, пути <code>media/…</code> заменяются её идентификаторами</td></tr>
+      <tr><td>Загрузка архива</td><td>Архив <code>.scenario.zip</code>: <code>scenario.json</code> и <code>media/</code>. С 2026-12-13 (Э2, согласовано) рядом с загрузкой — «Открыть в редакторе»; архив и редактор взаимозаменяемы</td><td>Изображения уходят в медиатеку, пути <code>media/…</code> заменяются её идентификаторами</td></tr>
       <tr><td>Принятый сценарий</td><td>После загрузки имя файла не используется: карточка называет сценарий его названием <code>meta.title</code>, рядом — система <code>meta.system</code>, размер сцены и вес. Это же название — имя вопроса в банке. «Скачать» отдаёт архив сценария, собранный заново из сохранённого. Имя файла видно только в отказе импорта, пока сценария ещё нет</td><td>Контракт: exchange-format.md, раздел 4.1</td></tr>
       <tr><td>Сводка архива</td><td>Числа из принятого сценария: сцены, изображения, поля, ловушки, проверки цели, лимит. «Тестовый прогон» (до 2026-12-13 — «Сыграть», подпись прогона «Проверка сценария») открывает тот же плеер на весь экран, что у участника, на опубликованной версии; результат никуда не пишется</td><td>Плеер — <code>shared/sim</code></td></tr>
       <tr><td>Ошибки импорта</td><td>Проверки контракта на сервере (exchange-format.md, раздел 6). Ошибка — архив не принят, «Сохранить» недоступна; предупреждение не мешает сохранить</td><td>Тексты ошибок называют сцену, зону или элемент, чтобы автор нашёл место в <code>scenario.json</code></td></tr>
       <tr><td>Пиктограмма типа «Сценарий»</td><td>lucide <code>monitor-play</code> в колонке типа строки вопроса, в фильтре и везде, где показан тип</td><td>Решение владельца, 2026-10-06. Сырое значение <code>simulation</code> в интерфейсе не показывается</td></tr>
       <tr><td>Тема — банк сценариев</td><td>Отдельной сущности «банк» нет: тема, где лежат вопросы-сценарии, и есть банк. Сценарии стоят в теме рядом с обычными вопросами и считаются в «Вопросов»</td><td>plan-tests.md, раздел 1. Пункт теста ссылается на тему и выдаёт из неё случайный или фиксированный сценарий</td></tr>
-      <tr><td>Фильтр «Тип: Сценарий»</td><td>Новое значение в фасете «Тип вопроса». Сюда ведёт «Открыть банк» из ящика теста — с фильтром по типу и раскрытой темой</td><td>Счётчик темы при фильтре — «совпало / всего»</td></tr>
+      <tr><td>Фильтр «Тип: Сценарий»</td><td>Новое значение в фасете «Тип вопроса»</td><td>Счётчик темы при фильтре — «совпало / всего»</td></tr>
     </tbody>
   </table>
 </section>
-
-<!-- DS Mapping -->
 <section class="wf-mapping">
   <h2 class="wf-mapping-title">DS Mapping — Skillum</h2>
   <table>
@@ -1310,7 +1330,9 @@
     </tbody>
   </table>
 </section>
+</div></div>
 
+<!-- DS Mapping -->
 <script>
   window.addEventListener('DOMContentLoaded', function () {
     var want = new URLSearchParams(location.search).get('state');
@@ -1364,5 +1386,109 @@
   window.syncRadios();
 </script>
 
+<script>
+  (function () {
+    function navOffset() {
+      var nav = document.querySelector('.wf-nav');
+      if (nav) document.body.style.setProperty('--wf-nav-offset', nav.offsetHeight + 'px');
+    }
+    window.addEventListener('resize', navOffset);
+    document.addEventListener('DOMContentLoaded', function () {
+      navOffset();
+      var want = new URLSearchParams(location.search).get('state');
+      var cur = document.querySelector('.wf-state.active');
+      showState(null, want || (cur ? cur.id.slice(3) : 'docs'));
+      if (new URLSearchParams(location.search).get('theme') === 'dark') toggleTheme(null);
+    });
+  }());
+  function navStates() { return document.querySelectorAll('.wf-nav__states button'); }
+  // Which states the row shows: the active section, narrowed by the status filter; a search looks through everything.
+  var navFilter = 'review';
+  try { navFilter = localStorage.getItem('wf-nav-filter') || 'review'; } catch (err) { /* storage is blocked */ }
+  function refreshNav() {
+    var nav = document.querySelector('.wf-nav');
+    var search = document.querySelector('.wf-nav-search');
+    var words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    var cur = document.querySelector('.wf-nav-sec.active');
+    var idx = String(Array.prototype.indexOf.call(document.querySelectorAll('.wf-nav-sec'), cur));
+    var shown = 0;
+    nav.classList.toggle('is-searching', words.length > 0);
+    navStates().forEach(function (b) {
+      var hit;
+      if (words.length) {
+        var name = b.getAttribute('data-name');
+        hit = words.every(function (w) { return name.indexOf(w) >= 0; });
+      } else {
+        hit = b.getAttribute('data-sec') === idx && (navFilter === 'all' || (navFilter === 'accepted') === b.hasAttribute('data-acc'));
+      }
+      b.hidden = !hit;
+      if (hit) shown += 1;
+    });
+    document.querySelectorAll('.wf-nav-grp').forEach(function (g) { g.hidden = words.length > 0 || navFilter !== 'all' || g.getAttribute('data-sec') !== idx; });
+    document.querySelectorAll('.wf-nav-seg button').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-flt') === navFilter); });
+    document.querySelector('.wf-nav-empty').hidden = shown > 0;
+    document.body.style.setProperty('--wf-nav-offset', nav.offsetHeight + 'px');
+  }
+  window.setNavFilter = function setNavFilter(value, keep) {
+    navFilter = value;
+    if (keep !== false) { try { localStorage.setItem('wf-nav-filter', value); } catch (err) { /* storage is blocked */ } }
+    refreshNav();
+  };
+  window.showSection = function showSection(i) {
+    var search = document.querySelector('.wf-nav-search');
+    if (search && search.value) search.value = '';
+    document.querySelectorAll('.wf-nav-sec').forEach(function (b, k) { b.classList.toggle('active', k === i); });
+    refreshNav();
+  };
+  window.searchStates = function searchStates() { refreshNav(); };
+  document.addEventListener('keydown', function (e) {
+    var search = document.querySelector('.wf-nav-search');
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'л')) { e.preventDefault(); search.focus(); search.select(); }
+    if (e.key === 'Escape' && document.activeElement === search) { search.value = ''; searchStates(''); search.blur(); }
+  });
+  window.showState = function showState(btn, id) {
+    var target = document.getElementById('wf-' + id);
+    if (!target) return;
+    document.querySelectorAll('.wf-state').forEach(function (el) { el.classList.toggle('active', el === target); });
+    var own = null;
+    document.querySelectorAll('.wf-nav button[onclick*="showState"]').forEach(function (b) {
+      var on = btn ? b === btn : (b.getAttribute('onclick') || '').indexOf("'" + id + "'") >= 0;
+      b.classList.toggle('active', on);
+      if (on && b.hasAttribute('data-sec')) own = b;
+    });
+    // Opened by address or found by search: the state's own section becomes the active one.
+    var search = document.querySelector('.wf-nav-search');
+    if (own && navFilter !== 'all' && (navFilter === 'accepted') !== own.hasAttribute('data-acc')) navFilter = 'all';
+    if (own && !(search && search.value)) showSection(Number(own.getAttribute('data-sec')));
+    else if (own && btn) { var sec = Number(own.getAttribute('data-sec')); search.value = ''; searchStates(''); showSection(sec); }
+    try { history.replaceState(null, '', '?state=' + id + location.hash); } catch (err) { /* file: or sandbox */ }
+    document.querySelectorAll('.wf-nav__pre .wf-pre').forEach(function (p) { p.hidden = p.getAttribute('data-for') !== id; });
+    var nav = document.querySelector('.wf-nav');
+    if (nav) document.body.style.setProperty('--wf-nav-offset', nav.offsetHeight + 'px');
+    window.scrollTo(0, 0);
+  };
+  // The preamble folds to its title line; the choice is kept in the browser.
+  window.togglePre = function togglePre(btn) {
+    var nav = document.querySelector('.wf-nav');
+    var folded = nav.classList.toggle('is-pre-folded');
+    if (btn) btn.textContent = folded ? 'Развернуть контекст' : 'Свернуть контекст';
+    try { localStorage.setItem('wf-pre-folded', folded ? '1' : ''); } catch (err) { /* storage is blocked */ }
+    document.body.style.setProperty('--wf-nav-offset', nav.offsetHeight + 'px');
+  };
+  try { if (localStorage.getItem('wf-pre-folded')) document.addEventListener('DOMContentLoaded', function () { togglePre(document.querySelector('.wf-pre__toggle')); }); } catch (err) { /* storage is blocked */ }
+  window.toggleTheme = function toggleTheme(btn) {
+    var dark = document.body.classList.toggle('ou--dark');
+    document.body.classList.toggle('ou--light', !dark);
+    document.documentElement.classList.toggle('dark', dark);
+    document.documentElement.classList.toggle('light', !dark);
+    if (btn) { btn.textContent = dark ? 'Light' : 'Dark'; btn.classList.toggle('active', dark); }
+  };
+  window.toggleDensity = function toggleDensity(btn) {
+    var compact = document.body.classList.toggle('ou--compact');
+    document.body.classList.toggle('ou--normal', !compact);
+    btn.textContent = compact ? 'Normal' : 'Compact';
+    btn.classList.toggle('active', compact);
+  };
+</script>
 </body>
 </html>

@@ -86,16 +86,28 @@ export class QuestionsRepository {
    */
   async getGradingTraitsByTopics(
     topicIds: string[],
-  ): Promise<Array<{ topicId: string; type: string; correctJson: unknown }>> {
+  ): Promise<Array<{ id: string; topicId: string; type: string; correctJson: unknown; dataJson: unknown }>> {
     if (topicIds.length === 0) return [];
-    return db
+    const checks = sql`${questions.dataJson} -> 'scenario' -> 'goal' -> 'checks'`;
+    const rows = await db
       .select({
+        id: questions.id,
         topicId: questions.topicId,
         type: questions.type,
         correctJson: questions.correctJson,
+        // Step П4б (П4б-15): a scenario without a goal is not graded. Only whether the scenario is
+        // there and how many goal checks it has are read — the whole content would be the scene
+        // graph with its images; the rule itself stays in the shared module, which gets the goal
+        // back in the shape it reads. The stored `kind` is not read (П4б-3).
+        hasScenario: sql<boolean>`jsonb_typeof(${questions.dataJson} -> 'scenario') = 'object'`,
+        goalChecks: sql<number>`CASE WHEN jsonb_typeof(${checks}) = 'array' THEN jsonb_array_length(${checks}) ELSE 0 END`,
       })
       .from(questions)
       .where(inArray(questions.topicId, topicIds));
+    return rows.map(({ hasScenario, goalChecks, ...row }) => ({
+      ...row,
+      dataJson: hasScenario ? { scenario: { goal: { checks: Array.from({ length: Number(goalChecks) || 0 }, () => ({})) } } } : null,
+    }));
   }
 
   async getContentHashesByTopic(topicId: string): Promise<Set<string>> {

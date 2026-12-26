@@ -253,3 +253,32 @@ describe("buildSectionResultContext — labels (PRD-49)", () => {
     expect("labels" in ctx).toBe(false);
   });
 });
+
+describe("П4в-4: подблок «Практические задания»", () => {
+  const CARD = { title: "Регистрация письма", statusLabel: "Цель достигнута", passClass: "is-pass", graded: true, percent: 72, rows: [] };
+  const ORDER = ["summary", "topics", "simulations"] as const;
+
+  it("карточки выданных сценариев — подблок `isSimulations` с надписью", () => {
+    const { result } = buildResultContext({ ...INPUT, simulations: [CARD] }, "Тест", {
+      labels: { "results.simulations": "Практические задания" },
+      templateBlockOrder: ORDER,
+    });
+    expect(result.simulations).toEqual([CARD]);
+    expect(result.blocks?.find((b) => b.key === "simulations")).toEqual({
+      key: "simulations", heading: "Практические задания", isSimulations: true,
+    });
+  });
+
+  it("настройка экрана «Скрывать» гасит подблок; «Автоматически» без сценариев — подблока нет", () => {
+    const hidden = buildResultContext({ ...INPUT, simulations: [CARD] }, "Тест", { simulationsBlock: "hide", templateBlockOrder: ORDER });
+    expect(hidden.result.simulations).toBeUndefined();
+    expect(hidden.result.blocks?.some((b) => b.key === "simulations")).toBeFalsy();
+    const none = buildResultContext(INPUT, "Тест", { templateBlockOrder: ORDER });
+    expect(none.result.simulations).toBeUndefined();
+  });
+
+  it("шаблон, не объявивший подблок, его не печатает — ключа нет в порядке по умолчанию", () => {
+    const { result } = buildResultContext({ ...INPUT, simulations: [CARD] }, "Тест", {});
+    expect(result.blocks?.some((b) => b.key === "simulations")).toBeFalsy();
+  });
+});

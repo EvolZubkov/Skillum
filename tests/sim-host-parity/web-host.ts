@@ -127,6 +127,18 @@ export class WebHost {
     return true;
   }
 
+  /**
+   * Step П4в: a GET to the server the page talks to, outside the page — the results screen is another
+   * route, so its payload is read the way that route's page reads it.
+   *
+   * @param url - the API path
+   * @returns the response body
+   */
+  async get(url: string): Promise<any> {
+    const res = await request(this.app).get(url);
+    return res.body;
+  }
+
   private installFetch(): void {
     const app = this.app;
     const fetchImpl = async (input: string, init?: { method?: string; body?: string }) => {

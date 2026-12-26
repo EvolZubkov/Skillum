@@ -440,7 +440,7 @@ router.get(
       addSheet(wb, "Вклады вопросов", measRows, MEASUREMENT_HEADERS, MEASUREMENT_WIDTHS);
 
       const buffer = await workbookToBuffer(wb);
-      const safeName = test.title.replace(/[^a-zA-Zа-яА-Я0-9]/g, "_").slice(0, 30);
+      const safeName = test.title.replace(/[^a-zA-Zа-яА-ЯёЁ0-9]/g, "_").slice(0, 30);
       const filename = `workbook_${safeName}.xlsx`;
       res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
       res.setHeader("Content-Disposition", `attachment; filename="${encodeURIComponent(filename)}"`);

@@ -18,7 +18,7 @@ import {
   Accordion, AccordionItem, Button, FileItem, FormField, IconButton, ModalDialog, SegmentedControl, Select, Switch, Text, Textarea,
 } from "@skillum/ui-kit";
 import type { ScrollAxis } from "@shared/sim/contract";
-import { isScrolling, maxScroll, panoramaOf } from "@shared/sim/scroll";
+import { isScrolling, isShortScroll, maxScroll, panoramaOf } from "@shared/sim/scroll";
 import {
   AXIS_LOCKED_TIP, axisChangeable, placeZoneIn, SCROLL_AXIS_LABELS, setScrollAxis, setScrollStart, UNSCROLL_QUESTION, wholeRange, zonesIn,
 } from "../document/scroll-objects";
@@ -233,7 +233,7 @@ export function ZonePanel(p: ZonePanelProps) {
           fullWidth
           aria-label={host ? "Лежит в элементе" : "Принадлежит элементу"}
           value={z.in ?? z.element ?? ""}
-          options={[{ value: "", label: "Сцене" }, ...elements.map((e) => ({ value: e.id, label: e.scroll !== undefined ? `${e.id} · прокрутка` : e.id }))]}
+          options={[{ value: "", label: "Сцене" }, ...elements.map((e) => ({ value: e.id, label: e.id }))]}
           onChange={(v) => {
             const into = elements.find((e) => e.id === v);
             const label = into?.scroll !== undefined ? "Положить в прокрутку" : host ? "Вынести из прокрутки" : v ? "Привязать к элементу" : "Отвязать от элемента";
@@ -422,7 +422,6 @@ export function ElementPanel(p: ElementPanelProps) {
   const sc = scene.id;
   const el = scene.elements?.find((e) => e.id === element);
   if (!el) return null;
-  const media = el.media !== undefined ? scenario.media.find((m) => m.id === el.media) : undefined;
   const box = frameOf(scenario, scene, { kind: "element", id: element });
   const lines = affectsOf(scenario, scene, element);
   const go = (src: ReactionSource) => () => p.onSelect(sourceSelection(d, sc, eventOfSource(src)));
@@ -431,6 +430,9 @@ export function ElementPanel(p: ElementPanelProps) {
   const pano = isScrolling(el) ? panoramaOf(el, lib) : null;
   const max = pano && isScrolling(el) ? maxScroll(el, pano) : 0;
   const inside = zonesIn(scene, element);
+  // Nothing to scroll (card 18.3): the element is shown as a plain one, its only tile as its image, with the warning.
+  const short = isShortScroll(el, lib);
+  const media = el.media !== undefined ? lib.get(el.media) : short ? lib.get(el.tiles![0]) : undefined;
   const setAxis = (v: ScrollAxis | "none") => {
     if (v === "none" && inside.length) { setUnscroll(true); return; }
     apply(v === "none" ? "Убрать прокрутку" : "Прокрутка элемента", (s) => setScrollAxis(s, d, sc, element, v === "none" ? null : v));
@@ -473,7 +475,7 @@ export function ElementPanel(p: ElementPanelProps) {
       )}
     />
   );
-  if (el.scroll !== undefined) {
+  if (el.scroll !== undefined && !short) {
     const first = el.tiles?.[0] !== undefined ? lib.get(el.tiles[0]) : undefined;
     const axisLetter = el.scroll === "y" ? "Y" : "X";
     return (
@@ -486,7 +488,8 @@ export function ElementPanel(p: ElementPanelProps) {
               kind="img"
               thumb={first ? <img className="tb-simed-thumb" src={first.file} alt="" /> : undefined}
             />
-            <div className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-1 ou-stack--wrap">
+            {/* One under the other (card 18.2): in Roboto the two do not fit the width of the panel. */}
+            <div className="ou-stack ou-stack--gap-1 ou-stack--ai-start">
               <Button
                 variant="secondary"
                 size="s"

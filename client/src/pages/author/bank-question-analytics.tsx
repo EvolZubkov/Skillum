@@ -97,7 +97,7 @@ function day(iso: string): string {
 
 /** Процент целым с неразрывным пробелом. */
 function percent(value: number): string {
-  return `${Math.round(value)} %`;
+  return `${Math.round(value)}%`;
 }
 
 /** Время на задание: минуты и секунды, как их читают. */

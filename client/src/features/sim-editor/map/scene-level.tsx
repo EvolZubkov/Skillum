@@ -27,10 +27,12 @@
  *
  * A scrolling element (step 10, card 18.14) is drawn as on the canvas: its frame over the panorama with the player's bar.
  * The wheel over the frame and the bar scroll the panorama — a view of the level, not data; a zone inside is a target
- * only by the part the frame shows, and a milestone selected elsewhere scrolls its frame to it.
+ * only by the part the frame shows, and a milestone selected elsewhere scrolls its frame to it. The caption under the
+ * level gives the position of every frame with «В начало панорамы» and the milestones the frame hides now («вех за
+ * краем рамки: N»); the panorama laid whole (card 18.5) stays a mode of the scene canvas.
  */
 import { useCallback, useEffect, useRef, useState, type Ref } from "react";
-import { Breadcrumbs, Text } from "@skillum/ui-kit";
+import { Breadcrumbs, IconButton, Text } from "@skillum/ui-kit";
 import type { EventRef, Milestone, Route, Scenario, Variant } from "@shared/sim/contract";
 import { boundsOf } from "@shared/sim/geometry";
 import { sameOn } from "@shared/sim/routes";
@@ -39,7 +41,8 @@ import type { Selection } from "../document/selection";
 import { sceneSize } from "../canvas/scene-canvas";
 import { ScrollFrame } from "../canvas/scroll-frame";
 import { placeStacking } from "../canvas/field-stack";
-import { revealIn, scrollBy, scrollersOf, scrollView, seenInFrame, stageScene, type ScrollView } from "../canvas/scroll-stage";
+import { positionText, revealIn, scrollBy, scrollersOf, scrollView, seenInFrame, stageScene, type ScrollView } from "../canvas/scroll-stage";
+import { hiddenMilestones } from "./milestone-scroll";
 import { frameLength } from "@shared/sim/scroll";
 import { Icon } from "../window/icons";
 import type { MapViewHandle } from "./map-view";
@@ -202,6 +205,8 @@ export function SceneLevel(p: SceneLevelProps) {
   ];
   const mine = placed[0] && p.route ? placed[0].mine : [];
   const all = placed.flatMap((l, li) => l.mine.map((m) => ({ m, li })));
+  // The milestones of the routes drawn that a frame hides at its position now (card 18.14).
+  const hidden = hiddenMilestones(staged.zones ?? [], scrollers, placed.flatMap((l) => l.mine));
   // The overlay works in pixels of the frame on screen: flags and circles keep their size at any scale.
   wheelCtx.current = { scrollers, k, scene: sc.id };
   const fw = size.w * k;
@@ -400,7 +405,27 @@ export function SceneLevel(p: SceneLevelProps) {
           </div>
         </div>
       </div>
-      <Text variant="caption" tone="muted">{multi ? `${title} · вех маршрутов на сцене: ${all.length}` : `${title} · вех маршрута на сцене: ${mine.length}`}</Text>
+      <div className="ou-stack ou-stack--row ou-stack--wrap ou-stack--ai-center ou-stack--gap-3">
+        <Text variant="caption" tone="muted">{multi ? `${title} · вех маршрутов на сцене: ${all.length}` : `${title} · вех маршрута на сцене: ${mine.length}`}</Text>
+        {[...scrollers.values()].filter((h) => h.max > 0).map((h) => {
+          const y = h.el.scroll === "y";
+          const out = hidden.get(h.el.id);
+          return (
+            <span key={h.el.id} className="ou-stack ou-stack--row ou-stack--ai-center ou-stack--gap-2">
+              <Icon name={y ? "arrow-down-up" : "arrow-left-right"} size={14} />
+              <Text variant="caption" tone="muted">{`Прокрутка «${h.el.id}»: ${positionText(h)}${out ? ` · вех за краем рамки: ${out}` : ""}`}</Text>
+              <IconButton
+                icon={<Icon name={y ? "arrow-up-to-line" : "arrow-left-to-line"} size={14} />}
+                aria-label="В начало панорамы"
+                title="В начало панорамы"
+                size="xs"
+                disabled={h.pos === 0}
+                onClick={() => setSv((v) => scrollView(v, sc.id, h, 0))}
+              />
+            </span>
+          );
+        })}
+      </div>
     </div>
   );
 }

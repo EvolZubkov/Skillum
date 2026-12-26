@@ -69,6 +69,20 @@ export function elementUses(el: SceneElement, media: string): boolean {
 }
 
 /**
+ * The name of an element for the analyst, as the editor shows it: the title of its image; a scrolling element — the
+ * title of its first tile without the tile number (` · 2`), the name the panorama was stitched under.
+ *
+ * @param el - A scene element.
+ * @param media - The library by id.
+ * @returns The name; the element id when the image is not in the library.
+ */
+export function elementTitle(el: SceneElement, media: ReadonlyMap<string, Pick<MediaItem, "title">>): string {
+  if (el.media !== undefined) return media.get(el.media)?.title || el.id;
+  const first = el.tiles?.[0] !== undefined ? media.get(el.tiles[0])?.title : undefined;
+  return first ? first.replace(/\s·\s\d+$/u, "") : el.id;
+}
+
+/**
  * The panorama of a scrolling element: the tiles end to end along the axis. The cross size is the
  * first tile's; a tile of another cross size is the model check's business, not this one's.
  *
@@ -119,6 +133,20 @@ export function panoramaLength(p: Panorama): number {
  */
 export function maxScroll(el: ScrollingElement, p: Panorama): number {
   return Math.max(0, panoramaLength(p) - frameLength(el));
+}
+
+/**
+ * Is there nothing to scroll (card 18.3): a scrolling element of one tile whose panorama is not longer than the frame.
+ * The editor shows such an element as a plain one with a warning; the player shows it as it is.
+ *
+ * @param el - A scene element.
+ * @param media - The library by id.
+ * @returns `true` for a scrolling element with nothing to scroll.
+ */
+export function isShortScroll(el: SceneElement, media: ReadonlyMap<string, MediaItem>): boolean {
+  if (!isScrolling(el) || el.tiles.length !== 1) return false;
+  const p = panoramaOf(el, media);
+  return p !== null && maxScroll(el, p) === 0;
 }
 
 /**
@@ -269,4 +297,36 @@ export const SCROLL_PAUSE_MS = 500;
 export function scrollCost(costs: ActionCosts | undefined, screens: number): number {
   const k = kindCost("scroll", costs);
   return k + (k / 2) * Math.max(0, screens);
+}
+
+/** A direct scroll to a zone from the position of the first show (card 18.14). */
+export interface DirectScroll {
+  /** The position of the first show. */
+  from: number;
+  /** The nearest position that shows the zone whole; `from` when it is seen there already. */
+  to: number;
+  /** The path in frame lengths. */
+  screens: number;
+  /** The cost of the series; 0 — no scroll is needed. */
+  cost: number;
+}
+
+/**
+ * What the optimum pays to scroll straight to a zone inside a scrolling element from the position of its first show
+ * (card 18.14): one series to the nearest position that shows the zone whole (`revealPos`), at `scroll` and half of it
+ * per screen of the path ({@link scrollCost}) — the move the optimum makes. A route reaching the zone from another
+ * position pays from there; this is the price of the row on its own.
+ *
+ * @param el - The scrolling element.
+ * @param pano - Its panorama.
+ * @param shape - The zone, panorama pixels.
+ * @param costs - `settings.costs` of the scenario.
+ * @returns The scroll.
+ */
+export function directScroll(el: ScrollingElement, pano: Panorama, shape: ZoneShape, costs: ActionCosts | undefined): DirectScroll {
+  const max = maxScroll(el, pano);
+  const from = clampScroll(el.start ?? 0, max);
+  const to = revealPos(shape, el, from, max);
+  const screens = Math.abs(to - from) / frameLength(el);
+  return { from, to, screens, cost: to === from ? 0 : scrollCost(costs, screens) };
 }

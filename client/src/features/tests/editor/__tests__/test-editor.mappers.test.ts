@@ -1349,3 +1349,49 @@ describe("apiToEditorModel — тест «Сценарий»", () => {
     expect(random.scenarioItems).toEqual([{ topicId: "bank", topicName: "", questionId: null, title: null, required: true }]);
   });
 });
+
+describe("оценка сценариев теста: модель (П4-3)", () => {
+  it("новый тест — по осям", () => {
+    expect(emptyEditorModel({ folderId: null }).scoring.simDefaults).toEqual({ model: "axes" });
+  });
+
+  it("тест без поля или без модели читается штрафами, прочие поля сохраняются", () => {
+    const bare = apiToEditorModel({ id: "t", version: 1, title: "x", mode: "standard", sections: [] });
+    expect(bare.scoring.simDefaults).toEqual({ model: "penalties" });
+    const legacy = apiToEditorModel({
+      id: "t", version: 1, title: "x", mode: "standard", sections: [],
+      simScoringJson: { penalties: { hint: 0.1 }, countPartial: false },
+    });
+    expect(legacy.scoring.simDefaults).toEqual({ model: "penalties", penalties: { hint: 0.1 }, countPartial: false });
+  });
+
+  it("сохранение несёт модель явно, с осями и порогом", () => {
+    const model = makeStandardModel({
+      scoring: {
+        defaultQuestionPoints: null,
+        questionOverrides: [],
+        simDefaults: { model: "axes", axes: { time: true }, minEfficiency: 0.7, penalties: {} },
+      },
+    });
+    expect(editorModelToPayload(model).simScoringJson).toEqual({ model: "axes", axes: { time: true }, minEfficiency: 0.7 });
+    const penalties = makeStandardModel({
+      scoring: { defaultQuestionPoints: null, questionOverrides: [], simDefaults: { model: "penalties" } },
+    });
+    expect(editorModelToPayload(penalties).simScoringJson).toEqual({ model: "penalties" });
+  });
+
+  it("шаг П4б: «Использовать как симуляцию» сохраняется как graded: false, «Оценивать» — умолчание и не пишется", () => {
+    const sim = makeStandardModel({
+      scoring: { defaultQuestionPoints: null, questionOverrides: [], simDefaults: { model: "axes", graded: false } },
+    });
+    expect(editorModelToPayload(sim).simScoringJson).toEqual({ model: "axes", graded: false });
+    const graded = makeStandardModel({
+      scoring: { defaultQuestionPoints: null, questionOverrides: [], simDefaults: { model: "axes", graded: true } },
+    });
+    expect(editorModelToPayload(graded).simScoringJson).toEqual({ model: "axes" });
+    const read = apiToEditorModel({
+      id: "t", version: 1, title: "x", mode: "standard", sections: [], simScoringJson: { model: "axes", graded: false },
+    });
+    expect(read.scoring.simDefaults).toEqual({ model: "axes", graded: false });
+  });
+});

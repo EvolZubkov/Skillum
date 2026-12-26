@@ -20,6 +20,36 @@ if LIVE:
         LIVE = False
 
 
+HAS_X11 = False
+if sys.platform.startswith("linux"):
+    try:
+        from skillum_recorder.backends import xlib
+        HAS_X11 = True
+    except ImportError:
+        pass
+
+
+@unittest.skipUnless(HAS_X11, "needs libX11")
+class LoadTest(unittest.TestCase):
+    def test_a_library_the_linker_cache_names_but_the_disk_lacks_is_absent(self) -> None:
+        def open_lib(name: str):
+            raise OSError("%s: cannot open shared object file" % name)
+
+        self.assertIsNone(xlib._load(["libXtst.so.6", "libXtst.so"], open_lib, lambda short: "libXtst.so.6"))
+        self.assertIsNone(xlib._load(["libXtst.so.6"], open_lib, lambda short: None))
+
+    def test_the_cached_name_is_opened_when_the_plain_names_fail(self) -> None:
+        opened = []
+
+        def open_lib(name: str):
+            if name != "/lib/libXtst.so.6.1":
+                raise OSError(name)
+            opened.append(name)
+            return name
+
+        self.assertEqual(xlib._load(["libXtst.so.6"], open_lib, lambda short: "/lib/libXtst.so.6.1"), "/lib/libXtst.so.6.1")
+
+
 @unittest.skipUnless(LIVE, "needs a live X display")
 class X11SmokeTest(unittest.TestCase):
     def setUp(self) -> None:

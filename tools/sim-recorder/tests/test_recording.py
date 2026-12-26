@@ -17,7 +17,9 @@ from typing import Any, Dict
 from schema_check import errors, load_schema
 from skillum_recorder.app import Recorder, run_terminal, start_recording
 from skillum_recorder.backends.fake import FakeBackend
-from skillum_recorder.bundle import build_bundle, find_unfinished, load_recording, unique_base
+from skillum_recorder.bundle import WorkDir, build_bundle, find_unfinished, load_recording, unique_base
+from skillum_recorder.frames import FamilyWindow, Frame
+from skillum_recorder.journal import Recording
 from skillum_recorder.session import RecordingSession, SessionOptions
 from test_png import decode_png
 
@@ -94,6 +96,24 @@ class RecordingTest(unittest.TestCase):
         self.assertEqual(events[4]["frame"], 2)
         self.assertEqual(events[7]["frame"], 1)  # white again: the saved white frame
 
+    def test_frame_title(self) -> None:
+        # The title of the target window goes with each frame that has one (decision 16 of the import plan);
+        # a repeated image keeps the title of its first capture, a screen without a title gives none.
+        script = dict(SCRIPT, screens=[dict(s) for s in SCRIPT["screens"]])
+        script["screens"][0]["title"] = "СЭД · Рабочий стол"
+        script["screens"][1]["title"] = "СЭД · Входящие документы"
+        script["screens"][3]["title"] = "СЭД · Другой заголовок"
+        _, recording, _ = self.record(script)
+        self.assertEqual(errors(recording, load_schema(), load_schema()), [])
+        self.assertEqual([f.get("title") for f in recording["frames"]],
+                         ["СЭД · Рабочий стол", "СЭД · Входящие документы", None])
+
+    def test_bundle_extension(self) -> None:
+        # The bundle has its own extension (decision 17 of the import plan); inside it is the same ZIP archive.
+        info, _, files = self.record()
+        self.assertTrue(info.path.endswith("проход.skrec"))
+        self.assertIn("recording.json", files)
+
     def test_meta(self) -> None:
         _, recording, _ = self.record()
         self.assertEqual(recording["name"], "проход")
@@ -114,7 +134,7 @@ class RecordingTest(unittest.TestCase):
     def test_working_folder_removed_after_build(self) -> None:
         self.record()
         self.assertEqual(find_unfinished(self.dir), [])
-        self.assertEqual(sorted(os.listdir(self.dir)), ["проход.recording.zip"])
+        self.assertEqual(sorted(os.listdir(self.dir)), ["проход.skrec"])
 
     def test_recovery_after_crash(self) -> None:
         backend = FakeBackend(SCRIPT)
@@ -129,11 +149,11 @@ class RecordingTest(unittest.TestCase):
         self.assertEqual(unfinished, [recording.workdir.path])
         loaded = load_recording(unfinished[0])
         self.assertEqual(errors(loaded, load_schema(), load_schema()), [])
-        info = build_bundle(unfinished[0], os.path.join(self.dir, "сбой.recording.zip"))
+        info = build_bundle(unfinished[0], os.path.join(self.dir, "сбой.skrec"))
         self.assertEqual(info.frames, 2)
 
     def test_unique_names(self) -> None:
-        open(os.path.join(self.dir, "запись.recording.zip"), "w").close()
+        open(os.path.join(self.dir, "запись.skrec"), "w").close()
         os.makedirs(os.path.join(self.dir, "запись-2.recording"))
         self.assertEqual(unique_base(self.dir, "запись"), "запись-3")
 
@@ -164,3 +184,33 @@ class RecordingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RepeatedImageTest(unittest.TestCase):
+    """A repeated image keeps one frame, and the frame learns the windows of every capture."""
+
+    def setUp(self) -> None:
+        self.dir = tempfile.mkdtemp()
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_windows_of_a_repeated_image_are_added(self) -> None:
+        # A dialog closes with a fade: the "settled" capture still shows it, but the window
+        # is gone by then; the capture before the click on its cross knew the dialog.
+        work = os.path.join(self.dir, "work")
+        recording = Recording(WorkDir(work), {"format": "skillum.sim-recording"})
+        pixels = bytes([200]) * (4 * 3 * 3)
+        main = FamilyWindow("main", (0, 0, 4, 3))
+        dialog = FamilyWindow("dialog", (1, 1, 2, 1))
+        first = recording.save_frame(Frame(t=100, width=4, height=3, pixels=pixels, windows=[main]), "settle")
+        again = recording.save_frame(Frame(t=60, width=4, height=3, pixels=pixels, windows=[main, dialog]), "click")
+        self.assertEqual(again, first)
+        kinds = [w["kind"] for w in recording.frames[0]["windows"]]
+        self.assertEqual(kinds, ["main", "dialog"])
+        recording.save_frame(Frame(t=200, width=4, height=3, pixels=pixels, windows=[main]), "settle")
+        self.assertEqual(len(recording.frames[0]["windows"]), 2)
+        assembled = load_recording(work)
+        self.assertEqual([f["id"] for f in assembled["frames"]], [first])
+        self.assertEqual([w["kind"] for w in assembled["frames"][0]["windows"]], ["main", "dialog"])
+        self.assertEqual(assembled["frames"][0]["trigger"], "settle")  # the first save names the frame

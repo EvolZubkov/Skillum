@@ -25,8 +25,10 @@
  * - a field commits on Enter, Tab or leaving it, a choice and a check on choosing; with
  *   «Неверный ввод — сбой» a wrong value is a fault; then its `onCommit` reactions run; a text
  *   field with a `mask` stores the value passed through the mask (`shared/sim/mask`);
- * - `finish` ends the run, judged by the goal checks (a research scenario — its finale); `fail`
- *   fails it at once; a route foul fails it with the route's error;
+ * - `finish` ends the run: a judged run is judged by the goal checks, its finale's name (if any)
+ *   written beside the verdict; a run that is not judged ends with its finale (step П4б,
+ *   `RunOptions.judged`); `fail` fails it at once; a route foul fails it with the route's error;
+ *   operations are facts of the run and are written whether it is judged or not;
  * - every action is one step of behaviour — progress, idle, fault, deviation, foul
  *   (v2-design.md, subsection 2.3) — decided by the route tracker (`./routes`); after
  *   `hints.afterStalls` steps without progress in a row the run raises a hint (`./hints`);
@@ -132,6 +134,9 @@ import {
   type ConsoleContext, type ConsoleSession, type OpenAsk, type ScreenLine,
 } from "./console/session";
 import { playable, type PlayableScenario } from "./variant";
+import { goalCheckId, type SimCheckOverrides } from "./goal";
+
+export type { SimCheckOverrides } from "./goal";
 
 export type { Hint } from "./hints";
 
@@ -231,7 +236,19 @@ export interface RunOptions {
    * only the writes that changed the value (owner, 2026-12-23). Not called for the participant's own input.
    */
   onWrite?: (field: string, value: FieldValue, before: FieldValue | undefined) => void;
+  /**
+   * Step П4б (П4б-5): does the run judge the goal. Default — whether the scenario has a goal; a
+   * scenario without one is never judged, whatever is passed. `false` — the test uses the scenario
+   * as a simulation: «Завершить прогон» ends the run with its finale and «Я закончил» is open.
+   */
+  judged?: boolean;
+  /**
+   * Step П4б (П4б-8): the test's overrides of the goal checks by key (`goalCheckId`) — the weight
+   * and the criticality the run is judged with. A key the scenario does not have is ignored.
+   */
+  checks?: SimCheckOverrides | null;
 }
+
 
 /** The counters the participant may see (decision 121). */
 export interface ParticipantCounters {
@@ -357,7 +374,7 @@ export interface SimRun {
   /** Replay: a whole series of scrolling, as the protocol wrote it. `null` — it does not fit the run. */
   scrollSeries(element: string, to: number, length: number, via: ScrollVia): Reaction | null;
   exit(): Reaction;
-  /** «Я закончил» of a research scenario; does nothing in a control one or when switched off. */
+  /** «Я закончил» of a run that is not judged; does nothing in a judged one or when switched off (П4б-6). */
   declare(): Reaction;
   timeout(): Reaction;
   result(): SimResult;
@@ -412,6 +429,8 @@ interface OpenMenu {
   levels: OpenLevel[];
   /** The object a context menu was opened on. */
   on?: string;
+  /** The row a context menu of a scrolling element was opened at: a zone inside it (decision 111). */
+  row?: string;
 }
 
 /** Who acts: a zone, a key binding or a menu item. */
@@ -472,6 +491,9 @@ interface Finished {
  */
 export function createRun(input: ScenarioInput | PlayableScenario, options: RunOptions = {}): SimRun {
   const scenario = playable(input, options.device);
+  /** П4б-2, П4б-5: a run is judged when the test grades it AND the scenario has a goal. */
+  const judged = scenario.hasGoal && options.judged !== false;
+  const overrides = options.checks ?? null;
   const now = options.now ?? (() => Date.now());
   const t0 = now();
   const startedAt = new Date().toISOString();
@@ -682,25 +704,31 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     pending = [];
   }
 
-  function judgeGoal(message: string | undefined): void {
-    const checks: CheckResult[] = (scenario.goal?.checks ?? []).map((c, index) => ({
-      index,
-      title: checkTitle(c, scenario.fields, scenario.operations),
-      field: checkField(c),
-      passed: holds(c.when, state()),
-      critical: c.critical !== false,
-      weight: c.weight ?? 1,
-    }));
+  function judgeGoal(message: string | undefined, finale: NonNullable<SimResult["finale"]> | null): void {
+    const checks: CheckResult[] = (scenario.goal?.checks ?? []).map((c, index) => {
+      // П4б-8: the test's override of the check, by its key; the result carries what applied.
+      const own = overrides?.[goalCheckId(c, index)];
+      const weight = typeof own?.weight === "number" && own.weight > 0 ? own.weight : c.weight ?? 1;
+      const critical = typeof own?.critical === "boolean" ? own.critical : c.critical !== false;
+      return {
+        index,
+        title: checkTitle(c, scenario.fields, scenario.operations),
+        field: checkField(c),
+        passed: holds(c.when, state()),
+        critical,
+        weight,
+      };
+    });
     const total = checks.reduce((s, c) => s + c.weight, 0);
     const got = checks.reduce((s, c) => s + (c.passed ? c.weight : 0), 0);
     const outcome: Outcome = checks.every((c) => c.passed)
       ? "success"
       : checks.some((c) => c.critical && !c.passed) ? "fail" : "partial";
-    events.push({ t: t(), type: "goal", scene: current.id, outcome, end: "final" });
+    events.push({ t: t(), type: "goal", scene: current.id, outcome, ...(finale ? { finale: finale.title } : {}), end: "final" });
     finish({
       outcome,
       goal: { scene: current.id, ...(message ? { message } : {}), checks, share: total ? got / total : 1, end: "final" },
-      finale: null,
+      finale,
     });
   }
 
@@ -791,12 +819,13 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
         events.push({ t: t(), type: "op", scene: current.id, id: e.operation });
       }
     } else if ("finish" in e) {
-      if (scenario.kind === "research") {
-        const title = e.finish.finale ?? "";
+      const title = e.finish.finale ?? "";
+      if (!judged) {
         events.push({ t: t(), type: "goal", scene: current.id, outcome: "finale", finale: title, end: "final" });
         finish({ outcome: "finale", goal: null, finale: { scene: current.id, title, target: e.finish.target === true } });
       } else {
-        judgeGoal(e.finish.message);
+        // П4б-5: the name of the final, if the author gave one, is written beside the verdict.
+        judgeGoal(e.finish.message, title.trim() ? { scene: current.id, title, target: e.finish.target === true } : null);
       }
     } else if ("fail" in e) {
       abort(source, e.fail.error, e.fail.message);
@@ -1004,8 +1033,8 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     if (combo === "Shift+F10" || combo === "ContextMenu") {
       for (const on of [focus, "scene"]) {
         if (on === null) continue;
-        const place = contextPlace(current, defs, on);
-        if (place) return openContext(place, on, cornerOf(on, place), "keyboard");
+        const ctx = contextFor(on);
+        if (ctx) return openContext(ctx.place, on, cornerOf(on, ctx.place), "keyboard", ctx.row);
       }
       return { kind: "none" };
     }
@@ -1090,15 +1119,28 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     return { kind: "menu", open: true };
   }
 
-  /** Open a context menu on an object, its root level at the point (decision 60). */
-  function openContext(place: MenuPlace, on: string, point: { x: number; y: number }, via: Via): Reaction {
+  /**
+   * The context place that opens on an object: its own, or — for a row, a zone inside a scrolling element — the place
+   * of the element, at that row (decision 111).
+   */
+  function contextFor(on: string): { place: MenuPlace; row?: string } | null {
+    const own = contextPlace(current, defs, on);
+    if (own) return { place: own };
+    if (!on.startsWith("zone:")) return null;
+    const z = (current.zones ?? []).find((x) => x.id === on.slice(5));
+    const place = z?.in !== undefined ? contextPlace(current, defs, `element:${z.in}`) : undefined;
+    return place ? { place, row: z!.id } : null;
+  }
+
+  /** Open a context menu on an object, its root level at the point (decision 60); `row` — at a row of a list. */
+  function openContext(place: MenuPlace, on: string, point: { x: number; y: number }, via: Via, row?: string): Reaction {
     const def = defs.get(place.menu);
     const level = levelOf(place, place.menu);
     if (!def || !level) return { kind: "none" };
     const img = mediaById.get(level.media);
     const at = placeAt(point, { w: img?.w ?? 0, h: img?.h ?? 0 }, scenario.stage);
     menu = {
-      place, root: null, on,
+      place, root: null, on, ...(row !== undefined ? { row } : {}),
       levels: [{ menu: def.id, item: def.id, dx: at.x - level.x, dy: at.y - level.y, highlight: via === "keyboard" ? def.items[0]?.id ?? null : null }],
     };
     cost += kindCost(via === "keyboard" ? "key" : "rightclick", costs);
@@ -1139,7 +1181,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     if (item.submenu !== undefined) return openLevel(menuId, itemId, via);
     menu = sceneMenu(current);
     return act({
-      id: itemId, on: { menu: menuId, item: itemId }, reactions: itemReactions(m.place, item),
+      id: itemId, on: { menu: menuId, item: itemId }, reactions: itemReactions(m.place, item, m.row),
       cost: kindCost(via === "keyboard" ? "key" : "click", costs), menu: menuId,
     }, via);
   }
@@ -1265,7 +1307,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
   }
 
   /** The object of a right click that has a context menu: a zone, a field place, an element, the scene. */
-  function contextAt(x: number, y: number): { place: MenuPlace; on: string } | null {
+  function contextAt(x: number, y: number): { place: MenuPlace; on: string; row?: string } | null {
     const objects: string[] = [];
     for (const z of current.zones ?? []) if (isActive(z) && hits(z, x, y)) objects.push(`zone:${z.id}`);
     for (const p of current.fields ?? []) {
@@ -1278,8 +1320,8 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     }
     objects.push("scene");
     for (const on of objects) {
-      const place = contextPlace(current, defs, on);
-      if (place) return { place, on };
+      const ctx = contextFor(on);
+      if (ctx) return { ...ctx, on };
     }
     return null;
   }
@@ -1474,7 +1516,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
       }
       if (kind === "rightclick") {
         const ctx = contextAt(x, y);
-        if (ctx) return openContext(ctx.place, ctx.on, { x, y }, "pointer");
+        if (ctx) return openContext(ctx.place, ctx.on, { x, y }, "pointer", ctx.row);
       }
       // The two clicks of a double click were already judged one by one; a click on a zone that
       // waits for another action (double click, hover, drag) is not a miss either.
@@ -1651,9 +1693,10 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
           return bar?.menu === menuId ? highlightBar(bar) : null;
         }
         if (def?.kind !== "context") return null;
-        const place = on !== undefined ? contextPlace(current, defs, on) : (current.menus ?? []).find((p) => p.menu === menuId);
+        const ctx = on !== undefined ? contextFor(on) : null;
+        const place = on !== undefined ? ctx?.place : (current.menus ?? []).find((p) => p.menu === menuId);
         if (!place || place.menu !== menuId) return null;
-        return openContext(place, on ?? place.on?.[0] ?? "scene", cornerOf("scene", place), via);
+        return openContext(place, on ?? place.on?.[0] ?? "scene", cornerOf("scene", place), via, ctx?.row);
       }
       if (!menu) {
         const bar = barPlace(current, defs);
@@ -1799,7 +1842,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     declare() {
       startInput();
       judge();
-      if (finished || scenario.kind !== "research" || scenario.settings.finishButton === false) return { kind: "none" };
+      if (finished || judged || scenario.settings.finishButton === false) return { kind: "none" };
       events.push({ t: t(), type: "declare" });
       finish({ outcome: "declared", goal: null, finale: null });
       return { kind: "done", outcome: "declared" };
@@ -1825,12 +1868,13 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
         startedAt,
         durationMs: finished ? finished.at : t(),
         outcome: finished?.outcome ?? "exited",
+        judged,
         goal: finished?.goal ?? null,
         finale: finished?.finale ?? null,
         counts: { ...counts },
         cost,
         traps: traps.slice(),
-        ...(scenario.kind === "control" ? { operations: operations.slice() } : {}),
+        operations: operations.slice(),
         fields,
         events: events.slice(),
       };

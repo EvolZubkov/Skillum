@@ -69,6 +69,7 @@ import {
 } from "./use-section-timer";
 import { testClosesOnLeave } from "@shared/flow/section-budget";
 import { t } from "@/lib/i18n";
+import { useToastClearance } from "./use-toast-clearance";
 import { reportClientError } from "@/lib/report-error";
 import { useAuth } from "@/lib/auth";
 import type { Question, QuestionScoring, Attempt, Test } from "@shared/schema";
@@ -76,7 +77,8 @@ import { scenarioOf } from "@shared/sim/upgrade";
 import { ScenarioRun, requestScenarioFullscreen } from "@/features/questions/scenario/scenario-run";
 import { SimRulesDialog } from "@/features/questions/scenario/sim-rules-dialog";
 import { simRunReplaces } from "@shared/sim/cover";
-import { resolveSimScoring, type SimScoringLevel } from "@shared/sim/scoring";
+import { resolveSimScoring, type ResolvedSimScoring, type SimScoringLevel } from "@shared/sim/scoring";
+import type { BakedOptimum } from "@shared/sim/grade";
 import { isScenarioItemKey } from "@shared/test-items";
 import type { ResolvedRule } from "@shared/scoring/pass-rule";
 
@@ -86,7 +88,20 @@ import type { ResolvedRule } from "@shared/scoring/pass-rule";
  * ответа — то же поле и то же умолчание, что печёт SCORM-пакет: отсутствие =
  * системное «точное совпадение», 0/1 без частичного балла.
  */
-type GradedQuestion = Question & { scoring?: QuestionScoring | null };
+/**
+ * A delivered question: the server adds the resolved scoring and, to a scenario, the optimum it baked
+ * for its content (step П4) — the player grades the run with them when it ends.
+ */
+type GradedQuestion = Question & { scoring?: QuestionScoring | null; simOptimum?: BakedOptimum | null };
+
+/**
+ * The resolved scoring of a delivered scenario question (`{ kind: "simulation", … }`), or `null` when the
+ * server sent none — the player then leaves the run ungraded and the server grades it at the finish.
+ */
+function simScoringOf(question: GradedQuestion): ResolvedSimScoring | null {
+  const scoring = question.scoring as SimScoringLevel | null | undefined;
+  return scoring && (scoring as { kind?: string }).kind === "simulation" ? resolveSimScoring(null, scoring) : null;
+}
 
 interface AttemptWithQuestions extends Attempt {
   questions: GradedQuestion[];
@@ -510,6 +525,8 @@ export default function TakeTestPage() {
   const [, navigate] = useLocation();
   const { push: toast } = useToast();
   const { user } = useAuth();
+  // Toasts of the attempt screen stand above the scene footer, never on «Принять» / «Далее».
+  useToastClearance();
   // A magic-link session (assignment invitation) has no test list to return to —
   // the guard in ProtectedRoute would just bounce a "/learner" navigation back to
   // /login. Every "back to the list" control in this page is scoped by this flag.
@@ -531,8 +548,8 @@ export default function TakeTestPage() {
   const [scenarioDone, setScenarioDone] = useState(false);
   /**
    * «Сценарий в ИС» в обычном разделе (техдолг №5): «Пройти» на обложке открывает окно правил
-   * (`rules`), «Старт» в нём — плеер на весь экран (`run`); закрытие окна результата плеера
-   * возвращает к экрану вопроса. Смена вопроса закрывает и то, и другое.
+   * (`rules`), «Старт» в нём — плеер на весь экран (`run`); конец прогона сразу
+   * возвращает к экрану вопроса (шаг П4в: своего окна итога у плеера в тесте нет). Смена вопроса закрывает и то, и другое.
    */
   const [simDialog, setSimDialog] = useState<null | "rules" | "run">(null);
   const [testInfo, setTestInfo] = useState<Test | null>(null);
@@ -669,6 +686,8 @@ export default function TakeTestPage() {
     /** PRD-23: template declares a choice of palettes (see resolveSceneTheme). */
     themed?: boolean;
     design?: { logoUrl?: string };
+    /** Step П4в (П4в-9 — П4в-11): the template's layouts of the scenario player's panel and windows, the labels. */
+    sim?: { panel?: string; dialog?: string; labels?: Record<string, string> };
   } | null>(null);
   // PRD-19 Block D: обзор (review) screen template + visibility flag.
   const [reviewTpl, setReviewTpl] = useState<{
@@ -3656,8 +3675,8 @@ export default function TakeTestPage() {
 
   // «Сценарий в ИС»: задание-сценарий играется плеером на весь экран вместо экрана вопроса —
   // и в тесте «Сценарий», и пунктом роутера. Результат прогона — ответ на вопрос: сохраняется,
-  // как только прогон окончен. Закрытие окна результата в тесте «Сценарий» отправляет попытку
-  // (дальше — страницы «После теста» и экран итогов), а в роутере возвращает в хаб.
+  // как только прогон окончен. Конец прогона (шаг П4в: окна итога у плеера нет) в тесте «Сценарий»
+  // отправляет попытку (дальше — страницы «После теста» и экран итогов), а в роутере возвращает в хаб.
   const scenarioTaskIndex = scenarioTest
     ? 0
     : flatQuestions[currentIndex] && isScenarioItemKey(flatQuestions[currentIndex].topicId)
@@ -3686,8 +3705,14 @@ export default function TakeTestPage() {
           // The question screen's template skins the player, as the package document does.
           skin={questionTpl}
           caption={testInfo?.title}
-          showDetails={showCorrectAnswers}
-          closeLabel={scenarioTest ? "Перейти к итогам" : "Вернуться к разделам"}
+          // Шаг П4: плеер оценивает прогон по оценке вопроса в тесте и запечённому оптимуму.
+          scoring={simScoringOf(task as GradedQuestion)}
+          optimum={(task as GradedQuestion).simOptimum ?? null}
+          // Шаги П2 и П5: прогон участника пишет полный след в попытку; окна правил в тесте «Сценарий» нет.
+          trace={attemptId ? { attemptId, questionId: task.id, rulesShown: false } : null}
+          // Узкое окно (PLAN_sim_narrow_screen.md, Н-8): заглушка без кнопок — в тесте «Сценарий»
+          // следующего вопроса нет, а выход из пункта роутера замораживает его. Попытка остаётся открытой.
+          narrowScreen={{}}
           // Лимит прогона — остаток таймера раздела (у пункта-сценария свой лимит времени), если он
           // идёт, иначе теста (user-journey.md, 5.9) — как в обычном разделе ниже и как в пакете.
           remainingSeconds={sectionRemainingSeconds ?? remainingSeconds}
@@ -3849,7 +3874,8 @@ export default function TakeTestPage() {
     };
     // «Сценарий в ИС» в обычном разделе (техдолг №5, эскиз sim-scenario-learner.html): прогон —
     // плеер на весь экран поверх страницы; результат — ответ на вопрос, как у любого типа, и
-    // фиксируется обычным «Далее». Закрытие окна результата возвращает к экрану вопроса.
+    // фиксируется обычным «Принять» и «Далее». Конец прогона возвращает к экрану вопроса: итог — общий
+    // баннер вердикта после «Принять» (шаг П4в, П4в-2).
     const currentScenario = isSimulation(currentQ.question.type)
       ? scenarioOf(currentQ.question.dataJson)
       : null;
@@ -3860,8 +3886,23 @@ export default function TakeTestPage() {
           // The question screen's template skins the player, as the package document does.
           skin={questionTpl}
           caption={testInfo?.title}
-          showDetails={showCorrectAnswers}
-          closeLabel="Вернуться к вопросу"
+          // Шаг П4: плеер оценивает прогон по оценке вопроса в тесте и запечённому оптимуму.
+          scoring={simScoringOf(currentQ.question as GradedQuestion)}
+          optimum={(currentQ.question as GradedQuestion).simOptimum ?? null}
+          // Шаги П2 и П5: прогон участника пишет полный след в попытку; перед ним было окно правил.
+          trace={attemptId ? { attemptId, questionId: currentQ.question.id, rulesShown: true } : null}
+          // Узкое окно (PLAN_sim_narrow_screen.md, Н-6, Н-7, Н-14): штатный «Пропустить» PRD-19, если тест
+          // его разрешает; иначе — назад к обложке вопроса, ничего не записав.
+          narrowScreen={{
+            subtitle: `Вопрос ${currentIndex + 1} из ${flatQuestions.length}`,
+            onSkip: canSkip
+              ? () => {
+                  setSimDialog(null);
+                  handleSkip();
+                }
+              : undefined,
+            onBack: () => setSimDialog(null),
+          }}
           remainingSeconds={sectionRemainingSeconds ?? remainingSeconds}
           onFinish={(result) => {
             // Техдолг №7: досрочный выход из «Пройти заново» не затирает завершённый прогон.
@@ -3874,7 +3915,8 @@ export default function TakeTestPage() {
     }
     // Штрафы — для строки о балле в окне правил: сервер присылает цену сценария всегда.
     const simScoring = (currentQ.question as GradedQuestion).scoring as SimScoringLevel | null | undefined;
-    const simPenalties = currentScenario && simScoring ? resolveSimScoring(null, simScoring).penalties : null;
+    const simResolved = currentScenario && simScoring ? resolveSimScoring(null, simScoring) : null;
+    const simPenalties = simResolved ? simResolved.penalties : null;
     return (
       <>
       {currentScenario && (
@@ -3882,6 +3924,9 @@ export default function TakeTestPage() {
           open={simDialog === "rules"}
           scenario={currentScenario}
           penalties={simPenalties}
+          scoring={simResolved}
+          // Шаг П4в (П4в-9): окно правил рисует шаблон экрана вопроса.
+          skin={questionTpl}
           onCancel={() => setSimDialog(null)}
           onStart={() => setSimDialog("run")}
         />

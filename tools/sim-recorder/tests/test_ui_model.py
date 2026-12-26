@@ -103,6 +103,14 @@ class UiModelTest(unittest.TestCase):
         })
         self.assertNotIn("banner", UiModel(Settings()).view(0))
 
+    def test_no_input_banner_wins_over_the_others(self) -> None:
+        view = UiModel(Settings(), busy_hotkeys=["D"], layout_toggle="Alt+Shift", no_input=True).view(0)
+        self.assertEqual(view["banner"]["title"], "Мышь и клавиатура не записываются")
+        self.assertIn("libXtst", view["banner"]["desc"])
+        model = UiModel(Settings(), no_input=True)
+        model.target_chosen(0)
+        self.assertNotIn("banner", model.view(0))  # only while picking, as every state 1a variant
+
     def test_pause_and_change_target(self) -> None:
         model = UiModel(Settings())
         model.target_chosen(0)
@@ -159,7 +167,7 @@ class UiModelTest(unittest.TestCase):
         model.failed(texts.no_space_reason(int(6.4 * 1024 * 1024)), 23)
         self.assertEqual(model.view(0)["line"], "23 кадра остались в папке записи")
         model.retry()
-        model.saved("запись-2026-12-23-1405.recording.zip", 23, 192_000, int(6.4 * 1024 * 1024))
+        model.saved("запись-2026-12-23-1405.skrec", 23, 192_000, int(6.4 * 1024 * 1024))
         view = model.view(0)
         self.assertEqual((view["state"], view["line"]), (SAVED, "23 кадра · 3 мин 12 с · 6,4 МБ"))
         model.new_recording()

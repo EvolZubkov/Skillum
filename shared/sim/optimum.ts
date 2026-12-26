@@ -8,8 +8,8 @@
  * through the scenes, so it chooses from what the author declared. No routes — no optimum.
  *
  * `C(r)` is the cheapest walk from the start to the device finale that passes every milestone of
- * the route in the order its arrows allow and ends with every goal check passed (a research
- * scenario — at a target finale). The search is Dijkstra over run STATES: the scene, the
+ * the route in the order its arrows allow and ends with every goal check passed (a scenario
+ * without a goal — at a target finale). The search is Dijkstra over run STATES: the scene, the
  * visibility of elements, zones and field places, the values of fields, the operations marked and
  * where the route stands (`stepRoute` of `./routes` — the very function the live recogniser
  * uses, so the search and the run cannot disagree). So conditions of branches are honoured
@@ -92,7 +92,7 @@ const TYPED = "\u0000typed";
 /**
  * One move of a walk: an action of a scene (a zone or key binding id), `field:<id>` — committing that
  * field, `menu:<menu>/<item>` — opening or doing a menu item, `focus:<key>` — a focus step,
- * `context:<menu>` — opening a context menu, `close:<menu>` — closing a scene-double, `console:<console>/<command>` —
+ * `context:<menu>` — opening a context menu (`context:<menu>@<zone>` — at a row with reactions of its own), `close:<menu>` — closing a scene-double, `console:<console>/<command>` —
  * a console line, `answer:<console>` — the answer to its open prompt, `scroll:<element>` — a series of scrolling to `to`.
  */
 export interface PathStep {
@@ -144,8 +144,11 @@ interface State {
   route: RouteState;
   /** The focused object of the scene, `zone:<id>` / `field:<field>`. */
   focus: string | null;
-  /** The open menu: the place's index on the scene and the items whose levels are open; `null` — none. */
-  menu: { place: number; levels: string[] } | null;
+  /**
+   * The open menu: the place's index on the scene and the items whose levels are open; `row` — the zone of the row a
+   * context menu of a scrolling element was opened at, when the row has reactions of its own; `null` — none.
+   */
+  menu: { place: number; levels: string[]; row?: string } | null;
   /** The mode of every console. */
   modes: Map<string, string>;
   /** The open prompt of a console, by console. */
@@ -237,7 +240,7 @@ function keyOf(s: State, ordering: Set<string>): string {
     r.visit.passed.length ? 1 : 0,
     r.visit.closed ? 1 : 0,
   ].join(";");
-  const menu = s.menu ? `${s.menu.place}:${s.menu.levels.join("/")}` : "";
+  const menu = s.menu ? `${s.menu.place}:${s.menu.levels.join("/")}${s.menu.row !== undefined ? `@${s.menu.row}` : ""}` : "";
   const consoles = byKey(s.modes).map(([c, m]) => {
     const ask = s.asks.get(c);
     return `${c}=${m}${ask ? `?${askId(ask)}` : ""}`;
@@ -254,7 +257,7 @@ const clone = (s: State): State => ({
   done: new Set(s.done),
   route: s.route,
   focus: s.focus,
-  menu: s.menu ? { place: s.menu.place, levels: s.menu.levels.slice() } : null,
+  menu: s.menu ? { place: s.menu.place, levels: s.menu.levels.slice(), ...(s.menu.row !== undefined ? { row: s.menu.row } : {}) } : null,
   modes: new Map(s.modes),
   asks: new Map(s.asks),
   scroll: new Map(s.scroll),
@@ -326,6 +329,7 @@ function readsOf(play: PlayableScenario, skipConsole?: string): Reads {
   for (const sc of play.scenes) {
     for (const place of sc.menus ?? []) {
       for (const r of Object.values(place.override ?? {})) reactions(r);
+      for (const own of Object.values(place.rows ?? {})) for (const r of Object.values(own)) reactions(r);
       reactions(place.close);
     }
   }
@@ -538,10 +542,13 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
     return r.kind !== "out";
   };
 
-  /** The finale: every milestone passed, and every goal check (research — a target finale). */
+  /**
+   * The finale: every milestone passed, and every goal check; a scenario without a goal — a target
+   * finale (step П4б: the optimum follows the goal, not the stored kind).
+   */
   const finale = (s: State, target: boolean | undefined): Verdict => {
     if (!route.milestones.every((m) => s.route.passed.includes(m.id))) return "dead";
-    if (play.kind === "research") return target === true ? "target" : "dead";
+    if (!play.hasGoal) return target === true ? "target" : "dead";
     const st = cond(s);
     return (play.goal?.checks ?? []).every((c) => holds(c.when, st)) ? "target" : "dead";
   };
@@ -778,6 +785,15 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
             if (keys) quiet(kindCost("key", costs) + keys.length * fc, tabs(keys, step), (n) => { n.focus = o; return open(n); });
           }
         }
+        // A row with reactions of its own opens the menu of its element only while it is seen in the frame (decision 111).
+        for (const row of Object.keys(place.rows ?? {})) {
+          const z = (scene.zones ?? []).find((x) => x.id === row);
+          if (!z || z.in === undefined || !objects.includes(`element:${z.in}`) || !isActive(state, z)) continue;
+          const atRow = (n: State): Verdict => { n.menu = { place: index, levels: [def.id], row }; return null; };
+          quiet(kindCost("rightclick", costs), { scene: state.scene, action: `context:${def.id}@${row}`, via: "pointer" }, atRow);
+          const keys = reach.get(`zone:${row}`);
+          if (keys) quiet(kindCost("key", costs) + keys.length * fc, tabs(keys, { ...step, action: `context:${def.id}@${row}` }), (n) => { n.focus = `zone:${row}`; return atRow(n); });
+        }
       }
     });
 
@@ -979,12 +995,14 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
       if (!levelOf(place, itemId)) return;
       quiet(moveCost, step, (n) => {
         const levels = n.menu && n.menu.place === placeIndex ? n.menu.levels : [];
-        n.menu = { place: placeIndex, levels: [...levels, itemId] };
+        const row = n.menu && n.menu.place === placeIndex ? n.menu.row : undefined;
+        n.menu = { place: placeIndex, levels: [...levels, itemId], ...(row !== undefined ? { row } : {}) };
         return observe(n, { menu: menuId, item: itemId }, via) ? null : false;
       });
       return;
     }
-    react(itemReactions(place, item), { menu: menuId, item: itemId }, via, moveCost, step, (n) => { n.menu = sceneMenu(scene); });
+    const row = state.menu && state.menu.place === placeIndex ? state.menu.row : undefined;
+    react(itemReactions(place, item, row), { menu: menuId, item: itemId }, via, moveCost, step, (n) => { n.menu = sceneMenu(scene); });
   }
 }
 

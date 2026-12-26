@@ -61,14 +61,17 @@ class UiModel:
         busy_hotkeys: Letters of hotkeys the system refused (state 1a).
         layout_toggle: The layout switch that makes every hotkey impossible to press
             (state 1a with its own text), from :meth:`Backend.hotkey_conflict`.
+        no_input: The system gives no mouse and keyboard (state 1a with its own text); it
+            wins over the other variants, as it changes what gets into the recording.
         strip_for_screen: Collapse the panel into a strip when the target is a whole
             screen, or when no free place is left beside the target (Linux X11, where the
             panel cannot be hidden from capture).
     """
 
     def __init__(self, settings: Settings, busy_hotkeys: Optional[List[str]] = None, strip_for_screen: bool = False,
-                 layout_toggle: Optional[str] = None) -> None:
+                 layout_toggle: Optional[str] = None, no_input: bool = False) -> None:
         self.settings = settings
+        self.no_input = no_input
         self.busy_hotkeys = list(busy_hotkeys or [])
         self.layout_toggle = layout_toggle
         self.strip_for_screen = strip_for_screen
@@ -248,7 +251,9 @@ class UiModel:
                 "hint": texts.PICK_HINTS[self.settings.mode],
                 "params_open": self.params_open,
             }
-            if self.layout_toggle:
+            if self.no_input:
+                view["banner"] = dict(texts.NO_INPUT_BANNER)
+            elif self.layout_toggle:
                 view["banner"] = texts.layout_banner(self.layout_toggle)
             elif self.busy_hotkeys:
                 view["banner"] = texts.busy_banner(self.busy_hotkeys)

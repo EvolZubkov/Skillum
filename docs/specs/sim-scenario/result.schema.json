@@ -32,6 +32,7 @@
     "startedAt": {"type": "string", "format": "date-time"},
     "durationMs": {"type": "integer", "minimum": 0},
     "outcome": {"enum": ["success", "partial", "fail", "finale", "declared", "exited", "timeout"]},
+    "judged": {"type": "boolean", "description": "Шаг П4б: судил ли прогон цель. Нет — выводится из исхода: finale и declared — без оценки, иначе — с оценкой."},
     "goal": {
       "oneOf": [
         {"type": "null"},
@@ -92,6 +93,28 @@
       }
     },
     "cost": {"type": "number", "minimum": 0, "description": "Сумма стоимостей принятых действий; нет — результат версии 1."},
+    "route": {
+      "description": "Шаг П4: маршрут, которым прошёл прогон, дошедший до финала; null — не распознан; нет — результат до П4.",
+      "oneOf": [
+        {"type": "null"},
+        {"type": "object", "required": ["id", "title"], "properties": {"id": {"type": "string"}, "title": {"type": "string"}}}
+      ]
+    },
+    "optimum": {
+      "description": "Шаг П4: стоимость оптимального пути C* сыгранного устройства; null — неизвестна.",
+      "oneOf": [{"type": "null"}, {"type": "number", "minimum": 0}]
+    },
+    "axes": {
+      "type": "object",
+      "description": "Шаг П4: четыре оси модели axes, каждая в [0; 1], округлены до 0,0001. Есть, только когда тест оценивает сценарий по осям.",
+      "required": ["result", "efficiency", "accuracy", "time"],
+      "properties": {
+        "result": {"type": "number", "minimum": 0, "maximum": 1},
+        "efficiency": {"type": "number", "minimum": 0, "maximum": 1},
+        "accuracy": {"type": "number", "minimum": 0, "maximum": 1},
+        "time": {"type": "number", "minimum": 0, "maximum": 1}
+      }
+    },
     "traps": {
       "type": "array",
       "items": {
@@ -102,7 +125,7 @@
     },
     "operations": {
       "type": "array",
-      "description": "Версия 3, только control: выполненные операции по порядку первой отметки.",
+      "description": "Версия 3: выполненные операции по порядку первой отметки. С шага П4б пишутся у любого прогона.",
       "items": {
         "type": "object",
         "required": ["id", "t"],

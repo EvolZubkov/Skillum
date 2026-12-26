@@ -619,3 +619,57 @@ describe("aggregateStandardResult — passDecisionPolicy", () => {
     expect(r.passed).toBe(false);
   });
 });
+
+describe("aggregateStandardResult — исследовательский сценарий (шаг П4)", () => {
+  const sim = (kind: "research" | "control", answer: unknown, points = 1): AggregateSection["questions"][number] => ({
+    type: "simulation",
+    correct: {},
+    // Stored files: a research one has no goal, a control one has its checks (step П4б: the kind is not read).
+    data: { scenario: kind === "research" ? { kind } : { kind, goal: { checks: [{ when: { field: "num", is: "1" } }] } } },
+    scoring: null,
+    points,
+    answer: answer as never,
+  });
+  const finale = { outcome: "finale", goal: null, counts: {} };
+  const success = { outcome: "success", goal: { share: 1 }, counts: {} };
+
+  it("тест из одного исследовательского сценария — судить нечего, вердикта нет", () => {
+    const r = aggregateStandardResult({
+      overallPassRule: { type: "percent", value: 70 },
+      sections: [section("Архив", { source: "inherit_overall" }, [sim("research", finale)])],
+    });
+    expect(r.possiblePoints).toBe(0);
+    expect(r.topicResults[0].passed).toBeNull();
+  });
+
+  it("смешанный тест: исследовательский сценарий не в знаменателе, контрольный судится, как раньше", () => {
+    const r = aggregateStandardResult({
+      overallPassRule: { type: "percent", value: 70 },
+      sections: [section("СЭД", { source: "inherit_overall" }, [sim("research", finale, 5), sim("control", success, 2), single(0, 0)])],
+    });
+    expect(r.possiblePoints).toBe(3);
+    expect(r.earnedPoints).toBe(3);
+    expect(r.percent).toBe(100);
+    expect(r.passed).toBe(true);
+  });
+
+  it("сценарий без данных в вопросе судится, как до П4", () => {
+    const r = aggregateStandardResult({
+      overallPassRule: { type: "percent", value: 70 },
+      sections: [section("СЭД", { source: "inherit_overall" }, [{ type: "simulation", correct: {}, scoring: null, points: 1, answer: finale as never }])],
+    });
+    expect(r.possiblePoints).toBe(1);
+    expect(r.earnedPoints).toBe(0);
+  });
+
+  it("П4б: сценарий с целью, который тест использует как симуляцию, не в знаменателе и нейтрален", () => {
+    const simulated = { ...sim("control", finale, 4), id: "q-sim", scoring: { kind: "simulation", graded: false } as never };
+    const r = aggregateStandardResult({
+      overallPassRule: { type: "percent", value: 70 },
+      sections: [section("СЭД", { source: "inherit_overall" }, [simulated, single(0, 0)])],
+    });
+    expect(r.possiblePoints).toBe(1);
+    expect(r.percent).toBe(100);
+    expect(r.questionOutcomes?.find((o) => o.questionId === "q-sim")?.result).toBe("neutral");
+  });
+});

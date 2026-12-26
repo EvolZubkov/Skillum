@@ -111,6 +111,15 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(self.surface.picker["state"], PICK)
         self.assertIsNone(self.surface.panel)
 
+    def test_the_picker_warns_when_the_system_gives_no_input(self) -> None:
+        self.backend = FakeBackend(script())
+        self.backend.has_input = False
+        self.surface = Recorded()
+        Controller(self.backend, self.surface, SessionOptions(), self.dir, Settings(), self.saved.append, "тест").start()
+        self.assertEqual(self.surface.picker["banner"]["title"], "Мышь и клавиатура не записываются")
+        self.make()  # a system with input: no banner
+        self.assertNotIn("banner", self.surface.picker)
+
     def test_cancel_on_the_first_picker_quits(self) -> None:
         c = self.make()
         c.key("Escape")
@@ -146,7 +155,7 @@ class ControllerTest(unittest.TestCase):
         self.finish(c)
         self.assertEqual(self.surface.panel["state"], SAVED)
         self.assertIsNone(self.surface.frame)
-        self.assertTrue(self.surface.panel["file"].endswith(".recording.zip"))
+        self.assertTrue(self.surface.panel["file"].endswith(".skrec"))
         c.action("folder")
         self.assertTrue(self.surface.revealed[0][1])
         c.key("Escape")
@@ -241,6 +250,40 @@ class ControllerTest(unittest.TestCase):
         self.finish(c)
         self.assertFalse([e for e in self.journal_bundle(c)["events"] if e["type"] == "click"])
 
+    def test_keys_of_a_change_of_target_are_not_the_walkthrough(self) -> None:
+        # Esc closes the picker of "Сменить цель" before the next poll takes it from the
+        # input queue: the recording is on again by then, and the key used to land in it.
+        c = self.make(input=[{"kind": "key_down", "t": 1050, "name": "Escape"},
+                             {"kind": "key_up", "t": 1150, "name": "Escape"},
+                             {"kind": "key_down", "t": 1700, "name": "Tab"}])
+        c.picked("window", (100, 50, 40, 20), 1)
+        self.run_for(c, 1000)
+        c.action("target")
+        self.assertEqual(self.surface.picker is not None, True)
+        self.backend.wait(100)
+        c.key("Escape")
+        self.assertEqual(self.surface.panel["state"], RECORDING)
+        self.run_for(c, 1000)
+        self.finish(c)
+        keys = [e["keys"] for e in self.journal_bundle(c)["events"] if e["type"] == "key"]
+        self.assertEqual(keys, ["Tab"])
+
+    def test_an_esc_stamped_just_after_the_picker_closed_is_the_pickers(self) -> None:
+        # Seen on two monitors: the input thread stamped the Esc a moment after the picker
+        # had handled it. A key a human presses later is the walkthrough again.
+        c = self.make(input=[{"kind": "key_down", "t": 1180, "name": "Escape"},
+                             {"kind": "key_up", "t": 1230, "name": "Escape"},
+                             {"kind": "key_down", "t": 1500, "name": "Tab"}])
+        c.picked("window", (100, 50, 40, 20), 1)
+        self.run_for(c, 1000)
+        c.action("target")
+        self.backend.wait(100)
+        c.key("Escape")
+        self.run_for(c, 1000)
+        self.finish(c)
+        keys = [e["keys"] for e in self.journal_bundle(c)["events"] if e["type"] == "key"]
+        self.assertEqual(keys, ["Tab"])
+
     def test_target_closed_opens_the_picker_paused(self) -> None:
         c = self.make(input=[{"kind": "target_closed", "t": 1000}])
         c.picked("window", (100, 50, 40, 20), 1)
@@ -253,13 +296,13 @@ class ControllerTest(unittest.TestCase):
         c = self.make()
         c.picked("window", (100, 50, 40, 20), 1)
         self.run_for(c, 1000)
-        os.makedirs(os.path.join(self.dir, "тест.recording.zip"))  # the bundle cannot be written
+        os.makedirs(os.path.join(self.dir, "тест.skrec"))  # the bundle cannot be written
         self.finish(c)
         self.assertEqual(c.model.state, FAILED)
         self.assertEqual(self.surface.panel["line"], texts.kept_line(c.recorder.session.recording.frame_count()))
         c.action("workdir")
         self.assertFalse(self.surface.revealed[-1][1])
-        os.rmdir(os.path.join(self.dir, "тест.recording.zip"))
+        os.rmdir(os.path.join(self.dir, "тест.skrec"))
         c.action("retry")
         c.wait_build()
         c.tick()
@@ -275,7 +318,7 @@ class ControllerTest(unittest.TestCase):
         c.picked("window", (100, 50, 40, 20), 1)
         self.assertEqual(c.model.frames, 0)
         self.finish(c)
-        self.assertEqual(sorted(os.listdir(self.dir)), ["тест-2.recording.zip", "тест.recording.zip"])
+        self.assertEqual(sorted(os.listdir(self.dir)), ["тест-2.skrec", "тест.skrec"])
 
 
 class FailureReasonTest(unittest.TestCase):

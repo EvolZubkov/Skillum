@@ -8,6 +8,7 @@ import { describe, it, expect } from "vitest";
 import { saveStatus, timeLabel, type SaveFacts } from "../window/save-status";
 import { editorMenus, entryByAccessKey, letterOf, menuByLetter, type MenuEntry, type MenuState } from "../window/menus";
 import { DEFAULT_PANELS, PANELS_KEY, readPanels, togglePart, writePanels } from "../window/panels";
+import { hasIcon } from "../window/icons";
 
 const NOW = new Date(2026, 11, 13, 16, 0);
 const at = (h: number, m: number) => new Date(2026, 11, 13, h, m).toISOString();
@@ -69,13 +70,20 @@ describe("строка меню", () => {
     expect(editorMenus(STATE).map((m) => m.title)).toEqual(["Файл", "Правка", "Вид", "Вставка", "Сценарий", "Справка"]);
   });
 
-  it("«Файл»: пункты, клавиши доступа С, О, В, г, З, к, сочетания", () => {
+  it("каждый значок пунктов меню есть в наборе значков окна", () => {
+    const entries = editorMenus(STATE).flatMap((m) => m.entries);
+    const icons = entries.flatMap((e) => (e.kind === "item" && e.icon ? [e.icon] : []));
+    expect(icons.filter((i) => !hasIcon(i))).toEqual([]);
+  });
+
+  it("«Файл»: пункты, клавиши доступа С, О, В, г, З, И, к, сочетания", () => {
     const file = items("Файл");
     expect(file.map((e) => e.label)).toEqual([
-      "Сохранить", "Опубликовать", "Вернуть опубликованную версию…", "Выгрузить", "Загрузить…", "Закрыть",
+      "Сохранить", "Опубликовать", "Вернуть опубликованную версию…", "Выгрузить", "Загрузить…",
+      "Импортировать запись прохода…", "Закрыть",
     ]);
-    expect(file.map((e) => e.label[e.accessIndex!])).toEqual(["С", "О", "В", "г", "З", "к"]);
-    expect(file.map((e) => e.shortcut ?? "")).toEqual(["Ctrl+S", "Ctrl+Shift+S", "", "", "", ""]);
+    expect(file.map((e) => e.label[e.accessIndex!])).toEqual(["С", "О", "В", "г", "З", "И", "к"]);
+    expect(file.map((e) => e.shortcut ?? "")).toEqual(["Ctrl+S", "Ctrl+Shift+S", "", "", "", "", ""]);
     expect(file[1].disabled).toBe("Неопубликованных изменений нет");
     expect(items("Файл", { ...STATE, canSave: false, saveHint: "Изменений нет" })[0].disabled).toBe("Изменений нет");
   });
@@ -129,7 +137,9 @@ describe("строка меню", () => {
 
   it("«Справка» и клавиши доступа на любой раскладке", () => {
     const menus = editorMenus(STATE);
-    expect(items("Справка").map((e) => [e.label, e.shortcut ?? ""])).toEqual([["Сочетания клавиш", "Ctrl+/"], ["Руководство автора", ""]]);
+    expect(items("Справка").map((e) => [e.label, e.shortcut ?? ""])).toEqual([
+      ["Сочетания клавиш", "Ctrl+/"], ["Руководство автора", ""], ["Рекордер прохода…", ""],
+    ]);
     expect(letterOf("KeyA")).toBe("ф");
     expect(menuByLetter(menus, "ф")).toBe(0);
     expect(menuByLetter(menus, "с")).toBe(4);

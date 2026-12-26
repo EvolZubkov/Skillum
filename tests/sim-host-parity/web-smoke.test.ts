@@ -26,7 +26,9 @@ vi.mock("@skillum/ui-kit", async (importOriginal) => ({
 }));
 vi.mock("@/lib/auth", () => ({ useAuth: () => ({ user: { id: "learner-parity", magicScope: null } }) }));
 vi.mock("@/features/learner/attempt-report", () => ({ downloadAttemptReport: async () => "report.pdf" }));
-vi.mock("@/components/template-screen", async () => ({
+// Step П4в: the rules window of a scenario dresses its shadow root with the design system's CSS from here.
+vi.mock("@/components/template-screen", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/template-screen")>()),
   TemplateScreen: (await import("./web-host")).ScreenDoubles.TemplateScreen,
 }));
 vi.mock("@/pages/learner/template-content-screen", async () => ({

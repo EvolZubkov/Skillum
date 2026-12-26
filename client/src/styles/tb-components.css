@@ -238,6 +238,13 @@
 /* Шеврон этой шапки — мишень разворота (клик висит на нём), поэтому курсор обязан об этом
    говорить: в ДС он лежит внутри кнопки и курсор достаётся ему от неё. */
 .tb-acc-head > .ou-acc__chev { cursor: pointer; }
+/* Шапка с ручкой перетаскивания (тема и пункт-сценарий «Состава»): ручка стоит внутри рамки
+   карточки, а не на ней, а название и тело раскрытой карточки начинаются с одной вертикали —
+   эскиз sim-scenario-test-editor.html, 3.1 и 5.4 (test-editor-screens.md, раздел 6, пункт 4). */
+.tb-acc-head:has(> .drag-handle) { padding-left: var(--ou-space-3); }
+.tb-acc-head > .drag-handle { width: var(--ou-space-4); justify-content: center; }
+.tb-acc-head:has(> .drag-handle) > .ou-acc__trigger { padding-left: 0; }
+.ou-acc__item:has(> .tb-acc-head > .drag-handle) > .ou-acc__body { padding-left: calc(var(--ou-space-3) + var(--ou-space-4) + var(--ou-space-1)); }
 .tb-topic-actions { display: inline-flex; align-items: center; gap: var(--ou-space-1); }
 
 /* Числовое поле имеет свою ширину; в группе-flex оно растягивалось на весь ящик.
@@ -2599,6 +2606,13 @@
 .tb-qscoring__default-lbl { font: var(--ou-text-body-m); font-weight: 600; }
 .tb-qscoring__default-hint { font: var(--ou-text-caption); color: var(--ou-fg-muted); }
 .tb-qscoring__num { width: var(--tb-input-w-sm); }
+/* «Сценарий в ИС», П4: поля оценки сценария в окне вопроса — столбик с шагом 16 px (эскизы 4.2, 4.5–4.7). */
+.tb-qscoring__sim { display: flex; flex-direction: column; gap: var(--ou-space-4); }
+/* «Сценарий в ИС», П4: поле порога эффективности в процентах (эскизы 4.4–4.7). */
+.tb-qscoring__pct .ou-field__box { width: 120px; }
+/* Таблица «Засчитывается, если путь не дороже»: числа и их заголовки — по правому краю. */
+.tb-qscoring__limits th.tb-num,
+.tb-qscoring__limits td.tb-num { text-align: right; font-variant-numeric: tabular-nums; }
 .tb-qscoring__sec-default { display: inline-flex; align-items: center; gap: var(--ou-space-2); }
 .tb-qscoring__sec-default-lbl { font: var(--ou-text-body-s); color: var(--ou-fg-muted); }
 
@@ -2707,7 +2721,9 @@
 .tb-qlist__text .tb-qscoring__qtype { margin-right: var(--ou-space-1); }
 .tb-qlist__meta { font: var(--ou-text-body-s); color: var(--ou-fg-muted); }
 .tb-qlist__flags { display: flex; flex-wrap: wrap; gap: var(--ou-space-1); }
-.tb-qlist__actions { display: inline-flex; gap: var(--ou-space-1); justify-content: flex-end; }
+/* Block flex, not inline: the actions column is wider than its buttons, and only a block box lets
+   them stand at the right edge, as the wireframes draw them (sim-scenario-test-editor.html, 5.1, 5.5). */
+.tb-qlist__actions { display: flex; gap: var(--ou-space-1); justify-content: flex-end; }
 /* Recap вопроса в модале переопределения (read-only контекст). */
 .tb-qscoring__recap {
   padding: var(--ou-space-3) var(--ou-space-4);
@@ -3539,5 +3555,151 @@
 /* К1, решение 136: строка консоли в «Типичных ошибках» — пробелы как набраны; исходная строка — с отступом под рядом. */
 .tb-sim-cmdline { white-space: pre-wrap; word-break: break-all; }
 .tb-sim-cmdline--sub { display: block; padding-left: var(--ou-space-8); }
+/* Шаг П6 (П6-5, эскиз 2.1): метка маршрута — цвет маршрута, как в редакторе; цепочка сцен «Потоков» переносится по
+   словам внутри ячейки таблицы. */
+.tb-sim-route-dot { flex: none; width: var(--ou-space-2); height: var(--ou-space-2); border-radius: 50%; }
+.tb-sim-chain { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ou-space-1); white-space: normal; }
+.tb-sim-chain__sep { display: inline-flex; color: var(--ou-fg-muted); }
+/* Шаг П6 (П6-2, П6-13, П6-14, П6-21; эскизы 2.2 — 2.10): вкладка «Карта». Рейл слева, сцена справа; слои — поверх
+   скриншота в процентах сцены, стрелки и траектории — SVG в пикселях кадра, чтобы толщина линии была в пунктах. */
+.tb-sim-map-rail { flex: none; width: 240px; }
+.tb-sim-map-stage { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--ou-space-3); }
+.tb-sim-map-view { position: relative; }
+.tb-sim-map-view--loupe { max-height: 70vh; overflow: auto; border: 1px solid var(--ou-border-default); border-radius: var(--ou-radius-m); }
+.tb-sim-map-view--loupe > .tb-miss-map { border: 0; border-radius: 0; }
+.tb-sim-map-mini { position: absolute; right: var(--ou-space-2); bottom: var(--ou-space-2); width: 160px; border: 1px solid var(--ou-border-strong); border-radius: var(--ou-radius-xs); background: var(--ou-bg-elevated); box-shadow: var(--ou-shadow-xs); z-index: 4; }
+.tb-sim-map-mini__view { position: absolute; border: 2px solid var(--ou-info-default); pointer-events: none; }
+.tb-sim-map-zone { position: absolute; border: 1px dashed var(--ou-fg-muted); border-radius: var(--ou-radius-s); }
+.tb-sim-map-zone--scroll { border: 2px solid var(--ou-info-default); }
+.tb-sim-map-console { position: absolute; display: flex; align-items: flex-start; justify-content: flex-end; padding: var(--ou-space-1); border: 2px dashed var(--ou-fg-muted); border-radius: var(--ou-radius-s); background: color-mix(in srgb, var(--ou-bg-page) 85%, transparent); }
+.tb-sim-map-heat { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; filter: blur(2px); opacity: 0.85; }
+.tb-sim-map-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; z-index: 2; pointer-events: none; }
+.tb-sim-map-svg path { fill: none; }
+.tb-sim-map-svg .is-track { stroke: var(--ou-accent-default); stroke-width: 2pt; opacity: 0.35; pointer-events: stroke; cursor: pointer; }
+.tb-sim-map-svg .is-track.is-hl { opacity: 1; }
+.tb-sim-map-svg.is-dim { opacity: 0.25; }
+.tb-sim-map-mark { position: absolute; transform: translate(-50%, -50%); z-index: 3; white-space: nowrap; }
+.tb-sim-map-hit { position: absolute; width: 16px; height: 16px; transform: translate(-50%, -50%); z-index: 3; }
+.tb-sim-map-keys { position: absolute; left: var(--ou-space-2); top: var(--ou-space-2); display: flex; flex-direction: column; align-items: flex-start; gap: var(--ou-space-1); z-index: 3; }
+.tb-sim-map-fill { position: absolute; border-radius: var(--ou-radius-s); mix-blend-mode: multiply; }
+.tb-sim-act { --tb-act-pointer: var(--ou-accent-default); --tb-act-tab: var(--ou-orange-500); --tb-act-arrows: var(--ou-success-600); }
+.tb-sim-act .is-pointer { stroke: var(--tb-act-pointer); }
+.tb-sim-act .is-tab { stroke: var(--tb-act-tab); stroke-dasharray: 6 4; }
+.tb-sim-act .is-arrows { stroke: var(--tb-act-arrows); stroke-dasharray: 0.1 6; stroke-linecap: round; }
+.tb-sim-act marker.is-pointer path { fill: var(--tb-act-pointer); stroke: none; }
+.tb-sim-act marker.is-tab path { fill: var(--tb-act-tab); stroke: none; stroke-dasharray: none; }
+.tb-sim-act marker.is-arrows path { fill: var(--tb-act-arrows); stroke: none; stroke-dasharray: none; }
+.tb-sim-key { width: var(--ou-space-8); height: var(--ou-space-2); }
+.tb-sim-key line { stroke-linecap: round; }
+.tb-sim-heat-legend { width: 120px; height: var(--ou-space-2); border-radius: var(--ou-radius-pill); background: linear-gradient(90deg, color-mix(in srgb, var(--ou-accent-default) 15%, transparent), var(--ou-accent-default)); }
+.tb-sim-input-legend { display: inline-grid; gap: var(--ou-space-1); width: 480px; }
+.tb-sim-input-scale { height: var(--ou-space-3); border-radius: var(--ou-radius-xs); border: 1px solid var(--ou-border-default); background: linear-gradient(90deg in oklab, var(--ou-neutral-0), var(--ou-error-default)); }
+.tb-sim-input-ticks { position: relative; height: var(--ou-space-5); font: var(--ou-text-body-xs); color: var(--ou-fg-muted); }
+.tb-sim-input-ticks > span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.tb-sim-input-ticks > span:first-child { transform: none; }
+.tb-sim-input-ticks > span:last-child { transform: translateX(-100%); }
+.tb-sim-pano-row { display: flex; align-items: flex-start; gap: var(--ou-space-4); }
+.tb-sim-pano-row > .tb-miss-map { flex: 1; min-width: 0; }
+.tb-sim-pano-box { flex: none; width: 268px; display: flex; flex-direction: column; gap: var(--ou-space-2); }
+.tb-sim-pano-pair { display: flex; gap: var(--ou-space-2); align-items: flex-start; }
+.tb-sim-pano-window { flex: none; width: 240px; overflow-y: auto; border: 1px solid var(--ou-border-default); border-radius: var(--ou-radius-s); }
+.tb-sim-pano { position: relative; width: 100%; overflow: hidden; }
+.tb-sim-pano img { position: absolute; left: 0; width: 100%; display: block; }
+.tb-sim-pano__fold { position: absolute; left: 0; right: 0; background: color-mix(in srgb, var(--ou-info-default) 12%, transparent); border-bottom: 2px solid var(--ou-info-default); }
+.tb-sim-pano__line { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--ou-fg-default); }
+.tb-sim-pano__label { position: absolute; right: var(--ou-space-1); top: 0; transform: translateY(calc((-100% - var(--ou-space-1)) * (1 + var(--tb-lift, 0)))); text-shadow: 0 0 2px var(--ou-bg-page), 0 0 2px var(--ou-bg-page), 0 0 4px var(--ou-bg-page); white-space: nowrap; z-index: 1; }
+.tb-sim-pano-tail { display: flex; flex-direction: column; align-items: center; gap: var(--ou-space-1); padding: var(--ou-space-3) var(--ou-space-2); border-top: 2px dashed var(--ou-border-strong); background: repeating-linear-gradient(135deg, var(--ou-bg-muted) 0 var(--ou-space-1), transparent var(--ou-space-1) var(--ou-space-2)); }
+.tb-sim-pano-overview { position: relative; flex: none; width: var(--ou-space-5); cursor: pointer; border: 1px solid var(--ou-border-default); border-radius: var(--ou-radius-xs); background: var(--ou-bg-muted); }
+.tb-sim-pano-overview__heat { position: absolute; left: 0; right: 0; min-height: 2px; background: var(--ou-accent-default); }
+.tb-sim-pano-overview__mark { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--ou-fg-default); }
+.tb-sim-pano-overview__tail { position: absolute; left: 0; right: 0; bottom: 0; border-top: 1px dashed var(--ou-border-strong); background: repeating-linear-gradient(135deg, var(--ou-border-default) 0 1px, transparent 1px var(--ou-space-1)); }
+.tb-sim-pano-overview__view { position: absolute; left: -2px; right: -2px; border: 2px solid var(--ou-info-default); border-radius: var(--ou-radius-xs); pointer-events: none; }
+
+/* Шаг П6 (П6-15, эскиз 2.12): прогон ответа на сценарий в «Деталях попытки» — подпись слева, значение справа. */
+.tb-sim-runrows { display: grid; gap: var(--ou-space-2); }
+.tb-sim-runrow { display: grid; grid-template-columns: 120px 1fr; gap: var(--ou-space-2); align-items: center; }
+.tb-sim-runrow__lbl { font: var(--ou-text-body-s); color: var(--ou-fg-muted); }
+.tb-sim-runrow__val { font: var(--ou-text-body-s); }
+
+/* Шаг П6 (П6-9, П6-13, П6-19; эскизы 2.13 — 2.18): воспроизведение прогона — страница своей вкладки без оболочки
+   автора. Экран целиком в окне: шапка прогона, задание в строку, область сцены, закреплённая панель управления; протокол
+   прокручивается в своей колонке. Кадр рисует плеер в режиме просмотра (`shared/sim/player`, `view`): вписывает его сам,
+   на «Лупе» показывает в натуральную величину с прокруткой. Слой поверх кадра — в пикселях сцены, масштабируется с ним;
+   указатель и круг клика не мельче читаемого (размер считает вид). */
+.tb-simreplay { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--ou-bg-page); font-family: var(--ou-font-family-base); color: var(--ou-fg-default); }
+.tb-simreplay__bar { flex: none; display: flex; align-items: center; gap: var(--ou-space-4); padding: var(--ou-space-3) var(--ou-space-6);
+  border-bottom: 1px solid var(--ou-border-soft); background: var(--ou-bg-surface-1); }
+.tb-simreplay__heading { flex: 1 1 auto; min-width: 0; }
+.tb-simreplay__title { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.tb-simreplay__title > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-simreplay__body { flex: 1; display: flex; min-height: 0; }
+.tb-simreplay__center { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--ou-space-3); padding: var(--ou-space-4) var(--ou-space-6); }
+.tb-simreplay__center > * { flex: none; }
+.tb-simreplay__task { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tb-simreplay__stage { position: relative; flex: 1 1 0; min-height: 0; display: flex; border-radius: var(--ou-radius-m); background: var(--ou-bg-muted); overflow: hidden; }
+.tb-simreplay__player { position: relative; flex: 1; min-width: 0; }
+.tb-simreplay__player .tbsim { --tbsim-bg: transparent; }
+.tb-simreplay__mini { position: absolute; right: var(--ou-space-3); bottom: var(--ou-space-3); z-index: 8; width: 180px;
+  border: 1px solid var(--ou-border-default); border-radius: var(--ou-radius-s); background: var(--ou-bg-elevated);
+  box-shadow: var(--ou-shadow-xs); overflow: hidden; cursor: pointer; padding: 0; }
+.tb-simreplay__mini img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.tb-simreplay__mini-view { position: absolute; border: 2px solid var(--ou-info-default); border-radius: var(--ou-radius-xs); pointer-events: none; }
+.tb-simreplay__follow { position: absolute; left: var(--ou-space-3); top: var(--ou-space-3); z-index: 8; }
+.tb-simreplay__controls { flex: none; display: flex; flex-direction: column; gap: var(--ou-space-2); padding: var(--ou-space-3) var(--ou-space-4);
+  border: 1px solid var(--ou-border-soft); border-radius: var(--ou-radius-m); background: var(--ou-bg-surface-1); }
+.tb-simreplay__grow { flex: 1 1 auto; }
+.tb-simreplay__right { width: 420px; flex: none; min-height: 0; display: flex; flex-direction: column; gap: var(--ou-space-3); padding: var(--ou-space-4);
+  border-left: 1px solid var(--ou-border-soft); background: var(--ou-bg-surface-1); }
+.tb-simreplay__right > * { flex: none; }
+.tb-simreplay__right > .tb-simreplay__protocol { flex: 1 1 0; min-height: 0; overflow: auto; }
+.tb-simreplay__protocol .ou-grid__table tbody tr.is-clickable { cursor: pointer; }
+/* The DS cell keeps nowrap and the table lays out by content: a long value would push «Способ» and «Цена» out of the panel. */
+.tb-simreplay__act { display: block; max-width: 22ch; white-space: normal; overflow-wrap: anywhere; }
+.tb-simreplay-tl { position: relative; height: var(--ou-space-6); cursor: pointer; touch-action: none; }
+.tb-simreplay-tl:focus-visible { outline: 2px solid var(--ou-accent-default); outline-offset: 2px; border-radius: var(--ou-radius-s); }
+.tb-simreplay-tl__track { position: absolute; left: 0; right: 0; top: 50%; height: var(--ou-space-1); transform: translateY(-50%);
+  border-radius: var(--ou-radius-pill); background: var(--ou-bg-muted); overflow: hidden; }
+.tb-simreplay-tl__fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ou-accent-default); }
+.tb-simreplay-tl__cut { position: absolute; top: 0; bottom: 0; right: 0;
+  background: repeating-linear-gradient(45deg, var(--ou-warning-default) 0 2px, transparent 2px 6px); }
+.tb-simreplay-tl__mark, .tb-simreplay-tl__key { width: var(--ou-space-1); height: var(--ou-space-3); border-radius: var(--ou-radius-pill); }
+.tb-simreplay-tl__mark { position: absolute; top: 0; transform: translateX(-50%); box-shadow: 0 0 0 2px var(--ou-bg-surface-1); pointer-events: none; }
+.tb-simreplay-tl__key { display: inline-block; }
+.tb-simreplay-tl__key--cut { width: var(--ou-space-3); background: repeating-linear-gradient(45deg, var(--ou-warning-default) 0 2px, transparent 2px 6px); }
+.tb-simreplay-tl__mark--act { background: var(--ou-fg-muted); }
+.tb-simreplay-tl__mark--miss { background: var(--ou-error-default); }
+.tb-simreplay-tl__mark--hint { background: var(--ou-warning-default); }
+.tb-simreplay-tl__mark--away { background: var(--ou-info-default); }
+.tb-simreplay-tl__mark--off { width: calc(var(--ou-space-1) * 2); background: var(--ou-fg-default); }
+.tb-simreplay-tl__thumb { position: absolute; top: 50%; width: var(--ou-space-4); height: var(--ou-space-4); transform: translate(-50%, -50%);
+  border-radius: 50%; background: var(--ou-bg-surface-1); border: 2px solid var(--ou-accent-default); pointer-events: none; }
+/* Overlays lie on the screenshot of the system, light in both themes: fixed primitives, not theme colours. */
+.tb-simreplay-cursor { position: absolute; color: var(--ou-neutral-900); z-index: 6; }
+.tb-simreplay-cursor svg { position: absolute; left: 0; top: 0; fill: var(--ou-neutral-0); }
+.tb-simreplay-trail { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
+.tb-simreplay-trail polyline { fill: none; stroke: var(--ou-accent-default); stroke-width: 2pt; stroke-linecap: round; stroke-linejoin: round;
+  opacity: 0.6; vector-effect: non-scaling-stroke; }
+.tb-simreplay-ripple { position: absolute; z-index: 5; border-radius: 50%; border: 2px solid var(--ou-accent-default); transform: translate(-50%, -50%); }
+.tb-simreplay-keys { position: absolute; left: var(--ou-space-3); bottom: var(--ou-space-3); z-index: 8; display: inline-flex; gap: var(--ou-space-1);
+  padding: var(--ou-space-1); border-radius: var(--ou-radius-s); background: var(--ou-bg-elevated); box-shadow: var(--ou-shadow-xs); }
+.tb-simreplay-action { position: absolute; z-index: 5; border: 2px solid var(--ou-accent-default); border-radius: var(--ou-radius-s);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ou-accent-default) 20%, transparent); }
+/* П6-13: путь фокуса — переходы между полями копятся по ходу воспроизведения; номер — порядок посещения. */
+.tb-simreplay-path { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; overflow: visible; }
+.tb-simreplay-path path { fill: none; stroke-width: 2pt; vector-effect: non-scaling-stroke; stroke-linecap: butt; }
+/* One colour per kind of activity, the same as on the map: Tab — orange, keyboard arrows — green. */
+.tb-simreplay-path { --tb-act-tab: var(--ou-orange-500); --tb-act-arrows: var(--ou-success-600); }
+.tb-simreplay-path .is-tab { stroke: var(--tb-act-tab); stroke-dasharray: 6 4; }
+.tb-simreplay-path .is-arrows { stroke: var(--tb-act-arrows); stroke-dasharray: 0.1 6; stroke-linecap: round; }
+.tb-simreplay-path marker path { stroke: none; }
+.tb-simreplay-path marker.is-tab path { fill: var(--tb-act-tab); }
+.tb-simreplay-path marker.is-arrows path { fill: var(--tb-act-arrows); }
+.tb-simreplay-step { position: absolute; z-index: 6; transform: translate(-100%, -50%); transform-origin: 100% 50%; }
 
 /* PRD-52 «Согласовано»: правила бейджа на точке карты вопросов лежат в features/tests/review/approval-marks.css (подключены @import в начале файла). */
+
+/* Стопка тостов не закрывает нижнюю панель экрана прохождения: `useToastClearance` (pages/learner)
+   публикует высоту панели в --tb-toast-clearance, и тост встаёт над ней, в том же углу. Вне экрана
+   прохождения переменной нет — стопка на своём обычном месте. */
+.ou-toast-stack { bottom: calc(var(--ou-space-5) + var(--tb-toast-clearance, 0px)); }

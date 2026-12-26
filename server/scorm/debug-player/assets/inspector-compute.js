@@ -8,6 +8,11 @@
 (function () {
   // ── Formatters (data, not markup) ──
   function fmtNum(n) { return (typeof n === "number" && isFinite(n)) ? Math.round(n * 100) / 100 : null; }
+  /** Баллы и проценты попытки для чтения: не больше одной десятой, запятая (двойник shared/text/points). */
+  function numberText(v) {
+    var n = Number(v);
+    return v === "" || v === null || v === undefined || !isFinite(n) ? String(v) : String(Math.round(n * 10) / 10).replace(".", ",");
+  }
   function trunc(s, n) { s = String(s == null ? "" : s); return s.length > n ? s.slice(0, n) + "…" : s; }
   function byteLen(s) { try { return new Blob([String(s)]).size; } catch (e) { return String(s).length; } }
   function fmtBytes(n) { return n < 1024 ? n + " Б" : (n / 1024).toFixed(1) + " КБ"; }
@@ -88,6 +93,16 @@
   function isMeasureOnly(q) {
     if (!q) return false;
     if (q.type === "allocation") return true;
+    // Step П4б (П4б-10): a scenario the test does not grade — no goal in its content, or the test
+    // uses it as a simulation (`graded: false` in the baked scoring). Mirrors `isUngradedScenario`.
+    if (q.type === "simulation") {
+      if (q.scoring && q.scoring.kind === "simulation" && q.scoring.graded === false) return true;
+      var content = q.data || q.dataJson;
+      var scenario = content && content.scenario;
+      if (!scenario || typeof scenario !== "object") return false;
+      var checks = scenario.goal && scenario.goal.checks;
+      return !Array.isArray(checks) || checks.length === 0;
+    }
     if (q.type !== "scale") return false;
     var key = (q.correctJson !== undefined && q.correctJson !== null) ? q.correctJson : q.correct;
     return !key || typeof key.correctIndex !== "number";
@@ -173,6 +188,9 @@
         : "Действия прошлой попытки не сохраняются: протокол живёт одну сессию";
     }
     return {
+      // Step П6 (П6-10): the question and whether its finished run of this session can be replayed.
+      questionId: q.id,
+      replayable: !running && !!(full && Array.isArray(full.events) && full.events.length && simScenarioOf(q)),
       running: running,
       summary: parts.join(" · "),
       actions: view ? view.rows.map(function (r) {
@@ -507,7 +525,7 @@
         type: q.type, typeLabel: typeLabel(q.type),
         answerStr: humanAnswer(q, ans), answered: answered, status: status, verdict: verdict,
         measurement: measure,
-        ratio: measure ? 0 : Math.round(ratio * 100) / 100, ratioPct: measure ? 0 : Math.round(ratio * 100),
+        ratio: measure ? 0 : Math.round(ratio * 100) / 100, ratioPct: measure ? 0 : Math.round(ratio * 1000) / 10,
         score: (measure || !pr) ? null : pr.score, sMax: (measure || !pr) ? null : pr.sMax,
         priceNote: measure ? "цена: не начисляется — измерительный вопрос" : sim ? sim.summary : priceNote(pr),
         sim: sim,
@@ -675,8 +693,8 @@
     return { list: order.map(function (x) { return map[x]; }), next: i };
   }
   function describeScore(sc) {
-    var pct = (sc.scaled !== undefined && sc.scaled !== "") ? Math.round(Number(sc.scaled) * 100) + "%" : "";
-    return sc.raw + " из " + sc.max + (pct ? " (" + pct + ")" : "");
+    var pct = (sc.scaled !== undefined && sc.scaled !== "") ? numberText(Number(sc.scaled) * 100) + "%" : "";
+    return numberText(sc.raw) + " из " + numberText(sc.max) + (pct ? " (" + pct + ")" : "");
   }
   function describeInteraction(it) {
     var id = it["id"] || "", resp = it["learner_response"] || "", desc = it["description"] || "", res = it["result"] || "";
@@ -717,11 +735,11 @@
     var pu = (prev && prev.attemptsUsed) || 0, cu = (cur && cur.attemptsUsed) || 0;
     if (cur && ca > pa) {
       var a = cur.attempts[ca - 1];
-      return { kind: "suspend", text: "💾 Результат попытки #" + a.attemptNumber + " сохранён: " + Math.round(a.percent) + "% — " + (a.passed ? "зачёт" : "незачёт"), sub: "suspend_data: " + sizeStr };
+      return { kind: "suspend", text: "💾 Результат попытки #" + a.attemptNumber + " сохранён: " + numberText(a.percent) + "% — " + (a.passed ? "зачёт" : "незачёт"), sub: "suspend_data: " + sizeStr };
     }
     var curLast = lastSummaryOf(cur), prevLast = lastSummaryOf(prev);
     if (curLast && (!prevLast || curLast.at !== prevLast.at)) {
-      return { kind: "suspend", text: "💾 Результат попытки #" + curLast.n + " сохранён: " + Math.round(curLast.pc) + "% — " + (curLast.ok ? "зачёт" : "незачёт"), sub: "suspend_data: " + sizeStr + budgetSuffix(value) };
+      return { kind: "suspend", text: "💾 Результат попытки #" + curLast.n + " сохранён: " + numberText(curLast.pc) + "% — " + (curLast.ok ? "зачёт" : "незачёт"), sub: "suspend_data: " + sizeStr + budgetSuffix(value) };
     }
     if (cur && cu > pu) return { kind: "suspend", text: "▶ Старт попытки " + cu + " зарегистрирован", sub: "suspend_data: " + sizeStr + budgetSuffix(value) };
     if (cur && cur.currentSession) {
@@ -764,7 +782,7 @@
           var go = collectByIndex(traffic, i, "cmi.objectives."); i = go.next;
           go.list.forEach(function (o) {
             var oid = (o["id"] || "").replace(/^topic_/, "");
-            add("status", "🎯 Тема " + oid + " → " + (o["success_status"] || "?") + ", балл " + (o["score.raw"] !== undefined ? o["score.raw"] : "?"));
+            add("status", "🎯 Тема " + oid + " → " + (o["success_status"] || "?") + ", балл " + (o["score.raw"] !== undefined ? numberText(o["score.raw"]) : "?"));
           });
           continue;
         }
@@ -979,12 +997,12 @@
       sectioned: flowMode !== "linear_flat",
       earnedPoints: round2(r.earnedPoints), possiblePoints: round2(r.possiblePoints),
       correct: r.correct, totalQuestions: r.totalQuestions,
-      percent: Math.round(r.percent || 0), passed: !!r.passed,
+      percent: Math.round((r.percent || 0) * 10) / 10, passed: !!r.passed,
       rule: (pkg.TEST_DATA && pkg.TEST_DATA.overallPassRule) || null,
       sections: (r.topicResults || []).map(function (td) {
         return {
           topicName: td.topicName, earnedPoints: round2(td.earnedPoints), possiblePoints: round2(td.possiblePoints),
-          percent: Math.round(td.percent || 0), passed: td.passed, correct: td.correct, total: td.total,
+          percent: Math.round((td.percent || 0) * 10) / 10, passed: td.passed, correct: td.correct, total: td.total,
           completed: !!topicDone[td.topicId],
           // PRD-24: the rule that ACTUALLY gated the topic. For a `by_variant` topic
           // that is the delivered variant's threshold — without it the methodologist
@@ -1327,7 +1345,7 @@
   }
 
   window.TBInspector = {
-    fmtNum: fmtNum, trunc: trunc, byteLen: byteLen, fmtBytes: fmtBytes,
+    fmtNum: fmtNum, numberText: numberText, trunc: trunc, byteLen: byteLen, fmtBytes: fmtBytes,
     buildScore: buildScore, buildDraw: buildDraw, questionLevel: questionLevel,
     // PRD-52: какой вопрос сейчас на экране — по нему панель подставляет место
     // комментария. Тот же резолвер, что рисует эталон, поэтому «место» и подсветка

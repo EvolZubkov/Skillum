@@ -8,6 +8,8 @@ var Telemetry = (function () {
     startNewAttempt: noop,
     answer: noop,
     finish: noop,
+    // Без телеметрии след не пишется вовсе (компактный профиль, PLAN_sim_trace.md, П2-9).
+    simTrace: function () { return false; },
     isEnabled: function () { return false; },
     getSessionId: function () { return null; },
     getAttemptNumber: function () { return 1; },

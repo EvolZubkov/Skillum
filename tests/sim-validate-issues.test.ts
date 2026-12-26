@@ -70,11 +70,11 @@ describe("место проблемы", () => {
     ["условие проверки цели — проверка", (s) => { s.goal!.checks[1].when = { operation: "op-9", done: true }; }, "операции op-9 нет",
       { kind: "goalCheck", index: 1 }],
     ["нет стартовой сцены — устройство", (s) => { s.variants[0].start = "nowhere"; }, "стартовой сцены nowhere нет", { kind: "device", device }],
-    ["элемент за пределами — элемент", (s) => { scene(s, "home").elements![0].x = 100; }, "элемент bg выходит за пределы сцены",
+    ["элемент за пределами — элемент", (s) => { scene(s, "home").elements![0].x = 100; }, "Элемент «bg» на сцене «Рабочий стол» выходит за пределы сцены",
       { kind: "element", device, scene: "home", element: "bg" }],
     // Reactions belong to their event, the «Реакции» tab of the editor (decision Э4-12).
     ["переход в никуда — событие зоны", (s) => { zone(s, "home", "home-inbox").branches = [{ effects: [{ goto: "nowhere" }] }]; },
-      "перехода на сцену nowhere нет", { kind: "event", device, scene: "home", event: "zone:home-inbox" }],
+      "перехода на сцену «nowhere» нет", { kind: "event", device, scene: "home", event: "zone:home-inbox" }],
     ["недостижимая сцена — сцена", (s) => { zone(s, "list", "list-delete").branches = [{ effects: [{ goto: "list" }] }]; },
       "недостижима от старта", { kind: "scene", device, scene: "list-delete" }],
     ["операция из цели не отмечается — операция", (s) => { zone(s, "form-confirm", "confirm-ok").branches = [{ effects: [{ goto: "done" }] }]; },
@@ -115,19 +115,22 @@ describe("место проблемы", () => {
 describe("новый пустой сценарий (карточка 2.1, решение 97)", () => {
   const task = "Зарегистрируйте входящее письмо";
 
-  it("три ошибки: нет сцен, нет «Завершить прогон», нет проверок цели; предупреждений нет", () => {
+  // Step П4б (П4б-4): a scenario without goal checks is no error — it can only be observed, and with
+  // «Я закончил» on it needs no «Завершить прогон»; the status bar says «Без цели».
+  it("одна ошибка: нет сцен; цели нет — не ошибка; предупреждений нет", () => {
     const r = validateScenario(emptyScenario({ title: "Новый сценарий", task }), { mode: "stored" });
-    expect(r.errors).toEqual([
-      "Нет проверок цели",
-      "Устройство «Монитор WUXGA»: нет сцен",
-      "Устройство «Монитор WUXGA»: нет реакции «Завершить прогон»",
-    ]);
+    expect(r.errors).toEqual(["Устройство «Монитор WUXGA»: нет сцен"]);
     expect(r.warnings).toEqual([]);
     expect(issue(r, "нет сцен").where).toEqual({ kind: "device", device: "monitor-wuxga" });
-    expect(issue(r, "Нет проверок цели").where).toEqual({ kind: "goal" });
   });
 
-  it("после загрузки четырёх скриншотов (карточка 2.2): две ошибки и три предупреждения о недостижимых сценах", () => {
+  it("с выключенной «Я закончил» сценарию без цели нужен «Завершить прогон»", () => {
+    const s = emptyScenario({ title: "Новый сценарий", task });
+    s.settings = { finishButton: false };
+    expect(validateScenario(s, { mode: "stored" }).errors).toContain("Устройство «Монитор WUXGA»: нет реакции «Завершить прогон»");
+  });
+
+  it("после загрузки четырёх скриншотов (карточка 2.2): без ошибок, три предупреждения о недостижимых сценах", () => {
     const s = emptyScenario({ title: "Новый сценарий", task });
     const v = s.variants[0];
     for (let i = 1; i <= 4; i += 1) {
@@ -135,7 +138,7 @@ describe("новый пустой сценарий (карточка 2.1, реш
       v.scenes.push({ id: `scene-${i}`, title: `0${i}`, elements: [{ id: "bg", media: `img-${i}`, x: 0, y: 0 }] });
     }
     const r = validateScenario(s, { mode: "stored" });
-    expect(r.errors).toEqual(["Нет проверок цели", "Устройство «Монитор WUXGA»: нет реакции «Завершить прогон»"]);
+    expect(r.errors).toEqual([]);
     expect(r.warnings).toHaveLength(3);
     expect(r.warnings.every((w) => w.includes("недостижима от старта"))).toBe(true);
   });
@@ -143,7 +146,7 @@ describe("новый пустой сценарий (карточка 2.1, реш
   it("пустой сценарий — версия 3, одно устройство «Монитор WUXGA», старт — будущая первая сцена", () => {
     const s = emptyScenario({ title: "Новый сценарий", task });
     expect(s.version).toBe(3);
-    expect(s.kind).toBe("control");
+    expect(s).not.toHaveProperty("kind");
     expect(s.meta).toMatchObject({ title: "Новый сценарий", task });
     expect(s.variants).toHaveLength(1);
     expect(s.variants[0]).toMatchObject({

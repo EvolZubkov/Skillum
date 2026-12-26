@@ -861,8 +861,11 @@ export default function TestAnalyticsPage() {
      * (эскизы prd56-test-analytics и prd66-item-quality: шапка, вкладки, фильтр). Всё, что
      * ниже, посчитано по отобранному. Условия те же, что в реестре, минус тест: он задан
      * страницей.
+     *
+     * Шаг П6 (П6-16): та же полоса стоит на странице вопроса-сценария, но без действий среза —
+     * эскиз 1.2 их там не показывает: срез — понятие теста, а не вопроса.
      */
-    const filterBar = (
+    const renderFilterBar = (sliceActions: boolean) => (
         <FilterBar
             count={countConditions({ ...filter, testIds: [] })}
             applied={describeConditions({ ...filter, testIds: [] }, { ...dictionaries, ...testDictionary })}
@@ -891,7 +894,7 @@ export default function TestAnalyticsPage() {
             // Э3.2 (замечание владельца 2026-10-03): срез создаётся из фильтра теста. Отобранное
             // сравнивается со срезом без сохранения или сохраняется срезом этого теста; пока
             // условий нет, обе кнопки выключены, а не спрятаны — спрятанная не объясняет, почему.
-            actions={(
+            actions={sliceActions ? (
                 <>
                     <Button
                         variant="secondary"
@@ -910,7 +913,7 @@ export default function TestAnalyticsPage() {
                         Сохранить как срез
                     </Button>
                 </>
-            )}
+            ) : undefined}
             filterButtonRef={filterButtonRef}
             filterOpen={filterOpen}
             onOpenFilter={() => setFilterOpen(value => !value)}
@@ -919,6 +922,7 @@ export default function TestAnalyticsPage() {
             resetLabel="Сбросить фильтры"
         />
     );
+    const filterBar = renderFilterBar(true);
 
     /** Содержимое вкладки под общим фильтром. */
     const underFilter = (content: ReactNode) => (
@@ -1145,14 +1149,30 @@ export default function TestAnalyticsPage() {
                 {simulation
                     ? (
                         // «Сценарий в ИС» (Э5б, эскиз sim-scenario-analytics.html): вместо разбора
-                        // вариантов — плитки, исходы, сцены, ошибки и карта промахов.
-                        <SimulationAnalytics
-                            testId={testId!}
-                            questionId={routeQuestionId}
-                            search={answersSearch}
-                            itemRest={breakdown?.item ?? null}
-                            topicName={breakdown?.topicName}
-                        />
+                        // вариантов — вкладки сценария. Шаг П6 (П6-16): над ними — фильтр аналитики
+                        // теста; все вкладки считаются по одной выборке, условия уходят обратно на
+                        // вкладку теста через адрес.
+                        <Stack gap={4}>
+                            {renderFilterBar(false)}
+                            <RegistryFilterPanel
+                                open={filterOpen}
+                                anchorRef={filterButtonRef}
+                                filter={filter}
+                                hideTest
+                                scopeTestId={testId ?? null}
+                                bestAttemptUnavailable={noTotalScore}
+                                onApply={setFilter}
+                                onClose={() => setFilterOpen(false)}
+                            />
+                            <SimulationAnalytics
+                                testId={testId!}
+                                questionId={routeQuestionId}
+                                search={answersSearch}
+                                itemRest={breakdown?.item ?? null}
+                                topicName={breakdown?.topicName}
+                                minObservations={analytics.minObservations}
+                            />
+                        </Stack>
                     )
                     : notGraded
                     ? (

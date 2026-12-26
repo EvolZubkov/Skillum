@@ -3699,3 +3699,150 @@
 .tb-simed-cdict .ou-grid__table thead tr > :last-child { z-index: 3; background: var(--ou-bg-surface-2); }
 .tb-simed-cdict .ou-grid__table tbody tr:hover > :last-child { background: var(--ou-bg-hover); }
 .tb-simed-cdict .ou-grid__table tbody tr.is-selected > :last-child { background: var(--ou-accent-soft); }
+
+/* ── «Сценарий в ИС», шаг П6: воспроизведение прогона ─────────────────────────────────────────────────
+   Один вид на три места (план PLAN_sim_trace_analytics.md, решение П6-9): страница аналитики, слой «Тестового
+   прогона» редактора, отладочный плеер. Кандидаты в код: полоса времени с отметками событий и слой кадра поверх
+   сцены — курсор, хвост траектории, круг клика, значения полей, полоска клавиш, подсветка действия. */
+.tb-simreplay-tl { position: relative; height: var(--ou-space-6); }
+.tb-simreplay-tl__track { position: absolute; left: 0; right: 0; top: 50%; height: var(--ou-space-1); transform: translateY(-50%);
+  border-radius: var(--ou-radius-pill); background: var(--ou-bg-muted); overflow: hidden; }
+.tb-simreplay-tl__fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ou-accent-default); }
+.tb-simreplay-tl__cut { position: absolute; top: 0; bottom: 0; right: 0;
+  background: repeating-linear-gradient(45deg, var(--ou-warning-default) 0 2px, transparent 2px 6px); }
+.tb-simreplay-tl__mark, .tb-simreplay-tl__key { width: var(--ou-space-1); height: var(--ou-space-3); border-radius: var(--ou-radius-pill); }
+.tb-simreplay-tl__mark { position: absolute; top: 0; transform: translateX(-50%); box-shadow: 0 0 0 2px var(--ou-bg-surface-1); }
+.tb-simreplay-tl__key { display: inline-block; }
+.tb-simreplay-tl__key--cut { width: var(--ou-space-3); background: repeating-linear-gradient(45deg, var(--ou-warning-default) 0 2px, transparent 2px 6px); }
+.tb-simreplay-tl__mark--act { background: var(--ou-fg-muted); }
+.tb-simreplay-tl__mark--miss { background: var(--ou-error-default); }
+.tb-simreplay-tl__mark--hint { background: var(--ou-warning-default); }
+.tb-simreplay-tl__mark--away { background: var(--ou-info-default); }
+.tb-simreplay-tl__thumb { position: absolute; top: 50%; width: var(--ou-space-4); height: var(--ou-space-4); transform: translate(-50%, -50%);
+  border-radius: 50%; background: var(--ou-bg-surface-1); border: 2px solid var(--ou-accent-default); }
+/* Overlays lie on the screenshot of the system, light in both themes: fixed primitives, not theme colours. */
+.tb-simreplay-cursor { position: absolute; color: var(--ou-neutral-900); z-index: 6; }
+.tb-simreplay-cursor svg { position: absolute; left: -2px; top: -2px; fill: var(--ou-neutral-0); }
+.tb-simreplay-trail { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
+.tb-simreplay-trail polyline { fill: none; stroke: var(--ou-accent-default); stroke-width: 2pt; stroke-linecap: round; stroke-linejoin: round;
+  opacity: 0.6; vector-effect: non-scaling-stroke; }
+.tb-simreplay-ripple { position: absolute; z-index: 5; }
+.tb-simreplay-ripple::after { content: ""; position: absolute; left: calc(var(--ou-space-5) / -2); top: calc(var(--ou-space-5) / -2);
+  width: var(--ou-space-5); height: var(--ou-space-5); border-radius: 50%; border: 2px solid var(--ou-accent-default); }
+.tb-simreplay-val { position: absolute; display: flex; align-items: center; font: var(--ou-text-body-m); color: var(--ou-neutral-900); }
+.tb-simreplay-keys { position: absolute; left: var(--ou-space-3); bottom: var(--ou-space-3); z-index: 6; display: inline-flex; gap: var(--ou-space-1);
+  padding: var(--ou-space-1); border-radius: var(--ou-radius-s); background: var(--ou-bg-elevated); box-shadow: var(--ou-shadow-xs); }
+.tb-simreplay-action { position: absolute; z-index: 5; border: 2px solid var(--ou-accent-default); border-radius: var(--ou-radius-s);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ou-accent-default) 20%, transparent); }
+.tb-simreplay-tl__mark--off { width: calc(var(--ou-space-1) * 2); background: var(--ou-fg-default); }
+/* П6-13: путь фокуса — переходы между полями копятся по ходу воспроизведения; номер — порядок посещения. */
+.tb-simreplay-path { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
+.tb-simreplay-path path { fill: none; stroke: var(--ou-accent-default); stroke-width: 2pt; vector-effect: non-scaling-stroke; stroke-linecap: butt; }
+.tb-simreplay-path .is-tab { stroke-dasharray: 6 4; }
+.tb-simreplay-path .is-arrows { stroke-dasharray: 0.1 6; stroke-linecap: round; }
+/* One colour per kind of activity, the same as on the map: pointer — accent, Tab — orange, keyboard arrows — green. */
+.tb-simreplay-path { --tb-act-pointer: var(--ou-accent-default); --tb-act-tab: var(--ou-orange-500); --tb-act-arrows: var(--ou-success-600); }
+.tb-simreplay-path .is-pointer { stroke: var(--tb-act-pointer); }
+.tb-simreplay-path .is-tab { stroke: var(--tb-act-tab); }
+.tb-simreplay-path .is-arrows { stroke: var(--tb-act-arrows); }
+.tb-simreplay-path marker path { stroke: none; }
+.tb-simreplay-path marker.is-pointer path { fill: var(--tb-act-pointer); }
+.tb-simreplay-path marker.is-tab path { fill: var(--tb-act-tab); }
+.tb-simreplay-path marker.is-arrows path { fill: var(--tb-act-arrows); }
+.tb-simreplay-step { position: absolute; z-index: 6; transform: translate(-100%, -50%); }
+
+/* ── Scenario editor: import of a pass recording (section 19 of editor-screens.md, plan PLAN_sim_recording_import.md) ── */
+/* The import window: a strip on top, then three columns — the frame list, the selected frame, its properties. */
+.tb-simed-recimport { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--ou-space-4); }
+/* The import window is a working dialog, not a viewer: it follows the screen but stops at 1920 px. */
+.ou-modal.tb-simed-preview.tb-simed-recmodal { max-width: var(--wf-size-1920); }
+/* The buttons keep their width: a long summary wraps instead of pushing them out of the dialog. */
+.tb-simed-recmodal .ou-modal__foot > :last-child { flex-shrink: 0; }
+/* The list grows from 320 px to 400 px, the width of its longest row; the properties keep 360 px. The rest of the
+   width is the frame's: the frame fits it at 16:10 and stands centred at the top, as the scene on the editor canvas —
+   on a wide and low screen the free width stays around the frame, not inside a column that does not need it.
+   Comparison keeps the whole middle. */
+.tb-simed-recimport__cols { flex: 1 1 0; min-height: 0; container-type: size; }
+.tb-simed-recimport__grid { height: 100%; display: grid; gap: var(--ou-space-6); grid-template-columns: minmax(var(--wf-size-320), var(--wf-size-400)) minmax(0, 1fr) var(--wf-size-360); }
+.tb-simed-recimport__grid:has(.tb-simed-reccompare) { grid-template-columns: var(--wf-size-320) minmax(0, 1fr) var(--wf-size-360); }
+.tb-simed-recimport__list { min-width: 0; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
+/* The column of a scene frame: the properties of the row stand still, the images of the scene keep one height and
+   scroll inside, the visits take the rest and scroll. Without a scene block the properties scroll as a whole. */
+.tb-simed-recimport__side { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--ou-space-4); container: recside / size; }
+.tb-simed-recimport__props { flex: 1 1 0; min-height: 0; overflow: auto; }
+.tb-simed-recimport__side.has-block > .tb-simed-recimport__props { flex: none; overflow: visible; }
+.tb-simed-recimport__scene { flex: none; padding-top: var(--ou-space-4); border-top: var(--wf-border-w) solid var(--ou-border-soft); }
+.tb-simed-recimport__visits { flex: 1 1 0; min-height: var(--wf-size-100); display: flex; flex-direction: column; }
+.tb-simed-recimport__visits > .ou-formfield { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.tb-simed-recimport__frame { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--ou-space-2); }
+.tb-simed-recimport__frame > .wf-simed__view { flex: 1 1 0; min-height: 0; }
+/* The frame stands at the top of its column, right under the line that tells what it shows or how to fit it. */
+.tb-simed-recimport__frame > .wf-simed__view { align-items: flex-start; }
+/* A point of the recording on the frame: a zero-size anchor, the number badge centred on it. */
+.tb-simed-canvas > .tb-simed-recat { width: 0; height: 0; z-index: 4; }
+/* A cut fragment of the import window: only the part inside its frame, as large as the column lets it at its own
+   proportions, but never above its own size: a part blown up would mislead about its look and its size; the whole frame lies under it, clipped, so «Полный кадр» returns the same picture. */
+.wf-simed__view:has(> .tb-simed-canvas--cut) { container-type: size; }
+.wf-simed__view > .tb-simed-canvas.tb-simed-canvas--cut { width: min(100cqw, calc(100cqh * var(--tb-cut-ar)), var(--tb-cut-w)); aspect-ratio: var(--tb-cut-ar); }
+.tb-simed-cut__frame > * { position: absolute; box-sizing: border-box; }
+.tb-simed-cut__frame > .tb-simed-recat { width: 0; height: 0; z-index: 4; }
+.tb-simed-recat > .tb-simed-num { top: calc(-1 * var(--ou-space-3)); left: calc(-1 * var(--ou-space-3)); }
+.tb-simed-recdot { position: absolute; top: calc(-1 * var(--ou-space-1)); left: calc(-1 * var(--ou-space-1)); width: var(--ou-space-2); height: var(--ou-space-2); border-radius: var(--ou-radius-pill); background: var(--ou-warning-default); box-shadow: 0 0 0 var(--wf-border-w) var(--ou-bg-elevated); }
+/* A draft zone from a click: the guess of the importer, until the author fits it. */
+.tb-simed-zone--draft { --tb-zc: var(--ou-warning-default); border-style: dashed; }
+/* A field place drafted from a text series of the recording (decision 13 of the import plan). */
+.tb-simed-field--draft { border-style: dashed; border-color: var(--ou-warning-default); background: color-mix(in srgb, var(--ou-warning-default) 10%, transparent); }
+/* A window of the target family (`frames[].windows`) and a difference found between frames. */
+.tb-simed-recwin { outline: calc(var(--wf-border-w) * 2) dashed var(--ou-info-default); outline-offset: calc(-1 * var(--wf-border-w)); z-index: 3; }
+.tb-simed-recwin--diff { outline-color: var(--ou-warning-default); background: color-mix(in srgb, var(--ou-warning-default) 12%, transparent); }
+.tb-simed-recwin--cut { outline: calc(var(--wf-border-w) * 2) solid var(--ou-accent-default); background: color-mix(in srgb, var(--ou-accent-default) 8%, transparent); }
+.tb-simed-recwin__tag--below { bottom: auto; top: calc(100% + var(--ou-space-1)); left: auto; right: 0; }
+
+/* 19.3: a recording dragged over the stage. The scrim dims the scene, the message sits in the centre, the file chip
+   follows the pointer, like a file dragged from the desktop in the system shell. */
+.tb-simed-recdrop { display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--ou-bg-page) 72%, transparent); }
+.tb-simed-recdrop__msg { display: flex; flex-direction: column; align-items: center; gap: var(--ou-space-2); padding: var(--ou-space-6) var(--ou-space-8); border-radius: var(--ou-radius-m); background: var(--ou-bg-elevated); box-shadow: var(--ou-shadow-md); text-align: center; }
+.tb-simed-recdrop__ico { display: inline-flex; color: var(--ou-accent-default); }
+.tb-simed-recdrop__file { position: absolute; z-index: 6; display: flex; align-items: flex-start; gap: var(--ou-space-1); pointer-events: none; }
+.tb-simed-recdrop__chip { display: inline-flex; align-items: center; gap: var(--ou-space-2); margin-top: var(--ou-space-4); padding: var(--ou-space-1) var(--ou-space-3); border-radius: var(--ou-radius-s); background: var(--ou-bg-elevated); box-shadow: var(--ou-shadow-md); white-space: nowrap; opacity: .92; }
+
+/* Import of a recording, decision 4: the frames of the scene of the selected frame carry an accent stripe in the list,
+   the block of the scene lists the visits and shows the image of the scene, «Сравнить» puts two frames side by side. */
+.ou-tree__node.tb-simed-recsib > .ou-tree__row { box-shadow: inset calc(var(--wf-border-w) * 3) 0 0 var(--ou-accent-default); border-top-left-radius: 0; border-bottom-left-radius: 0; }
+/* A pause of the recording in the frame list: a line between rows, not a frame. */
+.ou-tree__node.tb-simed-recpause > .ou-tree__row { color: var(--ou-fg-muted); }
+.tb-simed-reccompare { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--ou-space-4); align-items: start; }
+.tb-simed-reccompare .wf-simed__view { flex: none; aspect-ratio: 16 / 10; }
+/* The visits of the block of a scene are compact lines — time, kind, what was done — the selected one marked, as a
+   row of the list. */
+/* On a low screen the hint on the other groups of the image of the scene goes first: the difference of the selected
+   frame and the button stay, the visits keep at least three lines, and the column never scrolls as a whole. */
+/* gate-skip-start */
+/* The breakpoint stays literal: var() does not work inside @container. */
+@container recside (max-height: 520px) {
+  .tb-simed-recscene__more { display: none; }
+}
+/* gate-skip-end */
+.tb-simed-recvisits { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.tb-simed-recvisit[aria-expanded="true"] { border-radius: var(--ou-radius-s) var(--ou-radius-s) 0 0; }
+.tb-simed-recvisit__events { display: flex; flex-direction: column; gap: var(--ou-space-2); padding: var(--ou-space-1) var(--ou-space-2) var(--ou-space-2); border-radius: 0 0 var(--ou-radius-s) var(--ou-radius-s); background: color-mix(in srgb, var(--ou-accent-default) 10%, transparent); }
+.tb-simed-recvisit { display: grid; grid-template-columns: var(--wf-size-36) auto minmax(0, 1fr); gap: var(--ou-space-2); align-items: center; padding: var(--ou-space-1) var(--ou-space-2); border: 0; border-radius: var(--ou-radius-s); background: transparent; text-align: left; cursor: pointer; font: inherit; }
+.tb-simed-recvisit:hover { background: var(--ou-bg-hover); }
+.tb-simed-recvisit.is-current { background: color-mix(in srgb, var(--ou-accent-default) 10%, transparent); }
+.tb-simed-recvisit > .ou-text:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The order of the pass is the author's: the grip of the selected row drags it, a bar over the list says what follows
+   from a changed order and returns the order of the recording. */
+.tb-simed-recgrip { display: inline-flex; color: var(--ou-fg-muted); cursor: grab; }
+/* The import window in a window 1280 px wide: the list folds to a rail of miniatures with role tags, the frame takes the room. */
+.wf-simed[data-wf-demo]:has(.tb-simed-recmodal) { transform: translateZ(0); height: var(--wf-size-720); }
+.wf-simed[data-wf-demo] .ou-modal.tb-simed-preview { width: 100%; height: 100%; }
+.tb-simed-recimport__grid.is-narrow { grid-template-columns: var(--wf-size-180) minmax(0, 1fr) var(--wf-size-320); }
+.tb-simed-recimport__grid.is-narrow .tb-simed-recimport__list .ou-tree__label,
+.tb-simed-recimport__grid.is-narrow .tb-simed-recimport__list .tb-simed-recgrip,
+.tb-simed-recimport__grid.is-narrow .tb-simed-recimport__list .ou-tree .ou-iconbtn { display: none; }
+.tb-simed-recrailhead { display: flex; align-items: center; gap: var(--ou-space-2); padding-bottom: var(--ou-space-2); }
+.tb-simed-recorder { display: flex; align-items: center; gap: var(--ou-space-2); margin-bottom: var(--ou-space-2); padding: var(--ou-space-2) var(--ou-space-3); border-radius: var(--ou-radius-s); background: var(--ou-bg-surface-2); }
+.tb-simed-recorder > :first-child { flex: 1 1 0; min-width: 0; }
+/* A row of the frame list in two lines: the name of the scene or «Элемент», under it the files of the recording. */
+.tb-simed-reclabel { display: flex; flex-direction: column; min-width: 0; }
+.tb-simed-reclabel > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

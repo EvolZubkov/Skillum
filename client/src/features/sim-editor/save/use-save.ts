@@ -9,11 +9,16 @@
  * Every change of the document goes through the window's reducer as a named edit, so returning the
  * published version, restoring an autosave, loading a file and loading the saved version are undone
  * by Ctrl+Z like any other edit.
+ *
+ * The draft marks of imports (plan of the recording import, stage И2, task Р12) go with the save and the autosave —
+ * the active ones only — and come back with the saved version and the restored autosave. A publication and the
+ * return of the published version leave none: the server deletes the draft row, the marks with it.
  */
 import { useCallback, useEffect, useRef, useState, type Dispatch } from "react";
 import type { Scenario } from "@shared/sim/contract";
 import { asScenario } from "@shared/sim/upgrade";
 import type { EditorAction } from "../document/editor-state";
+import { pruneMarks, readMarks, type ImportMark } from "../recording/marks";
 import { stagedNotice, withStagedScenes } from "../document/stages";
 import {
   DraftRequestError,
@@ -50,6 +55,8 @@ export const EDIT_LABELS = {
 export interface OfferedAutosave {
   scenario: unknown;
   at: string | null;
+  /** The draft marks of imports kept with it; none for a copy kept in this browser. */
+  marks: ImportMark[];
 }
 
 /** A file read for the window, waiting for the author's answer (cards 13.9, 13.10). */
@@ -70,6 +77,8 @@ export interface UseSaveInput {
   view: DraftView;
   /** The window's document. */
   present: Scenario;
+  /** The window's draft marks of imports. */
+  marks?: ImportMark[];
   /** The document has edits not saved as the draft. */
   dirty: boolean;
   dispatch: Dispatch<EditorAction>;
@@ -78,6 +87,9 @@ export interface UseSaveInput {
   /** Tells the author what the window changed in a document it opened (scenes put into a stage, decision К6). */
   onNotice?: (text: string) => void;
 }
+
+/** No draft marks: one list, so a window without imports never looks changed. */
+const NO_MARKS: ImportMark[] = [];
 
 /** The server state of the window. */
 export interface ServerFacts {
@@ -139,6 +151,7 @@ function closeTab(): void {
  */
 export function useSave(input: UseSaveInput) {
   const { questionId, view, present, dirty, dispatch, onFailure, onNotice } = input;
+  const marks = input.marks ?? NO_MARKS;
   const storage = browserStorage();
 
   const [facts, setFacts] = useState<ServerFacts>(() => ({
@@ -153,7 +166,9 @@ export function useSave(input: UseSaveInput) {
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<OfferedAutosave | null>(() => {
     const offered = pickAutosave(view.autosave, readLocalAutosave(storage, questionId));
-    return offered ? { scenario: offered.scenario, at: offered.at } : null;
+    if (!offered) return null;
+    const marks = offered.local ? [] : readMarks(view.autosave?.importMarks);
+    return { scenario: offered.scenario, at: offered.at, marks };
   });
   const [conflict, setConflict] = useState<DraftConflict | null>(null);
   const [askClose, setAskClose] = useState(false);
@@ -173,9 +188,9 @@ export function useSave(input: UseSaveInput) {
   failure.current = onFailure;
 
   /** Writes the autosave: to the server, else to this browser. */
-  const writeAuto = useCallback(async (doc: Scenario) => {
+  const writeAuto = useCallback(async (doc: Scenario, withMarks: readonly ImportMark[]) => {
     try {
-      await writeAutosave(questionId, doc);
+      await writeAutosave(questionId, doc, pruneMarks(doc, withMarks));
       clearLocalAutosave(storage, questionId);
       patch({ offline: false });
     } catch (e) {
@@ -189,19 +204,19 @@ export function useSave(input: UseSaveInput) {
   // The autosave after the last edit; none while the restore banner is up (decision Э2-18).
   useEffect(() => {
     if (!dirty || banner) return;
-    const t = setTimeout(() => void writeAuto(present), AUTOSAVE_DELAY_MS);
+    const t = setTimeout(() => void writeAuto(present, marks), AUTOSAVE_DELAY_MS);
     return () => clearTimeout(t);
-  }, [present, dirty, banner, writeAuto]);
+  }, [present, marks, dirty, banner, writeAuto]);
 
   // Back online: the edits kept in this browser go to the server.
   useEffect(() => {
     const onOnline = () => {
-      if (dirty && !banner) void writeAuto(present);
+      if (dirty && !banner) void writeAuto(present, marks);
       else void readDraft(questionId).then(() => patch({ offline: false }), () => undefined);
     };
     window.addEventListener("online", onOnline);
     return () => window.removeEventListener("online", onOnline);
-  }, [dirty, banner, present, questionId, writeAuto, patch]);
+  }, [dirty, banner, present, marks, questionId, writeAuto, patch]);
 
   // Leaving the page with unsaved edits asks first.
   useEffect(() => {
@@ -241,10 +256,11 @@ export function useSave(input: UseSaveInput) {
   const save = useCallback(async (): Promise<boolean> => {
     if (busy) return false;
     const doc = present;
+    const sent = marks;
     setBusy(true);
     try {
-      const r = await saveDraft(questionId, doc, facts.revision);
-      dispatch({ type: "saved", scenario: doc });
+      const r = await saveDraft(questionId, doc, facts.revision, pruneMarks(doc, sent));
+      dispatch({ type: "saved", scenario: doc, marks: sent });
       clearLocalAutosave(storage, questionId);
       patch({ revision: r.revision, savedAt: r.savedAt, hasDraft: true, offline: false });
       return true;
@@ -254,7 +270,7 @@ export function useSave(input: UseSaveInput) {
     } finally {
       setBusy(false);
     }
-  }, [busy, present, questionId, facts.revision, dispatch, storage, patch, refused]);
+  }, [busy, present, marks, questionId, facts.revision, dispatch, storage, patch, refused]);
 
   /** «Опубликовать»: the saved draft becomes what participants get. */
   const publish = useCallback(async () => {
@@ -262,6 +278,7 @@ export function useSave(input: UseSaveInput) {
     setBusy(true);
     try {
       await publishDraft(questionId, facts.revision);
+      dispatch({ type: "marks", marks: [], saved: true });
       const after = await readDraft(questionId);
       patch({ hasDraft: false, everPublished: true, publishedAt: after.publishedAt ?? new Date().toISOString(), revision: after.revision, offline: false });
     } catch (e) {
@@ -269,7 +286,7 @@ export function useSave(input: UseSaveInput) {
     } finally {
       setBusy(false);
     }
-  }, [busy, questionId, facts.revision, patch, refused]);
+  }, [busy, questionId, facts.revision, dispatch, patch, refused]);
 
   /** «Вернуть опубликованную версию»: the draft and the autosave go, the published version comes back as an edit. */
   const revert = useCallback(async () => {
@@ -282,6 +299,7 @@ export function useSave(input: UseSaveInput) {
       const published = asScenario(after.scenario as never);
       const shown = opened(published);
       dispatch({ type: "apply", label: EDIT_LABELS.revert, run: () => shown });
+      dispatch({ type: "marks", marks: [], saved: true });
       dispatch({ type: "saved", scenario: published });
       patch({ hasDraft: false, savedAt: null, revision: after.revision, offline: false });
     } catch (e) {
@@ -297,6 +315,7 @@ export function useSave(input: UseSaveInput) {
     try {
       const doc = opened(asScenario(banner.scenario as never));
       dispatch({ type: "apply", label: EDIT_LABELS.restore, run: () => doc });
+      dispatch({ type: "marks", marks: banner.marks });
       setBanner(null);
     } catch (e) {
       failure.current({ title: "Автокопию не восстановить", description: reasonOf(e) });
@@ -331,6 +350,7 @@ export function useSave(input: UseSaveInput) {
       const doc = asScenario(after.scenario as never);
       const shown = opened(doc);
       dispatch({ type: "apply", label: EDIT_LABELS.loadSaved, run: () => shown });
+      dispatch({ type: "marks", marks: readMarks(after.importMarks), saved: true });
       dispatch({ type: "saved", scenario: doc });
       patch({ revision: after.revision, savedAt: after.savedAt, hasDraft: !after.published, offline: false });
       setConflict(null);

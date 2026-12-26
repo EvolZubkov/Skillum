@@ -113,7 +113,7 @@ describe("AnswersCompare", () => {
     expect(screen.getByText("60–69")).toBeInTheDocument();
     expect(screen.queryByText("0–9")).toBeNull();
     const prochee = screen.getByText("Прочее").closest("tr")!;
-    expect(within(prochee).getByText(/^0\s%$/)).toBeInTheDocument();
+    expect(within(prochee).getByText(/^0%$/)).toBeInTheDocument();
   });
 
   it("no indicators block when the slices carry none", () => {

@@ -24,6 +24,14 @@ import {
 import { AdaptiveRepository } from "./storage/adaptive-repository";
 import { ExposureRepository } from "./storage/exposure-repository";
 import {
+  SimTracesRepository,
+  type SimTraceChunkInput,
+  type SimTraceRunKey,
+  type SimTraceRunPresence,
+  type SimTraceStoreResult,
+  type StoredSimTraceChunk,
+} from "./storage/sim-traces-repository";
+import {
   AnalyticsRepository,
   type ObservationQuery,
   type ObservationRows,
@@ -42,7 +50,7 @@ import {
 import { ScenarioDraftsRepository, type ScenarioDraftSave } from "./storage/scenario-drafts-repository";
 import { AttemptsRepository } from "./storage/attempts-repository";
 import { ScalesVariablesRepository } from "./storage/scales-variables-repository";
-import { TestsRepository, type TestUsageRef, type TestDeleteImpact } from "./storage/tests-repository";
+import { TestsRepository, type TestUsageRef, type TestDeleteImpact, type SimGradedOverride } from "./storage/tests-repository";
 import { ContentPagesRepository, type ContentPageBinding } from "./storage/content-pages-repository";
 import { AssignmentsRepository } from "./storage/assignments-repository";
 import { FoldersRepository } from "./storage/folders-repository";
@@ -317,7 +325,13 @@ export interface IStorage {
   /** Question type + answer key of the given topics — input of `isMeasurementOnly`. */
   getGradingTraitsByTopics(
     topicIds: string[],
-  ): Promise<Array<{ topicId: string; type: string; correctJson: unknown }>>;
+  ): Promise<Array<{ id: string; topicId: string; type: string; correctJson: unknown; dataJson: unknown }>>;
+  /**
+   * Step П4б (П4б-15): the tests' decisions «оценивать ли сценарий» — the default of each test
+   * (`questionId: null`, `tests.sim_scoring_json`) and the overrides of its questions
+   * (`test_question_scoring.scoring_json` of kind `simulation`); only rows that set `graded`.
+   */
+  getSimGradedOverrides(testIds: string[]): Promise<SimGradedOverride[]>;
   getQuestion(id: string): Promise<Question | undefined>;
   getQuestionsByIds(ids: string[]): Promise<Question[]>;
   createQuestion(question: InsertQuestion): Promise<Question>;
@@ -402,6 +416,16 @@ export interface IStorage {
    * веб-попытки и при создании прохождения телеметрии — двух однократных событиях.
    */
   recordDeliveries(questionIds: string[], testId: string, at: Date): Promise<void>;
+  /** Steps П2 and П5 (PLAN_sim_trace.md, П2-14): store a chunk of a run's full trace; a repeat is `duplicate`. */
+  storeSimTraceChunk(chunk: SimTraceChunkInput): Promise<SimTraceStoreResult>;
+  /** Steps П2 and П5 (П2-12): bytes already stored for one run — the per-run cap. */
+  getSimTraceRunBytes(owner: { attemptId: string } | { scormAttemptId: string }, questionId: string, runStartedAt: string): Promise<number>;
+  /** Steps П2 and П5 (П2-8): delete trace chunks older than their test's retention period; returns the count. */
+  sweepExpiredSimTraces(now: Date): Promise<number>;
+  /** Step П6 (task 1): the stored chunks of a set of runs of a question, bodies still encoded, ordered by `seq`. */
+  getSimTraceChunks(questionId: string, runs: readonly SimTraceRunKey[]): Promise<StoredSimTraceChunk[]>;
+  /** Step П6 (П6-7): what is stored of each run's trace, without the bodies; runs without a trace are absent. */
+  getSimTracePresence(questionId: string, runs: readonly SimTraceRunKey[]): Promise<SimTraceRunPresence[]>;
   /**
    * PRD-55 (FR-08): пересчитать вклад импортированных выгрузок в счётчик теста — после загрузки
    * и после отката партии. Пересчёт, а не инкремент: повторная загрузка идемпотентна.
@@ -461,8 +485,12 @@ export interface IStorage {
 
   /** «Сценарий в ИС»: черновик сценария вопроса и автокопия (решение 102). */
   getScenarioDraft(questionId: string): Promise<ScenarioDraft | undefined>;
-  saveScenarioDraft(questionId: string, scenario: unknown, baseRevision: number, userId: string, at: Date): Promise<ScenarioDraftSave>;
-  writeScenarioAutosave(questionId: string, autosave: unknown, userId: string, at: Date): Promise<ScenarioDraft>;
+  saveScenarioDraft(
+    questionId: string, scenario: unknown, baseRevision: number, userId: string, at: Date, marks?: unknown,
+  ): Promise<ScenarioDraftSave>;
+  writeScenarioAutosave(
+    questionId: string, autosave: unknown, userId: string, at: Date, marks?: unknown,
+  ): Promise<ScenarioDraft>;
   clearScenarioAutosave(questionId: string): Promise<void>;
   deleteScenarioDraft(questionId: string): Promise<boolean>;
 
@@ -615,6 +643,7 @@ export class DatabaseStorage implements IStorage {
   private readonly scormRepo = new ScormRepository();
   private readonly adaptiveRepo = new AdaptiveRepository();
   private readonly exposureRepo = new ExposureRepository();
+  private readonly simTracesRepo = new SimTracesRepository();
   private readonly analyticsRepo = new AnalyticsRepository();
   private readonly slicesRepo = new SlicesRepository();
   private readonly savedFiltersRepo = new SavedFiltersRepository();
@@ -1148,8 +1177,12 @@ export class DatabaseStorage implements IStorage {
 
   getGradingTraitsByTopics(
     topicIds: string[],
-  ): Promise<Array<{ topicId: string; type: string; correctJson: unknown }>> {
+  ): Promise<Array<{ id: string; topicId: string; type: string; correctJson: unknown; dataJson: unknown }>> {
     return this.questionsRepo.getGradingTraitsByTopics(topicIds);
+  }
+
+  getSimGradedOverrides(testIds: string[]): Promise<SimGradedOverride[]> {
+    return this.testsRepo.getSimGradedOverrides(testIds);
   }
 
   getQuestion(id: string): Promise<Question | undefined> {
@@ -1406,6 +1439,26 @@ export class DatabaseStorage implements IStorage {
     return this.scormRepo.updateScormPackage(id, data);
   }
 
+  storeSimTraceChunk(chunk: SimTraceChunkInput): Promise<SimTraceStoreResult> {
+    return this.simTracesRepo.storeChunk(chunk);
+  }
+
+  getSimTraceRunBytes(owner: { attemptId: string } | { scormAttemptId: string }, questionId: string, runStartedAt: string): Promise<number> {
+    return this.simTracesRepo.runBytes(owner, questionId, runStartedAt);
+  }
+
+  sweepExpiredSimTraces(now: Date): Promise<number> {
+    return this.simTracesRepo.sweepExpired(now);
+  }
+
+  getSimTraceChunks(questionId: string, runs: readonly SimTraceRunKey[]): Promise<StoredSimTraceChunk[]> {
+    return this.simTracesRepo.chunksOfRuns(questionId, runs);
+  }
+
+  getSimTracePresence(questionId: string, runs: readonly SimTraceRunKey[]): Promise<SimTraceRunPresence[]> {
+    return this.simTracesRepo.presenceOfRuns(questionId, runs);
+  }
+
   recordDeliveries(questionIds: string[], testId: string, at: Date): Promise<void> {
     return this.exposureRepo.recordDeliveries(questionIds, testId, at);
   }
@@ -1522,12 +1575,16 @@ export class DatabaseStorage implements IStorage {
     return this.scenarioDraftsRepo.getScenarioDraft(questionId);
   }
 
-  saveScenarioDraft(questionId: string, scenario: unknown, baseRevision: number, userId: string, at: Date): Promise<ScenarioDraftSave> {
-    return this.scenarioDraftsRepo.saveScenarioDraft(questionId, scenario, baseRevision, userId, at);
+  saveScenarioDraft(
+    questionId: string, scenario: unknown, baseRevision: number, userId: string, at: Date, marks?: unknown,
+  ): Promise<ScenarioDraftSave> {
+    return this.scenarioDraftsRepo.saveScenarioDraft(questionId, scenario, baseRevision, userId, at, marks);
   }
 
-  writeScenarioAutosave(questionId: string, autosave: unknown, userId: string, at: Date): Promise<ScenarioDraft> {
-    return this.scenarioDraftsRepo.writeScenarioAutosave(questionId, autosave, userId, at);
+  writeScenarioAutosave(
+    questionId: string, autosave: unknown, userId: string, at: Date, marks?: unknown,
+  ): Promise<ScenarioDraft> {
+    return this.scenarioDraftsRepo.writeScenarioAutosave(questionId, autosave, userId, at, marks);
   }
 
   clearScenarioAutosave(questionId: string): Promise<void> {

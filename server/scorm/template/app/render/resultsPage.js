@@ -773,6 +773,8 @@ function calculateResults() {
       id: q.id,
       type: q.type,
       correct: q.correct || {},
+      // Шаг П4: исследовательский сценарий агрегат не оценивает — ему нужен вид сценария.
+      data: (typeof TBQType !== 'undefined' && TBQType.isSimulation(q.type)) ? q.data : undefined,
       scoring: q.scoring,
       points: q.points != null ? q.points : 1,
       // PRD-19 Block E (FR-07/FR-13): drafts/skipped/unanswered score 0 in flexible mode.
@@ -1010,9 +1012,12 @@ function formatResponse(q, ans) {
   // «Сценарий в ИС»: ответ `performance` — шаги «имя[.]значение» через `[,]`: исход, доля цели
   // в процентах и счётчики штрафов. Протокол в LMS не уходит — у отчёта на взаимодействие
   // четыре подколонки, и сотни событий их бы затопили; он едет телеметрией.
+  // Шаг П4: распознанный маршрут — последним шагом `route[.]<id>`; разбор отчёта незнакомые шаги
+  // пропускает, поэтому выгрузки прежних пакетов читаются как раньше.
   if (TBQType.isSimulation(q.type)) {
     var c = ans.counts || {};
     var share = ans.goal && typeof ans.goal.share === 'number' ? Math.round(ans.goal.share * 100) : 0;
+    var routeStep = ans.route && typeof ans.route.id === 'string' && ans.route.id ? ['route[.]' + ans.route.id] : [];
     return [
       'outcome[.]' + (ans.outcome || ''),
       'goal[.]' + share,
@@ -1022,7 +1027,7 @@ function formatResponse(q, ans) {
       'detours[.]' + (c.detours || 0),
       'traps[.]' + (c.traps || 0),
       'hints[.]' + (c.hints || 0),
-    ].join('[,]');
+    ].concat(routeStep).join('[,]');
   }
 
   // PRD-57 §6.5: ответ уже строка, и в отчёт LMS он уходит РОВНО таким, каким его набрал

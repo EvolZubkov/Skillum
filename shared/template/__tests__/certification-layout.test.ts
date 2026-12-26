@@ -411,7 +411,7 @@ describe("certification measure-card slot gates (PRD-49 section 6)", () => {
 });
 
 describe("certification manifest (PRD-49 task 15, results-heading parity)", () => {
-  it("declares all 20 label keys, each with a non-empty default (PRD-50 FR-34 exception noted)", () => {
+  it("declares all 30 label keys, each with a non-empty default (PRD-50 FR-34 exception noted)", () => {
     const expectedKeys = [
       "results.heading",
       "results.recommendations",
@@ -433,6 +433,17 @@ describe("certification manifest (PRD-49 task 15, results-heading parity)", () =
       "topic.verdict.unknown",
       "group.counter",
       "section.eyebrow",
+      // Step П4в: the subheading of the practical tasks and the nine labels of the player chrome.
+      "results.simulations",
+      "sim.panel.declare",
+      "sim.panel.exit",
+      "sim.panel.timer",
+      "sim.declare.title",
+      "sim.declare.text",
+      "sim.declare.ok",
+      "sim.dialog.continue",
+      "sim.exit.title",
+      "sim.rules.start",
     ];
     expect(MANIFEST.labels).toBeTruthy();
     const declaredKeys = MANIFEST.labels.map((label) => label.key);
@@ -455,12 +466,14 @@ describe("certification manifest (PRD-49 task 15, results-heading parity)", () =
     // byte-parity guard could not see, because the order lives in the manifest.
     // PRD-50 FR-28: `breakdown` замыкает список — сводный разрез читается после разделов,
     // из которых он сведён, и ровно туда же его дописывает `resolveBlockOrder` тесту,
-    // сохранившему порядок до Э4.
+    // сохранившему порядок до Э4. Шаг П4в: практические задания идут за темами, а сверка на стенде
+    // 2026-12-26 (D1, решение 150) поставила их ПЕРЕД разрезом, как в эскизе 7.1 ящика теста.
     expect(MANIFEST.resultsBlockOrder.default).toEqual([
       "summary",
       "scales",
       "indicators",
       "topics",
+      "simulations",
       "breakdown",
     ]);
     expect(MANIFEST.resultsBlockOrder["results.adaptive"]).toEqual([
@@ -472,7 +485,7 @@ describe("certification manifest (PRD-49 task 15, results-heading parity)", () =
   });
 
   it("cross-checks the declared order against the branch order actually present in results.html", () => {
-    const order = ["isSummary", "isIndicators", "isScales", "isTopics", "isBreakdown"]
+    const order = ["isSummary", "isIndicators", "isScales", "isTopics", "isBreakdown", "isSimulations"]
       .map((flag) => ({ key: flag.replace(/^is/, "").toLowerCase(), index: LAYOUT.indexOf(`{{#if ${flag}}}`) }))
       .filter((entry) => entry.index !== -1)
       .sort((a, b) => a.index - b.index)

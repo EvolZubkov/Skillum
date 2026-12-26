@@ -1,0 +1,392 @@
+{
+  "run-success@system": {
+    "web": 1,
+    "package": 1,
+    "unresolved": 1,
+    "cell": "s2s.0.0.0.0.0.0.a"
+  },
+  "run-success@test-penalties": {
+    "web": 1,
+    "package": 1,
+    "unresolved": 1,
+    "cell": "s2s.0.0.0.0.0.0.a"
+  },
+  "run-success@question-override": {
+    "web": 1,
+    "package": 1,
+    "unresolved": 1,
+    "cell": "s2s.0.0.0.0.0.0.a"
+  },
+  "run-success@test-no-partial": {
+    "web": 1,
+    "package": 1,
+    "unresolved": 1,
+    "cell": "s2s.0.0.0.0.0.0.a"
+  },
+  "run-success@question-no-partial": {
+    "web": 1,
+    "package": 1,
+    "unresolved": 1,
+    "cell": "s2s.0.0.0.0.0.0.a"
+  },
+  "run-partial@system": {
+    "web": 0.7833333333333333,
+    "package": 0.7833333333333333,
+    "unresolved": 0.7833333333333333,
+    "cell": "p2b.0.0.1.0.0.0.a"
+  },
+  "run-partial@test-penalties": {
+    "web": 0.7833333333333333,
+    "package": 0.7833333333333333,
+    "unresolved": 0.7833333333333333,
+    "cell": "p2b.0.0.1.0.0.0.a"
+  },
+  "run-partial@question-override": {
+    "web": 0.7333333333333334,
+    "package": 0.7333333333333334,
+    "unresolved": 0.7833333333333333,
+    "cell": "p2b.0.0.1.0.0.0.a"
+  },
+  "run-partial@test-no-partial": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0.7833333333333333,
+    "cell": "p2b.0.0.1.0.0.0.a"
+  },
+  "run-partial@question-no-partial": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0.7833333333333333,
+    "cell": "p2b.0.0.1.0.0.0.a"
+  },
+  "run-fail@system": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "f2b.0.0.1.0.0.0.a"
+  },
+  "run-fail@test-penalties": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "f2b.0.0.1.0.0.0.a"
+  },
+  "run-fail@question-override": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "f2b.0.0.1.0.0.0.a"
+  },
+  "run-fail@test-no-partial": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "f2b.0.0.1.0.0.0.a"
+  },
+  "run-fail@question-no-partial": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "f2b.0.0.1.0.0.0.a"
+  },
+  "run-exited@system": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "e0.0.0.0.0.0.0.5"
+  },
+  "run-exited@test-penalties": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "e0.0.0.0.0.0.0.5"
+  },
+  "run-exited@question-override": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "e0.0.0.0.0.0.0.5"
+  },
+  "run-exited@test-no-partial": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "e0.0.0.0.0.0.0.5"
+  },
+  "run-exited@question-no-partial": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "e0.0.0.0.0.0.0.5"
+  },
+  "run-timeout@system": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "t0.0.0.0.0.0.0.5"
+  },
+  "run-timeout@test-penalties": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "t0.0.0.0.0.0.0.5"
+  },
+  "run-timeout@question-override": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "t0.0.0.0.0.0.0.5"
+  },
+  "run-timeout@test-no-partial": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "t0.0.0.0.0.0.0.5"
+  },
+  "run-timeout@question-no-partial": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "t0.0.0.0.0.0.0.5"
+  },
+  "run-keyboard@system": {
+    "web": 1,
+    "package": 1,
+    "unresolved": 1,
+    "cell": "s2s.0.0.0.0.0.0.a"
+  },
+  "run-keyboard@test-penalties": {
+    "web": 1,
+    "package": 1,
+    "unresolved": 1,
+    "cell": "s2s.0.0.0.0.0.0.a"
+  },
+  "run-keyboard@question-override": {
+    "web": 1,
+    "package": 1,
+    "unresolved": 1,
+    "cell": "s2s.0.0.0.0.0.0.a"
+  },
+  "run-keyboard@test-no-partial": {
+    "web": 1,
+    "package": 1,
+    "unresolved": 1,
+    "cell": "s2s.0.0.0.0.0.0.a"
+  },
+  "run-keyboard@question-no-partial": {
+    "web": 1,
+    "package": 1,
+    "unresolved": 1,
+    "cell": "s2s.0.0.0.0.0.0.a"
+  },
+  "run-menu@system": {
+    "web": 1,
+    "package": 1,
+    "unresolved": 1,
+    "cell": "s2s.0.0.0.0.0.0.a"
+  },
+  "run-menu@test-penalties": {
+    "web": 1,
+    "package": 1,
+    "unresolved": 1,
+    "cell": "s2s.0.0.0.0.0.0.a"
+  },
+  "run-menu@question-override": {
+    "web": 1,
+    "package": 1,
+    "unresolved": 1,
+    "cell": "s2s.0.0.0.0.0.0.a"
+  },
+  "run-menu@test-no-partial": {
+    "web": 1,
+    "package": 1,
+    "unresolved": 1,
+    "cell": "s2s.0.0.0.0.0.0.a"
+  },
+  "run-menu@question-no-partial": {
+    "web": 1,
+    "package": 1,
+    "unresolved": 1,
+    "cell": "s2s.0.0.0.0.0.0.a"
+  },
+  "run-scroll@system": {
+    "web": 1,
+    "package": 1,
+    "unresolved": 1,
+    "cell": "s2s.0.0.0.0.0.0.f"
+  },
+  "run-scroll@test-penalties": {
+    "web": 1,
+    "package": 1,
+    "unresolved": 1,
+    "cell": "s2s.0.0.0.0.0.0.f"
+  },
+  "run-scroll@question-override": {
+    "web": 1,
+    "package": 1,
+    "unresolved": 1,
+    "cell": "s2s.0.0.0.0.0.0.f"
+  },
+  "run-scroll@test-no-partial": {
+    "web": 1,
+    "package": 1,
+    "unresolved": 1,
+    "cell": "s2s.0.0.0.0.0.0.f"
+  },
+  "run-scroll@question-no-partial": {
+    "web": 1,
+    "package": 1,
+    "unresolved": 1,
+    "cell": "s2s.0.0.0.0.0.0.f"
+  },
+  "synthetic-success-all-counts@system": {
+    "web": 0.5599999999999999,
+    "package": 0.5599999999999999,
+    "unresolved": 0.5599999999999999,
+    "cell": "s2s.3.2.1.4.1.2.2n"
+  },
+  "synthetic-success-all-counts@test-penalties": {
+    "web": 0.21999999999999997,
+    "package": 0.21999999999999997,
+    "unresolved": 0.5599999999999999,
+    "cell": "s2s.3.2.1.4.1.2.2n"
+  },
+  "synthetic-success-all-counts@question-override": {
+    "web": 0.29000000000000004,
+    "package": 0.29000000000000004,
+    "unresolved": 0.5599999999999999,
+    "cell": "s2s.3.2.1.4.1.2.2n"
+  },
+  "synthetic-success-all-counts@test-no-partial": {
+    "web": 0.5599999999999999,
+    "package": 0.5599999999999999,
+    "unresolved": 0.5599999999999999,
+    "cell": "s2s.3.2.1.4.1.2.2n"
+  },
+  "synthetic-success-all-counts@question-no-partial": {
+    "web": 0.5599999999999999,
+    "package": 0.5599999999999999,
+    "unresolved": 0.5599999999999999,
+    "cell": "s2s.3.2.1.4.1.2.2n"
+  },
+  "synthetic-partial-all-counts@system": {
+    "web": 0.39999999999999997,
+    "package": 0.39999999999999997,
+    "unresolved": 0.39999999999999997,
+    "cell": "p1o.1.1.2.1.0.1.1p"
+  },
+  "synthetic-partial-all-counts@test-penalties": {
+    "web": 0.31999999999999995,
+    "package": 0.31999999999999995,
+    "unresolved": 0.39999999999999997,
+    "cell": "p1o.1.1.2.1.0.1.1p"
+  },
+  "synthetic-partial-all-counts@question-override": {
+    "web": 0.29999999999999993,
+    "package": 0.29999999999999993,
+    "unresolved": 0.39999999999999997,
+    "cell": "p1o.1.1.2.1.0.1.1p"
+  },
+  "synthetic-partial-all-counts@test-no-partial": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0.39999999999999997,
+    "cell": "p1o.1.1.2.1.0.1.1p"
+  },
+  "synthetic-partial-all-counts@question-no-partial": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0.39999999999999997,
+    "cell": "p1o.1.1.2.1.0.1.1p"
+  },
+  "synthetic-success-below-zero@system": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "s2s.a.5.4.9.3.6.8b"
+  },
+  "synthetic-success-below-zero@test-penalties": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "s2s.a.5.4.9.3.6.8b"
+  },
+  "synthetic-success-below-zero@question-override": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "s2s.a.5.4.9.3.6.8b"
+  },
+  "synthetic-success-below-zero@test-no-partial": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "s2s.a.5.4.9.3.6.8b"
+  },
+  "synthetic-success-below-zero@question-no-partial": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "s2s.a.5.4.9.3.6.8b"
+  },
+  "synthetic-partial-no-share@system": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "p0.0.0.0.0.0.1.1"
+  },
+  "synthetic-partial-no-share@test-penalties": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "p0.0.0.0.0.0.1.1"
+  },
+  "synthetic-partial-no-share@question-override": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "p0.0.0.0.0.0.1.1"
+  },
+  "synthetic-partial-no-share@test-no-partial": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "p0.0.0.0.0.0.1.1"
+  },
+  "synthetic-partial-no-share@question-no-partial": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": "p0.0.0.0.0.0.1.1"
+  },
+  "synthetic-unanswered@system": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": ""
+  },
+  "synthetic-unanswered@test-penalties": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": ""
+  },
+  "synthetic-unanswered@question-override": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": ""
+  },
+  "synthetic-unanswered@test-no-partial": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": ""
+  },
+  "synthetic-unanswered@question-no-partial": {
+    "web": 0,
+    "package": 0,
+    "unresolved": 0,
+    "cell": ""
+  }
+}

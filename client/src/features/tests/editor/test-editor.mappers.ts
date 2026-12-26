@@ -75,6 +75,7 @@ import { normalizeReportBlockOutcome } from "@shared/report/report-outcome";
 import { itemOrderForSave } from "./sections/composition-items";
 import { isReturnTermValid } from "@shared/attempt/return-term";
 import { scenarioItemKey } from "@shared/test-items";
+import { isSimTraceRetentionDays, SIM_TRACE_RETENTION_DEFAULT_DAYS } from "@shared/sim/trace-retention";
 
 // ─── API response shape ───────────────────────────────────────────────────────
 
@@ -103,6 +104,7 @@ export type ApiTestResponse = {
   /** PRD-30 FR-16: test-wide delivery order (`fixed`/`random`/`shuffle_all`). */
   questionOrder?: string | null;
   telemetryEnabled?: boolean | null;
+  simTraceRetentionDays?: number | null;
   timeLimitMinutes?: number | null;
   maxAttempts?: number | null;
   showCorrectAnswers?: boolean | null;
@@ -193,19 +195,39 @@ function readScenarioPassRulesFromApi(src: ApiTestResponse): PassRules["byTopic"
   return out;
 }
 
-/** «Сценарий в ИС» (Э5а): штрафы сценариев теста из ответа; чужая форма читается как «нет». */
-function readSimScoringFromApi(src: ApiTestResponse): SimScoringSettings | null {
+/**
+ * «Сценарий в ИС» (Э5а, П4): оценка сценариев теста из ответа. Тест, сохранённый без модели, оценивает
+ * штрафами — так он вёл себя до П4 (П4-3); чужая форма читается как «нет настроек», то есть тоже штрафы.
+ */
+function readSimScoringFromApi(src: ApiTestResponse): SimScoringSettings {
   const parsed = simScoringSettingsSchema.safeParse((src as { simScoringJson?: unknown }).simScoringJson);
-  return parsed.success ? parsed.data : null;
+  const value = parsed.success && parsed.data ? parsed.data : {};
+  return { ...value, model: value.model ?? "penalties" };
 }
 
-/** Штрафы теста для сохранения: ни одного заданного значения — `null`. */
+/**
+ * Оценка сценариев теста для сохранения. Модель пишется всегда, явно (П4-3): иначе тест, заведённый по
+ * осям, после сохранения без поля читался бы как штрафной. Пустые штрафы и оси опускаются. Шаг П4б: «Прогон
+ * сценария» пишется только как `graded: false` — «Оценивать» и есть умолчание цепочки.
+ */
 function simScoringForSave(value: SimScoringSettings | null | undefined): SimScoringSettings | null {
   if (!value) return null;
   const penalties = value.penalties && Object.keys(value.penalties).length > 0 ? value.penalties : undefined;
   const countPartial = typeof value.countPartial === "boolean" ? value.countPartial : undefined;
-  if (!penalties && countPartial === undefined) return null;
-  return { ...(penalties ? { penalties } : {}), ...(countPartial !== undefined ? { countPartial } : {}) };
+  const axes = value.axes && Object.keys(value.axes).length > 0 ? value.axes : undefined;
+  const minEfficiency = typeof value.minEfficiency === "number" ? value.minEfficiency : undefined;
+  const ungraded = value.graded === false;
+  if (!value.model && !penalties && countPartial === undefined && !axes && minEfficiency === undefined && !ungraded) {
+    return null;
+  }
+  return {
+    ...(value.model ? { model: value.model } : {}),
+    ...(penalties ? { penalties } : {}),
+    ...(countPartial !== undefined ? { countPartial } : {}),
+    ...(axes ? { axes } : {}),
+    ...(minEfficiency !== undefined ? { minEfficiency } : {}),
+    ...(ungraded ? { graded: false } : {}),
+  };
 }
 
 function isFlowMode(value: unknown): value is FlowMode {
@@ -1297,6 +1319,7 @@ export function emptyEditorModel(args: { folderId: string | null }): TestEditorM
       feedbackEvents: [],
       webhookUrl: "",
       telemetryEnabled: false,
+      simTraceRetentionDays: SIM_TRACE_RETENTION_DEFAULT_DAYS,
     },
     runtime: {
       timeLimitMinutes: null,
@@ -1348,7 +1371,8 @@ export function emptyEditorModel(args: { folderId: string | null }): TestEditorM
     measurements: [],
     retakePolicy: defaultRetakePolicy(),
     report: {},
-    scoring: { defaultQuestionPoints: null, questionOverrides: [] },
+    // «Сценарий в ИС», П4-3: новый тест оценивает сценарии по осям.
+    scoring: { defaultQuestionPoints: null, questionOverrides: [], simDefaults: { model: "axes" } },
   };
 }
 
@@ -1429,6 +1453,9 @@ export function apiToEditorModel(api: unknown): TestEditorModel {
       webhookUrl: typeof src.webhookUrl === "string" ? src.webhookUrl : "",
       telemetryEnabled:
         typeof src.telemetryEnabled === "boolean" ? src.telemetryEnabled : false,
+      simTraceRetentionDays: isSimTraceRetentionDays(src.simTraceRetentionDays)
+        ? src.simTraceRetentionDays
+        : SIM_TRACE_RETENTION_DEFAULT_DAYS,
     },
     runtime: {
       timeLimitMinutes:
@@ -1587,6 +1614,7 @@ export function editorModelToPayload(model: TestEditorModel): TestSettingsPayloa
     feedbackJson,
     webhookUrl: emptyToNull(model.basic.webhookUrl),
     telemetryEnabled: model.basic.telemetryEnabled,
+    simTraceRetentionDays: model.basic.simTraceRetentionDays ?? SIM_TRACE_RETENTION_DEFAULT_DAYS,
     // PRD-6 FR-02: a disabled policy persists as `null` so the export stays
     // byte-identical to legacy tests (the gate is omitted from the package).
     retakePolicyJson: model.retakePolicy.enabled ? model.retakePolicy : null,

@@ -19,12 +19,13 @@ import {
 } from "../report-blocks";
 
 describe("реестр блоков отчёта", () => {
-  it("перечисляет десять системных блоков в порядке печати сегодняшнего отчёта", () => {
+  it("перечисляет одиннадцать системных блоков в порядке печати сегодняшнего отчёта", () => {
     expect(REPORT_SYSTEM_BLOCKS.map((b) => b.key)).toEqual([
       "header",
       "intro",
       "summary",
       "topics",
+      "simulations",
       "breakdown",
       "scales",
       "indicators",

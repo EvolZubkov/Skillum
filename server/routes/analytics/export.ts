@@ -48,7 +48,7 @@ import {
   ATTEMPT_PICK_OPTION_LABEL,
   DEFAULT_ATTEMPT_PICK,
 } from "@shared/analytics/attempt-pick";
-import { isMeasurementOnly } from "@shared/questions/question-type";
+import { formatPercent } from "@shared/text/points";
 import { loadScoringConfig } from "../../services/scoring-config";
 import {
   computeAnswerContributions,
@@ -397,8 +397,8 @@ router.post("/export/excel", requirePermission("analytics.export"), async (req: 
         ["Период", `${conditions.from || "—"} .. ${conditions.to || "—"}`],
         // PRD-29 §6.7: average and pass rate only over the runs those numbers apply to. A
         // questionnaire prints the dash, not «0.0%» beside «100.0%».
-        ["Средний результат", total.avgPercent === null ? NOT_APPLICABLE : `${total.avgPercent.toFixed(1)}%`],
-        ["Процент прохождения", total.passRate === null ? NOT_APPLICABLE : `${total.passRate.toFixed(1)}%`],
+        ["Средний результат", total.avgPercent === null ? NOT_APPLICABLE : formatPercent(total.avgPercent)],
+        ["Процент прохождения", total.passRate === null ? NOT_APPLICABLE : formatPercent(total.passRate)],
         [],
         ["Тест", "Прохождений", "Завершённых", "Средний %", "Процент сдачи"],
       ];
@@ -410,8 +410,8 @@ router.post("/export/excel", requirePermission("analytics.export"), async (req: 
           stats.totalAttempts,
           stats.completedAttempts,
           // PRD-29 §6.7: среднее и доля сдачи — только там, где они применимы.
-          stats.avgPercent === null ? NOT_APPLICABLE : `${stats.avgPercent.toFixed(1)}%`,
-          stats.passRate === null ? NOT_APPLICABLE : `${stats.passRate.toFixed(1)}%`,
+          stats.avgPercent === null ? NOT_APPLICABLE : formatPercent(stats.avgPercent),
+          stats.passRate === null ? NOT_APPLICABLE : formatPercent(stats.passRate),
         ]);
       }
 
@@ -672,7 +672,8 @@ router.post("/export/excel", requirePermission("analytics.export"), async (req: 
           const q = entry.data.questionById.get(stat.questionId);
           // Измерительный вопрос не проверяется: «0 правильных» было бы вердиктом там, где
           // его нет. Число ОТВЕТОВ остаётся — оно настоящее.
-          const graded = stat.graded > 0 && !(q && isMeasurementOnly(q)) && stat.correctPercent !== null;
+          // Шаг П4б: признак — с оценкой ЭТОГО теста (сценарий «как симуляция» не оценивается).
+          const graded = stat.graded > 0 && !(q && entry.data.measurementOnly(q)) && stat.correctPercent !== null;
           const dataJson = q?.dataJson as any;
           const correctJson = q?.correctJson as any;
           testRows.push({

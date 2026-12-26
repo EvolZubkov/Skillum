@@ -72,7 +72,7 @@ import {
   type FontFormat,
   type ImageFormat,
 } from "./limits";
-import { isDouble, itemReactions, levelOf, menuOnScene, placeMenus } from "./menus";
+import { isDouble, itemReactions, itemReactionSets, levelOf, menuOnScene, placeMenus } from "./menus";
 import { atomsOf, fieldsOf } from "./conditions";
 import { modeCommand } from "./console/session";
 import { MAX_STATES, routeCost } from "./optimum";
@@ -81,6 +81,7 @@ import { SCREENSHOT_ELEMENT_ID } from "./presets";
 import { checkSchema, type SchemaDoc } from "./schema-check";
 import { OLD_FORMAT_REASON, type ScenarioInput } from "./upgrade";
 import { playable } from "./variant";
+import { goalCheckId, scenarioHasGoal } from "./goal";
 
 /** What the server read from one image of the archive. */
 export interface ArchiveImage {
@@ -271,11 +272,9 @@ function checkShape(input: Obj, mode: ValidateOptions["mode"]): string[] {
       });
     }
   }
-  const control = input.kind === "control";
   errors.push(...checkSchema(doc, schema as unknown as SchemaDoc, {
     optionalItems: OPTIONAL_ITEMS,
     rules: {
-      "/allOf/0": control ? "У контрольного сценария нет проверок цели" : "У исследовательского сценария не бывает цели и операций",
       "field/allOf/0": "варианты (options) бывают только и обязательно у поля вида «Выбор»",
       "field/allOf/1": "fill и mask бывают только у текстового поля",
       "field/allOf/2": "«Неверный ввод — сбой» без верного значения недоступен",
@@ -319,7 +318,6 @@ interface ConsoleScope {
 /** What a scene's reactions may refer to. */
 interface SceneScope {
   scene: Scene;
-  where: string;
   elements: Set<string>;
   /** The scrolling elements of the scene (step 10): only zones lie inside them. */
   scrolling: Set<string>;
@@ -341,10 +339,15 @@ class ModelCheck {
   private readonly consoles = new Map<string, ConsoleDef>();
   /** The console reaction being checked: `flag`, `arg`, `line` and `{{arg.…}}` read its command. */
   private cmd: ConsoleScope | null = null;
-  private readonly control: boolean;
+  /**
+   * Step П4б (П4б-4): the rules of the end follow whether the scenario has a goal, not its stored
+   * kind. With a goal a run is judged at its one final; without one it can only be observed, and
+   * its finales are what tells one run from another.
+   */
+  private readonly hasGoal: boolean;
 
   constructor(private readonly s: Scenario, private readonly options: ValidateOptions) {
-    this.control = s.kind === "control";
+    this.hasGoal = scenarioHasGoal(s);
   }
 
   run(): void {
@@ -375,7 +378,7 @@ class ModelCheck {
       const where: IssueWhere = { kind: "route", device: v.id, route: r.id };
       const walk = routeCost(play, r);
       if (walk.status === "none") {
-        this.err(this.control
+        this.err(this.hasGoal
           ? `Маршрут «${r.title}» не доходит до финала так, чтобы прошли все проверки цели — проверьте вехи, стрелки, ловушки и условия`
           : `Маршрут «${r.title}» не доходит до целевого финала — проверьте вехи, стрелки, ловушки и условия`, where);
       } else if (walk.status === "limit") {
@@ -563,9 +566,14 @@ class ModelCheck {
   /** Goal checks: only field values and operations. */
   private checkGoal(): void {
     if (!this.s.goal) return;
-    if (this.control && !this.s.goal.checks.length) this.err("Нет проверок цели", { kind: "goal" });
+    // A goal without checks is no goal (П4б-4): the scenario can only be observed, not an error.
+    const keys = new Set<string>();
     this.s.goal.checks.forEach((c, i) => this.within({ kind: "goalCheck", index: i }, () => {
       const what = `Проверка цели «${c.title || `№${i + 1}`}»`;
+      // The key a test overrides the check by (П4б-9): two checks under one key would share it.
+      const key = goalCheckId(c, i);
+      if (keys.has(key)) this.err(`${what}: ключ ${key} уже есть у другой проверки`);
+      keys.add(key);
       this.checkWhen(c.when, "goal", what, null);
     }));
   }
@@ -703,33 +711,32 @@ class ModelCheck {
   }
 
   private checkScene(v: Variant, sc: Scene, size: Size, scenes: Map<string, Scene>, graph: SceneGraph): void {
-    const where = sceneLabel(sc);
+    const on = `на сцене ${sceneName(sc)}`;
     const at = { device: v.id, scene: sc.id };
     const elements = new Map((sc.elements ?? []).map((e) => [e.id, e]));
-    for (const id of repeated((sc.elements ?? []).map((e) => e.id))) this.err(`${where}: элемент ${id} повторяется`);
+    for (const id of repeated((sc.elements ?? []).map((e) => e.id))) this.err(`На сцене ${sceneName(sc)} элемент «${id}» повторяется`);
     const panoramas = new Map<string, { el: ScrollingElement; pano: Panorama }>();
     for (const e of sc.elements ?? []) {
       const place: IssueWhere = { kind: "element", ...at, element: e.id };
       if (isScrolling(e)) {
-        const pano = this.checkScrollElement(e, size, where, place);
+        const pano = this.checkScrollElement(e, size, sc, place);
         if (pano) panoramas.set(e.id, { el: e, pano });
         continue;
       }
       if (e.media === undefined) continue;
-      if (!this.media.has(e.media)) { this.err(`${where}: элемент ${e.id} — изображения ${e.media} нет в библиотеке`, place); continue; }
+      if (!this.media.has(e.media)) { this.err(`${objectName("Элемент", e.id, sc)}: изображения «${e.media}» нет в библиотеке`, place); continue; }
       const m = this.s.media.find((x) => x.id === e.media)!;
       // A screenshot of another screen size — left by a new preset (decision Э4-19) or by scenes copied from another
       // device (decision 114, card 9.6) — is a warning to replace it, smaller or larger. One fitted on purpose has its
       // own size and is the author's choice; a screenshot moved off the corner is an element like any other.
       const shot = e.id === SCREENSHOT_ELEMENT_ID && e.w === undefined && e.h === undefined && e.x === 0 && e.y === 0;
       if (shot && (m.w !== size.w || m.h !== size.h)) {
-        this.warn(`${where}: скриншот ${m.w} × ${m.h} не совпадает с экраном ${size.w} × ${size.h} — замените скриншот`, place);
-      } else if (outside({ x: e.x, y: e.y, w: e.w ?? m.w, h: e.h ?? m.h }, size)) this.err(`${where}: элемент ${e.id} выходит за пределы сцены`, place);
+        this.warn(`Скриншот ${on}: ${m.w} × ${m.h} не совпадает с экраном ${size.w} × ${size.h} — замените скриншот`, place);
+      } else if (outside({ x: e.x, y: e.y, w: e.w ?? m.w, h: e.h ?? m.h }, size)) this.err(`${objectName("Элемент", e.id, sc)} выходит за пределы сцены`, place);
     }
 
     const scope: SceneScope = {
       scene: sc,
-      where,
       elements: new Set(elements.keys()),
       scrolling: new Set([...elements.values()].filter(isScrolling).map((e) => e.id)),
       zones: new Set((sc.zones ?? []).map((z) => z.id)),
@@ -738,39 +745,39 @@ class ModelCheck {
     };
 
     for (const z of sc.zones ?? []) this.within({ kind: "zone", ...at, zone: z.id }, () => {
-      const what = `${where}: зона ${z.id}`;
+      const what = zoneName(z, sc);
       if (z.in !== undefined) this.checkZoneIn(z, z.in, what, elements, panoramas);
       else {
         this.checkZoneShape(z, size, what);
         this.checkZoneOverScroll(z, what, sc.elements ?? [], panoramas);
       }
-      if (z.element !== undefined && !elements.has(z.element)) this.err(`${what}: элемента ${z.element} на этой сцене нет`);
+      if (z.element !== undefined && !elements.has(z.element)) this.err(`${what}: элемента «${z.element}» на этой сцене нет`);
       if (z.action === "drag") {
         if (z.drop === undefined) this.err(`${what}: перетаскивание без места, куда отпустить (drop)`);
-        else if (!scope.zones.has(z.drop) || z.drop === z.id) this.err(`${what}: зоны ${z.drop}, куда отпустить, на этой сцене нет`);
+        else if (!scope.zones.has(z.drop) || z.drop === z.id) this.err(`${what}: зоны «${z.drop}», куда отпустить, на этой сцене нет`);
       } else if (z.drop !== undefined) this.err(`${what}: drop бывает только у перетаскивания`);
       if (z.hoverMs !== undefined && z.action !== "hover") this.err(`${what}: задержка наведения бывает только у наведения`);
       this.checkReactions(z, "action", what, scope, scenes, graph);
     });
-    for (const id of repeated((sc.keys ?? []).map((k) => normKeys(k.keys)))) this.err(`${where}: сочетание ${id} объявлено дважды`);
+    for (const id of repeated((sc.keys ?? []).map((k) => normKeys(k.keys)))) this.err(`На сцене ${sceneName(sc)} сочетание «${id}» объявлено дважды`);
     for (const k of sc.keys ?? []) this.within({ kind: "key", ...at, key: k.id }, () => {
-      const what = `${where}: сочетание ${k.keys}`;
+      const what = `Сочетание «${k.keys}» ${on}`;
       if (!KEYS.test(k.keys)) this.err(`${what}: запись не по шаблону (Ctrl+S, Shift+F10, Escape)`);
       this.checkReactions(k, "action", what, scope, scenes, graph);
     });
 
-    for (const field of repeated((sc.fields ?? []).map((p) => p.field))) this.err(`${where}: поле ${field} стоит на сцене дважды`);
+    for (const field of repeated((sc.fields ?? []).map((p) => p.field))) this.err(`На сцене ${sceneName(sc)} поле «${this.fieldTitle(field)}» стоит дважды`);
     for (const p of sc.fields ?? []) {
       this.within({ kind: "fieldPlace", ...at, field: p.field }, () => this.checkFieldPlace(p, size, scope, elements, scenes, graph));
     }
 
-    if (sc.onEnter) this.checkReactions(sc.onEnter, "enter", `${where}: вход на сцену`, scope, scenes, graph);
+    if (sc.onEnter) this.checkReactions(sc.onEnter, "enter", `Вход на сцену ${sceneName(sc)}`, scope, scenes, graph);
     for (const z of sc.zones ?? []) {
       if (z.focusMedia !== undefined && !this.media.has(z.focusMedia)) {
-        this.err(`${where}: зона ${z.id} — изображения в фокусе ${z.focusMedia} нет в библиотеке`, { kind: "zone", ...at, zone: z.id });
+        this.err(`${zoneName(z, sc)}: изображения в фокусе «${z.focusMedia}» нет в библиотеке`, { kind: "zone", ...at, zone: z.id });
       }
     }
-    this.checkFocus(sc, where);
+    this.checkFocus(sc);
     this.checkMenuPlaces(v, sc, size, scope, scenes, graph);
     this.checkConsolePlaces(v, sc, size, scope, scenes, graph);
   }
@@ -779,12 +786,16 @@ class ModelCheck {
    * A scrolling element (step 10): its tiles in the library, of one cross size equal to the frame's,
    * the frame on the scene, the start within the panorama, and a panorama longer than the frame.
    *
+   * @param e - The element.
+   * @param size - The size of the scene.
+   * @param sc - The scene, named in the messages (card 18.11).
+   * @param place - The place of the problems: the element.
    * @returns The panorama, or `null` when a tile is missing (the zones inside are then not checked).
    */
-  private checkScrollElement(e: ScrollingElement, size: Size, where: string, place: IssueWhere): Panorama | null {
-    const what = `${where}: элемент ${e.id}`;
+  private checkScrollElement(e: ScrollingElement, size: Size, sc: Scene, place: IssueWhere): Panorama | null {
+    const what = objectName("Элемент", e.id, sc);
     const missing = e.tiles.filter((t) => !this.media.has(t));
-    for (const t of new Set(missing)) this.err(`${what} — плитки ${t} нет в библиотеке`, place);
+    for (const t of new Set(missing)) this.err(`${what}: плитки «${t}» нет в библиотеке`, place);
     if (outside({ x: e.x, y: e.y, w: e.w, h: e.h }, size)) this.err(`${what} выходит за пределы сцены`, place);
     if (missing.length) return null;
     const pano = panoramaOf(e, new Map(this.s.media.map((m) => [m.id, m])))!;
@@ -806,19 +817,27 @@ class ModelCheck {
     return pano;
   }
 
-  /** A zone inside a scrolling element: the element exists and scrolls, the shape lies within its panorama. */
+  /**
+   * A zone inside a scrolling element: the element exists and scrolls, the shape lies within its panorama.
+   *
+   * @param z - The zone.
+   * @param owner - The element it lies in.
+   * @param what - The zone in the messages (card 18.11): «Зона «title» на сцене «…»».
+   * @param elements - The elements of the scene.
+   * @param panoramas - The panoramas of its scrolling elements.
+   */
   private checkZoneIn(
     z: Zone, owner: string, what: string, elements: Map<string, SceneElement>,
     panoramas: Map<string, { el: ScrollingElement; pano: Panorama }>,
   ): void {
     const el = elements.get(owner);
-    if (!el) { this.err(`${what}: элемента ${owner} на этой сцене нет`); return; }
-    if (!isScrolling(el)) { this.err(`${what}: элемент ${owner} не прокручивается — in бывает только у зоны в прокручиваемом элементе`); return; }
+    if (!el) { this.err(`${what}: элемента «${owner}» на этой сцене нет`); return; }
+    if (!isScrolling(el)) { this.err(`${what}: элемент «${owner}» не прокручивается — in бывает только у зоны в прокручиваемом элементе`); return; }
     const pano = panoramas.get(owner)?.pano;
     // A missing tile is reported on the element: the panorama's size is then unknown.
     this.checkZoneShape(z, pano ?? null, what, (b) => {
       const end = pano!.axis === "y" ? b.y + b.h : b.x + b.w;
-      return `${what} выходит за край панорамы ${owner}: панорама ${pano!.w} × ${pano!.h}, зона до ${end}`;
+      return `${what} выходит за край панорамы «${owner}»: панорама ${pano!.w} × ${pano!.h}, зона до ${pano!.axis} ${end}`;
     });
   }
 
@@ -844,7 +863,7 @@ class ModelCheck {
       if (pano && panoramaLength(pano) <= frameLength(e)) return;
       if (cx < e.x || cx >= e.x + e.w || cy < e.y || cy >= e.y + e.h) return;
       this.warn(
-        `${what} лежит на прокручиваемом элементе ${e.id}, но не внутри него: список под ней прокрутится, а зона останется на месте. `
+        `${what} лежит на прокручиваемом элементе «${e.id}», но не внутри него: список под ней прокрутится, а зона останется на месте. `
         + "Положите её в прокрутку: «Принадлежит элементу» в свойствах зоны",
       );
     });
@@ -872,12 +891,14 @@ class ModelCheck {
     p: FieldPlacement, size: Size, scope: SceneScope, elements: Map<string, SceneElement>,
     scenes: Map<string, Scene>, graph: SceneGraph,
   ): void {
-    const what = `${scope.where}: место поля ${p.field}`;
     const f = this.fields.get(p.field);
-    if (!f) { this.err(`${what}: поля ${p.field} нет в описаниях полей`); return; }
-    if (p.element !== undefined && !elements.has(p.element)) this.err(`${what}: элемента ${p.element} на этой сцене нет`);
+    const what = objectName("Поле", f?.title || p.field, scope.scene);
+    if (!f) { this.err(`${what}: такого поля нет в описаниях полей`); return; }
+    if (p.element !== undefined && !elements.has(p.element)) this.err(`${what}: элемента «${p.element}» на этой сцене нет`);
     const owner = p.element !== undefined ? elements.get(p.element) : undefined;
-    if (owner && isScrolling(owner)) this.err(`${what}: лежит в прокручиваемом элементе ${p.element} — внутри прокрутки бывают только зоны`);
+    if (owner && isScrolling(owner)) {
+      this.err(`${what} лежит в прокручиваемом элементе «${p.element}»: внутри прокрутки бывают только зоны`);
+    }
     const box = p.x !== undefined && p.y !== undefined && p.w !== undefined && p.h !== undefined ? { x: p.x, y: p.y, w: p.w, h: p.h } : null;
     const frames: number[][] = [];
     if (f.kind === "text") {
@@ -894,7 +915,7 @@ class ModelCheck {
       if (view === "options") {
         if (!p.options?.length) this.err(`${what}: у выбора вида «Варианты» не заданы места вариантов`);
         for (const o of p.options ?? []) {
-          if (!values.has(o.value)) this.err(`${what}: варианта ${o.value} нет в описании поля`);
+          if (!values.has(o.value)) this.err(`${what}: варианта «${o.value}» нет в описании поля`);
           frames.push(o.mark, o.hit);
         }
         if (p.list) this.err(`${what}: список бывает только у выбора вида «Список»`);
@@ -904,10 +925,10 @@ class ModelCheck {
         if (!p.list) {
           if (p.editable !== false) this.err(`${what}: у выбора вида «Список» не задано изображение раскрытого списка`);
         } else {
-          if (!this.media.has(p.list.media)) this.err(`${what}: изображения списка ${p.list.media} нет в библиотеке`);
+          if (!this.media.has(p.list.media)) this.err(`${what}: изображения списка «${p.list.media}» нет в библиотеке`);
           for (const r of p.list.rows) {
-            if (!values.has(r.value)) this.err(`${what}: строки списка ${r.value} нет среди вариантов поля`);
-            if (outside(r, size)) this.err(`${what}: строка списка ${r.value} выходит за пределы сцены`);
+            if (!values.has(r.value)) this.err(`${what}: строки списка «${r.value}» нет среди вариантов поля`);
+            if (outside(r, size)) this.err(`${what}: строка списка «${r.value}» выходит за пределы сцены`);
           }
         }
         if (p.options) this.err(`${what}: места вариантов бывают только у выбора вида «Варианты»`);
@@ -920,7 +941,7 @@ class ModelCheck {
     // view or kind, as it keeps its other look.
     if (p.frame?.trailing !== undefined && box && p.frame.trailing > box.w) this.err(`${what}: полоса «Кнопка справа» шире места поля`);
     for (const m of [p.marks?.checked, p.marks?.unchecked]) {
-      if (m !== undefined && !this.media.has(m)) this.err(`${what}: изображения отметки ${m} нет в библиотеке`);
+      if (m !== undefined && !this.media.has(m)) this.err(`${what}: изображения отметки «${m}» нет в библиотеке`);
     }
     if (box && outside(box, size)) this.err(`${what} выходит за пределы сцены`);
     for (const fr of frames) if (outside({ x: fr[0], y: fr[1], w: fr[2], h: fr[3] }, size)) this.err(`${what} выходит за пределы сцены`);
@@ -970,11 +991,11 @@ class ModelCheck {
     for (const e of effects) {
       if (ended) { this.warn(`${what}: реакции после «Завершить прогон» или «Провал» не выполнятся`); break; }
       if ("goto" in e) {
-        if (!scenes.has(e.goto)) this.err(`${what}: перехода на сцену ${e.goto} нет — такой сцены нет на устройстве`);
+        if (!scenes.has(e.goto)) this.err(`${what}: перехода на сцену «${e.goto}» нет — такой сцены нет на устройстве`);
         else graph.edge(sceneId, e.goto, conditional);
       } else if ("show" in e || "hide" in e || "toggle" in e) {
         const target = "show" in e ? e.show : "hide" in e ? e.hide : e.toggle;
-        if (!targetExists(target, scope)) this.err(`${what}: на сцене нет объекта ${target}`);
+        if (!targetExists(target, scope)) this.err(`${what}: на сцене нет объекта «${target}»`);
       } else if ("set" in e) {
         this.checkSet(e, what);
       } else if ("clear" in e) {
@@ -986,17 +1007,15 @@ class ModelCheck {
         if ("ask" in e) {
           for (const id of gotoTargets(e.ask)) {
             if (scenes.has(id)) graph.edge(sceneId, id, true);
-            else this.err(`${what}: перехода на сцену ${id} нет — такой сцены нет на устройстве`);
+            else this.err(`${what}: перехода на сцену «${id}» нет — такой сцены нет на устройстве`);
           }
         }
       } else if ("operation" in e) {
-        if (!this.operations.has(e.operation)) this.err(`${what}: операции ${e.operation} нет`);
+        if (!this.operations.has(e.operation)) this.err(`${what}: операции «${e.operation}» нет`);
       } else if ("finish" in e) {
         ended = true;
-        if (this.control && (e.finish.finale !== undefined || e.finish.target !== undefined)) {
-          this.err(`${what}: финал с названием бывает только у исследовательского сценария`);
-        }
-        if (!this.control && !e.finish.finale?.trim()) this.err(`${what}: у финала исследовательского сценария нет названия`);
+        // П4б-4: a named finale is allowed in any scenario; without a goal it is required — it is what tells runs apart.
+        if (!this.hasGoal && !e.finish.finale?.trim()) this.err(`${what}: у финала сценария без цели нет названия`);
         graph.finish(sceneId);
       } else if ("fail" in e) {
         ended = true;
@@ -1007,13 +1026,13 @@ class ModelCheck {
     }
   }
 
-  /** The end of a run: one finale scene in a control scenario, and no dead ends (decisions 86, 97). */
+  /** The end of a run: one finale scene in a scenario with a goal, and no dead ends (decisions 86, 97). */
   private checkEnds(v: Variant, scenes: Map<string, Scene>, graph: SceneGraph): void {
     const device = `Устройство «${v.title}»`;
     const finishes = [...graph.finishScenes];
     if (finishes.length === 0) {
-      if (this.control || this.s.settings?.finishButton === false) this.err(`${device}: нет реакции «Завершить прогон»`);
-    } else if (this.control) {
+      if (this.hasGoal || this.s.settings?.finishButton === false) this.err(`${device}: нет реакции «Завершить прогон»`);
+    } else if (this.hasGoal) {
       if (finishes.length > 1) {
         this.err(`${device}: реакции «Завершить прогон» стоят на разных сценах ${finishes.map((id) => sceneName(scenes.get(id)!)).join(", ")} — другая точка завершения — это другой сценарий`);
       }
@@ -1053,7 +1072,7 @@ class ModelCheck {
       for (const k of sc.keys ?? []) collect(k);
       for (const p of sc.fields ?? []) collect(p.onCommit);
       for (const place of sc.menus ?? []) {
-        for (const id of placeMenus(this.menus, place)) for (const i of this.menus.get(id)!.items) collect(itemReactions(place, i));
+        for (const id of placeMenus(this.menus, place)) for (const i of this.menus.get(id)!.items) for (const x of itemReactionSets(place, i)) collect(x.reactions);
         collect(place.close);
       }
     }
@@ -1330,37 +1349,72 @@ class ModelCheck {
   }
 
   /** The Tab order of a scene: existing objects of the scene a keyboard reaches; `initial` and `default` from it. */
-  private checkFocus(sc: Scene, where: string): void {
+  private checkFocus(sc: Scene): void {
     const f = sc.focus;
     if (!f) return;
-    for (const t of repeated(f.order ?? [])) this.err(`${where}: ${t} в порядке обхода дважды`);
+    const where = `Порядок обхода на сцене ${sceneName(sc)}`;
+    for (const t of repeated(f.order ?? [])) this.err(`${where}: ${this.focusTarget(sc, t)} в нём дважды`);
     for (const t of f.order ?? []) {
       const id = t.slice(t.indexOf(":") + 1);
       if (t.startsWith("console:")) {
         const p = (sc.consoles ?? []).find((x) => x.console === id);
-        if (!p) this.err(`${where}: в порядке обхода консоль ${id}, а её на этой сцене нет`);
-        else if (p.editable === false) this.err(`${where}: в порядке обхода консоль ${id}, а она только показывает вывод`);
+        if (!p) this.err(`${where}: консоль «${id}», а её на этой сцене нет`);
+        else if (p.editable === false) this.err(`${where}: ${this.focusTarget(sc, t)}, а она только показывает вывод`);
       } else if (t.startsWith("zone:")) {
         const z = (sc.zones ?? []).find((x) => x.id === id);
-        if (!z) this.err(`${where}: в порядке обхода зона ${id}, а её на этой сцене нет`);
-        else if (!keyboardZone(z)) this.err(`${where}: в порядке обхода зона ${id}, а её не задействовать с клавиатуры — действие не клик`);
+        if (!z) this.err(`${where}: зона «${id}», а её на этой сцене нет`);
+        else if (!keyboardZone(z)) this.err(`${where}: ${this.focusTarget(sc, t)}, а её не задействовать с клавиатуры — действие не клик`);
       } else {
         const p = (sc.fields ?? []).find((x) => x.field === id);
-        if (!p) this.err(`${where}: в порядке обхода поле ${id}, а его на этой сцене нет`);
-        else if (p.editable === false) this.err(`${where}: в порядке обхода поле ${id}, а оно не редактируется`);
+        if (!p) this.err(`${where}: поле «${this.fieldTitle(id)}», а его на этой сцене нет`);
+        else if (p.editable === false) this.err(`${where}: ${this.focusTarget(sc, t)}, а оно не редактируется`);
       }
     }
     const order = focusOrder(sc);
-    if (f.initial !== undefined && !order.includes(f.initial)) this.err(`${where}: фокус при входе ${f.initial} — не из порядка обхода`);
-    if (f.default !== undefined && !order.includes(`zone:${f.default}`)) this.err(`${where}: кнопка по умолчанию ${f.default} — не из порядка обхода`);
+    if (f.initial !== undefined && !order.includes(f.initial)) {
+      this.err(`На сцене ${sceneName(sc)} фокус при входе — ${this.focusTarget(sc, f.initial)} — не из порядка обхода`);
+    }
+    if (f.default !== undefined && !order.includes(`zone:${f.default}`)) {
+      this.err(`На сцене ${sceneName(sc)} кнопка по умолчанию — ${this.focusTarget(sc, `zone:${f.default}`)} — не из порядка обхода`);
+    }
+  }
+
+  /**
+   * An object of the Tab order in the text of a message: «зона «Сохранить»», «поле «Тема»», «консоль «…»» — by title
+   * when the object has one, else by id.
+   *
+   * @param sc - The scene.
+   * @param t - The object: `zone:<id>`, `field:<id>`, `console:<id>`.
+   * @returns The words.
+   */
+  private focusTarget(sc: Scene, t: string): string {
+    const id = t.slice(t.indexOf(":") + 1);
+    if (t.startsWith("zone:")) {
+      const z = (sc.zones ?? []).find((x) => x.id === id);
+      return `зона «${z ? zoneTitle(z) : id}»`;
+    }
+    if (t.startsWith("console:")) {
+      const c = this.consoles.get(id);
+      return `консоль «${c ? consoleName(c) : id}»`;
+    }
+    return `поле «${this.fieldTitle(id)}»`;
+  }
+
+  /**
+   * The title of a field in the text of a message: its title, else its id.
+   *
+   * @param id - The field.
+   * @returns The title.
+   */
+  private fieldTitle(id: string): string {
+    return this.fields.get(id)?.title?.trim() || id;
   }
 
   /** Menu places of a scene (decisions 58, 60; subsection 2.6). */
   private checkMenuPlaces(v: Variant, sc: Scene, size: Size, scope: SceneScope, scenes: Map<string, Scene>, graph: SceneGraph): void {
     const places = sc.menus ?? [];
     if (!places.length) return;
-    const where = sceneLabel(sc);
-    if (places.filter((p) => this.menus.get(p.menu)?.kind === "bar").length > 1) this.err(`${where}: больше одной строки меню`);
+    if (places.filter((p) => this.menus.get(p.menu)?.kind === "bar").length > 1) this.err(`На сцене ${sceneName(sc)} больше одной строки меню`);
     const contextOn = new Set<string>();
     for (const p of places) {
       this.within({ kind: "menuPlace", device: v.id, scene: sc.id, menu: p.menu }, () => this.checkMenuPlace(v, sc, p, size, scope, scenes, graph, contextOn));
@@ -1370,39 +1424,46 @@ class ModelCheck {
   private checkMenuPlace(
     v: Variant, sc: Scene, p: MenuPlace, size: Size, scope: SceneScope, scenes: Map<string, Scene>, graph: SceneGraph, contextOn: Set<string>,
   ): void {
-    const where = sceneLabel(sc);
     const def = this.menus.get(p.menu);
-    if (!def) { this.err(`${where}: меню ${p.menu} нет`); return; }
-    const what = `${where}: меню «${menuName(def)}»`;
+    if (!def) { this.err(`На сцене ${sceneName(sc)} стоит меню «${p.menu}», а его нет в описаниях меню`); return; }
+    const what = objectName("Меню", menuName(def), sc);
+    const zoneOf = (id: string) => (sc.zones ?? []).find((x) => x.id === id);
+    const objectText = (o: string) => {
+      if (o === "scene") return "вся сцена";
+      const id = o.slice(o.indexOf(":") + 1);
+      if (o.startsWith("zone:")) { const z = zoneOf(id); return `зона «${z ? zoneTitle(z) : id}»`; }
+      if (o.startsWith("field:")) return `поле «${this.fieldTitle(id)}»`;
+      return `элемент «${id}»`;
+    };
     if (def.kind === "context") {
-      if (p.items !== undefined) this.err(`${what}: рамки пунктов контекстного меню задаются на его картинке — уровне ${def.id}`);
+      if (p.items !== undefined) this.err(`${what}: рамки пунктов контекстного меню задаются на его картинке`);
       if (!p.on?.length) this.err(`${what}: не заданы объекты, на которых меню открывается`);
       for (const o of p.on ?? []) {
         if (o !== "scene") {
           const id = o.slice(o.indexOf(":") + 1);
           const kind = o.slice(0, o.indexOf(":"));
           const exists = kind === "zone" ? scope.zones.has(id) : kind === "field" ? scope.fields.has(id) : scope.elements.has(id);
-          if (!exists) this.err(`${what}: объекта ${o} на этой сцене нет`);
+          if (!exists) this.err(`${what}: объекта «${o}» на этой сцене нет`);
           const z = kind === "zone" ? (sc.zones ?? []).find((x) => x.id === id) : undefined;
-          if (z && z.action === "rightclick") this.err(`${what}: у зоны ${id} своё действие «правый клик» — контекстное меню на ней не открыть`);
+          if (z && z.action === "rightclick") this.err(`${what}: у зоны «${zoneTitle(z)}» своё действие «правый клик» — контекстное меню на ней не открыть`);
         }
-        if (contextOn.has(o)) this.err(`${what}: на объекте ${o} уже открывается другое контекстное меню`);
+        if (contextOn.has(o)) this.err(`${what}: ${objectText(o)} уже открывает другое контекстное меню`);
         contextOn.add(o);
       }
-      if (!levelOf(p, def.id)) this.err(`${what}: нет картинки меню — уровня ${def.id}`);
+      if (!levelOf(p, def.id)) this.err(`${what}: нет картинки меню`);
     } else {
       if (p.on !== undefined) this.err(`${what}: объекты, на которых меню открывается, бывают только у контекстного меню`);
       if (def.kind === "drop" && !p.items?.length) this.err(`${what}: выпадающее меню на сцене — это сцена-дубль раскрытого меню, задайте рамки его пунктов`);
       for (const i of def.items) if (!(p.items ?? []).some((f) => f.item === i.id)) this.err(`${what}: нет рамки пункта «${i.title}»`);
       for (const f of p.items ?? []) {
-        if (!def.items.some((i) => i.id === f.item)) this.err(`${what}: пункта ${f.item} нет в описании меню`);
-        else if (outside(f, size)) this.err(`${what}: рамка пункта ${f.item} выходит за пределы сцены`);
+        if (!def.items.some((i) => i.id === f.item)) this.err(`${what}: пункта «${f.item}» нет в описании меню`);
+        else if (outside(f, size)) this.err(`${what}: рамка пункта «${itemTitle(def, f.item)}» выходит за пределы сцены`);
       }
     }
     const tree = placeMenus(this.menus, p);
     const items = tree.flatMap((id) => this.menus.get(id)!.items.map((item) => ({ menu: id, item })));
     for (const id of repeated(items.map((x) => x.item.id))) {
-      this.err(`${what}: пункт ${id} есть в двух меню, которые раскрываются с этого места, — уровни и переопределения его не различат`);
+      this.err(`${what}: пункт «${items.find((x) => x.item.id === id)!.item.title}» есть в двух меню, которые раскрываются с этого места, — уровни и переопределения его не различат`);
     }
     for (const { item } of items) {
       if (item.submenu !== undefined && this.menus.has(item.submenu) && !levelOf(p, item.id)) {
@@ -1412,18 +1473,39 @@ class ModelCheck {
     for (const l of p.levels ?? []) {
       const opener = items.find((x) => x.item.id === l.item)?.item;
       const levelMenu = def.kind === "context" && l.item === def.id ? def : opener?.submenu !== undefined ? this.menus.get(opener.submenu) : undefined;
-      if (!levelMenu) { this.err(`${what}: уровень ${l.item} — такого пункта с подменю нет`); continue; }
+      if (!levelMenu) { this.err(`${what}: уровень «${l.item}» — такого пункта с подменю нет`); continue; }
+      const level = levelMenu === def ? "картинка меню" : `уровень «${opener?.title ?? l.item}»`;
       const m = this.s.media.find((x) => x.id === l.media);
-      if (!m) { this.err(`${what}: изображения уровня ${l.media} нет в библиотеке`); continue; }
-      if (outside({ x: l.x, y: l.y, w: m.w, h: m.h }, size)) this.err(`${what}: уровень ${l.item} выходит за пределы сцены`);
-      for (const i of levelMenu.items) if (!l.items.some((f) => f.item === i.id)) this.err(`${what}: на уровне ${l.item} нет рамки пункта «${i.title}»`);
+      if (!m) { this.err(`${what}: ${level} — изображения «${l.media}» нет в библиотеке`); continue; }
+      if (outside({ x: l.x, y: l.y, w: m.w, h: m.h }, size)) this.err(`${what}: ${level} выходит за пределы сцены`);
+      for (const i of levelMenu.items) if (!l.items.some((f) => f.item === i.id)) this.err(`${what}: ${level} — нет рамки пункта «${i.title}»`);
       for (const f of l.items) {
-        if (!levelMenu.items.some((i) => i.id === f.item)) this.err(`${what}: на уровне ${l.item} пункта ${f.item} нет в описании меню`);
-        else if (f.x < l.x || f.y < l.y || f.x + f.w > l.x + m.w || f.y + f.h > l.y + m.h) this.err(`${what}: рамка пункта ${f.item} выходит за картинку уровня ${l.item}`);
+        if (!levelMenu.items.some((i) => i.id === f.item)) this.err(`${what}: ${level} — пункта «${f.item}» нет в описании меню`);
+        else if (f.x < l.x || f.y < l.y || f.x + f.w > l.x + m.w || f.y + f.h > l.y + m.h) this.err(`${what}: ${level} — рамка пункта «${itemTitle(levelMenu, f.item)}» выходит за картинку`);
       }
     }
     for (const id of Object.keys(p.override ?? {})) {
-      if (!items.some((x) => x.item.id === id)) this.err(`${what}: переопределён пункт ${id}, которого нет в описании меню`);
+      if (!items.some((x) => x.item.id === id)) this.err(`${what}: переопределён пункт «${id}», которого нет в описании меню`);
+    }
+    // Reactions at one row of a scrolling list (decision 111): the row is a zone inside an element the menu opens on.
+    for (const [row, own] of Object.entries(p.rows ?? {})) {
+      const z = zoneOf(row);
+      const name = `«${z ? zoneTitle(z) : row}»`;
+      if (def.kind !== "context") { this.err(`${what}: реакции у строки ${name} бывают только у контекстного меню`); continue; }
+      if (!z) { this.err(`${what}: строки ${name} — зоны на этой сцене — нет`); continue; }
+      if (z.in === undefined || !(p.on ?? []).includes(`element:${z.in}`)) {
+        this.err(`${what}: зона ${name} не строка элемента, на котором открывается меню — реакции у строки задают зоне внутри прокрутки`);
+        continue;
+      }
+      if (z.action === "rightclick") this.err(`${what}: у зоны ${name} своё действие «правый клик» — контекстное меню на ней не открыть`);
+      if ((sc.menus ?? []).some((o) => o !== p && this.menus.get(o.menu)?.kind === "context" && (o.on ?? []).includes(`zone:${row}`))) {
+        this.err(`${what}: зона ${name} открывает два контекстных меню — своё место и меню элемента «${z.in}»`);
+      }
+      for (const id of Object.keys(own)) {
+        const it = items.find((x) => x.item.id === id)?.item;
+        if (!it) { this.err(`${what}: у строки ${name} переопределён пункт «${id}», которого нет в описании меню`); continue; }
+        if (it.submenu === undefined) this.checkEventReactions(own[id], "action", `${what}: пункт «${it.title}» у строки ${name}`, scope, scenes, graph);
+      }
     }
     if (p.close !== undefined && !isDouble(def, p)) this.err(`${what}: реакции закрытия бывают только у сцены-дубля раскрытого меню`);
     // The reactions of an item are placed at the menu place: the «Реакции» tab learns menu items with stage Э7.
@@ -1446,7 +1528,7 @@ class ModelCheck {
   /** `set`: the field exists, the value fits its kind, the templates of a text value name what exists. */
   private checkSet(e: { set: string; value: string | boolean }, what: string): void {
     const f = this.fields.get(e.set);
-    if (!f) { this.err(`${what}: поля ${e.set} нет`); return; }
+    if (!f) { this.err(`${what}: поля «${e.set}» нет`); return; }
     const problem = valueProblem(f, e.value);
     if (problem) this.err(`${what}: значение поля «${f.title || f.id}» — ${problem}`);
     if (typeof e.value === "string") this.checkTemplate(e.value, `${what}: значение поля «${f.title || f.id}»`);
@@ -1455,10 +1537,10 @@ class ModelCheck {
   /** `clear`: a field or attribute, or `console:<console>` — its screen. */
   private checkClear(target: string, what: string): void {
     if (target.startsWith("console:")) {
-      if (!this.consoles.has(target.slice(8))) this.err(`${what}: консоли ${target.slice(8)} нет`);
+      if (!this.consoles.has(target.slice(8))) this.err(`${what}: консоли «${target.slice(8)}» нет`);
       return;
     }
-    if (!this.fields.has(target)) this.err(`${what}: поля ${target} нет`);
+    if (!this.fields.has(target)) this.err(`${what}: поля «${target}» нет`);
   }
 
   /** `{{<field>}}` names a field or attribute; `{{arg.<id>}}` an argument or flag of the console command. */
@@ -1530,17 +1612,15 @@ class ModelCheck {
       if ("set" in e) this.checkSet(e, what);
       else if ("clear" in e) this.checkClear(e.clear, what);
       else if ("operation" in e) {
-        if (!this.operations.has(e.operation)) this.err(`${what}: операции ${e.operation} нет`);
+        if (!this.operations.has(e.operation)) this.err(`${what}: операции «${e.operation}» нет`);
       } else if ("print" in e || "ask" in e || "mode" in e) {
         const target = e.console === undefined ? def : this.consoles.get(e.console);
         if (!target) this.err(`${what}: консоли ${String(e.console)} нет`);
         else this.checkConsoleEffect(e, target, what);
       } else if ("finish" in e) {
         ended = true;
-        if (this.control && (e.finish.finale !== undefined || e.finish.target !== undefined)) {
-          this.err(`${what}: финал с названием бывает только у исследовательского сценария`);
-        }
-        if (!this.control && !e.finish.finale?.trim()) this.err(`${what}: у финала исследовательского сценария нет названия`);
+        // П4б-4: a named finale is allowed in any scenario; without a goal it is required — it is what tells runs apart.
+        if (!this.hasGoal && !e.finish.finale?.trim()) this.err(`${what}: у финала сценария без цели нет названия`);
       } else if ("fail" in e) {
         ended = true;
         if (!e.fail.error?.trim()) this.warn(`${what}: «Провал» без названия ошибки неразличим в аналитике`);
@@ -1689,30 +1769,31 @@ class ModelCheck {
 
   /** Console places of a scene; the scene-bound effects of the console's reactions (section 5.6). */
   private checkConsolePlaces(v: Variant, sc: Scene, size: Size, scope: SceneScope, scenes: Map<string, Scene>, graph: SceneGraph): void {
-    const where = sceneLabel(sc);
-    for (const id of repeated((sc.consoles ?? []).map((p) => p.console))) this.err(`${where}: консоль ${id} стоит на сцене дважды`);
+    for (const id of repeated((sc.consoles ?? []).map((p) => p.console))) {
+      const c = this.consoles.get(id);
+      this.err(`На сцене ${sceneName(sc)} консоль «${c ? consoleName(c) : id}» стоит дважды`);
+    }
     for (const p of sc.consoles ?? []) {
       this.within({ kind: "consolePlace", device: v.id, scene: sc.id, console: p.console }, () => this.checkConsolePlace(sc, p, size, scope, scenes, graph));
     }
   }
 
   private checkConsolePlace(sc: Scene, p: ConsolePlacement, size: Size, scope: SceneScope, scenes: Map<string, Scene>, graph: SceneGraph): void {
-    const where = sceneLabel(sc);
     const def = this.consoles.get(p.console);
-    if (!def) { this.err(`${where}: консоли ${p.console} нет в описаниях консолей`); return; }
-    const what = `${where}: консоль «${consoleName(def)}»`;
-    if (p.element !== undefined && !scope.elements.has(p.element)) this.err(`${what}: элемента ${p.element} на этой сцене нет`);
+    if (!def) { this.err(`На сцене ${sceneName(sc)} стоит консоль «${p.console}», а её нет в описаниях консолей`); return; }
+    const what = objectName("Консоль", consoleName(def), sc);
+    if (p.element !== undefined && !scope.elements.has(p.element)) this.err(`${what}: элемента «${p.element}» на этой сцене нет`);
     if (p.element !== undefined && scope.scrolling.has(p.element)) {
-      this.err(`${what}: лежит в прокручиваемом элементе ${p.element} — внутри прокрутки бывают только зоны`);
+      this.err(`${what} лежит в прокручиваемом элементе «${p.element}»: внутри прокрутки бывают только зоны`);
     }
     if (outside(p, size)) this.err(`${what} выходит за пределы сцены`);
     for (const e of consoleEffects(def)) {
       if ("goto" in e) {
         if (scenes.has(e.goto)) graph.edge(sc.id, e.goto, true);
-        else this.err(`${what}: в реакциях команд переход на сцену ${e.goto}, а её нет на устройстве`);
+        else this.err(`${what}: в реакциях команд переход на сцену «${e.goto}», а её нет на устройстве`);
       } else if ("show" in e || "hide" in e || "toggle" in e) {
         const target = "show" in e ? e.show : "hide" in e ? e.hide : e.toggle;
-        if (!targetExists(target, scope)) this.err(`${what}: в реакциях команд объект ${target}, а на этой сцене его нет`);
+        if (!targetExists(target, scope)) this.err(`${what}: в реакциях команд объект «${target}», а на этой сцене его нет`);
       } else if ("finish" in e) graph.finish(sc.id);
       else if ("fail" in e) graph.fail(sc.id);
     }
@@ -1817,8 +1898,55 @@ function menuName(m: MenuDef): string {
   return m.title?.trim() || m.id;
 }
 
+/**
+ * The title of an item of a menu in the text of a message: its title, else its id.
+ *
+ * @param m - The menu.
+ * @param id - The item.
+ * @returns The title.
+ */
+function itemTitle(m: MenuDef, id: string): string {
+  return m.items.find((i) => i.id === id)?.title?.trim() || id;
+}
+
 function sceneName(sc: Scene): string {
   return `«${sc.title?.trim() || sc.id}»`;
+}
+
+/**
+ * An object of a scene in the messages of the checks (card 18.11, then every scene check): its kind, its name in quotes
+ * and its scene — «Зона «Выбрать строку» на сцене «Карточка · справочник»». The object leads, as in the problems
+ * panel's sketch; the scene stays in the text, because the same messages reach an archive import, where no «Где»
+ * column names it. An object without a title — an element — is named by its id, in quotes too.
+ *
+ * @param kind - The kind, capitalised: «Зона», «Элемент», «Поле», «Консоль», «Меню».
+ * @param name - The title, or the id when there is none.
+ * @param sc - The scene.
+ * @returns The name.
+ */
+function objectName(kind: string, name: string, sc: Scene): string {
+  return `${kind} «${name}» на сцене ${sceneName(sc)}`;
+}
+
+/**
+ * A zone in the messages of the checks: «Зона «title» на сцене «…»», the id when it has no title.
+ *
+ * @param z - The zone.
+ * @param sc - Its scene.
+ * @returns The name.
+ */
+function zoneName(z: Zone, sc: Scene): string {
+  return objectName("Зона", zoneTitle(z), sc);
+}
+
+/**
+ * The title of a zone inside the text of a message, in quotes: its title, or its id when it has none.
+ *
+ * @param z - The zone.
+ * @returns The title in quotes.
+ */
+function zoneTitle(z: Zone): string {
+  return z.title?.trim() || z.id;
 }
 
 function sceneLabel(sc: Scene): string {
@@ -1828,7 +1956,6 @@ function sceneLabel(sc: Scene): string {
 function sceneScope(sc: Scene): SceneScope {
   return {
     scene: sc,
-    where: sceneLabel(sc),
     elements: new Set((sc.elements ?? []).map((e) => e.id)),
     scrolling: new Set((sc.elements ?? []).filter(isScrolling).map((e) => e.id)),
     zones: new Set((sc.zones ?? []).map((z) => z.id)),
@@ -1947,7 +2074,14 @@ function valueProblem(f: FieldDef, value: string | boolean): string | null {
     : `значения ${JSON.stringify(value)} нет среди вариантов`;
 }
 
-function routeSignature(r: Route): string {
+/**
+ * The signature of a route: its milestones and arrows, by what they are, not by their ids. Two routes of a device with
+ * one signature are twins, an error of the checks; the import of a recording makes no twin either.
+ *
+ * @param r - The route.
+ * @returns The signature.
+ */
+export function routeSignature(r: Route): string {
   const ms = r.milestones.map(({ scene, on, when, via }) => JSON.stringify({ scene, on, when, via })).sort();
   const links = (r.links ?? []).map((l) => {
     const name = (end: string) => {

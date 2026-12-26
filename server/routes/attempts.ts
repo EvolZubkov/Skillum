@@ -75,8 +75,12 @@ import { resolveFlowPolicy } from "@shared/flow/flow-policy";
 import { buildAfterZone, type FlowContentPage } from "@shared/flow/page-sequence";
 import { isReturnTermExpired, isReturnTermValid } from "@shared/attempt/return-term";
 import { isDeliverable, isMeasurementOnly, isSimulation } from "@shared/questions/question-type";
-import { replayRun } from "@shared/sim/replay";
-import { scenarioOf } from "@shared/sim/upgrade";
+import type { BakedOptimum } from "@shared/sim/grade";
+import { gradedSimAnswer } from "../services/sim/graded-answer";
+import { optimumForQuestion } from "../services/sim/optimum-cache";
+import { simRunCardsForAttempt } from "../services/sim/run-cards";
+import type { SimRunCard } from "@shared/sim/run-card";
+import type { BlockSetting } from "@shared/template/results-blocks";
 // PRD-50 FR-17: элементы разреза адаптивного прогона собирает хост — движок их вывести не может.
 import type { BreakdownItem } from "@shared/breakdown/types";
 // PRD-32: ONE address rule for a feedback attachment, and ONE source-priority rule for
@@ -291,7 +295,7 @@ async function questionsForClient(
   src: TestDataSource,
   test: Test,
   questions: Question[],
-): Promise<Array<Question & { scoring?: QuestionScoring }>> {
+): Promise<Array<Question & { scoring?: QuestionScoring; simOptimum?: BakedOptimum | null }>> {
   // PRD-57 FR-28v: действующий предел длины подставляется ЗДЕСЬ, а не на клиенте:
   // настройку инстанса знает только сервер, а рендер поля общий с пакетом.
   const withLimit = (q: Question): Question =>
@@ -316,7 +320,8 @@ async function questionsForClient(
     const base = withLimit(q);
     if (isSimulation(q.type)) {
       const sim = test.showCorrectAnswers ? base : { ...base, correctJson: undefined };
-      return { ...sim, scoring: effective.scoring };
+      // Шаг П4 (П4-8): оптимум сценария считает сервер — плеер по нему оценивает путь в конце прогона.
+      return { ...sim, scoring: effective.scoring, simOptimum: optimumForQuestion(q) };
     }
     if (!test.showCorrectAnswers) return { ...base, correctJson: undefined } as Question;
     return effective.source.scoring === "system" ? base : { ...base, scoring: effective.scoring };
@@ -422,7 +427,8 @@ async function resolveSectionConditions(
     for (const id of vs.questionIds ?? []) {
       const q = byId.get(id);
       // A measurement-only question brings no points to the grader, so none here either.
-      if (q && !isMeasurementOnly(q)) possiblePoints += scoring.resolve(q).points;
+      // Шаг П4б: сценарий, который тест использует как симуляцию, баллов не приносит (`graded: false`).
+      if (q && !isMeasurementOnly({ ...q, scoring: scoring.resolve(q).scoring ?? null })) possiblePoints += scoring.resolve(q).points;
     }
     out[vs.topicId] = {
       passRule: resolveTopicRule(section?.topicPassRuleJson ?? null, overall, { formId: vs.formId ?? null }),
@@ -603,8 +609,31 @@ function readResultHeadings(settings: Record<string, unknown>): ResultHeadings |
   return Object.keys(headings).length > 0 ? headings : null;
 }
 
+/** Is this a value of a three-position screen setting? The page settings are JSON and may carry anything. */
+function isBlockSetting(value: unknown): value is BlockSetting {
+  return value === "auto" || value === "show" || value === "hide";
+}
+
+/** {@link simRunCardsForAttempt}, never failing the results screen. */
+async function simRunCardsOrEmpty(
+  src: TestDataSource,
+  attempt: { testId: string; variantJson?: unknown; answersJson?: unknown },
+): Promise<SimRunCard[]> {
+  if (!attempt.variantJson) return [];
+  try {
+    return await simRunCardsForAttempt(src, {
+      testId: attempt.testId,
+      variantJson: attempt.variantJson,
+      answersJson: attempt.answersJson ?? null,
+    });
+  } catch (error) {
+    logger.warn("Карточки сценариев не собраны — " + (error as Error).message);
+    return [];
+  }
+}
+
 async function resultsMaterialForAttempt(
-  attempt: { testId: string; snapshotId: string | null },
+  attempt: { testId: string; snapshotId: string | null; variantJson?: unknown; answersJson?: unknown },
   liveTest: Test | undefined,
 ): Promise<MeasuresSource | undefined> {
   try {
@@ -697,6 +726,11 @@ async function resultsMaterialForAttempt(
       // переключатели блоков выше. Пустые строки отбрасывает общий построитель, здесь
       // только доставка написанного.
       resultHeadings: readResultHeadings(resultsSettings),
+      // Шаг П4в (П4в-4): карточки выданных сценариев — из той же ВЫДАННОЙ версии и сохранённых
+      // (уже оценённых сервером) ответов попытки. Своим `try`: не собрались карточки — нет только
+      // подблока, а балл и темы обязаны дойти до экрана.
+      simulations: await simRunCardsOrEmpty(src, attempt),
+      ...(isBlockSetting(resultsSettings.simulations) ? { simulationsBlock: resultsSettings.simulations } : {}),
     };
   } catch (error) {
     // The results screen must not fail because this material could not be read: the
@@ -840,20 +874,28 @@ router.get("/learner/tests", requirePermission("attempts.self.read"), async (req
     // Does each test GRADE at all? The start screen drops «проходной балл» when it
     // does not (a measurement method — see `shared/template/start-state`). Resolved
     // for the whole list in ONE query over the topics it draws from, since the answer
-    // is a property of the content, not of the learner's attempts.
-    const gradedTopics = new Set<string>();
+    // is a property of the content, not of the learner's attempts — plus, since step
+    // П4б (П4б-15), one query over the tests' decisions «оценивать ли сценарий»: a test
+    // that uses its scenarios as simulations grades nothing through them.
     const listedTopicIds = Array.from(
       new Set(testsWithSections.flatMap((t) => t.sections.map((s) => s.topicId))),
     );
-    for (const q of await storage.getGradingTraitsByTopics(listedTopicIds)) {
-      if (!isMeasurementOnly(q)) gradedTopics.add(q.topicId);
-    }
-
+    const traits = await storage.getGradingTraitsByTopics(listedTopicIds);
+    const decisions = await storage.getSimGradedOverrides(testsWithSections.map((t) => t.id));
+    const testDefault = new Map(decisions.filter((d) => d.questionId === null).map((d) => [d.testId, d.graded]));
+    const questionDecision = new Map(decisions.filter((d) => d.questionId !== null).map((d) => [`${d.testId}:${d.questionId}`, d.graded]));
+    /** Is the question graded in this test: by content, and for a scenario — by the test's chain. */
+    const gradedIn = (testId: string, q: (typeof traits)[number]): boolean => {
+      if (isMeasurementOnly(q)) return false;
+      if (!isSimulation(q.type)) return true;
+      const graded = questionDecision.get(`${testId}:${q.id}`) ?? testDefault.get(testId) ?? true;
+      return graded;
+    };
     res.json(
-      testsWithSections.map((t) => ({
-        ...t,
-        hasGradedContent: t.sections.some((s) => gradedTopics.has(s.topicId)),
-      })),
+      testsWithSections.map((t) => {
+        const topics = new Set(t.sections.map((s) => s.topicId));
+        return { ...t, hasGradedContent: traits.some((q) => topics.has(q.topicId) && gradedIn(t.id, q)) };
+      }),
     );
   } catch (error) {
     logger.error("Get learner tests error: " + (error as Error).message);
@@ -2064,13 +2106,19 @@ router.post("/attempts/:attemptId/section-result", requirePermission("attempts.t
       formId: variantSection.formId ?? null,
       questions: questions.map((q) => {
         const effective = scoring.resolve(q);
+        // «Сценарий в ИС», шаг П4: ответ сценария оценивается так же, как при завершении попытки, —
+        // переигрыванием и общей оценкой; иначе итоги раздела разошлись бы с итогом теста.
+        const posted = (answers ?? {})[q.id];
+        const answer = isSimulation(q.type) && posted != null ? gradedSimAnswer(q, posted, effective.scoring).answer : posted;
         return {
           id: q.id,
           type: q.type as QuestionType,
           correct: (q.correctJson ?? {}) as CorrectData,
+          // Шаг П4: исследовательский сценарий агрегат не оценивает — ему нужен вид сценария.
+          ...(isSimulation(q.type) ? { data: q.dataJson } : {}),
           scoring: effective.scoring,
           points: effective.points,
-          answer: (answers ?? {})[q.id] as Answer,
+          answer: answer as Answer,
           // PRD-50 FR-15: ключи разреза этого вопроса. Пустой список не кладём,
           // чтобы результат теста без тегов не менялся ни на байт.
           ...(Array.isArray(q.tags) && q.tags.length ? { axisKeys: { tag: q.tags } } : {}),
@@ -2207,20 +2255,21 @@ router.post("/attempts/:attemptId/finish", requirePermission("attempts.take"), a
           // «Сценарий в ИС»: присланному исходу сервер не верит — его подделать проще, чем
           // ответ с эталоном. Протокол переигрывается тем же движком по хранимому сценарию, и
           // оценивается и сохраняется ТОТ результат (`shared/sim/replay`).
+          // Шаг П4: переигранный результат оценивается здесь же — маршрут, оптимум и оси сервер
+          // считает сам (`gradedSimAnswer`), присланные отбрасываются.
           if (isSimulation(q.type) && answers && answers[q.id] != null) {
-            const scenario = scenarioOf(q.dataJson);
-            if (scenario) {
-              const verdict = replayRun(scenario, answers[q.id]);
-              if (!verdict.consistent) {
-                logger.warn(`Сценарий ${q.id}: присланный результат расходится с протоколом (попытка ${attempt.id})`);
-              }
-              answers[q.id] = verdict.result as unknown as Answer;
+            const graded = gradedSimAnswer(q, answers[q.id], effective.scoring);
+            if (!graded.consistent) {
+              logger.warn(`Сценарий ${q.id}: присланный результат расходится с протоколом (попытка ${attempt.id})`);
             }
+            answers[q.id] = graded.answer as Answer;
           }
           return {
             id: q.id,
-          type: q.type as QuestionType,
+            type: q.type as QuestionType,
             correct: (q.correctJson ?? {}) as CorrectData,
+            // Шаг П4: исследовательский сценарий агрегат не оценивает — ему нужен вид сценария.
+            ...(isSimulation(q.type) ? { data: q.dataJson } : {}),
             scoring: effective.scoring,
             points: effective.points,
             answer: answers?.[q.id] as Answer,

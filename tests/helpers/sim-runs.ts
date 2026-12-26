@@ -12,7 +12,7 @@
  * and grades what the protocol leads to, so a forged object would be graded differently on the two
  * hosts — through the test's fault, not theirs.
  */
-import { createRun, type SimRun } from "@shared/sim/engine";
+import { createRun, type RunOptions, type SimRun } from "@shared/sim/engine";
 import type { Scenario, SimResult } from "@shared/sim/contract";
 import { exampleFull } from "./sim-example";
 import { clickZone } from "./sim-drive";
@@ -22,7 +22,9 @@ import { ROW_H, ROWS, withScrollList } from "./sim-scroll";
 export const REFERENCE_SCENARIO: Scenario = exampleFull();
 
 /** The outcomes a passage can ask for; `keyboard` and `menu` are successes walked another way. */
-export type SimRunKind = "success" | "partial" | "fail" | "exited" | "timeout" | "keyboard" | "menu" | "scroll";
+export type SimRunKind = "success" | "partial" | "fail" | "exited" | "timeout" | "keyboard" | "menu" | "scroll"
+  // Step П4б: a trap of the list («Удалить» → «Да») and «Я закончил» — the latter only in a run the test does not judge.
+  | "trap" | "declared";
 
 /** The reference scenario with the scrolling directory list: what a `scroll` run is played on. */
 export const SCROLL_SCENARIO: Scenario = withScrollList();
@@ -94,13 +96,38 @@ function cardByKeyboard(run: SimRun, s: Scenario, tick: () => void): void {
   run.key("Enter");
 }
 
-/** A finished run of `kind`, deterministic: the clock is the test's. */
-export function playRun(kind: SimRunKind, scenario: Scenario = kind === "scroll" ? SCROLL_SCENARIO : REFERENCE_SCENARIO): SimResult {
+/**
+ * The outcome a run of `kind` ends with. Step П4б: a run the test does not judge ends every path to the final scene
+ * with its finale, not with the verdict of the goal.
+ */
+function expectedOutcome(kind: SimRunKind, judged: boolean): string {
+  if (kind === "trap") return "fail";
+  if (kind === "declared" || kind === "exited" || kind === "timeout") return kind;
+  if (!judged) return "finale";
+  return kind === "keyboard" || kind === "menu" || kind === "scroll" ? "success" : kind;
+}
+
+/**
+ * A finished run of `kind`, deterministic: the clock is the test's.
+ *
+ * @param kind - The run.
+ * @param scenario - The scenario.
+ * @param options - Step П4б: whether the test judges the run and its overrides of the goal checks.
+ * @param expected - The outcome the run must end with, when the overrides change it (a non-critical check made
+ *   critical turns «partial» into «fail»).
+ * @returns The result.
+ */
+export function playRun(
+  kind: SimRunKind,
+  scenario: Scenario = kind === "scroll" ? SCROLL_SCENARIO : REFERENCE_SCENARIO,
+  options: Omit<RunOptions, "now"> = {},
+  expected?: string,
+): SimResult {
   let now = 1000;
   const tick = () => {
     now += 5000;
   };
-  const run = createRun(scenario, { now: () => now });
+  const run = createRun(scenario, { ...options, now: () => now });
   const right = { num: "ВХ-1183", topic: "Запрос коммерческого предложения" };
   if (kind === "success") mainPath(run, scenario, right, tick);
   else if (kind === "partial") mainPath(run, scenario, { ...right, topic: "Не та тема" }, tick);
@@ -136,11 +163,64 @@ export function playRun(kind: SimRunKind, scenario: Scenario = kind === "scroll"
   } else {
     clickZone(run, "home-inbox");
     tick();
-    if (kind === "exited") run.exit();
+    if (kind === "trap") {
+      clickZone(run, "list-delete");
+      clickZone(run, "delete-yes");
+      // The trap scene fails the run after a delay: let the clock pass it and fire what is due.
+      tick();
+      run.tick();
+    } else if (kind === "declared") run.declare();
+    else if (kind === "exited") run.exit();
     else run.timeout();
   }
   const result = run.result();
-  const expected = kind === "keyboard" || kind === "menu" || kind === "scroll" ? "success" : kind;
-  if (result.outcome !== expected) throw new Error(`sim-runs: asked for ${kind}, the run gave ${result.outcome}`);
+  const want = expected ?? expectedOutcome(kind, options.judged !== false);
+  if (result.outcome !== want) throw new Error(`sim-runs: asked for ${kind}, the run gave ${result.outcome}`);
   return result;
+}
+
+/**
+ * The reference scenario as a stored RESEARCH file of format v3 (step П4б, PLAN_sim_test_decides.md, task 1): `kind:
+ * "research"`, no goal and no operations, and the final scene ends the run with a named target finale instead of
+ * judging. This is the shape the production files of that kind have, so the baseline of П4б plays it as it is stored.
+ */
+export function researchScenario(): Scenario {
+  const s = structuredClone(REFERENCE_SCENARIO) as Scenario & { kind?: string };
+  s.kind = "research";
+  delete s.goal;
+  delete s.operations;
+  for (const variant of s.variants) {
+    const done = variant.scenes.find((sc) => sc.id === "done");
+    if (done) done.onEnter = { branches: [{ effects: [{ finish: { finale: "Документ зарегистрирован", target: true } }] }] };
+  }
+  return s;
+}
+
+/** The runs a research scenario can end with: the target finale (right or wrong values), a trap, «Я закончил», exit, time. */
+export type ResearchRunKind = "finale" | "finale-wrong" | "trap" | "declared" | "exited" | "timeout";
+
+/** A finished run of a research scenario, deterministic: the clock is the test's. */
+export function playResearchRun(kind: ResearchRunKind, scenario: Scenario = researchScenario()): SimResult {
+  let now = 1000;
+  const tick = () => {
+    now += 5000;
+  };
+  const run = createRun(scenario, { now: () => now });
+  const right = { num: "ВХ-1183", topic: "Запрос коммерческого предложения" };
+  if (kind === "finale") mainPath(run, scenario, right, tick);
+  else if (kind === "finale-wrong") mainPath(run, scenario, { num: "1183", topic: "Не та тема" }, tick);
+  else {
+    clickZone(run, "home-inbox");
+    tick();
+    if (kind === "trap") {
+      clickZone(run, "list-delete");
+      clickZone(run, "delete-yes");
+      // The trap scene fails the run after a delay: let the clock pass it and fire what is due.
+      tick();
+      run.tick();
+    } else if (kind === "declared") run.declare();
+    else if (kind === "exited") run.exit();
+    else run.timeout();
+  }
+  return run.result();
 }

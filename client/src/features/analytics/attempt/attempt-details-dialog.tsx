@@ -6,6 +6,11 @@
  * Э3.1: вынесено со страницы общего уровня, чтобы открываться с обоих уровней — из реестра
  * общего уровня и из вкладки «Прохождения» теста. Окно одно: два разбора одного прохождения
  * однажды разошлись бы в подписях и правилах прочерков.
+ *
+ * Шаг П6 (PLAN_sim_trace_analytics.md, задача 5, П6-15; эскиз 2.12 `sim-attempt`): раскрытый ответ на вопрос-сценарий
+ * показывает прогон — исход, маршрут с эффективностью и потерянностью, время, промахи, подсказки, отвлечения, признак
+ * «След» и «Воспроизвести прогон» (новая вкладка браузера). Прохождение из выгрузки LMS без протокола — только исход и
+ * «След — Не пишется», без кнопки. Остальное окно не меняется.
  */
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -35,13 +40,25 @@ import {
   HelpCircle,
   Layers,
   FileDown,
+  Play,
 } from "lucide-react";
 import type { QuestionType } from "@shared/questions/question-type";
 import { LoadingState } from "@/components/loading-state";
 import { QuestionTypeIcon } from "@/features/tests/editor/sections/question-type-icon";
 import { FoldAllButtons, useSectionFold } from "@/features/tests/editor/sections/section-fold";
-import { percent } from "../format";
+import { formatPointsOf, formatPointsValue, formatPercent } from "@shared/text/points";
 import type { RegistryRow } from "../registry/passage-registry";
+import { num } from "../test/psychometrics-format";
+import { clock } from "../test/sim-map-blocks";
+import {
+  distractionsText,
+  openReplay,
+  replayLabel,
+  routeText,
+  RunOutcomeTag,
+  RunTraceTag,
+  type RunSummaryView,
+} from "../test/sim-runs";
 
 // ============================================
 // Интерфейсы
@@ -99,6 +116,74 @@ interface DetailedAnswer {
   possiblePoints: number;
   levelName?: string;
   levelIndex?: number;
+  /** Шаг П6 (П6-15): прогон ответа на вопрос-сценарий; `null` — ответ не прогон. */
+  run?: RunSummaryView | null;
+}
+
+/** Пояснение к исходу «Частично» — что именно частично. */
+const PARTIAL_NOTE = "критичные проверки прошли, остальные — не все";
+
+/**
+ * Прогон ответа на вопрос-сценарий (эскиз 2.12): исход, маршрут, сводка прогона, след и вход в воспроизведение.
+ *
+ * @param props - прогон, тест и вопрос
+ * @returns строки прогона
+ */
+export function SimRunRows({ run, testId, questionId }: { run: RunSummaryView; testId: string | null; questionId: string }) {
+  const withRun = run.replay !== null;
+  const routeLine = [
+    routeText(run.route) ?? "до финала не дошли",
+    run.efficiency === null ? null : `эффективность ${num(run.efficiency, 2)}`,
+    run.lostness === null ? null : `потерянность ${num(run.lostness, 2)}`,
+  ].filter(Boolean).join(" · ");
+  const distractions = distractionsText(run.distractions);
+  const runLine = [
+    run.durationMs === null ? null : clock(run.durationMs),
+    `промахов ${run.misses}`,
+    `подсказок ${run.hints}`,
+    distractions === null ? null : distractions === "нет" ? "отвлечений нет" : distractions,
+  ].filter(Boolean).join(" · ");
+  return (
+    <div className="tb-sim-runrows" data-testid={`sim-run-${questionId}`}>
+      <div className="tb-sim-runrow">
+        <span className="tb-sim-runrow__lbl">Исход</span>
+        <div className="tb-sim-runrow__val">
+          <Cluster gap={2}>
+            <RunOutcomeTag run={run} />
+            {run.outcome === "partial" ? <Text variant="body-s" tone="muted">{PARTIAL_NOTE}</Text> : null}
+          </Cluster>
+        </div>
+      </div>
+      {withRun ? (
+        <>
+          <div className="tb-sim-runrow">
+            <span className="tb-sim-runrow__lbl">Маршрут</span>
+            <div className="tb-sim-runrow__val">{routeLine}</div>
+          </div>
+          <div className="tb-sim-runrow">
+            <span className="tb-sim-runrow__lbl">Прогон</span>
+            <div className="tb-sim-runrow__val">{runLine}</div>
+          </div>
+        </>
+      ) : null}
+      <div className="tb-sim-runrow">
+        <span className="tb-sim-runrow__lbl">След</span>
+        <div className="tb-sim-runrow__val">
+          <Cluster gap={2}>
+            <RunTraceTag trace={run.trace} />
+            {withRun && run.key && testId ? (
+              <>
+                <Button variant="secondary" size="s" leadingIcon={<Play size={14} />} onClick={() => openReplay(testId, questionId, run.key!)}>
+                  {replayLabel(run.replay)}
+                </Button>
+                <Text variant="body-xs" tone="muted">откроется в новой вкладке</Text>
+              </>
+            ) : null}
+          </Cluster>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 interface TopicResult {
@@ -462,8 +547,8 @@ export function AttemptDetailsDialog({
             ) : (
               <Cluster gap={4}>
                 <Stack gap={1} align="center">
-                  <Text variant="display-m" weight="bold">{percent(details.overallPercent)}</Text>
-                  <Text variant="body-s" tone="muted">{details.earnedPoints} / {details.possiblePoints} баллов</Text>
+                  <Text variant="display-m" weight="bold">{formatPercent(details.overallPercent)}</Text>
+                  <Text variant="body-s" tone="muted">{formatPointsOf(details.earnedPoints, details.possiblePoints)}</Text>
                 </Stack>
                 <Box grow>
                   <ProgressBar value={details.overallPercent} tone={details.passed ? "success" : "error"} size="m" hideHeader />
@@ -582,7 +667,7 @@ export function AttemptDetailsDialog({
                       ? <Tag size="s">Измерение</Tag>
                       : (
                         <>
-                          <Text variant="body-s" weight="medium">{answer.earnedPoints}/{answer.possiblePoints}</Text>
+                          <Text variant="body-s" weight="medium">{formatPointsValue(answer.earnedPoints)}/{formatPointsValue(answer.possiblePoints)}</Text>
                           {answer.isCorrect
                             ? <CheckCircle size={20} color="var(--ou-success-600)" />
                             : <XCircle size={20} color="var(--ou-error-600)" />}
@@ -591,7 +676,12 @@ export function AttemptDetailsDialog({
                   </Cluster>
                 </Cluster>
 
-                {open && (
+                {open && answer.run ? (
+                  <>
+                    <Separator />
+                    <SimRunRows run={answer.run} testId={details.testId} questionId={answer.questionId} />
+                  </>
+                ) : open && (
                   <>
                     <Separator />
 
@@ -654,10 +744,10 @@ export function AttemptDetailsDialog({
                     <Cluster justify="between">
                       <Stack gap={1}>
                         <Text weight="medium">{topic.topicName}</Text>
-                        <Text variant="body-s" tone="muted">{topic.earnedPoints} / {topic.possiblePoints} баллов</Text>
+                        <Text variant="body-s" tone="muted">{formatPointsOf(topic.earnedPoints, topic.possiblePoints)}</Text>
                       </Stack>
                       <Cluster gap={1}>
-                        <Text variant="display-s" weight="bold">{percent(topic.percent ?? 0)}</Text>
+                        <Text variant="display-s" weight="bold">{formatPercent(topic.percent ?? 0)}</Text>
                         {topic.passed !== null && (
                           topic.passed
                             ? <CheckCircle size={24} color="var(--ou-success-600)" />
@@ -773,7 +863,7 @@ export async function exportAttemptWorkbook(attempt: CombinedAttempt): Promise<v
     // Имя файла задаёт сервер; без заголовка — запасное, по участнику и дате.
     const disposition = res.headers.get("Content-Disposition") ?? "";
     const named = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
-    const userName = (attempt.username || attempt.lmsUserName || "user").replace(/[^a-zA-Zа-яА-Я0-9]/g, "_");
+    const userName = (attempt.username || attempt.lmsUserName || "user").replace(/[^a-zA-Zа-яА-ЯёЁ0-9]/g, "_");
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;

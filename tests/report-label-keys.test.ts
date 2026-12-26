@@ -36,6 +36,15 @@ const PRINTED = [
   "recommendations.events",
 ];
 
+/**
+ * Шаг П4в (П4в-5): блок «Практические задания» есть только у «Стандартного» — шаблоны из своих
+ * репозиториев получают его отдельной задачей после выпуска контракта.
+ */
+const PRINTED_DEFAULT_ONLY = ["results.simulations"];
+
+/** Порядок объявлений манифеста «Стандартного»: подзаголовок заданий стоит после тем. */
+const MANIFEST_ORDER = [...PRINTED.slice(0, 5), ...PRINTED_DEFAULT_ONLY, ...PRINTED.slice(5)];
+
 /** Объявлено, но документом не печатается ни в одном варианте. */
 const NOT_PRINTED = [
   "results.summary",
@@ -57,13 +66,14 @@ describe("readReportLabelKeys: перечень надписей, которые
       const keys = readReportLabelKeys(dir);
       expect(keys).not.toBeNull();
       for (const key of PRINTED) expect(keys, key).toContain(key);
+      if (templateId === "default") for (const key of PRINTED_DEFAULT_ONLY) expect(keys, key).toContain(key);
       for (const key of NOT_PRINTED) expect(keys, key).not.toContain(key);
     });
 
     it(`${templateId}: порядок — объявления манифеста, чтобы панель не переставляла строки`, () => {
       const keys = readReportLabelKeys(dir)!;
       const sorted = [...keys].sort(
-        (a, b) => PRINTED.indexOf(a) - PRINTED.indexOf(b),
+        (a, b) => MANIFEST_ORDER.indexOf(a) - MANIFEST_ORDER.indexOf(b),
       );
       // Оба списка идут в порядке манифеста, поэтому сортировка по нему ничего не двигает.
       expect(keys).toEqual(sorted);

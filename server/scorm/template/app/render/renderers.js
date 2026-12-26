@@ -29,6 +29,16 @@
     return Math.min(Math.max(Number(v) || 0, min), max);
   }
 
+  /** A number for reading: one decimal at most and a decimal comma (twin of shared/text/points). */
+  function numberText(n) {
+    return String(Math.round((Number(n) || 0) * 10) / 10).replace(".", ",");
+  }
+
+  /** A percent for reading: the author's `decimals` when set, otherwise one decimal only if present. */
+  function percentText(pct, decimals) {
+    return (decimals === null ? numberText(pct) : pct.toFixed(decimals).replace(".", ",")) + "%";
+  }
+
   // ─── core.textMetric ─────────────────────────────────────────────────────
 
   /**
@@ -45,7 +55,9 @@
       value === null || value === undefined
         ? "—"
         : decimals !== null
-        ? _esc(Number(value).toFixed(decimals))
+        ? _esc(Number(value).toFixed(decimals).replace(".", ","))
+        : typeof value === "number"
+        ? _esc(numberText(value))
         : _esc(String(value));
 
     return (
@@ -106,8 +118,8 @@
     var opts = rendererOptions || {};
     var pct = clamp(value, 0, 100);
     var label = opts.label ? _esc(String(opts.label)) : "";
-    var decimals = opts.decimals !== undefined ? Number(opts.decimals) : 0;
-    var display = pct.toFixed(decimals) + "%";
+    var decimals = opts.decimals !== undefined ? Number(opts.decimals) : null;
+    var display = percentText(pct, decimals);
 
     return (
       '<div class="renderer renderer--progress-bar">' +
@@ -141,8 +153,8 @@
     var circumference = 2 * Math.PI * r;
     var filled = (pct / 100) * circumference;
     var label = opts.label ? _esc(String(opts.label)) : "";
-    var decimals = opts.decimals !== undefined ? Number(opts.decimals) : 0;
-    var display = pct.toFixed(decimals) + "%";
+    var decimals = opts.decimals !== undefined ? Number(opts.decimals) : null;
+    var display = percentText(pct, decimals);
     var cx = size / 2;
     var cy = size / 2;
 
@@ -223,7 +235,7 @@
       "</div>" +
       (opts.showValue
         ? '<div class="renderer__value">' +
-          _esc(pct.toFixed(0) + "%") +
+          _esc(percentText(pct, null)) +
           "</div>"
         : "") +
       "</div>"

@@ -179,6 +179,8 @@ export function ReportSettingsCard(props: {
   onShowAttemptsCountChange?: (next: boolean) => void;
   /** Группы тем теста; уходят в предпросмотр. */
   sectionGroups?: ReportPreviewTest["sectionGroups"];
+  /** Шаг П4в: в тесте есть сценарий — предпросмотр печатает карточку практического задания. */
+  hasScenario?: boolean;
   /** Вводные блоки теста (PRD-61 FR-23); уходят в предпросмотр. */
   intro?: ReportPreviewTest["intro"];
   sections?: ReportPreviewSection[];
@@ -505,6 +507,7 @@ export function ReportSettingsCard(props: {
         intro={props.intro}
         sections={props.sections ?? []}
         levelNames={props.levelNames}
+        hasScenario={props.hasScenario}
         // PRD-51 FR-18: документ ЧЕРНОВИКА, включая ещё не сохранённый текст страниц.
         // Предпросмотр, показывающий сохранённое, отвечал бы не на тот вопрос, ради
         // которого его открывают.

@@ -77,6 +77,8 @@ COPY --chown=nodejs:nodejs server/scorm/templates ./server/scorm/templates
 # them at process.cwd()/docs/dist. Without them the «Шаблоны» and «Импорт»
 # sections answer 404 «Документ не собран».
 COPY --chown=nodejs:nodejs docs/dist ./docs/dist
+# The pass recorder the scenario editor hands out (plan of the recording import, decision 9).
+COPY --chown=nodejs:nodejs server/assets/sim-recorder ./server/assets/sim-recorder
 
 # Non-secret application config (config/*.config.jsonc) is deliberately NOT in the
 # image — it is a host-side volume mounted at /app/config (see

@@ -8,25 +8,45 @@
  * иначе хосты, сломанные одинаково, дали бы зелёный тест.
  */
 import type { FixtureOptions } from "./fixture";
-import { T_A, T_B } from "./fixture";
+import { T_A, T_B, T_S } from "./fixture";
 import type { SimRunKind } from "../helpers/sim-runs";
 import type { StepSnapshot, FinalSnapshot } from "./snapshot";
 import type { KnownId } from "./known-divergences";
 
 export type Step =
   | { do: "start" }
-  | { do: "pick"; item: "A" | "B" | "SC1" | "SC2" }
+  | { do: "pick"; item: Item }
   | { do: "next" }
   | { do: "answer"; qid: string; correct: boolean }
   | { do: "finishReview" }
   | { do: "sectionContinue" }
-  | { do: "sim"; run: SimRunKind }
+  /** `expect` — the outcome the run must end with when the test's overrides change it (step П4б). */
+  | { do: "sim"; run: SimRunKind; expect?: string }
+  /** Step П4в: the scenario of an ordinary section — «Пройти» on the cover, then «Старт» in the rules window. */
+  | { do: "simOpen" }
+  /** «Принять» on the question screen, without «Далее»: the verdict banner is read after it (L8). */
+  | { do: "submit" }
   | { do: "finish" }
   | { do: "reload" }
   | { do: "resume" }
   | { do: "check"; what: string; test: (pkg: StepSnapshot) => boolean }
   /** Meaning check on the PACKAGE's reported result; placed after the `finish` step. */
-  | { do: "checkFinal"; what: string; test: (pkg: FinalSnapshot) => boolean };
+  | { do: "checkFinal"; what: string; test: (pkg: FinalSnapshot) => boolean }
+  /** Step П4в: meaning check on the run cards of the PACKAGE's results screen; placed after `finish`. */
+  | { do: "checkCards"; what: string; test: (cards: SimCardLike[] | null) => boolean };
+
+/** The fields of a run card (`shared/sim/run-card`) the anchors read. */
+export interface SimCardLike {
+  title: string;
+  statusLabel: string;
+  passClass: string;
+  graded: boolean;
+  percent?: number;
+  rows: Array<{ label: string; value: string; note?: string; total?: boolean }>;
+}
+
+/** A hub item: topics A, B, S (step П4в) and the two scenario items. */
+export type Item = "A" | "B" | "S" | "SC1" | "SC2";
 
 export interface Passage {
   name: string;
@@ -52,9 +72,9 @@ function topic(item: "A" | "B", correct: boolean, sectionResults = true, review 
   ];
 }
 
-const scenario = (run: SimRunKind, item: "SC1" | "SC2" = "SC1"): Step[] => [
+const scenario = (run: SimRunKind, item: "SC1" | "SC2" = "SC1", expect?: string): Step[] => [
   { do: "pick", item },
-  { do: "sim", run },
+  { do: "sim", run, ...(expect ? { expect } : {}) },
 ];
 
 /** Anchor on the package's report: the first scenario item (`scenario:scenario-1-N`). */
@@ -66,6 +86,15 @@ const scenarioResult = (what: string, test: (item: FinalSnapshot["items"][number
     return !!item && test(item);
   },
 });
+
+/** Step П4в: anchor on the first run card of the package's results screen (scenario item 1 of the hub). */
+const firstCard = (what: string, test: (card: SimCardLike, all: SimCardLike[]) => boolean): Step => ({
+  do: "checkCards",
+  what,
+  test: (cards) => !!cards && cards.length > 0 && test(cards[0], cards),
+});
+
+const labelsOf = (card: SimCardLike) => card.rows.map((r) => r.label);
 
 export function passages(): Passage[] {
   return [
@@ -291,6 +320,66 @@ export function passages(): Passage[] {
         { do: "finish" },
       ],
     },
+    // Step П4 (plan, section 6): the same passages graded by axes — the share of the price is
+    // Р × Э × Т × В on both hosts. Reference scenario: optimum 8, threshold 70 %.
+    {
+      name: "12. по осям: успех кнопкой — балл произведением осей",
+      options: { simModel: "axes" },
+      steps: [
+        { do: "start" },
+        ...topic("A", true),
+        ...scenario("success"),
+        ...topic("B", true),
+        { do: "finish" },
+        scenarioResult("балл — доля по осям, ниже 1 и выше 0", (s) => s.earned > 0.79 && s.earned < 0.8),
+        firstCard("карточка: цель достигнута, оценка по осям, строка «Итог»", (c, all) =>
+          c.statusLabel === "Цель достигнута" && c.graded && c.passClass === "is-pass" &&
+          labelsOf(c).includes("Итог") && all.some((x) => x.statusLabel === "Не выполнено")),
+      ],
+    },
+    {
+      name: "12. по осям: успех через меню ниже порога — ноль, исход прогона «успех»",
+      options: { simModel: "axes" },
+      steps: [
+        { do: "start" },
+        ...topic("A", true),
+        ...scenario("menu"),
+        ...topic("B", true),
+        { do: "finish" },
+        scenarioResult("путь ниже порога эффективности: балл 0", (s) => s.earned === 0 && s.passed === false),
+        firstCard("карточка ниже порога: «Задание не засчитано», 0 %", (c) =>
+          c.statusLabel === "Задание не засчитано" && c.percent === 0 && c.passClass === "is-fail"),
+      ],
+    },
+    {
+      name: "12. по осям: успех и перезагрузка в хабе — оси из suspend_data",
+      options: { simModel: "axes" },
+      known: ["Г6"],
+      steps: [
+        { do: "start" },
+        ...topic("A", true),
+        ...scenario("keyboard"),
+        { do: "reload" },
+        { do: "resume" },
+        ...topic("B", true),
+        { do: "finish" },
+        scenarioResult("после перезагрузки балл тот же, что в сессии", (s) => s.earned > 0.8 && s.earned < 0.81),
+        firstCard("после перезагрузки карточка собрана из ячейки: цель достигнута, маршрут узнан", (c) =>
+          c.statusLabel === "Цель достигнута" && labelsOf(c).includes("Маршрут") && labelsOf(c).includes("Итог")),
+      ],
+    },
+    {
+      name: "12. по осям: частичное при выключенном «Засчитывать частичное» — ноль",
+      options: { simModel: "axes", countPartial: false },
+      steps: [
+        { do: "start" },
+        ...topic("A", true),
+        ...scenario("partial"),
+        ...topic("B", true),
+        { do: "finish" },
+        scenarioResult("частичное не засчитано: ноль баллов", (s) => s.earned === 0 && s.passed === false),
+      ],
+    },
     ...(["keyboard", "menu"] as SimRunKind[]).map((run) => ({
       // Stage Э6: focus steps, menu levels and keyed values travel through both hosts — the web
       // replays the posted protocol, the package encodes it for the LMS — and grade the same.
@@ -305,10 +394,68 @@ export function passages(): Passage[] {
         scenarioResult("прогон засчитан целиком", (s) => s.earned === 1 && s.passed === true),
       ] as Step[],
     })),
+    // Step П4б (plan, section 6): the test decides. The same scenario with a goal, used by the test as a
+    // simulation: the goal is not judged, the run ends with its finale, «Я закончил» or «Провал», and the item
+    // brings no points on either host.
+    ...([
+      ["success", "финал"],
+      ["declared", "«Я закончил»"],
+      ["trap", "«Провал»"],
+    ] as Array<[SimRunKind, string]>).map(([run, label]) => ({
+      name: `13. как симуляция: ${label} — прогон не оценивается`,
+      options: { simGraded: false },
+      steps: [
+        { do: "start" },
+        ...topic("A", true),
+        ...scenario(run),
+        ...topic("B", true),
+        { do: "finish" },
+        scenarioResult("пункт-симуляция баллов не приносит", (s) => s.earned === 0 && s.possible === 0),
+        firstCard("прогон без оценки: «Без оценки», без полосы, строка «Финал»", (c) =>
+          c.statusLabel === "Без оценки" && !c.graded && labelsOf(c).includes("Финал")),
+      ] as Step[],
+    })),
+    {
+      name: "14. переопределённая критичность: частичное становится провалом",
+      options: { simChecks: { "check-4": { critical: true } } },
+      steps: [
+        { do: "start" },
+        ...topic("A", true),
+        ...scenario("partial", "SC1", "fail"),
+        ...topic("B", true),
+        { do: "finish" },
+        scenarioResult("критичная в тесте проверка провалена: ноль баллов", (s) => s.earned === 0 && s.passed === false),
+      ],
+    },
+    // Step П4в, task 1 (baseline before the player loses its result window): a scenario inside an ordinary
+    // section is fixed by «Принять» like any question, and with «Показывать правильные ответы» both hosts already
+    // print the common verdict banner by the run's share of the price; a run the test does not grade gets none.
+    ...([
+      ["success", {}, { tone: "success", title: "Правильно!" }],
+      ["partial", {}, { tone: "warning", title: "Частично правильно" }],
+      ["fail", {}, { tone: "error", title: "Неверно" }],
+      ["success", { simGraded: false }, null],
+    ] as Array<[SimRunKind, FixtureOptions, { tone: string; title: string } | null]>).map(([run, extra, banner]) => ({
+      name: `15. сценарий в разделе, ${extra.simGraded === false ? "как симуляция" : run}: ${banner ? `баннер «${banner.title}»` : "баннера нет"} после «Принять»`,
+      options: { simSection: true, showCorrectAnswers: true, ...extra },
+      steps: [
+        { do: "start" },
+        { do: "pick", item: "S" },
+        { do: "simOpen" },
+        { do: "sim", run },
+        { do: "check", what: "после прогона — снова экран вопроса, баннера ещё нет", test: (p) => p.screen === "question" && p.banner === null },
+        { do: "submit" },
+        {
+          do: "check",
+          what: banner ? `баннер «${banner.title}»` : "баннера нет",
+          test: (p) => p.screen === "question" && JSON.stringify(p.banner) === JSON.stringify(banner),
+        },
+      ] as Step[],
+    })),
   ];
 }
 
 /** Key of an item in one fixture instance. */
-export function keyOf(item: "A" | "B" | "SC1" | "SC2", sc1: string, sc2: string): string {
-  return item === "A" ? T_A : item === "B" ? T_B : item === "SC1" ? sc1 : sc2;
+export function keyOf(item: Item, sc1: string, sc2: string): string {
+  return item === "A" ? T_A : item === "B" ? T_B : item === "S" ? T_S : item === "SC1" ? sc1 : sc2;
 }

@@ -37,18 +37,18 @@ export function percentNumber(value: number, options: PercentOptions = {}): stri
 }
 
 /**
- * Процент словами экрана: «62 %»; нет значения — прочерк.
+ * Процент словами экрана: «62%»; нет значения — прочерк.
  *
  * @param value процент, 0-100; `null` / `undefined` — величина не посчитана
  * @param options формат
  */
 export function percent(value: number | null | undefined, options: PercentOptions = {}): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "—";
-  return `${percentNumber(value, options)}${NBSP}%`;
+  return `${percentNumber(value, options)}%`;
 }
 
 /**
- * Процент из ДОЛИ 0-1: «0,62» печатается как «62 %».
+ * Процент из ДОЛИ 0-1: «0,62» печатается как «62%».
  *
  * Отдельная функция, а не множитель у вызывающего: доли и проценты приходят с сервера
  * вперемешку, и умножение, забытое в одном месте, давало «0 %» вместо «62 %».
@@ -68,7 +68,7 @@ export function percentOfShare(share: number | null | undefined, options: Percen
  * @param value percent, 0-100
  */
 export function sharePercent(value: number): string {
-  return value > 0 && value < 1 ? `<${NBSP}1${NBSP}%` : percent(value);
+  return value > 0 && value < 1 ? `<${NBSP}1%` : percent(value);
 }
 
 /**

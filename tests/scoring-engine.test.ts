@@ -252,3 +252,22 @@ describe("explainAnswer — tierIndex", () => {
     ).toBeNull();
   });
 });
+
+describe("scoreAnswer — «Сценарий в ИС», модель оценки (шаг П4)", () => {
+  const run = {
+    outcome: "success",
+    goal: { share: 1 },
+    counts: { misses: 2, blocked: 1, wrongValues: 0, detours: 0, traps: 0, hints: 0 },
+    axes: { result: 1, efficiency: 0.8, accuracy: 0.98, time: 1 },
+  };
+  const scoring = (model: "axes" | "penalties") =>
+    ({ kind: "simulation", model, countPartial: true, penalties: { miss: 0.02, blocked: 0.02, wrongValue: 0.05, detour: 0.01, trap: 0.15, hint: 0.05 } }) as unknown as QuestionScoring;
+
+  it("по осям — произведение осей ответа", () => {
+    expect(scoreAnswer({ type: "simulation", correct: {}, answer: run as never, scoring: scoring("axes") }).ratio).toBeCloseTo(0.784);
+  });
+
+  it("штрафами — доля цели минус штрафы, оси не читаются", () => {
+    expect(scoreAnswer({ type: "simulation", correct: {}, answer: run as never, scoring: scoring("penalties") }).ratio).toBeCloseTo(0.94);
+  });
+});

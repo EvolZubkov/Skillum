@@ -533,6 +533,20 @@
       "when": 1798041495116,
       "tag": "0075_user_deleted_at",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1798193364647,
+      "tag": "0076_sim_traces",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1798228684341,
+      "tag": "0077_scenario_draft_import_marks",
+      "breakpoints": true
     }
   ]
 }

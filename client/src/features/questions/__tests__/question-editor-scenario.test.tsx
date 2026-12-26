@@ -96,7 +96,7 @@ describe("ящик вопроса «Сценарий»", () => {
     renderDrawer();
     chooseQuestionType("Сценарий");
     fireEvent.change(screen.getByTestId("input-question-prompt"), { target: { value: "Зарегистрируйте письмо" } });
-    expect(screen.getByTestId("scenario-open-editor")).toHaveTextContent("Открыть редактор сценария");
+    expect(screen.getByTestId("scenario-open-editor")).toHaveTextContent("Открыть в редакторе");
     expect(screen.getByText("Вопрос сохранится, и редактор откроется в новой вкладке. Или загрузите готовый архив:")).toBeInTheDocument();
     expect(screen.getByTestId("scenario-uploader")).toBeInTheDocument();
     expect(screen.queryByTestId("scenario-unpublished")).not.toBeInTheDocument();
@@ -107,7 +107,7 @@ describe("ящик вопроса «Сценарий»", () => {
     expect(screen.getByTestId("button-submit-question")).not.toBeDisabled();
   });
 
-  it("«Открыть редактор сценария» у нового вопроса сохраняет его и открывает окно в новой вкладке, ящик открыт", async () => {
+  it("«Открыть в редакторе» у нового вопроса сохраняет его и открывает окно в новой вкладке, ящик открыт", async () => {
     const tab = { location: { href: "" }, close: vi.fn() };
     const openSpy = vi.fn(() => tab);
     vi.stubGlobal("open", openSpy);
@@ -206,12 +206,20 @@ describe("ящик вопроса «Сценарий»", () => {
     expect(screen.getByTestId("scenario-open-editor")).toBeInTheDocument();
   });
 
+  it("черновик без известного автора (s-sim-draft): только время", async () => {
+    draftView = { published: false, savedBy: null, savedAt: new Date(2026, 11, 13, 14, 30).toISOString(), publishedAt: null, publishedScenario: scenario };
+    renderDrawer({ question: saved({ scenario }) });
+    const banner = await screen.findByTestId("scenario-draft");
+    expect(banner).toHaveTextContent("Черновик сохранён 13.12 в 14:30. Участники получают опубликованную версию");
+    expect(banner).not.toHaveTextContent("автор");
+  });
+
   it("опубликованный сценарий с черновиком (s-sim-draft): кто и когда сохранил; замена архивом спрашивает (s-sim-replace-draft)", async () => {
     draftView = { published: false, savedBy: { name: "Петрова" }, savedAt: new Date(2026, 11, 13, 14, 30).toISOString(), publishedAt: null, publishedScenario: scenario };
     renderDrawer({ question: saved({ scenario }) });
     const banner = await screen.findByTestId("scenario-draft");
     expect(banner).toHaveTextContent("Есть неопубликованные изменения");
-    expect(banner).toHaveTextContent("Черновик сохранён автором Петрова 13.12 в 14:30. Участники получают опубликованную версию — её показывают сводка и «Тестовый прогон».");
+    expect(banner).toHaveTextContent("Черновик сохранён 13.12 в 14:30, автор — Петрова. Участники получают опубликованную версию — её показывают сводка и «Тестовый прогон».");
     expect(screen.getByTestId("scenario-open-editor")).toBeInTheDocument();
     const input = screen.getByTestId("scenario-replace-input") as HTMLInputElement;
     fireEvent.change(input, { target: { files: [new File(["zip"], "new.scenario.zip", { type: "application/zip" })] } });

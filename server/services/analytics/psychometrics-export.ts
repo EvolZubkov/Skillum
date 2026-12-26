@@ -14,6 +14,7 @@ import type { ResponseFact } from "./response-matrix";
 import type { TestPsychometrics } from "./psychometrics";
 import type { AttemptPick } from "@shared/analytics/attempt-pick";
 import { ITEM_REST_GAP_TEXT } from "@shared/psychometrics/item-rest-gap";
+import { formatPercent } from "@shared/text/points";
 
 /** Строка «Попытки» шапки листа: правило словами, как его прочтёт тот, кому переслали файл. */
 const ATTEMPTS_HEADER: Record<AttemptPick, string> = {
@@ -62,7 +63,7 @@ export function sampleHeader(ctx: ExportContext, sample: TestPsychometrics["samp
     [`Попытки: ${ATTEMPTS_HEADER[ctx.attempts]}`],
     [`Выборка: прохождений ${sample.respondents}, ответов ${sample.responses}`],
     [`Источники: ${bySource || "нет наблюдений"}`],
-    [`Редакция неизвестна: ${(sample.unknownVersionShare * 100).toFixed(1)} % наблюдений`],
+    [`Редакция неизвестна: ${formatPercent(sample.unknownVersionShare * 100)} наблюдений`],
     [`Выгружено: ${stamp(ctx.generatedAt)}`],
     [],
   ];
@@ -193,7 +194,7 @@ export function testSheet(ctx: ExportContext, psychometrics: TestPsychometrics):
     rows.push([
       "Интервал вокруг проходного балла, %",
       `${psychometrics.cutBand.lowPercent.toFixed(1)} — ${psychometrics.cutBand.highPercent.toFixed(1)}`,
-      `порог ${psychometrics.cutBand.cutPercent.toFixed(1)} %`,
+      `порог ${formatPercent(psychometrics.cutBand.cutPercent)}`,
     ]);
   }
   return rows;

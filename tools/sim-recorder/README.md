@@ -1,7 +1,7 @@
 # Рекордер прохода
 
 Программа на машине автора сценария «Сценарий в ИС»: записывает проход задания в окне информационной системы и
-собирает `<имя>.recording.zip` — кадры без потерь, клики, клавиши управления, прокрутку и всплывающие окна ИС.
+собирает `<имя>.skrec` — кадры без потерь, клики, клавиши управления, прокрутку и всплывающие окна ИС.
 
 - Спецификация: [recorder.md](../../docs/specs/sim-scenario/recorder.md).
 - Формат бандла: [recording.schema.json](../../docs/specs/sim-scenario/recording.schema.json).
@@ -43,6 +43,7 @@
 | `backends/fake.py` | Поддельный источник для тестов и демонстраций |
 | `__main__.py` | Точка входа; без консоли (`pythonw.exe`) пишет вывод в `recorder.log` рядом с настройками и показывает сбой окном сообщения |
 | `build.py` (рядом с пакетом) | Сборка поставки: `recorder.pyz`, ярлык Linux, урезанный embeddable Python для Windows |
+| `changelog.py` (рядом с пакетом) | Журнал изменений рекордера `CHANGELOG.md` из `git log` между тегами `sim-recorder/vX.Y.Z` |
 
 ## Запуск
 
@@ -74,12 +75,15 @@ Ctrl+Shift+Alt+D или Enter заканчивает запись. Перехв�
 квадратная, без тени, а рамка сплошная.
 
 Без библиотеки `libXtst` (XRecord) рекордер снимает кадры без мыши и клавиатуры и говорит об этом при запуске.
-В сеансе Wayland запись пока недоступна: урезанный режим через портал появится на этапе Р7.
+В сеансе Wayland рекордер работает в урезанном режиме и только из терминала: весь экран снимает системная утилита
+KDE `spectacle`, мышь и клавиатура не записываются, Enter или Ctrl+C заканчивают запись. Запущенный ярлыком, рекордер
+объясняет это окном `kdialog` и закрывается. Нет `spectacle` — рекордер советует перейти в сеанс «Plasma».
 
 ## Поставка
 
 ```text
 npm run sim:recorder:build                            всё в out/sim-recorder/
+npm run sim:recorder:build -- --publish               то же и копия на платформу, в server/assets/sim-recorder/
 python tools/sim-recorder/build.py --no-win           только recorder.pyz и ярлык Linux
 python tools/sim-recorder/build.py --embed <папка>    embeddable уже распакован, без скачивания
 ```
@@ -87,8 +91,9 @@ python tools/sim-recorder/build.py --embed <папка>    embeddable уже р�
 | Файл | Для кого | Как запустить |
 | --- | --- | --- |
 | `recorder.pyz` | Linux, Windows с Python 3.9 и новее | `python3 recorder.pyz` |
-| `skillum-recorder.desktop` | Linux | Положить в одну папку с `recorder.pyz` и открыть; KDE спросит, доверять ли ярлыку |
-| `skillum-recorder-win.zip` | Windows без Python | Распаковать в любую папку, запустить `record.cmd` |
+| `skillum-recorder.desktop` | Linux | Положить в одну папку с `recorder.pyz` и открыть; KDE спросит, доверять ли ярлыку. После первого запуска ярлык помнит папку, копию можно положить на рабочий стол |
+| `skillum-recorder-win-X.Y.Z.zip` | Windows без Python | Распаковать в любую папку, запустить `record.cmd` |
+| `manifest.json` | Платформа | Версия рекордера, формат записи, у каждого файла система, размер и SHA-256 |
 
 Embeddable Python 3.15 (amd64) берётся через Python Install Manager (`py install --target`), который проверяет
 подпись индекса python.org, и кладётся в `out/sim-recorder/cache/`. Сборка для Windows поэтому идёт на Windows.
@@ -109,6 +114,41 @@ docker exec simrec-kde python3 /w/tools/sim-recorder/acceptance/x11_gui_walkthro
 
 На Windows поставка запускается без Python в `PATH` и без переменных `PYTHON*`. Файл `python315._pth` и так
 отгораживает её от установленного Python и реестра.
+
+## Выпуск
+
+У рекордера свой номер версии, свои теги и свой журнал, независимые от продукта (спецификация, раздел 3, «Версии
+и выпуск»). Ради рекордера продукт не выпускается. Версия рекордера — `__version__` в
+`skillum_recorder/__init__.py`: третья цифра растёт с исправлениями, вторая с новыми возможностями без смены
+формата, первая с новым форматом бандла. `FORMAT_VERSION` меняется только при несовместимой правке схемы и
+только вместе с первой цифрой.
+
+Рекордер раздаёт сама платформа (план импорта записи, решение 9): файлы выпуска и манифест лежат в репозитории в
+`server/assets/sim-recorder/` и входят в сборку продукта, сервер отдаёт их автору сценария через
+`GET /api/sim-recorder` и `GET /api/sim-recorder/files/:name`. На внешние ресурсы рекордер не выкладывается: релиза
+на GitHub нет, выпуск 0.2.0 там каналом для авторов больше не служит. Новый рекордер доходит до авторов со следующим
+выпуском продукта.
+
+Порядок выпуска, на `main`:
+
+1. Поднять `__version__` в `skillum_recorder/__init__.py`.
+2. Закоммитить: `chore(sim-recorder): версия X.Y.Z`.
+3. С разрешения владельца поставить тег `sim-recorder/vX.Y.Z` на этот коммит и отправить его:
+   `git push origin sim-recorder/vX.Y.Z`.
+4. Записать журнал: `npm run sim:recorder:changelog` пишет `tools/sim-recorder/CHANGELOG.md`, закоммитить его как
+   `chore(sim-recorder): журнал X.Y.Z`. Коммиты типа `chore` в журнал не попадают.
+5. Собрать поставку и положить её на платформу, на Windows: `npm run sim:recorder:build -- --publish`. Сборка идёт в
+   `out/sim-recorder/`, затем `recorder.pyz`, `skillum-recorder.desktop`, `skillum-recorder-win-X.Y.Z.zip` и
+   `manifest.json` копируются в `server/assets/sim-recorder/`; файлы прежнего выпуска оттуда удаляются.
+6. Закоммитить `server/assets/sim-recorder/`: `chore(sim-recorder): поставка X.Y.Z на платформе`.
+7. Проверить в браузере: стартовый экран нового сценария предлагает «Скачать рекордер для Windows» с новой версией,
+   «Справка › Рекордер прохода…» показывает все три файла, скачанный архив совпадает с манифестом.
+
+Архив для Windows (около 5 МБ) коммитится с каждым выпуском: выпуски редкие, старый файл заменяется новым.
+
+Версия стоит только в имени архива для Windows. `recorder.pyz` не переименовывается: ярлык Linux ищет файл с этим
+именем. `changelog.py --next X.Y.Z --print` показывает будущий раздел журнала до тега. Генератор журнала продукта
+берёт только теги вида `vX.Y.Z`, теги рекордера он пропускает.
 
 ## Приёмка на Windows
 

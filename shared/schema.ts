@@ -1,4 +1,4 @@
-import { pgTable, varchar, text, integer, boolean, timestamp, date, jsonb, uniqueIndex, index, check, uuid, real, doublePrecision, primaryKey } from "drizzle-orm/pg-core"
+import { pgTable, varchar, text, integer, boolean, timestamp, date, jsonb, uniqueIndex, index, check, uuid, real, doublePrecision, primaryKey, customType } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
@@ -303,10 +303,28 @@ export const simPenaltiesSchema = z.object({
   hint: z.number().min(0).max(1).optional(),
 });
 
-/** Настройки оценки сценариев одного уровня: штрафы и «засчитывать частичное выполнение». */
+/**
+ * Настройки оценки сценариев одного уровня: модель, штрафы, «засчитывать частичное выполнение»,
+ * оси и порог эффективности (шаг П4, v2-design.md, 4.2). Отсутствие поля — наследовать уровень выше;
+ * отсутствие модели на всех уровнях — `penalties`, прежняя оценка.
+ *
+ * `minEfficiency` — доля в `(0; 1]`; `null` — «без порога»: у вопроса снимает порог сценария и
+ * теста, у теста значит «порога по умолчанию нет».
+ */
 export const simScoringSettingsSchema = z.object({
+  model: z.enum(["penalties", "axes"]).optional(),
   penalties: simPenaltiesSchema.optional(),
   countPartial: z.boolean().optional(),
+  axes: z
+    .object({
+      efficiency: z.boolean().optional(),
+      time: z.boolean().optional(),
+    })
+    .optional(),
+  minEfficiency: z.number().gt(0).max(1).nullable().optional(),
+  // Шаг П4б (П4б-1): решение теста — оценивать прогон или использовать сценарий как симуляцию.
+  // Нет поля — решает уровень выше; система — оценивать.
+  graded: z.boolean().optional(),
 });
 export type SimScoringSettings = z.infer<typeof simScoringSettingsSchema>;
 
@@ -325,7 +343,14 @@ export const questionScoringSchema = z.discriminatedUnion("kind", [
   // «Сценарий в ИС»: штрафы вопроса-сценария в этом тесте. Хранится в переопределении вопроса
   // (`test_question_scoring.scoring_json`); полностью разрешённое значение того же вида кладёт в
   // вопрос контекст оценки — его читают подсчёт веба и пакет.
-  simScoringSettingsSchema.extend({ kind: z.literal("simulation") }),
+  // Шаг П4б (П4б-8): переопределения веса и критичности проверок цели — только у вопроса в тесте,
+  // по ключу проверки (`goal.checks[].id` или `check-N`).
+  simScoringSettingsSchema.extend({
+    kind: z.literal("simulation"),
+    checks: z
+      .record(z.string(), z.object({ weight: z.number().positive().optional(), critical: z.boolean().optional() }))
+      .optional(),
+  }),
 ]);
 
 export type ScoringCondition = z.infer<typeof scoringConditionSchema>;
@@ -812,6 +837,11 @@ export const tests = pgTable("tests", {
   // его может только автор. Default false: ни один настроенный тест не меняет выдачу.
   // Действует ТОЛЬКО когда пропущенных нет — путь к пропущенному не отнимается никогда.
   skipReviewWhenComplete: boolean("skip_review_when_complete").notNull().default(false),
+  // Steps П2 and П5 (PLAN_sim_trace.md, П2-7): how many days the full trace of scenario runs (`sim_traces`) is kept.
+  // The author chooses it in the test drawer («Интеграция», shown only when the test has a scenario): the length of a
+  // study is the author's knowledge. Read live by the daily sweep, never baked into a snapshot — it is a storage
+  // policy, not delivered content. 90 / 180 / 365 / 730 / 1095.
+  simTraceRetentionDays: integer("sim_trace_retention_days").notNull().default(365),
   // PRD-34 (FR-01): protection of the question text from casual copying. Default TRUE —
   // existing tests DO change behaviour, which is the accepted decision (FR-03), not a
   // side effect. A training test whose text is meant to be taken away turns it off.
@@ -2835,6 +2865,48 @@ export const scormAnswers = pgTable("scorm_answers", {
   attemptIdIdx: index("scorm_answers_attempt_id_idx").on(table.attemptId),
 }));
 
+/** `bytea` as a `Buffer`. */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType() {
+    return "bytea";
+  },
+});
+
+/**
+ * Steps П2 and П5 (PLAN_sim_trace.md, П2-14): the full trace of scenario runs — one row per chunk as it came, gzip
+ * or JSON (`shared/sim/trace-codec`). A web chunk belongs to an attempt, a package chunk to a telemetry passage;
+ * exactly one of the two is set. Deleting the attempt, the passage or the test takes the trace with it; the daily
+ * sweep deletes chunks older than the test's `sim_trace_retention_days`. No user column: identity goes through the
+ * attempt, so deleting a user keeps the trace as it keeps the attempts.
+ */
+export const simTraces = pgTable("sim_traces", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  testId: varchar("test_id", { length: 36 }).notNull().references(() => tests.id, { onDelete: "cascade" }),
+  attemptId: varchar("attempt_id", { length: 36 }).references(() => attempts.id, { onDelete: "cascade" }),
+  scormAttemptId: varchar("scorm_attempt_id", { length: 36 }).references(() => scormAttempts.id, { onDelete: "cascade" }),
+  // No FK, as in `scorm_answers`: the question may leave the bank, the trace stays.
+  questionId: varchar("question_id", { length: 36 }).notNull(),
+  /** `SimResult.startedAt` of the run — how the stored answer finds its trace. */
+  runStartedAt: text("run_started_at").notNull(),
+  seq: integer("seq").notNull(),
+  final: boolean("final").notNull().default(false),
+  truncated: boolean("truncated").notNull().default(false),
+  encoding: text("encoding", { enum: ["gzip", "json"] }).notNull(),
+  bytes: integer("bytes").notNull(),
+  body: bytea("body").notNull(),
+  /** Set by the application: the retention period counts from it. */
+  receivedAt: timestamp("received_at").notNull(),
+}, (table) => ({
+  // A resent chunk is «already there», not a second row (П2-12). NULLs are distinct, so the two keys do not clash.
+  webChunkIdx: uniqueIndex("sim_traces_web_chunk_idx").on(table.attemptId, table.questionId, table.runStartedAt, table.seq),
+  packageChunkIdx: uniqueIndex("sim_traces_package_chunk_idx").on(table.scormAttemptId, table.questionId, table.runStartedAt, table.seq),
+  retentionIdx: index("sim_traces_test_received_idx").on(table.testId, table.receivedAt),
+  oneOwner: check("sim_traces_one_owner", sql`(${table.attemptId} IS NULL) <> (${table.scormAttemptId} IS NULL)`),
+}));
+
+export type SimTrace = typeof simTraces.$inferSelect;
+export type InsertSimTrace = typeof simTraces.$inferInsert;
+
 // ============================================
 // Templates & Content Pages (PRD-1)
 // ============================================
@@ -3273,8 +3345,12 @@ export const designSettingsSchema = z.object({
    * must stay distinguishable (see `shared/template/labels`).
    */
   labels: z.record(z.string(), z.object({ on: z.boolean().optional(), text: z.string().optional() })).optional(),
-  /** PRD-49: the author's order of the four sub-blocks under the results umbrella. */
-  resultsBlockOrder: z.array(z.enum(["summary", "scales", "indicators", "topics"])).optional(),
+  /**
+   * PRD-49: the author's order of the sub-blocks under the results umbrella — every key of
+   * `ResultsBlockKey` (`shared/template/results-order`), `breakdown` (PRD-50) and `simulations` (step П4в)
+   * included.
+   */
+  resultsBlockOrder: z.array(z.enum(["summary", "scales", "indicators", "topics", "breakdown", "simulations"])).optional(),
 });
 
 export type DesignSettings = z.infer<typeof designSettingsSchema>;
@@ -3563,6 +3639,13 @@ export const scenarioDrafts = pgTable("scenario_drafts", {
   autosave: jsonb("autosave"),
   autosaveBy: varchar("autosave_by", { length: 36 }),
   autosaveAt: timestamp("autosave_at"),
+  /**
+   * Пометки заготовок импорта записи прохода при сохранённом черновике (план импорта, И2, Р12): что автору ещё
+   * проверить. NULL — пометок нет. Публикация удаляет строку, а с ней и пометки.
+   */
+  importMarks: jsonb("import_marks"),
+  /** Пометки при автокопии; NULL — их нет. */
+  autosaveMarks: jsonb("autosave_marks"),
 });
 
 /** Черновик сценария, как его отдаёт база. */

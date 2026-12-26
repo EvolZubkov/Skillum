@@ -5,7 +5,9 @@
  * DS components: a toolbar, a status bar over the stage, the package iframe inside
  * a framed card whose ribbon carries the «Эталон» toggle, and a collapsible
  * inspector with 7 tabs. Builds a throwaway package from LIVE state (telemetry
- * off); nothing is written to `attempts` or telemetry (R-2).
+ * off); nothing is written to `attempts` or telemetry (R-2). Step П6 (П6-10): the package keeps the trace of its
+ * scenario runs in the frame's memory, and «Воспроизвести» under a finished run in «Протокол» puts the replay view
+ * over the player; «Закрыть воспроизведение» and Esc return to it.
  */
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "wouter";
@@ -36,7 +38,11 @@ import { QuestionEditorDrawer } from "@/features/questions/question-editor-drawe
 import { useQuery } from "@tanstack/react-query";
 import type { Question, Topic } from "@shared/schema";
 import { describeFeasibilityState } from "@/features/content-protection/issue-text";
+import { ReplayView } from "@/features/sim-replay/replay-view";
+import { collectPackageTraces, packageRunReplay, type PackageRunReplay } from "@/features/sim-replay/package-run";
+import { protocolTime } from "@shared/sim/protocol-rows";
 import "./debug-player.css";
+import { formatPercent, formatPointsOf } from "@shared/text/points";
 
 type TabId = "review" | "score" | "protocol" | "draw" | "scales" | "results" | "state" | "lms";
 
@@ -110,6 +116,15 @@ export default function DebugPlayerPage() {
     reset();
   };
 
+  // Step П6 (П6-10): «Воспроизвести» of a finished scenario run — the replay view over the player, from the frame's memory.
+  const [replay, setReplay] = useState<PackageRunReplay | null>(null);
+  const openReplay = (row: ProtocolRow) => {
+    const questionId = row.sim?.questionId;
+    if (!questionId) return;
+    void packageRunReplay(iframeRef.current?.contentWindow ?? null, questionId).then((r) => { if (r) setReplay(r); });
+  };
+  useEffect(() => { setReplay(null); }, [runKey]);
+
   // Standalone window/tab title.
   useEffect(() => {
     document.title = state.title ? `Отладка теста · ${state.title}` : "Отладка теста";
@@ -123,6 +138,8 @@ export default function DebugPlayerPage() {
     if (state.status !== "ready") { setSnap(EMPTY); return; }
     const tick = () => {
       const win = iframeRef.current?.contentWindow ?? null;
+      // Step П6 (П6-10): the package keeps the trace of its scenario runs in the frame's memory; nothing is sent.
+      collectPackageTraces(win);
       setSnap(buildSnapshot(win, window.__scorm ?? null, { protocolMode: "live", watchSource }));
       if (window.TBInspector) {
         if (reference) window.TBInspector.applyReference(win);
@@ -341,7 +358,7 @@ export default function DebugPlayerPage() {
                 />
               )}
               {tab === "score" && <ScorePanel snap={snap} />}
-              {tab === "protocol" && <ProtocolPanel snap={snap} />}
+              {tab === "protocol" && <ProtocolPanel snap={snap} onReplay={openReplay} />}
               {tab === "draw" && <DrawPanel snap={snap} pins={pins} onPin={setPin} />}
               {tab === "scales" && <ScalesPanel snap={snap} />}
               {tab === "results" && <ResultsPanel snap={snap} />}
@@ -368,6 +385,27 @@ export default function DebugPlayerPage() {
               setPendingRebuild(true);
               setEditingQuestionId(null);
             }}
+          />
+        ) : null}
+        {replay ? (
+          <ReplayView
+            scenario={replay.scenario}
+            answer={replay.answer}
+            trace={replay.trace}
+            traceState={replay.trace?.truncated ? "truncated" : replay.trace ? "recorded" : "none"}
+            mediaUrl={replay.mediaUrl}
+            onClose={() => setReplay(null)}
+            header={(
+              <>
+                <Button variant="ghost" size="s" leadingIcon={<X size={14} />} onClick={() => setReplay(null)}>Закрыть воспроизведение</Button>
+                <div className="tb-simreplay__title">
+                  <h1 className="ou-text ou-text--heading-s">Воспроизведение прогона</h1>
+                  <Text variant="body-s" tone="muted">
+                    {[`Отладка теста ${protocolTime(replay.answer.durationMs)}`, replay.scenario.meta?.title, state.title].filter(Boolean).join(" · ")}
+                  </Text>
+                </div>
+              </>
+            )}
           />
         ) : null}
     </div>
@@ -479,9 +517,9 @@ function StatusBar({ snap }: { snap: InspectorSnapshot }) {
           <span className="dbg__stat-val">
             {sc.available && !sc.adaptive ? (
               <>
-                <span className="dbg__stat-num">{`${sc.earnedPoints} из ${sc.possiblePoints}`}</span>
-                <span className="dbg__stat-sub">{`${sc.percent}%`}</span>
-                {threshold != null ? <Tag variant="soft" size="s">{`порог ${threshold}%`}</Tag> : null}
+                <span className="dbg__stat-num">{formatPointsOf(sc.earnedPoints ?? 0, sc.possiblePoints ?? 0)}</span>
+                <span className="dbg__stat-sub">{formatPercent(sc.percent ?? 0)}</span>
+                {threshold != null ? <Tag variant="soft" size="s">{`порог ${formatPercent(threshold)}`}</Tag> : null}
                 {s.completed
                   ? <Tag tone={sc.passed ? "success" : "error"} size="s">{sc.passed ? "Пройден" : "Не пройден"}</Tag>
                   : <Tag tone="accent" variant="outline" size="s">в процессе</Tag>}
@@ -575,7 +613,7 @@ function SectionProgressLane({ sections, completed }: { sections: NonNullable<Sc
             <Tag key={i} size="s" tone="accent" variant="outline">{`${sec.topicName} — в процессе`}</Tag>
           ) : (
             <Tag key={i} size="s" tone={sec.passed ? "success" : "error"}>
-              {`${sec.topicName} — ${sec.percent}% ${sec.passed ? "✓" : "✗"}`}
+              {`${sec.topicName} — ${formatPercent(sec.percent)} ${sec.passed ? "✓" : "✗"}`}
             </Tag>
           );
         })}

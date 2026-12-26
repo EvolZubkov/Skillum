@@ -273,11 +273,20 @@ export { resolveReportIntro } from "../report/report-intro";
 // монтирует плеер на месте экрана вопроса и считает долю цены тем же `simulationRatio`.
 export { mountPlayer } from "../sim/player";
 export { simulationRatio } from "../sim/scoring";
+// Шаг П4: оценка прогона внутри теста — маршрут, оптимум и оси в конце прогона (`gradeSimRun`) и доля
+// цены по модели теста (`simulationScore`). Один модуль на оба хоста.
+export { gradeSimRun, simulationScore } from "../sim/grade";
+// Шаг П4в (П4в-4, П4в-7): карточка подблока «Практические задания» и позиции фактов прогона для ячейки
+// `suspend_data` — одна карточка на вебе, в пакете и в отчёте.
+export { simRunCard } from "../sim/run-card";
+export { simCompactFacts } from "../sim/compact";
 // Протокол прогона в отчёт LMS — псевдо-взаимодействия `sim_<questionId>_<n>` (Э5б, требование
 // владельца: всё, что аналитика берёт из телеметрии, приходит и выгрузкой отчёта).
 export { encodeProtocol as encodeSimProtocol, protocolChunks as simProtocolChunks } from "../sim/protocol-codec";
 // Сценарий в обычном разделе (техдолг №5): обложка в области ответа и окно правил — одна разметка
 // для веба и пакета.
 export { renderSimCover, renderSimRulesDialog, simCoverShot, simCoverState, simRules, simRunReplaces } from "../sim/cover";
+// Step П4в (П4в-9): the player's chrome from the template — the rules window of the package is drawn by the host.
+export { SIM_DIALOG_LAYOUT, SIM_PANEL_LAYOUT, simRulesDialogView } from "./sim-chrome";
 // Протокол прогона в отладчике теста (PRD-18): строки тех же слов, что в прогоне редактора сценария.
 export { runProtocol as simRunProtocol } from "../sim/run-protocol";

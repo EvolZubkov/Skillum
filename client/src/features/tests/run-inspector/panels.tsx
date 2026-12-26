@@ -15,13 +15,14 @@ import { useState } from "react";
 import { Box, Button, IconButton, ProgressBar, Stack, Table, Tag, Text, type TableColumn, type Tone } from "@skillum/ui-kit";
 import {
   CircleDot, CheckSquare, Unplug, ListOrdered, ThermometerSun, SlidersHorizontal, Download,
-  MonitorPlay, ChevronRight, ChevronDown,
+  MonitorPlay, ChevronRight, ChevronDown, Play,
 } from "lucide-react";
 import {
   protocolToCsv,
   type InspectorSnapshot, type ProtocolRow, type ScoreVM, type AdaptiveBar, type SimActionRow,
 } from "../debug-player/inspector-snapshot";
 import "../debug-player/debug-player.css";
+import { formatPercent, formatPointsOf, formatPointsValue } from "@shared/text/points";
 
 function qTypeIcon(type: string) {
   const p = { size: 14, className: "dbg__qico" };
@@ -57,7 +58,7 @@ function verdictTag(r: ProtocolRow) {
   if (r.verdict === "running") return <Tag size="s" tone="accent">идёт прогон</Tag>;
   if (r.verdict === "none") return <Tag size="s" variant="soft">нет ответа</Tag>;
   if (r.verdict === "correct") return <Tag size="s" tone="success">верно</Tag>;
-  if (r.verdict === "partial") return <Tag size="s" tone="warning">{`частично ${r.ratioPct}%`}</Tag>;
+  if (r.verdict === "partial") return <Tag size="s" tone="warning">{`частично ${formatPercent(r.ratioPct)}`}</Tag>;
   return <Tag size="s" tone="error">неверно</Tag>;
 }
 
@@ -82,8 +83,8 @@ export function ScorePanel({ snap }: { snap: InspectorSnapshot }) {
   const completed = snap.status.completed;
   const columns: TableColumn<NonNullable<ScoreVM["sections"]>[number]>[] = [
     { key: "topic", header: "Раздел", render: (s) => s.topicName },
-    { key: "pts", header: "Балл", width: "92px", render: (s) => `${s.earnedPoints} / ${s.possiblePoints}` },
-    { key: "pct", header: "%", width: "56px", render: (s) => String(s.percent) },
+    { key: "pts", header: "Балл", width: "92px", render: (s) => `${formatPointsValue(s.earnedPoints)} / ${formatPointsValue(s.possiblePoints)}` },
+    { key: "pct", header: "%", width: "56px", render: (s) => formatPointsValue(s.percent) },
     {
       // PRD-24: which threshold gated this topic — and, for a per-variant rule, the
       // variant this run was given (otherwise the verdict cannot be reasoned about).
@@ -106,9 +107,9 @@ export function ScorePanel({ snap }: { snap: InspectorSnapshot }) {
   return (
     <Stack gap={3}>
       <div className="dbg__kpi-grid">
-        <div className="ou-kpi"><div className="ou-kpi__head">Баллы</div><div className="ou-kpi__value">{`${sc.earnedPoints} из ${sc.possiblePoints}`}</div></div>
-        <div className="ou-kpi"><div className="ou-kpi__head">Процент</div><div className="ou-kpi__value">{`${sc.percent}%`}</div></div>
-        <div className="ou-kpi"><div className="ou-kpi__head">Порог</div><div className="ou-kpi__value">{threshold != null ? `${threshold}%` : "—"}</div></div>
+        <div className="ou-kpi"><div className="ou-kpi__head">Баллы</div><div className="ou-kpi__value">{`${formatPointsValue(sc.earnedPoints ?? 0)} / ${formatPointsValue(sc.possiblePoints ?? 0)}`}</div></div>
+        <div className="ou-kpi"><div className="ou-kpi__head">Процент</div><div className="ou-kpi__value">{formatPercent(sc.percent ?? 0)}</div></div>
+        <div className="ou-kpi"><div className="ou-kpi__head">Порог</div><div className="ou-kpi__value">{threshold != null ? formatPercent(threshold) : "—"}</div></div>
         <div className="ou-kpi"><div className="ou-kpi__head">Результат</div><div className="ou-kpi__value">{completed
           ? <Tag tone={sc.passed ? "success" : "error"} size="s">{sc.passed ? "Пройден" : "Не пройден"}</Tag>
           : <Tag tone="accent" variant="outline" size="s">в процессе</Tag>}</div></div>
@@ -119,7 +120,7 @@ export function ScorePanel({ snap }: { snap: InspectorSnapshot }) {
           size="m"
           tone={completed ? (sc.passed ? "success" : "error") : "accent"}
           label="Итог против порога"
-          valueLabel={<><strong>{sc.percent}</strong>% / {threshold}%</>}
+          valueLabel={<><strong>{formatPercent(sc.percent ?? 0)}</strong> / {formatPercent(threshold)}</>}
         />
       ) : null}
       {sc.sections && sc.sections.length ? (
@@ -162,8 +163,11 @@ const SIM_ACTION_COLUMNS: TableColumn<SimActionRow & { i: number }>[] = [
   { key: "cost", header: "Цена", width: "56px", render: (a) => a.cost },
 ];
 
-/** The actions of a scenario run under its protocol row. */
-function SimActions({ row }: { row: ProtocolRow }) {
+/**
+ * The actions of a scenario run under its protocol row; a finished run of this session — «Воспроизвести» (step П6,
+ * П6-10), when the host offers the replay.
+ */
+function SimActions({ row, onReplay }: { row: ProtocolRow; onReplay?: (row: ProtocolRow) => void }) {
   const sim = row.sim;
   if (!sim?.actions) return null;
   const actions = sim.actions.map((a, i) => ({ ...a, i }));
@@ -171,11 +175,21 @@ function SimActions({ row }: { row: ProtocolRow }) {
     <Stack gap={1} className="dbg__sim-actions" data-testid="sim-actions">
       <Table density="compact" columns={SIM_ACTION_COLUMNS} rows={actions} rowKey={(a) => String(a.i)} />
       {sim.running ? <span className="dbg__contrib">Строки дописываются по ходу прогона</span> : null}
+      {onReplay && sim.replayable ? (
+        <div>
+          <Button variant="secondary" size="xs" leadingIcon={<Play size={13} />} onClick={() => onReplay(row)}>Воспроизвести</Button>
+        </div>
+      ) : null}
     </Stack>
   );
 }
 
-export function ProtocolPanel({ snap }: { snap: InspectorSnapshot }) {
+/**
+ * The «Протокол» panel.
+ *
+ * @param p - The snapshot; `onReplay` — the host replays a finished scenario run (the debug player, step П6).
+ */
+export function ProtocolPanel({ snap, onReplay }: { snap: InspectorSnapshot; onReplay?: (row: ProtocolRow) => void }) {
   const rows = snap.protocol.rows;
   // A running scenario is open until the author closes it; a finished one is closed until opened.
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
@@ -185,7 +199,7 @@ export function ProtocolPanel({ snap }: { snap: InspectorSnapshot }) {
   }
   const earned = rows.reduce((a, r) => a + r.earned, 0);
   const possible = rows.reduce((a, r) => a + r.points, 0);
-  const pct = possible ? Math.round((earned / possible) * 100) : 0;
+  const pct = possible ? (earned / possible) * 100 : 0;
   const columns: TableColumn<ProtocolRow>[] = [
     {
       key: "q",
@@ -217,7 +231,7 @@ export function ProtocolPanel({ snap }: { snap: InspectorSnapshot }) {
     },
     { key: "status", header: "Статус", width: "104px", render: statusTag },
     { key: "verdict", header: "Вердикт", width: "118px", render: verdictTag },
-    { key: "score", header: "Балл", width: "78px", render: (r) => (r.verdict === "running" ? "—" : `${r.earned} / ${r.points}`) },
+    { key: "score", header: "Балл", width: "78px", render: (r) => (r.verdict === "running" ? "—" : `${formatPointsValue(r.earned)} / ${formatPointsValue(r.points)}`) },
   ];
   const expanded = rows.filter((r) => r.sim?.actions && isOpen(r)).map((r) => String(r.idx));
   return (
@@ -232,11 +246,11 @@ export function ProtocolPanel({ snap }: { snap: InspectorSnapshot }) {
         columns={columns}
         rows={rows}
         rowKey={(r) => String(r.idx)}
-        renderExpanded={(r) => <SimActions row={r} />}
+        renderExpanded={(r) => <SimActions row={r} onReplay={onReplay} />}
         expandedKeys={expanded}
       />
       <div className="dbg__sum">
-        <span>{`итог: `}<strong>{`${Math.round(earned * 100) / 100} из ${possible}`}</strong>{` баллов · ${pct}%`}</span>
+        <span>{`итог: `}<strong>{formatPointsOf(earned, possible)}</strong>{` · ${formatPercent(pct)}`}</span>
         {snap.score.available && !snap.score.adaptive
           ? (snap.status.completed
               ? <Tag size="s" tone={snap.score.passed ? "success" : "error"}>{snap.score.passed ? "Пройден" : "Не пройден"}</Tag>

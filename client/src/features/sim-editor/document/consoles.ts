@@ -331,6 +331,15 @@ function walkScene(sc: Scene, fn: EffectFn, drop?: ConditionDrop): Scene {
         }));
         if (over) place = { ...place, override };
       }
+      if (m.rows) {
+        let over = false;
+        const rows = Object.fromEntries(Object.entries(m.rows).map(([row, own]) => [row, Object.fromEntries(Object.entries(own).map(([item, r]) => {
+          const w = walkReactions(r, fn, drop);
+          if (w) over = true;
+          return [item, w ? withReactions(r, w) : r];
+        }))]));
+        if (over) place = { ...place, rows };
+      }
       if (m.close) { const w = walkReactions(m.close, fn, drop); if (w) place = { ...place, close: withReactions(m.close, w) }; }
       if (place !== m) hit = true;
       return place;

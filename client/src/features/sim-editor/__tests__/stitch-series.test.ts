@@ -6,8 +6,8 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  applyFoundOrder, frameLabels, frameMeta, insertByName, moveInSeries, orderNote, resultLine, seamLabel, seriesName, seriesSize,
-  stitchProblems, tornNote, type SeriesFrame,
+  applyFoundOrder, frameLabels, frameMeta, insertByName, moveInSeries, orderNote, problemSeam, resultLine, seamLabel, seriesName, seriesSize,
+  stitchProblems, tornNote, unbuiltLine, type SeriesFrame,
 } from "../media/stitch-series";
 
 const f = (name: string, w = 1920, h = 1200): SeriesFrame => ({ key: name, name, src: `/f/${name}`, w, h });
@@ -51,6 +51,15 @@ describe("слова окна склейки (карточки 18.7, 18.8)", () 
   it("строка результата: размер и плитки по 3840", () => {
     expect(resultLine(884, 4320, "y", "около 412 КБ")).toBe("Панорама 884 × 4320 · плиток 2 · около 412 КБ");
     expect(resultLine(884, 3000, "y")).toBe("Панорама 884 × 3000 · плиток 1");
+  });
+  it("с разрывом панорама не собрана, выделен шов, который нужно решить (карточка 18.8)", () => {
+    const n = [1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12];
+    const gap = { after: 6, from: 2952, length: 288 };
+    expect(unbuiltLine(n, [gap])).toBe("Панорама не собрана: разрыв между кадрами 7 и 9");
+    expect(unbuiltLine(n, [])).toBeNull();
+    expect(problemSeam([gap], [2])).toBe(2);
+    expect(problemSeam([gap], [])).toBe(6);
+    expect(problemSeam([], [])).toBe(0);
   });
   it("разрыв останавливает создание, неоднозначный шов и пятно — предупреждения", () => {
     const n = [1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12];

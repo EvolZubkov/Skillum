@@ -15,8 +15,12 @@ import { sql } from "drizzle-orm";
 import { decodeLearnerResponse, decodeResultShare } from "@shared/lms-export/response-codec";
 import { hasBlanks, isMeasurementOnly, isSimulation } from "@shared/questions/question-type";
 import { scenarioOf } from "@shared/sim/upgrade";
+import { isJudgedResult, scenarioHasGoal } from "@shared/sim/goal";
+import { judgesRun } from "@shared/sim/grade";
 import type { InsertScormAnswer } from "@shared/schema";
 import { importedSimAnswer } from "./sim/imported-run";
+import { optimumForQuestion } from "./sim/optimum-cache";
+import { loadTestScoringContext, type TestScoringContext } from "./effective-scoring";
 import { TOPIC_LEVEL_NOT_ACHIEVED, type LmsExportBook, type LmsExportRow } from "@shared/lms-export/parse";
 import type { IStorage } from "../storage";
 import type { ImportedAttemptKeyRow } from "../storage/scorm-repository";
@@ -607,6 +611,11 @@ export async function runImport(
 
   const questions = await storage.getQuestionsByIds(book.questionIds);
   const questionById = new Map(questions.map((q) => [q.id, q]));
+  // Шаг П4 (П4-20): оценка вопроса-сценария в тесте — по ней повторённый прогон получает маршрут и оси.
+  // Читается один раз и только у теста со сценариями; сухой прогон ответов не пишет.
+  const scoringContext: TestScoringContext | null = !dryRun && questions.some((q) => isSimulation(q.type))
+    ? await loadTestScoringContext(ctx.testId, storage)
+    : null;
 
   const foreign = book.questionIds.filter((id) => !questionById.has(id));
   if (foreign.length > 0) {
@@ -832,9 +841,22 @@ export async function runImport(
             return [];
           }
           const scenario = scenarioOf(q.dataJson);
-          const run = importedSimAnswer(scenario, a.raw, a.protocol);
+          const scoring = scoringContext?.resolve(q).scoring;
+          const run = importedSimAnswer(
+            scenario,
+            a.raw,
+            a.protocol,
+            scoring?.kind === "simulation" ? scoring : null,
+            scenario ? optimumForQuestion(q) : null,
+          );
           if (run.rejected) simProtocolsRejected += 1;
           const full = ratio >= 1;
+          // Шаг П4б (П4б-11): прогон, который не судил цель, нейтрален — по самому прогону, а у строки
+          // шагов без протокола — по решению теста и наличию цели у сценария.
+          const sim = scoring?.kind === "simulation" ? scoring : null;
+          const unjudged = run.answer !== null && typeof run.answer === "object"
+            ? !isJudgedResult(run.answer)
+            : scenario !== null && !judgesRun({ hasGoal: scenarioHasGoal(scenario) }, sim);
           return [{
             id: randomUUID(),
             attemptId: id,
@@ -843,10 +865,10 @@ export async function runImport(
             questionType: q.type,
             topicId: q.topicId,
             userAnswerJson: answerColumn(run.answer),
-            result: full ? "correct" : "incorrect",
-            isCorrect: full,
-            points: ratio,
-            maxPoints: 1,
+            result: unjudged ? "neutral" : full ? "correct" : "incorrect",
+            isCorrect: unjudged ? null : full,
+            points: unjudged ? null : ratio,
+            maxPoints: unjudged ? null : 1,
             correctAnswerJson: null,
             latencyMs: a.latencyMs,
             answeredAt: row.finishedAt,

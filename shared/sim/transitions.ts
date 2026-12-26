@@ -25,9 +25,10 @@ export type TransitionSource =
   | { kind: "field"; field: string; title: string }
   /**
    * A menu item; the title is the path «Файл › Создать входящий». `place` — the menu placed on the scene the item is
-   * reached through; `override` — the reactions are those of the scene (`place.override`), not of the description.
+   * reached through; `override` — the reactions are those of the scene (`place.override`), not of the description;
+   * `row` — those of one row of the scrolling element the context menu stands on (`place.rows`, decision 111).
    */
-  | { kind: "menu"; menu: string; item: string; title: string; place: string; override: boolean }
+  | { kind: "menu"; menu: string; item: string; title: string; place: string; override: boolean; row?: string }
   /** Closing the open menu of a scene-double. */
   | { kind: "close"; menu: string; title: string };
 
@@ -158,6 +159,11 @@ export function sceneTransitions(s: Scenario, scene: Scene, scenes: Set<string>)
         const title = path ? `${path} › ${item.title}` : item.title;
         const override = place.override?.[item.id] !== undefined;
         fromReactions(id, { kind: "menu", menu, item: item.id, title, place: place.menu, override }, itemReactions(place, item), scenes, out);
+        for (const [row, own] of Object.entries(place.rows ?? {})) {
+          if (!own[item.id]) continue;
+          const z = (scene.zones ?? []).find((x) => x.id === row);
+          fromReactions(id, { kind: "menu", menu, item: item.id, title: `${title} · строка «${z?.title ?? row}»`, place: place.menu, override: true, row }, own[item.id], scenes, out);
+        }
       }
     }
     if (place.close) fromReactions(id, { kind: "close", menu: place.menu, title: `Закрытие меню «${defs.get(place.menu)?.title ?? place.menu}»` }, place.close, scenes, out);

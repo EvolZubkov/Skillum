@@ -8,7 +8,7 @@ import { storage } from "../storage";
 import { db } from "../db";
 import { templates, feedbackContentSchema, passRuleSchema, drawBlueprintSchema, formSetSchema, retakePolicySchema, reportSettingsSchema, testIntroSchema, breakdownDisplaySchema, breakdownFeedbackSchema, breakdownInterpretationSchema, interpretationSchema, sectionGroupsSchema, questionScoringSchema, designSettingsSchema, simScoringSettingsSchema } from "@shared/schema";
 import { listActiveEligibilityPlugins } from "@shared/eligibility/registry";
-import { readScreenTemplate, readManifestContentTemplates, readVariantLayouts } from "../services/template-render";
+import { readScreenTemplate, readManifestContentTemplates, readVariantLayouts, readSimChrome } from "../services/template-render";
 import { withTemplateAssetBase } from "@shared/template/asset-base";
 import { declaredThemes, isTestTheme, supportsThemes, TEST_THEMES } from "@shared/template/themes";
 import { startImageForVariant, type StartVariantDecl } from "@shared/template/start-image";
@@ -52,6 +52,7 @@ import { RequiredFieldsMissingError } from "../services/required-fields-validato
 import { FlowPolicyValidationError } from "../services/flow-policy-validator";
 import { buildTestScoringContext } from "../services/effective-scoring";
 import { syncEntityUsages, testFeedbackUsageEntity } from "../services/media/usage-index";
+import { isSimTraceRetentionDays } from "@shared/sim/trace-retention";
 
 // ─── Validation schemas (PRD-7 §5.4) ─────────────────────────────────────────
 
@@ -221,6 +222,12 @@ const testBodyBaseSchema = z.object({
   status: z.enum(["draft", "published", "archived"]).optional(),
   published: z.boolean().optional(),
   telemetryEnabled: z.boolean().optional(),
+  // Steps П2 and П5: how long the full trace of the test's scenario runs is kept, days (`shared/sim/trace-retention`).
+  simTraceRetentionDays: z
+    .number()
+    .int()
+    .refine(isSimTraceRetentionDays, { message: "Срок хранения следа: 90, 180, 365, 730 или 1095 дней" })
+    .optional(),
   feedbackJson: feedbackContentSchema.nullable().optional(),
   flowPolicyJson: z.unknown().optional(),
   retakePolicyJson: retakePolicySchema.nullish(), // PRD-6
@@ -714,6 +721,20 @@ router.get("/:id/screen-template/:screen", requireUserContext, requireTestScope(
       });
       return;
     }
+    // Step П4в (П4в-9, П4в-11): the question screen's template also draws the scenario player's panel and
+    // windows; the layouts are read from the template itself, never from `default`.
+    if (req.params.screen === "question") {
+      const sim = readSimChrome(dir, test.designSettingsJson as { labels?: unknown } | null);
+      res.json({
+        ...payload,
+        sim: {
+          ...sim,
+          ...(sim.panel ? { panel: withTemplateAssetBase(sim.panel, assetsBase) } : {}),
+          ...(sim.dialog ? { dialog: withTemplateAssetBase(sim.dialog, assetsBase) } : {}),
+        },
+      });
+      return;
+    }
     res.json(payload);
   } catch (error) {
     logger.error("Get screen template error: " + (error as Error).message, "tests");
@@ -830,6 +851,7 @@ router.post("/", requirePermission("tests.create"), async (req, res) => {
       status,
       published,
       telemetryEnabled,
+      simTraceRetentionDays,
       feedbackJson,
       flowPolicyJson,
       retakePolicyJson,
@@ -935,6 +957,7 @@ router.post("/", requirePermission("tests.create"), async (req, res) => {
         mode: mode || "standard",
         showDifficultyLevel: showDifficultyLevel ?? true,
         telemetryEnabled,
+        simTraceRetentionDays,
         feedbackJson: feedbackJson ?? null,
         flowPolicyJson: flowPolicyJson ?? null,
         retakePolicyJson: retakePolicyJson ?? null,
@@ -1339,6 +1362,7 @@ router.put("/:id", requirePermission("tests.edit"), requireTestScope("edit"), as
       status,
       published,
       telemetryEnabled,
+      simTraceRetentionDays,
       feedbackJson,
       flowPolicyJson,
       retakePolicyJson,
@@ -1428,6 +1452,7 @@ router.put("/:id", requirePermission("tests.edit"), requireTestScope("edit"), as
         status,
         published,
         telemetryEnabled,
+        simTraceRetentionDays,
         // Настраиваемые поля идут ВЕРБАТИМ, без `?? undefined`. Два состояния, которые
         // тело запроса различает, значат разное, и схлопывать их нельзя:
         //   поля нет   -> `undefined` -> колонка не участвует в UPDATE, значение прежнее;

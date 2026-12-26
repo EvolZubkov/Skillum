@@ -227,8 +227,8 @@ describe("сводный блок разреза на адаптивном эк�
       templateBlockOrder: ["topics", "scales", "indicators", "breakdown"],
     });
     expect(ctx.result.breakdown?.map((r) => [r.key, r.barPercent, r.valueLabel])).toEqual([
-      ["ПДн", 75, "75 %"],
-      ["Крипто", 25, "25 %"],
+      ["ПДн", 75, "75%"],
+      ["Крипто", 25, "25%"],
     ]);
     const block = ctx.result.blocks?.find((b) => b.key === "breakdown");
     expect(block?.isBreakdown).toBe(true);

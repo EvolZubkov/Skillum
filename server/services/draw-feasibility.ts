@@ -31,8 +31,8 @@ import {
 import { tagKey } from "@shared/tags";
 import { storage, type TestUsageRef } from "../storage";
 import { availableOf, excludedFromDelivery } from "./delivery-pool";
+import { scenarioPool } from "./test-snapshot";
 import type { Question, TestSection } from "@shared/schema";
-import { isSimulation } from "@shared/questions/question-type";
 import { resolveFlowPolicy } from "@shared/flow/flow-policy";
 
 /** Describes the proposed change for the formula-loss pass (E-6). */
@@ -284,13 +284,12 @@ async function difficultyOverridesOf(testId: string): Promise<Record<string, num
 async function scenarioItemFindings(topicId: string, removed: ReadonlySet<string>): Promise<TestFeasibility[]> {
   const items = await storage.getTestScenariosByTopic(topicId);
   if (items.length === 0) return [];
-  const remaining = (await storage.getQuestionsByTopic(topicId))
-    .filter((q) => isSimulation(q.type) && !removed.has(q.id))
-    .map((q) => q.id);
+  // The pool the attempt start takes (`scenarioPool`): a random draw skips a stub without a
+  // published scenario, so a bank left with stubs only cannot deliver.
+  const remaining = (await storage.getQuestionsByTopic(topicId)).filter((q) => !removed.has(q.id));
   const findings: TestFeasibility[] = [];
   for (const item of items) {
-    const empty = item.questionId ? !remaining.includes(item.questionId) : remaining.length === 0;
-    if (!empty) continue;
+    if (scenarioPool(item, remaining).length > 0) continue;
     const test = await storage.getTest(item.testId);
     if (!test) continue;
     const topic = await storage.getTopic(topicId);
@@ -438,8 +437,7 @@ export async function assessTestPublish(
   const scenarioRelevant = test.mode === "scenario" || resolveFlowPolicy(test.flowPolicyJson).mode === "router_by_topics";
   const items = scenarioRelevant ? await storage.getTestScenarios(testId) : [];
   for (const item of test.mode === "scenario" ? items.slice(0, 1) : items) {
-    const pool = availableOf(await storage.getQuestionsByTopic(item.topicId), excluded)
-      .filter((q) => isSimulation(q.type) && (!item.questionId || q.id === item.questionId));
+    const pool = scenarioPool(item, availableOf(await storage.getQuestionsByTopic(item.topicId), excluded));
     if (pool.length > 0) continue;
     const topic = await storage.getTopic(item.topicId);
     findings.push({

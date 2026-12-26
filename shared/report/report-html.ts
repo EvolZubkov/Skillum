@@ -24,6 +24,7 @@ import type {
 } from "../template/result-context";
 import type { FeedbackBlock } from "../scales/interpretation";
 import type { BarFillSetting } from "../template/bar-fill";
+import type { BlockSetting } from "../template/results-blocks";
 import type { IntroBlockLike } from "./report-intro";
 
 /** What the report prints besides the result itself. */
@@ -107,6 +108,13 @@ export interface ReportMeta {
    */
   showTopicResults?: boolean;
   /**
+   * Шаг П4в (П4в-5): показ подблока «Практические задания» — настройка `simulations` экрана итогов, тот
+   * же класс факта, что {@link showTopicResults}: документ печатает блок `simulations` ровно тогда, когда
+   * экран, с которого его скачали, печатает подблок. Сами карточки едут в `result.simulations`.
+   * Отсутствие — «Автоматически».
+   */
+  simulationsBlock?: BlockSetting;
+  /**
    * Окраска полос подтем (параметр оформления `breakdownBarFill`, разрешённый
    * {@link module:shared/template/bar-fill barFillFromParams}) — тот же класс факта, что
    * {@link breakdownDisplay}: свойство экрана итогов, которое документ обязан повторить
@@ -171,7 +179,7 @@ export function formatTimestamp(iso?: string | null): string {
 export function sanitizeFileName(name?: string | null): string {
   if (!name) return "test";
   return String(name)
-    .replace(/[^a-zA-Zа-яА-Я0-9_\-\s]/g, "")
+    .replace(/[^a-zA-Zа-яА-ЯёЁ0-9_\-\s]/g, "")
     .replace(/\s+/g, "_")
     .substring(0, 50);
 }

@@ -33,6 +33,7 @@ import {
   Text,
 } from "@skillum/ui-kit";
 import type { LabelDeclaration, LabelValue, LabelValues } from "@shared/template/labels";
+import { SIM_LABEL_PREFIX } from "@shared/template/sim-chrome";
 import {
   DEFAULT_BLOCK_ORDER,
   resolveBlockOrder,
@@ -41,7 +42,17 @@ import {
 
 // ─── Public API ───────────────────────────────────────────────────────────────
 
-export type ResultsLabelsScreen = "results" | "report";
+export type ResultsLabelsScreen = "results" | "report" | "question";
+
+/**
+ * Step П4в (П4в-11): the declarations without the labels of the scenario player (`sim.*`). Those are edited in
+ * «Во время теста» — they speak during the run, not on the results screen.
+ *
+ * @param declarations the template's `manifest.labels[]`
+ */
+export function withoutSimLabels(declarations: readonly LabelDeclaration[]): LabelDeclaration[] {
+  return declarations.filter((d) => !d.key.startsWith(SIM_LABEL_PREFIX));
+}
 
 export type ResultsLabelsPaneProps = {
   /** Объявления активного шаблона (`manifest.labels[]`). Пусто — настройки нет. */
@@ -70,6 +81,7 @@ const BLOCK_FALLBACK_NAMES: Record<ResultsBlockKey, string> = {
   indicators: "По показателям",
   topics: "По темам",
   breakdown: "Разрез результата",
+  simulations: "Практические задания",
 };
 
 /** Ключ надписи второго уровня, подписывающей подблок. */
@@ -79,6 +91,7 @@ const BLOCK_LABEL_KEY: Record<ResultsBlockKey, string> = {
   indicators: "results.indicators",
   topics: "results.topics",
   breakdown: "results.breakdown",
+  simulations: "results.simulations",
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -201,14 +214,20 @@ function LabelRow({
       // предлагает свою формулировку — тогда именно она и напечатается; надписи без
       // формулировки в шаблоне не будет вовсе, и об этом сказано отдельно.
       hint={
-        placeholder
-          ? "Пусто — печатается формулировка шаблона."
-          : "Шаблон не печатает эту надпись — задайте свою, если она нужна."
+        // Step П4в (П4в-11): the template may say what the field is for (`description`); a button label adds
+        // why it has no switch (wireframe 7.4 of the test editor).
+        decl.required
+          ? `${decl.description ? `${decl.description} ` : ""}У надписей кнопок нет «Показывать»: кнопка без слов не годится, пустое поле — формулировка шаблона.`
+          : decl.description
+            ? decl.description
+            : placeholder
+              ? "Пусто — печатается формулировка шаблона."
+              : "Шаблон не печатает эту надпись — задайте свою, если она нужна."
       }
       data-testid={`results-label-row-${decl.key}`}
     >
       <Stack gap={1}>
-        <Switch
+        {!decl.required && <Switch
           label="Показывать"
           aria-label={`Показывать надпись «${decl.label}»`}
           checked={on}
@@ -223,14 +242,14 @@ function LabelRow({
             onChange(text.trim() ? { on: true, text } : null);
           }}
           data-testid={`results-label-switch-${decl.key}`}
-        />
+        />}
         <Input
           size="m"
           fullWidth
           aria-label={decl.label}
           placeholder={placeholder}
           value={text}
-          disabled={readOnly || !on}
+          disabled={readOnly || (!on && !decl.required)}
           onChange={(e) => {
             const next = e.target.value;
             onChange(next.trim() ? { on: true, text: next } : null);

@@ -88,7 +88,7 @@ describe("IndicatorProfilePanel", () => {
     expect(screen.getByText("среднее 6,8 из 28 · 412 прохождений")).toBeTruthy();
     // The histogram replaces the bare average: intervals on the axis, shares over the bars.
     expect(screen.getByText("3–5")).toBeTruthy();
-    expect(screen.getByText(/^24\s%$/)).toBeTruthy();
+    expect(screen.getByText(/^24%$/)).toBeTruthy();
   });
 
   it("shows outcome shares with the count of outcomes, «Прочее» included in the legend", () => {

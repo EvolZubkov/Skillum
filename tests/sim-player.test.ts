@@ -12,6 +12,8 @@ import { mountPlayer, type MountedPlayer } from "@shared/sim/player";
 import { NO_SCENARIO_REASON, OLD_FORMAT_REASON } from "@shared/sim/upgrade";
 import type { Scenario, SimResult } from "@shared/sim/contract";
 import { exampleE1 } from "./helpers/sim-example";
+import { bakeOptimum } from "@shared/sim/grade";
+import { resolveSimScoring } from "@shared/sim/scoring";
 
 let mounted: MountedPlayer | null = null;
 let root: HTMLElement;
@@ -242,9 +244,9 @@ describe("элементы, шрифты, время", () => {
     expect(error().style.visibility).toBe("hidden");
   });
 
-  it("«Провал» при входе с задержкой: окно результата с ошибкой", () => {
+  it("«Провал» при входе с задержкой: окно проверки автора с ошибкой", () => {
     const onFinish = vi.fn();
-    mounted = mountPlayer(root, { scenario: exampleE1(), mediaUrl: (f) => f, onFinish });
+    mounted = mountPlayer(root, { scenario: exampleE1(), mediaUrl: (f) => f, onFinish, resultDialog: true });
     clickZone(mounted, "home-inbox");
     clickZone(mounted, "list-delete");
     clickZone(mounted, "delete-yes");
@@ -381,10 +383,159 @@ describe("тестовый прогон автора (PLAN_sim_e5_run.md, зад
     expect($(".tbsim__bar .tbsim__btn")!.hidden).toBe(true);
   });
 
-  it("без новых параметров окно итога на месте", () => {
-    mount(exampleE1());
+  it("П4в-1: по умолчанию окна итога нет — onClose идёт сразу за onFinish с тем же результатом", () => {
+    const calls: string[] = [];
+    const onFinish = vi.fn(() => calls.push("finish"));
+    const onClose = vi.fn(() => calls.push("close"));
+    mounted = mountPlayer(root, { scenario: exampleE1(), mediaUrl: (f) => f, onFinish, onClose });
     $(".tbsim__bar .tbsim__btn")!.click();
     [...root.querySelectorAll<HTMLButtonElement>(".tbsim__veil button")].find((b) => b.textContent === "Выйти")!.click();
-    expect($(".tbsim__veil h2")).not.toBeNull();
+    expect(calls).toEqual(["finish", "close"]);
+    expect(onClose.mock.calls[0][0]).toBe(onFinish.mock.calls[0][0]);
+    expect($(".tbsim__veil")).toBeNull();
+  });
+
+  it("проверка автора (resultDialog) — окно итога с «Закрыть»; onClose — по кнопке", () => {
+    const onClose = vi.fn();
+    mounted = mountPlayer(root, { scenario: exampleE1(), mediaUrl: (f) => f, resultDialog: true, onClose });
+    $(".tbsim__bar .tbsim__btn")!.click();
+    [...root.querySelectorAll<HTMLButtonElement>(".tbsim__veil button")].find((b) => b.textContent === "Выйти")!.click();
+    expect($(".tbsim__veil h2")!.textContent).toBe("Задание прервано");
+    expect([...root.querySelectorAll(".tbsim__kpi")].map((k) => k.firstChild?.textContent)).toEqual(["время", "ошибок", "подсказок"]);
+    expect(onClose).not.toHaveBeenCalled();
+    [...root.querySelectorAll<HTMLButtonElement>(".tbsim__veil button")].find((b) => b.textContent === "Закрыть")!.click();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("окна прогона без оценки (шаги П4 и П4б, эскизы 3.5–3.8)", () => {
+  /** A stored research file: no goal, so the run is never judged (П4б-2). */
+  const research = (limitSeconds?: number): Scenario => {
+    const { goal: _goal, ...rest } = exampleE1();
+    const s = { ...rest, kind: "research" } as Scenario;
+    if (limitSeconds) s.settings = { ...s.settings, limitSeconds };
+    return s;
+  };
+  const button = (text: string) => $$(".tbsim__bar .tbsim__btn").find((b) => b.textContent === text) as HTMLButtonElement | undefined;
+  const veilButton = (text: string) => [...root.querySelectorAll<HTMLButtonElement>(".tbsim__veil button")].find((b) => b.textContent === text)!;
+  const exitDialogText = () => {
+    button("Выйти досрочно")!.click();
+    return $(".tbsim__veil p")!.textContent;
+  };
+  const leave = () => veilButton("Выйти").click();
+  /** The author's check: the only place the result window is left (step П4в, П4в-1). */
+  const check = (s: Scenario) => {
+    mounted = mountPlayer(root, { scenario: s, mediaUrl: (f) => f, resultDialog: true });
+    return mounted;
+  };
+
+  it("«Выйти досрочно?» не говорит о засчитывании; итог досрочного выхода — тоже", () => {
+    check(research());
+    expect(exitDialogText()).toBe("Задание завершится без финала. Прогресс не сохранится.");
+    leave();
+    expect($(".tbsim__dialog p")!.textContent).toBe("Задание завершено без финала.");
+  });
+
+  it("«Время вышло» — «Задание завершено по времени.»", () => {
+    check(research(1));
+    vi.advanceTimersByTime(2000);
+    expect($(".tbsim__dialog h2")!.textContent).toBe("Время вышло");
+    expect($(".tbsim__dialog p")!.textContent).toBe("Задание завершено по времени.");
+  });
+
+  it("контрольный сценарий говорит о засчитывании, как раньше, и кнопки «Я закончил» у него нет", () => {
+    const s = exampleE1();
+    s.settings = { ...s.settings, limitSeconds: 1 };
+    check(s);
+    expect(button("Я закончил")).toBeUndefined();
+    expect(exitDialogText()).toBe("Задание будет засчитано как невыполненное. Прогресс не сохранится.");
+    leave();
+    expect($(".tbsim__dialog p")!.textContent).toBe("Задание засчитано как невыполненное.");
+    mounted!.destroy();
+    check(s);
+    vi.advanceTimersByTime(2000);
+    expect($(".tbsim__dialog p")!.textContent).toBe("Задание завершено по времени и засчитано как невыполненное.");
+  });
+
+  it("П4б-7: «Я закончил» спрашивает «Завершить задание?»; «Продолжить выполнение» и Esc возвращают к заданию", () => {
+    const onFinish = vi.fn();
+    const onClose = vi.fn();
+    mounted = mountPlayer(root, { scenario: research(), mediaUrl: (f) => f, onFinish, onClose });
+    const declare = button("Я закончил")!;
+    expect(declare.hidden).toBe(false);
+    declare.click();
+    expect($(".tbsim__veil h2")!.textContent).toBe("Завершить задание?");
+    expect($(".tbsim__veil p")!.textContent).toBe("Вернуться к заданию после этого будет нельзя.");
+    veilButton("Продолжить выполнение").click();
+    expect($(".tbsim__veil")).toBeNull();
+    declare.click();
+    $(".tbsim__veil")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect($(".tbsim__veil")).toBeNull();
+    expect(onFinish).not.toHaveBeenCalled();
+    declare.click();
+    veilButton("Завершить").click();
+    expect(onFinish).toHaveBeenCalledTimes(1);
+    expect(onFinish.mock.calls[0][0]).toMatchObject({ outcome: "declared", judged: false });
+    // П4в-1: no «Задание завершено» window in a test — the host goes on at once.
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect($(".tbsim__veil")).toBeNull();
+    expect(declare.hidden).toBe(true);
+  });
+
+  it("П4б: сценарий с целью, который тест использует как симуляцию, — прогон без суда и с «Я закончил»", () => {
+    const s = exampleE1();
+    mounted = mountPlayer(root, { scenario: s, mediaUrl: (f) => f, scoring: resolveSimScoring({ graded: false }, null, s.settings) });
+    expect(button("Я закончил")).toBeDefined();
+    expect(mounted.run!.result().judged).toBe(false);
+    mounted.destroy();
+    // The test grades it: judged, no «Я закончил».
+    mounted = mountPlayer(root, { scenario: s, mediaUrl: (f) => f, scoring: resolveSimScoring({ graded: true }, null, s.settings) });
+    expect(button("Я закончил")).toBeUndefined();
+    expect(mounted.run!.result().judged).toBe(true);
+  });
+
+  it("автор выключил «Я закончил» — кнопки нет и у сценария без цели", () => {
+    mount({ ...research(), settings: { finishButton: false } } as Scenario);
+    expect(button("Я закончил")).toBeUndefined();
+  });
+});
+
+describe("оценка прогона в тесте (шаг П4)", () => {
+  const exit = () => {
+    $(".tbsim__bar .tbsim__btn")!.click();
+    [...root.querySelectorAll<HTMLButtonElement>(".tbsim__veil button")].find((b) => b.textContent === "Выйти")!.click();
+  };
+  const axes = (s: Scenario) => resolveSimScoring({ model: "axes" }, null, s.settings);
+
+  it("с оценкой теста результат оценивается до onFinish: маршрут, оптимум, оси", () => {
+    const s = exampleE1();
+    const onFinish = vi.fn();
+    mounted = mountPlayer(root, { scenario: s, mediaUrl: (f) => f, onFinish, scoring: axes(s), optimum: bakeOptimum(s) });
+    exit();
+    const result = onFinish.mock.calls[0][0] as SimResult;
+    expect(result).toMatchObject({ outcome: "exited", route: null, optimum: 9.5, axes: { result: 0 } });
+  });
+
+  it("П4в-1: по осям окна «Оценка задания» нет — оценка уходит хосту в onFinish", () => {
+    const s = exampleE1();
+    const onFinish = vi.fn();
+    mounted = mountPlayer(root, { scenario: s, mediaUrl: (f) => f, onFinish, scoring: axes(s), optimum: bakeOptimum(s) });
+    exit();
+    expect($(".tbsim__veil")).toBeNull();
+    expect(root.querySelector("table")).toBeNull();
+    expect((onFinish.mock.calls[0][0] as SimResult).axes).toBeDefined();
+  });
+
+  it("штрафами и без оценки — автору результат движка как есть", () => {
+    const s = exampleE1();
+    const onFinish = vi.fn();
+    mounted = mountPlayer(root, { scenario: s, mediaUrl: (f) => f, onFinish, scoring: resolveSimScoring(null, null) });
+    exit();
+    expect((onFinish.mock.calls[0][0] as SimResult).axes).toBeUndefined();
+    mounted.destroy();
+    const raw = vi.fn();
+    mounted = mountPlayer(root, { scenario: s, mediaUrl: (f) => f, onFinish: raw });
+    exit();
+    expect("optimum" in (raw.mock.calls[0][0] as object)).toBe(false);
   });
 });

@@ -20,6 +20,7 @@ import type * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { CONTRACT_VERSION, SCENARIO_FORMAT } from "@shared/sim/contract";
 import { ScoringSection } from "../scoring-section";
 import type { TestEditorModel, EditorSection } from "../../test-editor.types";
 import type { QuestionScoringOverride } from "../../scoring-api";
@@ -357,7 +358,7 @@ describe("<ScoringSection />", () => {
   describe("вопрос-сценарий в обычном разделе", () => {
     const simQuestion = {
       id: "q-sim", topicId: "top-1", type: "simulation", prompt: "Внесите запись",
-      dataJson: { scenario: {} }, correctJson: null,
+      dataJson: { scenario: {} } as Record<string, unknown>, correctJson: null,
       points: 1, difficulty: null, scoringJson: null, contentHash: "h-sim", tags: [],
     };
     beforeEach(() => {
@@ -373,7 +374,7 @@ describe("<ScoringSection />", () => {
       renderWithClient(<ScoringSection model={model} testId="test-1" updateModel={updateModel} />);
       const row = await screen.findByTestId("scoring-row-q-sim");
       expect(row).toHaveTextContent("Штрафы");
-      expect(screen.getByText("Штрафы сценариев по умолчанию")).toBeInTheDocument();
+      expect(screen.getByText("Оценка сценариев по умолчанию")).toBeInTheDocument();
 
       fireEvent.change(screen.getByTestId("scoring-sim-miss"), { target: { value: "10" } });
       expect(runUpdater(updateModel, model).scoring.simDefaults?.penalties?.miss).toBe(0.1);
@@ -386,12 +387,82 @@ describe("<ScoringSection />", () => {
       expect(await screen.findByTestId("qscoring-sim-miss")).toBeInTheDocument();
     });
 
+    it("П4, эскиз 4.4: тест по осям — строка «По осям», оси, порог, штрафы точности без промаха", async () => {
+      const model = baseModel({
+        sections: [buildSection()],
+        scoring: { defaultQuestionPoints: null, questionOverrides: [], simDefaults: { model: "axes" } },
+      });
+      const updateModel = vi.fn();
+      renderWithClient(<ScoringSection model={model} testId="test-1" updateModel={updateModel} />);
+      expect(await screen.findByTestId("scoring-row-q-sim")).toHaveTextContent("По осям");
+      expect(screen.queryByTestId("scoring-sim-miss")).toBeNull();
+      expect(screen.queryByTestId("scoring-sim-detour")).toBeNull();
+      expect(screen.getByTestId("scoring-sim-trap")).toBeInTheDocument();
+
+      fireEvent.change(screen.getByTestId("sim-threshold-test"), { target: { value: "70" } });
+      expect(runUpdater(updateModel, model).scoring.simDefaults).toEqual({ model: "axes", minEfficiency: 0.7 });
+      fireEvent.click(screen.getByText("Штрафами"));
+      expect(runUpdater(updateModel, model).scoring.simDefaults?.model).toBe("penalties");
+    });
+
+    it("П4-21: с выключенной эффективностью порог теста недоступен", async () => {
+      const model = baseModel({
+        sections: [buildSection()],
+        scoring: { defaultQuestionPoints: null, questionOverrides: [], simDefaults: { model: "axes", axes: { efficiency: false }, minEfficiency: 0.7 } },
+      });
+      renderWithClient(<ScoringSection model={model} testId="test-1" updateModel={() => {}} />);
+      await screen.findByTestId("scoring-row-q-sim");
+      expect(screen.getByTestId("sim-threshold-test")).toBeDisabled();
+      expect(screen.getByText("Порог не применяется: эффективность пути не учитывается.")).toBeInTheDocument();
+    });
+
+    it("П4-18, П4б: сценарий без цели — балл «—», «Не оценивается»", async () => {
+      simQuestion.dataJson = { scenario: { format: SCENARIO_FORMAT, version: CONTRACT_VERSION } };
+      try {
+        const model = baseModel({ sections: [buildSection()] });
+        renderWithClient(<ScoringSection model={model} testId="test-1" updateModel={() => {}} />);
+        const row = await screen.findByTestId("scoring-row-q-sim");
+        expect(row).toHaveTextContent("Не оценивается");
+        expect(row).toHaveTextContent("—");
+      } finally {
+        simQuestion.dataJson = { scenario: {} };
+      }
+    });
+
+    it("П4б, эскиз 4.11: тест «Использовать как симуляцию» — строка «Как симуляция», балл «—»", async () => {
+      const model = baseModel({
+        sections: [buildSection()],
+        scoring: { defaultQuestionPoints: null, questionOverrides: [], simDefaults: { model: "axes", graded: false } },
+      });
+      renderWithClient(<ScoringSection model={model} testId="test-1" updateModel={() => {}} />);
+      const row = await screen.findByTestId("scoring-row-q-sim");
+      expect(row).toHaveTextContent("Как симуляция");
+      expect(row).toHaveTextContent("—");
+      // Модель и прочие настройки остаются видимыми: вопрос может вернуть себе «Оценивать».
+      expect(screen.getByTestId("sim-threshold-test")).toBeInTheDocument();
+    });
+
+    it("П4б, эскиз 4.4: «Прогон сценария» первым в блоке теста, переключение пишет graded", async () => {
+      const model = baseModel({
+        sections: [buildSection()],
+        scoring: { defaultQuestionPoints: null, questionOverrides: [], simDefaults: { model: "axes" } },
+      });
+      const updateModel = vi.fn();
+      renderWithClient(<ScoringSection model={model} testId="test-1" updateModel={updateModel} />);
+      await screen.findByTestId("scoring-row-q-sim");
+      const graded = screen.getByTestId("sim-graded-switch");
+      const modelSwitch = screen.getByText("Штрафами");
+      expect(graded.compareDocumentPosition(modelSwitch) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      fireEvent.click(screen.getByText("Использовать как симуляцию"));
+      expect(runUpdater(updateModel, model).scoring.simDefaults).toEqual({ model: "axes", graded: false });
+    });
+
     it("адаптивный тест сценарий не выдаёт — в оценке его нет, блока штрафов тоже", async () => {
       const model = baseModel({ mode: "adaptive", sections: [buildSection()] });
       renderWithClient(<ScoringSection model={model} testId="test-1" updateModel={() => {}} />);
       expect(await screen.findByTestId("scoring-row-q1")).toBeInTheDocument();
       expect(screen.queryByTestId("scoring-row-q-sim")).toBeNull();
-      expect(screen.queryByText("Штрафы сценариев по умолчанию")).toBeNull();
+      expect(screen.queryByText("Оценка сценариев по умолчанию")).toBeNull();
     });
   });
 
@@ -399,6 +470,6 @@ describe("<ScoringSection />", () => {
     const model = baseModel({ sections: [buildSection()] });
     renderWithClient(<ScoringSection model={model} testId="test-1" updateModel={() => {}} />);
     expect(await screen.findByTestId("scoring-row-q1")).toBeInTheDocument();
-    expect(screen.queryByText("Штрафы сценариев по умолчанию")).toBeNull();
+    expect(screen.queryByText("Оценка сценариев по умолчанию")).toBeNull();
   });
 });
