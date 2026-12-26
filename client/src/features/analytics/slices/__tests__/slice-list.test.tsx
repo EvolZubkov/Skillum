@@ -4,7 +4,7 @@
  *
  * Список показывает ФАКТЫ: объёмы, долю сдавших, средний результат. Отклонений от невидимой на
  * экране величины в нём нет — из-за них понятие «база» из продукта и убрали. Ниже порога
- * наблюдений процент не печатается вовсе: «33 % сдали» на трёх прохождениях — шум, по которому
+ * наблюдений процент не печатается вовсе: «33% сдали» на трёх прохождениях — шум, по которому
  * принимают решения о людях.
  */
 import { render, screen, waitFor, within } from "@testing-library/react";
@@ -68,8 +68,8 @@ describe("SliceList", () => {
     render(<SliceList testId="test1" axis="group" />);
 
     expect(await screen.findByText("Отдел продаж")).toBeTruthy();
-    expect(screen.getByText("75 %")).toBeTruthy();
-    expect(screen.getByText("72 %")).toBeTruthy();
+    expect(screen.getByText("75%")).toBeTruthy();
+    expect(screen.getByText("72%")).toBeTruthy();
     expect(screen.getByText("12")).toBeTruthy();
     expect(screen.getByText("14")).toBeTruthy();
   });
@@ -93,7 +93,7 @@ describe("SliceList", () => {
     expect(screen.getByText(/^Слабейшая/)).toBeTruthy();
     expect(screen.getByText("18")).toBeTruthy();
     expect(screen.getByText("Право")).toBeTruthy();
-    expect(screen.getByText("средний результат 46 %")).toBeTruthy();
+    expect(screen.getByText("средний результат 46%")).toBeTruthy();
     // Строка без обеих величин: два прочерка, а не «0» и не пустая ячейка.
     expect(screen.getAllByText("—").length).toBe(2);
   });
@@ -126,7 +126,7 @@ describe("SliceList", () => {
     expect((await screen.findAllByText(/мало данных/i)).length).toBeGreaterThan(0);
     // Объём виден: он и есть то, что читатель должен увидеть вместо процента.
     expect(screen.getAllByText("3").length).toBeGreaterThan(0);
-    expect(screen.queryByText("33 %")).toBeNull();
+    expect(screen.queryByText("33%")).toBeNull();
   });
 
   it("не показывает отклонений: сравнивать здесь не с чем", async () => {
@@ -213,7 +213,7 @@ describe("SliceList — разворот строки по темам (FR-06e)",
     await userEvent.click(screen.getByRole("button", { name: "Развернуть" }));
 
     await waitFor(() => expect(screen.getByText("Бюджет")).toBeTruthy());
-    expect(screen.getByText("64 %")).toBeTruthy();
+    expect(screen.getByText("64%")).toBeTruthy();
     // То же число, что в сравнении и на «Обзоре»: средний результат темы, а не доля верных ответов.
     expect(screen.queryByText(/Доля верных/)).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(2);

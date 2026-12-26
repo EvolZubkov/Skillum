@@ -25,9 +25,9 @@ describe("UnitsCard", () => {
     }} />);
     expect(screen.getByText("Пары")).toBeTruthy();
     expect(screen.getByText("верно: 75 лет")).toBeTruthy();
-    expect(screen.getByText(termOrText("50 лет — 21 %"))).toBeTruthy();
-    expect(screen.getByText(termOrText("38 %"))).toBeTruthy();
-    expect(screen.getByText("193 (64 %)")).toBeTruthy();
+    expect(screen.getByText(termOrText("50 лет — 21%"))).toBeTruthy();
+    expect(screen.getByText(termOrText("38%"))).toBeTruthy();
+    expect(screen.getByText("193 (64%)")).toBeTruthy();
     expect(screen.getByText("Сколько раз каждую пару сопоставили верно · 302 ответа")).toBeTruthy();
   });
 
@@ -47,7 +47,7 @@ describe("SpreadCard", () => {
       answered: 286, options: [{ label: "декларация", count: 132, share: 46, correct: true }, { label: "уведомление", count: 51, share: 18, correct: false }],
     }} />);
     expect(screen.getByText("Что писали")).toBeTruthy();
-    expect(screen.getByText("132 (46 %)")).toBeTruthy();
+    expect(screen.getByText("132 (46%)")).toBeTruthy();
     expect(screen.getByText("засчитано")).toBeTruthy();
     expect(screen.getByText("не засчитано")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Выгрузить ответы в Excel/ })).toBeTruthy();
@@ -63,7 +63,7 @@ describe("SpreadCard", () => {
 describe("SpreadCard — распределение баллов", () => {
   it("число — баллы, отданные утверждению", () => {
     render(<SpreadCard questionType="allocation" testId="t1" questionId="q1" spread={{ answered: 209, options: [{ label: "Задачи", count: 711, share: 34 }] }} />);
-    expect(screen.getByText("711 б. (34 %)")).toBeTruthy();
+    expect(screen.getByText("711 б. (34%)")).toBeTruthy();
     expect(screen.getByText("Сколько баллов отдали каждому утверждению и какая это доля от всех розданных · 209 ответов")).toBeTruthy();
   });
 });

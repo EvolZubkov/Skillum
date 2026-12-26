@@ -74,9 +74,9 @@ describe("страница сценария: сводка (П6, задача 2)"
   it("восемь плиток: эффективность и потерянность с подписями эскиза", () => {
     setup({ [BASE]: view() });
     expect(screen.getByText("0,84")).toBeTruthy();
-    expect(screen.getByText("по 155 прогонам, дошедшим до финала · ниже порога 0,5 — 4 %")).toBeTruthy();
+    expect(screen.getByText("по 155 прогонам, дошедшим до финала · ниже порога 0,5 — 4%")).toBeTruthy();
     expect(screen.getByText("0,12")).toBeTruthy();
-    expect(screen.getByText("по 184 прогонам с протоколом · больше 0,4 — у 11 %")).toBeTruthy();
+    expect(screen.getByText("по 184 прогонам с протоколом · больше 0,4 — у 11%")).toBeTruthy();
   });
 
   it("медиана на меньшем пороге прогонов — «мало данных»", () => {
@@ -101,9 +101,9 @@ describe("страница сценария: сводка (П6, задача 2)"
   it("отвлечения и вставки — по следу, с подробностями; без следа блока нет", () => {
     const { unmount } = setup({ [BASE]: view() });
     expect(screen.getByText("По следу 142 прогонов из 214 · у прогонов без следа не известно")).toBeTruthy();
-    expect(screen.getByText("медиана 0:41 · дольше минуты — у 3 %")).toBeTruthy();
+    expect(screen.getByText("медиана 0:41 · дольше минуты — у 3%")).toBeTruthy();
     expect(screen.getByText("медиана 0:06 · все вернулись")).toBeTruthy();
-    expect(screen.getByText("в «Тема» — 5 %, в «Рег. номер» — 1 %")).toBeTruthy();
+    expect(screen.getByText("в «Тема» — 5%, в «Рег. номер» — 1%")).toBeTruthy();
     expect(screen.getByText("вставляли в «Рег. номер» и «Тема»; само по себе не нарушение")).toBeTruthy();
     unmount();
     // «Прогоны с отвлечениями» — вкладка «Прогоны» сразу с фильтром, одним шагом истории.

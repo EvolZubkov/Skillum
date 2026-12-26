@@ -291,7 +291,7 @@ describe("SliceCompare — «Итоги прохождения»", () => {
 
     const totals = await card("Итоги прохождения");
     expect(cells(totals, "Участников с результатом")).toEqual(["42", "6", "0"]);
-    expect(cells(totals, "Успешно прошли")).toEqual(["40 из 42 (95,2 %)", "6 из 6", "—"]);
+    expect(cells(totals, "Успешно прошли")).toEqual(["40 из 42 (95,2%)", "6 из 6", "—"]);
   });
 
   it("has no line of those who passed without a pass criterion", async () => {

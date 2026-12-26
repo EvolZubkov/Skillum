@@ -104,9 +104,9 @@ describe("вкладка «Карта» (П6, задача 4)", () => {
     setup({ [MAP]: mapView() });
     expect(screen.getByText("Что делали участники на сцене · по следу 142 прогонов из 214")).toBeTruthy();
     expect(screen.getByText("+ «Ошибка сохранения»")).toBeTruthy();
-    expect(screen.getByText("кликов на сцене 1 214 · по зонам и полям 86 %, мимо 14 % · серий кликов в одну точку — 23")).toBeTruthy();
+    expect(screen.getByText("кликов на сцене 1 214 · по зонам и полям 86%, мимо 14% · серий кликов в одну точку — 23")).toBeTruthy();
     expect(screen.getByText("серия · 14 прогонов")).toBeTruthy();
-    expect(screen.getAllByText("Поле «Рег. номер» · 412 кликов в 134 прогонах · 98 % прогонов этой сцены").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Поле «Рег. номер» · 412 кликов в 134 прогонах · 98% прогонов этой сцены").length).toBeGreaterThan(0);
   });
 
   it("прочитано меньше, чем записано, — подпись говорит «по 500 последним»", () => {
@@ -118,7 +118,7 @@ describe("вкладка «Карта» (П6, задача 4)", () => {
     const memory = setup({ [MAP]: mapView(), [`${MAP}?state=d%7Cform%7Cbg%2Csave-error`]: mapView() });
     layer("Движение");
     expect(memory.history.at(-1)).toBe("/q?simTab=map&mapLayer=move");
-    expect(screen.getByText("указатель провёл на сцене 0:46, медиана · 31 % времени — над полем «Тема»")).toBeTruthy();
+    expect(screen.getByText("указатель провёл на сцене 0:46, медиана · 31% времени — над полем «Тема»")).toBeTruthy();
     fireEvent.click(screen.getByText("+ «Ошибка сохранения»"));
     expect(memory.history.at(-1)).toContain("mapState=d%7Cform%7Cbg%2Csave-error");
   });
@@ -129,16 +129,16 @@ describe("вкладка «Карта» (П6, задача 4)", () => {
     expect(screen.getByText("Цвет поля — доля прогонов, в которых поле осталось с неверным значением, %")).toBeTruthy();
     expect(screen.getByText("20 и больше")).toBeTruthy();
     expect(screen.getByText("«BX-1183»")).toBeTruthy();
-    expect(screen.getByText("набор 58 % · вставка 42 %")).toBeTruthy();
+    expect(screen.getByText("набор 58% · вставка 42%")).toBeTruthy();
     expect(screen.getByText("не проверяется")).toBeTruthy();
   });
 
   it("«Навигация»: итог, переходы с пометкой шага Tab впустую, порядок обхода и расхождение", () => {
     setup({ [MAP]: mapView() }, "/q?simTab=map&mapLayer=nav");
-    expect(screen.getByText("переходов на сцене 1 041 · клавиатурой 44 %")).toBeTruthy();
+    expect(screen.getByText("переходов на сцене 1 041 · клавиатурой 44%")).toBeTruthy();
     expect(screen.getByText("поле заполнено заранее: шаг Tab впустую")).toBeTruthy();
     expect(screen.getByText("Порядок обхода")).toBeTruthy();
-    expect(screen.getByText(/^Расхождение: «Дата поступления» стоит в порядке фокуса сцены, но заполнено заранее: 38 % проходят его Tab-ом впустую, 41 % обходят его указателем/)).toBeTruthy();
+    expect(screen.getByText(/^Расхождение: «Дата поступления» стоит в порядке фокуса сцены, но заполнено заранее: 38% проходят его Tab-ом впустую, 41% обходят его указателем/)).toBeTruthy();
   });
 
   it("«Навигация» с траекториями: выбор прогонов и исхода", () => {
@@ -176,7 +176,7 @@ describe("вкладка «Карта» (П6, задача 4)", () => {
     expect(screen.getByText("Что набирали и вставляли · по следу 142 прогонов из 214 · на сцене консоль")).toBeTruthy();
     expect(screen.getByText("Консоль администратора · ввод — в таблицах ниже")).toBeTruthy();
     expect(screen.getByText("чаще всего — «journalctl -n все»")).toBeTruthy();
-    expect(screen.getByText("14 порядков, каждый реже 5 %")).toBeTruthy();
+    expect(screen.getByText("14 порядков, каждый реже 5%")).toBeTruthy();
   });
 
   it("прокручиваемая сцена: развёртка с отметками и свёрнутым хвостом", () => {
@@ -189,10 +189,10 @@ describe("вкладка «Карта» (П6, задача 4)", () => {
     };
     setup({ [MAP]: mapView({ detail: detail({ scroll: [pano] }) }) });
     expect(screen.getByText("Развёртка «Строки справочника»")).toBeTruthy();
-    expect(screen.getByText("до «ООО «Ромашка»» — 75 %")).toBeTruthy();
+    expect(screen.getByText("до «ООО «Ромашка»» — 75%")).toBeTruthy();
     expect(screen.getByText("Ниже не докручивал никто")).toBeTruthy();
     expect(screen.getByText("ещё 4 строки")).toBeTruthy();
-    expect(screen.getByText(/^кликов в области 486 · по «ООО «Ромашка»» 81 % · прокручивали колесом 71 %, полосой 18 %, клавишами 11 %$/)).toBeTruthy();
+    expect(screen.getByText(/^кликов в области 486 · по «ООО «Ромашка»» 81% · прокручивали колесом 71%, полосой 18%, клавишами 11%$/)).toBeTruthy();
   });
 
   it("следа нет — пустое состояние с источниками и переход на «Промахи»", () => {

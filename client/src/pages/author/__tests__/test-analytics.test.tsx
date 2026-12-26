@@ -42,7 +42,7 @@ const baseSummary = () => ({
   avgPercent: 72.5, avgDuration: 615, medianDuration: 540, passRate: 60, avgScore: 14, maxScore: 20,
 });
 
-/** Result of a topic: passages, mean percent and the share of those who reached 70 %. */
+/** Result of a topic: passages, mean percent and the share of those who reached 70%. */
 const topicSlice = (inSample: number, mean: number, passedShare: number | null) => {
   const spread = {
     n: inSample, min: 0, q1: mean - 10, median: mean, mean, q3: mean + 10, max: 100,
@@ -255,8 +255,8 @@ describe("<TestAnalyticsPage />", () => {
     ]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
-    expect(screen.getByText("60 %")).toBeInTheDocument();
-    expect(screen.getByText("73 %")).toBeInTheDocument();
+    expect(screen.getByText("60%")).toBeInTheDocument();
+    expect(screen.getByText("73%")).toBeInTheDocument();
     expect(screen.getByText("9:00")).toBeInTheDocument();
   });
 
@@ -377,7 +377,7 @@ describe("<TestAnalyticsPage />", () => {
     expect(screen.getByText("Трудность")).toBeInTheDocument();
     // Э4б: экспозиция — в наборе колонок «Показы и пропуски».
     fireEvent.click(screen.getByRole("button", { name: "Показы и пропуски" }));
-    expect(await screen.findByText("80 %")).toBeInTheDocument();
+    expect(await screen.findByText("80%")).toBeInTheDocument();
     // Неизвестный состав выдачи и окно экспозиции сервер называет один раз на таблицу.
     expect(screen.getByText(/^не меньше 12$/)).toBeInTheDocument();
     expect(screen.getByText(/за 6 месяцев, от фильтра не зависят/)).toBeInTheDocument();

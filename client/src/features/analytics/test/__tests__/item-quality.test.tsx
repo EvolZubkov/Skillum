@@ -221,7 +221,7 @@ describe("ItemQualityPanel", () => {
 
     // Знаменатель — участники с ПОЛНЫМ набором, по которым считалась надёжность, а не вся
     // выборка: при неравномерной выдаче это разные числа, и смешивать их в одной фразе нельзя.
-    expect(screen.getByText(termOrText(/Внутри интервала 37 участников \(8 %\)\./))).toBeTruthy();
+    expect(screen.getByText(termOrText(/Внутри интервала 37 участников \(8%\)\./))).toBeTruthy();
   });
 
   // План сверки 5.3, эскиз prd66-item-quality (состояние quality).
@@ -235,7 +235,7 @@ describe("ItemQualityPanel", () => {
     })} />);
 
     expect(screen.getByText(
-      "Порог 70 %, интервал 65,8 — 74,2 %. Внутри интервала 38 участников (8 %). Для альфы 0,90 нужно 62 вопроса вместо 42.",
+      "Порог 70%, интервал 65,8 — 74,2%. Внутри интервала 38 участников (8%). Для альфы 0,90 нужно 62 вопроса вместо 42.",
     )).toBeTruthy();
   });
 
@@ -295,7 +295,7 @@ describe("ItemQualityPanel", () => {
     // задание видел, и чем больше невыданных, тем меньше выборка под числом.
     render(<ItemQualityPanel view={view({ items: [row({ questionId: "q1", missingShare: 0.31 })] })} />);
 
-    expect(screen.getByText(termOrText(/не выдано 31 %/))).toBeTruthy();
+    expect(screen.getByText(termOrText(/не выдано 31%/))).toBeTruthy();
   });
 
   it("задание, выданное всем, доли не печатает — ноль там не о чем говорить", () => {
@@ -376,7 +376,7 @@ describe("ItemQualityPanel", () => {
     // своими словами.
     render(<ItemQualityPanel view={view({ bias: { unevenDelivery: false, importShare: 0.4 } })} />);
 
-    expect(screen.getByText(termOrText(/доля наблюдений пришла из импорта \(40 %\)/))).toBeTruthy();
+    expect(screen.getByText(termOrText(/доля наблюдений пришла из импорта \(40%\)/))).toBeTruthy();
   });
 
   it("у теста, где все задания измерительные, вкладка показывает только шкалы (FR-52)", () => {
@@ -427,7 +427,7 @@ describe("ItemQualityPanel — эвристики «Требуют ревизи�
     />);
 
     expect(screen.getByText(termOrText("Заезжено и трудно"))).toBeTruthy();
-    expect(screen.getByText(termOrText("82 % показов, 41 % верных"))).toBeTruthy();
+    expect(screen.getByText(termOrText("82% показов, 41% верных"))).toBeTruthy();
   });
 
   it("«Слишком быстрые ответы» — с медианой времени и долей верных", () => {
@@ -437,7 +437,7 @@ describe("ItemQualityPanel — эвристики «Требуют ревизи�
     />);
 
     expect(screen.getByText(termOrText("Слишком быстрые ответы"))).toBeTruthy();
-    expect(screen.getByText(termOrText("медиана 4 с при 30 % верных"))).toBeTruthy();
+    expect(screen.getByText(termOrText("медиана 4 с при 30% верных"))).toBeTruthy();
   });
 
   it("порядок: отрицательная дискриминация, эвристика, прочие признаки", () => {
@@ -702,7 +702,7 @@ describe("ItemQualityPanel — надёжность при неоднородн�
     })} />);
 
     // Доля — от участников с вариантом той же длины (300), а не от всей выборки.
-    expect(screen.getByText(termOrText(/Внутри интервала 129 участников \(43 %\)\./))).toBeTruthy();
+    expect(screen.getByText(termOrText(/Внутри интервала 129 участников \(43%\)\./))).toBeTruthy();
     expect(screen.queryByText(termOrText(/с полным набором/))).toBeNull();
   });
 
