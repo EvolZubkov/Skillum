@@ -48,6 +48,13 @@ export const DOC_DOWNLOADS: readonly DocDownload[] = [
     capability: "tests.read",
   },
   {
+    id: "sim-scenario",
+    file: "sim-scenario-guide.pdf",
+    filename: "Как создать сценарий в информационной системе.pdf",
+    label: "Как создать сценарий в информационной системе",
+    capability: "tests.read",
+  },
+  {
     id: "sim-recorder",
     file: "sim-recorder-guide.pdf",
     filename: "Как записать проход задания для сценария.pdf",

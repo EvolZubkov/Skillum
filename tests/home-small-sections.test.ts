@@ -187,6 +187,7 @@ describe("buildMaterials", () => {
 
     expect(result.docs.map((d) => d.id)).toEqual([
       "test-authoring",
+      "sim-scenario",
       "sim-recorder",
       "import-workbook",
       "template-development",
@@ -200,7 +201,7 @@ describe("buildMaterials", () => {
 
     // An author holds tests.read and questions.importExport but not
     // adminTemplates.manage, so the two template documents are withheld.
-    expect(result.docs.map((d) => d.id)).toEqual(["test-authoring", "sim-recorder", "import-workbook"]);
+    expect(result.docs.map((d) => d.id)).toEqual(["test-authoring", "sim-scenario", "sim-recorder", "import-workbook"]);
   });
 
   it("never touches the template registry — the block lists documents only", async () => {

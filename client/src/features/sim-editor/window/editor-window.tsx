@@ -2758,7 +2758,7 @@ export function EditorWindow({ questionId, view: draft }: EditorWindowProps) {
       case "prevProblem": goProblem(stepProblem(issues, problem, -1)); break;
       case "keysHelp": setKeysOpen(true); break;
       case "recorderHelp": setRecorderOpen(true); break;
-      case "authorGuide": window.open("/api/docs/test-authoring", "_blank", "noopener"); break;
+      case "authorGuide": window.open("/api/docs/sim-scenario", "_blank", "noopener"); break;
       case "scenarioProps": dispatch({ type: "select", where: { kind: "scenario" } }); break;
       case "contextMenu": {
         const inTree = !!document.activeElement?.closest(".tb-simed-left");

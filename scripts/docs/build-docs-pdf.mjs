@@ -52,6 +52,11 @@ const DOCS = [
     title: "Как создать тест. Руководство автора",
   },
   {
+    src: path.join(REPO_ROOT, "docs", "guides", "sim-scenario-guide.md"),
+    out: path.join(OUT_DIR, "sim-scenario-guide.pdf"),
+    title: "Как создать сценарий в информационной системе. Руководство автора",
+  },
+  {
     src: path.join(REPO_ROOT, "docs", "guides", "sim-recorder-guide.md"),
     out: path.join(OUT_DIR, "sim-recorder-guide.pdf"),
     title: "Как записать проход задания для сценария",
