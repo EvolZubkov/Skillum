@@ -2,7 +2,7 @@ import type { Request } from "express";
 import { readableTestScope } from "../../services/test-access";
 import { storage } from "../../storage";
 import { resolveOverallRule, nothingToGrade, hasPronouncedVerdict } from "@shared/scoring/pass-rule";
-import { isMeasurementOnly, isTextEntry, hasBlanks, isOpenText } from "@shared/questions/question-type";
+import { isMeasurementOnly, isTextEntry, hasBlanks, isOpenText, isSimulation } from "@shared/questions/question-type";
 import { describeRuleSet } from "@shared/answer-check/describe";
 import type { AnswerRuleSet } from "@shared/answer-check";
 import {
@@ -13,6 +13,7 @@ import {
 } from "@shared/scales/interpretation";
 import type { AttemptResult } from "@shared/schema";
 import { indicatorValuesOf, matchOutcome } from "../../services/analytics/indicator-values";
+import { OUTCOME_LABEL, readSimRun } from "../../services/analytics/simulation-stats";
 // Разбор строки прохождения переехал в слой наблюдений (PRD-56 FR-33): сервис не может
 // зависеть от маршрутов, а эти помощники нужны обоим. Реэкспорт оставлен, чтобы места
 // чтения не переписывались ради переезда.
@@ -370,6 +371,7 @@ export function formatQuestionType(type: string): string {
     short: "Короткий ответ",
     blanks: "Пропуски",
     long: "Развёрнутый ответ",
+    simulation: "Сценарий",
   };
   return types[type] || type;
 }
@@ -381,6 +383,8 @@ export function formatQuestionType(type: string): string {
  *   полей живёт в наборах правил, а не в содержимом (PRD-57 FR-24c).
  */
 export function formatAllOptions(type: string, dataJson: any, correctJson?: unknown): string {
+  // A scenario has no options: without this branch the column printed the JSON of its whole content.
+  if (isSimulation(type)) return NOT_APPLICABLE;
   // PRD-57: у текстовых типов вариантов не существует, и печатать здесь нечего, кроме
   // того, чем ограничено поле. Прочерк, а не пустая ячейка: пусто читается как «не
   // заполнено», прочерк — как «неприменимо».
@@ -436,6 +440,8 @@ export function formatAllOptions(type: string, dataJson: any, correctJson?: unkn
  * Форматирует правильный ответ
  */
 export function formatCorrectAnswerText(type: string, dataJson: any, correctJson: any): string {
+  // A scenario has no reference answer: it is judged by its goal, and `correct_json` is an empty object.
+  if (isSimulation(type)) return NOT_APPLICABLE;
   if (!correctJson) return "";
 
   // PRD-26 FR-08 / PRD-44 FR-09: у измерительного вопроса эталона НЕ СУЩЕСТВУЕТ.
@@ -490,10 +496,29 @@ export function formatCorrectAnswerText(type: string, dataJson: any, correctJson
 }
 
 /**
+ * A scenario run in words: the outcome as the analytics page names it, the time, the misses and the hints.
+ *
+ * @param answer the stored answer: a run result, its compact cell or the steps of an LMS export (they carry no time)
+ * @returns the text; a dash when the answer is not a run
+ */
+function formatSimulationRun(answer: unknown): string {
+  const run = readSimRun(answer);
+  if (!run) return NOT_APPLICABLE;
+  const parts = [OUTCOME_LABEL[run.outcome]];
+  if (run.durationMs !== null) {
+    const seconds = Math.round(run.durationMs / 1000);
+    parts.push(`время ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`);
+  }
+  parts.push(`промахов ${run.counts.misses}`, `подсказок ${run.counts.hints}`);
+  return parts.join("; ");
+}
+
+/**
  * Форматирует ответ пользователя
  */
 export function formatUserAnswerText(type: string, dataJson: any, userAnswer: unknown): string {
   if (userAnswer === null || userAnswer === undefined) return "(нет ответа)";
+  if (isSimulation(type)) return formatSimulationRun(userAnswer);
 
   // PRD-57: написанный ответ печатается ровно так, как его набрали. У задания с
   // пропусками ответ — карта «поле → написанное»: без имён это был бы `[object Object]`,

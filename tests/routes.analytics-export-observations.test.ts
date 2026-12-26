@@ -134,3 +134,46 @@ describe("POST /api/export/excel — сводка книги одного тес
     expect(await summaryValue(res.body, "Процент прохождения")).toBe("50%");
   });
 });
+
+describe("POST /api/export/excel — a scenario in words", () => {
+  it("prints the type, the run and dashes on the sheets «Ответы» and «Статистика вопросов»", async () => {
+    storageMock.getAllAttempts.mockResolvedValue([]);
+    storageMock.getAllScormAttempts.mockResolvedValue([{
+      id: "lms-1", testId: "test1", packageId: null, origin: "telemetry",
+      userId: null, participantKey: null, groupId: null, lmsUserName: null,
+      startedAt: new Date("2026-12-26T09:00:00Z"), finishedAt: new Date("2026-12-26T09:01:00Z"),
+      resultPercent: 75, resultPassed: true, maxPoints: 1, totalPoints: 0.75,
+    }]);
+    storageMock.getQuestionsByIds.mockResolvedValue([{
+      id: "q1", topicId: "t1", type: "simulation", prompt: "Зарегистрируйте письмо", difficulty: null, tags: null,
+      dataJson: { scenario: { goal: { checks: [{}] }, scenes: [] } }, correctJson: {},
+    }]);
+    storageMock.selectAnswersForTest.mockResolvedValue([{
+      questionId: "q1", attemptId: "lms-1", result: "incorrect", latencyMs: null, points: 0.75, maxPoints: 1,
+      userAnswer: { outcome: "success", durationMs: 2400, counts: { misses: 1, hints: 0 } }, origin: "telemetry",
+    }]);
+
+    const res = await request(makeApp())
+      .post("/api/export/excel").set("x-test-user", "author1").send({ testIds: ["test1"] })
+      .buffer(true)
+      .parse((response, callback) => {
+        const chunks: Buffer[] = [];
+        response.on("data", (chunk: Buffer) => chunks.push(Buffer.from(chunk)));
+        response.on("end", () => callback(null, Buffer.concat(chunks)));
+      });
+    expect(res.status).toBe(200);
+
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(res.body as never);
+    /** The first data row of a sheet by the titles of its columns. */
+    const firstRow = (name: string) => {
+      const sheet = workbook.getWorksheet(name)!;
+      const titles = (sheet.getRow(1).values as unknown[]).slice(1) as string[];
+      return Object.fromEntries(titles.map((title, i) => [title, sheet.getRow(2).getCell(i + 1).value]));
+    };
+    const words = { "Тип": "Сценарий", "Варианты ответа": "—", "Правильный ответ": "—" };
+    expect(firstRow("Ответы")).toMatchObject(words);
+    expect(Object.values(firstRow("Ответы"))).toContain("Цель достигнута; время 0:02; промахов 1; подсказок 0");
+    expect(firstRow("Статистика вопросов")).toMatchObject(words);
+  });
+});
