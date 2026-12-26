@@ -118,7 +118,7 @@
 .tb-report__ring-track { stroke: #2f2f2f; }
 .tb-report__ring-fill { stroke: #ef4444; }
 .tb-report.is-pass .tb-report__ring-fill { stroke: #22c55e; }
-.tb-report__ring-value { font-size: 28px; font-weight: 900; z-index: 1; }
+.tb-report__ring-value { font-size: 22px; font-weight: 900; z-index: 1; }
 
 .tb-report__badge {
   margin-left: auto;

@@ -161,3 +161,60 @@ describe("отчёт печатает надписи блоков (PRD-49)", () 
     expect(html).not.toContain("Результаты по темам");
   });
 });
+
+describe("подпись под числом баллов приходит из данных", () => {
+  const SUMMARY = fs.readFileSync(path.join(TEMPLATE_DIR, "layouts", "report", "summary.html"), "utf-8");
+  /** Обе раскладки, печатающие число баллов: целый документ и блок сводки. */
+  const LAYOUTS = [
+    ["report.html", REPORT],
+    ["report/summary.html", SUMMARY],
+  ] as const;
+
+  /** Подпись под числом баллов так, как она стоит в напечатанной разметке. */
+  function captionOf(html: string): string | undefined {
+    return /report\.earnedPointsLabel"[^>]*>[^<]*<\/div>\s*<div class="tb-report__metric-lbl">([^<]*)<\/div>/.exec(
+      html,
+    )?.[1];
+  }
+
+  function contextFor(earnedPoints: number, layers?: ReportLabelLayers) {
+    const bake = resolveReportBake(MANIFEST, "report", null, "", layers);
+    return buildReportContext(
+      { ...STANDARD, result: { ...STANDARD.result, earnedPoints } },
+      { labels: bake.labels },
+    );
+  }
+
+  for (const [name, layout] of LAYOUTS) {
+    it.each([
+      [1, "балл"],
+      [4, "балла"],
+      [0.8, "балла"],
+      [7, "баллов"],
+      [11, "баллов"],
+    ])(`${name}: слово согласуется с числом %s`, (earned, word) => {
+      expect(captionOf(compileTemplate(layout)(contextFor(earned)))).toBe(word);
+    });
+
+    it(`${name}: авторскую подпись печатает как написано`, () => {
+      const ctx = contextFor(1, { values: { "facts.points": { on: true, text: "очков" } } });
+      expect(captionOf(compileTemplate(layout)(ctx))).toBe("очков");
+    });
+
+    it(`${name}: без поля в контексте оставляет запасное слово`, () => {
+      // Новый шаблон на прежней версии продукта: поля ещё нет, подпись не вправе опустеть.
+      const ctx = contextFor(1);
+      const old = { ...ctx, report: { ...ctx.report, earnedPointsCaption: undefined } };
+      expect(captionOf(compileTemplate(layout)(old))).toBe("баллов");
+    });
+  }
+
+  it("выключенная на экране подпись не оставляет число без слова", () => {
+    // Документ печатает три числа в ряд, и число без подписи читать нечем.
+    expect(contextFor(1, { values: { "facts.points": { on: false } } }).report.earnedPointsCaption).toBe("балл");
+  });
+
+  it("шаблон без надписей получает согласованное слово", () => {
+    expect(buildReportContext(STANDARD).report.earnedPointsCaption).toBe("балла");
+  });
+});

@@ -53,7 +53,7 @@ import {
 import type { ResolvedLabels } from "../template/labels";
 import type { ReportInput, AdaptiveReportInput, ReportMeta } from "./report-html";
 import { formatTimestamp, pluralize } from "./report-html";
-import { formatPercent, formatPointsValue } from "../text/points";
+import { formatPercent, formatPointsValue, pointsWord } from "../text/points";
 
 /** Блок `report.*` — то, чего на экране результатов нет (§5.3). */
 export interface ReportBlock {
@@ -99,6 +99,12 @@ export interface ReportBlock {
   correctLabel: string;
   /** Заработанные баллы с одним знаком после запятой, как печатает отчёт. */
   earnedPointsLabel: string;
+  /**
+   * The word printed under the points number: the author's «Подпись числа баллов», otherwise the
+   * word agreeing with the number («балл», «балла», «баллов»). Empty on the adaptive report, which
+   * prints no points.
+   */
+  earnedPointsCaption: string;
   /** Длина окружности дуги отчёта (радиус 44, СВОЙ, не как у кольца экрана). */
   ringDasharray: number;
   /** Смещение дуги отчёта. */
@@ -183,6 +189,17 @@ function labelsOption(opts: ReportContextOptions): { labels?: ResolvedLabels } {
   return labels && Object.keys(labels).length > 0 ? { labels } : {};
 }
 
+/**
+ * The caption under the points number as the results builder resolved it.
+ *
+ * @param base results context the report is built on
+ * @returns `labels.facts.points`, or an empty string when there is none
+ */
+function pointsCaption(base: ResultRenderContext): string {
+  const facts = (base.labels as { facts?: { points?: string } } | undefined)?.facts;
+  return facts?.points ?? "";
+}
+
 /** Колонки сетки тем — не больше трёх: на A4 шириной 595 px четвёртая нечитаема. */
 export function reportGridColumns(topicCount: number): number {
   if (topicCount <= 1) return 1;
@@ -217,6 +234,7 @@ function reportBlock(meta: ReportMeta, topicCount: number, opts: ReportContextOp
     hasTopics: topicCount > 0,
     correctLabel: "",
     earnedPointsLabel: "",
+    earnedPointsCaption: "",
     ringDasharray: 0,
     ringDashoffset: 0,
     courses: [],
@@ -372,6 +390,10 @@ export function buildReportContext(input: ReportInput, opts: ReportContextOption
   if (!hasVerdict) report.attemptsCountLabel = "";
   report.correctLabel = `${input.result.correct}/${input.result.totalQuestions}`;
   report.earnedPointsLabel = formatPointsValue(input.result.earnedPoints);
+  // The labels tree of `base` already carries the screen's wording. A switched-off or absent
+  // caption still gets a word: the document prints three numbers in a row, and a bare one
+  // could not be read.
+  report.earnedPointsCaption = pointsCaption(base) || pointsWord(input.result.earnedPoints);
   report.ringDasharray = circumference;
   report.ringDashoffset = circumference - (circumference * percent) / 100;
   report.courses = rec.courses;
