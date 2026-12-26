@@ -137,7 +137,12 @@ export async function loadTopicResults(
     const web = o.source === "web" ? webById.get(o.id) : undefined;
     const facts = factsByAttempt.get(o.id) ?? [];
     const questionOf = (id: string) => data.questionById.get(id) ?? extra.get(id);
-    const topicOf = (id: string) => questionOf(id)?.topicId ?? null;
+    // The section of the test, not the bank topic: a scenario item keeps its own threshold and the
+    // key a web attempt stores its result under.
+    const topicOf = (id: string) => {
+      const question = questionOf(id);
+      return question ? data.sectionOf(question) : null;
+    };
     const priceOf = (id: string) => {
       const question = questionOf(id);
       return question ? data.pointsOf(question) : null;

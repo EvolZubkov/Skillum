@@ -313,7 +313,7 @@
   flex-shrink: 0;
 }
 
-/* ─── Mode badge (Стандарт / Адаптив) ────────────────────────────────────── */
+/* ─── Mode badge (Стандарт / Адаптив / Сценарий) ─────────────────────────── */
 .tb-tests-list .mode-badge {
   display: inline-flex; align-items: center; gap: var(--ou-space-1);
   font: var(--ou-text-caption); font-weight: 500;
@@ -327,6 +327,10 @@
 .tb-tests-list .mode-badge.adaptive {
   background: var(--ou-accent-soft); color: var(--ou-accent-active);
   border: var(--wf-border-w) solid var(--ou-accent-container-hover);
+}
+.tb-tests-list .mode-badge.scenario {
+  background: var(--ou-info-soft); color: var(--ou-info-on-soft);
+  border: var(--wf-border-w) solid var(--ou-info-container);
 }
 
 /* ─── Flow chip (Сценарий) ───────────────────────────────────────────────── */

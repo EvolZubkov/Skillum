@@ -14,13 +14,13 @@
  */
 
 import type { Question } from "@shared/schema";
-import { isMeasurementOnly } from "@shared/questions/question-type";
+import { isMeasurementOnly, isSimulation } from "@shared/questions/question-type";
 import { resolveOverallRule, resolveTopicRule, type ResolvedRule } from "@shared/scoring/pass-rule";
 
 import { storage } from "../../storage";
 import { outcomeFor } from "./answer-outcome";
 import { loadTestScoringContext } from "../effective-scoring";
-import { liveDataSource } from "../test-snapshot";
+import { deliverySectionName, isScenarioSection, liveDataSource } from "../test-snapshot";
 import { loadAnswerFacts, type AnswerFact } from "./answers";
 
 /** Состав выданной формы прохождения — задания, которые человек ВИДЕЛ. */
@@ -50,8 +50,17 @@ export interface TestAnswerFacts {
   facts: AnswerFact[];
   /** Задания, встреченные в выдаче или в ответах, по идентификатору. */
   questionById: Map<string, Question>;
-  /** Название темы по идентификатору — подпись разрезов. */
+  /** Название раздела по его ключу — подпись разрезов: темы и пункты-сценарии (`scenario:<id>`). */
   topicNameById: Map<string, string>;
+  /**
+   * Раздел теста, которому принадлежит задание: тема либо ключ пункта-сценария `scenario:<id>`.
+   *
+   * Веб-попытка хранит итог сценария под ключом пункта. Разрез, взявший вместо него тему-банк,
+   * разложил бы один сценарий на две строки и потерял бы порог пункта у прохождений LMS. Два
+   * пункта со случайным сценарием из одной темы по самому заданию не различить — оно относится к
+   * первому из них.
+   */
+  sectionOf: (question: Question) => string;
   /** Порог темы, разрешённый правилом теста; отсутствие ключа значит «порога нет». */
   topicRules: Map<string, ResolvedRule | null>;
   /**
@@ -62,7 +71,7 @@ export interface TestAnswerFacts {
   topicRuleOf: (topicId: string, formId?: string | null) => ResolvedRule | null;
   /** PRD-50 FR-53: проваленная подтема роняет тему — настройка «учитывать подтемы» этого теста. */
   subtopicGate: boolean;
-  /** Темы разделов теста в порядке автора, без повторов — порядок колонок книги. */
+  /** Ключи разделов выдачи теста в порядке автора, без повторов — порядок колонок книги. */
   sectionTopicIds: string[];
   /** Эффективная трудность задания: та же цепочка, что и у стоимости (PRD-15 блок D). */
   difficultyOf: (question: Question) => number | null;
@@ -98,14 +107,15 @@ export async function loadTestAnswerFacts(
   const lmsAnswers = await storage.selectAnswersForTest(testId);
   for (const answer of lmsAnswers) questionIds.add(answer.questionId);
 
+  // «Сценарий в ИС»: разделы — из источника выдачи, вместе с пунктами-сценариями: порог, порядок и
+  // балл по умолчанию у пункта такие же настоящие, как у темы.
+  const delivery = liveDataSource();
   const [questions, topics, test, sections, scoring] = await Promise.all([
     storage.getQuestionsByIds(Array.from(questionIds)),
     storage.getTopics(),
     storage.getTest(testId),
-    storage.getTestSections(testId),
-    // «Сценарий в ИС»: разделы — из источника выдачи, с разделами пунктов-сценариев, чтобы балл
-    // пункта по умолчанию отвечал за его сценарии, как при оценке попытки.
-    loadTestScoringContext(testId, liveDataSource()),
+    delivery.getTestSections(testId),
+    loadTestScoringContext(testId, delivery),
   ]);
 
   const questionById = new Map(questions.map(q => [q.id, q]));
@@ -118,6 +128,18 @@ export async function loadTestAnswerFacts(
     resolveTopicRule(section.topicPassRuleJson, overallRule),
   ]));
   const ruleJsonByTopic = new Map(sections.map(section => [section.topicId, section.topicPassRuleJson]));
+
+  const topicNameById = new Map(topics.map(t => [t.id, t.name]));
+  const scenarioSections = sections.filter(isScenarioSection);
+  for (const section of scenarioSections) {
+    topicNameById.set(section.topicId, deliverySectionName(section, id => topicNameById.get(id)));
+  }
+  const sectionOf = (question: Question): string => {
+    if (!isSimulation(question.type)) return question.topicId;
+    const own = scenarioSections.find(({ scenarioItem }) => scenarioItem.questionId === question.id)
+      ?? scenarioSections.find(({ scenarioItem }) => !scenarioItem.questionId && scenarioItem.topicId === question.topicId);
+    return own?.topicId ?? question.topicId;
+  };
 
   const facts = await loadAnswerFacts(testId, {
     attempts: attempts as Parameters<typeof loadAnswerFacts>[1]["attempts"],
@@ -142,7 +164,8 @@ export async function loadTestAnswerFacts(
   return {
     facts,
     questionById,
-    topicNameById: new Map(topics.map(t => [t.id, t.name])),
+    topicNameById,
+    sectionOf,
     topicRules,
     topicRuleOf: (topicId, formId) => ruleJsonByTopic.has(topicId)
       ? resolveTopicRule(ruleJsonByTopic.get(topicId), overallRule, { formId: formId ?? null })

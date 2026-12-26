@@ -44,6 +44,13 @@ describe("QuestionInTestCard", () => {
     expect(screen.getByText("Текущая редакция")).toBeTruthy();
   });
 
+  it.each([
+    ["penalties", "Штрафы"], ["axes", "По осям"], ["simulation", "Как симуляция"], ["research", "Не оценивается"],
+  ] as const)("цена сценария: %s — «%s»", (simPricing, label) => {
+    render(<QuestionInTestCard card={{ ...CARD, questionType: "simulation", scoringKind: "simulation", simPricing }} currentSince={null} onOpenInTopic={vi.fn()} />);
+    expect(screen.getByText(label)).toBeTruthy();
+  });
+
   it("«Открыть вопрос в теме» ведёт к правке", async () => {
     const onOpenInTopic = vi.fn();
     render(<QuestionInTestCard card={CARD} currentSince={null} onOpenInTopic={onOpenInTopic} />);

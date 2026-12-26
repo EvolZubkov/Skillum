@@ -13,7 +13,9 @@
  *
  * 1. **A deletion only where a mode can genuinely erase something.** `replace` of a part, or
  *    the "full replacement" policy of a topic. Results, appearance and media never delete —
- *    which is why they are offered without a mode at all (PRD-48 §3).
+ *    which is why they are offered without a mode at all (PRD-48 §3). The report document is
+ *    one value kept in rows — an ordered list of blocks — so it is written whole, like the
+ *    appearance: a block the package does not have leaves the document.
  * 2. **Matching by identifier first, by the author's handle second.** The import keeps source
  *    identifiers (PRD-48 §2.4), so a package that came from here matches exactly. A test
  *    assembled by hand has no such identifiers, and then the stable handle decides: a scale
@@ -28,6 +30,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { freeTopicName, normalizeTopicName } from "@shared/topics/naming";
+import { reportBlockLabel, reportBlockNature } from "@shared/report/report-blocks";
 import type { TestTransferPackage } from "./package";
 
 /** The five parts of the form (PRD-48 §3). */
@@ -56,6 +59,7 @@ export type EntityKind =
   | "measurement"
   | "resultVariable"
   | "contentPage"
+  | "reportBlock"
   | "questionScoring"
   | "adaptiveSetting"
   | "adaptiveLevel"
@@ -105,6 +109,8 @@ export interface TargetSnapshot {
   measurements: Array<{ id: string; questionId: string; scaleId: string }>;
   resultVariables: Array<{ id: string; name: string }>;
   contentPages: Array<{ id: string; kind: string }>;
+  /** The report document of both test modes: rows of `report_blocks`. */
+  reportBlocks: Array<{ id: string; block: string }>;
   questionScoring: Array<{ id: string; questionId: string }>;
   /** Adaptive configuration here, matched by identifier alone — it has no author handle. */
   adaptiveSettings: Array<{ id: string }>;
@@ -140,6 +146,14 @@ function questionTitle(prompt: unknown): string {
     .replace(/\s+/g, " ")
     .trim();
   return plain.length > 80 ? `${plain.slice(0, 80)}…` : plain;
+}
+
+/** A block of the report document, as the plan screen names it. */
+function reportBlockTitle(block: string): string {
+  const nature = reportBlockNature(block);
+  if (nature === "page") return "Страница отчёта";
+  if (nature === "page-break") return "Разрыв страницы отчёта";
+  return `Раздел отчёта «${reportBlockLabel(block) || block}»`;
 }
 
 /** Matches by identifier first, then by the author's stable handle. */
@@ -442,6 +456,22 @@ export function diffTransfer(
         deletes: false,
       }),
     );
+    // A package written before the document travelled says nothing about it: the receiver keeps its own.
+    if (content.reportBlocks) {
+      ops.push(
+        ...reconcile({
+          entity: "reportBlock",
+          sources: content.reportBlocks,
+          targets: target.reportBlocks,
+          sourceId: (b) => b.id,
+          // A page may repeat, so a block has no handle: only its identifier.
+          handle: () => null,
+          title: (b) => reportBlockTitle(b.block),
+          deletes: true,
+          deleteTitle: (b) => reportBlockTitle(b.block),
+        }),
+      );
+    }
   }
 
   // Media produces no operations: files are registered by the media pass and addresses are

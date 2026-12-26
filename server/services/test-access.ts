@@ -20,7 +20,7 @@
 import { ROLES, hasAuthoringRole, type FolderAccessLevel, type Role } from "@shared/access";
 import { storage } from "../storage";
 import type { Test } from "@shared/schema";
-import { folderRightsForTest, testIdsByFolderRights } from "./test-folder-access";
+import { folderRightsForTest, folderRightsMap, testIdsByFolderRights } from "./test-folder-access";
 
 /**
  * Minimal test shape needed for resolution. `folderId` is optional: callers that
@@ -213,4 +213,29 @@ export async function listableTestScope(
     if (g.accessLevel === "review") ids.add(g.testId);
   }
   return { all: false, ids };
+}
+
+/**
+ * Which of `tests` the user works with because somebody GRANTED it: an `edit` or `assign` grant on
+ * the test or on a folder above it. Own tests, tests of own folders and tests an administrator sees
+ * by role are not granted — «Доступ выдан» on them would name a right nobody gave.
+ *
+ * @param userId - whose grants.
+ * @param tests - the tests of a list; `folderId` is read from the row.
+ * @returns ids of the granted tests.
+ */
+export async function grantedTestIds(
+  userId: string,
+  tests: ReadonlyArray<Pick<Test, "id" | "ownerId" | "folderId">>,
+): Promise<Set<string>> {
+  const foreign = tests.filter((t) => t.ownerId !== userId);
+  if (foreign.length === 0) return new Set();
+  const [grants, folders] = await Promise.all([storage.getUserTestGrants(userId), folderRightsMap(userId)]);
+  const direct = new Set(grants.filter((g) => g.accessLevel !== "review").map((g) => g.testId));
+  const granted = foreign.filter((t) => {
+    if (direct.has(t.id)) return true;
+    const rights = t.folderId ? folders.get(t.folderId) : undefined;
+    return !!rights && !rights.owner && (rights.edit || rights.assign);
+  });
+  return new Set(granted.map((t) => t.id));
 }

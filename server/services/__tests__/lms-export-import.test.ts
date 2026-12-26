@@ -1010,6 +1010,95 @@ describe("runImport — частичный балл (PRD-54, решение 13)"
   });
 });
 
+describe("runImport — балл ответа по снимку версии (#54)", () => {
+  /** Как вопрос выглядел в опубликованной версии: верны варианты 1 и 3, один верный — половина цены. */
+  const delivered = {
+    id: "q1", type: "multiple", prompt: "Вопрос", topicId: "t1", correctJson: { correctIndices: [0, 2] },
+  };
+  const scoringJson = { kind: "tiered", tiers: [
+    { when: { all: [{ lhs: "c", op: ">=", rhs: 2 }] }, score: 1 },
+    { when: { all: [{ lhs: "c", op: ">=", rhs: 1 }] }, score: 0.5 },
+  ] };
+  const contentOf = (question: Record<string, unknown>, scoring: unknown = null) => ({
+    test: { id: "t1", defaultQuestionPoints: 4 },
+    sections: [{ id: "s1", testId: "t1", topicId: "t1" }],
+    topics: [],
+    questionsByTopic: { t1: [question] },
+    questionScoring: [{ questionId: "q1", points: null, scoringJson: scoring, difficulty: null, pinnedContentHash: null }],
+  });
+  const run = async (
+    raw: string, result: string,
+    opts: { version?: number | null; question?: Record<string, unknown>; scoring?: unknown; rows?: number } = {},
+  ) => {
+    const question = opts.question ?? delivered;
+    const s = {
+      ...storageStub(),
+      // Живой вопрос успели переписать: балл по нему был бы другим.
+      getQuestionsByIds: async () => [{ ...question, correctJson: { correctIndices: [1] } }],
+      getSnapshotByVersion: async () => ({ id: "snap-3", contentJson: contentOf(question, opts.scoring ?? null) }),
+    };
+    const res = await runImport({
+      ...book,
+      rows: [{
+        ...book.rows[0], testVersion: opts.version === undefined ? 3 : opts.version, formIds: [],
+        answers: { q1: raw }, results: { q1: result },
+      }],
+    } as never, ON, ctx, s as never);
+    return { row: (s.answers[0] as Array<Record<string, unknown>>)[0], warnings: res.warnings.join(" ") };
+  };
+  const MISMATCH = "расходится с исходом";
+
+  it("неполный ответ старого пакета получает свою долю цены, исход остаётся «неверно»", async () => {
+    const { row, warnings } = await run("1", "incorrect", { scoring: scoringJson });
+    expect(row).toMatchObject({ result: "incorrect", isCorrect: false, points: 2, maxPoints: 4 });
+    expect(warnings).not.toContain(MISMATCH);
+  });
+
+  it("верный ответ — полная цена, пропуск — ноль", async () => {
+    expect((await run("1,3", "correct")).row).toMatchObject({ result: "correct", points: 4, maxPoints: 4 });
+    expect((await run("", "incorrect")).row).toMatchObject({ result: "incorrect", points: 0, maxPoints: 4 });
+  });
+
+  it("доля, присланная пакетом, не пересчитывается, а только переводится в цену вопроса", async () => {
+    expect((await run("1,3", "0.25")).row).toMatchObject({ result: "incorrect", points: 1, maxPoints: 4 });
+  });
+
+  it("исход LMS главнее: расхождение уходит в журнал", async () => {
+    const { row, warnings } = await run("2", "correct");
+    expect(row).toMatchObject({ result: "correct", isCorrect: true, points: 0, maxPoints: 4 });
+    expect(warnings).toContain(`${MISMATCH} из LMS: 1`);
+  });
+
+  it("считать не по чему — балла нет: версии нет, ответ не читается, «верно» без ответа", async () => {
+    for (const [raw, result, version] of [["1", "incorrect", null], ["абв", "incorrect", 3], ["", "correct", 3]] as const) {
+      const { row, warnings } = await run(raw, result, { version });
+      expect(row).toMatchObject({ result, points: null, maxPoints: null });
+      expect(warnings).not.toContain(MISMATCH);
+    }
+  });
+
+  it("вопроса нет в версии — балла нет", async () => {
+    const s = {
+      ...storageStub(),
+      getQuestionsByIds: async () => [delivered],
+      getSnapshotByVersion: async () => ({ id: "snap-3", contentJson: contentOf({ ...delivered, id: "other" }) }),
+    };
+    await runImport({ ...book, rows: [{
+      ...book.rows[0], testVersion: 3, formIds: [], answers: { q1: "1,3" }, results: { q1: "correct" },
+    }] } as never, ON, ctx, s as never);
+    expect((s.answers[0] as unknown[])[0]).toMatchObject({ points: null, maxPoints: null });
+  });
+
+  it("выражение автора проверяется, как у веб-попытки", async () => {
+    const question = {
+      id: "q1", type: "short", prompt: "Вопрос", topicId: "t1",
+      correctJson: { answerKind: "text", join: "any", rules: [{ kind: "text", match: "regex", value: "^да+$" }] },
+    };
+    expect((await run("даа", "correct", { question })).row).toMatchObject({ points: 4, maxPoints: 4 });
+    expect((await run("нет", "incorrect", { question })).row).toMatchObject({ points: 0, maxPoints: 4 });
+  });
+});
+
 describe("номер и длительность попытки (PRD-54, решение 13)", () => {
   const withMeta = (attemptNumber: number | null, durationSeconds: number | null) => ({
     ...book,

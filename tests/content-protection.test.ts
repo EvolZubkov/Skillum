@@ -72,6 +72,7 @@ const { storageMock } = vi.hoisted(() => ({
     getReferencedSnapshotIds: vi.fn(),
     deleteSnapshotById: vi.fn(),
     // tests router extras pulled in by import
+    getTestScenariosByTests: vi.fn(async () => []),
     getTests: vi.fn(),
     getTestIdsByOwner: vi.fn(),
     getUserTestGrants: vi.fn(),

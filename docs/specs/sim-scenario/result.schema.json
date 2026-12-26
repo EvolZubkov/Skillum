@@ -209,7 +209,13 @@
             "type": {"const": "focus"},
             "scene": {"type": "string"},
             "key": {"type": "string"},
-            "target": {"type": "string", "pattern": "^(zone:|field:|menu:).+"}
+            "target": {"type": "string", "pattern": "^(zone:|field:|menu:).+"},
+            "scrolled": {
+              "type": "object",
+              "description": "Цель была скрыта прокруткой, и элемент докрутился до неё сам: какой элемент и на сколько, в пикселях панорамы. Стоит столько же, сколько серия прокрутки.",
+              "properties": {"element": {"type": "string"}, "length": {"type": "number", "exclusiveMinimum": 0}},
+              "required": ["element", "length"]
+            }
           },
           "required": ["scene", "key"]
         },

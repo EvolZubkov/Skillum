@@ -4,7 +4,7 @@
  * Facet filter PANEL for the unified "Темы и вопросы" tree — the one filter form of
  * the product (PRD-70 FR-70 - FR-78, docs/wireframes/approved/filters-unified.html): a
  * ui-kit `FilterPanel` under the «Фильтр» button of the tree's `FilterBar`, with the
- * facets Тип вопроса / Сложность / Теги / Медиа / Состояние (PRD-70 FR-23) / Владелец /
+ * facets Тип вопроса / Сложность / Теги / Медиа / Состояние (PRD-70 FR-23) / Темы / Владелец /
  * Область and a «Сбросить» /
  * «Применить» footer. The panel edits a DRAFT filter; the tree re-filters only on
  * «Применить» (batching — keeps the tree responsive on large banks). Active-condition
@@ -35,10 +35,12 @@ export interface ContentFilterValue {
   scope: ContentScope;
   /** PRD-70 FR-23: состояние вопроса по тестам читателя — отмеченные через «или». */
   states: ContentState[];
+  /** Only the topics whose name another visible topic also has. */
+  sameName: boolean;
 }
 
 export const EMPTY_FILTER: ContentFilterValue = {
-  types: [], diffMin: 0, diffMax: 100, diffUnset: false, tags: [], media: [], author: "", scope: "all", states: [],
+  types: [], diffMin: 0, diffMax: 100, diffUnset: false, tags: [], media: [], author: "", scope: "all", states: [], sameName: false,
 };
 
 /** Whether the difficulty facet narrows results (interval or «Не задана»). */
@@ -48,7 +50,7 @@ export function diffActive(f: ContentFilterValue): boolean {
 
 /** Number of active conditions (drives the "Фильтры (N)" badge + chips). */
 export function filterCount(f: ContentFilterValue): number {
-  return f.types.length + (diffActive(f) ? 1 : 0) + f.tags.length + f.media.length + (f.author ? 1 : 0) + (f.scope !== "all" ? 1 : 0) + f.states.length;
+  return f.types.length + (diffActive(f) ? 1 : 0) + f.tags.length + f.media.length + (f.author ? 1 : 0) + (f.scope !== "all" ? 1 : 0) + f.states.length + (f.sameName ? 1 : 0);
 }
 
 export const TYPE_OPTS: { value: QuestionType; label: string }[] = [
@@ -70,6 +72,8 @@ export const MEDIA_OPTS: { value: MediaBucket; label: string }[] = [
   { value: "video", label: "С видео" },
   { value: "none", label: "Без медиа" },
 ];
+/** The condition «Одинаковые названия»: one name for the panel and the chip. */
+export const SAME_NAME_LABEL = "Одинаковые названия";
 export const SCOPE_OPTS: { value: ContentScope; label: string }[] = [
   { value: "all", label: "Все" },
   { value: "mine", label: "Мои" },
@@ -154,6 +158,10 @@ export function ContentFilters({ open, onClose, anchorRef, value, onChange, onAp
         </FilterPanelGroup>
       )}
 
+      <FilterPanelGroup title="Темы" inline>
+        <Checkbox label={SAME_NAME_LABEL} checked={value.sameName} onChange={(e) => onChange({ ...value, sameName: e.target.checked })} />
+      </FilterPanelGroup>
+
       <FilterPanelGroup title="Владелец">
         <Select value={value.author} onChange={(v) => onChange({ ...value, author: v })} options={[{ value: "", label: "Любой" }, ...authorOptions]} aria-label="Владелец" />
       </FilterPanelGroup>
@@ -173,7 +181,7 @@ export function ContentFilters({ open, onClose, anchorRef, value, onChange, onAp
  * @param params параметры адреса, куда писать; прочие параметры не трогаются
  */
 export function writeContentFilter(f: ContentFilterValue, params: URLSearchParams): void {
-  for (const key of ["type", "diff", "tag", "media", "owner", "scope", "state"]) params.delete(key);
+  for (const key of ["type", "diff", "tag", "media", "owner", "scope", "state", "same-name"]) params.delete(key);
   for (const ty of f.types) params.append("type", ty);
   if (f.diffUnset) params.set("diff", "unset");
   else if (f.diffMin > 0 || f.diffMax < 100) params.set("diff", `${f.diffMin}-${f.diffMax}`);
@@ -182,6 +190,7 @@ export function writeContentFilter(f: ContentFilterValue, params: URLSearchParam
   if (f.author) params.set("owner", f.author);
   if (f.scope !== "all") params.set("scope", f.scope);
   for (const st of f.states) params.append("state", st);
+  if (f.sameName) params.set("same-name", "1");
 }
 
 /**
@@ -221,5 +230,6 @@ export function readContentFilter(search: string): ContentFilterValue {
     author: params.get("owner") ?? "",
     scope: (scopes as string[]).includes(scope) ? (scope as ContentScope) : "all",
     states: params.getAll("state").filter((v): v is ContentState => states.includes(v)),
+    sameName: params.get("same-name") === "1",
   };
 }

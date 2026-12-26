@@ -16,6 +16,11 @@ const { storageMock } = vi.hoisted(() => ({
     getCurrentAssignmentId: vi.fn().mockResolvedValue(null),
     getTest: vi.fn(),
     getTests: vi.fn(),
+    getTestScenariosByTests: vi.fn().mockResolvedValue([]),
+    getUserTestGrants: vi.fn().mockResolvedValue([]),
+    getTestFolders: vi.fn().mockResolvedValue([]),
+    getTestFolderGrants: vi.fn().mockResolvedValue([]),
+    getActiveTopicGrantsForGrantees: vi.fn().mockResolvedValue([]),
     getTopics: vi.fn(),
     getQuestionsByTopic: vi.fn(),
   },
@@ -29,13 +34,17 @@ const { accessMock } = vi.hoisted(() => ({
     getPublicationState: vi.fn(),
   },
 }));
-vi.mock("../server/services/test-access", () => ({
+// Only the scopes are stubbed: which rights are GRANTED is decided by the real rules over the storage mock.
+vi.mock("../server/services/test-access", async (original) => ({
+  ...(await original<typeof import("../server/services/test-access")>()),
   readableTestScope: accessMock.readableTestScope,
 }));
-vi.mock("../server/services/topic-access", () => ({
+vi.mock("../server/services/topic-access", async (original) => ({
+  ...(await original<typeof import("../server/services/topic-access")>()),
   visibleTopicScope: accessMock.visibleTopicScope,
 }));
-vi.mock("../server/services/test-snapshot", () => ({
+vi.mock("../server/services/test-snapshot", async (original) => ({
+  ...(await original<typeof import("../server/services/test-snapshot")>()),
   getPublicationState: accessMock.getPublicationState,
 }));
 
@@ -158,7 +167,7 @@ describe("buildAssigned", () => {
   it("sums drawCount across sections into questionCount", async () => {
     storageMock.getAssignedTestsForUser.mockResolvedValue([t1]);
     storageMock.getAttemptsByUserAndTest.mockResolvedValue([]);
-    storageMock.getTestSections.mockResolvedValue([{ drawCount: 5 }, { drawCount: 3 }]);
+    storageMock.getTestSections.mockResolvedValue([{ topicId: "a", drawCount: 5 }, { topicId: "b", drawCount: 3 }]);
 
     const result = await buildAssigned("u1");
 
@@ -315,25 +324,70 @@ describe("buildMyTests", () => {
     expect(result.total).toBe(1);
   });
 
-  it("marks a test of another owner as not owned", async () => {
+  it("#28: «Доступ выдан» — only where somebody granted it: on the test or on its folder", async () => {
     storageMock.getTests.mockResolvedValue([
-      testRow("mine", "2026-02-01", { ownerId: "u1" }),
-      testRow("theirs", "2026-01-01", { ownerId: "u2" }),
+      testRow("mine", "2026-02-06", { ownerId: "u1" }),
+      testRow("by-role", "2026-02-05", { ownerId: "u2" }),
+      testRow("by-grant", "2026-02-04", { ownerId: "u2" }),
+      testRow("by-folder", "2026-02-03", { ownerId: "u2", folderId: "granted-sub" }),
+      testRow("in-own-folder", "2026-02-02", { ownerId: "u2", folderId: "own" }),
+      testRow("review-only", "2026-02-01", { ownerId: "u2" }),
     ]);
+    storageMock.getUserTestGrants.mockResolvedValue([
+      { testId: "by-grant", accessLevel: "edit" }, { testId: "review-only", accessLevel: "review" },
+    ]);
+    storageMock.getTestFolders.mockResolvedValue([
+      { id: "granted", parentId: null, ownerId: "u2" },
+      { id: "granted-sub", parentId: "granted", ownerId: "u2" },
+      { id: "own", parentId: null, ownerId: "u1" },
+    ]);
+    storageMock.getTestFolderGrants.mockResolvedValue([{ folderId: "granted", userId: "u1", accessLevel: "assign" }]);
 
     const result = await buildMyTests("u1", AUTHOR);
 
-    expect(result.items[0].owned).toBe(true);
-    expect(result.items[1].owned).toBe(false);
+    expect(result.items.filter((i) => i.granted).map((i) => i.testId)).toEqual(["by-grant", "by-folder"]);
+  });
+
+  it("counts scenario items: a scenario test is one question, a router adds its scenarios to the draw", async () => {
+    storageMock.getTests.mockResolvedValue([
+      testRow("scenario", "2026-01-03", { mode: "scenario" }),
+      testRow("router", "2026-01-02", { flowPolicyJson: { mode: "router_by_topics" } }),
+      testRow("empty-scenario", "2026-01-01", { mode: "scenario" }),
+    ]);
+    accessMock.getPublicationState.mockResolvedValue({ ...CLEAN_STATE, state: "draft" });
+    storageMock.getTestSections.mockImplementation(async (id: string) =>
+      id === "router" ? [{ topicId: "a", drawCount: 5 }] : []);
+    storageMock.getTestScenariosByTests.mockResolvedValue([
+      { id: "i1", testId: "scenario", topicId: "bank", sortOrder: 0 },
+      { id: "i2", testId: "router", topicId: "a", sortOrder: 0 },
+      { id: "i3", testId: "router", topicId: "bank", sortOrder: 1 },
+    ]);
+
+    const { items } = await buildMyTests("u1", AUTHOR);
+    const of = (id: string) => items.find((i) => i.testId === id)!;
+
+    expect(of("scenario")).toMatchObject({ topicCount: 1, questionCount: 1, flags: [] });
+    expect(of("router")).toMatchObject({ topicCount: 2, questionCount: 7, flags: [] });
+    expect(of("empty-scenario")).toMatchObject({ topicCount: 0, questionCount: 0, flags: ["test-empty-draft"] });
+    expect(storageMock.getTestScenariosByTests).toHaveBeenCalledTimes(1);
+  });
+
+  it("a draft router made of scenarios only is not empty", async () => {
+    storageMock.getTests.mockResolvedValue([testRow("router", "2026-01-02", { flowPolicyJson: { mode: "router_by_topics" } })]);
+    accessMock.getPublicationState.mockResolvedValue({ ...CLEAN_STATE, state: "draft" });
+    storageMock.getTestSections.mockResolvedValue([]);
+    storageMock.getTestScenariosByTests.mockResolvedValue([{ id: "i1", testId: "router", topicId: "bank", sortOrder: 0 }]);
+
+    expect((await buildMyTests("u1", AUTHOR)).items[0].flags).toEqual([]);
   });
 
   it("counts sections and the drawn questions of a test", async () => {
     storageMock.getTests.mockResolvedValue([testRow("t1", "2026-01-01")]);
-    storageMock.getTestSections.mockResolvedValue([{ drawCount: 5 }, { drawCount: 3 }]);
+    storageMock.getTestSections.mockResolvedValue([{ topicId: "a", drawCount: 5 }, { topicId: "b", drawCount: 3 }]);
 
     const result = await buildMyTests("u1", AUTHOR);
 
-    expect(result.items[0].sectionCount).toBe(2);
+    expect(result.items[0].topicCount).toBe(2);
     expect(result.items[0].questionCount).toBe(8);
   });
 
@@ -486,15 +540,17 @@ describe("buildMyTopics", () => {
     expect(result.items[0].name).toBe("A1");
   });
 
-  it("marks a topic of another owner as not owned", async () => {
+  it("#28: «Доступ выдан» — only on a topic with a grant, not on one from the common pool", async () => {
     storageMock.getTopics.mockResolvedValue([
       topicRow("mine", "2026-02-01", { ownerId: "u1" }),
-      topicRow("theirs", "2026-01-01", { ownerId: "u2" }),
+      topicRow("granted", "2026-01-03", { ownerId: "u2" }),
+      topicRow("shared", "2026-01-02", { ownerId: "u2", visibility: "shared" }),
+      topicRow("legacy", "2026-01-01", { ownerId: null, visibility: "shared" }),
     ]);
+    storageMock.getActiveTopicGrantsForGrantees.mockResolvedValue([{ topicId: "granted", accessLevel: "use" }]);
 
     const result = await buildMyTopics("u1", AUTHOR);
 
-    expect(result.items[0].owned).toBe(true);
-    expect(result.items[1].owned).toBe(false);
+    expect(result.items.filter((i) => i.granted).map((i) => i.topicId)).toEqual(["granted"]);
   });
 });

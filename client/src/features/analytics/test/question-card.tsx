@@ -17,6 +17,8 @@ import {
   Button, Card, CardBody, CardHeader, Grid, Stack, Tag, Text,
 } from "@skillum/ui-kit";
 import { renderBlanksText } from "@shared/questions/blanks-render";
+import type { QuestionScoring } from "@shared/schema";
+import { SIM_PRICING_LABEL, type SimPricing } from "@shared/sim/pricing";
 
 import { num } from "./psychometrics-format";
 
@@ -32,6 +34,8 @@ export interface QuestionCardView {
   points: number;
   pointsInTest: boolean;
   scoringKind: string;
+  /** Чем тест оценивает сценарий; `null` — вопрос не сценарий. */
+  simPricing?: SimPricing | null;
   scoringInTest: boolean;
   difficulty: number | null;
   difficultyInTest: boolean;
@@ -55,12 +59,17 @@ export interface OtherTestView {
 }
 
 /** Правило начисления — словами «Оценки» теста. */
-const KIND_LABEL: Record<string, string> = {
+const KIND_LABEL: Record<Exclude<QuestionScoring["kind"], "simulation">, string> = {
   exact: "Точное",
   weighted: "Веса",
   tiered: "Ступени",
-  simulation: "Штрафы",
 };
+
+/** Подпись «Цены ответа»: у сценария — по модели, которую выбрал тест, как в «Оценке». */
+function scoringLabel(card: QuestionCardView): string {
+  if (card.simPricing) return SIM_PRICING_LABEL[card.simPricing];
+  return KIND_LABEL[card.scoringKind as keyof typeof KIND_LABEL] ?? card.scoringKind;
+}
 
 /** Подпись поля и его значение — родственные элементы, 1x сетки. */
 function Field({ label, children, note }: { label: string; children: React.ReactNode; note?: string }) {
@@ -146,7 +155,7 @@ export function QuestionInTestCard({ card, currentSince, onOpenInTopic, measurem
                   <Text variant="body-s">{card.points}</Text>
                 </Field>
                 <Field label="Цена ответа" note={card.scoringInTest ? "настроено в тесте" : undefined}>
-                  <Tag variant="outline" size="s">{KIND_LABEL[card.scoringKind] ?? card.scoringKind}</Tag>
+                  <Tag variant="outline" size="s">{scoringLabel(card)}</Tag>
                 </Field>
                 {/* Э4а: незаданная сложность — «не задана», а не прочерк и не подставленная 50. */}
                 <Field

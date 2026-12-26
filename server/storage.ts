@@ -364,6 +364,8 @@ export interface IStorage {
   getTestSections(testId: string): Promise<TestSection[]>;
   /** «Сценарий в ИС»: пункты-сценарии теста в порядке автора. */
   getTestScenarios(testId: string): Promise<TestScenario[]>;
+  /** Scenario items of several tests in one query, each test's in the author's order. */
+  getTestScenariosByTests(testIds: string[]): Promise<TestScenario[]>;
   /** Пункты-сценарии, для которых тема служит банком. */
   getTestScenariosByTopic(topicId: string): Promise<TestScenario[]>;
   /** PRD-54: разделы сразу по нескольким темам — определение теста по вопросам выгрузки. */
@@ -1287,6 +1289,10 @@ export class DatabaseStorage implements IStorage {
 
   getTestScenarios(testId: string): Promise<TestScenario[]> {
     return this.testsRepo.getTestScenarios(testId);
+  }
+
+  getTestScenariosByTests(testIds: string[]): Promise<TestScenario[]> {
+    return this.testsRepo.getTestScenariosByTests(testIds);
   }
 
   getTestScenariosByTopic(topicId: string): Promise<TestScenario[]> {

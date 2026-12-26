@@ -315,7 +315,7 @@ router.get("/:testId", requirePermission("analytics.read"), requireTestScope("an
         if (!question) return [];
         return [{
           attemptId: fact.attemptId,
-          topicId: question.topicId,
+          topicId: answerData.sectionOf(question),
           // Подтема — тег вопроса (PRD-11): ответ может попасть в несколько, и это правда
           // о данных, а не ошибка счёта.
           subtopics: question.tags ?? [],

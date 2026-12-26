@@ -34,6 +34,7 @@ import {
   contentPages,
   questionMeasurements,
   testQuestionScoring,
+  reportBlocks,
 } from "@shared/schema";
 // eslint-disable-next-line import/first
 import { buildTransferZip } from "../../server/services/test-transfer/export";
@@ -97,6 +98,7 @@ function comparable(content: Awaited<ReturnType<typeof buildSnapshotContent>>) {
     contentPages: [...content.contentPages].sort((a, b) => String(a.kind).localeCompare(String(b.kind))),
     measurements: content.measurements,
     questionScoring: content.questionScoring ?? [],
+    reportBlocks: content.reportBlocks ?? [],
   });
 }
 
@@ -150,6 +152,12 @@ async function seedSourceTest(db: Harness["db"]): Promise<void> {
   await db.insert(testQuestionScoring).values({
     id: randomUUID(), testId: TEST_ID, questionId: QUESTION_ID, points: 2,
   } as never);
+  // #39: the report document of BOTH modes, with its content and a switched-off block.
+  await db.insert(reportBlocks).values([
+    { testId: TEST_ID, mode: "standard", block: "summary", sortOrder: 0, enabled: false, valuesJson: {}, settingsJson: { basis: "points" } },
+    { testId: TEST_ID, mode: "standard", block: "page", sortOrder: 1, valuesJson: { text: "<p>Страница</p>" }, outcomeJson: {} },
+    { testId: TEST_ID, mode: "adaptive", block: "topics", sortOrder: 0, templateKey: "report.topics.compact" },
+  ] as never);
 }
 
 let harness: Harness;
@@ -182,7 +190,37 @@ describe("перенос теста в ЧИСТУЮ базу", () => {
     });
 
     const after = comparable(await buildSnapshotContent(report.testId));
+    expect(before).toMatchObject({ reportBlocks: [{ block: "summary" }, { block: "page" }, { block: "topics" }] });
     expect(after).toEqual(before);
+  });
+
+  it("файл, записанный до переноса документа отчёта, читается: документ — по умолчанию шаблона", async () => {
+    await seedSourceTest(harness.db);
+    const content = (await buildSnapshotContent(TEST_ID))!;
+    delete content.reportBlocks;
+    const { buffer } = await buildTransferZip(TEST_ID, { resolveRef: async () => null, loadContent: async () => content });
+    await harness.reset();
+
+    const report = await importTestPackage(buffer, { ownerId: IMPORTER_ID });
+    expect((await buildSnapshotContent(report.testId))!.reportBlocks).toEqual([]);
+  });
+
+  it("вопрос, исключённый из выдачи, переезжает вместе с пометкой; пакет опубликованной версии без него тоже читается", async () => {
+    await seedSourceTest(harness.db);
+    await harness.db.update(testQuestionScoring).set({ excludedFromDelivery: true });
+    const draft = await buildTransferZip(TEST_ID, { resolveRef: async () => null });
+    const published = (await buildSnapshotContent(TEST_ID))!;
+    const version = await buildTransferZip(TEST_ID, { resolveRef: async () => null, loadContent: async () => published });
+
+    await harness.reset();
+    await importTestPackage(draft.buffer, { ownerId: IMPORTER_ID });
+    expect(await harness.db.select().from(questions)).toHaveLength(1);
+    expect(await harness.db.select().from(testQuestionScoring)).toMatchObject([{ excludedFromDelivery: true, points: 2 }]);
+
+    await harness.reset();
+    await importTestPackage(version.buffer, { ownerId: IMPORTER_ID });
+    expect(await harness.db.select().from(tests)).toHaveLength(1);
+    expect(await harness.db.select().from(questions)).toHaveLength(0);
   });
 
   it("отдаёт импортированный тест новому владельцу", async () => {

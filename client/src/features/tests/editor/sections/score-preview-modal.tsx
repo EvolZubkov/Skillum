@@ -51,8 +51,8 @@ const METHOD_LABEL: Record<"exact" | "weighted" | "tiered" | "simulation", strin
   exact: "точное совпадение",
   weighted: "веса опций",
   tiered: "ступенчато",
-  // «Сценарий в ИС»: доля цели минус штрафы.
-  simulation: "штрафы сценария",
+  // «Сценарий в ИС»: модель (штрафы или оси) выбирает тест, способ здесь один.
+  simulation: "оценка сценария",
 };
 
 /** «Москва, Тула (T = 2)» — what the key says, in the terms the tiers use. */

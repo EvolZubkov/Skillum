@@ -41,6 +41,7 @@ import {
   Switch,
   RichTextEditor,
 } from "@skillum/ui-kit";
+import { TEST_MODE_LABEL, TEST_MODES } from "../../test-mode-labels";
 import { richTextToHtml, richTextToPlain } from "@shared/template/rich-text";
 import { formatMinutesHuman } from "@shared/template/duration";
 import {
@@ -190,11 +191,7 @@ export function MainPane({
           size="m"
           value={model.mode}
           aria-label="Режим теста"
-          items={[
-            { value: "standard", label: "Стандартный" },
-            { value: "adaptive", label: "Адаптивный" },
-            { value: "scenario", label: "Сценарий" },
-          ]}
+          items={TEST_MODES.map((value) => ({ value, label: TEST_MODE_LABEL[value].full }))}
           onChange={(value) => {
               updateModel((m) => {
                 // Переключение в адаптивный режим заводит лестницу для каждой темы теста:

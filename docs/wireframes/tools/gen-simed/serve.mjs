@@ -28,12 +28,13 @@ const ACCEPTANCE = path.join(HERE, 'acceptance.mjs');
 const CARDS = path.join(ROOT, 'docs/specs/sim-scenario/editor-screens.md');
 const MARK = ' — Принято';
 
-/** Hand-written sketches that take the switch, with the cards file of each (plans P4b and P6, 2026-12-25). */
+/** Hand-written sketches that take the switch, with the cards file of each, relative to docs/specs/sim-scenario. */
 const HAND_PAGES = {
   'sim-scenario-task.html': 'player-screens.md',
   'sim-scenario-test-editor.html': 'test-editor-screens.md',
   'sim-scenario-learner.html': 'learner-screens.md',
   'sim-scenario-analytics.html': 'analytics-screens.md',
+  'tests-topics-lists.html': '../2026-12-26-tests-topics-lists-screens.md',
 };
 
 /** Content types of the files the sketch loads. */

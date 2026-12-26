@@ -21,6 +21,7 @@ const { storageMock, serviceMock, dbRows } = vi.hoisted(() => ({
   dbRows: { current: [] as unknown[] },
   storageMock: {
     getTest: vi.fn(),
+    getTestScenariosByTests: vi.fn(async () => []),
     getTests: vi.fn(),
     updateTest: vi.fn(),
     deleteTest: vi.fn(),
@@ -179,6 +180,25 @@ describe("GET /api/tests — status filter", () => {
     expect(res.status).toBe(200);
     expect(res.body).toHaveLength(1);
     expect(res.body[0].status).toBe("archived");
+  });
+
+  it("counts topics and questions with the scenario items, read once for the whole list", async () => {
+    storageMock.getTests.mockResolvedValue([
+      { ...dbTest, id: "sc", mode: "scenario" },
+      { ...dbTest, id: "rt", flowPolicyJson: { mode: "router_by_topics" } },
+    ]);
+    storageMock.getTestSections.mockImplementation(async (id: string) => (id === "rt" ? [dbSection] : []));
+    storageMock.getTestScenariosByTests.mockResolvedValueOnce([
+      { id: "i1", testId: "sc", topicId: "bank", sortOrder: 0 },
+      { id: "i2", testId: "rt", topicId: "t1", sortOrder: 0 },
+      { id: "i3", testId: "rt", topicId: "bank", sortOrder: 1 },
+    ]);
+    const res = await asAuthor(request(app).get("/api/tests"));
+    expect(res.body).toMatchObject([
+      { id: "sc", topicCount: 1, questionCount: 1 },
+      { id: "rt", topicCount: 2, questionCount: 7 },
+    ]);
+    expect(storageMock.getTestScenariosByTests).toHaveBeenCalledTimes(1);
   });
 
   it("includes both draft and published in default response", async () => {

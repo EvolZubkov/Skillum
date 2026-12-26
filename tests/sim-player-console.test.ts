@@ -156,10 +156,11 @@ describe("перерисовка экрана консоли", () => {
     expect(shiftOf(["a", "b"], ["c"])).toBe(-1);
   });
 
+  // 1100 вводов подряд идут около 4 с и без нагрузки: предел по умолчанию (5 с) ронял тест в полном прогоне.
   it("предел строк: окно держит столько строк, сколько экран прогона", () => {
     const p = mount();
     for (let i = 0; i < 1100; i += 1) enter(`x${i}`);
     expect(root.querySelectorAll(".tbsim__con-line").length).toBe(p.run!.consoleView("router")!.screen.length);
     expect(lines().at(-1)).toBe("x1099: команда не найдена");
-  });
+  }, 20_000);
 });

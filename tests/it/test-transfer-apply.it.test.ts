@@ -35,6 +35,7 @@ import {
   contentPages,
   questionMeasurements,
   testQuestionScoring,
+  reportBlocks,
 } from "@shared/schema";
 // eslint-disable-next-line import/first
 import { eq } from "drizzle-orm";
@@ -209,6 +210,18 @@ describe("применение плана переноса", () => {
     // The forbidden answer must come BEFORE any write.
     const [test] = await harness.db.select().from(tests).where(eq(tests.id, TEST_ID));
     expect(test.title).toBe("Опросник (правленный тут)");
+  });
+
+  it("документ отчёта приёмника заменяется документом пакета целиком (#39)", async () => {
+    await seedTest(harness.db);
+    await harness.db.insert(reportBlocks).values({ testId: TEST_ID, mode: "standard", block: "summary", sortOrder: 0 } as never);
+    const { buffer, pkg } = await buildTransferZip(TEST_ID, { resolveRef: async () => null });
+    await harness.db.update(reportBlocks).set({ enabled: false });
+    await harness.db.insert(reportBlocks).values({ testId: TEST_ID, mode: "standard", block: "page", sortOrder: 1 } as never);
+
+    await apply(pkg, buffer, options());
+
+    expect(await harness.db.select().from(reportBlocks)).toMatchObject([{ block: "summary", enabled: true }]);
   });
 
   it("откатывает всё, если запись упала на середине", async () => {

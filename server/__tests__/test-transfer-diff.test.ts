@@ -71,6 +71,7 @@ function emptyTarget(): TargetSnapshot {
     measurements: [],
     resultVariables: [],
     contentPages: [],
+    reportBlocks: [],
     questionScoring: [],
     questionsUsedInAttempts: new Set(),
     takenTopicNames: [],
@@ -103,6 +104,7 @@ function populatedTarget(): TargetSnapshot {
     measurements: [{ id: "m-1", questionId: "q-1", scaleId: "tgt-vdo" }],
     resultVariables: [{ id: "rv-1", name: "lead_style" }],
     contentPages: [{ id: "tgt-page", kind: "results" }],
+    reportBlocks: [{ id: "rb-1", block: "summary" }, { id: "rb-old", block: "page" }],
     questionScoring: [{ id: "qs-1", questionId: "q-1" }],
     questionsUsedInAttempts: new Set(["q-9"]),
     takenTopicNames: ["Лидерство"],
@@ -391,6 +393,34 @@ describe("diffTransfer: the parts declared safe", () => {
       sourceId: "page-res",
       title: "results",
     });
+  });
+});
+
+describe("diffTransfer: the report document (#39)", () => {
+  const withReport = (blocks: unknown[] | undefined) => {
+    const pkg = sourcePackage();
+    (pkg.content as unknown as { reportBlocks?: unknown[] }).reportBlocks = blocks;
+    return pkg;
+  };
+
+  it("is written whole: a known block updated, a new one created, one the package lacks removed", () => {
+    const ops = diffTransfer(withReport([{ id: "rb-1", block: "summary" }, { id: "rb-2", block: "topics" }]), populatedTarget(), options());
+    expect(of(ops, "reportBlock")).toEqual([
+      { kind: "update", entity: "reportBlock", id: "rb-1", sourceId: "rb-1", title: "Раздел отчёта «Сводка баллов»" },
+      { kind: "create", entity: "reportBlock", id: "rb-2", sourceId: "rb-2", title: "Раздел отчёта «Результаты по темам»" },
+      { kind: "delete", entity: "reportBlock", id: "rb-old", title: "Страница отчёта", usedInAttempts: false },
+    ]);
+  });
+
+  it("a package written before the document travelled leaves the receiver's document alone", () => {
+    expect(of(diffTransfer(withReport(undefined), populatedTarget(), options()), "reportBlock")).toEqual([]);
+  });
+
+  it("the part «Итоги и оформление» owns it", () => {
+    const ops = diffTransfer(withReport([]), populatedTarget(), options({
+      parts: { structure: true, scoring: true, scales: true, results: false, media: true },
+    }));
+    expect(of(ops, "reportBlock")).toEqual([]);
   });
 });
 

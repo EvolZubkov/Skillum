@@ -21,6 +21,7 @@
  * Задача 5 (эскиз 2.11): вкладка «Прогоны» — `sim-runs.tsx`; «Прогоны с отвлечениями» в блоке «Отвлечения и вставки»
  * открывает её одним шагом истории сразу с фильтром «С отвлечениями».
  */
+import type { SimPricing } from "@shared/sim/pricing";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight } from "lucide-react";
@@ -43,6 +44,14 @@ import { RoutesTab } from "./sim-routes";
 import { RunsTab } from "./sim-runs";
 import { TermHint } from "./term-hint";
 
+/** По чему сосчитана «Доля цены»; тест, который сценарий сейчас не оценивает, показывает прежние прогоны с баллом. */
+const SHARE_CAPTION: Record<SimPricing, string> = {
+  penalties: "по штрафам этого теста",
+  axes: "по осям этого теста",
+  simulation: "по прогонам с баллом",
+  research: "по прогонам с баллом",
+};
+
 type Outcome = "success" | "partial" | "fail" | "exited" | "timeout";
 
 /** Ответ `GET .../questions/:questionId/simulation`. */
@@ -51,6 +60,8 @@ export interface SimulationStatsView {
   withProtocol: number;
   outcomes: Array<{ outcome: Outcome; label: string; runs: number }>;
   meanShare: number | null;
+  /** Чем тест оценивает сценарий сейчас; `null` — неизвестно. */
+  pricing: SimPricing | null;
   duration: { medianMs: number; q1Ms: number; q3Ms: number; measured: number } | null;
   limitSeconds: number | null;
   misses: { perRun: number; median: number; topScene: string | null };
@@ -334,7 +345,7 @@ function SummaryTab({ data, itemRest, topicName, minObservations, onDistractedRu
         />
         {data.meanShare === null
           ? <Tile entry="simShare" value="нет данных" empty caption="баллов у прогонов нет" />
-          : <Tile entry="simShare" value={num(data.meanShare)} caption="по штрафам этого теста" />}
+          : <Tile entry="simShare" value={num(data.meanShare)} caption={SHARE_CAPTION[data.pricing ?? "simulation"]} />}
         <ItemRestTile entry="simItemRest" view={itemRest ?? NO_ITEM_REST} topicName={topicName} />
         {data.duration === null
           ? <Tile entry="simDuration" value="нет данных" empty caption="длительность не измерялась" />

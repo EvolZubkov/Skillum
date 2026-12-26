@@ -7,6 +7,7 @@
  * page and the start screen can never disagree about whether a retake is open.
  */
 import { storage } from "../../storage";
+import { scenariosByTest, testContentCount } from "../test-content-count";
 import { decideRetake, countAttemptsInAssignment } from "../retake-gate";
 import type { RetakePolicy, AttemptResult } from "@shared/schema";
 import type { AssignedTestItem, RecentResultItem } from "@shared/home/contract";
@@ -45,13 +46,12 @@ export async function buildAssigned(
 ): Promise<{ items: AssignedTestItem[]; total: number }> {
   const assigned = await storage.getAssignedTestsForUser(userId);
 
+  const scenarios = scenariosByTest(await storage.getTestScenariosByTests(assigned.map((test) => test.id)));
+
   const built = await Promise.all(
     assigned.map(async (test) => {
       const sections = await storage.getTestSections(test.id);
-      const questionCount = test.mode === "scenario"
-        // «Сценарий в ИС»: у теста «Сценарий» нет разделов — его задание один пункт-сценарий.
-        ? 1
-        : sections.reduce((sum, s) => sum + (s.drawCount ?? 0), 0);
+      const { questionCount } = testContentCount(test, sections, scenarios.get(test.id) ?? []);
       const attempts = await storage.getAttemptsByUserAndTest(userId, test.id);
       const inProgress = attempts.find((a) => a.finishedAt === null) ?? null;
       // PRD-31: the assignment is the unit of access, so both the counter and the

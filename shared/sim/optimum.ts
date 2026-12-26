@@ -46,8 +46,8 @@
  *   is active only while it is seen in the frame. A scroll is one move straight to a position that shows a zone not
  *   seen now whole (`revealPos`, the nearest such position), at the cost of a series: `scroll` and half of it per
  *   screen of the distance. So the positions the search tries are a few per state, not every pixel, and a jump through
- *   a position on the way is never cheaper than the jump itself. Tab onto a hidden zone scrolls to it as part of the
- *   focus step, free of its own, as in the engine.
+ *   a position on the way is never cheaper than the jump itself. A run of Tab scrolls every hidden zone it
+ *   lands on into view for the price of one series (`tabScrollCost`), as in the engine.
  *
  * The search stops after {@link MAX_STATES} expanded states and says so: `C(r)` is then unknown,
  * not guessed, and the route takes no part in choosing the optimum.
@@ -65,7 +65,7 @@ import { focusOrder, keyboardZone, nextFocus, nextOption } from "./focus";
 import { isDouble, itemOf, itemReactions, levelOf, menuDefs, menuOnScene } from "./menus";
 import { routeStart, sameOn, stepRoute, type RouteState } from "./routes";
 import { shapeOf } from "./engine";
-import { frameLength, isScrolling, maxScroll, panoramaOf, revealPos, scrollCost, sideOf, clampScroll, type ScrollingElement } from "./scroll";
+import { frameLength, isScrolling, maxScroll, panoramaOf, revealPos, scrollCost, sideOf, tabScrollCost, clampScroll, type ScrollingElement } from "./scroll";
 import type { PlayableScenario } from "./variant";
 
 /** Prefix of a step that scrolls an element: `scroll:<element>`, the position in `to`. */
@@ -507,12 +507,14 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
     return !!sc && sideOf(shapeOf(z), sc.el, posOf(s, z.in)) === "seen";
   };
   const isActive = (s: State, z: Zone) => isLive(s, z) && seen(s, z);
-  /** Tab onto a zone hidden by scrolling scrolls its frame to it, as the engine does. */
-  const reveal = (s: State, target: string, scene: Scene): void => {
-    if (!target.startsWith("zone:")) return;
+  /** Where Tab onto a zone scrolls its element from a position, as the engine does; `null` — not a zone of a scroll. */
+  const revealOf = (s: State, target: string, scene: Scene, at: ReadonlyMap<string, number>) => {
+    if (!target.startsWith("zone:")) return null;
     const z = (scene.zones ?? []).find((x) => x.id === target.slice(5));
     const sc = z?.in !== undefined ? scrollerOf(s, z.in) : undefined;
-    if (z && sc) s.scroll.set(sc.el.id, revealPos(shapeOf(z), sc.el, posOf(s, sc.el.id), sc.max));
+    if (!z || !sc) return null;
+    const from = at.get(sc.el.id) ?? posOf(s, sc.el.id);
+    return { el: sc.el, from, to: revealPos(shapeOf(z), sc.el, from, sc.max), seen: sideOf(shapeOf(z), sc.el, from) === "seen" };
   };
 
   const cond = (s: State, commit?: Commit, free?: ConditionState["free"]): ConditionState => ({
@@ -727,32 +729,65 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
       const p = (scene.fields ?? []).find((x) => x.field === target.slice(6));
       return !!p && p.editable !== false && isVisible(state, `field:${p.field}`) && (p.element === undefined || isVisible(state, p.element));
     };
-    // Every object focus can reach, with the cheapest run of Tab or Shift+Tab to it (forward wins a tie).
-    const reach = new Map<string, string[]>();
-    if (loose) for (const t of order) if (usable(t)) reach.set(t, []);
-    if (state.focus !== null && usable(state.focus)) reach.set(state.focus, []);
+    // Every object focus can reach, with the cheapest run of Tab or Shift+Tab to it (forward wins a tie): its
+    // presses, its cost and where it leaves the scrolling.
+    const fc = kindCost("focus", costs);
+    const none: ReadonlyMap<string, number> = new Map();
+    const reach = new Map<string, { keys: string[]; cost: number; scroll: ReadonlyMap<string, number> }>();
+    if (loose) {
+      for (const t of order) {
+        if (!usable(t)) continue;
+        const r = revealOf(state, t, scene, none);
+        reach.set(t, { keys: [], cost: 0, scroll: r ? new Map([[r.el.id, r.to]]) : none });
+      }
+    }
+    // A focused zone scrolled out of the frame does not answer Enter until Tab brings it back.
+    if (state.focus !== null && usable(state.focus) && revealOf(state, state.focus, scene, none)?.seen !== false) {
+      reach.set(state.focus, { keys: [], cost: 0, scroll: none });
+    }
     for (const back of loose ? [] : [false, true]) {
       let at = state.focus;
+      let spent = 0;
       const keys: string[] = [];
+      const scroll = new Map<string, number>();
+      const paid = new Set<string>();
       for (let i = 0; i < order.length; i++) {
         const to = nextFocus(order, at, back, usable);
-        if (to === null || to === at) break;
+        if (to === null) break;
+        const r = revealOf(state, to, scene, scroll);
+        if (to === at && r?.seen !== false) break;
         keys.push(back ? "Shift+Tab" : "Tab");
+        spent += fc;
+        if (r && r.to !== r.from) {
+          spent += tabScrollCost(costs, Math.abs(r.to - r.from) / frameLength(r.el), paid.has(r.el.id));
+          paid.add(r.el.id);
+          scroll.set(r.el.id, r.to);
+        }
         const known = reach.get(to);
-        if (!known || known.length > keys.length) reach.set(to, [...keys]);
+        if (!known || known.cost > spent) reach.set(to, { keys: [...keys], cost: spent, scroll: new Map(scroll) });
         at = to;
       }
     }
-    const fc = kindCost("focus", costs);
+    /** Focus stands on the target, and the scrolling where the run of Tab left it. */
+    const land = (n: State, target: string): void => {
+      n.focus = target;
+      for (const [id, pos] of reach.get(target)?.scroll ?? none) n.scroll.set(id, pos);
+    };
     const tabs = (keys: string[], step: PathStep): PathStep[] => [...keys.map((k) => ({ scene: state.scene, action: `focus:${k}` })), step];
+    /** The state after the run of Tab alone. */
+    const landed = (target: string): State => {
+      const n = clone(state);
+      land(n, target);
+      return n;
+    };
     const defaultZone = scene.focus?.default !== undefined ? (scene.zones ?? []).find((x) => x.id === scene.focus!.default) : undefined;
-    for (const [target, keys] of reach) {
-      const to = (n: State): void => { n.focus = target; reveal(n, target, scene); };
+    for (const [target, { keys, cost: tabCost, scroll }] of reach) {
+      const to = (n: State): void => land(n, target);
       if (target.startsWith("zone:")) {
         const z = (scene.zones ?? []).find((x) => x.id === target.slice(5))!;
-        react(z, { zone: z.id }, "keyboard", actionCost(z, costs, "keyboard") + keys.length * fc, tabs(keys, { scene: state.scene, action: z.id, via: "keyboard" }), to);
-      } else if (defaultZone && isActive(state, defaultZone)) {
-        react(defaultZone, { zone: defaultZone.id }, "keyboard", actionCost(defaultZone, costs, "keyboard") + keys.length * fc,
+        react(z, { zone: z.id }, "keyboard", actionCost(z, costs, "keyboard") + tabCost, tabs(keys, { scene: state.scene, action: z.id, via: "keyboard" }), to);
+      } else if (defaultZone && isActive(scroll.size ? landed(target) : state, defaultZone)) {
+        react(defaultZone, { zone: defaultZone.id }, "keyboard", actionCost(defaultZone, costs, "keyboard") + tabCost,
           tabs(keys, { scene: state.scene, action: defaultZone.id, via: "keyboard" }), to);
       }
     }
@@ -781,8 +816,8 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
         if (objects.includes("scene")) quiet(kindCost("key", costs), step, open);
         else {
           for (const o of objects) {
-            const keys = reach.get(o);
-            if (keys) quiet(kindCost("key", costs) + keys.length * fc, tabs(keys, step), (n) => { n.focus = o; return open(n); });
+            const run = reach.get(o);
+            if (run) quiet(kindCost("key", costs) + run.cost, tabs(run.keys, step), (n) => { land(n, o); return open(n); });
           }
         }
         // A row with reactions of its own opens the menu of its element only while it is seen in the frame (decision 111).
@@ -791,8 +826,8 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
           if (!z || z.in === undefined || !objects.includes(`element:${z.in}`) || !isActive(state, z)) continue;
           const atRow = (n: State): Verdict => { n.menu = { place: index, levels: [def.id], row }; return null; };
           quiet(kindCost("rightclick", costs), { scene: state.scene, action: `context:${def.id}@${row}`, via: "pointer" }, atRow);
-          const keys = reach.get(`zone:${row}`);
-          if (keys) quiet(kindCost("key", costs) + keys.length * fc, tabs(keys, { ...step, action: `context:${def.id}@${row}` }), (n) => { n.focus = `zone:${row}`; return atRow(n); });
+          const run = reach.get(`zone:${row}`);
+          if (run) quiet(kindCost("key", costs) + run.cost, tabs(run.keys, { ...step, action: `context:${def.id}@${row}` }), (n) => { land(n, `zone:${row}`); return atRow(n); });
         }
       }
     });
@@ -847,6 +882,7 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
       for (const c of commits) {
         const next = clone(state);
         next.focus = `field:${p.field}`;
+        if (c.via === "key") land(next, `field:${p.field}`);
         let commit: Commit;
         if (c.value === null) {
           next.values.delete(p.field);
@@ -868,8 +904,8 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
           ...(c.via ? { via: c.via } : {}),
           ...(c.value !== null ? { value: c.value } : {}),
         };
-        const keyed = c.via === "key" ? tabbed! : [];
-        relax(from, cost + fieldCost(costs, c.via === "key") + keyed.length * fc, tabs(keyed, step), next, verdict);
+        const keyed = c.via === "key" ? tabbed! : null;
+        relax(from, cost + fieldCost(costs, c.via === "key") + (keyed?.cost ?? 0), tabs(keyed?.keys ?? [], step), next, verdict);
       }
     }
 

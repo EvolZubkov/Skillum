@@ -27,6 +27,7 @@ function view(extra: Partial<SimulationStatsView> = {}): SimulationStatsView {
       { outcome: "timeout", label: "Время вышло", runs: 11 },
     ],
     meanShare: 0.71,
+    pricing: "penalties",
     duration: { medianMs: 161_000, q1Ms: 118_000, q3Ms: 220_000, measured: 214 },
     limitSeconds: 300,
     misses: { perRun: 4.2, median: 3, topScene: "Карточка документа" },
@@ -77,6 +78,18 @@ describe("страница сценария: сводка (П6, задача 2)"
     expect(screen.getByText("по 155 прогонам, дошедшим до финала · ниже порога 0,5 — 4%")).toBeTruthy();
     expect(screen.getByText("0,12")).toBeTruthy();
     expect(screen.getByText("по 184 прогонам с протоколом · больше 0,4 — у 11%")).toBeTruthy();
+  });
+
+  it("«Доля цены» подписана моделью, которой тест оценивает сценарий", () => {
+    const first = setup({ [BASE]: view() });
+    expect(screen.getByText("по штрафам этого теста")).toBeTruthy();
+    first.unmount();
+    const second = setup({ [BASE]: view({ pricing: "axes" }) });
+    expect(screen.getByText("по осям этого теста")).toBeTruthy();
+    expect(screen.queryByText("по штрафам этого теста")).toBeNull();
+    second.unmount();
+    setup({ [BASE]: view({ pricing: "simulation" }) });
+    expect(screen.getByText("по прогонам с баллом")).toBeTruthy();
   });
 
   it("медиана на меньшем пороге прогонов — «мало данных»", () => {

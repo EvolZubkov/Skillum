@@ -42,6 +42,7 @@ const { storageMock, serviceMock } = vi.hoisted(() => ({
     getTestsUsingTopic: vi.fn().mockResolvedValue([]),
     // tests router + requireTestScope + loadFullTest
     getTest: vi.fn(),
+    getTestScenariosByTests: vi.fn(async () => []),
     getTests: vi.fn().mockResolvedValue([]),
     // PRD-51: маршрут читает документ отчёта. Здесь он не предмет проверки —
     // пустой список означает «документ по умолчанию шаблона».
@@ -99,6 +100,7 @@ import {
   sameOwnerNameClash,
   visibleSameNameTopics,
   duplicateNameGroups,
+  visibleDuplicateGroupCount,
 } from "../server/services/topic-access";
 import { canGrantAccess, canChangeOwner } from "../server/services/test-access";
 import { normalizeTopicName } from "@shared/topics/naming";
@@ -213,6 +215,11 @@ describe("PRD-15 block C — acceptance matrix (decision rules)", () => {
     const groups = await duplicateNameGroups();
     const g = groups.find((x) => x.nameNormalized === "общая");
     expect(g?.topics.map((t) => t.id).sort()).toEqual(["dup", "tS"]);
+    // The home page counts what its reader can open: author1 does not see the private namesake.
+    expect(await visibleDuplicateGroupCount([ROLES.ADMINISTRATOR], "z")).toBe(1);
+    expect(await visibleDuplicateGroupCount([ROLES.AUTHOR], "author1")).toBe(0);
+    storageMock.getTopicIdsByOwner.mockResolvedValueOnce(["dup"]);
+    expect(await visibleDuplicateGroupCount([ROLES.AUTHOR], "author2")).toBe(1);
   });
 
   it("BRC-27 — test grants: owner or admin; owner change admin-only", () => {

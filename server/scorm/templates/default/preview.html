@@ -20002,7 +20002,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
     const blocks = resolvedMeasures == null ? void 0 : resolvedMeasures.blocks;
     const scoreDisplay = resolveScoreDisplay(
       (_e = (_d = opts.scoreDisplay) != null ? _d : (_c = opts.measures) == null ? void 0 : _c.blockSettings) != null ? _e : {},
-      opts.measures ? hasGradedScore2 : true
+      opts.measures ? hasGradedScore2 : input.possiblePoints > 0
     );
     const withTopicPoints = !!opts.withTopicPoints && (opts.topicPointsIgnoreScoreSummary || scoreDisplay.summary);
     const topicCards = (opts.showTopicResults === false ? [] : input.topicResults || []).filter(topicHasContent).map((t) => {
@@ -20980,6 +20980,20 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
     const k = kindCost("scroll", costs);
     return k + k / 2 * Math.max(0, screens);
   }
+  function tabScrollCost(costs, screens, goesOn) {
+    if (!(screens > 0)) return 0;
+    const cost = scrollCost(costs, screens);
+    return goesOn ? cost - scrollCost(costs, 0) : cost;
+  }
+  function tabScrolled(events, before, element) {
+    var _a;
+    for (let i = before - 1; i >= 0; i -= 1) {
+      const e = events[i];
+      if (e.type !== "focus" || e.key !== "Tab" && e.key !== "Shift+Tab") return false;
+      if (((_a = e.scrolled) == null ? void 0 : _a.element) === element) return true;
+    }
+    return false;
+  }
 
   // shared/sim/menus.ts
   function menuDefs(menus) {
@@ -21911,10 +21925,17 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
     }
     function reveal(target) {
       var _a2;
-      if (target === null || !target.startsWith("zone:")) return;
+      if (target === null || !target.startsWith("zone:")) return void 0;
       const z = ((_a2 = current.zones) != null ? _a2 : []).find((x) => x.id === target.slice(5));
       const s = (z == null ? void 0 : z.in) !== void 0 ? scrollingOf(z.in) : null;
-      if (z && s) scrollAt.set(s.el.id, revealPos(shapeOf(z), s.el, posOf(s.el.id), s.max));
+      if (!z || !s) return void 0;
+      const from = posOf(s.el.id);
+      const to = revealPos(shapeOf(z), s.el, from, s.max);
+      scrollAt.set(s.el.id, to);
+      if (to === from) return void 0;
+      const length = Math.abs(to - from);
+      cost += tabScrollCost(costs, length / frameLength(s.el), tabScrolled(events, events.length, s.el.id));
+      return { element: s.el.id, length: Math.round(length) };
     }
     function closeSeries() {
       var _a2;
@@ -22245,9 +22266,9 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
       const p = ((_b2 = current.fields) != null ? _b2 : []).find((x) => x.field === target.slice(6));
       return !!p && p.editable !== false && placeActive(p);
     }
-    function focusEvent(key2, target) {
+    function focusEvent(key2, target, scrolled) {
       cost += kindCost("focus", costs);
-      events.push({ t: t(), type: "focus", scene: current.id, key: key2, ...target !== null ? { target } : {} });
+      events.push({ t: t(), type: "focus", scene: current.id, key: key2, ...target !== null ? { target } : {}, ...scrolled ? { scrolled } : {} });
       return { kind: "focus", target };
     }
     function sceneKey(combo, char) {
@@ -22256,8 +22277,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
         const to = nextFocus(focusOrder(current), focus, combo === "Shift+Tab", usable2);
         if (to === null) return { kind: "none" };
         focus = to;
-        reveal(to);
-        return focusEvent(combo, to);
+        return focusEvent(combo, to, reveal(to));
       }
       const bar = barPlace(current, defs);
       if ((combo === "Alt" || combo === "F10") && bar) return highlightBar(bar);
@@ -22874,7 +22894,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
           } else return null;
         } else {
           focus = target;
-          reveal(target);
+          return focusEvent(key2, target, reveal(target));
         }
         return focusEvent(key2, target);
       },
@@ -23326,7 +23346,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
     return loose.status === "found" ? search(play, route, options, false) : loose;
   }
   function search(play, route, options, loose) {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t;
     const scenes = new Map(play.scenes.map((s) => [s.id, s]));
     const defs = new Map(play.fields.map((f) => [f.id, f]));
     const menus = menuDefs(play.menus);
@@ -23394,12 +23414,14 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
       return !!sc && sideOf(shapeOf(z), sc.el, posOf(s, z.in)) === "seen";
     };
     const isActive = (s, z) => isLive(s, z) && seen(s, z);
-    const reveal = (s, target, scene) => {
-      var _a2;
-      if (!target.startsWith("zone:")) return;
+    const revealOf = (s, target, scene, at) => {
+      var _a2, _b2;
+      if (!target.startsWith("zone:")) return null;
       const z = ((_a2 = scene.zones) != null ? _a2 : []).find((x) => x.id === target.slice(5));
       const sc = (z == null ? void 0 : z.in) !== void 0 ? scrollerOf(s, z.in) : void 0;
-      if (z && sc) s.scroll.set(sc.el.id, revealPos(shapeOf(z), sc.el, posOf(s, sc.el.id), sc.max));
+      if (!z || !sc) return null;
+      const from = (_b2 = at.get(sc.el.id)) != null ? _b2 : posOf(s, sc.el.id);
+      return { el: sc.el, from, to: revealPos(shapeOf(z), sc.el, from, sc.max), seen: sideOf(shapeOf(z), sc.el, from) === "seen" };
     };
     const cond = (s, commit, free) => ({
       value: (f) => s.values.get(f),
@@ -23582,46 +23604,71 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
         const p = ((_b2 = scene.fields) != null ? _b2 : []).find((x) => x.field === target.slice(6));
         return !!p && p.editable !== false && isVisible(state, `field:${p.field}`) && (p.element === void 0 || isVisible(state, p.element));
       };
+      const fc = kindCost("focus", costs);
+      const none = /* @__PURE__ */ new Map();
       const reach = /* @__PURE__ */ new Map();
       if (loose) {
-        for (const t of order) if (usable2(t)) reach.set(t, []);
+        for (const t of order) {
+          if (!usable2(t)) continue;
+          const r = revealOf(state, t, scene, none);
+          reach.set(t, { keys: [], cost: 0, scroll: r ? /* @__PURE__ */ new Map([[r.el.id, r.to]]) : none });
+        }
       }
-      if (state.focus !== null && usable2(state.focus)) reach.set(state.focus, []);
+      if (state.focus !== null && usable2(state.focus) && ((_f = revealOf(state, state.focus, scene, none)) == null ? void 0 : _f.seen) !== false) {
+        reach.set(state.focus, { keys: [], cost: 0, scroll: none });
+      }
       for (const back of loose ? [] : [false, true]) {
         let at = state.focus;
+        let spent = 0;
         const keys = [];
+        const scroll = /* @__PURE__ */ new Map();
+        const paid = /* @__PURE__ */ new Set();
         for (let i = 0; i < order.length; i++) {
           const to = nextFocus(order, at, back, usable2);
-          if (to === null || to === at) break;
+          if (to === null) break;
+          const r = revealOf(state, to, scene, scroll);
+          if (to === at && (r == null ? void 0 : r.seen) !== false) break;
           keys.push(back ? "Shift+Tab" : "Tab");
+          spent += fc;
+          if (r && r.to !== r.from) {
+            spent += tabScrollCost(costs, Math.abs(r.to - r.from) / frameLength(r.el), paid.has(r.el.id));
+            paid.add(r.el.id);
+            scroll.set(r.el.id, r.to);
+          }
           const known = reach.get(to);
-          if (!known || known.length > keys.length) reach.set(to, [...keys]);
+          if (!known || known.cost > spent) reach.set(to, { keys: [...keys], cost: spent, scroll: new Map(scroll) });
           at = to;
         }
       }
-      const fc = kindCost("focus", costs);
+      const land = (n, target) => {
+        var _a2, _b2;
+        n.focus = target;
+        for (const [id, pos] of (_b2 = (_a2 = reach.get(target)) == null ? void 0 : _a2.scroll) != null ? _b2 : none) n.scroll.set(id, pos);
+      };
       const tabs = (keys, step) => [...keys.map((k) => ({ scene: state.scene, action: `focus:${k}` })), step];
-      const defaultZone = ((_f = scene.focus) == null ? void 0 : _f.default) !== void 0 ? ((_g = scene.zones) != null ? _g : []).find((x) => x.id === scene.focus.default) : void 0;
-      for (const [target, keys] of reach) {
-        const to = (n) => {
-          n.focus = target;
-          reveal(n, target, scene);
-        };
+      const landed = (target) => {
+        const n = clone(state);
+        land(n, target);
+        return n;
+      };
+      const defaultZone = ((_g = scene.focus) == null ? void 0 : _g.default) !== void 0 ? ((_h = scene.zones) != null ? _h : []).find((x) => x.id === scene.focus.default) : void 0;
+      for (const [target, { keys, cost: tabCost, scroll }] of reach) {
+        const to = (n) => land(n, target);
         if (target.startsWith("zone:")) {
-          const z = ((_h = scene.zones) != null ? _h : []).find((x) => x.id === target.slice(5));
-          react(z, { zone: z.id }, "keyboard", actionCost(z, costs, "keyboard") + keys.length * fc, tabs(keys, { scene: state.scene, action: z.id, via: "keyboard" }), to);
-        } else if (defaultZone && isActive(state, defaultZone)) {
+          const z = ((_i = scene.zones) != null ? _i : []).find((x) => x.id === target.slice(5));
+          react(z, { zone: z.id }, "keyboard", actionCost(z, costs, "keyboard") + tabCost, tabs(keys, { scene: state.scene, action: z.id, via: "keyboard" }), to);
+        } else if (defaultZone && isActive(scroll.size ? landed(target) : state, defaultZone)) {
           react(
             defaultZone,
             { zone: defaultZone.id },
             "keyboard",
-            actionCost(defaultZone, costs, "keyboard") + keys.length * fc,
+            actionCost(defaultZone, costs, "keyboard") + tabCost,
             tabs(keys, { scene: state.scene, action: defaultZone.id, via: "keyboard" }),
             to
           );
         }
       }
-      ((_i = scene.menus) != null ? _i : []).forEach((place2, index) => {
+      ((_j = scene.menus) != null ? _j : []).forEach((place2, index) => {
         var _a2, _b2, _c2, _d2;
         const def = menus.get(place2.menu);
         if ((def == null ? void 0 : def.kind) === "bar") {
@@ -23649,9 +23696,9 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
           if (objects.includes("scene")) quiet(kindCost("key", costs), step, open);
           else {
             for (const o of objects) {
-              const keys = reach.get(o);
-              if (keys) quiet(kindCost("key", costs) + keys.length * fc, tabs(keys, step), (n) => {
-                n.focus = o;
+              const run = reach.get(o);
+              if (run) quiet(kindCost("key", costs) + run.cost, tabs(run.keys, step), (n) => {
+                land(n, o);
                 return open(n);
               });
             }
@@ -23664,20 +23711,20 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
               return null;
             };
             quiet(kindCost("rightclick", costs), { scene: state.scene, action: `context:${def.id}@${row}`, via: "pointer" }, atRow);
-            const keys = reach.get(`zone:${row}`);
-            if (keys) quiet(kindCost("key", costs) + keys.length * fc, tabs(keys, { ...step, action: `context:${def.id}@${row}` }), (n) => {
-              n.focus = `zone:${row}`;
+            const run = reach.get(`zone:${row}`);
+            if (run) quiet(kindCost("key", costs) + run.cost, tabs(run.keys, { ...step, action: `context:${def.id}@${row}` }), (n) => {
+              land(n, `zone:${row}`);
               return atRow(n);
             });
           }
         }
       });
       const reveals = /* @__PURE__ */ new Map();
-      for (const z of (_j = scene.zones) != null ? _j : []) {
+      for (const z of (_k = scene.zones) != null ? _k : []) {
         if (z.in === void 0 || z.copyText !== void 0 || !isLive(state, z) || seen(state, z)) continue;
         const sc = scrollerOf(state, z.in);
         if (!sc) continue;
-        const at = (_k = reveals.get(z.in)) != null ? _k : /* @__PURE__ */ new Set();
+        const at = (_l = reveals.get(z.in)) != null ? _l : /* @__PURE__ */ new Set();
         at.add(revealPos(shapeOf(z), sc.el, posOf(state, z.in), sc.max));
         reveals.set(z.in, at);
       }
@@ -23692,7 +23739,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
           });
         }
       }
-      for (const p of (_l = scene.fields) != null ? _l : []) {
+      for (const p of (_m = scene.fields) != null ? _m : []) {
         const def = defs.get(p.field);
         if (!def || p.editable === false || !reads.fields.has(p.field)) continue;
         if (!isVisible(state, `field:${p.field}`) || p.element !== void 0 && !isVisible(state, p.element)) continue;
@@ -23707,11 +23754,11 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
           commits.push({ value: state.values.get(p.field) !== true });
           if (focused) commits.push({ value: state.values.get(p.field) !== true, via: "key" });
         } else {
-          for (const o of (_m = def.options) != null ? _m : []) if (state.values.get(p.field) !== o.value) commits.push({ value: o.value });
+          for (const o of (_n = def.options) != null ? _n : []) if (state.values.get(p.field) !== o.value) commits.push({ value: o.value });
           if (focused) {
             const now = state.values.get(p.field);
             const keyed = /* @__PURE__ */ new Set();
-            if (now === void 0 && ((_n = def.options) == null ? void 0 : _n.length)) keyed.add(def.options[0].value);
+            if (now === void 0 && ((_o = def.options) == null ? void 0 : _o.length)) keyed.add(def.options[0].value);
             for (const back of [false, true]) {
               const v = nextOption(def, now, back);
               if (v !== null && v !== now) keyed.add(v);
@@ -23722,6 +23769,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
         for (const c of commits) {
           const next = clone(state);
           next.focus = `field:${p.field}`;
+          if (c.via === "key") land(next, `field:${p.field}`);
           let commit;
           if (c.value === null) {
             next.values.delete(p.field);
@@ -23734,7 +23782,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
             next.typed.delete(p.field);
             commit = { field: p.field, value: c.value, correct };
           }
-          if (!observe(next, { field: p.field }, (_o = c.via) != null ? _o : "type", commit)) continue;
+          if (!observe(next, { field: p.field }, (_p = c.via) != null ? _p : "type", commit)) continue;
           const effects = choose(p.onCommit, next, commit);
           const verdict = effects ? apply(effects, next) : null;
           const step = {
@@ -23743,11 +23791,11 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
             ...c.via ? { via: c.via } : {},
             ...c.value !== null ? { value: c.value } : {}
           };
-          const keyed = c.via === "key" ? tabbed : [];
-          relax(from, cost + fieldCost(costs, c.via === "key") + keyed.length * fc, tabs(keyed, step), next, verdict);
+          const keyed = c.via === "key" ? tabbed : null;
+          relax(from, cost + fieldCost(costs, c.via === "key") + ((_q = keyed == null ? void 0 : keyed.cost) != null ? _q : 0), tabs((_r = keyed == null ? void 0 : keyed.keys) != null ? _r : [], step), next, verdict);
         }
       }
-      for (const p of (_p = scene.consoles) != null ? _p : []) {
+      for (const p of (_s = scene.consoles) != null ? _s : []) {
         const def = consoles.get(p.console);
         if (!def || p.editable === false) continue;
         if (!isVisible(state, `console:${p.console}`) || p.element !== void 0 && !isVisible(state, p.element)) continue;
@@ -23756,7 +23804,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
           answerMoves(state, def, ask, from, cost);
           continue;
         }
-        const mode = (_q = state.modes.get(def.id)) != null ? _q : "";
+        const mode = (_t = state.modes.get(def.id)) != null ? _t : "";
         for (const { address, node, entry } of commandsIn(def, mode)) commandMoves(state, def, mode, address, node, entry, from, cost);
       }
     }
@@ -31237,8 +31285,8 @@ ${traceStateKey(((_a2 = scene.elements) != null ? _a2 : []).map((el) => el.id), 
       const kind = KIND_WORDS[(_a = a.action) != null ? _a : "click"];
       return `\xAB${(_b = a.title) != null ? _b : a.id}\xBB${kind ? ` \xB7 ${kind}` : ""}`;
     };
-    return events.map((e) => {
-      var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l;
+    return events.map((e, index) => {
+      var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n;
       const base = { t: e.t, time: protocolTime(e.t) };
       switch (e.type) {
         case "enter":
@@ -31309,16 +31357,24 @@ ${traceStateKey(((_a2 = scene.elements) != null ? _a2 : []).map((el) => el.id), 
           return { ...base, action: "\u0412\u0440\u0435\u043C\u044F \u0432\u044B\u0448\u043B\u043E", via: "", cost: "\u2014" };
         case "declare":
           return { ...base, action: "\u0423\u0447\u0430\u0441\u0442\u043D\u0438\u043A \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u043B", via: "", cost: "\u2014" };
-        case "focus":
+        case "focus": {
+          const el = e.scrolled ? (_g = (_f = scenes.get(e.scene)) == null ? void 0 : _f.elements) == null ? void 0 : _g.find((x) => {
+            var _a2;
+            return x.id === ((_a2 = e.scrolled) == null ? void 0 : _a2.element);
+          }) : void 0;
+          const screens = e.scrolled && el && isScrolling(el) ? e.scrolled.length / frameLength(el) : 0;
+          const goesOn = e.scrolled !== void 0 && tabScrolled(events, index, e.scrolled.element);
+          const words = e.target !== void 0 ? `${e.key} \u2192 ${targetWords(e.scene, e.target)}` : `${e.key} \u2192 \u0444\u043E\u043A\u0443\u0441 \u0441\u043D\u044F\u0442`;
           return {
             ...base,
-            action: e.target !== void 0 ? `${e.key} \u2192 ${targetWords(e.scene, e.target)}` : `${e.key} \u2192 \u0444\u043E\u043A\u0443\u0441 \u0441\u043D\u044F\u0442`,
+            action: screens > 0 ? `${words} \xB7 \u043F\u0440\u043E\u043A\u0440\u0443\u0442\u043A\u0430 ${screensWords(screens)}` : words,
             via: "\u043A\u043B\u0430\u0432\u0438\u0430\u0442\u0443\u0440\u0430",
-            cost: costText(kindCost("focus", costs))
+            cost: costText(kindCost("focus", costs) + tabScrollCost(costs, screens, goesOn))
           };
+        }
         case "menu": {
           const keyboard = e.via === "keyboard";
-          const kind = (_f = menus.get(e.menu)) == null ? void 0 : _f.kind;
+          const kind = (_h = menus.get(e.menu)) == null ? void 0 : _h.kind;
           if (!e.open) {
             return { ...base, action: `\u041C\u0435\u043D\u044E ${menuTitle(e.menu)} \u0437\u0430\u043A\u0440\u044B\u0442\u043E`, via: keyboard ? "\u043A\u043B\u0430\u0432\u0438\u0430\u0442\u0443\u0440\u0430" : "\u043C\u044B\u0448\u044C", cost: costText(kindCost(keyboard ? "focus" : "click", costs)) };
           }
@@ -31331,8 +31387,8 @@ ${traceStateKey(((_a2 = scene.elements) != null ? _a2 : []).map((el) => el.id), 
           };
         }
         case "command": {
-          const fault = e.error !== void 0 && ((_g = scenario.consoles.find((c) => c.id === e.console)) == null ? void 0 : _g.parseFault) !== false;
-          const tag = e.error === "unavailable" ? { text: `\u043D\u0435\u0442 \u0432 \u0440\u0435\u0436\u0438\u043C\u0435 ${modeTitle(e.console, e.mode)}`, tone: "error" } : e.error !== void 0 ? { text: (_h = CONSOLE_ERROR_WORDS[e.error]) != null ? _h : "\u043D\u0435 \u0440\u0430\u0437\u043E\u0431\u0440\u0430\u043D\u0430", tone: "error" } : e.next !== void 0 ? { text: `${modeName(e.console, e.mode)} \u2192 ${modeName(e.console, e.next)}`, tone: "accent" } : { text: modeName(e.console, e.mode), tone: "neutral" };
+          const fault = e.error !== void 0 && ((_i = scenario.consoles.find((c) => c.id === e.console)) == null ? void 0 : _i.parseFault) !== false;
+          const tag = e.error === "unavailable" ? { text: `\u043D\u0435\u0442 \u0432 \u0440\u0435\u0436\u0438\u043C\u0435 ${modeTitle(e.console, e.mode)}`, tone: "error" } : e.error !== void 0 ? { text: (_j = CONSOLE_ERROR_WORDS[e.error]) != null ? _j : "\u043D\u0435 \u0440\u0430\u0437\u043E\u0431\u0440\u0430\u043D\u0430", tone: "error" } : e.next !== void 0 ? { text: `${modeName(e.console, e.mode)} \u2192 ${modeName(e.console, e.next)}`, tone: "accent" } : { text: modeName(e.console, e.mode), tone: "neutral" };
           return { ...base, action: `\u041A\u043E\u043C\u0430\u043D\u0434\u0430: ${e.line}`, tag, via: "\u043A\u043B\u0430\u0432\u0438\u0430\u0442\u0443\u0440\u0430", cost: fault ? "\u2014" : costText(kindCost("command", costs)) };
         }
         case "answer": {
@@ -31358,14 +31414,14 @@ ${traceStateKey(((_a2 = scene.elements) != null ? _a2 : []).map((el) => el.id), 
           };
         }
         case "scroll": {
-          const el = (_j = (_i = scenes.get(e.scene)) == null ? void 0 : _i.elements) == null ? void 0 : _j.find((x) => x.id === e.element);
+          const el = (_l = (_k = scenes.get(e.scene)) == null ? void 0 : _k.elements) == null ? void 0 : _l.find((x) => x.id === e.element);
           const frame = el && isScrolling(el) ? frameLength(el) : 0;
           const screens = frame > 0 ? e.length / frame : 0;
           return {
             ...base,
-            action: `\u041F\u0440\u043E\u043A\u0440\u0443\u0442\u043A\u0430 \xAB${e.element}\xBB${scrollDirection((_k = el == null ? void 0 : el.scroll) != null ? _k : "y", e.from, e.to)}${frame > 0 ? ` \xB7 ${screensWords(screens)}` : ""}`,
+            action: `\u041F\u0440\u043E\u043A\u0440\u0443\u0442\u043A\u0430 \xAB${e.element}\xBB${scrollDirection((_m = el == null ? void 0 : el.scroll) != null ? _m : "y", e.from, e.to)}${frame > 0 ? ` \xB7 ${screensWords(screens)}` : ""}`,
             tag: { text: "\u043F\u0440\u043E\u043A\u0440\u0443\u0442\u043A\u0430", tone: "neutral" },
-            via: (_l = SCROLL_VIA_WORDS[e.via]) != null ? _l : "",
+            via: (_n = SCROLL_VIA_WORDS[e.via]) != null ? _n : "",
             cost: frame > 0 ? costText(scrollCost(costs, screens)) : "\u2014"
           };
         }

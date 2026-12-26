@@ -51,6 +51,8 @@ import { optimumForQuestion } from "../../services/sim/optimum-cache";
 import type { AnswerFact } from "../../services/analytics/answers";
 import { isSimulation } from "@shared/questions/question-type";
 import { scenarioOf } from "@shared/sim/upgrade";
+import { scenarioHasGoal } from "@shared/sim/goal";
+import { simPricingOf } from "@shared/sim/pricing";
 
 const router = Router();
 
@@ -259,7 +261,7 @@ router.get(
       res.json(buildSimulationStats(scenario, facts, {
         device,
         optimum,
-        ...(scoring?.kind === "simulation" ? { threshold: scoring.minEfficiency } : {}),
+        ...(scoring?.kind === "simulation" ? { threshold: scoring.minEfficiency, pricing: simPricingOf(scenarioHasGoal(scenario), scoring) } : {}),
       }));
     } catch (error) {
       logger.error("GET question simulation error: " + (error as Error).message);

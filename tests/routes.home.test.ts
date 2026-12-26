@@ -22,7 +22,7 @@ const { rolesMock, storageMock, sectionsMock, topicAccessMock } = vi.hoisted(() 
     buildSummary: vi.fn(),
     buildMaterials: vi.fn(),
   },
-  topicAccessMock: { duplicateNameGroups: vi.fn() },
+  topicAccessMock: { visibleDuplicateGroupCount: vi.fn() },
 }));
 
 vi.mock("../server/services/access", () => rolesMock);
@@ -42,7 +42,7 @@ vi.mock("../server/services/home/materials", async (importOriginal) => {
   return { MATERIAL_CAPABILITIES: actual.MATERIAL_CAPABILITIES, buildMaterials: sectionsMock.buildMaterials };
 });
 vi.mock("../server/services/topic-access", () => ({
-  duplicateNameGroups: topicAccessMock.duplicateNameGroups,
+  visibleDuplicateGroupCount: topicAccessMock.visibleDuplicateGroupCount,
 }));
 
 import homeRouter from "../server/routes/home";
@@ -81,7 +81,7 @@ beforeEach(() => {
     activeUsers: 0,
   });
   sectionsMock.buildMaterials.mockResolvedValue({ docs: [] });
-  topicAccessMock.duplicateNameGroups.mockResolvedValue([]);
+  topicAccessMock.visibleDuplicateGroupCount.mockResolvedValue(0);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -119,7 +119,7 @@ describe("GET /api/home", () => {
     expect(sectionsMock.buildSummary).not.toHaveBeenCalled();
     expect(sectionsMock.buildPeople).not.toHaveBeenCalled();
     expect(sectionsMock.buildMaterials).not.toHaveBeenCalled();
-    expect(topicAccessMock.duplicateNameGroups).not.toHaveBeenCalled();
+    expect(topicAccessMock.visibleDuplicateGroupCount).not.toHaveBeenCalled();
     // A learner may perform no quick action, so the section is dropped (FR-06).
     expect(res.body).not.toHaveProperty("quickActions");
   });
@@ -153,7 +153,7 @@ describe("GET /api/home", () => {
     expect(res.body).toHaveProperty("myTests");
     expect(res.body).not.toHaveProperty("myTopics");
     expect(sectionsMock.buildMyTopics).not.toHaveBeenCalled();
-    expect(topicAccessMock.duplicateNameGroups).not.toHaveBeenCalled();
+    expect(topicAccessMock.visibleDuplicateGroupCount).not.toHaveBeenCalled();
   });
 
   it("gives a manager the «Импорт» quick action — the section opens with any import right (E6)", async () => {
@@ -186,7 +186,7 @@ describe("GET /api/home", () => {
 
   it("keeps the payload alive when the duplicates report fails", async () => {
     rolesMock.getEffectiveRoles.mockResolvedValue(["author"]);
-    topicAccessMock.duplicateNameGroups.mockRejectedValue(new Error("boom"));
+    topicAccessMock.visibleDuplicateGroupCount.mockRejectedValue(new Error("boom"));
 
     const res = await get();
 
@@ -217,9 +217,7 @@ describe("GET /api/home", () => {
       notStarted: 2,
       newUsers7d: 0,
     });
-    topicAccessMock.duplicateNameGroups.mockResolvedValue([
-      { nameNormalized: "тема", topics: [] },
-    ]);
+    topicAccessMock.visibleDuplicateGroupCount.mockResolvedValue(1);
 
     const res = await get();
 

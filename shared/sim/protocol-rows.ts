@@ -36,7 +36,7 @@
 import type { ActionCosts, ConsoleError, FieldDef, FieldValue, KeyBinding, MenuDef, Scene, SimEvent, Zone } from "./contract";
 import { actionCost, fieldCost, kindCost, missCost } from "./costs";
 import { replayRun } from "./replay";
-import { frameLength, isScrolling, SCROLL_PAUSE_MS, scrollCost } from "./scroll";
+import { frameLength, isScrolling, SCROLL_PAUSE_MS, scrollCost, tabScrollCost, tabScrolled } from "./scroll";
 import type { PlayableScenario } from "./variant";
 
 /** The tone of a row's tag: the colours of the editor's `Tag`. */
@@ -207,7 +207,7 @@ export function protocolRows(events: readonly SimEvent[], scenario: PlayableScen
     return `«${a.title ?? a.id}»${kind ? ` · ${kind}` : ""}`;
   };
 
-  return events.map((e): ProtocolRow => {
+  return events.map((e, index): ProtocolRow => {
     const base = { t: e.t, time: protocolTime(e.t) };
     switch (e.type) {
       case "enter":
@@ -278,13 +278,19 @@ export function protocolRows(events: readonly SimEvent[], scenario: PlayableScen
         return { ...base, action: "Время вышло", via: "", cost: "—" };
       case "declare":
         return { ...base, action: "Участник завершил", via: "", cost: "—" };
-      case "focus":
+      case "focus": {
+        // The focus step that scrolled its element pays for the scrolling too: the row shows what the run counted.
+        const el = e.scrolled ? scenes.get(e.scene)?.elements?.find((x) => x.id === e.scrolled?.element) : undefined;
+        const screens = e.scrolled && el && isScrolling(el) ? e.scrolled.length / frameLength(el) : 0;
+        const goesOn = e.scrolled !== undefined && tabScrolled(events, index, e.scrolled.element);
+        const words = e.target !== undefined ? `${e.key} → ${targetWords(e.scene, e.target)}` : `${e.key} → фокус снят`;
         return {
           ...base,
-          action: e.target !== undefined ? `${e.key} → ${targetWords(e.scene, e.target)}` : `${e.key} → фокус снят`,
+          action: screens > 0 ? `${words} · прокрутка ${screensWords(screens)}` : words,
           via: "клавиатура",
-          cost: costText(kindCost("focus", costs)),
+          cost: costText(kindCost("focus", costs) + tabScrollCost(costs, screens, goesOn)),
         };
+      }
       case "menu": {
         const keyboard = e.via === "keyboard";
         const kind = menus.get(e.menu)?.kind;

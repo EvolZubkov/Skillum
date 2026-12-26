@@ -414,6 +414,16 @@ export class TestsRepository {
       .orderBy(testScenarios.sortOrder);
   }
 
+  /** Пункты-сценарии нескольких тестов одним запросом — счётчики списка тестов и главной. */
+  async getTestScenariosByTests(testIds: string[]): Promise<TestScenario[]> {
+    if (testIds.length === 0) return [];
+    return db
+      .select()
+      .from(testScenarios)
+      .where(inArray(testScenarios.testId, testIds))
+      .orderBy(testScenarios.testId, testScenarios.sortOrder);
+  }
+
   /** Пункты-сценарии, для которых тема служит банком — «где используется тема». */
   async getTestScenariosByTopic(topicId: string): Promise<TestScenario[]> {
     return db.select().from(testScenarios).where(eq(testScenarios.topicId, topicId));

@@ -12,7 +12,7 @@
  *
  * Pure and framework-free — safe to bundle into the SCORM runtime.
  */
-import type { ActionCosts, Box, MediaItem, SceneElement, ScrollAxis } from "./contract";
+import type { ActionCosts, Box, MediaItem, SceneElement, ScrollAxis, SimEvent } from "./contract";
 
 export type { ScrollVia } from "./contract";
 import { kindCost } from "./costs";
@@ -297,6 +297,40 @@ export const SCROLL_PAUSE_MS = 500;
 export function scrollCost(costs: ActionCosts | undefined, screens: number): number {
   const k = kindCost("scroll", costs);
   return k + (k / 2) * Math.max(0, screens);
+}
+
+/**
+ * What a Tab step pays for scrolling its element to the zone it lands on: the same as a series of
+ * scrolling of that length ({@link scrollCost}), so that one movement of a list costs the same by the
+ * wheel and by the keyboard. Tab presses one after another are one series: the first that scrolls the
+ * element pays for the series, the next ones only for the path.
+ *
+ * @param costs - `settings.costs` of the scenario.
+ * @param screens - The path of this step in frame lengths; 0 — nothing moved, nothing is paid.
+ * @param goesOn - The step continues a run of Tab that has already scrolled this element.
+ * @returns Steps, on top of the cost of the focus step.
+ */
+export function tabScrollCost(costs: ActionCosts | undefined, screens: number, goesOn: boolean): number {
+  if (!(screens > 0)) return 0;
+  const cost = scrollCost(costs, screens);
+  return goesOn ? cost - scrollCost(costs, 0) : cost;
+}
+
+/**
+ * Has the run of Tab that ends a protocol already scrolled an element? The run is read from the events,
+ * not from the presses: what left no event cannot be replayed, and the replay must count the same cost.
+ *
+ * @param events - The protocol.
+ * @param before - Look at the events before this index.
+ * @param element - The scrolling element.
+ */
+export function tabScrolled(events: readonly SimEvent[], before: number, element: string): boolean {
+  for (let i = before - 1; i >= 0; i -= 1) {
+    const e = events[i];
+    if (e.type !== "focus" || (e.key !== "Tab" && e.key !== "Shift+Tab")) return false;
+    if (e.scrolled?.element === element) return true;
+  }
+  return false;
 }
 
 /** A direct scroll to a zone from the position of the first show (card 18.14). */

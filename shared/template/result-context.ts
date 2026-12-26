@@ -1326,13 +1326,14 @@ export function buildResultContext(
   // The SAME resolver the adaptive builder runs (issue #33).
   const resolvedMeasures = opts.measures ? resolveMeasures(opts.measures, hasGradedScore) : undefined;
   const blocks = resolvedMeasures?.blocks;
-  // The score summary and the score bar, for EVERY test. `auto` of the summary keeps what
-  // each kind of test has always shown: a measurement test derives it from whether it
-  // grades (PRD-29), a control test shows it — only the author's explicit «Скрывать»
-  // takes it down. The bar follows the summary unless the author parted the two.
+  // The score summary and the score bar, for EVERY test. `auto` of the summary: a measurement
+  // test derives it from whether it grades (PRD-29), a control test shows it — the score is
+  // worth reading without a threshold too — unless there was nothing to grade at all (§6.7):
+  // a test of ungraded scenarios printed «0 %», «0 из 0 верно» over its run cards. The bar
+  // follows the summary unless the author parted the two.
   const scoreDisplay = resolveScoreDisplay(
     opts.scoreDisplay ?? opts.measures?.blockSettings ?? {},
-    opts.measures ? hasGradedScore : true,
+    opts.measures ? hasGradedScore : input.possiblePoints > 0,
   );
   // The score-summary toggle governs «the block with points» as a whole, not only the
   // test-level ring: a hidden summary must hide the SAME points at topic granularity too

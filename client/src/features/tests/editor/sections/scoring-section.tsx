@@ -40,6 +40,7 @@ import { scenarioHasGoal } from "@shared/sim/goal";
 import { scenarioOf } from "@shared/sim/upgrade";
 import { questionLabel } from "@shared/questions/question-label";
 import { resolveSimScoring, type SimScoringLevel } from "@shared/sim/scoring";
+import { SIM_PRICING_LABEL, simPricingOf, type SimPricing } from "@shared/sim/pricing";
 import type { Question, SimScoringSettings } from "@shared/schema";
 import type { ScenarioItemDraft, TestEditorModel } from "../test-editor.types";
 import { compositionEntries } from "./composition-items";
@@ -82,13 +83,6 @@ const KIND_LABEL: Record<string, string> = {
   exact: "Точное",
   weighted: "Веса",
   tiered: "Ступени",
-  // «Сценарий в ИС» (Э5а, П4): сценарий оценивается штрафами прогона или по осям.
-  simulation: "Штрафы",
-  simulationAxes: "По осям",
-  // Сценарий без цели в балл не входит (П4-18, П4б-12).
-  research: "Не оценивается",
-  // Шаг П4б (П4б-12): тест использует сценарий как симуляцию.
-  simulationOnly: "Как симуляция",
 };
 
 /**
@@ -273,19 +267,22 @@ export function ScoringSection({ model, testId, updateModel, readOnly }: Scoring
    * сценария, который тест использует как симуляцию, — «Как симуляция» (шаг П4б, эскизы 4.4 и 4.11).
    */
   const simulationKindLabel = (q: QuestionRow, own: unknown): string | null => {
+    const pricing = simPricing(q, own);
+    return pricing === null ? null : SIM_PRICING_LABEL[pricing];
+  };
+  /** Чем тест оценивает вопрос-сценарий; `null` — вопрос не сценарий. */
+  const simPricing = (q: QuestionRow, own: unknown): SimPricing | null => {
     if (!isSimulation(q.type)) return null;
-    if (simUngraded(q, own) === "noGoal") return KIND_LABEL.research;
-    if (simUngraded(q, own) === "simulation") return KIND_LABEL.simulationOnly;
+    const scenario = scenarioOf(q.dataJson);
     const level = own && typeof own === "object" && (own as { kind?: unknown }).kind === "simulation" ? (own as SimScoringLevel) : null;
-    return resolveSimScoring(model.scoring.simDefaults ?? null, level).model === "axes" ? KIND_LABEL.simulationAxes : KIND_LABEL.simulation;
+    // Сценарий, который не прочитался, считается сценарием с целью: сообщать «цели нет» о нём нельзя.
+    return simPricingOf(!scenario || scenarioHasGoal(scenario), resolveSimScoring(model.scoring.simDefaults ?? null, level));
   };
   /** Почему вопрос-сценарий не оценивается в этом тесте: нет цели, как симуляция; `null` — оценивается. */
   const simUngraded = (q: QuestionRow, own: unknown): "noGoal" | "simulation" | null => {
-    if (!isSimulation(q.type)) return null;
-    const scenario = scenarioOf(q.dataJson);
-    if (scenario && !scenarioHasGoal(scenario)) return "noGoal";
-    const level = own && typeof own === "object" && (own as { kind?: unknown }).kind === "simulation" ? (own as SimScoringLevel) : null;
-    return resolveSimScoring(model.scoring.simDefaults ?? null, level).graded ? null : "simulation";
+    const pricing = simPricing(q, own);
+    if (pricing === "research") return "noGoal";
+    return pricing === "simulation" ? "simulation" : null;
   };
   const setSimDefaults = (patch: SimScoringSettings) =>
     updateModel((m) => ({

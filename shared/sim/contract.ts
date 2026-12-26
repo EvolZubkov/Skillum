@@ -836,7 +836,8 @@ export type SimEvent =
   | { t: number; type: "value"; scene: string; field: string; value: string; correct: boolean | null; via?: ValueVia }
   | { t: number; type: "hint"; scene: string; target: string }
   | { t: number; type: "hintclose"; scene: string }
-  | { t: number; type: "focus"; scene: string; key: string; target?: string }
+  /** `scrolled` — the target was hidden by scrolling and its element moved to it: how far, panorama pixels. */
+  | { t: number; type: "focus"; scene: string; key: string; target?: string; scrolled?: { element: string; length: number } }
   /**
    * A menu level opened or closed. `item` — the item whose level opened; without it an opening is the bar
    * highlighted by Alt or F10, or the root of a context menu, opened on the object `on`.

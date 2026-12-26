@@ -51,10 +51,10 @@ const myTest = (over: Partial<MyTestItem> = {}): MyTestItem => ({
   testId: "t1",
   title: "Сертификация руководителей 2026",
   status: "published_with_changes",
-  sectionCount: 4,
+  topicCount: 4,
   questionCount: 56,
   updatedAt: "2026-07-28T10:00:00.000Z",
-  owned: true,
+  granted: false,
   flags: [],
   canEdit: true,
   canDebug: true,
@@ -68,7 +68,7 @@ const myTopic = (over: Partial<MyTopicItem> = {}): MyTopicItem => ({
   code: "IB",
   questionCount: 128,
   updatedAt: "2026-07-28T10:00:00.000Z",
-  owned: true,
+  granted: false,
   ...over,
 });
 
@@ -173,11 +173,11 @@ describe("RecentResultsSection", () => {
 
 describe("MyTestsSection", () => {
   it("stacks the publication chips and marks a granted test", () => {
-    render(<MyTestsSection items={[myTest({ owned: false, canExport: false })]} total={1} />);
+    render(<MyTestsSection items={[myTest({ granted: true, canExport: false })]} total={1} />);
     expect(screen.getByText("Опубликован")).toBeInTheDocument();
     expect(screen.getByText("Есть изменения")).toBeInTheDocument();
     expect(screen.getByText("Доступ выдан")).toBeInTheDocument();
-    expect(screen.getByText(/4 раздела · 56 вопросов/)).toBeInTheDocument();
+    expect(screen.getByText(/4 темы · 56 вопросов/)).toBeInTheDocument();
     expect(screen.queryByTestId("home-test-export-t1")).not.toBeInTheDocument();
   });
 

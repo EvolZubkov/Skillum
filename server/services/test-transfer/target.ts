@@ -37,6 +37,8 @@ export async function buildTargetSnapshot(
     adaptiveSettings,
     adaptiveLevels,
     answered,
+    standardReport,
+    adaptiveReport,
   ] = test
     ? await Promise.all([
         storage.getTestSections(testId),
@@ -49,8 +51,10 @@ export async function buildTargetSnapshot(
         storage.getAdaptiveTopicSettingsByTest(testId),
         storage.getAdaptiveLevelsByTest(testId),
         storage.getAnsweredQuestionIds(testId),
+        storage.listReportBlocks(testId, "standard"),
+        storage.listReportBlocks(testId, "adaptive"),
       ])
-    : [[], [], [], [], [], [], [], [], [], []];
+    : [[], [], [], [], [], [], [], [], [], [], [], []];
 
   const adaptiveLevelLinks: Array<{ id: string }> = [];
   for (const level of adaptiveLevels) {
@@ -88,6 +92,7 @@ export async function buildTargetSnapshot(
     })),
     resultVariables: resultVariables.map((v) => ({ id: v.id, name: v.name })),
     contentPages: contentPages.map((p) => ({ id: p.id, kind: p.kind })),
+    reportBlocks: [...standardReport, ...adaptiveReport].map((b) => ({ id: b.id, block: b.block })),
     questionScoring: questionScoring.map((s) => ({ id: s.id, questionId: s.questionId })),
     adaptiveSettings: adaptiveSettings.map((s) => ({ id: s.id })),
     adaptiveLevels: adaptiveLevels.map((l) => ({ id: l.id })),

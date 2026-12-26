@@ -33,6 +33,7 @@ import { fieldValueWords, screensWords } from "@shared/sim/protocol-rows";
 import { clampScroll, elementTitle, frameLength, isScrolling, maxScroll, panoramaOf, seenTiles } from "@shared/sim/scroll";
 import { actionLabel, analyzeRun, firstActionDelays, mainPathScenes, optimumOfView } from "@shared/sim/analysis";
 import type { BakedOptimum } from "@shared/sim/grade";
+import type { SimPricing } from "@shared/sim/pricing";
 import { normalizeUnparsed } from "@shared/sim/console/parse";
 import type { RunSignals } from "./simulation-signals";
 
@@ -140,6 +141,8 @@ export interface SimulationStatsOptions {
   optimum?: BakedOptimum | null;
   /** Порог эффективности, разрешённый тестом; `null` — порога нет; нет — порог сценария. */
   threshold?: number | null;
+  /** Чем тест оценивает сценарий: штрафами, по осям или никак. */
+  pricing?: SimPricing | null;
 }
 
 export interface SceneRow {
@@ -211,6 +214,8 @@ export interface SimulationStatsView {
   withProtocol: number;
   outcomes: Array<{ outcome: Outcome; label: string; runs: number }>;
   meanShare: number | null;
+  /** Чем тест оценивает сценарий сейчас; `null` — неизвестно. */
+  pricing: SimPricing | null;
   duration: { medianMs: number; q1Ms: number; q3Ms: number; measured: number } | null;
   limitSeconds: number | null;
   misses: { perRun: number; median: number; topScene: string | null };
@@ -601,6 +606,7 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
     withProtocol,
     outcomes: OUTCOMES.map((outcome) => ({ outcome, label: OUTCOME_LABEL[outcome], runs: outcomeCount.get(outcome) ?? 0 })),
     meanShare: shares.length > 0 ? shares.reduce((a, b) => a + b, 0) / shares.length : null,
+    pricing: options.pricing ?? null,
     duration: sortedDurations.length > 0
       ? { medianMs: quantile(sortedDurations, 0.5), q1Ms: quantile(sortedDurations, 0.25), q3Ms: quantile(sortedDurations, 0.75), measured: sortedDurations.length }
       : null,

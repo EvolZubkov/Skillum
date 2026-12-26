@@ -9,6 +9,7 @@ import { db } from "../db";
 import { templates, feedbackContentSchema, passRuleSchema, drawBlueprintSchema, formSetSchema, retakePolicySchema, reportSettingsSchema, testIntroSchema, breakdownDisplaySchema, breakdownFeedbackSchema, breakdownInterpretationSchema, interpretationSchema, sectionGroupsSchema, questionScoringSchema, designSettingsSchema, simScoringSettingsSchema } from "@shared/schema";
 import { listActiveEligibilityPlugins } from "@shared/eligibility/registry";
 import { readScreenTemplate, readManifestContentTemplates, readVariantLayouts, readSimChrome } from "../services/template-render";
+import { scenariosByTest, testContentCount } from "../services/test-content-count";
 import { withTemplateAssetBase } from "@shared/template/asset-base";
 import { declaredThemes, isTestTheme, supportsThemes, TEST_THEMES } from "@shared/template/themes";
 import { startImageForVariant, type StartVariantDecl } from "@shared/template/start-image";
@@ -486,6 +487,11 @@ router.get("/", requirePermission("tests.read"), async (req, res) => {
     // на карточку превратил бы его в десятки обращений ради одного числа.
     const openComments = await storage.countOpenReviewCommentsByTests(visibleTests.map((t) => t.id));
 
+    // Scenario items of the whole list in one query: they are part of the «Тем» and «Вопросов» counts.
+    const scenarios = scenariosByTest(
+      await storage.getTestScenariosByTests(visibleTests.map((t) => t.id)),
+    );
+
     const testsWithSections = await Promise.all(
       visibleTests.map(async (test) => {
         const sections = await storage.getTestSections(test.id);
@@ -539,6 +545,7 @@ router.get("/", requirePermission("tests.read"), async (req, res) => {
         return {
           ...test,
           ownerName,
+          ...testContentCount(test, sections, scenarios.get(test.id) ?? []),
           // The row's «Назначить» is drawn by the capability alone on the client;
           // whether THIS test may be assigned is the object-level answer, so it
           // travels with the row instead of being guessed from the role.
@@ -1930,14 +1937,14 @@ router.put(
       if (!sections.some((s) => s.topicId === question.topicId) && !items.some((i) => i.topicId === question.topicId)) {
         return res.status(422).json({ error: "question_not_in_test", message: "Вопрос не входит в темы теста" });
       }
-      // «Сценарий в ИС»: у сценария своя оценка — штрафы; способы PRD-10 к нему не применяются,
-      // а штрафы — ни к чему, кроме сценария.
+      // «Сценарий в ИС»: у сценария своя оценка — штрафами или по осям; способы PRD-10 к нему не
+      // применяются, а она — ни к чему, кроме сценария.
       if (scoringJson && (scoringJson.kind === "simulation") !== isSimulation(question.type)) {
         return res.status(422).json({
           error: "scoring_kind_mismatch",
           message: isSimulation(question.type)
-            ? "Сценарий оценивается штрафами"
-            : "Штрафы сценария применяются только к сценарию",
+            ? "У сценария своя оценка: веса и ступени к нему не применяются"
+            : "Оценка сценария применяется только к сценарию",
         });
       }
 

@@ -85,6 +85,23 @@ function extensionFor(media: ResolvedTransferMedia): string {
 }
 
 /**
+ * Drops the rows that point at a question the content does not carry.
+ *
+ * A published version leaves out the questions excluded from delivery but keeps their scoring rows
+ * and contributions; the receiver would refuse the whole package over the missing question.
+ */
+function withoutDanglingQuestions(content: TestSnapshotContent): TestSnapshotContent {
+  const carried = new Set(Object.values(content.questionsByTopic ?? {}).flat().map((q) => q.id));
+  return {
+    ...content,
+    measurements: (content.measurements ?? []).filter((m) => carried.has(m.questionId)),
+    ...(content.questionScoring
+      ? { questionScoring: content.questionScoring.filter((s) => carried.has(s.questionId)) }
+      : {}),
+  };
+}
+
+/**
  * Builds the package for one test.
  *
  * Media is collected by ADDRESS: the same address met twice is one entry and one file, while
@@ -95,11 +112,12 @@ export async function buildTransferPackage(
   testId: string,
   opts: BuildTransferOptions = {},
 ): Promise<BuiltTransferPackage> {
-  const loadContent = opts.loadContent ?? buildSnapshotContent;
+  const loadContent = opts.loadContent ?? ((id: string) => buildSnapshotContent(id, { withExcluded: true }));
   const resolveRef = opts.resolveRef ?? registryTransferResolver;
 
-  const content = await loadContent(testId);
-  if (!content) throw new TransferExportError(`Тест ${testId} не найден`, 404);
+  const loaded = await loadContent(testId);
+  if (!loaded) throw new TransferExportError(`Тест ${testId} не найден`, 404);
+  const content = withoutDanglingQuestions(loaded);
 
   const byAddress = new Map<string, MediaRef>();
   for (const found of collectMediaRefs(content)) {

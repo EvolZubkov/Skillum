@@ -16,6 +16,7 @@ const { storageMock } = vi.hoisted(() => ({
     getTopics: vi.fn(),
     getTest: vi.fn(),
     getTestSections: vi.fn(),
+    getTestScenarios: vi.fn(),
     getTestQuestionScoring: vi.fn(),
   },
 }));
@@ -54,6 +55,7 @@ beforeEach(() => {
   storageMock.getTestSections.mockResolvedValue([
     { id: "s1", testId: "t1", topicId: "tp-1", topicPassRuleJson: null },
   ]);
+  storageMock.getTestScenarios.mockResolvedValue([]);
   storageMock.getTestQuestionScoring.mockResolvedValue([]);
 });
 
@@ -68,6 +70,39 @@ describe("variantQuestionIds", () => {
   it("у попытки без варианта состава нет, и это не ошибка", () => {
     expect(variantQuestionIds(null)).toEqual([]);
     expect(variantQuestionIds({})).toEqual([]);
+  });
+});
+
+describe("разделы-сценарии", () => {
+  const SIM = { id: "sim1", type: "simulation", topicId: "bank", tags: [], correctJson: null, dataJson: {} };
+  const item = (over: Record<string, unknown>) => ({
+    id: "i1", testId: "t1", topicId: "bank", questionId: null, title: null, required: true,
+    timeLimitMinutes: null, passRuleJson: { source: "inherit_overall" }, sortOrder: 0, ...over,
+  });
+  beforeEach(() => {
+    storageMock.getTopics.mockResolvedValue([{ id: "tp-1", name: "Бюджет" }, { id: "bank", name: "Банк" }]);
+    storageMock.getTest.mockResolvedValue({
+      id: "t1", mode: "standard", flowPolicyJson: { mode: "router_by_topics" },
+      overallPassRuleJson: { type: "percent", value: 70 }, defaultQuestionPoints: 1,
+    });
+  });
+
+  it("пункт — раздел со своим ключом, порогом и названием; обычный вопрос остаётся в теме", async () => {
+    storageMock.getTestScenarios.mockResolvedValue([item({})]);
+    const data = await loadTestAnswerFacts("t1", []);
+    expect(data.sectionTopicIds).toEqual(["tp-1", "scenario:i1"]);
+    expect(data.sectionOf(SIM as never)).toBe("scenario:i1");
+    expect(data.sectionOf(SINGLE as never)).toBe("tp-1");
+    expect(data.topicRuleOf("scenario:i1")).toEqual({ type: "percent", value: 70 });
+    expect(data.topicNameById.get("scenario:i1")).toBe("Банк");
+  });
+
+  it("закреплённый сценарий важнее случайного из той же темы; сценарий вне теста — в своей теме", async () => {
+    storageMock.getTestScenarios.mockResolvedValue([item({}), item({ id: "i2", questionId: "sim1", title: "Письмо" })]);
+    const data = await loadTestAnswerFacts("t1", []);
+    expect(data.sectionOf(SIM as never)).toBe("scenario:i2");
+    expect(data.topicNameById.get("scenario:i2")).toBe("Письмо");
+    expect(data.sectionOf({ ...SIM, id: "x", topicId: "other" } as never)).toBe("other");
   });
 });
 

@@ -84,6 +84,7 @@ export function collectSourceIds(content: TestSnapshotContent): string[] {
   for (const variable of content.resultVariables ?? []) push(variable.id);
   for (const page of content.contentPages ?? []) push(page.id);
   for (const scoring of content.questionScoring ?? []) push(scoring.id);
+  for (const block of content.reportBlocks ?? []) push(block.id);
   for (const setting of content.adaptiveSettings ?? []) push(setting.id);
   for (const level of content.adaptiveLevels ?? []) push(level.id);
   for (const links of Object.values(content.adaptiveLevelLinksByLevel ?? {})) {

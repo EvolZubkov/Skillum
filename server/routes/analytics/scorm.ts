@@ -201,7 +201,9 @@ export async function loadScormAttemptDetail(req: Request, attemptId: string): P
         // row can be isCorrect=false with points>0 (points = scoreRatio*q.points,
         // baked at delivery). Gating earnedPoints behind isCorrect dropped that partial
         // credit, so the topic rollup under-counted vs the stored attempt total.
-        existing.earnedPoints += a.points || 0;
+        // An imported row whose package reported no points falls back to its verdict, as `ratio` below:
+        // otherwise a right answer counted as nothing in the topic's percent.
+        existing.earnedPoints += a.points ?? (a.isCorrect ? a.maxPoints || 1 : 0);
         if (a.isCorrect) {
           existing.correct++;
         }

@@ -22,10 +22,10 @@ const myTest = (over: Partial<MyTestItem> = {}): MyTestItem => ({
   testId: "t1",
   title: "JS",
   status: "draft",
-  sectionCount: 1,
+  topicCount: 1,
   questionCount: 0,
   updatedAt: "2026-01-01T00:00:00.000Z",
-  owned: true,
+  granted: false,
   flags: [],
   canEdit: true,
   canDebug: true,
@@ -138,7 +138,8 @@ describe("buildAttention", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].kind).toBe("topic-duplicates");
     expect(rows[0].subtitle).toContain("3");
-    expect(rows[0].action).toBe("Открыть отчёт");
+    expect(rows[0].action).toBe("Показать темы");
+    expect(rows[0].href).toBe("/author/content?same-name=1");
   });
 
   it("stays silent when the duplicate report is empty", () => {

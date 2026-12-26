@@ -313,7 +313,7 @@ describe("вердикт теста", () => {
 
 describe("сводка баллов", () => {
   it("контрольный тест не получает признака скрытия — отсутствие означает «показывать»", () => {
-    const ctx = buildResultContext(BASE, "Контрольный");
+    const ctx = buildResultContext({ ...BASE, earnedPoints: 3, possiblePoints: 4 }, "Контрольный");
     expect(ctx.result.hideScoreSummary).toBeUndefined();
   });
 
@@ -342,6 +342,21 @@ describe("сводка и полоса балла контрольного те�
     expect(ctx.result.hideScoreSummary).toBeUndefined();
     expect(ctx.result.hideScoreBar).toBeUndefined();
     expect(keys(ctx)).toContain("summary");
+  });
+
+  it("оценивать нечего — сводки и полосы нет, пока автор не велел показать (PRD-29 §6.7)", () => {
+    // Тест из сценариев, использованных как симуляция: порог по умолчанию есть, баллов нет ни у чего.
+    const UNGRADED = { ...CONTROL, percent: 0, totalQuestions: 0, correct: 0, earnedPoints: 0, possiblePoints: 0 };
+    const auto = buildResultContext(UNGRADED, "Симуляция", { hasPassThreshold: true, ...LABELS });
+    expect(auto.result.hideScoreSummary).toBe(true);
+    expect(auto.result.hideScoreBar).toBe(true);
+    expect(keys(auto)).not.toContain("summary");
+    expect(auto.result.statusLabel).toBe("");
+
+    const forced = buildResultContext(UNGRADED, "Симуляция", {
+      hasPassThreshold: true, scoreDisplay: { scoreSummary: "show" }, ...LABELS,
+    });
+    expect(forced.result.hideScoreSummary).toBeUndefined();
   });
 
   it("«Скрывать» убирает сводку и полосу, вердикт остаётся", () => {
@@ -422,7 +437,9 @@ describe("строка «Баллов» темы следует за настр�
   });
 
   it("без измерений withTopicPoints работает как раньше", () => {
-    const ctx = buildResultContext(withTopic, "Контрольный", { withTopicPoints: true });
+    const ctx = buildResultContext(
+      { ...withTopic, earnedPoints: 3, possiblePoints: 4 }, "Контрольный", { withTopicPoints: true },
+    );
     expect((ctx.result.topicResults as any[])[0].pointsLabel).toBe("3 / 4");
   });
 });

@@ -59,6 +59,8 @@ function buildApiTestRow(overrides: Record<string, unknown> = {}) {
     version: 1,
     createdAt: "2026-05-01T10:00:00Z",
     updatedAt: "2026-05-01T10:00:00Z",
+    topicCount: 1,
+    questionCount: 5,
     sections: [
       { id: "s-1", testId: "t-1", topicId: "t1", drawCount: 5, required: true, topicName: "Topic", maxQuestions: 10 },
     ],

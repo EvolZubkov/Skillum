@@ -70,7 +70,7 @@ export function MyTopicsSection({ items, total }: { items: MyTopicItem[]; total:
                     <Cluster gap={2}>
                       <Text variant="body-m" weight="medium">{item.name}</Text>
                       {item.code ? <Tag variant="outline" size="s">{item.code}</Tag> : null}
-                      {item.owned ? null : <Tag variant="outline">Доступ выдан</Tag>}
+                      {item.granted ? <Tag variant="outline">Доступ выдан</Tag> : null}
                     </Cluster>
                     <Text variant="body-xs" tone="muted">
                       {`${formatQuestions(item.questionCount)}`

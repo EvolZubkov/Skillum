@@ -97,7 +97,7 @@ export async function readSliceTopics(
       if (!question) return [];
       return [{
         attemptId: fact.attemptId,
-        topicId: question.topicId,
+        topicId: data.sectionOf(question),
         subtopics: question.tags ?? [],
         result: fact.result,
       }];

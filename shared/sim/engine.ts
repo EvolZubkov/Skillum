@@ -117,7 +117,7 @@ import { boundsOf, contains, type ZoneShape } from "./geometry";
 import { createRouteTracker, type RouteProgress, type RouteTracker } from "./routes";
 import { findHint, placeBox, refreshHint, type Hint, type ZoneView } from "./hints";
 import {
-  frameBox, frameLength, isScrolling, maxScroll, panoramaOf, revealPos, scrollCost, sideOf, SCROLL_PAUSE_MS, toPanorama, toStage,
+  frameBox, frameLength, isScrolling, maxScroll, panoramaOf, revealPos, scrollCost, sideOf, SCROLL_PAUSE_MS, tabScrollCost, tabScrolled, toPanorama, toStage,
   clampScroll, type Panorama, type ScrollingElement,
 } from "./scroll";
 import {
@@ -623,12 +623,24 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
     const s = z.in !== undefined ? scrollingOf(z.in) : null;
     return { shape: stageShape(z), side, ...(s ? { frame: frameBox(s.el), axis: s.el.scroll } : {}) };
   }
-  /** Tab onto a zone hidden by scrolling: its frame scrolls until the zone is whole in view (decision 6 of the plan). */
-  function reveal(target: string | null): void {
-    if (target === null || !target.startsWith("zone:")) return;
+  /**
+   * Tab onto a zone hidden by scrolling: its frame scrolls until the zone is whole in view (decision 6 of
+   * the plan), for the price of a series of scrolling (`tabScrollCost`).
+   *
+   * @returns What moved and how far; `undefined` — the zone was in view already.
+   */
+  function reveal(target: string | null): { element: string; length: number } | undefined {
+    if (target === null || !target.startsWith("zone:")) return undefined;
     const z = (current.zones ?? []).find((x) => x.id === target.slice(5));
     const s = z?.in !== undefined ? scrollingOf(z.in) : null;
-    if (z && s) scrollAt.set(s.el.id, revealPos(shapeOf(z), s.el, posOf(s.el.id), s.max));
+    if (!z || !s) return undefined;
+    const from = posOf(s.el.id);
+    const to = revealPos(shapeOf(z), s.el, from, s.max);
+    scrollAt.set(s.el.id, to);
+    if (to === from) return undefined;
+    const length = Math.abs(to - from);
+    cost += tabScrollCost(costs, length / frameLength(s.el), tabScrolled(events, events.length, s.el.id));
+    return { element: s.el.id, length: Math.round(length) };
   }
   /** Close the open series of scrolling: one action, its cost, the event `scroll`. */
   function closeSeries(): void {
@@ -1004,9 +1016,9 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
   }
 
   /** A focus step: costs `focus`, written as the event `focus`; not an action, not a stall. */
-  function focusEvent(key: string, target: string | null): Reaction {
+  function focusEvent(key: string, target: string | null, scrolled?: { element: string; length: number }): Reaction {
     cost += kindCost("focus", costs);
-    events.push({ t: t(), type: "focus", scene: current.id, key, ...(target !== null ? { target } : {}) });
+    events.push({ t: t(), type: "focus", scene: current.id, key, ...(target !== null ? { target } : {}), ...(scrolled ? { scrolled } : {}) });
     return { kind: "focus", target };
   }
 
@@ -1016,8 +1028,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
       const to = nextFocus(focusOrder(current), focus, combo === "Shift+Tab", usable);
       if (to === null) return { kind: "none" };
       focus = to;
-      reveal(to);
-      return focusEvent(combo, to);
+      return focusEvent(combo, to, reveal(to));
     }
     const bar = barPlace(current, defs);
     if ((combo === "Alt" || combo === "F10") && bar) return highlightBar(bar);
@@ -1677,7 +1688,7 @@ export function createRun(input: ScenarioInput | PlayableScenario, options: RunO
         } else return null;
       } else {
         focus = target;
-        reveal(target);
+        return focusEvent(key, target, reveal(target));
       }
       return focusEvent(key, target);
     },

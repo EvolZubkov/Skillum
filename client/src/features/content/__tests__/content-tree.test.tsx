@@ -75,6 +75,13 @@ const questions = [
   { id: "q3", topicId: "t2", type: "single", prompt: "Что такое акция?", difficulty: null, tags: [], mediaType: null, createdBy: "u1" },
 ];
 
+/** Two namesakes (one inside a folder, spelled differently) and a topic with a name of its own. */
+const namesakes = [
+  { ...topics[0], id: "n1", name: "Входящие  Письма", folderId: "f1", ownerId: "u1" },
+  { ...topics[0], id: "n2", name: "входящие письма", folderId: null, ownerId: "u2" },
+  topics[1],
+];
+
 interface TreeData {
   folders?: unknown[];
   topics?: unknown[];
@@ -562,5 +569,38 @@ describe("<ContentTree /> — возврат на дерево (замечани
     fireEvent.click(await screen.findByText("Бюджетирование"));
 
     await waitFor(() => expect((window.history.state as { ctTree?: { expandedTopics?: string[] } }).ctTree?.expandedTopics).toEqual(["t1"]));
+  });
+});
+
+describe("отбор «Одинаковые названия»", () => {
+  afterEach(() => { window.history.replaceState(null, "", "/"); });
+
+  it("с адресом главной показывает только совпадения, и в свёрнутой папке тоже", async () => {
+    window.history.replaceState({ ctTree: { collapsedFolders: ["f1"] } }, "", "/author/content?same-name=1");
+    renderTree({ folders, topics: namesakes, questions });
+
+    expect(await screen.findByText("Показаны 2 темы с одинаковыми названиями, совпадений 1")).toBeInTheDocument();
+    expect(screen.getByText("входящие письма")).toBeInTheDocument();
+    expect(document.querySelectorAll(".ct-row--topic")).toHaveLength(2);
+    expect(screen.queryByText("Инвестиции")).not.toBeInTheDocument();
+    // Пустая подпапка под отбором не показывается.
+    expect(screen.queryByText("Аналитика")).not.toBeInTheDocument();
+  });
+
+  it("снятое условие возвращает все темы и уходит из адреса", async () => {
+    window.history.replaceState(null, "", "/author/content?same-name=1");
+    renderTree({ folders, topics: namesakes, questions });
+    await screen.findByText(/с одинаковыми названиями/);
+    fireEvent.click(document.querySelector(".ou-filterbar__applied .ou-chip__close")!);
+
+    expect(await screen.findByText("Инвестиции")).toBeInTheDocument();
+    expect(window.location.search).toBe("");
+  });
+
+  it("совпадений нет — «ничего не найдено» без строки о числе", async () => {
+    window.history.replaceState(null, "", "/author/content?same-name=1");
+    renderTree();
+    await waitFor(() => expect(document.querySelector(".ct-tree .ct-empty")).toBeTruthy());
+    expect(document.querySelector(".ct-filternote")).toBeNull();
   });
 });

@@ -26,6 +26,7 @@ const {
 } = vi.hoisted(() => ({
   storageMock: {
     getTest: vi.fn(),
+    getTestScenariosByTests: vi.fn(async () => []),
     getTests: vi.fn(),
     updateTest: vi.fn(),
     deleteTest: vi.fn(),

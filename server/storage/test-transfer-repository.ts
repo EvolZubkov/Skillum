@@ -28,6 +28,7 @@ import {
   resultVariables,
   questionMeasurements,
   contentPages,
+  reportBlocks,
   testQuestionScoring,
   adaptiveTopicSettings,
   adaptiveLevels,
@@ -79,6 +80,7 @@ const TABLES = [
   ["measurement", questionMeasurements],
   ["resultVariable", resultVariables],
   ["contentPage", contentPages],
+  ["reportBlock", reportBlocks],
   ["questionScoring", testQuestionScoring],
   ["adaptiveSetting", adaptiveTopicSettings],
   ["adaptiveLevel", adaptiveLevels],
@@ -176,6 +178,10 @@ export class TestTransferRepository {
       const pageRows = (content.contentPages ?? []).map((p) => insertable(p as unknown as Record<string, unknown>));
       if (pageRows.length) await tx.insert(contentPages).values(pageRows as never);
 
+      // PRD-51: the report document, both mode branches; a package without it prints the template's default.
+      const reportRows = (content.reportBlocks ?? []).map((b) => insertable(b as unknown as Record<string, unknown>));
+      if (reportRows.length) await tx.insert(reportBlocks).values(reportRows as never);
+
       const scoringRows = (content.questionScoring ?? []).map((s) =>
         insertable(s as unknown as Record<string, unknown>),
       );
@@ -206,6 +212,7 @@ export class TestTransferRepository {
           measurements: measurementRows.length,
           resultVariables: variableRows.length,
           contentPages: pageRows.length,
+          reportBlocks: reportRows.length,
           questionScoring: scoringRows.length,
           adaptiveLevels: levelRows.length,
         },

@@ -34,6 +34,7 @@ vi.mock("../server/services/analytics/test-answer-facts", () => ({ loadTestAnswe
 
 // eslint-disable-next-line import/first -- must import AFTER vi.mock
 import questionCardRouter from "../server/routes/analytics/question-card";
+import { REFERENCE_SCENARIO } from "./helpers/sim-runs";
 
 function makeApp() {
   const app = express();
@@ -123,6 +124,31 @@ describe("GET /api/analytics/tests/:testId/questions/:questionId/card (Э3.3)", 
     factsMock.mockResolvedValue(facts(3));
     res = await ask();
     expect(res.body.otherTests[0]).toMatchObject({ observations: 3, difficulty: null });
+  });
+
+  describe("чем тест оценивает сценарий", () => {
+    const scenarioQuestion = (goal: boolean) => ({
+      ...QUESTION, type: "simulation", correctJson: {},
+      dataJson: { scenario: goal ? REFERENCE_SCENARIO : { ...REFERENCE_SCENARIO, goal: undefined } },
+    });
+    const own = (scoringJson: unknown) => storageMock.getTestQuestionScoring.mockResolvedValue([
+      { questionId: "q1", points: null, scoringJson, difficulty: null, pinnedContentHash: "h1", excludedFromDelivery: false },
+    ]);
+
+    it.each([
+      ["penalties", true, null],
+      ["axes", true, { kind: "simulation", model: "axes" }],
+      ["simulation", true, { kind: "simulation", model: "axes", graded: false }],
+      ["research", false, { kind: "simulation", model: "axes" }],
+    ])("%s", async (pricing, goal, scoringJson) => {
+      storageMock.getQuestion.mockResolvedValue(scenarioQuestion(goal as boolean));
+      own(scoringJson);
+      expect((await ask()).body.simPricing).toBe(pricing);
+    });
+
+    it("не сценарий — null", async () => {
+      expect((await ask()).body.simPricing).toBeNull();
+    });
   });
 
   it("чужой тест в списке не называется", async () => {

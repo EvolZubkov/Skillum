@@ -7,7 +7,9 @@
  * {@link runImport} добавляет к плану только запись и связывание.
  *
  * Числа берутся ИЗ ФАЙЛА и не пересчитываются (PRD-54 решение 2): пакет мог быть собран под более
- * ранней версией теста, и пересчёт дал бы не то, что видел участник.
+ * ранней версией теста, и пересчёт дал бы не то, что видел участник. Исключение — балл за ответ,
+ * которого в файле нет: он считается один раз по снимку той версии, что видел участник (#54,
+ * `lms-import-pricing`), а исход остаётся тем, что сообщила LMS.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { participantKey } from "../utils/crypto";
@@ -21,6 +23,8 @@ import { importedSimAnswer } from "./sim/imported-run";
 import { answerColumn } from "./telemetry-answer";
 import { optimumForQuestion } from "./sim/optimum-cache";
 import { loadTestScoringContext, type TestScoringContext } from "./effective-scoring";
+import { loadImportPricing, type ImportedPoints, type ImportPricing } from "./lms-import-pricing";
+import type { TestSnapshotContent } from "./test-snapshot";
 import { TOPIC_LEVEL_NOT_ACHIEVED, type LmsExportBook, type LmsExportRow } from "@shared/lms-export/parse";
 import type { IStorage } from "../storage";
 import type { ImportedAttemptKeyRow } from "../storage/scorm-repository";
@@ -616,9 +620,14 @@ export async function runImport(
    * текущей версии.
    */
   const snapshotByVersion = new Map<number, string | null>();
+  // #54: оценка ответов по снимку той же версии. Сухой прогон ответов не пишет — и не считает.
+  const pricingByVersion = new Map<number, ImportPricing>();
   for (const version of new Set(plan.rows.map((r) => r.testVersion).filter((v): v is number => v !== null))) {
     const snapshot = await storage.getSnapshotByVersion(ctx.testId, version);
     snapshotByVersion.set(version, snapshot?.id ?? null);
+    if (snapshot?.contentJson && !dryRun) {
+      pricingByVersion.set(version, await loadImportPricing(ctx.testId, snapshot.contentJson as TestSnapshotContent));
+    }
     if (!snapshot) {
       warnings.push(
         `Версия публикации ${version} у теста не найдена: такие прохождения загружены без версии.`,
@@ -656,6 +665,8 @@ export async function runImport(
   let resultsMissing = 0;
   // «Сценарий в ИС»: протоколы, не повторившиеся на сценарии вопроса.
   let simProtocolsRejected = 0;
+  // #54: ответы, у которых балл по снимку спорит с исходом LMS.
+  let verdictMismatches = 0;
   // PRD-66 FR-11: сколько взаимодействий не нашли своего задания в тесте. Протокол загрузки
   // живёт один раз, а психометрике доля потерь нужна постоянно — рядом с числом наблюдений.
   let rowsUnmatched = 0;
@@ -806,6 +817,26 @@ export async function runImport(
     if (created) rowsCreated += 1;
     else rowsUpdated += 1;
 
+    const pricing = row.testVersion === null ? undefined : pricingByVersion.get(row.testVersion);
+    // Балл по снимку считается заранее: проверка выражений автора асинхронна, а разбор строк — нет.
+    const countedPoints = new Map<string, ImportedPoints>();
+    for (const a of pricing ? row.answers : []) {
+      if (a.result !== "correct" && a.result !== "incorrect") continue;
+      const delivered = pricing!.questionOf(a.questionId);
+      if (!delivered || !questionById.has(a.questionId) || isSimulation(delivered.type)) continue;
+      if (isMeasurementOnly({ type: delivered.type, correctJson: delivered.correctJson })) continue;
+      const answer = decodeLearnerResponse(delivered.type, a.raw, row.responseFormat, blankIdsOf(delivered));
+      // Ответ есть, но не читается, либо «верно» пришло без ответа: считать не по чему.
+      if (answer === null && (a.raw.trim() !== "" || a.result === "correct")) continue;
+      const counted = await pricing!.pointsOfAnswer(a.questionId, answer);
+      if (!counted) continue;
+      countedPoints.set(a.questionId, counted);
+      if ((counted.points >= counted.maxPoints) !== (a.result === "correct")) verdictMismatches += 1;
+    }
+    /** Доля, сообщённая пакетом, в единицах цены вопроса; без снимка — при потолке 1. */
+    const pointsOfShare = (questionId: string, share: number): ImportedPoints =>
+      pricing?.pointsOfShare(questionId, share) ?? { points: share, maxPoints: 1 };
+
     await storage.replaceImportedAnswers(
       id,
       row.answers.flatMap((a): Array<InsertScormAnswer & { id: string }> => {
@@ -852,8 +883,7 @@ export async function runImport(
             userAnswerJson: answerColumn(run.answer),
             result: unjudged ? "neutral" : full ? "correct" : "incorrect",
             isCorrect: unjudged ? null : full,
-            points: unjudged ? null : ratio,
-            maxPoints: unjudged ? null : 1,
+            ...(unjudged ? { points: null, maxPoints: null } : pointsOfShare(a.questionId, ratio)),
             correctAnswerJson: null,
             latencyMs: a.latencyMs,
             answeredAt: row.finishedAt,
@@ -867,12 +897,13 @@ export async function runImport(
         const known = a.result === "correct" || a.result === "incorrect";
         const measurement = isMeasurementOnly({ type: q.type, correctJson: q.correctJson });
         // PRD-54, решение 13: частичный ответ пакет сообщает долей цены числом. Доля идёт в
-        // баллы при потолке 1 — так же, как у сценария; исход — «неверно», как у веба.
+        // баллы — так же, как у сценария; исход — «неверно», как у веба.
         const share = known || measurement ? null : decodeResultShare(a.result);
         if (!known && !measurement && share === null) {
           resultsMissing += 1;
           return [];
         }
+        const priced = share !== null ? pointsOfShare(a.questionId, share) : countedPoints.get(a.questionId);
         return [{
           id: randomUUID(),
           attemptId: id,
@@ -893,8 +924,8 @@ export async function runImport(
           isCorrect: share !== null
             ? share >= 1
             : a.result === "correct" ? true : a.result === "incorrect" ? false : null,
-          points: share,
-          maxPoints: share === null ? null : 1,
+          points: priced?.points ?? null,
+          maxPoints: priced?.maxPoints ?? null,
           correctAnswerJson: null,
           latencyMs: a.latencyMs,
           answeredAt: row.finishedAt,
@@ -915,6 +946,11 @@ export async function runImport(
   if (resultsMissing > 0) {
     warnings.push(
       `Взаимодействий без исхода у оцениваемых заданий: ${resultsMissing}. Наблюдениями они не стали — выгрузка не сообщила, верен ответ или нет.`,
+    );
+  }
+  if (verdictMismatches > 0) {
+    warnings.push(
+      `Ответов, у которых балл по опубликованной версии расходится с исходом из LMS: ${verdictMismatches}. Исход оставлен как в файле, балл — по версии.`,
     );
   }
   if (simProtocolsRejected > 0) {

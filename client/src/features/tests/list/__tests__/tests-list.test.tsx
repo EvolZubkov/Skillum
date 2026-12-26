@@ -16,6 +16,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { getPermissions, ROLES, type Capability } from "@shared/access";
 import { TestsListPage } from "../tests-list";
+import { EMPTY_TEST_FILTER, MODE_OPTS, testFacetMatch, testFilterOf } from "../tests-filters";
+import type { TestListEntry, TestListMode } from "../tests-list.types";
 import { ToastProvider } from "@skillum/ui-kit";
 
 // The list reads capabilities to gate row actions (PRD-13). Stub the auth
@@ -73,6 +75,8 @@ function buildApiTestRow(overrides: Record<string, unknown> = {}) {
     createdAt: "2026-05-01T10:00:00Z",
     updatedAt: "2026-05-01T10:00:00Z",
     designSettingsJson: {},
+    topicCount: 1,
+    questionCount: 5,
     sections: [
       { id: "s-1", testId: "t-1", topicId: "t1", drawCount: 5, required: true, topicName: "Topic", maxQuestions: 10 },
     ],
@@ -178,6 +182,34 @@ describe("<TestsListPage /> — default tree", () => {
     });
     renderPage();
     await waitFor(() => expect(screen.getByTestId("folder-row-f-1")).toBeInTheDocument());
+  });
+});
+
+describe("<TestsListPage /> — режим «Сценарий»", () => {
+  it("назван своим именем, порядка прохождения нет, счёт приходит с сервера", async () => {
+    mockMany({
+      "/api/tests": [buildApiTestRow({ mode: "scenario", topicCount: 1, questionCount: 1, sections: [] })],
+      "/api/test-folders": [],
+    });
+    renderPage();
+    const row = await screen.findByTestId("test-row-t-1");
+    expect(row.querySelector(".mode-badge")).toHaveClass("scenario");
+    expect(row.querySelector(".mode-badge")).toHaveTextContent("Сценарий");
+    expect(row.querySelector(".flow-chip")).toBeNull();
+    expect(within(row).getByTitle("Порядка нет: в тесте одно задание")).toHaveTextContent("—");
+    expect(Array.from(row.querySelectorAll(".tree-num")).map((n) => n.textContent)).toEqual(["1", "1", "0"]);
+  });
+
+  it("отбирается своим пунктом «Режима», а условием о порядке — никогда", () => {
+    const entry = (mode: TestListMode) => ({ status: "draft", mode, flowMode: "linear_flat", ownerId: null }) as TestListEntry;
+    const byMode = { ...EMPTY_TEST_FILTER, modes: ["scenario" as const] };
+    expect(testFacetMatch(entry("scenario"), byMode)).toBe(true);
+    expect(testFacetMatch(entry("standard"), byMode)).toBe(false);
+    const byFlow = { ...EMPTY_TEST_FILTER, scenarios: ["linear_flat" as const] };
+    expect(testFacetMatch(entry("standard"), byFlow)).toBe(true);
+    expect(testFacetMatch(entry("scenario"), byFlow)).toBe(false);
+    expect(MODE_OPTS.map((o) => o.label)).toEqual(["Стандарт", "Адаптив", "Сценарий"]);
+    expect(testFilterOf({ modes: ["scenario"] }).modes).toEqual(["scenario"]);
   });
 });
 

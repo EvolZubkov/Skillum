@@ -117,6 +117,7 @@ import {
   buildTreeRows,
   excludeArchived,
 } from "./tree-builder";
+import { TEST_MODE_LABEL } from "../test-mode-labels";
 import type {
   FolderEntry,
   SortKey,
@@ -130,6 +131,9 @@ type ApiTestRow = Test & {
   sections: (TestSection & { topicName?: string; maxQuestions?: number })[];
   /** Owner display name resolved server-side (PRD-13). */
   ownerName?: string | null;
+  /** What the test delivers, scenario items included (`testContentCount` on the server). */
+  topicCount?: number;
+  questionCount?: number;
 };
 
 function apiToEntry(row: ApiTestRow): TestListEntry {
@@ -143,8 +147,8 @@ function apiToEntry(row: ApiTestRow): TestListEntry {
     folderId: row.folderId ?? null,
     ownerId: row.ownerId ?? null,
     ownerName: row.ownerName ?? null,
-    topicCount: row.sections?.length ?? 0,
-    questionCount: row.sections?.reduce((sum, s) => sum + (s.drawCount ?? 0), 0) ?? 0,
+    topicCount: row.topicCount ?? 0,
+    questionCount: row.questionCount ?? 0,
     assignmentCount: (row as { assignmentCount?: number }).assignmentCount ?? 0,
     updatedAt: (row as { updatedAt?: string | Date | null }).updatedAt ?? null,
     createdAt: (row as { createdAt?: string | Date | null }).createdAt ?? null,
@@ -1715,12 +1719,14 @@ function TestRow(props: {
         <OpenCommentsMark count={e.openReviewComments ?? 0} />
       </div>
       <div>
-        <span className={"mode-badge " + e.mode} title={modeTitle(e.mode)}>
-          {e.mode === "adaptive" ? "Адаптив" : "Стандарт"}
+        <span className={"mode-badge " + e.mode} title={TEST_MODE_LABEL[e.mode].hint}>
+          {TEST_MODE_LABEL[e.mode].short}
         </span>
       </div>
       <div>
-        <FlowChip flowMode={e.flowMode} />
+        {e.mode === "scenario"
+          ? <span title="Порядка нет: в тесте одно задание">—</span>
+          : <FlowChip flowMode={e.flowMode} />}
       </div>
       <div className="tree-num">{e.topicCount}</div>
       <div className="tree-num">{e.questionCount}</div>
@@ -1919,10 +1925,6 @@ function FlowChip({ flowMode }: { flowMode: TestListFlowMode }) {
       Линейный
     </span>
   );
-}
-
-function modeTitle(mode: TestListEntry["mode"]): string {
-  return mode === "adaptive" ? "Адаптивный режим (IRT)" : "Стандартный режим";
 }
 
 function byId<T extends { id: string }>(arr: T[]): Map<string, T> {

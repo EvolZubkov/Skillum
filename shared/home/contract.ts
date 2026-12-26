@@ -74,10 +74,11 @@ export interface MyTestItem {
   testId: string;
   title: string;
   status: HomeTestStatus;
-  sectionCount: number;
+  topicCount: number;
   questionCount: number;
   updatedAt: string;
-  owned: boolean;
+  /** Somebody else's test, open to the user by a grant on it or on its folder. */
+  granted: boolean;
   /** Attention kinds raised for this test, so the card can badge itself. */
   flags: AttentionKind[];
   canEdit: boolean;
@@ -92,7 +93,8 @@ export interface MyTopicItem {
   code: string | null;
   questionCount: number;
   updatedAt: string;
-  owned: boolean;
+  /** Somebody else's topic, open to the user by a grant on it. */
+  granted: boolean;
 }
 
 /** A section that may be present, absent (no right) or failed (FR-15). */

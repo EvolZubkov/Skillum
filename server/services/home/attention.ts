@@ -138,8 +138,9 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
       severity: "info",
       title: "Дубликаты тем",
       subtitle: `${duplicates} ${plural(duplicates, "группа", "группы", "групп")} совпадающих названий`,
-      href: "/author/content",
-      action: "Открыть отчёт",
+      // The tree opens with the condition already on (`readContentFilter`).
+      href: "/author/content?same-name=1",
+      action: "Показать темы",
     });
   }
 

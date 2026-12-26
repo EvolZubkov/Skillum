@@ -10,7 +10,7 @@
 import { describe, it, expect } from "vitest";
 import { optimumOf, routeCost, type PathSearch } from "@shared/sim/optimum";
 import { playable, type PlayableScenario } from "@shared/sim/variant";
-import { SCENARIO_FORMAT, type FieldDef, type Goal, type Route, type Scenario, type Scene, type Settings } from "@shared/sim/contract";
+import { SCENARIO_FORMAT, type FieldDef, type Goal, type Route, type Scenario, type Scene, type Settings, type Zone } from "@shared/sim/contract";
 import { exampleE1, exampleFull } from "./helpers/sim-example";
 
 const found = (s: PathSearch) => {
@@ -375,8 +375,38 @@ describe("прокрутка (шаг 10, решение 7 плана)", () => {
     expect(r.cost).toBeCloseTo((0.5 + 0.25 * 2.5) + 1 + (0.5 + 0.25 * 6) + 1);
   });
 
-  it("Tab до скрытой строки докручивает рамку без цены прокрутки: шаг фокуса и Enter дешевле серии", () => {
-    const play = withList(listScene([{ id: "row", y: 800, effects: [{ goto: "end" }] }]), [{ id: "m", scene: "list", on: { zone: "row" } }]);
+  it("Tab до скрытой строки платит за прокрутку как колесо: оба пути стоят одинаково", () => {
+    const rows = [{ id: "row", y: 800, effects: [{ goto: "end" }] }];
+    const milestones: Route["milestones"] = [{ id: "m", scene: "list", on: { zone: "row" } }];
+    const both = withList(listScene(rows), milestones);
+    const wheelOnly = withList(listScene(rows, { focus: { order: [] } }), milestones);
+    const wheel = found(routeCost(wheelOnly, wheelOnly.routes[0])).cost;
+    // The wheel and a click: 0.5 + 0.25 per screen + 1; Tab and Enter: 0.5 + the same scrolling + 0.5.
+    expect(wheel).toBeCloseTo(0.5 + 0.25 * 7.5 + 1);
+    expect(found(routeCost(both, both.routes[0])).cost).toBeCloseTo(wheel);
+  });
+
+  it("Tab через скрытые строки — одна серия: 0,5 один раз и весь путь; дешевле колеса, когда мышь дороже", () => {
+    const play = withList(listScene([
+      { id: "a", y: 300, effects: [] }, { id: "b", y: 600, effects: [] }, { id: "row", y: 800, effects: [{ goto: "end" }] },
+    ]), [{ id: "m", scene: "list", on: { zone: "row" } }]);
+    play.settings.costs = { click: 5 };
+    const r = found(routeCost(play, play.routes[0]));
+    // Shift+Tab goes straight to the last row.
+    expect(r.steps.map((s) => s.action)).toEqual(["focus:Shift+Tab", "row"]);
+    expect(r.cost).toBeCloseTo(0.5 + (0.5 + 0.25 * 7.5) + 0.5);
+
+    play.scenes[0].zones!.push({ id: "last", in: "rows", x: 0, y: 900, w: 100, h: 50, branches: [{ effects: [] }] } as Zone);
+    play.scenes[0].zones!.splice(0, 2);
+    // Shift+Tab, Shift+Tab: to 850, then back up to 800 — one series over 8.5 and 0.5 screens; Tab: 7.5 straight.
+    const straight = found(routeCost(play, play.routes[0]));
+    expect(straight.steps.map((s) => s.action)).toEqual(["focus:Tab", "row"]);
+    expect(straight.cost).toBeCloseTo(0.5 + (0.5 + 0.25 * 7.5) + 0.5);
+  });
+
+  it("Tab на строку в рамке стоит как прежде", () => {
+    const play = withList(listScene([{ id: "row", y: 40, effects: [{ goto: "end" }] }]), [{ id: "m", scene: "list", on: { zone: "row" } }]);
+    play.settings.costs = { click: 5 };
     const r = found(routeCost(play, play.routes[0]));
     expect(r.steps.map((s) => s.action)).toEqual(["focus:Tab", "row"]);
     expect(r.cost).toBeCloseTo(1);

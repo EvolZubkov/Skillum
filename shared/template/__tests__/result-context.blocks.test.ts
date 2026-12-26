@@ -159,11 +159,10 @@ describe("buildResultContext — sub-blocks (PRD-49)", () => {
     expect(ctx.result.blocks?.map((b) => b.key)).toEqual(["topics"]);
   });
 
-  it("keeps the summary visible for a control test with nothing to grade", () => {
-    // A test without `measures` never reaches the score-summary toggle, so the summary is
-    // shown exactly as it always was — the sub-block list must say the same.
+  it("drops the summary of a control test with nothing to grade (PRD-29 §6.7)", () => {
+    // The rule is about ANY test: «0 %» over an ungraded run is a statement nobody made.
     const ctx = buildResultContext({ ...INPUT, possiblePoints: 0 }, "Тест", { labels: LABELS });
-    expect(ctx.result.blocks?.map((b) => b.key)).toEqual(["summary"]);
+    expect(ctx.result.blocks?.map((b) => b.key) ?? []).toEqual([]);
   });
 });
 

@@ -339,6 +339,16 @@ describe("GET /scorm-attempts/:attemptId — импортированное пр
     expect(res.status).toBe(403);
   });
 
+  it("верный ответ без балла в итог темы идёт верным, а не нулём", async () => {
+    storageMock.getScormAnswersByAttempt.mockResolvedValue([
+      { ...answerRow, isCorrect: true, result: "correct" }, { ...answerRow, questionId: "q2" },
+    ]);
+    const res = await asAuthor(request(app).get("/api/analytics/scorm-attempts/imp1"));
+    expect(res.body.topicResults).toEqual([
+      expect.objectContaining({ topicId: "t1", earnedPoints: 1, possiblePoints: 2, percent: 50 }),
+    ]);
+  });
+
   it("без снимка вариантов отдаёт данные вопроса, эталон и тему", async () => {
     const res = await asAuthor(request(app).get("/api/analytics/scorm-attempts/imp1"));
 

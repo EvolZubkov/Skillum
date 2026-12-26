@@ -8,9 +8,11 @@
  * with breadcrumb per row (state `s-search`).
  */
 
+import type { TestMode } from "../editor/test-editor.types";
+
 export type TestListStatus = "draft" | "published" | "archived";
 
-export type TestListMode = "standard" | "adaptive";
+export type TestListMode = TestMode;
 
 export type TestListFlowMode =
   | "linear_flat"
@@ -33,6 +35,7 @@ export type TestListEntry = {
   /** Test owner (PRD-13). `ownerName` is resolved server-side for display. */
   ownerId: string | null;
   ownerName: string | null;
+  /** Different topics and delivered questions, scenario items included: counted by the server. */
   topicCount: number;
   questionCount: number;
   assignmentCount: number;

@@ -233,8 +233,16 @@ export interface TestDataSource {
 /**
  * Assembles the frozen deliverable of a test from live storage. Called at
  * publish time (T-15). Adaptive config is only captured for adaptive tests.
+ *
+ * @param testId - the test.
+ * @param opts.withExcluded - keep the questions excluded from delivery. A published version leaves
+ *   them out; a transfer package carries them: they are part of the test, and the rows that exclude
+ *   them would otherwise point at questions the receiver does not have.
  */
-export async function buildSnapshotContent(testId: string): Promise<TestSnapshotContent | null> {
+export async function buildSnapshotContent(
+  testId: string,
+  opts: { withExcluded?: boolean } = {},
+): Promise<TestSnapshotContent | null> {
   const test = await storage.getTest(testId);
   if (!test) return null;
 
@@ -291,7 +299,7 @@ export async function buildSnapshotContent(testId: string): Promise<TestSnapshot
   );
   for (const topicId of topicIds) {
     questionsByTopic[topicId] = (await storage.getQuestionsByTopic(topicId))
-      .filter(question => !excludedFromDelivery.has(question.id));
+      .filter(question => opts.withExcluded || !excludedFromDelivery.has(question.id));
     topicCoursesByTopic[topicId] = await storage.getTopicCourses(topicId);
     topicEventsByTopic[topicId] = await storage.getTopicEvents(topicId);
   }

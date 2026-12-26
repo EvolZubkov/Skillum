@@ -51,6 +51,7 @@ function answers(facts: AnswerFact[], over: Partial<TestAnswerFacts> = {}) {
     facts,
     questionById: new Map(QUESTIONS.map(q => [q.id, q])),
     topicRuleOf: () => ({ type: "percent", value: 70 }),
+    sectionOf: (q: { topicId: string }) => q.topicId,
     pointsOf: () => 1,
     subtopicGate: false,
     ...over,
@@ -109,6 +110,17 @@ describe("loadTopicResults", () => {
       answers([], { topicRuleOf: () => ({ type: "percent", value: 90 }) }),
     );
     expect(of(run)!.get("A")!.thresholdPercent).toBe(70);
+  });
+
+  it("сценарий LMS-прохождения судят по порогу своего пункта и под его ключом, как у веба", async () => {
+    const run = observation("tel", { source: "telemetry" });
+    storageMock.selectDeliveredQuestionIds.mockResolvedValue(new Map());
+    const of = await loadTopicResults([run], new Map(), answers([fact("tel", "q1", "correct")], {
+      sectionOf: () => "scenario:s1",
+      topicRuleOf: (topicId: string) => (topicId === "scenario:s1" ? { type: "percent", value: 70 } : null),
+    }));
+    expect([...of(run)!.keys()]).toEqual(["scenario:s1"]);
+    expect(of(run)!.get("scenario:s1")).toMatchObject({ percent: 100, passed: true, thresholdPercent: 70 });
   });
 
   it("вопрос с двумя подтемами входит в обе, порог подтемы — порог темы", async () => {

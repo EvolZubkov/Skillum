@@ -89,6 +89,7 @@ import {
   diffActive,
   EMPTY_FILTER,
   filterCount,
+  SAME_NAME_LABEL,
   MEDIA_OPTS,
   readContentFilter,
   contentFilterOf,
@@ -112,6 +113,7 @@ import { TermHint } from "@/features/analytics/test/term-hint";
 import { bankQuestionHref } from "@/features/analytics/levels/analytics-routes";
 import { currentHref, stateForDive, trailOf } from "@/features/analytics/levels/trail";
 import { FoldAllButtons, type SectionFold } from "@/features/tests/editor/sections/section-fold";
+import { normalizeTopicName } from "@shared/topics/naming";
 import { stableKey, useListFilters } from "@/features/saved-filters/use-list-filters";
 
 /** PRD-70 FR-20: набор колонок дерева — «Содержание» (как было) или «Качество». */
@@ -667,7 +669,20 @@ export function ContentTree() {
     return map;
   }, [topics, questionsByTopic, filter, query, searching, qualityById]);
 
+  // Topics that share a name with another visible topic; compared as at topic creation (FR-27).
+  // The whole visible bank is compared, not what the other conditions leave: a namesake outside the
+  // chosen scope is still a namesake.
+  const sameNameIds = useMemo(() => {
+    const byName = new Map<string, string[]>();
+    for (const tp of topics) {
+      const key = normalizeTopicName(tp.name);
+      byName.set(key, [...(byName.get(key) ?? []), tp.id]);
+    }
+    return new Set(Array.from(byName.values()).filter((ids) => ids.length > 1).flat());
+  }, [topics]);
+
   function topicInScope(topic: Topic): boolean {
+    if (filter.sameName && !sameNameIds.has(topic.id)) return false;
     switch (filter.scope) {
       case "mine": return topic.ownerId === userId;
       case "shared": return topic.visibility === "shared";
@@ -682,7 +697,7 @@ export function ContentTree() {
     return searching && textIncludes(topic.name, query);
   }
   function folderVisible(folderId: string): boolean {
-    if (!contentActive && filter.scope === "all") return true;
+    if (!contentActive && !filter.sameName && filter.scope === "all") return true;
     if ((topicsByFolder.get(folderId) ?? []).some(topicVisible)) return true;
     return (childFolders.get(folderId) ?? []).some((f) => folderVisible(f.id));
   }
@@ -884,7 +899,8 @@ export function ContentTree() {
 
   function pushFolder(folder: Folder, depth: number) {
     if (!folderVisible(folder.id)) return;
-    const open = contentActive || !collapsedFolders.has(folder.id);
+    // A match inside a collapsed folder would be invisible, so the folders open.
+    const open = contentActive || filter.sameName || !collapsedFolders.has(folder.id);
     const totals = folderTotals.get(folder.id) ?? { folders: 0, topics: 0, questions: 0 };
     const menuOpen = menu?.kind === "folder" && menu.id === folder.id;
     const folderSel = selectedFolders.has(folder.id);
@@ -936,6 +952,8 @@ export function ContentTree() {
   if (filter.scope !== "all") chips.push({ key: "s", label: `Область: ${SCOPE_OPTS.find((o) => o.value === filter.scope)?.label}`, remove: () => commitFilter({ ...filter, scope: "all" }) });
   for (const st of filter.states) chips.push({ key: `st-${st}`, label: `Состояние: ${STATE_OPTS.find((o) => o.value === st)?.label.toLowerCase()}`, remove: () => commitFilter({ ...filter, states: filter.states.filter((x) => x !== st) }) });
 
+  if (filter.sameName) chips.push({ key: "same-name", label: SAME_NAME_LABEL, remove: () => commitFilter({ ...filter, sameName: false }) });
+
   // Result note when filtering.
   let foundQ = 0;
   let foundTopics = 0;
@@ -945,6 +963,9 @@ export function ContentTree() {
       if (topicInScope(topic) && s && s.length > 0) { foundQ += s.length; foundTopics += 1; }
     }
   }
+
+  const sameNameShown = filter.sameName && !contentActive ? topics.filter(topicVisible) : [];
+  const sameNameGroups = new Set(sameNameShown.map((tp) => normalizeTopicName(tp.name))).size;
 
   const isLoading = dataLoading;
   const activeCount = filterCount(filter);
@@ -991,6 +1012,10 @@ export function ContentTree() {
 
       {contentActive && !isLoading && (
         <div className="ct-filternote">Показано {foundQ} {plural(foundQ, "совпадение", "совпадения", "совпадений")} в {foundTopics} {plural(foundTopics, "теме", "темах", "темах")} · дерево автоматически раскрыто</div>
+      )}
+
+      {sameNameShown.length > 0 && !isLoading && (
+        <div className="ct-filternote">{plural(sameNameShown.length, "Показана", "Показаны", "Показано")} {sameNameShown.length} {plural(sameNameShown.length, "тема", "темы", "тем")} с одинаковыми названиями, совпадений {sameNameGroups}</div>
       )}
 
       {selected.size > 0 && (

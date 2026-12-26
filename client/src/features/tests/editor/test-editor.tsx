@@ -40,6 +40,7 @@ import {
   type TabItem,
   useToast,
 } from "@skillum/ui-kit";
+import { TEST_MODE_LABEL } from "../test-mode-labels";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useTestEditor,
@@ -1428,8 +1429,7 @@ function collectChangesByTab(
   const fmtBool = (v: boolean) => (v ? "Да" : "Нет");
   const fmtMinutes = (v: number | null) => (v == null ? "не задан" : `${v} мин`);
   const fmtAttempts = (v: number | null) => (v == null ? "без ограничения" : String(v));
-  const fmtMode = (v: TestEditorModel["mode"]) =>
-    v === "adaptive" ? "Адаптивный" : "Стандартный";
+  const fmtMode = (v: TestEditorModel["mode"]) => TEST_MODE_LABEL[v].full;
   const fmtFlow = (v: TestEditorModel["flowMode"]) =>
     ({
       linear_flat: "Линейный",
@@ -1819,8 +1819,7 @@ function collectConflictRows(
   const fmtBool = (v: boolean) => (v ? "Да" : "Нет");
   const fmtMinutes = (v: number | null) => (v == null ? "не задано" : `${v} мин`);
   const fmtAttempts = (v: number | null) => (v == null ? "без ограничения" : String(v));
-  const fmtMode = (v: TestEditorModel["mode"]) =>
-    v === "adaptive" ? "Адаптивный" : "Стандартный";
+  const fmtMode = (v: TestEditorModel["mode"]) => TEST_MODE_LABEL[v].full;
   const fmtFlow = (v: TestEditorModel["flowMode"]) =>
     ({
       linear_flat: "Линейный",

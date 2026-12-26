@@ -90,10 +90,10 @@ export function MyTestsSection({ items, total }: { items: MyTestItem[]; total: n
                     <Cluster gap={2}>
                       <Text variant="body-m" weight="medium">{item.title}</Text>
                       <StatusTags status={item.status} />
-                      {item.owned ? null : <Tag variant="outline">Доступ выдан</Tag>}
+                      {item.granted ? <Tag variant="outline">Доступ выдан</Tag> : null}
                     </Cluster>
                     <Text variant="body-xs" tone="muted">
-                      {`${item.sectionCount} ${pluralize(item.sectionCount, "раздел", "раздела", "разделов")}`
+                      {`${item.topicCount} ${pluralize(item.topicCount, "тема", "темы", "тем")}`
                         + ` · ${formatQuestions(item.questionCount)}`
                         + ` · изменён ${new Date(item.updatedAt).toLocaleDateString("ru-RU")}`}
                     </Text>

@@ -19,6 +19,7 @@ describe("условия фильтра банка в адресе", () => {
       author: "u1",
       scope: "mine" as const,
       states: ["review" as const],
+      sameName: true,
     };
     const params = new URLSearchParams("view=quality");
     writeContentFilter(filter, params);

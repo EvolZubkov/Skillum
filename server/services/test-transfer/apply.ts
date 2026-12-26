@@ -90,6 +90,7 @@ function indexPlanned(planned: TestSnapshotContent): Map<string, Map<string, Rec
     ["measurement", rows(planned.measurements ?? [])],
     ["resultVariable", rows(planned.resultVariables ?? [])],
     ["contentPage", rows(planned.contentPages ?? [])],
+    ["reportBlock", rows(planned.reportBlocks ?? [])],
     ["questionScoring", rows(planned.questionScoring ?? [])],
     ["adaptiveSetting", rows(planned.adaptiveSettings ?? [])],
     ["adaptiveLevel", rows(planned.adaptiveLevels ?? [])],

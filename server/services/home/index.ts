@@ -22,7 +22,7 @@ import { hasPermission, type Capability, type Role } from "@shared/access";
 import type { HomePayload, HomeSection } from "@shared/home/contract";
 import { sectionData } from "@shared/home/contract";
 import { logger } from "../../logger";
-import { duplicateNameGroups } from "../topic-access";
+import { visibleDuplicateGroupCount } from "../topic-access";
 import { buildAssigned, buildRecentResults } from "./assigned";
 import { buildAttention } from "./attention";
 import { buildMaterials, MATERIAL_CAPABILITIES } from "./materials";
@@ -123,8 +123,8 @@ export async function buildHome(userId: string, roles: readonly Role[]): Promise
   let duplicateTopicGroups = 0;
   if (can("topics.manage")) {
     jobs.push(
-      guard("topicDuplicates", () => duplicateNameGroups()).then((groups) => {
-        duplicateTopicGroups = Array.isArray(groups) ? groups.length : 0;
+      guard("topicDuplicates", () => visibleDuplicateGroupCount(roles, userId)).then((count) => {
+        duplicateTopicGroups = typeof count === "number" ? count : 0;
       }),
     );
   }

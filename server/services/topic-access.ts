@@ -118,6 +118,16 @@ export async function visibleTopicScope(
 }
 
 /**
+ * Topics the user holds an active grant on. A topic seen by role or from the common pool is not
+ * here: nobody granted it.
+ *
+ * @param userId - whose grants.
+ */
+export async function grantedTopicIds(userId: string): Promise<Set<string>> {
+  return new Set((await storage.getActiveTopicGrantsForGrantees(userId)).map((g) => g.topicId));
+}
+
+/**
  * PRD-70 §3.5: the set of topic ids a user MANAGES — the set form of
  * {@link canManageTopicContent}: owner, active `manage` grant, admin/super (`all`).
  * Feeds the «Вопросы банка на ревизию» card of the attention queue: a question is
@@ -253,4 +263,18 @@ export async function duplicateNameGroups(): Promise<
   return [...byNorm.entries()]
     .filter(([, arr]) => arr.length > 1)
     .map(([nameNormalized, arr]) => ({ nameNormalized, topics: arr.map(toSummary) }));
+}
+
+/**
+ * How many same-name groups the reader can SEE: at least two members of the group are visible to
+ * them. The home page links to the topics tree, which shows visible topics only, so a system-wide
+ * number would send an author to an empty list.
+ *
+ * @param roles - effective roles of the reader.
+ * @param userId - the reader.
+ */
+export async function visibleDuplicateGroupCount(roles: readonly Role[], userId: string): Promise<number> {
+  const [groups, scope] = await Promise.all([duplicateNameGroups(), visibleTopicScope(roles, userId)]);
+  if (scope.all) return groups.length;
+  return groups.filter((g) => g.topics.filter((t) => scope.ids.has(t.id)).length > 1).length;
 }

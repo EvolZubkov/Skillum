@@ -7,7 +7,8 @@
  * logic of its own (FR-16, spec section 5).
  */
 import { storage } from "../../storage";
-import { readableTestScope } from "../test-access";
+import { grantedTestIds, readableTestScope } from "../test-access";
+import { scenariosByTest, testContentCount } from "../test-content-count";
 import { getPublicationState } from "../test-snapshot";
 import { hasPermission, type Role } from "@shared/access";
 import type { AttentionKind, HomeTestStatus, MyTestItem } from "@shared/home/contract";
@@ -52,13 +53,15 @@ export async function buildMyTests(
   const mayExport = hasPermission(roles, "tests.export.scorm");
   const mayDebug = hasPermission(roles, "tests.debug.play");
 
+  const [scenarios, granted] = await Promise.all([
+    storage.getTestScenariosByTests(window.map((test) => test.id)).then(scenariosByTest),
+    grantedTestIds(userId, window),
+  ]);
+
   const items = await Promise.all(
     window.map(async (test) => {
       const sections = await storage.getTestSections(test.id);
-      const questionCount = test.mode === "scenario"
-        // «Сценарий в ИС»: у теста «Сценарий» нет разделов — его задание один пункт-сценарий.
-        ? 1
-        : sections.reduce((sum, s) => sum + (s.drawCount ?? 0), 0);
+      const { topicCount, questionCount } = testContentCount(test, sections, scenarios.get(test.id) ?? []);
       const publication = await getPublicationState(test.id);
 
       const flags: AttentionKind[] = [];
@@ -72,10 +75,10 @@ export async function buildMyTests(
         testId: test.id,
         title: test.title,
         status: publication.state as HomeTestStatus,
-        sectionCount: sections.length,
+        topicCount,
         questionCount,
         updatedAt: new Date(test.updatedAt).toISOString(),
-        owned: test.ownerId === userId,
+        granted: granted.has(test.id),
         flags,
         canEdit: mayEdit,
         // The debug player follows the same SCOPE as SCORM export (PRD-18 D-2) but

@@ -124,7 +124,7 @@ describe("прокрутка в движке: зоны внутри", () => {
 });
 
 describe("прокрутка в движке: Tab и подсказка", () => {
-  it("Tab на скрытую строку докручивает рамку до неё — без серии и без цены", () => {
+  it("Tab на скрытую строку докручивает рамку до неё — шагом фокуса, по цене серии прокрутки", () => {
     const s = withScrollList((x) => { dirScene(x).focus = { order: ["zone:dir-romashka"] }; });
     const { run } = start(s);
     const cost0 = run.result().cost ?? 0;
@@ -133,7 +133,55 @@ describe("прокрутка в движке: Tab и подсказка", () => 
     expect(run.scrollPos(ROWS)).toBe(ROMASHKA_Y + ROW_H - FRAME.h);
     expect(run.isActive(zoneOf(run, "dir-romashka"))).toBe(true);
     expect(scrolls(run)).toHaveLength(0);
-    expect((run.result().cost ?? 0) - cost0).toBeCloseTo(0.5, 5);
+    const screens = (ROMASHKA_Y + ROW_H - FRAME.h) / FRAME.h;
+    expect((run.result().cost ?? 0) - cost0).toBeCloseTo(0.5 + 0.5 + 0.25 * screens, 5);
+    expect(run.result().events.at(-1)).toMatchObject({
+      type: "focus", key: "Tab", scrolled: { element: ROWS, length: ROMASHKA_Y + ROW_H - FRAME.h },
+    });
+  });
+
+  /** Two rows of the list in the order, and a zone outside it between the runs of Tab. */
+  const tabList = () => withScrollList((x) => { dirScene(x).focus = { order: ["zone:dir-romashka", "zone:dir-trade"] }; });
+
+  it("Tab подряд — одна серия; другое действие начинает новую", () => {
+    const { run } = start(tabList());
+    run.key("Tab");
+    const first = run.result().cost ?? 0;
+    run.key("Tab");
+    // The next row is one row below: the path only, without the price of a new series.
+    expect((run.result().cost ?? 0) - first).toBeCloseTo(0.5 + 0.25 * (ROW_H / FRAME.h), 5);
+
+    run.scroll(ROWS, 0, "wheel");
+    run.missAt(5, 5);
+    const before = run.result().cost ?? 0;
+    run.key("Shift+Tab");
+    const screens = (ROMASHKA_Y + ROW_H - FRAME.h) / FRAME.h;
+    expect((run.result().cost ?? 0) - before).toBeCloseTo(0.5 + 0.5 + 0.25 * screens, 5);
+  });
+
+  it("Tab на строку, видную целиком, стоит как прежде", () => {
+    const { run } = start(tabList());
+    run.key("Tab");
+    run.key("Tab");
+    const before = run.result().cost ?? 0;
+    run.key("Shift+Tab");
+    expect((run.result().cost ?? 0) - before).toBeCloseTo(0.5, 5);
+    expect(run.result().events.at(-1)).not.toHaveProperty("scrolled");
+  });
+
+  it("цена строк протокола сходится с ценой прогона, и воспроизведение считает её так же", () => {
+    const s = tabList();
+    const { run } = start(s);
+    run.key("Tab");
+    run.key("Tab");
+    run.key("Shift+Tab");
+    const result = run.result();
+    const rows = protocolRows(result.events, playable(s)).filter((r) => r.action.includes("Tab"));
+    expect(rows[0].action).toContain("прокрутка");
+    const sum = rows.reduce((acc, r) => acc + Number(r.cost.replace(",", ".")), 0);
+    expect(sum).toBeCloseTo(result.cost ?? 0, 1);
+    const codec = decodeProtocol(encodeProtocol(result.events, result.durationMs))!;
+    expect(replayRun(s, { ...result, events: codec.events }, FROM_DIR).result.cost).toBeCloseTo(result.cost ?? 0, 5);
   });
 
   it("подсказка к скрытой строке обводит рамку и говорит, куда прокрутить; видна — обводит строку с обрезкой рамкой", () => {

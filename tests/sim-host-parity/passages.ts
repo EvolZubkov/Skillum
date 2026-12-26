@@ -321,7 +321,9 @@ export function passages(): Passage[] {
       ],
     },
     // Step П4 (plan, section 6): the same passages graded by axes — the share of the price is
-    // Р × Э × Т × В on both hosts. Reference scenario: optimum 8, threshold 70 %.
+    // Р × Э × Т × В on both hosts. Reference scenario: optimum 9.08 (the wheel to the row costs the same as
+    // Tab to it), threshold 70 %. The run is measured against its own route,
+    // «Создать» by the button — 9.58: the mouse run costs 10.71, the keyboard one 12.08.
     {
       name: "12. по осям: успех кнопкой — балл произведением осей",
       options: { simModel: "axes" },
@@ -331,7 +333,7 @@ export function passages(): Passage[] {
         ...scenario("success"),
         ...topic("B", true),
         { do: "finish" },
-        scenarioResult("балл — доля по осям, ниже 1 и выше 0", (s) => s.earned > 0.79 && s.earned < 0.8),
+        scenarioResult("балл — доля по осям, ниже 1 и выше 0", (s) => s.earned > 0.89 && s.earned < 0.9),
         firstCard("карточка: цель достигнута, оценка по осям, строка «Итог»", (c, all) =>
           c.statusLabel === "Цель достигнута" && c.graded && c.passClass === "is-pass" &&
           labelsOf(c).includes("Итог") && all.some((x) => x.statusLabel === "Не выполнено")),
@@ -363,7 +365,7 @@ export function passages(): Passage[] {
         { do: "resume" },
         ...topic("B", true),
         { do: "finish" },
-        scenarioResult("после перезагрузки балл тот же, что в сессии", (s) => s.earned > 0.8 && s.earned < 0.81),
+        scenarioResult("после перезагрузки балл тот же, что в сессии", (s) => s.earned > 0.79 && s.earned < 0.8),
         firstCard("после перезагрузки карточка собрана из ячейки: цель достигнута, маршрут узнан", (c) =>
           c.statusLabel === "Цель достигнута" && labelsOf(c).includes("Маршрут") && labelsOf(c).includes("Итог")),
       ],

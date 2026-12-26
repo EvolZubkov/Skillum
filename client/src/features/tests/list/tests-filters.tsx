@@ -16,6 +16,7 @@
 import { mergeShape } from "@/features/saved-filters/use-list-filters";
 import type { RefObject } from "react";
 import { Checkbox, FilterPanel, FilterPanelGroup, SegmentedControl, Select } from "@skillum/ui-kit";
+import { TEST_MODE_LABEL, TEST_MODES } from "../test-mode-labels";
 import type { TestListEntry, TestListMode, TestListStatus, TestListFlowMode } from "./tests-list.types";
 
 export type TestScope = "all" | "mine" | "accessible";
@@ -60,10 +61,8 @@ export const STATUS_OPTS: { value: TestListStatus; label: string }[] = [
   { value: "draft", label: "Черновик" },
   { value: "published", label: "Опубликован" },
 ];
-export const MODE_OPTS: { value: TestListMode; label: string }[] = [
-  { value: "standard", label: "Стандарт" },
-  { value: "adaptive", label: "Адаптив" },
-];
+export const MODE_OPTS: { value: TestListMode; label: string }[] =
+  TEST_MODES.map((value) => ({ value, label: TEST_MODE_LABEL[value].short }));
 // Подписи совпадают с колонкой «Сценарий» в дереве тестов (flow-chip):
 // Линейный / По темам / Роутер — единая терминология на странице.
 export const SCENARIO_OPTS: { value: TestListFlowMode; label: string }[] = [
@@ -85,7 +84,8 @@ function toggle<T>(arr: T[], item: T, on: boolean): T[] {
 export function testFacetMatch(e: TestListEntry, f: TestFilterValue): boolean {
   if (f.statuses.length && !f.statuses.includes(e.status)) return false;
   if (f.modes.length && !f.modes.includes(e.mode)) return false;
-  if (f.scenarios.length && !f.scenarios.includes(e.flowMode)) return false;
+  // A scenario test is one task: it has no order of passing, so an order condition never picks it.
+  if (f.scenarios.length && (e.mode === "scenario" || !f.scenarios.includes(e.flowMode))) return false;
   if (f.author && e.ownerId !== f.author) return false;
   return true;
 }

@@ -26,6 +26,8 @@ import { loadTestScoringContext } from "../../services/effective-scoring";
 import { liveDataSource } from "../../services/test-snapshot";
 import { isSimulation } from "@shared/questions/question-type";
 import { scenarioOf } from "@shared/sim/upgrade";
+import { scenarioHasGoal } from "@shared/sim/goal";
+import { simPricingOf, type SimPricing } from "@shared/sim/pricing";
 import { questionLabel } from "@shared/questions/question-label";
 import { loadTestAnswerFacts } from "../../services/analytics/test-answer-facts";
 import { analyticsScope, formatCorrectAnswerText } from "./helpers";
@@ -108,6 +110,12 @@ router.get(
       }
       const effective = scoring.resolve(question);
       const override = scoring.overrideFor(questionId);
+      // Чем тест оценивает сценарий: подпись «Цены ответа» та же, что в «Оценке» теста.
+      let simPricing: SimPricing | null = null;
+      if (isSimulation(question.type) && effective.scoring.kind === "simulation") {
+        const stored = scenarioOf(question.dataJson);
+        simPricing = simPricingOf(!stored || scenarioHasGoal(stored), effective.scoring);
+      }
 
       // Другие тесты — только те, что читателю видны: о чужом тесте нельзя сказать даже имя.
       const windowStart = exposureWindowStart();
@@ -138,6 +146,7 @@ router.get(
         points: effective.points,
         pointsInTest: effective.source.points === "override",
         scoringKind: effective.scoring.kind,
+        simPricing,
         scoringInTest: effective.source.scoring === "override",
         difficulty: scoring.difficultyOf(question),
         difficultyInTest: override?.difficulty !== null && override?.difficulty !== undefined,

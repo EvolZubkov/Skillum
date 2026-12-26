@@ -6,7 +6,7 @@
  * owns no visibility logic of its own (FR-16).
  */
 import { storage } from "../../storage";
-import { visibleTopicScope } from "../topic-access";
+import { grantedTopicIds, visibleTopicScope } from "../topic-access";
 import type { Role } from "@shared/access";
 import type { MyTopicItem } from "@shared/home/contract";
 
@@ -41,6 +41,8 @@ export async function buildMyTopics(
   // The question count costs a query per topic, so the window is cut first.
   const window = [...visible].sort(byUpdatedDesc).slice(0, MY_TOPICS_LIMIT);
 
+  const granted = await grantedTopicIds(userId);
+
   const items = await Promise.all(
     window.map(async (topic) => {
       const questions = await storage.getQuestionsByTopic(topic.id);
@@ -50,7 +52,7 @@ export async function buildMyTopics(
         code: topic.code ?? null,
         questionCount: questions.length,
         updatedAt: new Date(topic.updatedAt).toISOString(),
-        owned: topic.ownerId === userId,
+        granted: topic.ownerId !== userId && granted.has(topic.id),
       };
       return item;
     }),
