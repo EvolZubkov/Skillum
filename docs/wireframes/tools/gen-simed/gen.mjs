@@ -26,6 +26,7 @@ import { header, tree, left, dock, state, tools, caption, endTags, STAGES, zoomC
 import { consoleGraph, consoleDict, graphCenter, routerNodes, routerAttrNodes, RATTRS, gstatePanel, gedgePanel, ghere, gprintPanel, gaskPanel, groutePanel, gmsPanel, gattrPanel, gdictPanel } from './cgraph.mjs';
 import { PANO, MAX_POS, ROWS, ROW_H, ROMASHKA, TRADE, SZONES, ROW_MENU, SCROLL_ICON, withScroll, scrollEl, scrollCanvas, shot, panoColumn, rowMenu as scrollRowMenu, markScrollRow, tileUrl } from './scroll.mjs';
 import { xywh, chk, card, radios } from './lib.mjs';
+import { REC, FRAMES, FR, VISITS, VR, roleTag, frameList, frameView, eventRows, roleSelect, importWindow, deviceStrip, roleCounts, frameHead, frameHeadShort, sceneName, titleName, finalFrame, headOf, baseSelect, thumbSelect, variantsBlock, visitsOf, autoElementName, compareView, frameFile, START_MARK, FINAL_MARK } from './recording.mjs';
 import { FOLDERS, TITLES as MEDIA_TITLES } from './gallery.mjs';
 import { CON, CON_PLACE, BANNER, USAGE_JOURNAL, consoleView, consoleNodes, consolePlaceNodes, consolePanel, commandPanel, subcommandPanel, patternPanel, placePanel } from './console.mjs';
 import {
@@ -179,12 +180,13 @@ function protocol(n) {
  * @param {string} [o.bar] the player's bar instead of the task, the clock and «Выйти досрочно» (the replay, step П6)
  * @param {string} [o.below] markup under the player's scene (the replay timeline, step П6)
  * @param {number} [o.current] index of the protocol row the replay stands on
+ * @param {string} [o.back] state «К редактированию» leads to, `scene` by default
  * @returns {string}
  */
 function runState(o) {
   const vals = o.scene === 'done' ? {} : o.vals ?? { corr: 'ООО «Ромашка»', num: 'ВХ-1183', topic: '' };
   const head = `<header class="wf-simed__bar">
-  ${btn('К редактированию', { v: 'ghost', s: 's', icon: 'arrow-left', go: 'scene' })}
+  ${btn('К редактированию', { v: 'ghost', s: 's', icon: 'arrow-left', go: o.back ?? 'scene' })}
   <div class="wf-simed__title"><h1 class="ou-text ou-text--heading-s">${o.title ?? 'Тестовый прогон'}</h1>${txt(o.sub ?? `Регистрация входящего письма · Монитор WUXGA 1920 × 1200${o.research ? ' · без цели' : ''}`, 'body-s tone-muted')}</div>
   ${grow}
   ${o.controls ?? `${row(`${txt('Начать', 'body-s')}${sel('С начала', ['С начала', 'С выбранной сцены: Карточка документа'], { label: 'Откуда начать' })}`)}
@@ -935,10 +937,17 @@ add('reactions-op-new', 'Р1', 'реакции: новая операция', st
   }
 }
 
+// The «Файл» menu. `recImport` adds «Импортировать запись прохода…» after «Загрузить…» (19.4, decision 1 of the import
+// plan): the accepted `menu-file` (3.x) keeps its items until the import is agreed.
+/**
+ * The «Файл» menu of the editor.
+ * @param {boolean} [recImport] highlight «Импортировать запись прохода…» (19.4)* @returns {string}
+ */
+const fileMenu = (recImport = false) => `<div class="ou-menu ou-menu--sm" role="menu" aria-label="Файл" style="position:fixed;left:var(--ou-space-4);top:calc(var(--wf-nav-offset) + var(--wf-size-36));z-index:50;min-width:var(--wf-size-280)"><button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-ico">${ic('save', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title"><u>С</u>охранить</span></span><span class="ou-menu__item-meta">Ctrl+S</span></button><button type="button" class="ou-menu__item" role="menuitem" aria-disabled="true" title="Неопубликованных изменений нет"><span class="ou-menu__item-ico">${ic('upload', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title"><u>О</u>публиковать</span></span><span class="ou-menu__item-meta">Ctrl+Shift+S</span></button><button type="button" class="ou-menu__item" role="menuitem" onclick="showState(null,'save-revert')"><span class="ou-menu__item-ico">${ic('history', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title"><u>В</u>ернуть опубликованную версию…</span></span><span class="ou-menu__item-meta"></span></button><div class="ou-menu__divider" role="separator"></div><button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-ico">${ic('download', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Вы<u>г</u>рузить</span></span><span class="ou-menu__item-meta"></span></button><button type="button" class="ou-menu__item" role="menuitem" onclick="showState(null,'load-confirm')"><span class="ou-menu__item-ico">${ic('upload', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title"><u>З</u>агрузить…</span></span><span class="ou-menu__item-meta"></span></button>${recImport ? `<button type="button" class="ou-menu__item" role="menuitem" style="background:var(--ou-bg-hover)" onclick="showState(null,'rec-device-add')"><span class="ou-menu__item-ico">${ic('film', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title"><u>И</u>мпортировать запись прохода…</span></span><span class="ou-menu__item-meta"></span></button>` : `<button type="button" class="ou-menu__item" role="menuitem" onclick="showState(null,'rec-existing')"><span class="ou-menu__item-ico">${ic('film', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title"><u>И</u>мпортировать запись прохода…</span></span><span class="ou-menu__item-meta"></span></button>`}<div class="ou-menu__divider" role="separator"></div><button type="button" class="ou-menu__item" role="menuitem" onclick="showState(null,'save-close')"><span class="ou-menu__item-ico">${ic('x', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">За<u>к</u>рыть</span></span><span class="ou-menu__item-meta"></span></button></div>`;
 add('menu-file', 'Р1', 'меню «Файл»', state({
   id: 'menu-file', head: header({ menu: 'Файл', save: 'dirty' }), left: left(tree({ sel: { scene: 'form', kind: 'scene' } })),
   center: sceneCenter('form', { fields: true }, { fields: true }), right: scenePanel('form'),
-  overlay: `<div class="ou-menu ou-menu--sm" role="menu" aria-label="Файл" style="position:fixed;left:var(--ou-space-4);top:calc(var(--wf-nav-offset) + var(--wf-size-36));z-index:50;min-width:var(--wf-size-280)"><button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-ico">${ic('save', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title"><u>С</u>охранить</span></span><span class="ou-menu__item-meta">Ctrl+S</span></button><button type="button" class="ou-menu__item" role="menuitem" aria-disabled="true" title="Неопубликованных изменений нет"><span class="ou-menu__item-ico">${ic('upload', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title"><u>О</u>публиковать</span></span><span class="ou-menu__item-meta">Ctrl+Shift+S</span></button><button type="button" class="ou-menu__item" role="menuitem" onclick="showState(null,'save-revert')"><span class="ou-menu__item-ico">${ic('history', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title"><u>В</u>ернуть опубликованную версию…</span></span><span class="ou-menu__item-meta"></span></button><div class="ou-menu__divider" role="separator"></div><button type="button" class="ou-menu__item" role="menuitem"><span class="ou-menu__item-ico">${ic('download', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">Вы<u>г</u>рузить</span></span><span class="ou-menu__item-meta"></span></button><button type="button" class="ou-menu__item" role="menuitem" onclick="showState(null,'load-confirm')"><span class="ou-menu__item-ico">${ic('upload', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title"><u>З</u>агрузить…</span></span><span class="ou-menu__item-meta"></span></button><div class="ou-menu__divider" role="separator"></div><button type="button" class="ou-menu__item" role="menuitem" onclick="showState(null,'save-close')"><span class="ou-menu__item-ico">${ic('x', 16)}</span><span class="ou-menu__item-text"><span class="ou-menu__item-title">За<u>к</u>рыть</span></span><span class="ou-menu__item-meta"></span></button></div>`,
+  overlay: fileMenu(),
 }));
 add('pane-collapsed', 'Р1', 'окно: сценарий свёрнут', state({
   id: 'pane-collapsed', left: left('', 'scenes', true, { topCollapsed: true, images: imagesPane({ open: ['screens', 'dialogs', 'dir'] }) }),
@@ -2236,6 +2245,9 @@ const MAPPING = [
   ['Библиотека', 'FileTile (ou-file-tile)', '', ''],
   ['Конфликт, фрагмент, замена', 'Modal (ou-modal--m, --xl)', '', ''],
   ['Выбор действия ребра', 'Menu (ou-menu)', '', ''],
+  // Section 19, import of a pass recording (plan PLAN_sim_recording_import.md, stage И0).
+  ['Окно импорта записи', 'Modal (ou-modal--xl на всё окно, как просмотр галереи), Tree (ou-tree) — список кадров, Select (ou-select), RadioGroup (ou-radio-group), Banner (ou-banner), Tag (ou-tag), ProgressBar (ou-progress)', '--ou-space-*, --ou-accent-default, --ou-info-default, --ou-warning-default', 'Раскладка в три колонки — tb-simed-recimport (Grid); кадр — тот же холст tb-simed-canvas'],
+  ['Кадр записи: клики, окна, отличия', 'Tag (ou-tag) для подписей', '--ou-info-default, --ou-warning-default, --ou-accent-default', 'tb-simed-recat — точка клика с номером tb-simed-num; tb-simed-zone--draft — заготовка зоны; tb-simed-recwin — окно семьи цели, --diff — найденное отличие; чужое окно — tb-simed-stitch__cut'],
 ];
 const notes = `<div id="wf-docs" class="wf-state"><div class="wf-docs">
 <section class="wf-notes"><h3 class="wf-notes-title">Пояснения — Wireframe</h3><table><thead><tr><th>Элемент</th><th>Шаг</th><th>Поле API / условие</th><th>Примечание</th></tr></thead><tbody>${NOTES.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></section>
@@ -2518,6 +2530,7 @@ add('tree-menu-route', 'Р2', 'дерево: меню строки маршру�
 const MENU_HELP = `<div class="ou-menu ou-menu--sm" role="menu" aria-label="Справка" data-wf-under="Справка" style="position:fixed;left:400px;top:calc(var(--wf-nav-offset) + var(--wf-size-36));z-index:50;min-width:var(--wf-size-280)">${[
   cmItem('keyboard', 'Сочетания <u>к</u>лавиш', { meta: 'Ctrl+/', go: 'keys-help' }),
   cmItem('book-open', '<u>Р</u>уководство автора'),
+  cmItem('film', 'Рекордер <u>п</u>рохода…', { go: 'rec-help' }),
 ].join('')}</div>`;
 add('menu-help', 'Р1', 'меню редактора: Справка', state({
   id: 'menu-help', head: header({ menu: 'Справка' }), left: left(tree({ sel: { scene: 'form', kind: 'scene' } })),
@@ -3230,6 +3243,1249 @@ ${ff('Цена в оптимуме', txt('Прямая прокрутка до �
   }));
 }
 
+/* ───────────── Импорт записи (plan PLAN_sim_recording_import.md, stage И0, section 19 of editor-screens.md) ───────────── */
+{
+  // Decision 9 (owner, 2026-12-24): the recorder is downloaded from the platform itself, never from an external resource.
+  // The files ship with the product build; the button names the file for the system of the browser, «Другие системы…»
+  // opens the window with all of them.
+  const REC_FILES = [
+    { os: 'Windows 10 и 11', file: 'skillum-recorder-win-0.3.0.zip', kind: 'ZIP, 4,6 МБ', run: 'Распакуйте в любую папку и запустите record.cmd. Установка и права администратора не нужны' },
+    { os: 'Альт Рабочая станция К 10.4 и другой Linux', file: 'recorder.pyz', kind: 'PYZ, 120 КБ', run: 'Положите рядом с ярлыком и запустите ярлык; или python3 recorder.pyz' },
+    { os: 'Linux, ярлык', file: 'skillum-recorder.desktop', kind: 'DESKTOP, 1 КБ', run: 'Ярлык для меню и рабочего стола: ищет recorder.pyz в своей папке' },
+  ];
+  const dlBtn = (f, v = 'ghost', label = 'Скачать') => btn(label, { v, s: 's', icon: 'download' }).replace('<button ', `<button title="${f.file} · ${f.kind}" `);
+  const RELEASES = dlBtn(REC_FILES[0], 'ghost', 'Скачать рекордер для Windows');
+  // The user guide of the recorder goes with its files (owner, 2026-12-24): the PDF of docs/guides/sim-recorder-guide.md,
+  // served by the documents of the platform (`/api/docs/sim-recorder`), the same file «Материалы» on the home page lists.
+  const REC_GUIDE = { title: 'Как записать проход задания для сценария', kind: 'PDF, руководство пользователя рекордера' };
+  const guideBtn = (label = 'Руководство пользователя', v = 'ghost') => btn(label, { v, s: 's', icon: 'book-open' }).replace('<button ', `<button title="${REC_GUIDE.title} · PDF" `);
+  // A new scenario behind the window: the start screen as `empty` draws it.
+  const EMPTY_HEAD = (o = {}) => header({ sub: 'Контрольный · Монитор WUXGA · сцен нет', empty: true, noCanvas: true, warn: 0, err: 3, save: 'fresh', ...o });
+  const EMPTY_LEFT = () => left(tree({ sel: { kind: 'device', id: 'wuxga' }, only: [] }), 'scenes', true, { images: IMAGES_EMPTY, imagesCount: 0 });
+  // Decision 1 of the plan: the start screen opens a recording next to the screenshots; the uploader takes a dropped
+  // `.skrec` too. Decision 9: the link to the releases of the recorder and one line on what it does.
+  // The download row by the system of the browser (decision 9): Windows and Linux differ only by the label and the file of
+  // the button; any other system (macOS, a phone, an unknown one) gets no download button — the recorder does not run
+  // there — but the window of all the files and the guide.
+  const downloadRow = (os) => (os === 'other'
+    ? `${row(`${btn('Рекордер прохода…', { v: 'ghost', s: 's', icon: 'film', go: 'rec-help' })}${guideBtn()}`)}
+${txt('Рекордер работает на Windows и Linux, на этом компьютере он не запустится. Скачайте его на компьютере, где будете проходить задание: файлы и руководство отдаёт эта платформа', 'caption tone-muted')}`
+    : `${row(`${RELEASES}${btn('Другие системы…', { v: 'ghost', s: 's', go: 'rec-help' })}${guideBtn()}`)}
+${txt(`Рекордер 0.3.0 для Windows · ${REC_FILES[0].file} · ${REC_FILES[0].kind}. Файлы и руководство отдаёт эта платформа`, 'caption tone-muted')}`);
+  const startCenter = (os) => `<!--wf-ctx:-->${col(`${EMPTY_CENTER.replace('<!--wf-ctx:-->', '').replace(' · скриншоты лягут в галерею, и каждый станет сценой', ' · скриншоты лягут в галерею, и каждый станет сценой · файл записи прохода .skrec откроется в окне импорта')}
+${card(row(`<span class="tb-simed-phead__ico">${ic('film', 20)}</span><h3 class="ou-text ou-text--heading-s">Запись прохода</h3>`), col(`${txt('Пройдите задание в системе с рекордером прохода: он снимет кадры, клики и клавиши. Из файла записи редактор соберёт черновик сценария — сцены, зоны с переходами и слои.', 'body-s')}
+${row(btn('Импортировать запись прохода…', { v: 'secondary', s: 's', icon: 'film', go: 'rec-parsing' }))}
+${downloadRow(os)}`, 2))}`, 4)}`;
+  const onStart = (id, overlay, os, fit) => state({ id, fit, head: EMPTY_HEAD(fit ? { compact: true } : undefined), left: EMPTY_LEFT(), center: startCenter(os), right: deviceProps({ empty: true }), dock: dock({ err: 3, warn: 0 }), overlay });
+
+  // 19.1. The start screen of a new scenario.
+  add('rec-start', 'И2', 'импорт записи: стартовый экран', onStart('rec-start'));
+
+  // 19.5. The recording is read before the window opens: unpacked, the scroll stitched, frames compared, buttons
+  // searched by the image — seconds on a long pass. Nothing changes in the scenario; «Отменить» leaves it as it was.
+  const parseBar = `<div class="ou-stack ou-stack--gap-1" style="cursor:pointer" onclick="showState(null,'rec-import')" title="Разбор закончится — окно импорта">${row(`${txt('Кадры 34 из 120 · ищем сцены и окна', 'body-s')}${grow}${txt('осталось около 10 с', 'body-s tone-muted')}`)}<span class="ou-progress ou-progress--s"><span class="ou-progress__track"><span class="ou-progress__fill" style="width:28%"></span></span></span></div>`;
+  add('rec-parsing', 'И2', 'импорт записи: разбор записи', onStart('rec-parsing', dialog({
+    size: 'm', icon: 'film', tone: 'info', title: 'Разбор записи', desc: 'проход-регистрации-полный.skrec · Windows 11, окно «СЭД» · кадров 120 · 4:12',
+    body: col(`${parseBar}
+${col(['Распаковка — готово', 'Склейка прокрутки — готово', 'Сравнение кадров — 34 из 120', 'Поиск кнопок по изображению — ждёт'].map((s) => txt(s, 'caption tone-muted')).join(''), 0)}
+${txt('Сценарий не изменится, пока вы не нажмёте «Импортировать» в окне импорта.', 'body-s tone-muted')}`, 3),
+    foot: `${btn('Отменить', { go: 'rec-start' })}`,
+  })));
+
+  // 19.2. The same screen opened on a system the recorder does not run on (macOS here).
+  add('rec-start-other', 'И2', 'импорт записи: стартовый экран, другая система', onStart('rec-start-other', undefined, 'other'));
+
+  // 19.3. A recording dragged over the canvas of an open scenario: the whole canvas is the target, the status line says
+  // what the release does. Over the tree the same holds.
+  add('rec-drop', 'И2', 'импорт записи: файл над холстом', state({
+    id: 'rec-drop', left: left(tree({ sel: { scene: 'list', kind: 'scene' } })),
+    // The whole stage is the target: a scrim over the scene, the drop message in its centre and the dragged file under the
+    // pointer — so the state reads without its card (a recording never lands on an element, unlike `canvas-drop-file`).
+    center: sceneCenter('list', { faded: new Set(S.list.zones.map((z) => z.id)), extra: `<div class="tb-simed-droptarget tb-simed-recdrop" style="${box(0, 0, 1920, 1200)}"><div class="tb-simed-recdrop__msg"><span class="tb-simed-recdrop__ico">${ic('film', 32)}</span>${txt('Отпустите, чтобы импортировать запись прохода', 'heading-s')}${txt('Сцены добавятся к сценарию, открытая сцена не изменится', 'body-m tone-muted')}</div></div><div class="tb-simed-recdrop__file" style="left:61.5%;top:68%">${ic('mouse-pointer-2', 20)}<span class="tb-simed-recdrop__chip">${ic('film', 16)}${txt('регистрация-с-ноутбука.skrec', 'body-s')}</span></div>` },
+      { status: 'Перетаскивание файла записи прохода на холст' }),
+    right: scenePanel('list'),
+  }));
+
+  // 19.4. «Файл › Импортировать запись прохода…» (decision 1): an import, not an insertion — next to «Выгрузить» and
+  // «Загрузить…»; unlike «Загрузить…» it adds scenes to the scenario instead of replacing it.
+  add('rec-menu-file', 'И2', 'импорт записи: меню «Файл»', state({
+    id: 'rec-menu-file', head: header({ menu: 'Файл', save: 'dirty' }), left: left(tree({ sel: { scene: 'form', kind: 'scene' } })),
+    center: sceneCenter('form', { fields: true }, { fields: true }), right: scenePanel('form'), overlay: fileMenu(true),
+  }));
+
+  // The import window over a new scenario (19.6–19.40, 19.47): the main recording, its frames 1920 × 1200 at 100 % fit the
+  // device of a new scenario as they are.
+  const WUXGA_OK = row(`<span class="tb-simed-phead__ico">${ic('monitor', 16)}</span>${txt('Устройство: Монитор WUXGA · сцена 1920 × 1200', 'body-s')}${tag('совпадает с кадрами', 'success')}`);
+  const goRow = { 1: 'rec-import', 3: 'rec-scroll', 5: 'rec-fragment', 6: 'rec-scene-name', 7: 'rec-fragment-diff', 8: 'rec-return', 9: 'rec-key', 11: 'rec-variants', 12: 'rec-frame-scene' };
+  // The foot of the window names the whole draft (decisions 11–16): what the parts become, then start, final, goal and
+  // route. The parser joined frame 10 to «Рабочий стол» and frame 9 to «Документ зарегистрирован» (decision 4), so the
+  // final is the result of the task and click 7, made on the final scene, goes to the report; clicks 4 and 6 on the same
+  // button give one zone and two milestones.
+  // The summary of the draft; a decision of the author that changes what is loaded is named in it.
+  const SUM = (extra = '', zones = '5', fields = '1') => {
+    const c = roleCounts();
+    const fin = sceneName(finalFrame());
+    return col(`${txt(`Будет создано: сцен ${c.scene}, зон ${zones}, полей ${fields}, слоёв ${c.layer}, сочетаний 1, прокручиваемых элементов 1${extra} · кадры лягут в папку галереи «${REC.name}»`, 'body-s tone-muted')}
+${txt(`Старт «${sceneName(1)}» · финал «${fin}» · цель: операция «${fin}» выполнена · маршрут «Записанный проход», вех 8 · на финальной сцене 1 клик — в отчёт`, 'body-s tone-muted')}`, 0);
+  };
+  // The author adds a zone or a place of a field the recording missed: only drawn and positioned here, as the found
+  // ones are fitted; the reaction of a zone and the kind of a field are set after the import, on the canvas.
+  const addTools = (on) => row(`${txt('Добавить', 'caption tone-muted')}${btn('Зона', { v: on === 'zone' ? 'secondary' : 'ghost', s: 's', icon: 'square', go: on ? undefined : 'rec-draw' })}${btn('Поле', { v: on === 'field' ? 'secondary' : 'ghost', s: 's', icon: 'text-cursor-input' })}${txt(on ? 'тяните по кадру · Esc — отменить' : 'тяните по кадру · R — зона, F — поле', 'caption tone-muted')}`);
+  const ADD_TOOLS = addTools();
+  // On the form (frame 6 and its return) the draft zone of clicks 4 and 6 and the found place of the field open their
+  // states, so the path from the frame to the fitting of each is clickable.
+  const LINK6 = { zoneGo: { 4: 'rec-zone' }, fieldGo: 'rec-field' };
+  const center = (f, o) => (o?.zones === false ? frameView(f, o) : `${ADD_TOOLS}${frameView(f, f.n === 6 ? { ...LINK6, ...o } : o)}`);
+  // A candidate is shown beside the image of its scene at once: the middle answers whether it should replace it; the line
+  // over the pair names the difference.
+  // The second line over the pair says what happens if the author does nothing: the image stays, the candidate is not
+  // loaded.
+  const candCenter = (a, b, d, note, loupe) => `${col(`${txt(note, 'body-s tone-muted')}${txt(`Пока не использован в сцене, в ней остаётся кадр ${a.n}; кадр ${b.n} в сценарий не попадёт`, 'body-s tone-muted')}`, 0)}${compareView(a, b, d, { loupe })}`;
+  // A fragment is shown cut: only its part, zones and places of fields added on it stand on that part. «Полный кадр»
+  // cancels the cut and shows the whole frame with the frame of the fragment to fit (19.25); «Вырезка» switches back and cuts again.
+  // `fullGo` — the state «Полный кадр» leads to, `cutGo` — the state «Вырезать» leads to.
+  const CUT_HINT = 'Рамка фрагмента · тяните — сдвинуть · маркеры — размер · стрелки — 1 px, Shift — 10 px';
+  // «Вырезка» and «Полный кадр» are one segmented switch: two states of the same fragment, one of them always on.
+  const cutSeg = (full, go) => seg([{ label: 'Вырезка', icon: 'crop', go: full ? go : undefined }, { label: 'Полный кадр', icon: 'maximize', go: full ? undefined : go }], full ? 1 : 0, { label: 'Показ фрагмента' });
+  const cutLine = (f, cut, o = {}) => row(`${cutSeg(false, o.fullGo)}${txt(o.hint ?? `Вырезано из кадра ${f.n} · ${cut.w} × ${cut.h} · зоны и поля — от угла вырезанной части`, 'body-s tone-muted')}`);
+  const fragCenter = (f, cut, o = {}) => `${cutLine(f, cut, o)}${ADD_TOOLS}${frameView(f, { cut, crop: true, ...o })}`;
+  const fragFull = (f, cut, o = {}) => `${row(`${cutSeg(true, o.cutGo)}${txt(`Вырезка отменена · ${CUT_HINT}`, 'body-s tone-muted')}`)}${ADD_TOOLS}${frameView(f, { cut, ...o })}`;
+  // The name of an element (a fragment, a wheel series): the parser gives «Элемент 00#» by the order of the recording,
+  // the author gives his own; his own keeps the way back to the given one.
+  const elField = (auto, own) => (own
+    ? ff('Название элемента', row(`${inp(own, { label: 'Название элемента', w: '100%' })}${ibtn('rotate-ccw', 'Вернуть название по шаблону', { s: 's' })}`), { desc: `Своё название · по шаблону — «${auto}»` })
+    : ff('Название элемента', inp(auto, { label: 'Название элемента' }), { desc: 'По шаблону «Элемент 00#»: номер — по порядку записи' }));
+  // The properties of a fragment: its name; the scene it lies over, picked by its image; the frame of the fragment, where it was
+  // found, and the way back to it; the comparison with the scene; the events on the frame.
+  const fragSide = (f, o) => col(`${frameHead(o.row ? { ...f, v: o.row } : f)}
+${ff('Роль', roleSelect('layer'))}
+${ff('Рамка фрагмента', col(`${xywh([o.cut.x, o.cut.y, o.cut.w, o.cut.h])}${row(`${txt(o.found, 'caption tone-muted')}${grow}${ibtn('rotate-ccw', 'Вернуть найденную рамку', { s: 'xs' })}`, 'ou-stack--ai-start')}`, 1))}
+${elField(o.auto, o.name)}
+${ff('Сцена', baseSelect(f.n, { kind: 'layer', cur: o.base }), { desc: 'Фрагмент станет скрытым элементом этой сцены, клик, открывший его, — реакцией «Показать»' })}
+${row(btn('Сравнить со сценой', { v: 'secondary', s: 's', icon: 'columns-2', go: 'rec-fragment-compare' }))}
+${visitsOf(f).length > 1 ? variantsBlock(f.v, { visitGo: goRow, events: o.events }) : ff('События', o.events ?? col(eventRows(f), 2))}`, 4);
+  const WIN5 = { x: 19, y: 132, w: 402, h: 276 };
+  // 19.24. A fragment by the window the recorder gave: the open menu «Файл» lies over «Входящие документы».
+  // A zone the author added on the item «Импорт» of the menu «Файл»: inside the frame of the fragment, so it comes onto
+  // the element of the menu, not onto the scene.
+  const ADDED_ON_MENU = { x: 27, y: 268, w: 388, h: 62 };
+  add('rec-fragment', 'И3', 'импорт записи: фрагмент по окну', onStart('rec-fragment', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 5, gripGo: 'rec-reorder', moreGo: 'rec-row-menu', go: goRow }), center: fragCenter(VR[5], WIN5, { added: [ADDED_ON_MENU], addedGo: 'rec-fragment-zone-added', fullGo: 'rec-fragment-full' }),
+    side: fragSide(VR[5], { auto: autoElementName(5), base: 2, cut: WIN5, found: 'По окну вида «меню», которое передал рекордер' }), sum: SUM('', '6, из них добавлена 1'),
+  })));
+
+  // 19.25. «Полный кадр» on a fragment: the cut is cancelled, the whole frame is shown with the frame of
+  // the fragment to fit by dragging and by its handles; «Вырезка» cuts it again. A fragment not cut cannot be imported:
+  // «Импортировать» is disabled and the summary names the row.
+  add('rec-fragment-full', 'И3', 'импорт записи: фрагмент, полный кадр', onStart('rec-fragment-full', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 5, go: goRow }), center: fragFull(VR[5], WIN5, { added: [ADDED_ON_MENU], cutGo: 'rec-fragment' }),
+    side: fragSide(VR[5], { auto: autoElementName(5), base: 2, cut: WIN5, found: 'По окну вида «меню», которое передал рекордер' }),
+    sum: col(`${txt('Кадр 5: вырезка отменена — включите «Вырезка» или смените роль строки', 'body-s tone-warning')}${txt(`Будет создано: сцен ${roleCounts().scene}, зон 6, из них добавлена 1, полей 1 · после «Вырезка»`, 'body-s tone-muted')}`, 0),
+    foot: `${btn('Отмена', { go: 'rec-start' })}${btn('Импортировать', { v: 'primary', icon: 'check', dis: true })}`,
+  })));
+
+  // 19.26. The «…» of a row of the list: what is done with the row as a whole — its place in the pass and
+  // «Пропустить» in one command; «Вырезать элемент» only at a candidate, as the button of its properties. The role, the
+  // name and the scene stay in the properties: the menu does not repeat them.
+  const ROW_MENU = `<div class="ou-menu ou-menu--sm" role="menu" aria-label="Действия строки" style="position:absolute;right:0;top:calc(100% + var(--ou-space-1));z-index:50;min-width:var(--wf-size-220);white-space:nowrap">${[
+    cmItem('arrow-up', 'В<u>ы</u>ше', { meta: 'Alt+↑', go: 'rec-reorder' }),
+    cmItem('arrow-down', '<u>Н</u>иже', { meta: 'Alt+↓' }),
+  ].join('')}${cmDiv}${cmItem('crop', '<u>В</u>ырезать элемент', { dis: 'Только у кандидата на замену: элемент уже вырезан' })}${cmItem('eye-off', '<u>П</u>ропустить')}</div>`;
+  add('rec-row-menu', 'И2', 'импорт записи: меню строки', onStart('rec-row-menu', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 5, moreMenu: ROW_MENU, go: goRow }), center: fragCenter(VR[5], WIN5, { added: [ADDED_ON_MENU], addedGo: 'rec-fragment-zone-added' }),
+    side: fragSide(VR[5], { auto: autoElementName(5), base: 2, cut: WIN5, found: 'По окну вида «меню», которое передал рекордер' }), sum: SUM('', '6, из них добавлена 1'),
+  })));
+
+  // 19.27. A zone the author added inside the fragment, selected: its numbers count from the corner of the fragment,
+  // which it comes onto; the frame of the fragment stays without handles while the zone is selected.
+  const MENU_ZONE = [ADDED_ON_MENU.x - WIN5.x, ADDED_ON_MENU.y - WIN5.y, ADDED_ON_MENU.w, ADDED_ON_MENU.h];
+  add('rec-fragment-zone-added', 'И3', 'импорт записи: добавленная зона на фрагменте', onStart('rec-fragment-zone-added', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 5, go: goRow }),
+    center: `${row(`${cutSeg(false)}${txt('Рамка зоны · тяните — сдвинуть · маркеры — размер · стрелки — 1 px, Shift — 10 px · Delete — удалить · Esc — к свойствам кадра', 'body-s tone-muted')}`)}${ADD_TOOLS}${frameView(VR[5], { cut: WIN5, crop: true, added: [ADDED_ON_MENU], selAdded: true })}`,
+    side: col(`${col(`${txt(`Запись › Кадр 5 › «${autoElementName(5)}» › Зона`, 'caption tone-muted')}<h2 class="ou-text ou-text--heading-s">Зона · добавлена</h2>${txt('Добавлена автором · на фрагменте, в записи клика здесь нет', 'body-s tone-muted')}`, 1)}
+${ff('Рамка', col(`${xywh(MENU_ZONE)}${txt(`От угла фрагмента «${autoElementName(5)}»: на кадре — ${ADDED_ON_MENU.x}, ${ADDED_ON_MENU.y}`, 'caption tone-muted')}`, 1))}
+${ff('Реакция', txt('Нет', 'body-s'), { desc: 'Реакция задаётся после импорта, в свойствах зоны' })}
+${row(btn('Удалить', { v: 'ghost', s: 's', icon: 'trash-2' }))}`, 4),
+    sum: SUM('', '6, из них добавлена 1'),
+  })));
+
+  // 19.28. «Сравнить со сценой» on a fragment: the image of the scene the fragment lies on beside the
+  // frame, the frame of the fragment on both, so the author sees that outside it the frame is the scene.
+  add('rec-fragment-compare', 'И3', 'импорт записи: фрагмент рядом со сценой', onStart('rec-fragment-compare', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 5, go: goRow }),
+    center: `${col(`${txt(`Сравнение со сценой «${sceneName(2)}» · рамка фрагмента — на обоих кадрах · вне рамки кадр совпадает со сценой`, 'body-s tone-muted')}${txt('«Сравнить со сценой» ещё раз — снова один кадр с рамкой', 'body-s tone-muted')}`, 0)}${compareView(FR[2], FR[5], WIN5)}`,
+    side: fragSide(VR[5], { auto: autoElementName(5), base: 2, cut: WIN5, found: 'По окну вида «меню», которое передал рекордер' }), sum: SUM(),
+  })));
+
+  // 19.31. A return to a saved image (decision 4): the author cancelled the confirmation and came back to the form; the
+  // recorder saved no new frame, the events point at frame 6. The return is no row of the list: the row of «Сцена 003»
+  // is selected, the visit at 0:31 is picked in «Посещения».
+  // A place of a field the author added on «Тема» while looking at the return: the return shows the image of the scene,
+  // so the place comes onto the scene «Сцена 003», the same for both visits.
+  const ADDED_ON_RETURN = { x: 422, y: 566, w: 1056, h: 66 };
+  // The return draws the whole scene: the place of «Поле 1» found on the first visit is there too, though nothing was
+  // typed in this visit.
+  const P1_FOUND = FR[6].events.find((e) => e.k === 'text').place;
+  add('rec-return', 'И2', 'импорт записи: возврат на снятый экран', onStart('rec-return', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 8, go: goRow }), center: center(VR[8], { addedFields: [ADDED_ON_RETURN], addedFieldGo: 'rec-return-field-added', extraPlaces: [P1_FOUND] }),
+    side: col(`${frameHeadShort(VR[8])}
+${ff('Роль', txt(`Возврат на сцену «${sceneName(6)}», кадр 6`, 'body-s'), { desc: `Изображение то же, что в ${FR[6].t}: кадр не загружается заново. Роль задаёт первое посещение` })}
+${variantsBlock(8, { visitGo: goRow })}`, 4),
+    sum: SUM('', '5', '2, из них добавлено 1'),
+  })));
+
+  // 19.32. The place added on the return, selected: it lies on the scene, so the properties say it
+  // is seen on the first visit too.
+  add('rec-return-field-added', 'И2', 'импорт записи: добавленное поле на возврате', onStart('rec-return-field-added', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 8, go: goRow }),
+    center: `${txt('Место поля · тяните — сдвинуть · маркеры — размер · стрелки — 1 px, Shift — 10 px · Delete — удалить · Esc — к свойствам кадра', 'body-s tone-muted')}${ADD_TOOLS}${frameView(VR[8], { ...LINK6, extraPlaces: [P1_FOUND], addedFields: [ADDED_ON_RETURN], selAddedField: true })}`,
+    side: col(`${col(`${txt('Запись › Кадр 6 · возврат › Поле', 'caption tone-muted')}<h2 class="ou-text ou-text--heading-s">Поле 2</h2>${txt('Добавлено автором на возврате · в записи ввода здесь нет', 'body-s tone-muted')}`, 1)}
+${ff('Место поля', xywh([ADDED_ON_RETURN.x, ADDED_ON_RETURN.y, ADDED_ON_RETURN.w, ADDED_ON_RETURN.h]), { desc: `Ляжет на сцену «${sceneName(6)}»: видно и на первом посещении, кадр 6 в ${FR[6].t}` })}
+${ff('Вид', txt('Текст', 'body-s'), { desc: 'Вид и значение задаются после импорта, в свойствах поля' })}
+${row(btn('Удалить', { v: 'ghost', s: 's', icon: 'trash-2' }))}`, 4),
+    sum: SUM('', '5', '2, из них добавлено 1'),
+  })));
+
+  // 19.33. The pass ends on a screen taken earlier: Enter on the confirmation brought the participant back to the
+  // list of documents, pixel for pixel the same as at 0:04, and that list is the result of the task. The rule of
+  // decision 11 takes the last new scene, the form, as the final, so the whole end of the pass goes to the report. A
+  // scene met in the middle of the pass cannot be the final — «Завершить прогон» on its entry would end the run at the
+  // first visit — so «Сделать финалом» under the visit in «Посещения» makes it a scene of its own. The return is no row:
+  // the row of «Сцена 002» is selected, the visit at 0:35 is picked in «Посещения».
+  const FIN_ROWS = (to) => [
+    ...VISITS.filter((f) => f.v <= 8),
+    { ...FR[7], t: '0:33', trig: 'клик', ret: true, events: [{ k: 'key', keys: 'Enter', t: '0:34', to: 2 }] },
+    { ...FR[2], t: '0:35', trig: 'клавиша', ret: true, events: [{ k: 'click', n: 7, x: 147, y: 296, label: '«Рабочий стол»', to: 10, snap: { x: 0, y: 264, w: 346, h: 60 } }] },
+    { ...FR[10], t: '0:39' },
+  ].map((f, i) => ({ ...f, v: i + 1, ...(to && f.events?.[0]?.k === 'key' ? { events: [{ ...f.events[0], toName: to }] } : {}) }));
+  const FINR = FIN_ROWS();
+  const FIN_RET = FINR[9];
+  // The command of the selected visit: it stands under its events, as what is done with this visit only.
+  const FIN_ACTION = btn('Сделать финалом', { v: 'secondary', s: 's', icon: 'circle-stop', go: 'rec-final-set' });
+  const FIN_SUM = (after) => col(`${txt(after
+    ? `Будет создано: сцен 4, зон 5, полей 1, слоёв 2, сочетаний 1, прокручиваемых элементов 1 · кадры лягут в папку галереи «${REC.name}»`
+    : `Будет создано: сцен 3, зон 3, полей 0, слоёв 1, сочетаний 0, прокручиваемых элементов 1 · кадры лягут в папку галереи «${REC.name}»`, 'body-s tone-muted')}
+${txt(after
+    ? `Старт «${sceneName(1)}» · финал «Сцена 004» — возврат на «${sceneName(2)}», отмечен автором · цель: операция «Сцена 004» выполнена · маршрут «Записанный проход», вех 8 · на финальной сцене 1 клик — в отчёт`
+    : `Старт «${sceneName(1)}» · финал «${sceneName(6)}» по правилу — последняя новая сцена · маршрут «Записанный проход», вех 3 · на финальной сцене и после неё 8 действий — в отчёт`, 'body-s tone-muted')}`, 0);
+  add('rec-final', 'И2', 'импорт записи: проход кончился на снятом экране', onStart('rec-final', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts(FINR)),
+    list: frameList({ rows: FINR, sel: 10, fin: 6, collapsed: [1, 2, 6] }),
+    center: center(FIN_RET),
+    side: col(`${frameHeadShort(FIN_RET)}
+${ff('Роль', txt(`Возврат на сцену «${sceneName(2)}», кадр 2`, 'body-s'), { desc: `Изображение то же, что в ${FR[2].t}: кадр не загружается заново. Роль задаёт первое посещение` })}
+${ff('Финал', row(`${FINAL_MARK}${txt(`«${sceneName(6)}» — последняя новая сцена записи`, 'body-s')}`), { desc: 'Возврат на снятую сцену финалом по правилу не становится: её первое посещение — середина прохода. «Сделать финалом» под посещением сделает его своей сценой' })}
+${variantsBlock(10, { rows: FINR, events: eventRows(FIN_RET, { fin: 6, finRow: 6 }), actions: FIN_ACTION })}`, 4),
+    sum: FIN_SUM(false),
+  })));
+
+  // 19.34. «Сделать финалом» on the return: the visit is a new scene «Сцена 004» with the image of «Сцена
+  // 002» — one file in the gallery for both — and the final; Enter on the confirmation leads to it, the click after it
+  // goes to the report. The way back is the button of the field «Финал».
+  // The visit made a scene is no visit of «Сцена 002» any more: an own head (a number no frame has) keeps it out of the
+  // visits of that scene and its stripe.
+  const OWN = 99;
+  const FINR2 = FIN_ROWS('Сцена 004').map((f) => (f.v === 10 ? { ...f, joins: OWN } : f));
+  add('rec-final-set', 'И2', 'импорт записи: возврат сделан финалом', onStart('rec-final-set', importWindow({
+    strip: deviceStrip(WUXGA_OK, { ...roleCounts(FINR2), scene: roleCounts(FINR2).scene + 1, return: roleCounts(FINR2).return - 1 }),
+    list: frameList({ rows: FINR2, sel: 10, fin: 0, retAs: { 10: { name: 'Сцена 004' } }, collapsed: [1, 2, 6] }),
+    center: center(FINR2[9]),
+    side: col(`${col(`${row(`<h2 class="ou-text ou-text--heading-s">Кадр 2 · своя сцена</h2>`)}${txt(`${FINR2[9].t} · ${FINR2[9].trig} · ${REC.size}`, 'body-s tone-muted')}`, 0)}
+${ff('Роль', txt(`Новая сцена из возврата на «${sceneName(2)}»`, 'body-s'), { desc: 'Изображение то же, что у сцены «Сцена 002»: файл в галерее один, кадр 0002.png' })}
+${ff('Название сцены', row(`${inp('Сцена 004', { label: 'Название сцены', w: '100%' })}${ibtn('app-window', `Взять название из заголовка окна: «${titleName(2)} 2»`, { s: 's' })}`), { desc: `По шаблону «Сцена 00#» · заголовок окна — «${titleName(2)}»` })}
+${ff('Финал', row(`${FINAL_MARK}${txt('Эта сцена · «Завершить прогон» на входе', 'body-s')}${grow}${ibtn('rotate-ccw', 'Вернуть финал по правилу', { s: 's', go: 'rec-final' })}`), { desc: `Отмечен автором. Вернуть — финалом снова станет «${sceneName(6)}», посещение снова станет возвратом` })}
+${ff('События', col(eventRows(FINR2[9], { fin: OWN, finRow: 10 }), 2))}`, 4),
+    sum: FIN_SUM(true),
+  })));
+
+  // 19.19. The roles of a frame (decisions 3 and 4): frame 10 shows «Рабочий стол» again with another clock; the parser
+  // made it a candidate to replace the image of the scene of frame 1. The role select is open: what each role does.
+  const DIFF_HOME = { 10: 'одной областью 120 × 32 px — часы в углу' };
+  const DIFF_DONE = { 9: 'одной областью 400 × 120 px — чужое окно поверх' };
+  // The role decides what the frame becomes; a candidate names its scene, a new scene names its place in the scenario.
+  const sceneSide = (f, o = {}) => {
+    const role = headOf(f) !== f.n && !o.scene ? 'variant' : 'scene';
+    const sceneField = role === 'variant'
+      ? ff('Сцена', baseSelect(f.n, { kind: 'variant', open: o.open, go: o.open ? undefined : 'rec-scene-pick' }), { desc: [o.desc, o.pos].filter(Boolean).join('. ') })
+      : '';
+    // A new scene gets «Сцена 00#» (decision 16); the window title is offered as a name the author takes with one
+    // click. A name of the author's own keeps the way back to the given one.
+    const title = titleName(f.n);
+    const fromTitle = title ? ibtn('app-window', `Взять название из заголовка окна: «${title}»`, { s: 's' }) : '';
+    const nameField = role === 'scene'
+      ? o.name
+        ? ff('Название сцены', row(`${inp(o.name, { label: 'Название сцены', w: '100%' })}${ibtn('rotate-ccw', 'Вернуть название по шаблону', { s: 's' })}`), { desc: `Своё название · по шаблону — «${sceneName(f.n)}»` })
+        : ff('Название сцены', row(`${inp(sceneName(f.n), { label: 'Название сцены', w: '100%' })}${fromTitle}`), { desc: title ? `По шаблону «Сцена 00#» · заголовок окна — «${title}»` : 'По шаблону «Сцена 00#» · заголовка окна у кадра нет' })
+      : '';
+    return col(`${frameHeadShort(f)}
+${ff('Роль', roleSelect(role, o.roleOpen, { skip: 'rec-skip' }), role === 'scene' && o.pos ? { desc: o.pos } : {})}
+${nameField}${sceneField}
+${variantsBlock(f.v, { diffs: o.diffs, image: o.image, go: o.go, events: o.events, visitGo: goRow })}`, 4);
+  };
+  const POS_HOME = 'Старт — сцена кадра 1';
+  const NOTE_HOME = 'Отличается одна область 120 × 32 px: часы в углу';
+  // 19.6. The window opens on the first row: the start of the pass, a new scene. Its name comes from the window title
+  // and is the author's to change; the scene has a candidate further in the pass (frame 10).
+  add('rec-import', 'И2', 'импорт записи: окно, новая сцена', onStart('rec-import', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 1, go: goRow }), center: center(VR[1]),
+    side: sceneSide(VR[1], { pos: 'Старт — первая сцена записи' }),
+    sum: SUM(),
+  })));
+
+  // 19.7. The same window in a browser window 1280 px wide: three columns leave the frame 400 px, too
+  // small to fit a zone, so the list folds to a rail of miniatures with role tags and the frame takes the room; the full
+  // list opens over the frame by the button at the head of the rail, the properties stay.
+  add('rec-import-narrow', 'И2', 'импорт записи: окно 1280 px', onStart('rec-import-narrow', importWindow({
+    narrow: true,
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 1, go: goRow }), center: center(VR[1]),
+    side: sceneSide(VR[1], { pos: 'Старт — первая сцена записи' }),
+    sum: SUM(),
+  }), undefined, 1280));
+
+  // 19.8. The author's own name of a scene: «Входящий документ (новый)» is the card of the document, not a new
+  // document; the name stands in every row of the scene, the file of the frame goes to the second line.
+  const CARD_NAME = 'Карточка входящего документа';
+  add('rec-scene-name', 'И2', 'импорт записи: название сцены', onStart('rec-scene-name', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 6, go: goRow, rename: { 6: CARD_NAME } }), center: center(VR[6]),
+    side: sceneSide(VR[6], { name: CARD_NAME }),
+    sum: SUM(), close: 'rec-close-confirm',
+  })));
+
+  // 19.9. The same form filled with Tab from field to field (decision 8, addendum 2026-12-24): a Tab that leaves
+  // the screen the same (only the focus ring moved) gives no binding and no milestone; the frame the recorder took
+  // before it differs from the scene only by the typed text and the focus ring, so it finds the place of a field and
+  // is not a candidate. The places of the fields after a Tab are found by the difference over the whole frame, with
+  // no click to start from.
+  const T6P = FR[6].events.find((e) => e.k === 'text');
+  const VR6T = { ...VR[6], events: [
+    FR[6].events.find((e) => e.k === 'focus'),
+    { ...T6P, name: 'Поле 1' },
+    { k: 'tab', t: '0:19', from: 'Поле 1', to: 'Поле 2' },
+    { k: 'text', t: '0:20', len: 8, name: 'Поле 2', by: 'по разнице кадров по всему кадру: клика перед вводом нет, фокус пришёл по Tab', place: { x: 422, y: 346, w: 480, h: 72 } },
+    { k: 'tab', t: '0:22', from: 'Поле 2', to: 'Поле 3' },
+    { k: 'text', t: '0:23', len: 20, name: 'Поле 3', by: 'по разнице кадров по всему кадру: клика перед вводом нет, фокус пришёл по Tab', place: { x: 422, y: 566, w: 1056, h: 66 } },
+    ...FR[6].events.filter((e) => e.k === 'outside' || e.k === 'click'),
+  ] };
+  add('rec-tab', 'И2', 'импорт записи: переход по полям клавишей Tab', onStart('rec-tab', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 6, go: goRow }), center: center(VR6T),
+    side: sceneSide(VR6T, { events: eventRows(VR6T) }),
+    sum: SUM(' · порядок обхода «Сцены 003» по Tab: найдены 2 нажатия из 2', '5', '3'),
+  })));
+
+  // 19.61. The same form, and a third Tab after «Тема» took the ring to a place no click and no typing touched: the
+  // import has no draft there, so the step is not found (stage И5, task Р30). The found chain still goes into the order
+  // of the scene, the other places of the scene follow it in the default order, and the report asks to check it.
+  const VR6TM = { ...VR6T, events: [
+    ...VR6T.events.slice(0, 6),
+    { k: 'tab', t: '0:25', miss: 'unknown' },
+    ...VR6T.events.slice(6),
+  ] };
+  add('rec-tab-miss', 'И5', 'импорт записи: Tab на место без заготовки', onStart('rec-tab-miss', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 6, go: goRow }), center: center(VR6TM),
+    side: sceneSide(VR6TM, { events: eventRows(VR6TM) }),
+    sum: SUM(' · порядок обхода «Сцены 003» по Tab: найдены 2 нажатия из 3 — проверьте его после импорта', '5', '3'),
+  })));
+
+  // 19.10. A control key in the recording: Enter on the confirmation window, pressed on the return to frame 7. A key
+  // gives what a click with the same result gives (decision 8, addendum 2026-12-24): here the screen changed to the
+  // result, so a binding with a transition. A key has no place on the frame, and a binding belongs to the scene, so a
+  // key pressed on a window over the scene gets the condition «the element is visible». The return is no row: the row of
+  // the element is selected, its second visit is picked in «Посещения».
+  add('rec-key', 'И2', 'импорт записи: клавиша управления', onStart('rec-key', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 9, go: goRow, collapsed: [1, 2] }),
+    center: `${txt(`Клавиша Enter, ${VR[9].events[0].t} · у нажатия нет места на кадре: сочетание принадлежит сцене, а не точке`, 'body-s tone-muted')}${center(VR[9])}`,
+    side: col(`${frameHeadShort(VR[9])}
+${ff('Роль', txt(`Возврат на фрагмент «${autoElementName(7)}» сцены «${sceneName(6)}», кадр 7`, 'body-s'), { desc: `Изображение то же, что в ${FR[7].t}: кадр не загружается заново. Роль задаёт первое посещение` })}
+${txt('Клавиша даёт то же, что клик с тем же исходом: сменился экран — переход, всплыло окно — «Показать», закрылось — «Скрыть», экран тот же — в отчёт', 'caption tone-muted')}
+${variantsBlock(9, { visitGo: goRow })}`, 4),
+    sum: SUM(),
+  })));
+
+  // 19.11. A suggestion of the input: the participant typed «Ром» into «Корреспондент», the form showed a list
+  // of matches under the field, he clicked the first one. The frame before the click differs from the scene by that list,
+  // so by decision 4 it is a candidate; but the list is no window the scenario could show — the format has no reaction
+  // on typing — and a zone on it would stand on an empty place of the scene. The area that appeared after a text series
+  // outside the place of the field and went away after the next click is a suggestion (decision 13, addendum
+  // 2026-12-24): no layer, the click on it picks the value and ends the input.
+  const SUG = { x: 422, y: 312, w: 960, h: 288 };
+  const SUG_FRAME = { n: 11, t: '0:18', trig: 'клик', media: 'form', role: 'scene', joins: 6, title: FR[6].title, layer: { media: 'exec-list', ...SUG },
+    events: [{ k: 'suggest', t: '0:18', area: SUG }, { k: 'pick', t: '0:19', x: 900, y: 348, area: SUG, field: 'Поле 1' }] };
+  // The participant typed three letters, not the whole name: the rest came from the suggestion.
+  const typed3 = (f) => (f.n === 6 && !f.ret ? { ...f, events: f.events.map((e) => (e.k === 'text' ? { ...e, len: 3 } : e)) } : f);
+  const SUG_ROWS = [...VISITS.slice(0, 6), SUG_FRAME, ...VISITS.slice(6)].map((f, i) => ({ ...typed3(f), v: i + 1 }));
+  const SUG_ROW = SUG_ROWS[6];
+  add('rec-suggest', 'И2', 'импорт записи: автодополнение', onStart('rec-suggest', importWindow({
+    desc: `${REC.file} · ${REC.os}, ${REC.target} · кадров ${FRAMES.length + 1} · ${REC.duration} · рекордер ${REC.recorder}`,
+    strip: deviceStrip(WUXGA_OK, roleCounts(SUG_ROWS)),
+    list: frameList({ rows: SUG_ROWS, sel: 7, collapsed: [1, 2], status: { 7: `${tag('автодополнение', 'warning')}${roleTag('variant')}` } }),
+    center: center(SUG_ROW),
+    side: col(`${frameHeadShort(SUG_ROW)}
+${ff('Роль', roleSelect('variant'))}
+${ff('Автодополнение', txt(`Область ${SUG.w} × ${SUG.h} под «Полем 1»`, 'body-s'), { desc: 'Появилась после ввода в «Поле 1» и исчезла после следующего клика: это автодополнение поля, а не окно. Слоем не становится, кадр в сценарий не идёт' })}
+${ff('События', col(eventRows(SUG_ROW), 2))}`, 4),
+    sum: SUM(' · выбор из автодополнения после ввода в «Поле 1» — в отчёт'),
+  })));
+
+  // 19.12. Closing the window after the author changed something in it: the edits live only in the
+  // window, so «Отмена», × and Esc ask first; without edits the window closes at once.
+  add('rec-close-confirm', 'И2', 'импорт записи: закрыть с правками', onStart('rec-close-confirm', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 6, go: goRow, rename: { 6: CARD_NAME } }), center: center(VR[6]),
+    side: sceneSide(VR[6], { name: CARD_NAME }),
+    sum: SUM(), close: 'rec-close-confirm',
+  }) + dialog({
+    size: 'm', icon: 'triangle-alert', tone: 'warning', title: 'Закрыть импорт без создания сцен?', desc: `«${REC.file}»`,
+    body: col(`${txt(`Правки в окне пропадут: название сцены «${CARD_NAME}».`, 'body-s')}${txt('Сценарий не изменится. Запись можно открыть снова — разбор начнётся с начала.', 'body-s tone-muted')}`, 2),
+    foot: `${btn('Вернуться к импорту', { go: 'rec-scene-name' })}${btn('Закрыть без импорта', { v: 'destructive', go: 'rec-start' })}`,
+  })));
+
+  // 19.13. The outline of a draft zone fitted before the import: a click on the draft zone of click 4 on the frame (or on
+  // its line in the events) selects it, the handles fit it as on the canvas. The frame was found by the image around the
+  // point; clicks 4 and 6 fall inside it, so it is one zone. A zone fitted here comes without the mark of a draft.
+  const Z4 = FR[6].events.find((e) => e.n === 4);
+  // A zone the author added by «Зона» over the button «…» beside «Корреспондент»: the recording has no click there.
+  const ADDED_ZONE = { x: 1398, y: 242, w: 66, h: 68 };
+  add('rec-zone', 'И2', 'импорт записи: рамка зоны', onStart('rec-zone', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 6, go: goRow }),
+    center: `${txt('Рамка зоны · тяните — сдвинуть · маркеры — размер · стрелки — 1 px, Shift — 10 px · Esc — к свойствам кадра', 'body-s tone-muted')}${ADD_TOOLS}${frameView(VR[6], { ...LINK6, added: [ADDED_ZONE], addedGo: 'rec-zone-added', selZone: 4 })}`,
+    side: col(`${col(`${txt('Запись › Кадр 6 › Зона', 'caption tone-muted')}<h2 class="ou-text ou-text--heading-s">Зона 4 · ${Z4.label}</h2>${txt('Клики 4 и 6 · 0:25 и 0:31', 'body-s tone-muted')}`, 1)}
+${ff('Рамка', col(`${xywh([Z4.snap.x, Z4.snap.y, Z4.snap.w, Z4.snap.h])}${row(`${txt('Найдена по изображению вокруг точки клика', 'caption tone-muted')}${grow}${ibtn('rotate-ccw', 'Вернуть найденную рамку', { s: 'xs' })}`)}`, 1))}
+${ff('Клики в рамке', kv([['Клик 4', '192, 128 · 0:25'], ['Клик 6', '194, 126 · 0:31, после возврата на форму']]), { desc: 'Обе точки внутри рамки — одна зона и две вехи. Точка, оставшаяся вне рамки, получит свою зону' })}
+${ff('Реакция', txt(`Показать «${autoElementName(7)}»`, 'body-s'))}
+${row(btn('Границы верны', { v: 'secondary', s: 's', icon: 'check' }))}
+${txt('Зона, подогнанная или подтверждённая здесь, придёт в сценарий без признака заготовки', 'caption tone-muted')}`, 4),
+    sum: SUM('', '6, из них добавлена 1'),
+  })));
+
+  // 19.14. Drawing a zone the recording missed: «Зона» is pressed, the pointer is a crosshair, the outline follows
+  // it from the corner where the drag began; releasing the button leaves the zone selected (the next state).
+  add('rec-draw', 'И2', 'импорт записи: рисование зоны', onStart('rec-draw', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 6, go: goRow }),
+    center: `${txt('Новая зона · тяните от угла до угла · отпустите — зона выделится', 'body-s tone-muted')}${addTools('zone')}${frameView(VR[6], { ...LINK6, drawing: { ...ADDED_ZONE, kind: 'zone' , go: 'rec-zone-added' } })}`,
+    side: sceneSide(VR[6]),
+    sum: SUM(),
+  })));
+
+  // 19.15. A zone the author added, selected: drawn here, so it has no found frame to return to and no click behind it;
+  // only its outline is fitted, the reaction is set after the import.
+  add('rec-zone-added', 'И2', 'импорт записи: добавленная зона', onStart('rec-zone-added', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 6, go: goRow }),
+    center: `${txt('Рамка зоны · тяните — сдвинуть · маркеры — размер · стрелки — 1 px, Shift — 10 px · Delete — удалить · Esc — к свойствам кадра', 'body-s tone-muted')}${ADD_TOOLS}${frameView(VR[6], { added: [ADDED_ZONE], selAdded: true })}`,
+    side: col(`${col(`${txt('Запись › Кадр 6 › Зона', 'caption tone-muted')}<h2 class="ou-text ou-text--heading-s">Зона · добавлена</h2>${txt('Добавлена автором · в записи клика здесь нет', 'body-s tone-muted')}`, 1)}
+${ff('Рамка', xywh([ADDED_ZONE.x, ADDED_ZONE.y, ADDED_ZONE.w, ADDED_ZONE.h]))}
+${ff('Реакция', txt('Нет', 'body-s'), { desc: 'Реакция задаётся после импорта, в свойствах зоны' })}
+${row(btn('Удалить', { v: 'ghost', s: 's', icon: 'trash-2' }))}`, 4),
+    sum: SUM('', '6, из них добавлена 1'),
+  })));
+
+  // 19.16. The place of the field of the text series fitted before the import: the area that changed between the frame at
+  // the first character and the frame before the next action (decision 13); a click on it selects it, the handles and
+  // the numbers fit it. A place fitted here comes without the mark of a draft.
+  const T6 = FR[6].events.find((e) => e.k === 'text');
+  // A place of a field the author added by «Поле» on «Рег. номер»: nothing was typed there in the recording.
+  const ADDED_FIELD = { x: 422, y: 346, w: 480, h: 72 };
+  add('rec-field', 'И2', 'импорт записи: место поля', onStart('rec-field', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 6, go: goRow }),
+    center: `${txt('Место поля · тяните — сдвинуть · маркеры — размер · стрелки — 1 px, Shift — 10 px · Esc — к свойствам кадра', 'body-s tone-muted')}${ADD_TOOLS}${frameView(VR[6], { ...LINK6, addedFields: [ADDED_FIELD], addedFieldGo: 'rec-field-added', selField: true })}`,
+    side: col(`${col(`${txt('Запись › Кадр 6 › Поле', 'caption tone-muted')}<h2 class="ou-text ou-text--heading-s">Поле 1</h2>${txt(`Клик в поле · 0:16 · ввод ${T6.len} символов · ${T6.t}`, 'body-s tone-muted')}`, 1)}
+${ff('Место поля', col(`${xywh([T6.place.x, T6.place.y, T6.place.w, T6.place.h])}${row(`${txt('По разнице кадров вокруг клика в поле, 0:16: изменилось при вводе', 'caption tone-muted')}${grow}${ibtn('rotate-ccw', 'Вернуть найденное место', { s: 'xs' })}`, 'ou-stack--ai-start')}`, 1))}
+${ff('Вид', txt('Текст', 'body-s'))}
+${ff('Значение', txt('Не записано: запись без --text · веха «Любое значение»', 'body-s'), { desc: 'Верное значение задаётся после импорта, в свойствах поля' })}
+${row(btn('Место верно', { v: 'secondary', s: 's', icon: 'check' }))}
+${txt('Место, подогнанное или подтверждённое здесь, придёт в сценарий без признака заготовки', 'caption tone-muted')}`, 4),
+    sum: SUM('', '5', '2, из них добавлено 1'),
+  })));
+
+  // 19.17. The place of a field the author added, selected: drawn here, so it has no found place to return to and no
+  // series of input behind it; only its outline is fitted, the kind and the value are set after the import.
+  add('rec-field-added', 'И2', 'импорт записи: добавленное поле', onStart('rec-field-added', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 6, go: goRow }),
+    center: `${txt('Место поля · тяните — сдвинуть · маркеры — размер · стрелки — 1 px, Shift — 10 px · Delete — удалить · Esc — к свойствам кадра', 'body-s tone-muted')}${ADD_TOOLS}${frameView(VR[6], { addedFields: [ADDED_FIELD], selAddedField: true })}`,
+    side: col(`${col(`${txt('Запись › Кадр 6 › Поле', 'caption tone-muted')}<h2 class="ou-text ou-text--heading-s">Поле 2</h2>${txt('Добавлено автором · в записи ввода здесь нет', 'body-s tone-muted')}`, 1)}
+${ff('Место поля', xywh([ADDED_FIELD.x, ADDED_FIELD.y, ADDED_FIELD.w, ADDED_FIELD.h]))}
+${ff('Вид', txt('Текст', 'body-s'), { desc: 'Вид и значение задаются после импорта, в свойствах поля' })}
+${row(btn('Удалить', { v: 'ghost', s: 's', icon: 'trash-2' }))}`, 4),
+    sum: SUM('', '5', '2, из них добавлено 1'),
+  })));
+
+  // 19.18. The click before the text series fell on the label of the field, outside the area that changed:
+  // the hint did not help, the place was searched over the whole frame, the click stays a draft zone of its own.
+  const MISS = { k: 'focusMiss', t: '0:16', x: 300, y: 276, snap: { x: 208, y: 254, w: 184, h: 46 } };
+  const VR6M = { ...VR[6], events: VR[6].events.map((e) => (e.k === 'focus' ? MISS : e)) };
+  add('rec-field-miss', 'И2', 'импорт записи: клик мимо поля', onStart('rec-field-miss', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 6, go: goRow }),
+    center: `${txt('Место поля · тяните — сдвинуть · маркеры — размер · стрелки — 1 px, Shift — 10 px · Esc — к свойствам кадра', 'body-s tone-muted')}${ADD_TOOLS}${frameView(VR6M, { ...LINK6, selField: true })}`,
+    side: col(`${col(`${txt('Запись › Кадр 6 › Поле', 'caption tone-muted')}<h2 class="ou-text ou-text--heading-s">Поле 1</h2>${txt(`Клик в подпись поля · 0:16 · ввод ${T6.len} символов · ${T6.t}`, 'body-s tone-muted')}`, 1)}
+${ff('Место поля', col(`${xywh([T6.place.x, T6.place.y, T6.place.w, T6.place.h])}${row(`${txt('По разнице кадров по всему кадру: клик в 0:16 пришёлся вне изменившейся области', 'caption tone-muted')}${grow}${ibtn('rotate-ccw', 'Вернуть найденное место', { s: 'xs' })}`, 'ou-stack--ai-start')}`, 1))}
+${ff('Клик перед вводом', txt('Подпись «Корреспондент» · 300, 276 — заготовка зоны: экран после клика не сменился, реакции нет', 'body-s'), { desc: 'Не нужна — выделите её на кадре и удалите' })}
+${ff('Вид', txt('Текст', 'body-s'))}
+${row(btn('Место верно', { v: 'secondary', s: 's', icon: 'check' }))}`, 4),
+    sum: SUM('', '6, из них по клику в подпись 1'),
+  })));
+
+  // 19.19. Roles of a frame: frame 10 is a candidate of «Сцена 001»; the list of roles is open, each with what it gives.
+  add('rec-frame-scene', 'И2', 'импорт записи: роли кадра', onStart('rec-frame-scene', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 12, go: goRow }), center: candCenter(FR[1], FR[10], FR[10].diff, NOTE_HOME),
+    side: sceneSide(VR[12], { roleOpen: true, desc: 'Разбор: отличие одной областью 120 × 32 px', diffs: DIFF_HOME, pos: POS_HOME }),
+    sum: SUM(),
+  })));
+
+  // 19.20. The role «Пропустить»: frame 10 shows the desktop again with a different clock; the author does not
+  // want it even as a candidate. The row stays in the pass, greyed; the frame is not uploaded.
+  add('rec-skip', 'И2', 'импорт записи: кадр пропущен', onStart('rec-skip', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts(undefined, { 10: 'skip' })),
+    list: frameList({ sel: 12, go: goRow, roles: { 10: 'skip' } }),
+    center: `${txt('Кадр в сценарий не идёт: не загружается, ни сцены, ни кандидата не даёт', 'body-s tone-muted')}<div style="opacity:.5">${frameView(VR[12], { zones: false })}</div>`,
+    side: col(`${frameHeadShort(VR[12])}
+${ff('Роль', roleSelect('skip'), { desc: 'Кадра не было: переход ведёт на следующий кадр. Чтобы вернуть кадр, выберите другую роль' })}
+${ff('События', col(eventRows(VR[12]), 2), { desc: 'Действия на пропущенном кадре — в отчёт' })}`, 4),
+    sum: SUM(),
+  })));
+
+  // 19.21. A candidate to replace: frame 9 shows the result under a foreign window; the loupe is on over the window. The middle puts it beside the image
+  // of the scene, frame 8, at once.
+  const POS_DONE = `Финал — «${sceneName(8)}», последняя новая сцена записи`;
+  const NOTE_DONE = 'Отличается одна область 400 × 120 px: чужое окно поверх кадра 9';
+  add('rec-variants', 'И2', 'импорт записи: кандидат на замену', onStart('rec-variants', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 11, go: goRow }), center: candCenter(FR[8], FR[9], FR[9].obscured, NOTE_DONE, { x: 1590, y: 1078, k: 3 }),
+    side: sceneSide(VR[11], { diffs: DIFF_DONE, pos: POS_DONE, go: 'rec-variant-taken' }),
+    sum: SUM(),
+  })));
+
+  // 19.22. «Использовать в сцене» on frame 9: frame 9 becomes the frame of «Сцена 005» and frame 8 a candidate. The way back
+  // is the same button on frame 8, so the state has no button of its own for it.
+  add('rec-variant-taken', 'И2', 'импорт записи: кадр использован в сцене', onStart('rec-variant-taken', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 11, go: goRow, image: { 8: 9 } }),
+    center: center(VR[11]),
+    side: sceneSide(VR[11], { scene: true, pos: POS_DONE, image: 9 }),
+    sum: SUM(` · кадр сцены «${sceneName(8)}» — 9, кадр 8 — кандидат`),
+  })));
+
+  // 19.23. The scene of a candidate picked by its image: the select shows the scenes taken earlier with thumbnails.
+  add('rec-scene-pick', 'И2', 'импорт записи: выбор сцены по изображению', onStart('rec-scene-pick', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 11, go: goRow }), center: candCenter(FR[8], FR[9], FR[9].obscured, NOTE_DONE),
+    side: sceneSide(VR[11], { open: true, diffs: DIFF_DONE, pos: POS_DONE }),
+    sum: SUM(),
+  })));
+
+  // 19.29. A fragment where the recorder gave no window: the confirmation of frame 7 is a part of the page of the system.
+  // The frame is the form dimmed around one closed rectangle of new content, so the parser made it a fragment over the
+  // form by itself; the frame of the fragment is that rectangle, the dimming is left out. The author fits it and names
+  // the element.
+  const DIALOG = { x: 596, y: 360, w: 730, h: 408 };
+  const CONFIRM_NAME = 'Подтверждение регистрации';
+  // A place of a field the author added inside the confirmation window, on its free strip between the question and the
+  // buttons: inside the frame of the fragment, so it comes onto the element, not onto the scene.
+  const ADDED_ON_DIALOG = { x: 628, y: 596, w: 664, h: 56 };
+  add('rec-fragment-diff', 'И3', 'импорт записи: фрагмент по отличию', onStart('rec-fragment-diff', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 7, go: goRow, elNames: { 7: CONFIRM_NAME } }), center: fragCenter(VR[7], DIALOG, { addedFields: [ADDED_ON_DIALOG], addedFieldGo: 'rec-fragment-field-added', addedFieldTagAbove: true }),
+    side: fragSide(VR[7], { auto: autoElementName(7), name: CONFIRM_NAME, base: 6, cut: DIALOG, found: `Окно по затемнению: вокруг одной замкнутой рамки кадр — та же сцена «${sceneName(6)}», только темнее; затемнение в рамку не вошло` }),
+    sum: SUM('', '5', '2, из них добавлено 1'),
+  })));
+
+  // 19.30. The place of a field the author added inside the fragment, selected: its numbers count from the corner of the
+  // fragment, which it comes onto; the frame of the fragment stays without handles while the place is selected.
+  const DLG_FIELD = [ADDED_ON_DIALOG.x - DIALOG.x, ADDED_ON_DIALOG.y - DIALOG.y, ADDED_ON_DIALOG.w, ADDED_ON_DIALOG.h];
+  add('rec-fragment-field-added', 'И3', 'импорт записи: добавленное поле на фрагменте', onStart('rec-fragment-field-added', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 7, go: goRow, elNames: { 7: CONFIRM_NAME } }),
+    center: `${row(`${cutSeg(false)}${txt('Место поля · тяните — сдвинуть · маркеры — размер · стрелки — 1 px, Shift — 10 px · Delete — удалить · Esc — к свойствам кадра', 'body-s tone-muted')}`)}${ADD_TOOLS}${frameView(VR[7], { cut: DIALOG, crop: true, addedFields: [ADDED_ON_DIALOG], selAddedField: true, addedFieldTagAbove: true })}`,
+    side: col(`${col(`${txt(`Запись › Кадр 7 › «${CONFIRM_NAME}» › Поле`, 'caption tone-muted')}<h2 class="ou-text ou-text--heading-s">Поле 2</h2>${txt('Добавлено автором · на фрагменте, в записи ввода здесь нет', 'body-s tone-muted')}`, 1)}
+${ff('Место поля', col(`${xywh(DLG_FIELD)}${txt(`От угла фрагмента «${CONFIRM_NAME}»: на кадре — ${ADDED_ON_DIALOG.x}, ${ADDED_ON_DIALOG.y}`, 'caption tone-muted')}`, 1))}
+${ff('Вид', txt('Текст', 'body-s'), { desc: 'Вид и значение задаются после импорта, в свойствах поля' })}
+${row(btn('Удалить', { v: 'ghost', s: 's', icon: 'trash-2' }))}`, 4),
+    sum: SUM('', '5', '2, из них добавлено 1'),
+  })));
+
+  // 19.60. Candidates of an element, another recording: the participant opened the directory of correspondents over the
+  // form and moved its selection by the arrow keys; every press changed only the inside of the window, so the recorder
+  // took a frame each time. The window stays open over the same scene, so the frames after the first one are no new
+  // elements: they hang under the element as candidates, as the frames of a scene hang under it. Zones, places of fields
+  // and the click that closes the window, taken on a candidate, come onto the element.
+  const LC_DLG = { media: 'dir-dialog', x: 0, y: 0, w: 1920, h: 1200 };
+  const LC_WIN = { x: 480, y: 168, w: 960, h: 888 };
+  const lcRow = (i) => ({ media: 'row-selected', x: 518, y: 445 + 72 * i, w: 883, h: 71 });
+  const lcDiff = (i) => ({ x: 518, y: 445 + 72 * i, w: 883, h: 71, of: 2 });
+  const LF = (n, t, trig, o) => ({ v: n, n, t, trig, media: 'form', title: 'СЭД · Входящий документ (новый)', ...o });
+  const lcKey = (t) => [{ k: 'key', keys: '↓', t }];
+  const lcCand = (n, t, i, events) => LF(n, t, 'экран успокоился', { role: 'layer', over: 1, joins: 2, layer: LC_DLG, extra: lcRow(i), diff: lcDiff(i), events });
+  const LC = [
+    LF(1, '0:00', 'старт', { role: 'scene', events: [{ k: 'click', n: 1, x: 1435, y: 276, label: '«…» у поля «Корреспондент»', show: 2, snap: { x: 1392, y: 240, w: 86, h: 72 } }] }),
+    LF(2, '0:03', 'клик', { role: 'layer', over: 1, layer: LC_DLG, modal: LC_WIN, events: lcKey('0:05') }),
+    lcCand(3, '0:05', 0, lcKey('0:06')),
+    lcCand(4, '0:06', 1, lcKey('0:07')),
+    lcCand(5, '0:07', 2, [{ k: 'click', n: 2, x: 1094, y: 984, label: '«Выбрать»', to: 6, snap: { x: 999, y: 948, w: 191, h: 72 } }]),
+    LF(6, '0:09', 'клик', { role: 'scene', joins: 1, diff: { x: 422, y: 240, w: 960, h: 72, of: 1 } }),
+  ];
+  const lcLine = (icon, what, becomes) => row(`<span class="tb-simed-phead__ico">${ic(icon, 16)}</span>${col(`${txt(what, 'body-s')}${txt(becomes, 'caption tone-muted')}`, 0)}`, 'ou-stack--ai-start');
+  add('rec-layer-candidates', 'И3', 'импорт записи: кандидаты элемента', onStart('rec-layer-candidates', importWindow({
+    desc: 'выбор-корреспондента.skrec · Windows 11, окно «СЭД» · кадров 6 · 0:10 · рекордер 0.3.0',
+    strip: deviceStrip(WUXGA_OK, roleCounts(LC)),
+    list: frameList({ frames: LC, sel: 5 }),
+    center: `${col(`${txt('Отличается одна область 883 × 71 px внутри окна элемента: выделена строка «ООО «Ромашка»»; сцена под окном та же', 'body-s tone-muted')}${txt('Пока не использован в элементе, в нём остаётся кадр 2; кадр 5 в сценарий не попадёт', 'body-s tone-muted')}`, 0)}${compareView(LC[1], LC[4], lcDiff(2), { inLabel: 'в элементе' })}`,
+    side: col(`${frameHeadShort(LC[4])}
+${ff('Роль', roleSelect('variant'))}
+${ff('Элемент', thumbSelect('Элемент 001', [{ label: 'Элемент 001', caption: 'кадр 2 · окно над «Сцена 001» · кадры 3, 4, 5 — кандидаты', media: 'dir-dialog', on: true }], { label: 'Элемент' }), { desc: 'Окно открыто кликом 1 на кадре 2 и до кадра 5 не закрывалось, сцена под ним — «Сцена 001»' })}
+${ff('События', col(lcLine('mouse-pointer-click', 'Клик 2 · «Выбрать»', 'зона 2 на фрагменте «Элемент 001» · реакция «Скрыть» «Элемент 001» · рамка 191 × 72 по изображению · веха маршрута'), 2), { desc: 'Зоны, места полей и клик, закрывший окно, с кадра-кандидата ложатся на элемент: своего элемента кандидат не даёт' })}
+${row(btn('Использовать в элементе', { v: 'secondary', s: 's', icon: 'image' }))}
+${txt('Кадр 5 станет изображением элемента, кадр 2 — кандидатом', 'caption tone-muted')}`, 4),
+    sum: col(`${txt('Будет создано: сцен 1, зон 2, слоёв 1 · кадры 3, 4, 5 — кандидаты элементов, в сценарий не попадут · кадры лягут в папку галереи «выбор-корреспондента»', 'body-s tone-muted')}
+${txt('Старт «Сцена 001» · финал «Сцена 001» · маршрут «Записанный проход», вех 2 · клавиши ↓ внутри окна сочетаний не дают', 'body-s tone-muted')}`, 0),
+  })));
+
+  // 19.40. The order of the rows: the author dragged the row of the menu fragment (row 5) up, right after the scene it
+  // lies over, in front of the frames of the wheel series. The bar over the list says what follows from the order.
+  const ORDER = [1, 2, 5, 3, 4, 6, 7, 8, 9, 10, 11, 12];
+  add('rec-reorder', 'И2', 'импорт записи: порядок строк', onStart('rec-reorder', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 5, go: goRow, order: ORDER, moved: [5] }), center: fragCenter(VR[5], WIN5),
+    side: fragSide(VR[5], { row: 3, auto: autoElementName(5), base: 2, cut: WIN5, found: 'По окну вида «меню», которое передал рекордер' }), sum: SUM(),
+  })));
+
+  // 19.41. Several rows selected with Ctrl: the two elements of «Сцена 002», the wheel series and the menu, move
+  // together; the properties name the selection and move it, role and name stay a property of one row.
+  add('rec-reorder-many', 'И2', 'импорт записи: несколько строк', onStart('rec-reorder-many', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 5, also: [3], go: goRow }), center: fragCenter(VR[5], WIN5),
+    side: col(`${col(`${txt('Запись › Строки 3 и 5 из 10', 'caption tone-muted')}<h2 class="ou-text ou-text--heading-s">Выделено строк: 2</h2>${txt('Ctrl — добавить строку, Shift — строки подряд', 'body-s tone-muted')}`, 1)}
+${ff('Строки', kv([['Строка 3', `«${autoElementName(3)}» · прокрутка · 0:04–0:08`], ['Строка 5', `«${autoElementName(5)}» · фрагмент · 0:11`]]))}
+${ff('Перенос', row(`${btn('Выше', { s: 's', icon: 'arrow-up' })}${btn('Ниже', { s: 's', icon: 'arrow-down' })}`), { desc: 'Перетащите любую из выделенных строк или Alt+↑↓ — строки переносятся вместе, порядок между ними сохраняется' })}
+${txt('Роль, название и сцена правятся у одной строки: клик по строке без Ctrl', 'caption tone-muted')}`, 4),
+    sum: SUM(),
+  })));
+
+  // 19.35. A scene of many visits, another recording: the author looked for the document to register, opening the
+  // documents of the list one by one and closing each card; after «ВХ-1178» he went back to «ВХ-1179», closed it by
+  // mistake, opened it a third time and registered it. «Входящие документы» is visited seven times and shown by five
+  // frames: three differ only by the clock in the corner, one is covered by a notification. The image part groups the
+  // frames by the kind of difference from the first frame, so it names three kinds, not five frames.
+  const MV = (v, n, t, trig, media, o = {}) => ({ v, n, t, trig, media, role: 'scene', ...o });
+  const CLOSE = { k: 'click', n: 0, x: 960, y: 128, label: '«Закрыть»' };
+  // The documents as the list image has them, top to bottom, with the y of their rows.
+  const DOCS = [['ВХ-1182', 367], ['ВХ-1181', 452], ['ВХ-1180', 536], ['ВХ-1179', 621], ['ВХ-1178', 706]];
+  const openDoc = (i) => ({ k: 'click', n: 0, x: 700, y: DOCS[i][1], label: `«${DOCS[i][0]}»` });
+  const MANY = [
+    MV(1, 1, '0:00', 'старт', 'home', { events: [{ k: 'click', n: 1, x: 130, y: 368, label: '«Входящие»' }] }),
+    MV(2, 2, '0:03', 'клик', 'list', { events: [openDoc(0)] }),
+    MV(3, 3, '0:05', 'клик', 'form', { events: [CLOSE] }),
+    MV(4, 2, '0:08', 'клик', 'list', { ret: true, events: [openDoc(1)] }),
+    MV(5, 3, '0:10', 'клик', 'form', { ret: true, events: [CLOSE] }),
+    MV(6, 4, '0:13', 'клик', 'list', { joins: 2, events: [openDoc(2)] }),
+    MV(7, 3, '0:15', 'клик', 'form', { ret: true, events: [CLOSE] }),
+    MV(8, 4, '0:18', 'клик', 'list', { joins: 2, ret: true, events: [openDoc(3)] }),
+    MV(9, 3, '0:20', 'клик', 'form', { ret: true, events: [CLOSE] }),
+    MV(10, 5, '0:23', 'экран успокоился', 'list', { joins: 2, obscured: { x: 1496, y: 88, w: 400, h: 120 }, events: [openDoc(4)] }),
+    MV(11, 3, '0:25', 'клик', 'form', { ret: true, events: [CLOSE] }),
+    MV(12, 6, '0:27', 'клик', 'list', { joins: 2, events: [openDoc(3)] }),
+    MV(13, 3, '0:29', 'клик', 'form', { ret: true, events: [CLOSE] }),
+    MV(14, 7, '0:31', 'клик', 'list', { joins: 2, events: [openDoc(3)] }),
+    MV(15, 3, '0:33', 'клик', 'form', { ret: true, events: [{ k: 'click', n: 0, x: 192, y: 128, label: '«Зарегистрировать»' }] }),
+    MV(16, 8, '0:35', 'клик', 'done'),
+  ];
+  // Clicks are numbered in time order, as in the main recording.
+  let clickNo = 0;
+  MANY.forEach((f) => (f.events ?? []).forEach((e) => { if (e.k === 'click') e.n = ++clickNo; }));
+  const MANY_ROW = MANY[9];
+  const MANY_EVENTS = row(`<span class="tb-simed-phead__ico">${ic('mouse-pointer-click', 16)}</span>${col(`${txt('Клик 10 · «ВХ-1178»', 'body-s')}${txt('зона 10 · переход на сцену «Сцена 003» · рамка по строке · веха маршрута', 'caption tone-muted')}`, 0)}`, 'ou-stack--ai-start');
+  const MANY_SCENES = thumbSelect('Сцена 002', [
+    { label: 'Сцена 001', caption: 'кадр 1 · кадр 5 — кандидат на её изображение', media: 'home' },
+    { label: 'Сцена 002', caption: 'кадры 2, 4, 6, 7 · кадр 5 — кандидат на её изображение', media: 'list', on: true },
+    { label: 'Сцена 003', caption: 'кадр 3 · кадр 5 — кандидат на её изображение', media: 'form' },
+  ], { label: 'Сцена' });
+  add('rec-many', 'И2', 'импорт записи: сцена с многими посещениями', onStart('rec-many', importWindow({
+    desc: 'поиск-входящего.skrec · Windows 11, окно «СЭД» · кадров 8 · 0:35 · рекордер 0.3.0',
+    strip: deviceStrip(WUXGA_OK, roleCounts(MANY)),
+    list: frameList({ frames: MANY, sel: 10 }),
+    center: candCenter(MANY[1], MANY_ROW, MANY_ROW.obscured, 'Отличается одна область 400 × 120 px: уведомление поверх кадра 5'),
+    side: col(`${frameHeadShort({ ...MANY_ROW, title: 'СЭД · Входящие документы' })}
+${ff('Роль', roleSelect('variant'))}
+${ff('Сцена', MANY_SCENES)}
+${variantsBlock(10, { rows: MANY, diffs: { 5: 'одной областью 400 × 120 px — уведомление поверх' }, groups: [{ frames: [4, 6, 7], note: 'часы в углу' }], events: MANY_EVENTS })}`, 4),
+    sum: col(`${txt('Будет создано: сцен 4, зон 8 · кадры лягут в папку галереи «поиск-входящего»', 'body-s tone-muted')}
+${txt('Старт «Сцена 001» · финал «Сцена 004» · маршрут «Записанный проход», вех 15 · клики «Закрыть» на шести карточках — одна зона, три клика по «ВХ-1179» — одна', 'body-s tone-muted')}`, 0),
+  })));
+
+  // 19.36. The screen changed by itself, another recording: the participant registered a document and went on to
+  // «Исходящие». After «Сохранить и закрыть» the system shows «Документ зарегистрирован» and two seconds later returns to
+  // the desktop on its own: no click and no key between the two frames, the recorder took the desktop by «экран
+  // успокоился». The desktop differs from frame 1 by the clock, so the frame is a candidate of «Сцена 001» and hangs
+  // under it in the tree; its tag and the visits of the scene tell when it came. The import gives what the
+  // system did (decision 18): on the entry of «Сцена 004» a transition back to the desktop with a delay of the time between
+  // the frames, and no milestone — the participant did nothing.
+  const AV = (v, n, t, trig, media, o = {}) => ({ v, n, t, trig, media, role: 'scene', ...o });
+  const AUTO = [
+    AV(1, 1, '0:00', 'старт', 'home', { events: [{ k: 'click', n: 1, x: 130, y: 368, label: '«Входящие»', snap: { x: 0, y: 336, w: 346, h: 60 } }] }),
+    AV(2, 2, '0:03', 'клик', 'list', { events: [{ k: 'click', n: 2, x: 134, y: 180, label: '«+ Создать»', snap: { x: 29, y: 150, w: 211, h: 60 } }] }),
+    AV(3, 3, '0:05', 'клик', 'form', { events: [{ k: 'click', n: 3, x: 192, y: 126, label: '«Сохранить и закрыть»', snap: { x: 29, y: 96, w: 326, h: 60 } }] }),
+    AV(4, 4, '0:08', 'клик', 'done'),
+    AV(5, 5, '0:10', 'экран успокоился', 'home', { joins: 1, diff: { x: 1776, y: 20, w: 120, h: 32, of: 1 },
+      events: [{ k: 'click', n: 4, x: 130, y: 440, label: '«Исходящие»', snap: { x: 0, y: 408, w: 346, h: 60 } }] }),
+    AV(6, 6, '0:13', 'клик', 'outgoing'),
+  ];
+  const AUTO_DESC = 'регистрация-с-возвратом.skrec · Windows 11, окно «СЭД» · кадров 6 · 0:15 · рекордер 0.3.0';
+  const evLine = (icon, what, becomes) => row(`<span class="tb-simed-phead__ico">${ic(icon, 16)}</span>${col(`${txt(what, 'body-s')}${txt(becomes, 'caption tone-muted')}`, 0)}`, 'ou-stack--ai-start');
+  const CLICK4 = evLine('mouse-pointer-click', 'Клик 4 · «Исходящие»', 'зона 4 · переход на сцену «Сцена 005» · рамка 346 × 60 по изображению · веха маршрута');
+  const AUTO_SIDE = (f, how, first, desc, rows = AUTO) => col(`${frameHeadShort({ ...f, title: 'СЭД · Рабочий стол' })}
+${ff('Роль', roleSelect('variant'))}
+${ff('Сцена', thumbSelect('Сцена 001', [{ label: 'Сцена 001', caption: 'кадр 1 · кадр 5 — кандидат на её изображение', media: 'home', on: true }], { label: 'Сцена' }), { desc: 'Отличается одна область 120 × 32 px: часы в углу' })}
+${ff('Как пришёл', txt(how, 'body-s'), { desc })}
+${variantsBlock(5, { rows, diffs: { 5: 'одной областью 120 × 32 px — часы в углу' }, events: col(`${first}${CLICK4}`, 2) })}`, 4);
+  const AUTO_SUM = (draft) => col(`${txt(`Будет создано: сцен 5, зон 4, переходов по времени 1${draft ? ' — заготовка' : ''} · кадры лягут в папку галереи «регистрация-с-возвратом»`, 'body-s tone-muted')}
+${txt(`Старт «Сцена 001» · финал «Сцена 005» · маршрут «Записанный проход», вех 4 · ${draft ? 'в «Проверках»: «Переход после паузы записи: замените действием»' : '«Сцена 004» → «Сцена 001» сама, через 2 с'}`, 'body-s tone-muted')}`, 0);
+  add('rec-auto', 'И2', 'импорт записи: экран сменился сам', onStart('rec-auto', importWindow({
+    desc: AUTO_DESC,
+    strip: deviceStrip(WUXGA_OK, roleCounts(AUTO)),
+    list: frameList({ frames: AUTO, sel: 5, status: { 5: `${tag('сам · 2 с', 'neutral')}${roleTag('variant')}` } }),
+    center: center(AUTO[4]),
+    side: AUTO_SIDE(AUTO[4], 'Сам, через 2 с после входа в «Сцену 004»', evLine('timer', 'Экран сменился сам, 0:10', 'событий после входа в «Сцену 004» нет · на её входе — реакция «Перейти» на «Сцену 001» с задержкой 2 с · без вехи'),
+      'Между кадрами 4 и 5 нет ни клика, ни клавиши: экран сменила система. Задержка — время между кадрами, не больше 60 с'),
+    sum: AUTO_SUM(false),
+  })));
+
+  // 19.37. The same recording with a pause: the participant paused the recorder on «Документ зарегистрирован» and
+  // resumed on the desktop. What they did in between is unknown, so the transition is put by time as a draft the author
+  // replaces with an action; the length of the pause is no time of the system and does not become the delay.
+  /** Frames of the recording with the pause: frames 5 and 6 come after «Продолжить» at 0:41 and 0:44. */
+  const PAUSED = AUTO.map((f) => (f.v >= 5 ? { ...f, t: f.v === 5 ? '0:41' : '0:44' } : f));
+  add('rec-pause', 'И2', 'импорт записи: пауза записи', onStart('rec-pause', importWindow({
+    desc: AUTO_DESC.replace('0:15', '0:46'),
+    importGo: 'rec-done-pause',
+    strip: deviceStrip(WUXGA_OK, roleCounts(AUTO)),
+    list: frameList({ frames: PAUSED, sel: 5, status: { 5: `${tag('после паузы', 'warning')}${roleTag('variant')}` }, pauses: { 4: 'Пауза записи · 0:09–0:40' } }),
+    center: center({ ...AUTO[4], t: '0:41' }),
+    side: AUTO_SIDE({ ...AUTO[4], t: '0:41', trig: 'после паузы' }, 'После паузы записи 0:09–0:40', evLine('circle-pause', 'Пауза записи, 0:09–0:40', 'что делал участник, неизвестно · на входе в «Сцену 004» — заготовка: «Перейти» на «Сцену 001» с задержкой 1 с · без вехи'),
+      'Кадр снят после «Продолжить» в рекордере. Задержка заготовки — сколько экран стоял до паузы, не меньше 1 с: длина паузы — не время системы', PAUSED),
+    sum: AUTO_SUM(true),
+  })));
+
+  // 19.38. Frames of a wheel series: the panorama of the list on the scene of frame 2, stitched as step 10 does it. The
+  // series is several frames — 2, 3, 4 — and the scrolled area is one for all of them: it is fitted here, on the first
+  // frame of the series, because it is a part of the frame. The stitch itself — the order of the frames, which of them
+  // are in it, the seams — is edited in one place only, the stitching window of step 10 (19.39): the import window shows
+  // the panorama to look at and the state of the stitch.
+  const AREA = [365, 324, 1517, 420];
+  const SHIFT = 144;
+  const SERIES = [2, 3, 4];
+  const panoH = AREA[3] + SHIFT * (SERIES.length - 1);
+  const pct = (v) => `${(v / panoH) * 100}%`;
+  const crop = `background-image:url('${IMG('list')}');background-size:${(1920 / AREA[2]) * 100}% auto;background-position:${(AREA[0] / (1920 - AREA[2])) * 100}% ${(AREA[1] / (1200 - AREA[3])) * 100}%`;
+  // Each piece of the panorama carries the same «in the stitch» checkbox as its row in the list: the author sees which
+  // frame a strip is and can take it out right where the seam looks wrong.
+  const recPano = `<div class="tb-simed-pano" style="aspect-ratio:${AREA[2]} / ${panoH};width:100%">${SERIES.map((n, k) => `<div style="left:0;width:100%;top:${pct(k * SHIFT)};height:${pct(AREA[3])};${crop}" title="Кадр ${n}"></div>`).join('')}${SERIES.slice(1).map((n, k) => `<div class="tb-simed-pano__seam${k === 0 ? ' is-selected' : ''}" style="left:0;width:100%;top:${pct(k * SHIFT + AREA[3])}"><span>${tag(`кадр ${n} · сдвиг ${SHIFT}`, 'neutral')}</span>${k === 0 ? '<i class="tb-simed-pano__grip" aria-hidden="true"></i>' : ''}</div>`).join('')}${SERIES.map((n, k) => `<div class="tb-simed-pano__pick" style="top:${pct(k === 0 ? 0 : (k - 1) * SHIFT + AREA[3])}" title="Кадр ${n} в склейке · снять — кадр уйдёт из панорамы">${chk('', true)}</div>`).join('')}</div>`;
+  // The frames of the series in the order of the panorama, as in the stitching window: dragged or moved by Alt+↑↓, the
+  // checkbox takes a frame out of the stitch.
+  const seriesRow = (n, k) => `<div class="ou-file"><div class="ou-file__main"><div class="ou-file__name" title="${frameFile(n)}">Кадр ${n} · ${FR[n].t} · ${k === 0 ? 'первый' : `сдвиг ${SHIFT}`}</div></div><div class="ou-file__actions"><span class="tb-simed-recgrip" title="Перетащите кадр на другое место панорамы · Alt+↑↓ — на одно место">${ic('grip-vertical', 14)}</span>${chk('', true)}</div></div>`;
+  // The panorama of the import window: to look at only — no seam selected, no grip, no checkboxes; what is wrong with
+  // it is said by the line under it and fixed in the stitching window. A click on it, or its button, opens it large:
+  // the stitching window is that large view, at its zoom, so there is one large view and not two.
+  const viewPano = `<div class="tb-simed-pano" style="aspect-ratio:${AREA[2]} / ${panoH};width:100%;cursor:zoom-in" title="Открыть панораму крупно — окно склейки" onclick="showState(null,'rec-scroll-stitch')">${SERIES.map((n, k) => `<div style="left:0;width:100%;top:${pct(k * SHIFT)};height:${pct(AREA[3])};${crop}" title="Кадр ${n}"></div>`).join('')}${SERIES.slice(1).map((n, k) => `<div class="tb-simed-pano__seam" style="left:0;width:100%;top:${pct(k * SHIFT + AREA[3])}"><span>${tag(`кадр ${n}`, 'neutral')}</span></div>`).join('')}</div>`;
+  const seriesList = ff(`Кадры серии · ${SERIES.length}`, `<div class="tb-simed-shotlist">${SERIES.map(seriesRow).join('')}</div>`, { desc: 'Перетащите или Alt+↑↓ · флажок — в склейке' });
+  const scrollCenterRec = `${txt('Прокручиваемая область — одна на все кадры серии, ставится на первом, кадре 2 · тяните — сдвинуть · маркеры — размер · стрелки — 1 px, Shift — 10 px', 'body-s tone-muted')}
+<div class="ou-lgrid ou-lgrid--gap-4" style="grid-template-columns:minmax(0,1fr) var(--wf-size-280);align-items:start">${col(`${txt('Кадр 2 · первый кадр серии', 'caption tone-muted')}${frameView(VR[2], { zones: false, scrollArea: AREA }).replace('<div class="wf-simed__view">', '<div class="wf-simed__view" style="aspect-ratio:1920 / 1200;width:100%">')}`, 1)}${col(`${row(`${txt(`Панорама ${AREA[2]} × ${panoH} · кадры ${SERIES.join(', ')}`, 'caption tone-muted')}${grow}${ibtn('maximize-2', 'Открыть панораму крупно', { s: 'xs', go: 'rec-scroll-stitch' })}`)}${viewPano}${row(`${ic('circle-check', 14)}${txt(`Швов ${SERIES.length - 1}, разрывов нет`, 'caption')}`, 'ou-stack--gap-1')}`, 1)}</div>`;
+  let REC_SCROLL_WIN = '';
+  add('rec-scroll', 'И4', 'импорт записи: кадры прокрутки', onStart('rec-scroll', (REC_SCROLL_WIN = importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 3, go: goRow }), center: scrollCenterRec,
+    side: col(`${col(`${txt('Запись › Элемент', 'caption tone-muted')}<h2 class="ou-text ou-text--heading-s">${autoElementName(3)}</h2>${txt(`Серия колеса · кадры ${SERIES.join(', ')} · ${FR[2].t}–${FR[4].t}`, 'body-s tone-muted')}`, 1)}
+${ff('Роль', roleSelect('scroll'), { desc: 'У кадров 3 и 4; кадр 2 — сцена, с него серия начинается' })}
+${ff('Прокручиваемая область', col(`${xywh(AREA)}${row(`${txt('Найдена по серии: часть кадра, которая сдвигалась между кадрами 2–4', 'caption tone-muted')}${grow}${ibtn('rotate-ccw', 'Вернуть найденную область', { s: 'xs' })}`, 'ou-stack--ai-start')}`, 1), { desc: 'Одна для всех кадров серии; склейка пересчитывается по новой области' })}
+${elField(autoElementName(3))}
+${ff('Серия прокрутки', kv([['Колесо', '3 деления, 0:06–0:08'], ['Сцена', `Кадр 2 «${sceneName(2)}»`], ['Кадры', `${SERIES.join(', ')} · все в склейке`]]))}
+${ff('Склейка', row(btn('Открыть склейку…', { v: 'secondary', s: 's', icon: 'images', go: 'rec-scroll-stitch' })), { desc: 'Порядок кадров, флажки «в склейке» и швы правятся в окне склейки, как в шаге 10' })}`, 4),
+    sum: SUM(),
+  }))));
+
+  // 19.39. «Открыть склейку…» from the import window: the stitching window of step 10 with the same series
+  // and the same order the author set in the import window — larger, for spots and torn frames; «Готово» brings every
+  // change back into the import window, nothing is created yet.
+  const bigPano = recPano.replace('style="aspect-ratio:', 'style="width:var(--wf-size-480);aspect-ratio:').replace(';width:100%"', '"');
+  add('rec-scroll-stitch', 'И4', 'импорт записи: склейка серии', onStart('rec-scroll-stitch', REC_SCROLL_WIN + dialog({
+    size: 'xl', title: 'Склейка панорамы', desc: `${SERIES.length} кадра серии колеса · ${REC.file} · элемент «${autoElementName(3)}»`,
+    body: `<div class="ou-lgrid ou-lgrid--gap-6" style="grid-template-columns:var(--wf-size-240) minmax(0,1fr) var(--wf-size-280);align-items:start">
+${seriesList}
+${col(`<div class="tb-simed-panoview tb-simed-panoview--dialog">${bigPano}</div>${row(`${zoomCtl('48 %', true)}${grow}${txt('швы тянут мышью · ↑↓ — 1 px, Shift — 10 px', 'caption tone-muted')}`)}${txt(`Панорама ${AREA[2]} × ${panoH} · швов ${SERIES.length - 1} · пятен и разрывов нет`, 'body-s w-semibold')}`, 2)}
+${col(`${ff('Прокручиваемая область', xywh(AREA), { desc: 'Та же, что в окне импорта: правка здесь видна и там' })}
+${ff('Шов кадров 2 и 3', col(`${row(`${inp(String(SHIFT), { affix: 'Сдвиг', label: 'Сдвиг шва', w: 'var(--wf-size-130)' })}${txt('px', 'body-s tone-muted')}${grow}${ibtn('rotate-ccw', 'Вернуть найденный сдвиг')}`)}${txt('перекрытие 276 px · совпадение строк 99 %', 'caption tone-muted')}`, 1))}`, 4)}
+</div>`,
+    foot: `${btn('Отмена', { go: 'rec-scroll' })}${btn('Готово', { v: 'primary', icon: 'check', go: 'rec-scroll' })}`,
+  })));
+
+  // 19.42. A recording into the existing scenario of the example, the device fits. The pass starts on screens the
+  // scenario has: the parser matched frames 1–3 with its scenes «Рабочий стол», «Входящие», «Карточка документа», so the
+  // parent rows are those scenes with the tag «в сценарии» and the frames are their candidates; the message of frame 4
+  // is the hidden element «save-error» of the card. A click on a zone of the scenario gives no new zone (the frames
+  // overlap by more than half), only a milestone; click 4 «Отмена» leads in the recording to «Рабочий стол», the zone
+  // of the scenario — to «Входящие»: the reaction stays, the report gets a line. Nothing new to build, so the start, the
+  // final and the goal of the scenario stay; the route «Записанный проход» starts where the recording does.
+  const EX = [
+    { n: 1, v: 1, t: '0:00', trig: 'старт', media: 'home', role: 'scene', title: 'СЭД · Рабочий стол',
+      events: [{ k: 'click', n: 1, x: 130, y: 368, label: '«Входящие»', to: 2, snap: { x: 0, y: 336, w: 346, h: 60 } }] },
+    { n: 2, v: 2, t: '0:04', trig: 'клик', media: 'list', role: 'scene', title: 'СЭД · Входящие документы',
+      events: [{ k: 'click', n: 2, x: 134, y: 180, label: '«+ Создать»', to: 3, snap: { x: 29, y: 150, w: 211, h: 60 } }] },
+    { n: 3, v: 3, t: '0:07', trig: 'клик', media: 'form', role: 'scene', title: 'СЭД · Входящий документ (новый)',
+      events: [{ k: 'click', n: 3, x: 192, y: 128, label: '«Сохранить и закрыть»', show: 4, snap: { x: 29, y: 96, w: 326, h: 60 } },
+        { k: 'click', n: 4, x: 672, y: 126, label: '«Отмена»', to: 1, snap: { x: 586, y: 96, w: 173, h: 60 } }] },
+    { n: 4, v: 4, t: '0:09', trig: 'экран успокоился', media: 'form', role: 'scene', joins: 3, title: 'СЭД · Входящий документ (новый)',
+      layer: { media: 'save-error', x: 806, y: 90, w: 728, h: 72 } },
+    { n: 1, v: 5, t: '0:15', trig: 'клик', media: 'home', role: 'scene', ret: true, title: 'СЭД · Рабочий стол' },
+  ];
+  const EX_INTO = {
+    1: { name: SCENE_TITLE.home, media: 'home', meta: 'этап «Начало работы»' },
+    2: { name: SCENE_TITLE.list, media: 'list', meta: 'этап «Начало работы»' },
+    3: { name: SCENE_TITLE.form, media: 'form', meta: 'этап «Регистрация»' },
+  };
+  const EX_BANNER = `<div class="ou-banner ou-banner--info ou-banner--sm" role="status"><span class="ou-banner__ico">${ic('info', 16)}</span><div class="ou-banner__body"><div class="ou-banner__title">Запись идёт по сценам сценария: кадры 1–3 — его «Рабочий стол», «Входящие» и «Карточка документа»</div><div class="ou-banner__desc">Кадры стали кандидатами этих сцен, их изображения не меняются. Старт, финал и цель сценария остаются прежними</div></div></div>`;
+  const EX_DEVICE = row(`<span class="tb-simed-phead__ico">${ic('monitor', 16)}</span>${txt('Устройство: Монитор WUXGA · сцена 1920 × 1200', 'body-s')}${tag('совпадает с кадрами', 'success')}`);
+  const exLine = (icon, what, becomes) => row(`<span class="tb-simed-phead__ico">${ic(icon, 16)}</span>${col(`${txt(what, 'body-s')}${txt(becomes, 'caption tone-muted')}`, 0)}`, 'ou-stack--ai-start');
+  add('rec-existing', 'И2', 'импорт записи: в существующий сценарий', state({
+    id: 'rec-existing', left: left(tree({ sel: { scene: 'form', kind: 'scene' } })),
+    center: sceneCenter('form', { fields: true }, { fields: true }), right: scenePanel('form'),
+    overlay: importWindow({
+      importGo: 'rec-done-existing',
+      desc: 'ошибка-сохранения.skrec · Windows 11, окно «СЭД · Рабочий стол» · кадров 4 · 0:15 · рекордер 0.3.0', close: 'scene',
+      banner: EX_BANNER, strip: deviceStrip(EX_DEVICE, { variant: 4, return: 1 }),
+      list: frameList({ frames: EX, sel: 3, into: EX_INTO, go: { 4: 'rec-crop' } }),
+      center: frameView(EX[2], { zones: false }),
+      side: col(`${frameHead(EX[2], EX.length)}
+${ff('Роль', roleSelect('variant'))}
+${ff('Сцена', row(`${txt(`«${SCENE_TITLE.form}»`, 'body-s')}${tag('в сценарии', 'neutral')}`), { desc: 'Тот же экран, что изображение сцены в сценарии: отличий не найдено' })}
+${row(`${btn('Использовать в сцене', { v: 'secondary', s: 's', icon: 'image' })}${btn('Вырезать элемент', { v: 'secondary', s: 's', icon: 'crop' })}`, 'ou-stack--wrap')}
+${txt(`Кадр 3 станет изображением сцены «${SCENE_TITLE.form}», её нынешнее изображение — кандидатом · или часть кадра станет элементом сцены`, 'caption tone-muted')}
+${ff('События', col(`${exLine('mouse-pointer-click', 'Клик 3 · «Сохранить и закрыть»', 'зона сценария «Сохранить и закрыть»: рамки совпадают больше чем наполовину — новой зоны нет · как в записи: ветка «иначе» показывает save-error · веха маршрута')}
+${exLine('mouse-pointer-click', 'Клик 4 · «Отмена»', `зона сценария «Отмена» · в записи — переход на «${SCENE_TITLE.home}», у зоны — на «${SCENE_TITLE.list}»: реакция не меняется, расхождение — в отчёт · веха маршрута`)}`, 2))}
+${ff('Этап новых сцен', sel('Регистрация', ['Начало работы', 'Регистрация', 'Сохранение'], { label: 'Этап новых сцен' }), { desc: 'Новых сцен в разборе нет. Кадр, которому дадут роль «Новая сцена», встанет в конец этапа, новые сцены — в порядке записи' })}`, 4),
+      sum: col(`${txt('Будет создано: сцен 0, зон 0, слоёв 0 · вех маршрута 4 · в галерею кадры не ложатся: ни один не использован в сцене', 'body-s tone-muted')}
+${txt(`Старт «${SCENE_TITLE.home}», финал и цель сценария — прежние · маршрут «Записанный проход» от «${SCENE_TITLE.home}», вех 4 · в отчёт: 1 переход записи расходится с реакцией зоны`, 'body-s tone-muted')}`, 0),
+    }),
+  }));
+
+  // 19.43. «Вырезать элемент» on a candidate: frame 4 shows the message of the card, drawn inside the page, so the
+  // recorder gave no window and the parser took the frame for a candidate of «Карточка документа». The button made
+  // the frame a fragment of that scene, the frame of the cut stands on the difference; the cut matched the hidden
+  // element «save-error» of the scene, so no new element is made.
+  const EXC = EX.map((f) => (f.v === 4 ? { ...f, role: 'layer', over: 3, joins: undefined, layer: { media: 'save-error', x: 806, y: 90, w: 728, h: 72 } } : f));
+  const ERR_CUT = { x: 806, y: 90, w: 728, h: 72 };
+  add('rec-crop', 'И3', 'импорт записи: вырезать элемент', state({
+    id: 'rec-crop', left: left(tree({ sel: { scene: 'form', kind: 'scene' } })),
+    center: sceneCenter('form', { fields: true }, { fields: true }), right: scenePanel('form'),
+    overlay: importWindow({
+      importGo: 'rec-done-existing',
+      desc: 'ошибка-сохранения.skrec · Windows 11, окно «СЭД · Рабочий стол» · кадров 4 · 0:15 · рекордер 0.3.0', close: 'scene',
+      banner: EX_BANNER, strip: deviceStrip(EX_DEVICE, { variant: 3, return: 1, layer: 1 }),
+      list: frameList({ frames: EXC, sel: 4, into: EX_INTO, known: { 4: true }, elNames: { 4: 'save-error' }, go: { 3: 'rec-existing' } }),
+      center: fragCenter(EXC[3], ERR_CUT),
+      side: col(`${frameHead(EXC[3], EXC.length)}
+${ff('Роль', roleSelect('layer'), { desc: 'Роль сменила кнопка «Вырезать элемент»; вернуть кадр в кандидаты — роль «Кандидат на замену» или Ctrl+Z' })}
+${ff('Рамка фрагмента', col(`${xywh([ERR_CUT.x, ERR_CUT.y, ERR_CUT.w, ERR_CUT.h])}${row(`${txt('По отличию от изображения сцены: изменилась одна область', 'caption tone-muted')}${grow}${ibtn('rotate-ccw', 'Вернуть найденную рамку', { s: 'xs' })}`, 'ou-stack--ai-start')}`, 1))}
+${ff('Сцена', row(`${txt(`«${SCENE_TITLE.form}»`, 'body-s')}${tag('в сценарии', 'neutral')}`))}
+${ff('Элемент', row(`${txt('save-error', 'body-s')}${tag('в сценарии', 'neutral')}`), { desc: 'Рамка и изображение совпали со скрытым элементом сцены: нового элемента нет, кадр не загружается. Клик 3, показавший его, — веха маршрута' })}
+${row(btn('Сравнить со сценой', { v: 'secondary', s: 's', icon: 'columns-2' }))}`, 4),
+      sum: col(`${txt('Будет создано: сцен 0, зон 0, слоёв 0 · вех маршрута 4 · в галерею кадры не ложатся: ни один не использован в сцене', 'body-s tone-muted')}
+${txt(`Старт «${SCENE_TITLE.home}», финал и цель сценария — прежние · маршрут «Записанный проход» от «${SCENE_TITLE.home}», вех 4 · в отчёт: 1 переход записи расходится с реакцией зоны`, 'body-s tone-muted')}`, 0),
+    }),
+  }));
+
+  // 19.44. Another recording into an existing scenario: frames 1920 × 1080 taken at 125 % fit no device of it.
+  const LAPTOP = FRAMES.filter((f) => [1, 2, 5, 6, 7, 8].includes(f.n)).map((f, i) => ({ ...f, n: i + 1, events: [], role: f.role }));
+  const LAPTOP_DESC = 'регистрация-с-ноутбука.skrec · Windows 11, окно «СЭД», масштаб 125 % · кадров 6 · 0:24 · рекордер 0.3.0';
+  const NO_DEVICE = `<div class="ou-banner ou-banner--warning ou-banner--sm" role="status"><span class="ou-banner__ico">${ic('triangle-alert', 16)}</span><div class="ou-banner__body"><div class="ou-banner__title">Кадры 1920 × 1080 не подходят ни к одному устройству сценария</div><div class="ou-banner__desc">Сцена «Монитор WUXGA» — 1920 × 1200, «Ноутбук» — 1366 × 768</div></div></div>`;
+  add('rec-device-add', 'И2', 'импорт записи: нет подходящего устройства', state({
+    id: 'rec-device-add', left: left(tree({ sel: { scene: 'form', kind: 'scene' } })),
+    center: sceneCenter('form', { fields: true }, { fields: true }), right: scenePanel('form'),
+    overlay: importWindow({
+      importGo: 'rec-done-device',
+      desc: LAPTOP_DESC, close: 'scene', banner: NO_DEVICE,
+      list: frameList({ frames: LAPTOP, parts: [{ title: 'Кадры 1–6 · 1920 × 1080', meta: 'устройство?', frames: [1, 2, 3, 4, 5, 6], sel: true }] }),
+      center: frameView(LAPTOP[0], { zones: false }),
+      side: col(`${col(`${txt('Запись › Часть', 'caption tone-muted')}<h2 class="ou-text ou-text--heading-s">Кадры 1–6</h2>${txt('1920 × 1080 · экран 1536 × 864 при 125 %', 'body-s tone-muted')}`, 1)}
+${radios('Куда лягут кадры', [
+    ['Новое устройство «Экран 1536 × 864»', true, 'Масштаб 125 %, сцена 1920 × 1080 — кадры встанут как есть. Его сцены — только из этой записи'],
+    ['Вписать в «Монитор WUXGA» · 1920 × 1200', false, 'Как скриншот другого размера: с полями или с обрезкой'],
+    ['Вписать в «Ноутбук» · 1366 × 768', false, 'Кадр уменьшится; заготовки зон пересчитаются'],
+  ])}
+${ff('Название устройства', inp('Экран 1536 × 864', { label: 'Название устройства' }))}
+${ff('Этап новых сцен', sel('Регистрация', ['Начало работы', 'Регистрация', 'Сохранение'], { label: 'Этап новых сцен' }))}`, 4),
+      sum: 'Будет создано: устройство 1, сцен 4, зон 4, слоёв 2 · кадры лягут в папку галереи «регистрация-с-ноутбука»',
+    }),
+  }));
+
+  // 19.45. A recording from Wayland: no clicks and keys (`capture.mode: "reduced"`), the scale unknown (`capture.dpr: null`).
+  // Layers are found by the difference of frames, there are no window rectangles.
+  const WAY = [['home', 'старт'], ['list', 'экран успокоился'], ['list', 'экран успокоился'], ['form', 'экран успокоился'], ['confirm-dialog', 'экран успокоился'], ['done', 'экран успокоился']]
+    .map(([media, trig], i) => ({ n: i + 1, t: ['0:00', '0:05', '0:09', '0:14', '0:30', '0:33'][i], trig, media, role: i === 2 || i === 4 ? 'layer' : 'scene' }));
+  WAY[2].layer = { media: 'file-menu', x: 19, y: 132, w: 402, h: 276 };
+  const WAY_BANNER = `<div class="ou-banner ou-banner--warning ou-banner--sm" role="status"><span class="ou-banner__ico">${ic('triangle-alert', 16)}</span><div class="ou-banner__body"><div class="ou-banner__title">Запись без мыши и клавиатуры: кликов и клавиш в ней нет</div><div class="ou-banner__desc">Альт Рабочая станция К 10.4, сеанс Wayland — рекордер снимал только кадры. Переходы между сценами поставьте сами</div></div></div>`;
+  const SCALE = row(`<span class="tb-simed-phead__ico">${ic('monitor', 16)}</span>${txt('Масштаб экрана при записи', 'body-s')}<span style="--ou-select-min-width:var(--wf-size-120)">${sel('100 %', ['100 %', '125 %', '150 %', '175 %', '200 %'], { label: 'Масштаб экрана при записи' })}</span>${txt('экран 1920 × 1200 · Монитор WUXGA', 'body-s')}${tag('совпадает с кадрами', 'success')}`);
+  add('rec-wayland', 'И2', 'импорт записи: Wayland, масштаб', onStart('rec-wayland', importWindow({
+    desc: 'регистрация-альт.skrec · Альт Рабочая станция К 10.4, Wayland, весь экран · кадров 6 · 0:33 · рекордер 0.3.0',
+    banner: WAY_BANNER, strip: deviceStrip(SCALE, roleCounts(WAY)),
+    list: frameList({ frames: WAY, sel: 3 }),
+    center: frameView(WAY[2], { layerFrom: { x: 19, y: 132, w: 402, h: 276, of: 2 } }),
+    side: col(`${frameHead(WAY[2], WAY.length)}
+${ff('Роль', roleSelect('layer'))}
+${elField(autoElementName(3, { frames: WAY }))}
+${ff('Сцена', sel('Сцена 002', ['Сцена 001', 'Сцена 002', 'Сцена 003', 'Сцена 004'], { label: 'Сцена' }), { desc: 'Фрагмент найден по разнице с кадром 2: изменилась одна область 402 × 276' })}
+${ff('События', txt('Событий нет: в записи без мыши и клавиатуры их не бывает', 'body-s tone-muted'))}`, 4),
+    sum: 'Будет создано: сцен 4, слоёв 2, зон 0 · кадры лягут в папку галереи «регистрация-альт»',
+  })));
+
+  // 19.46. A recording of two parts: on frame 5 the author switched the target to the document card that opened in its own
+  // window 1280 × 900. Each part picks its device; equal-sized parts share one.
+  const TWO = [['home', 'старт', 1], ['list', 'клик', 1], ['list', 'клик', 1], ['list', 'клик', 1], ['form', 'смена цели', 2], ['confirm-dialog', 'клик', 2]]
+    .map(([media, trig, part], i) => ({ n: i + 1, t: ['0:00', '0:04', '0:09', '0:11', '0:15', '0:31'][i], trig, media, part, role: i === 2 || i === 5 ? 'layer' : 'scene' }));
+  TWO[2].layer = { media: 'file-menu', x: 19, y: 132, w: 402, h: 276 };
+  TWO[3].joins = 2;
+  const TWO_BANNER = `<div class="ou-banner ou-banner--info ou-banner--sm" role="status"><span class="ou-banner__ico">${ic('info', 16)}</span><div class="ou-banner__body"><div class="ou-banner__desc">Запись из двух частей: на кадре 5 сменилась цель — окно 1280 × 900 вместо 1920 × 1200</div></div></div>`;
+  const part2 = `<div class="wf-simed__view"><div class="tb-simed-canvas"><img class="tb-simed-el" src="${IMG('form')}" alt="" style="${box(330, 150, 1260, 900)}" /><div class="tb-simed-recwin" style="${box(330, 150, 1260, 900)}"><span class="tb-simed-zone__tag">${tag('кадр 1280 × 900 · с полями', 'info')}</span></div></div></div>`;
+  add('rec-parts', 'И2', 'импорт записи: две части', onStart('rec-parts', importWindow({
+    desc: 'регистрация-два-окна.skrec · Windows 11, окно «СЭД» · кадров 6 · 0:34 · рекордер 0.3.0',
+    banner: TWO_BANNER, strip: deviceStrip(WUXGA_OK.replace('совпадает с кадрами', 'часть 1 совпадает'), roleCounts(TWO)),
+    list: frameList({ frames: TWO, parts: [
+      { title: 'Часть 1 · 1920 × 1200', meta: 'Монитор WUXGA', frames: [1, 2, 3, 4] },
+      { title: 'Часть 2 · 1280 × 900', meta: 'вписать', frames: [5, 6], sel: true },
+    ] }),
+    center: part2,
+    side: col(`${col(`${txt('Запись › Часть', 'caption tone-muted')}<h2 class="ou-text ou-text--heading-s">Часть 2 · кадры 5–6</h2>${txt('1280 × 900 · окно «СЭД · Входящий документ» · вписан в сцену 1920 × 1200 с полями', 'body-s tone-muted')}`, 1)}
+${radios('Куда лягут кадры', [
+    ['Вписать в «Монитор WUXGA» · 1920 × 1200', true, 'Переход с кадра 4 на кадр 5 сохранится'],
+    ['Новое устройство «Экран 1280 × 900»', false, 'Сцены части — у нового устройства; клик на кадре 4 перехода не даст и попадёт в отчёт'],
+    ['Пропустить часть', false, 'Кадры 5–6 сцен не дадут'],
+  ])}
+${ff('Как вписать', seg(['С полями', 'С обрезкой'], 0, { label: 'Как вписать' }))}`, 4),
+    sum: 'Будет создано: сцен 3, зон 3, слоёв 2 · кадры лягут в папку галереи «регистрация-два-окна»',
+  })));
+
+  // 19.47. «Импортировать»: frames upload one request each, as a batch of screenshots; nothing is created until the last one,
+  // then everything comes in one edit. A frame is never refused for its weight (decision 7): frame 6 did not fit 2 MB
+  // even as lossless WebP and went as WebP of quality 90. Variants of a scene other than its image are not uploaded.
+  const st = (t, tone) => tag(t, tone);
+  const STATUS = { 1: st('загружен', 'success'), 2: st('загружен', 'success'), 3: st('в панораме', 'neutral'), 4: st('в панораме', 'neutral'), 5: st('загружен', 'success'), 6: st('сжат с потерями', 'warning'), 7: st('загружен', 'success'), 8: st('возврат', 'neutral'), 9: st('возврат', 'neutral'), 10: st('загружается', 'info'), 11: st('кандидат', 'neutral'), 12: st('кандидат', 'neutral') };
+  const progress = `<div class="ou-stack ou-stack--gap-1" style="width:var(--wf-size-360);cursor:pointer" onclick="showState(null,'rec-done')" title="Загрузка закончится — результат на холсте">${row(`${txt('Загрузка кадров: 5 из 6 · Кадр 8', 'body-s')}${grow}${txt('сжат с потерями 1', 'body-s tone-muted')}`)}<span class="ou-progress ou-progress--s"><span class="ou-progress__track"><span class="ou-progress__fill" style="width:72%"></span></span></span></div>`;
+  add('rec-progress', 'И2', 'импорт записи: загрузка кадров', onStart('rec-progress', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 6, status: STATUS, go: { 7: 'rec-progress-error' } }), center: center(VR[6], { zones: false }),
+    side: col(`${frameHead(VR[6])}
+<div class="ou-banner ou-banner--warning ou-banner--sm" role="status"><span class="ou-banner__ico">${ic('triangle-alert', 16)}</span><div class="ou-banner__body"><div class="ou-banner__title">Кадр сжат с потерями</div><div class="ou-banner__desc">PNG 2,3 МБ, WebP без потерь 2,1 МБ — тяжелее 2 МБ; загружен WebP качества 90, 0,6 МБ. Отличие на глаз не видно; строка в отчёте</div></div></div>
+${ff('Сжатие', kv([['PNG из записи', '2,3 МБ'], ['WebP без потерь', '2,1 МБ'], ['WebP качества 90', '0,6 МБ · загружен']]))}`, 4),
+    sum: progress, foot: btn('Отменить загрузку', { go: 'rec-import' }),
+  })));
+
+  // 19.48. A frame failed to upload: nothing is created until the last frame, so the choice is to try
+  // it again or to cancel and go back to the window with every role and edit kept. The progress stands where the
+  // summary of the window stands, in 19.47 too; «Повторить» stands next to «Отменить загрузку», as «Импортировать» next
+  // to «Отмена».
+  const STATUS_ERR = { ...STATUS, 7: st('не загружен', 'error'), 10: st('ждёт', 'neutral') };
+  const progressErr = `<div class="ou-stack ou-stack--gap-1" style="width:var(--wf-size-360)">${row(`${txt('Загрузка остановлена: 4 из 6 · Кадр 7 не загружен', 'body-s')}`)}<span class="ou-progress ou-progress--s"><span class="ou-progress__track"><span class="ou-progress__fill" style="width:58%"></span></span></span></div>`;
+  add('rec-progress-error', 'И2', 'импорт записи: кадр не загрузился', onStart('rec-progress-error', importWindow({
+    strip: deviceStrip(WUXGA_OK, roleCounts()),
+    list: frameList({ sel: 7, status: STATUS_ERR }), center: center(VR[7], { zones: false }),
+    side: col(`${frameHead(VR[7])}
+<div class="ou-banner ou-banner--error ou-banner--sm" role="alert"><span class="ou-banner__ico">${ic('circle-x', 16)}</span><div class="ou-banner__body"><div class="ou-banner__title">Кадр не загружен</div><div class="ou-banner__desc">Сервер не ответил за 30 с. Сценарий не изменился: сцены создаются после последнего кадра</div></div></div>`, 4),
+    sum: progressErr, foot: `${btn('Отменить загрузку', { go: 'rec-import' })}${btn('Повторить', { v: 'primary', icon: 'rotate-cw', go: 'rec-progress' })}`,
+  })));
+
+  // 19.49. The result on the canvas: the full draft (decisions 11–16) — four scenes named by the template «Сцена 00#», start and
+  // final, the field of the text series, the operation and the goal check, the route «Записанный проход»; «Проверки»
+  // hold no error, only the drafts to look at.
+  const SCN = [[1, 'home'], [2, 'list'], [6, 'form'], [8, 'done']];
+  const ROUTE_C = 'var(--ou-cat-bti)';
+  const DRAFT_MARK = `<span role="img" aria-label="Заготовка из записи" title="Заготовка из записи: проверьте" style="display:inline-flex;color:var(--ou-warning-default)">${ic('triangle-alert', 14)}</span>`;
+  const FIN = sceneName(8);
+  // The tree after the import, built whole: the common part the draft got, the route under its device, the scenes.
+  // On the canvas the zone «Клик 4» of «Входящий документ (новый)» is selected; on the map — the route.
+  // `added` — the zone and the place of a field the author added in the import window: no mark of a draft, the zone
+  // without reactions is selected.
+  const recTree = (selRoute, added = false) => {
+    const addedField = added ? node({ label: 'Поле 2', icon: 'text-cursor-input' }) : '';
+    const addedZone = added ? node({ label: 'Зона 6', icon: 'square-dashed', meta: 'нет реакций', sel: true }) : '';
+    const sceneKids = node({ label: 'Поля', icon: 'text-cursor-input', meta: added ? '2' : '1', open: true, kids: node({ label: 'Поле 1', icon: 'text-cursor-input', tags: DRAFT_MARK }) + addedField })
+      + node({ label: 'Действия', icon: 'mouse-pointer-click', meta: '1', open: true, kids: node({ label: 'Зоны', icon: 'square-dashed', meta: added ? '3' : '2', open: true, kids: node({ label: 'Клик 4', icon: 'mouse-pointer-click', sel: !added, tags: DRAFT_MARK }) + node({ label: 'Клик 5', icon: 'mouse-pointer-click', tags: DRAFT_MARK }) + addedZone }) })
+      + node({ label: 'Элементы', icon: 'layers', meta: '1', kids: node({ label: autoElementName(7), icon: 'image' }) });
+    const zonesOf = { 1: 1, 2: 2, 6: 2, 8: 0 };
+    const scenes = SCN.map(([n, m]) => node({ label: sceneName(n), thumb: IMG(m), open: !selRoute && n === 6, noAdd: true, meta: zonesOf[n] ? String(zonesOf[n]) : '',
+      tags: n === 1 ? START_MARK : n === 8 ? FINAL_MARK : '', kids: !selRoute && n === 6 ? sceneKids : undefined })).join('');
+    const kids = [
+      node({ label: 'Поля', icon: 'text-cursor-input', meta: added ? '2' : '1', kids: node({ label: 'Поле 1', icon: 'text-cursor-input' }) + addedField.replace(' is-selected', '') }),
+      node({ label: 'Операции', icon: 'list-checks', meta: '1', open: true, kids: node({ label: FIN, icon: 'list-checks', meta: 'в цели' }) }),
+      node({ label: 'Цель', icon: 'target', meta: 'проверок 1', open: true, kids: node({ label: `${FIN} — выполнена`, icon: 'circle-check', meta: 'вес 1' }) }),
+      node({ label: 'Вид информационной системы', icon: 'palette' }),
+      node({ label: 'Устройства', icon: 'monitor-smartphone', meta: '1', kids: node({ label: 'Монитор WUXGA', icon: 'monitor', meta: '1920 × 1200' }) }),
+      node({ label: 'Маршруты', icon: 'route', meta: '1', open: true, kids: node({ label: 'Монитор WUXGA', icon: 'monitor', meta: '1', open: true, kids: node({ label: 'Записанный проход', icon: 'route', iconColor: ROUTE_C, meta: 'оценка 1', sel: !!selRoute, tags: selRoute ? '' : DRAFT_MARK }) }) }),
+      node({ label: 'Сцены', icon: 'app-window', meta: String(SCN.length), open: true, kids: node({ label: 'Монитор WUXGA', icon: 'monitor', meta: `сцен ${SCN.length}`, open: true, kids: scenes }) }),
+    ].join('');
+    return `<ul class="ou-tree ou-tree--guides ou-tree--compact" role="tree" aria-label="Структура сценария"${selRoute ? '' : ' data-wf-scrollsel'}>${node({ label: 'Регистрация входящего письма', icon: 'clipboard-list', open: true, kids })}</ul>`;
+  };
+  const recImages = `<ul class="ou-tree ou-tree--guides ou-tree--compact" role="tree" aria-label="Изображения">${node({ label: REC.name, icon: 'folder-open', open: true, meta: '7', kids: [['Кадр 1', 'home', 'сцен 1'], ['Кадр 2', 'list', 'сцен 1'], ['Кадр 2 · панорама', 'list', 'элемент'], ['Кадр 5 · меню', 'file-menu', 'слой'], ['Кадр 6', 'form', 'сцен 1'], ['Кадр 7 · окно', 'confirm-dialog', 'слой'], ['Кадр 8', 'done', 'сцен 1']].map(([t, m, meta]) => node({ label: t, thumb: IMG(m), meta })).join('') })}</ul>`;
+  const REPORT = `<div class="ou-banner ou-banner--warning ou-banner--sm" role="status"><span class="ou-banner__ico">${ic('triangle-alert', 16)}</span><div class="ou-banner__body"><div class="ou-banner__title">Черновик собран: сцен 4, зон 5, полей 1, слоёв 2, сочетаний 1, прокручиваемых элементов 1, старт и финал, цель, маршрут «Записанный проход» из 8 вех</div><div class="ou-banner__desc">${col([
+    ['Кадр 6 сжат с потерями', 'PNG 2,3 МБ тяжелее 2 МБ и в WebP без потерь · загружен WebP качества 90, 0,6 МБ'],
+    ['Кадры 9 и 10 — кандидаты на замену', `«${sceneName(8)}» — кадр 8, «${sceneName(1)}» — кадр 1, как предложил разбор; кандидаты не использованы`],
+    ['Клики 4 и 6 «Сохранить и закрыть»', 'одна зона, две вехи: после «Отмена» проход вернулся на форму'],
+    [`На финальной сцене: клик 7 «${sceneName(1)}», 0:36`, 'в сценарий не вошёл'],
+    ['Клик вне окна системы, 0:25', 'зоны не дал'],
+  ].map(([x, y]) => col(`${txt(x, 'body-s')}${txt(y, 'caption tone-muted')}`, 0)).join(''), 2)}</div></div><button type="button" class="ou-banner__close" aria-label="Закрыть отчёт">${ic('x', 16)}</button></div>`;
+  // Click 4 at 192, 128: the button «Сохранить и закрыть» found around it by the image (decision 15); the text series
+  // gave the place of «Поле 1» on «Корреспондент» (decision 13).
+  const D4 = FR[6].events.find((e) => e.n === 4).snap;
+  const P1 = FR[6].events.find((e) => e.k === 'text').place;
+  const draftZone = `<div class="tb-simed-zone tb-simed-zone--draft is-selected" style="${box(D4.x, D4.y, D4.w, D4.h)}"><span class="tb-simed-zone__tag">${tag('Клик 4', 'warning')}</span>${HANDLES}</div>`;
+  const draftField = `<div class="tb-simed-field tb-simed-field--draft" style="${box(P1.x, P1.y, P1.w, P1.h)}"><span class="tb-simed-zone__tag">${tag('Поле 1', 'warning')}</span></div>`;
+  const DRAFT_ROWS = [
+    [1, `${sceneName(1)} › Клик 1`], [2, `${sceneName(2)} › Клик 2`], [3, `${sceneName(2)} · элемент «${autoElementName(5)}» › Клик 3`], [4, `${sceneName(6)} › Клик 4`], [5, `${sceneName(6)} · элемент «${autoElementName(7)}» › Клик 5`],
+  ].map(([, where]) => [WARN_I, 'Зона из записи: проверьте границы', btn(where, { v: 'ghost', s: 's' })])
+    .concat([[WARN_I, 'Поле из записи: проверьте место и задайте верное значение', btn(`${sceneName(6)} › Поле 1`, { v: 'ghost', s: 's' })]]);
+  const zoneSide = col(`${phead(`${sceneName(6)} › Зона`, 'Клик 4')}
+<div class="ou-banner ou-banner--warning ou-banner--sm" role="status"><span class="ou-banner__ico">${ic('triangle-alert', 16)}</span><div class="ou-banner__body"><div class="ou-banner__desc">Заготовка из записи: клики 4 и 6 в точках 192, 128 и 194, 126, рамка ${D4.w} × ${D4.h} найдена по изображению — проверьте её</div></div><div class="ou-banner__actions">${btn('Границы верны', { v: 'ghost', s: 's', icon: 'check' })}</div></div>
+${ff('Название', inp('Клик 4', { label: 'Название' }))}
+${ff('Рамка', xywh([D4.x, D4.y, D4.w, D4.h]))}
+${ff('Действие', sel('Клик', ['Клик', 'Двойной клик', 'Правый клик', 'Наведение'], { label: 'Действие' }))}
+${ff('Реакции', txt(`Показать «${autoElementName(7)}»`, 'body-s'))}
+${ff('Вехи', row(`<span class="ou-tree__ico" style="color:${ROUTE_C}">${ic('route', 16)}</span>${txt('Записанный проход · вехи 5 и 7 из 8', 'body-s')}`))}`, 4);
+  const DONE_HEAD = (o = {}) => header({ sub: 'Контрольный · Монитор WUXGA · 4 сцены', err: 0, warn: DRAFT_ROWS.length, save: 'fresh', sceneGo: 'rec-done', mapGo: 'rec-done-map', runGo: 'rec-run-done', ...o });
+  /** The canvas of «Сцена 003» after the import; `report` — the report over it, until × hides it. */
+  const DONE_CENTER = (report = true) => `${tools({})}${report ? REPORT : ''}<div class="wf-simed__view"><div class="tb-simed-canvas"><img class="tb-simed-el" src="${IMG('form')}" alt="" style="${box(0, 0, 1920, 1200)}" />${draftField}${draftZone}</div></div>${row(txt(`${sceneName(6)} · <span class="ou-text ou-text--mono-s">scene-3</span> · 1920 × 1200 · зон 1 · полей 1 · сочетаний 0`, 'body-s tone-muted'))}`;
+  add('rec-done', 'И2', 'импорт записи: результат на холсте', state({
+    id: 'rec-done', head: DONE_HEAD(),
+    left: left(recTree(), 'scenes', true, { imagesCount: 7 }),
+    center: DONE_CENTER(),
+    right: zoneSide,
+    dock: dock({ open: true, err: 0, warn: DRAFT_ROWS.length, list: problems(DRAFT_ROWS) }),
+  }));
+
+  // 19.50. The first test run of the draft, the criterion of the plan: the author repeats the recorded pass,
+  // every action is a milestone of «Записанный проход», the run ends on the final scene with the goal reached. The run
+  // does not check the drafts: the frames found by the image work as they are, so the card names what is left.
+  add('rec-run-done', 'И2', 'импорт записи: прогон черновика', runState({
+    id: 'rec-run-done', scene: 'done', clock: '0:26', back: 'rec-done', actions: 8, misses: '0',
+    task: 'Зарегистрируйте входящее письмо от ООО «Ромашка»',
+    sub: 'Регистрация входящего письма · Монитор WUXGA 1920 × 1200',
+    protocolRows: [
+      ['0:00', `Вход: ${sceneName(1)}`, '', '', ''],
+      ['0:03', 'Клик 1 «Входящие»', tag('веха 1', 'accent'), 'мышь', '1'],
+      ['0:05', 'Клик 2 «Файл»', tag('веха 2', 'accent'), 'мышь', '1'],
+      ['0:07', 'Клик 3 «Создать»', tag('веха 3', 'accent'), 'мышь', '1'],
+      ['0:12', 'Поле 1 = ООО «Ромашка»', tag('веха 4', 'accent'), 'набор', '1'],
+      ['0:15', 'Клик 4 «Сохранить и закрыть»', tag('веха 5', 'accent'), 'мышь', '1'],
+      ['0:18', 'Клик 5 «Отмена»', tag('веха 6', 'accent'), 'мышь', '1'],
+      ['0:21', 'Клик 4 «Сохранить и закрыть»', tag('веха 7', 'accent'), 'мышь', '1'],
+      ['0:26', 'Enter', tag('веха 8', 'accent'), 'клавиатура', '1'],
+    ],
+    result: `<div class="ou-card ou-card--outlined ou-card--sm"><div class="ou-card__header">${row(`<h2 class="ou-text ou-text--heading-s">Прогон завершён</h2>${grow}${tag('цель достигнута', 'success')}`)}</div><div class="ou-card__body">${col(`${kv([['Маршрут', 'Записанный проход · оценка 1'], ['Вехи', '8 из 8, по порядку'], ['Проверка цели', `${FIN} — выполнена`]])}
+<div class="ou-banner ou-banner--warning ou-banner--sm" role="status"><span class="ou-banner__ico">${ic('triangle-alert', 16)}</span><div class="ou-banner__body"><div class="ou-banner__desc">Заготовок из записи в сценарии: ${DRAFT_ROWS.length}. Прогон их не проверяет: рамки найдены по изображению, а у поля нет верного значения</div>${row(btn('К заготовкам', { v: 'secondary', s: 's', icon: 'arrow-right', go: 'rec-done' }))}</div></div>`, 4)}</div></div>`,
+  }));
+
+  // 19.51. The result on the canvas with what the author added in the window: zone 6 on «…» and the place
+  // of «Поле 2» on «Рег. номер» came as drawn on the canvas — no mark of a draft, no line in «Проверки», no milestone;
+  // the zone has no reactions yet, and that is the next step of the author.
+  const AZ = { x: 1398, y: 242, w: 66, h: 68 };
+  const AF = { x: 422, y: 346, w: 480, h: 72 };
+  const addedOnCanvas = `<div class="tb-simed-field" style="${box(AF.x, AF.y, AF.w, AF.h)}"><span class="tb-simed-zone__tag">${tag('Поле 2', 'neutral')}</span></div><div class="tb-simed-zone is-selected" style="${box(AZ.x, AZ.y, AZ.w, AZ.h)}"><span class="tb-simed-zone__tag tb-simed-recwin__tag--below">${tag('Зона 6', 'accent')}</span>${HANDLES}</div>`;
+  const zone6Side = col(`${phead(`${sceneName(6)} › Зона`, 'Зона 6')}
+${ff('Название', inp('Зона 6', { label: 'Название' }))}
+${ff('Рамка', xywh([AZ.x, AZ.y, AZ.w, AZ.h]))}
+${ff('Действие', sel('Клик', ['Клик', 'Двойной клик', 'Правый клик', 'Наведение'], { label: 'Действие' }))}
+${ff('Реакции', col(`${txt('Реакций нет', 'body-s tone-muted')}${row(btn('Добавить реакцию', { s: 's', icon: 'plus', go: 'reactions-edit-fx' }))}`, 2), { desc: 'Зона добавлена в окне импорта: реакцию задайте здесь' })}
+${ff('Вехи', txt('Не входит в маршрут «Записанный проход»: в записи по ней действий не было', 'body-s tone-muted'))}`, 4);
+  add('rec-done-added', 'И2', 'импорт записи: результат с добавленными', state({
+    id: 'rec-done-added', head: DONE_HEAD(),
+    left: left(recTree(false, true), 'scenes', true, { imagesCount: 7 }),
+    center: `${tools({})}${REPORT.replace('зон 5, полей 1', 'зон 6, полей 2')}<div class="wf-simed__view"><div class="tb-simed-canvas"><img class="tb-simed-el" src="${IMG('form')}" alt="" style="${box(0, 0, 1920, 1200)}" />${draftField}${draftZone.replace(' is-selected', '').replace(HANDLES, '')}${addedOnCanvas}</div></div>${row(txt(`${sceneName(6)} · <span class="ou-text ou-text--mono-s">scene-3</span> · 1920 × 1200 · зон 2 · полей 2 · сочетаний 0`, 'body-s tone-muted'))}`,
+    right: zone6Side,
+    dock: dock({ open: true, err: 0, warn: DRAFT_ROWS.length, list: problems(DRAFT_ROWS) }),
+  }));
+
+  // 19.52. The result on the map, view «Маршруты»: the route «Записанный проход» selected in the tree, its line through
+  // the scenes of the recording, start and final on the cards; the properties list its milestones in order.
+  const MW = 1240;
+  const MH = 300;
+  const NX = (i) => 32 + i * 300;
+  const NY = 48;
+  const NWID = 208;
+  const NHGT = 184;
+  const msOf = { 1: 1, 2: 2, 6: 5, 8: 0 };
+  const cardOf = ([n, m], i) => `<div class="ou-card ou-card--outlined tb-simed-node tb-simed-card" style="left:${NX(i)}px;top:${NY}px;width:${NWID}px;height:${NHGT}px"><div class="tb-simed-card__preview"><img class="tb-simed-card__img" src="${IMG(m)}" alt="" />${n === 1 ? `<span class="tb-simed-card__status" role="img" aria-label="Старт" title="Старт" style="color:var(--ou-accent-default)">${ic('circle-play', 20)}</span>` : n === 8 ? `<span class="tb-simed-card__status" role="img" aria-label="Финал" title="Финал: «Завершить прогон» на входе" style="color:var(--ou-fg-muted)">${ic('circle-stop', 20)}</span>` : ''}</div><div class="tb-simed-card__body"><div class="tb-simed-card__title">${sceneName(n)}</div><div class="tb-simed-card__meta">${msOf[n] ? `вех ${msOf[n]}` : 'финал'}</div>${msOf[n] ? `<div class="tb-simed-card__meta"><span class="tb-simed-card__warn" title="Заготовки из записи: проверьте">${ic('triangle-alert', 12)}заготовок ${msOf[n]}</span></div>` : ''}</div></div>`;
+  const mid = NY + NHGT / 2;
+  const leg = (i) => {
+    const xa = NX(i) + NWID;
+    const xb = NX(i + 1);
+    return `<path class="tb-simed-routeline" style="stroke:${ROUTE_C}" d="M ${xa} ${mid} L ${xb} ${mid}"/><circle class="tb-simed-routedot" cx="${xa}" cy="${mid}" r="6" style="fill:${ROUTE_C};stroke:${ROUTE_C}"/><circle class="tb-simed-routedot" cx="${xb}" cy="${mid}" r="6" style="fill:var(--ou-bg-elevated);stroke:${ROUTE_C}"/>`;
+  };
+  const recMap = `<div class="wf-simed__view wf-simed__view--map"><svg class="wf-simed__mapfit tb-simed-mapfit--overlays" viewBox="-24 -24 ${MW + 48} ${MH + 48}" preserveAspectRatio="xMidYMid meet"><foreignObject style="overflow:visible" x="0" y="0" width="${MW}" height="${MH}"><div class="tb-simed-map" style="width:${MW}px;height:${MH}px"><svg class="tb-simed-map__edges" width="${MW}" height="${MH}" viewBox="0 0 ${MW} ${MH}" aria-hidden="true">${[0, 1, 2].map(leg).join('')}</svg>${SCN.map(cardOf).join('')}</div></foreignObject></svg></div>`;
+  const MS = [
+    [sceneName(1), 'клик «Входящие»', 'Клик 1'],
+    [sceneName(2), `клик «Файл», показать «${autoElementName(5)}»`, 'Клик 2'],
+    [`${sceneName(2)} · ${autoElementName(5)}`, 'клик «Создать»', 'Клик 3'],
+    [sceneName(6), 'поле «Поле 1» · любое значение', 'Поле 1'],
+    [sceneName(6), `клик «Сохранить и закрыть», показать «${autoElementName(7)}»`, 'Клик 4'],
+    [`${sceneName(6)} · ${autoElementName(7)}`, 'клик «Отмена» — скрыть окно', 'Клик 5'],
+    [sceneName(6), 'клик «Сохранить и закрыть», второй раз', 'Клик 4'],
+    [`${sceneName(6)} · ${autoElementName(7)}`, 'клавиша Enter', 'Сочетание Enter'],
+  ];
+  const msList = col(MS.map(([where, what, obj], i) => row(`${tag(String(i + 1), 'neutral')}${col(`${txt(`${where} — ${what}`, 'body-s')}${txt(obj, 'caption tone-muted')}`, 0)}`, 'ou-stack--ai-start')).join(''), 2);
+  add('rec-done-map', 'И2', 'импорт записи: результат на карте', state({
+    id: 'rec-done-map', head: DONE_HEAD({ mode: 'map' }),
+    left: left(recTree(true), 'scenes', true, { images: recImages, imagesCount: 7 }),
+    center: `${mapTools({ single: { title: 'Записанный проход', color: ROUTE_C } })}${recMap}`,
+    right: col(`${phead('Маршруты › Монитор WUXGA', 'Записанный проход')}
+<div class="ou-banner ou-banner--warning ou-banner--sm" role="status"><span class="ou-banner__ico">${ic('triangle-alert', 16)}</span><div class="ou-banner__body"><div class="ou-banner__desc">Маршрут из записи: каждое действие прохода — веха, порядок — стрелками. Лишнее снимите на карте</div></div></div>
+${ff('Название', inp('Записанный проход', { label: 'Название' }))}
+${ff('Оценка', txt('1', 'body-s'))}
+${ff('Из записи', kv([['Файл', REC.file], ['Проход', '0:00–0:35, до финала']]))}
+${ff('Вехи по порядку', msList)}
+${ff('Конец', row(`${FINAL_MARK}${txt(`«${FIN}» — финал, цель: операция «${FIN}» выполнена`, 'body-s')}`))}`, 4),
+    dock: dock({ err: 0, warn: DRAFT_ROWS.length }),
+  }));
+
+  // 19.53. The result of a recording imported into an existing scenario (19.42): no scene, zone or
+  // image is added, start, final and goal stay; the new route «Записанный проход» lies under the device beside the three
+  // of the scenario, and the one transition of the recording that differs from the reaction of a zone is a check.
+  const exReport = (title, lines) => `<div class="ou-banner ou-banner--warning ou-banner--sm" role="status"><span class="ou-banner__ico">${ic('triangle-alert', 16)}</span><div class="ou-banner__body"><div class="ou-banner__title">${title}</div><div class="ou-banner__desc">${col(lines.map(([x, y]) => col(`${txt(x, 'body-s')}${txt(y, 'caption tone-muted')}`, 0)).join(''), 2)}</div></div><button type="button" class="ou-banner__close" aria-label="Закрыть отчёт">${ic('x', 16)}</button></div>`;
+  // The draft mark of the route is derived (decision 14): it shows while a milestone stands on a draft; `draft: false` when
+  // every milestone lies on a zone of the scenario.
+  const recRoute = (o = {}) => node({ label: 'Записанный проход', icon: 'route', iconColor: ROUTE_C, meta: `оценка 1 · вех ${o.n ?? 4}`, sel: !!o.sel, tags: o.draft === false ? '' : DRAFT_MARK });
+  const EX_ROWS = [
+    [WARN_I, `Маршрут «Записанный проход»: после вехи 4 «Отмена» запись ведёт на «${SCENE_TITLE.home}», зона — на «${SCENE_TITLE.list}»`, btn(`${SCENE_TITLE.form} › Отмена`, { v: 'ghost', s: 's' })],
+    ...WARN_ROWS,
+  ];
+  add('rec-done-existing', 'И2', 'импорт записи: результат в сценарии', state({
+    id: 'rec-done-existing', head: header({ err: 0, warn: EX_ROWS.length, save: 'dirty' }),
+    left: left(tree({ sel: { scene: 'form', kind: 'scene' }, stages: true, routes: true, extraRoutes: { [DEVICES[0].id]: recRoute({ draft: false }) } })),
+    center: sceneCenter('form', { fields: true }, { fields: true }).replace('<div class="wf-simed__view">', `${exReport('Запись добавлена в сценарий: сцен 0, зон 0, слоёв 0 · маршрут «Записанный проход» из 4 вех · старт, финал и цель прежние', [
+      [`Кадры 1–3 — кандидаты сцен «${SCENE_TITLE.home}», «${SCENE_TITLE.list}», «${SCENE_TITLE.form}»`, 'в сценах не использованы: изображения сцен прежние, в галерею кадры не легли'],
+      ['Кадр 4 — элемент save-error', `совпал со скрытым элементом «${SCENE_TITLE.form}»: нового элемента нет, клик 3 — веха`],
+      ['Клики 1–3 — по зонам сценария', 'новых зон нет, реакции прежние: клик 3 показал save-error, как ветка «иначе»'],
+      [`Клик 4 «Отмена»: в записи — на «${SCENE_TITLE.home}», у зоны — на «${SCENE_TITLE.list}»`, 'реакция зоны не изменена · строка в «Проверках»'],
+    ])}<div class="wf-simed__view">`),
+    right: scenePanel('form'),
+    dock: dock({ open: true, err: 0, warn: EX_ROWS.length, list: problems(EX_ROWS) }),
+  }));
+
+  // 19.54. The result of the laptop recording with «Новое устройство» (19.44): the device «Экран 1536 × 864»
+  // is selected, its four scenes lie in «Регистрация», chosen in the window, its own start scene and route; the other
+  // stages have no scene of it, and that is an error of the checks, as for any new device (2.6).
+  const REC_DEV = { id: 'rec-laptop', title: 'Экран 1536 × 864', size: '1920 × 1080', icon: 'monitor' };
+  const DEVS3 = [...DEVICES, REC_DEV];
+  const LP = [['home', 'Сцена 001'], ['list', 'Сцена 002'], ['form', 'Сцена 003'], ['done', 'Сцена 004']];
+  const lpScenes = LP.map(([m, name], i) => node({ label: name, thumb: IMG(m), noAdd: true, meta: ['1', '2', '1', ''][i], tags: i === 0 ? START_MARK : '' })).join('');
+  const DEV_ROWS = [
+    ...['Начало работы', 'Сохранение'].map((s) => [ERR_I, `У устройства «${REC_DEV.title}» нет сцен в этапе «${s}»`, btn(`${s} › ${REC_DEV.title}`, { v: 'ghost', s: 's' })]),
+    [ERR_I, `У устройства «${REC_DEV.title}» нет реакции «Завершить прогон»`, btn(`Устройства › ${REC_DEV.title}`, { v: 'ghost', s: 's' })],
+    ...['Сцена 001 › Клик 1', 'Сцена 002 › Клик 2', 'Сцена 002 · Элемент 001 › Клик 3', 'Сцена 003 › Клик 4'].map((w) => [WARN_I, 'Зона из записи: проверьте границы', btn(w, { v: 'ghost', s: 's' })]),
+  ];
+  // Frame 1 of the laptop recording, 1920 × 1080: the zone of click 1 on «Входящие» in percents of that frame.
+  const pc = (v, of) => `${((v / of) * 100).toFixed(3)}%`;
+  const C1 = FR[1].events[0].snap;
+  const lpCanvas = `<div class="tb-simed-canvas" style="aspect-ratio:16 / 9"><img class="tb-simed-el" src="${IMG('home')}" alt="" style="left:0;top:0;width:100%;height:100%;object-fit:cover;object-position:top" /><div class="tb-simed-zone tb-simed-zone--draft" style="left:${pc(C1.x, 1920)};top:${pc(C1.y, 1080)};width:${pc(C1.w, 1920)};height:${pc(C1.h, 1080)}"><span class="tb-simed-zone__tag">${tag('Клик 1', 'warning')}</span></div></div>`;
+  add('rec-done-device', 'И2', 'импорт записи: результат на новом устройстве', state({
+    id: 'rec-done-device', head: header({ sub: `Контрольный · ${REC_DEV.title} · 4 сцены`, err: 3, warn: 4, save: 'dirty', devices: [REC_DEV, ...DEVICES] }),
+    left: left(tree({ sel: { kind: 'device', id: REC_DEV.id }, stages: true, routes: true, devices: DEVS3, copied: ['laptop'], extraScenes: { reg: { [REC_DEV.id]: { n: 4, html: lpScenes } } }, extraRoutes: { [REC_DEV.id]: recRoute({ n: 6 }) } })),
+    center: `${tools({})}${exReport(`Черновик собран на новом устройстве «${REC_DEV.title}»: сцен 4, зон 4, слоёв 2 · маршрут «Записанный проход» из 6 вех`, [
+      ['Старт, финал и цель сценария — прежние', `у устройства своя стартовая сцена «Сцена 001»; финала у него нет, пока нет реакции «Завершить прогон»`],
+      ['Сцены — в этапе «Регистрация»', 'как выбрано в окне импорта; в «Начале работы» и «Сохранении» сцен устройства нет — в «Проверках»'],
+      ['Кадры 1920 × 1080, масштаб 125 %', 'встали как есть: экран 1536 × 864, сцена 1920 × 1080'],
+    ])}<div class="wf-simed__view">${lpCanvas}</div>${row(txt(`Сцена 001 · ${REC_DEV.title} · 1920 × 1080 · зон 1`, 'body-s tone-muted'))}`,
+    right: col(`${phead('Устройства', REC_DEV.title)}
+${ff('Название', inp(REC_DEV.title, { label: 'Название' }))}
+${ff('Экран', kv([['Размер', '1536 × 864'], ['Масштаб', '125 %'], ['Сцена', '1920 × 1080']]))}
+${ff('Стартовая сцена', sel('Сцена 001', LP.map(([, n]) => n), { label: 'Стартовая сцена' }))}
+${ff('Из записи', kv([['Файл', 'регистрация-с-ноутбука.skrec'], ['Сцены', '4, этап «Регистрация»'], ['Маршрут', 'Записанный проход, вех 6']]), { desc: 'Переходов на сцены других устройств нет: маршруты и проверки у устройства свои' })}`, 4),
+    dock: dock({ open: true, err: 3, warn: 4, list: problems(DEV_ROWS) }),
+  }));
+
+  // 19.55. The canvas after the import of the recording with a pause (19.37): the transition through
+  // the pause is a draft of a reaction. A reaction has no «Границы верны» of its own, so its properties carry the draft
+  // line with «Переход верен», as a zone and a place of a field do; changing or removing the reaction clears it too.
+  const AUTO_SC = [['Сцена 001', 'home'], ['Сцена 002', 'list'], ['Сцена 003', 'form'], ['Сцена 004', 'done'], ['Сцена 005', 'outgoing']];
+  const autoScenes = AUTO_SC.map(([n, m], i) => node({ label: n, thumb: IMG(m), noAdd: true, open: i === 3, sel: i === 3,
+    tags: i === 0 ? START_MARK : i === 4 ? FINAL_MARK : i === 3 ? DRAFT_MARK : '',
+    kids: i === 3 ? node({ label: 'Вход на сцену', icon: 'log-in', meta: 'перейти · 1 с', tags: DRAFT_MARK }) : undefined })).join('');
+  const autoTree = `<ul class="ou-tree ou-tree--guides ou-tree--compact" role="tree" aria-label="Структура сценария">${node({ label: 'Регистрация с возвратом', icon: 'clipboard-list', open: true, noAdd: true, kids: [
+    node({ label: 'Операции', icon: 'list-checks', meta: '1', kids: node({ label: 'Сцена 005', icon: 'list-checks', meta: 'в цели' }) }),
+    node({ label: 'Цель', icon: 'target', meta: 'проверок 1' }),
+    node({ label: 'Устройства', icon: 'monitor-smartphone', meta: '1', kids: node({ label: 'Монитор WUXGA', icon: 'monitor', meta: '1920 × 1200' }) }),
+    node({ label: 'Маршруты', icon: 'route', meta: '1', kids: node({ label: 'Записанный проход', icon: 'route', iconColor: ROUTE_C, meta: 'вех 4', tags: DRAFT_MARK }) }),
+    node({ label: 'Сцены', icon: 'app-window', meta: '5', open: true, kids: node({ label: 'Монитор WUXGA', icon: 'monitor', meta: 'сцен 5', open: true, kids: autoScenes }) }),
+  ].join('') })}</ul>`;
+  const PAUSE_ROWS = [[WARN_I, 'Переход после паузы записи: замените действием', btn('Сцена 004 › Вход на сцену', { v: 'ghost', s: 's' })]].concat(
+    ['Сцена 001 › Клик 1', 'Сцена 002 › Клик 2', 'Сцена 003 › Клик 3', 'Сцена 001 › Клик 4'].map((w) => [WARN_I, 'Зона из записи: проверьте границы', btn(w, { v: 'ghost', s: 's' })]));
+  add('rec-done-pause', 'И2', 'импорт записи: переход после паузы на холсте', state({
+    id: 'rec-done-pause', head: header({ sub: 'Контрольный · Монитор WUXGA · 5 сцен', err: 0, warn: PAUSE_ROWS.length, save: 'fresh' }),
+    left: left(autoTree, 'scenes', true, { imagesCount: 5 }),
+    center: `${tools({})}<div class="wf-simed__view"><div class="tb-simed-canvas"><img class="tb-simed-el" src="${IMG('done')}" alt="" style="${box(0, 0, 1920, 1200)}" /></div></div>${row(txt('Сцена 004 · Монитор WUXGA · 1920 × 1200 · зон 0', 'body-s tone-muted'))}`,
+    right: col(`${phead('Сцена 004 › Реакции', 'Вход на сцену')}
+<div class="ou-banner ou-banner--warning ou-banner--sm" role="status"><span class="ou-banner__ico">${ic('triangle-alert', 16)}</span><div class="ou-banner__body"><div class="ou-banner__desc">Заготовка из записи: переход через паузу записи 0:09–0:40. Что делал участник, неизвестно — замените переход зоной или сочетанием</div>${row(btn('Переход верен', { v: 'secondary', s: 's', icon: 'check' }))}</div></div>
+<div class="tb-simed-sw"><div class="tb-simed-sw__case"><span class="ou-formfield__lbl">Реакции</span><div class="tb-simed-sw__fx" role="button" tabindex="0"><span class="tb-simed-sw__arrow" aria-hidden="true">→</span>${txt('перейти: Сцена 001, через 1 с', 'body-s')}<span class="tb-simed-sw__edit">${ibtn('pencil', 'Изменить реакцию', { s: 'xs' })}</span>${ibtn('x', 'Убрать реакцию', { s: 'xs' })}</div>${btn('Добавить реакцию', { v: 'ghost', s: 's', icon: 'plus' })}</div></div>
+${btn('Добавить условие', { v: 'ghost', s: 's', icon: 'plus' })}`, 4),
+    dock: dock({ open: true, err: 0, warn: PAUSE_ROWS.length, list: problems(PAUSE_ROWS) }),
+  }));
+
+  // 19.56–19.57. Errors of the file (decision 10): an unknown version of the format, a file that is not a recording.
+  add('rec-error-version', 'И2', 'импорт записи: незнакомая версия', onStart('rec-error-version', dialog({
+    size: 'm', icon: 'circle-x', tone: 'error', title: 'Не удалось импортировать запись', desc: '«регистрация-входящего.skrec»',
+    body: col(`<div class="ou-banner ou-banner--error ou-banner--sm"><span class="ou-banner__ico">${ic('circle-x', 16)}</span><div class="ou-banner__body"><div class="ou-banner__title">Запись формата версии 2, редактор читает версию 1</div><div class="ou-banner__desc">Файл записан рекордером 1.4.0. Запишите проход рекордером этой платформы — версии 0.3.0, он пишет формат версии 1</div></div></div>
+${txt('Сценарий не изменился.', 'body-s tone-muted')}`, 3),
+    foot: `${RELEASES}${btn('Выбрать другой файл', { icon: 'upload' })}${btn('Закрыть', { v: 'primary', go: 'rec-start' })}`,
+  })));
+  add('rec-error-file', 'И2', 'импорт записи: не запись', state({
+    id: 'rec-error-file', left: left(tree({ sel: { scene: 'form', kind: 'scene' } })),
+    center: sceneCenter('form', { fields: true }, { fields: true }), right: scenePanel('form'),
+    overlay: dialog({
+      size: 'm', icon: 'circle-x', tone: 'error', title: 'Не удалось импортировать запись', desc: '«Регистрация, скриншоты.zip»',
+      body: col(`<div class="ou-banner ou-banner--error ou-banner--sm"><span class="ou-banner__ico">${ic('circle-x', 16)}</span><div class="ou-banner__body"><div class="ou-banner__title">Неизвестный формат файла</div><div class="ou-banner__desc">Импорт принимает только записи прохода — файлы .skrec, которые рекордер сохраняет по «Стоп». Скриншоты из архива загрузите в галерею</div></div></div>
+${txt('Сценарий не изменился.', 'body-s tone-muted')}`, 3),
+      foot: `${btn('Выбрать другой файл', { icon: 'upload' })}${btn('Закрыть', { v: 'primary', go: 'scene' })}`,
+    }),
+  }));
+
+  // 19.58–19.59. The recorder in «Справка» (decision 9): a menu item and a window with every file of the recorder, served
+  // by the platform.
+  const HELP_MENU = `<div class="ou-menu ou-menu--sm" role="menu" aria-label="Справка" data-wf-under="Справка" style="position:fixed;left:400px;top:calc(var(--wf-nav-offset) + var(--wf-size-36));z-index:50;min-width:var(--wf-size-280)">${[
+    cmItem('keyboard', 'Сочетания <u>к</u>лавиш', { meta: 'Ctrl+/', go: 'keys-help' }),
+    cmItem('book-open', '<u>Р</u>уководство автора'),
+    cmItem('film', 'Рекордер <u>п</u>рохода…', { hover: true, go: 'rec-help' }),
+  ].join('')}</div>`;
+  add('rec-help-menu', 'И2', 'импорт записи: меню «Справка»', state({
+    id: 'rec-help-menu', head: header({ menu: 'Справка' }), left: left(tree({ sel: { scene: 'form', kind: 'scene' } })),
+    center: sceneCenter('form', { fields: true }, { fields: true }), right: scenePanel('form'), overlay: HELP_MENU,
+  }));
+  add('rec-help', 'И2', 'импорт записи: рекордер в справке', state({
+    id: 'rec-help', head: header({ menu: 'Справка' }), left: left(tree({ sel: { scene: 'form', kind: 'scene' } })),
+    center: sceneCenter('form', { fields: true }, { fields: true }), right: scenePanel('form'),
+    overlay: dialog({
+      size: 'm', icon: 'film', tone: 'info', title: 'Рекордер прохода',
+      desc: 'Программа для компьютера автора: снимает проход по системе и сохраняет его файлом .skrec. Версия 0.3.0, формат записи — версия 1',
+      body: col(`${txt('Запустите рекордер, выберите окно системы и пройдите задание. Файл записи откройте здесь: «Файл › Импортировать запись прохода…» или бросьте его на холст.', 'body-s')}
+${col(REC_FILES.map((f, i) => card(row(`${col(`${txt(f.os, 'body-s')}${row(`${txt(f.file, 'mono-s')}${txt(f.kind, 'caption tone-muted')}`)}`, 0)}${grow}${dlBtn(f, i === 0 ? 'secondary' : 'ghost')}`), txt(f.run, 'caption tone-muted'))).join(''), 2)}
+${card(row(`${col(`${txt('Руководство пользователя', 'body-s')}${txt(REC_GUIDE.title, 'caption tone-muted')}`, 0)}${grow}${guideBtn('Скачать PDF')}`), txt('Запуск на Windows и Альт, выбор окна, запись, предупреждения панели, как записать хороший проход, если что-то пошло не так', 'caption tone-muted'))}
+${txt('Файлы и руководство отдаёт эта платформа: интернет и внешние сайты не нужны.', 'caption tone-muted')}`, 3),
+      foot: `${btn('Закрыть', { v: 'primary', go: 'scene' })}`,
+    }),
+  }));
+}
+
 const SECTIONS = [
   ['Начало', ['empty', 'empty-loaded']],
   ['Окно и дерево', ['panels-hidden', 'pane-collapsed', 'tree-add', 'tree-menu', 'tree-drag', 'menu-file', 'menu-edit', 'menu-view', 'menu-insert', 'insert-place-scene', 'insert-place-stage', 'menu-scenario', 'tree-menu-zone', 'tree-menu-element', 'tree-menu-field', 'tree-menu-route', 'menu-help', 'keys-help', 'tree-add-field', 'tree-menu-field-def', 'tree-menu-key', 'tree-menu-operation', 'tree-menu-check', 'tree-menu-menu', 'toolbar-narrow', 'toolbar-narrow-map', 'toolbar-narrow-1280', 'toolbar-more']],
@@ -3244,6 +4500,7 @@ const SECTIONS = [
   ['Изображения', ['images-open', 'images-drag', 'library', 'upload-drop', 'upload', 'library-view', 'library-small', 'library-menu', 'library-preview', 'library-folder', 'replace-menu', 'replace-size', 'fragment', 'fragment-menu', 'fragment-mark', 'library-move', 'replace-done', 'replace-gallery', 'library-folder-off', 'library-folder-synced', 'library-rename', 'images-folder-new', 'images-folder-menu', 'library-replaced', 'images-folder-delete', 'library-folder-paused', 'fragment-polygon', 'fragment-mark-size']],
   ['Консоли', ['consoles', 'console-commands', 'console-command', 'console-subcommand', 'console-pattern', 'console-graph', 'console-dict', 'console-dict-scope', 'console-graph-edge', 'console-graph-here', 'console-attr', 'console-print', 'console-ask', 'console-graph-route', 'console-graph-route-ms', 'console-place', 'console-checks', 'run-console-graph', 'run-console', 'run-console-usage', 'run-console-ask', 'run-console-tab', 'run-console-busy']],
   ['Прокрутка', ['scroll-paste-long', 'scroll-element', 'scroll-element-short', 'scroll-zone', 'scroll-panorama', 'scroll-stitch-pick', 'scroll-stitch', 'scroll-stitch-problem', 'scroll-stitch-order', 'scroll-tiles', 'scroll-context', 'scroll-checks', 'run-scroll', 'run-scroll-hint', 'scene-ms-scroll']],
+  ['Импорт записи', ['rec-start', 'rec-start-other', 'rec-drop', 'rec-menu-file', 'rec-parsing', 'rec-import', 'rec-import-narrow', 'rec-scene-name', 'rec-tab', 'rec-tab-miss', 'rec-key', 'rec-suggest', 'rec-close-confirm', 'rec-zone', 'rec-draw', 'rec-zone-added', 'rec-field', 'rec-field-added', 'rec-field-miss', 'rec-frame-scene', 'rec-skip', 'rec-variants', 'rec-variant-taken', 'rec-scene-pick', 'rec-fragment', 'rec-fragment-full', 'rec-row-menu', 'rec-fragment-zone-added', 'rec-fragment-compare', 'rec-fragment-diff', 'rec-fragment-field-added', 'rec-layer-candidates', 'rec-return', 'rec-return-field-added', 'rec-final', 'rec-final-set', 'rec-many', 'rec-auto', 'rec-pause', 'rec-scroll', 'rec-scroll-stitch', 'rec-reorder', 'rec-reorder-many', 'rec-existing', 'rec-crop', 'rec-device-add', 'rec-wayland', 'rec-parts', 'rec-progress', 'rec-progress-error', 'rec-done', 'rec-run-done', 'rec-done-added', 'rec-done-map', 'rec-done-existing', 'rec-done-device', 'rec-done-pause', 'rec-error-version', 'rec-error-file', 'rec-help-menu', 'rec-help']],
   ['Проверки и сохранение', ['checks', 'checks-clean', 'save-dirty', 'save-unpublished', 'save-close', 'save-revert', 'restore', 'conflict', 'load-confirm', 'load-error']],
 ];
 const LABEL = {
@@ -3304,7 +4561,7 @@ for (const m of CARD_TEXT.matchAll(/^### (\d+\.\d+)\. (.*?) \(`([a-z0-9-]+)`\)(?
 }
 /** The author's path from an empty scenario to a published one; a section of the sketch is a step of it. */
 const JOURNEY = [
-  ['Загрузить скриншоты', ['Начало', 'Изображения'], 'Скриншоты системы становятся сценами; галерея хранит изображения сценария'],
+  ['Загрузить скриншоты', ['Начало', 'Изображения', 'Импорт записи'], 'Скриншоты системы или запись прохода рекордером становятся сценами; галерея хранит изображения сценария'],
   ['Разметить сцены', ['Холст', 'Прокрутка'], 'На скриншоте отмечают зоны — куда можно кликнуть — и элементы: окна, сообщения, раскрытые меню, прокручиваемые списки'],
   ['Поставить поля', ['Поля', 'Консоли'], 'Поля, которые участник заполняет: текст, флажок, выбор; консоли, где он вводит команды; описание общее, место — на каждой сцене'],
   ['Задать реакции', ['Реакции', 'Клавиатура'], 'Что происходит на клик, клавиши, ввод и вход на сцену: переходы, показ и скрытие, отметка операции, конец прогона'],
@@ -3398,7 +4655,7 @@ const html = `<!doctype html>
   <link rel="stylesheet" href="/docs/wireframes/prd7-shared.css?v=4" />
   <script defer src="/docs/wireframes/prd7-shared.js?v=2"></script>
   <link rel="stylesheet" href="/docs/wireframes/ds/wf-utils.css?v=4" />
-  <link rel="stylesheet" href="/docs/wireframes/tb-components.css?v=120" />
+  <link rel="stylesheet" href="/docs/wireframes/tb-components.css?v=129" />
   <style>
     /* ─── Эскизный фрейм ─── */
     body { --wf-nav-offset: var(--wf-size-52); }
@@ -3502,6 +4759,7 @@ const html = `<!doctype html>
     .tb-simed-pano__seam.is-warning { border-top-color: var(--ou-warning-default); }
     .tb-simed-pano__seam.is-error { border-top-color: var(--ou-error-default); }
     .tb-simed-pano__seam.is-selected { border-top-width: calc(var(--wf-border-w) * 4); box-shadow: 0 0 0 var(--wf-border-w) var(--ou-bg-elevated); }
+    .tb-simed-pano__pick { right: var(--ou-space-1); margin-top: var(--ou-space-1); z-index: 4; }
     .tb-simed-pano__grip { position: absolute; left: 50%; top: 0; width: var(--ou-space-6); height: var(--ou-space-3); transform: translate(-50%, -50%); background: var(--ou-bg-elevated); border: calc(var(--wf-border-w) * 2) solid var(--ou-accent-default); border-radius: var(--ou-radius-pill); }
     .tb-simed-pano__spot { outline: calc(var(--wf-border-w) * 2) solid var(--ou-warning-default); outline-offset: var(--ou-space-1); background: var(--ou-fg-default); z-index: 3; }
     .tb-simed-pano__spot > span { position: absolute; left: calc(100% + var(--ou-space-2)); top: 50%; transform: translateY(-50%); white-space: nowrap; }

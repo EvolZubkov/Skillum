@@ -3,6 +3,21 @@
 Версии рекордера прохода ведутся отдельно от продукта: теги `sim-recorder/vX.Y.Z`. Файл пишет
 `changelog.py`, руками его не правят.
 
+## 1.0.0 (2026-12-25)
+
+### Features
+
+- выпуск на платформу флагом --publish, записи принимаются с 1.0.0 (Р35) (2026-12-25) [`3bc3f8e5`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/3bc3f8e54bc1c2188c30af485781792d8ab03079)
+- раздача рекордера платформой (И2, Р11) (2026-12-25) [`b2855b0a`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/b2855b0a6a19111f3a334a921b300fd4e7154614)
+- заголовок окна у кадра и запись .skrec (Р1 импорта) (2026-12-25) [`75ab04ac`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/75ab04ac122d9bcc6969a3b33f17b5152afabb2e)
+
+### Documentation
+
+- импорт записи в руководствах, спецификациях и анализах (Р34) (2026-12-25) [`a9288a44`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/a9288a44eac4977eac1c68abc5d6815a47c85bbb)
+- прогоны Windows 100-200% на поставке 0.2.0 (2026-12-24) [`2a6b0035`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/2a6b00352f5aadef2281e0b28a4747c9a14146cf)
+- строки порядка выпуска в пределах 120 знаков (2026-12-24) [`bd4765b1`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/bd4765b105ac60f11431b25d158954c85f67782e)
+- рекордер в сравнительных анализах, ключ -R в порядке выпуска (2026-12-24) [`5deb2d79`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/5deb2d793922b79674af784a24258387099e82b7)
+
 ## 0.2.0 (2026-12-24)
 
 ### Features

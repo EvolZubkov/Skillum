@@ -13,6 +13,8 @@
  * - Вернуть опубликованную версию: удалить черновик и автокопию.
  * - Автокопия: записать и стереть.
  * - Архив: выгрузить из черновика; загрузить в черновик.
+ * - Пометки заготовок импорта записи (план импорта, И2, Р12): едут с сохранением и с автокопией, читаются вместе с
+ *   ними. Сервер их не толкует — проверяет только, что это список объектов разумного размера.
  *
  * Право — правка вопроса: роль `questions.manage` (её проверяет маршрут) и управление темой вопроса (здесь, тем же
  * правилом, что у правки вопроса: администратор или тот, кто управляет темой).
@@ -57,9 +59,21 @@ export interface ScenarioDraftView {
   task: string;
   /** The published scenario, as stored; `null` — none. The question drawer re-reads it when the author returns to its tab. */
   publishedScenario: unknown;
-  /** Unsaved changes, if any. */
-  autosave: { scenario: unknown; by: { id: string; name: string } | null; at: string | null } | null;
+  /** The import draft marks of the saved draft (plan И2, Р12); empty — none. */
+  importMarks: unknown[];
+  /** Unsaved changes, if any, with their import draft marks. */
+  autosave: {
+    scenario: unknown;
+    by: { id: string; name: string } | null;
+    at: string | null;
+    importMarks: unknown[];
+  } | null;
 }
+
+/** The most import draft marks a draft keeps: far more than a recording gives. */
+export const MAX_IMPORT_MARKS = 5000;
+/** The largest stored form of the marks, in characters. */
+export const MAX_IMPORT_MARKS_SIZE = 1_000_000;
 
 /** Who the author sees: the name of a user id; `null` for none. */
 async function person(id: string | null): Promise<{ id: string; name: string } | null> {
@@ -117,10 +131,38 @@ export async function readScenarioDraft(question: Question): Promise<ScenarioDra
     publishedAt: question.scenarioPublishedAt ? question.scenarioPublishedAt.toISOString() : null,
     task: question.prompt ?? "",
     publishedScenario: publishedOf(question),
+    importMarks: saved ? marksOf(row!.importMarks) : [],
     autosave: row?.autosave !== null && row?.autosave !== undefined
-      ? { scenario: row.autosave, by: await person(row.autosaveBy), at: row.autosaveAt?.toISOString() ?? null }
+      ? {
+        scenario: row.autosave,
+        by: await person(row.autosaveBy),
+        at: row.autosaveAt?.toISOString() ?? null,
+        importMarks: marksOf(row.autosaveMarks),
+      }
       : null,
   };
+}
+
+/** Stored marks as the editor reads them: a list, empty for none. */
+function marksOf(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+/**
+ * Import draft marks as the client sent them.
+ *
+ * @param value the `marks` field of the body
+ * @returns `undefined` — not sent (keep what is stored); `null` — none; else the list
+ * @throws ScenarioDraftError 422 — not a list of objects, or too large
+ */
+export function marksBody(value: unknown): unknown[] | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  const refused = () => new ScenarioDraftError(422, "Пометки заготовок импорта переданы неверно");
+  if (!Array.isArray(value) || value.length > MAX_IMPORT_MARKS) throw refused();
+  if (value.some((m) => !m || typeof m !== "object" || Array.isArray(m))) throw refused();
+  if (JSON.stringify(value).length > MAX_IMPORT_MARKS_SIZE) throw refused();
+  return value.length ? value : null;
 }
 
 /** A revision as the client sent it: a whole number from 0. */
@@ -141,19 +183,21 @@ function scenarioBody(value: unknown): Record<string, unknown> {
  * Save the draft.
  *
  * @param question an editable scenario question
- * @param body `{ scenario, revision }` — `revision` is the one the author started from
+ * @param body `{ scenario, revision, marks? }` — `revision` is the one the author started from; `marks` — the import
+ *   draft marks, absent to keep the stored ones
  * @param userId who saves
  * @returns the new revision and the checks of the saved draft
  * @throws ScenarioDraftError 409 — someone saved in between; 422 — the body is not a draft
  */
 export async function saveScenarioDraft(
   question: Question,
-  body: { scenario?: unknown; revision?: unknown },
+  body: { scenario?: unknown; revision?: unknown; marks?: unknown },
   userId: string,
 ): Promise<{ revision: number; savedAt: string } & Omit<ValidationResult, "issues">> {
   const scenario = scenarioBody(body.scenario);
   const revision = revisionOf(body.revision);
-  const saved = await storage.saveScenarioDraft(question.id, scenario, revision, userId, new Date());
+  const marks = marksBody(body.marks);
+  const saved = await storage.saveScenarioDraft(question.id, scenario, revision, userId, new Date(), marks);
   if (!saved.ok) {
     throw new ScenarioDraftError(409, "Черновик сохранили после того, как вы его открыли", await conflictBody(saved.conflict));
   }
@@ -208,12 +252,21 @@ export async function publishScenarioDraft(question: Question, body: { revision?
 }
 
 /**
- * Write the autosave of unsaved changes.
+ * Write the autosave of unsaved changes, with their import draft marks.
  *
- * @throws ScenarioDraftError 422 — the body is not a scenario
+ * @param question an editable scenario question
+ * @param body `{ scenario, marks? }`
+ * @param userId whose changes
+ * @throws ScenarioDraftError 422 — the body is not a scenario, or the marks are not marks
  */
-export async function writeScenarioAutosave(question: Question, body: { scenario?: unknown }, userId: string): Promise<{ at: string }> {
-  const row = await storage.writeScenarioAutosave(question.id, scenarioBody(body.scenario), userId, new Date());
+export async function writeScenarioAutosave(
+  question: Question,
+  body: { scenario?: unknown; marks?: unknown },
+  userId: string,
+): Promise<{ at: string }> {
+  const scenario = scenarioBody(body.scenario);
+  const marks = marksBody(body.marks) ?? undefined;
+  const row = await storage.writeScenarioAutosave(question.id, scenario, userId, new Date(), marks);
   return { at: row.autosaveAt!.toISOString() };
 }
 
@@ -234,7 +287,9 @@ export async function saveArchiveAsDraft(
 ): Promise<{ revision: number; savedAt: string } | null> {
   const base = revisionOf(revision);
   if (!inspection.ok || !inspection.dataJson) return null;
-  const saved = await storage.saveScenarioDraft(question.id, inspection.dataJson.scenario, base, userId, new Date());
+  // The archive replaces the document: the import draft marks of the old one point at nothing.
+  const scenario = inspection.dataJson.scenario;
+  const saved = await storage.saveScenarioDraft(question.id, scenario, base, userId, new Date(), null);
   if (!saved.ok) {
     throw new ScenarioDraftError(409, "Черновик сохранили после того, как вы его открыли", await conflictBody(saved.conflict));
   }

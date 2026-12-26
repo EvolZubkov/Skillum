@@ -18,7 +18,7 @@ Only the standard library and ``git`` are used.
 Usage::
 
     python tools/sim-recorder/changelog.py            # write CHANGELOG.md
-    python tools/sim-recorder/changelog.py --next 0.3.0 --print
+    python tools/sim-recorder/changelog.py --next 1.0.0 --print
     python tools/sim-recorder/changelog.py --notes 0.2.0 > notes.md
 
 Module: changelog

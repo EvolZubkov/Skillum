@@ -342,6 +342,8 @@ export type StatusFact =
   /** An image of the window dragged over the canvas (card 12.2). */
   | { kind: "dropMedia"; scene: string }
   | { kind: "dropFile"; scene: string; element: string | null }
+  /** A file that may be a pass recording dragged over the canvas (card 19.3). */
+  | { kind: "dropRecording" }
   /** A marquee drag: what the frame touches now (card 4.16). */
   | { kind: "marquee"; zones: number; elements: number; fields?: number; consoles?: number }
   /** The one selected object is a console place (card 17.15). */
@@ -404,6 +406,8 @@ export function statusLine(f: StatusFact): string {
       return f.element
         ? `Отпустите — изображение заменит элемент «${f.element}»`
         : `Отпустите — изображение станет элементом сцены «${f.scene}» в точке отпускания`;
+    case "dropRecording":
+      return "Перетаскивание файла записи прохода на холст";
     default:
       return "";
   }

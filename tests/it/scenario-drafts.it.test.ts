@@ -3,7 +3,8 @@
  * @description «Сценарий в ИС», этап Э1, задача 13: черновик сценария вопроса на настоящей базе (решение 102, план
  * Э1-9 … Э1-13). Записать и прочитать; ревизия растёт на каждом сохранении; сохранение от устаревшей ревизии — конфликт
  * с тем, кто и когда сохранил, и без записи; автокопия не двигает ревизию, сохранение её стирает; удаление черновика
- * (публикация, загрузка архива) идёт в транзакции вызывающего; удалённый вопрос уносит черновик с собой.
+ * (публикация, загрузка архива) идёт в транзакции вызывающего; удалённый вопрос уносит черновик с собой. Пометки
+ * заготовок импорта (И2, Р12) едут с сохранением и с автокопией и уходят вместе со строкой.
  */
 import { randomUUID } from "node:crypto";
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vitest";
@@ -102,6 +103,32 @@ describe("scenario_drafts", () => {
     await storage.writeScenarioAutosave(questionId, draftB, AUTHOR, T2);
     await storage.clearScenarioAutosave(questionId);
     expect(await storage.getScenarioDraft(questionId)).toMatchObject({ revision: 1, scenario: draftA, autosave: null });
+  });
+
+  it("пометки импорта: сохранение пишет их, без пометок — оставляет прежние", async () => {
+    const marks = [{ kind: "zone", zone: "z1" }];
+    await storage.saveScenarioDraft(questionId, draftA, 0, AUTHOR, T1, marks);
+    expect(await storage.getScenarioDraft(questionId)).toMatchObject({ importMarks: marks, autosaveMarks: null });
+    await storage.saveScenarioDraft(questionId, draftB, 1, AUTHOR, T2);
+    expect(await storage.getScenarioDraft(questionId)).toMatchObject({ revision: 2, importMarks: marks });
+    await storage.saveScenarioDraft(questionId, draftA, 2, AUTHOR, T2, null);
+    expect(await storage.getScenarioDraft(questionId)).toMatchObject({ revision: 3, importMarks: null });
+  });
+
+  it("пометки автокопии живут отдельно от пометок черновика и стираются вместе с автокопией", async () => {
+    const saved = [{ kind: "zone", zone: "z1" }];
+    const copy = [{ kind: "pause", scene: "s1" }];
+    await storage.saveScenarioDraft(questionId, draftA, 0, AUTHOR, T1, saved);
+    await storage.writeScenarioAutosave(questionId, draftB, AUTHOR, T2, copy);
+    expect(await storage.getScenarioDraft(questionId)).toMatchObject({ importMarks: saved, autosaveMarks: copy });
+    await storage.writeScenarioAutosave(questionId, draftB, AUTHOR, T2);
+    expect(await storage.getScenarioDraft(questionId)).toMatchObject({ autosaveMarks: null });
+    await storage.writeScenarioAutosave(questionId, draftB, AUTHOR, T2, copy);
+    await storage.clearScenarioAutosave(questionId);
+    expect(await storage.getScenarioDraft(questionId)).toMatchObject({ importMarks: saved, autosaveMarks: null });
+    await storage.writeScenarioAutosave(questionId, draftB, AUTHOR, T2, copy);
+    await storage.saveScenarioDraft(questionId, draftB, 1, AUTHOR, T2, copy);
+    expect(await storage.getScenarioDraft(questionId)).toMatchObject({ importMarks: copy, autosaveMarks: null });
   });
 
   it("удаление черновика идёт в транзакции вызывающего: откат возвращает черновик", async () => {

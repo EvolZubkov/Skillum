@@ -30,7 +30,7 @@ def panel_views():
     u = model(); u.target_chosen(0); u.progress(14, 42000); u.pause(); out["pause"] = u.view(0)
     u = model(strip_for_screen=True); u.select_mode("screen"); u.target_chosen(0); u.progress(3, 72000); out["strip"] = u.view(10)
     u = model(); u.target_chosen(0); u.progress(23, 1000); u.done(); out["saving"] = u.view(0)
-    u.saved("запись-2026-12-23-1405.recording.zip", 23, 192000, 6710886); out["saved"] = u.view(0)
+    u.saved("запись-2026-12-23-1405.skrec", 23, 192000, 6710886); out["saved"] = u.view(0)
     u = model(); u.target_chosen(0); u.progress(23, 1000); u.done(); u.failed(texts.no_space_reason(6710886), 23)
     out["failed"] = u.view(0)
     return out

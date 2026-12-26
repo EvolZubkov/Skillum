@@ -20,7 +20,8 @@
  * «Остановить запись» and «Отменить запись» instead of «К редактированию», the run starts from the start, and the
  * protocol goes to the window on stop, where its actions become the milestones of the route. Over the protocol stands
  * the card of the recording — the route, «вех N» so far and the rules of the recording — and the rows carry «веха N» or
- * «шаг» (finding 8 of the Э8 acceptance).
+ * «шаг» (finding 8 of the Э8 acceptance). An ordinary run of a device with one route marks «веха N» on the milestones
+ * of that route it passed, and the result card says how many (card 19.50).
  *
  * Step П6 (PLAN_sim_trace_analytics.md, П6-10; card 11.8 `run-replay`): the run is recorded as a participant's run is
  * (`shared/sim/trace`), but the chunks stay in the window's memory (`features/sim-replay/memory-trace`) and are never
@@ -37,10 +38,10 @@ import { attributeWrites, protocolRows, protocolTime, scrollSeriesNote, withWrit
 import { isRunAction } from "@shared/sim/run-protocol";
 import { playable } from "@shared/sim/variant";
 import { Icon } from "../window/icons";
-import { RunResult, type ShowOptimum } from "./run-result";
+import { RunResult, type RunDrafts, type ShowOptimum } from "./run-result";
 import { useRunFacts } from "./use-run-facts";
 import { withContextRows, type RunRow } from "./context-rows";
-import { recordTags } from "./record";
+import { recordTags, routeMarks } from "./record";
 import { ReplayView } from "../../sim-replay/replay-view";
 import { memoryTrace, readMemoryTrace } from "../../sim-replay/memory-trace";
 import type { ReadTrace } from "@shared/sim/trace-read";
@@ -69,6 +70,8 @@ export interface RunLayerProps {
   record?: { title: string; onStop: (events: readonly SimEvent[]) => void };
   /** «Показать оптимум на карте» in the result (card 11.4). */
   optimum?: ShowOptimum;
+  /** The drafts of an import the result names (task Р19, card 19.50). */
+  drafts?: RunDrafts | null;
 }
 
 /** Whether an event counts in «действий N»: the rule is shared with the debug player of a test. */
@@ -140,13 +143,16 @@ export function RunLayer(p: RunLayerProps) {
   const facts = useRunFacts(p.scenario, result);
   const variant = p.scenario.variants.find((v) => v.id === p.device);
   const marks = useMemo(() => (p.record && variant ? recordTags(events, variant) : null), [p.record, variant, events]);
+  // The milestones of the one route of the device the run passed (card 19.50): «веха N» and «Вехи: N из M».
+  const route = useMemo(() => (!p.record && variant ? routeMarks(events, variant) : null), [p.record, variant, events]);
   const rows = useMemo(() => {
     const base = withContextRows(events, protocolRows(events, view), view);
     // A recording marks what becomes a milestone and what is only a step; a refusal and a miss keep their own marks.
-    const marked = marks ? base.map((r, i): RunRow => (marks.has(i) ? { ...r, tag: marks.get(i) } : r)) : base;
+    const tags = marks ?? route?.tags ?? null;
+    const marked = tags ? base.map((r, i): RunRow => (tags.has(i) ? { ...r, tag: tags.get(i) } : r)) : base;
     // The attributes a line wrote follow its row (card 17.22): they are not in the protocol, a replay finds them.
     return withWriteRows<RunRow>(marked, attributeWrites(events, view, start === "scene" ? p.scene : undefined), view);
-  }, [events, view, marks, start, p.scene]);
+  }, [events, view, marks, route, start, p.scene]);
   const recorded = marks ? [...marks.values()].filter((m) => m.tone === "accent").length : 0;
   const actions = events.filter(isRunAction).length;
   const misses = events.filter((e) => e.type === "miss").length;
@@ -231,6 +237,8 @@ export function RunLayer(p: RunLayerProps) {
               scenario={view}
               facts={facts}
               optimum={p.optimum}
+              drafts={p.drafts}
+              milestones={route}
               onReplay={p.record ? undefined : () => {
                 const run = result;
                 void readMemoryTrace(run.startedAt, trace.current.chunks()).then((read) => setReplay({ trace: read }));

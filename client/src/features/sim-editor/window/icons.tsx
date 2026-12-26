@@ -17,11 +17,14 @@ import {
   ListOrdered, Focus, Flag, FlaskConical, PanelTop, Info, Map as MapIcon, ArrowRightLeft, LogIn, LogOut, Funnel, Search,
   SquareTerminal, Database, Terminal, Workflow, Layers2, KeyRound, PenLine, Eraser, Text as TextIcon, CornerDownLeft, SquarePlus,
   Braces, Brackets, Highlighter, OctagonX, Moon, Sun, SunMoon, ScanEye,
-  ArrowDownUp, ArrowLeftRight, ArrowUpToLine, ArrowLeftToLine, UnfoldVertical, UnfoldHorizontal,
+  ArrowDownUp, ArrowLeftRight, ArrowUpToLine, ArrowLeftToLine, UnfoldVertical, UnfoldHorizontal, Film, PanelLeftOpen,
+  ArrowUpDown, ZoomIn, Mouse, Timer, CirclePause, RotateCw, Columns2, Maximize2,
   type LucideProps,
 } from "lucide-react";
 
 const ICONS: Record<string, ComponentType<LucideProps>> = {
+  "arrow-up-down": ArrowUpDown, "zoom-in": ZoomIn, mouse: Mouse, timer: Timer, "circle-pause": CirclePause,
+  "rotate-cw": RotateCw, "columns-2": Columns2,
   moon: Moon, sun: Sun, "sun-moon": SunMoon, "scan-eye": ScanEye,
   "grip-vertical": GripVertical, "user-pen": UserPen, "align-start-vertical": AlignStartVertical,
   "align-center-vertical": AlignCenterVertical, "align-end-vertical": AlignEndVertical, "align-start-horizontal": AlignStartHorizontal,
@@ -49,6 +52,7 @@ const ICONS: Record<string, ComponentType<LucideProps>> = {
   "layers-2": Layers2, "key-round": KeyRound, "pen-line": PenLine, eraser: Eraser, text: TextIcon, "corner-down-left": CornerDownLeft,
   "square-plus": SquarePlus, "arrow-down-up": ArrowDownUp, "arrow-left-right": ArrowLeftRight, "arrow-up-to-line": ArrowUpToLine,
   "arrow-left-to-line": ArrowLeftToLine, "unfold-vertical": UnfoldVertical, "unfold-horizontal": UnfoldHorizontal,
+  film: Film, "panel-left-open": PanelLeftOpen, "maximize-2": Maximize2,
 };
 
 /**

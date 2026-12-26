@@ -12,9 +12,11 @@
  *
  * The protocol of a recording marks its rows by the same rule (finding 8 of the Э8 acceptance, card 11.6): «веха N» on
  * the row that becomes the N-th milestone, «шаг» on the opening and closing of a menu and on a field value typed again
- * later.
+ * later. An ordinary run of a device with one route marks the rows of the milestones of that route it passed, in the
+ * order of the route (card 19.50).
  */
 import type { Scenario, SimEvent, Variant } from "@shared/sim/contract";
+import { sameOn } from "@shared/sim/routes";
 import type { ValidationIssue } from "@shared/sim/validate";
 import type { RecordedStep } from "../document/route-edit";
 
@@ -118,4 +120,37 @@ export function recordTags(events: readonly SimEvent[], v: Variant): Map<number,
   });
   indexedSteps(events, v).forEach((st, n) => tags.set(st.index, { text: `веха ${n + 1}`, tone: "accent" }));
   return tags;
+}
+
+/** The milestones of a route a run passed (card 19.50): «веха N» by event, how many of how many, all in order. */
+export interface RouteMarks {
+  tags: Map<number, RecordTag>;
+  passed: number;
+  total: number;
+}
+
+/**
+ * The milestones of the one route of a scenario a run passed, in the order of the route (card 19.50, the run of a draft
+ * made of a recording): each accepted step of the run that is the next milestone gets «веха N». A step that matches no
+ * next milestone passes none; the milestones are walked in order, as «Записанный проход» lays them.
+ *
+ * @param events - The protocol of the run.
+ * @param v - The device played.
+ * @returns The marks, or null when the device has not exactly one route.
+ */
+export function routeMarks(events: readonly SimEvent[], v: Variant): RouteMarks | null {
+  const routes = v.routes ?? [];
+  if (routes.length !== 1) return null;
+  const ms = routes[0].milestones;
+  const tags = new Map<number, RecordTag>();
+  let next = 0;
+  for (const st of indexedSteps(events, v)) {
+    const m = ms[next];
+    if (!m) break;
+    if ((m.scene === undefined || m.scene === st.scene) && sameOn(m.on, st.on)) {
+      next += 1;
+      tags.set(st.index, { text: `веха ${next}`, tone: "accent" });
+    }
+  }
+  return { tags, passed: next, total: ms.length };
 }

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Skillum Recorder
+Name[ru]=Рекордер прохода Skillum
+Comment=Record a pass through an information system for a Skillum scenario
+Comment[ru]=Записать проход задания в окне информационной системы
+Exec=sh -c "f=\\"\\$(dirname \\"\\$1\\")/recorder.pyz\\"; if [ -f \\"\\$f\\" ]; then exec python3 \\"\\$f\\" --shortcut \\"\\$1\\"; fi; kdialog --title \\"Рекордер Skill'Ум\\" --sorry 'Не найден файл recorder.pyz, который запускает этот ярлык. Положите ярлык и recorder.pyz в одну папку и откройте ярлык оттуда: после первого запуска ярлык помнит папку, и его можно копировать куда угодно.'" sh %k
+Icon=camera-photo
+Terminal=false
+Categories=Utility;

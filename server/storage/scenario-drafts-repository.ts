@@ -61,6 +61,7 @@ export class ScenarioDraftsRepository {
    * @param baseRevision ревизия, от которой автор правил; 0 — от опубликованной версии
    * @param userId кто сохраняет
    * @param at когда — время ставит приложение, а не база: сервер БД может жить в другом поясе
+   * @param marks пометки заготовок импорта при черновике (И2, Р12); `undefined` — оставить прежние
    * @returns новая строка с ревизией `baseRevision + 1` либо конфликт с последним сохранением
    */
   async saveScenarioDraft(
@@ -69,6 +70,7 @@ export class ScenarioDraftsRepository {
     baseRevision: number,
     userId: string,
     at: Date,
+    marks?: unknown,
   ): Promise<ScenarioDraftSave> {
     const values = {
       scenario,
@@ -78,6 +80,8 @@ export class ScenarioDraftsRepository {
       autosave: null,
       autosaveBy: null,
       autosaveAt: null,
+      autosaveMarks: null,
+      ...(marks === undefined ? {} : { importMarks: marks }),
     };
     const [updated] = await db
       .update(scenarioDrafts)
@@ -108,14 +112,26 @@ export class ScenarioDraftsRepository {
    * @param autosave несохранённые правки
    * @param userId чьи
    * @param at когда
+   * @param marks пометки заготовок импорта при автокопии (И2, Р12); `undefined` — их нет
    */
-  async writeScenarioAutosave(questionId: string, autosave: unknown, userId: string, at: Date): Promise<ScenarioDraft> {
+  async writeScenarioAutosave(
+    questionId: string,
+    autosave: unknown,
+    userId: string,
+    at: Date,
+    marks?: unknown,
+  ): Promise<ScenarioDraft> {
     const [row] = await db
       .insert(scenarioDrafts)
-      .values({ questionId, autosave, autosaveBy: userId, autosaveAt: at })
+      .values({ questionId, autosave, autosaveBy: userId, autosaveAt: at, autosaveMarks: marks ?? null })
       .onConflictDoUpdate({
         target: scenarioDrafts.questionId,
-        set: { autosave: sql`excluded.autosave`, autosaveBy: sql`excluded.autosave_by`, autosaveAt: sql`excluded.autosave_at` },
+        set: {
+          autosave: sql`excluded.autosave`,
+          autosaveBy: sql`excluded.autosave_by`,
+          autosaveAt: sql`excluded.autosave_at`,
+          autosaveMarks: sql`excluded.autosave_marks`,
+        },
       })
       .returning();
     return row;
@@ -131,7 +147,7 @@ export class ScenarioDraftsRepository {
     await db.transaction(async (tx) => {
       await tx
         .update(scenarioDrafts)
-        .set({ autosave: null, autosaveBy: null, autosaveAt: null })
+        .set({ autosave: null, autosaveBy: null, autosaveAt: null, autosaveMarks: null })
         .where(eq(scenarioDrafts.questionId, questionId));
       await tx
         .delete(scenarioDrafts)

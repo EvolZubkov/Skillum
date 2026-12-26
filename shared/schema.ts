@@ -3639,6 +3639,13 @@ export const scenarioDrafts = pgTable("scenario_drafts", {
   autosave: jsonb("autosave"),
   autosaveBy: varchar("autosave_by", { length: 36 }),
   autosaveAt: timestamp("autosave_at"),
+  /**
+   * Пометки заготовок импорта записи прохода при сохранённом черновике (план импорта, И2, Р12): что автору ещё
+   * проверить. NULL — пометок нет. Публикация удаляет строку, а с ней и пометки.
+   */
+  importMarks: jsonb("import_marks"),
+  /** Пометки при автокопии; NULL — их нет. */
+  autosaveMarks: jsonb("autosave_marks"),
 });
 
 /** Черновик сценария, как его отдаёт база. */

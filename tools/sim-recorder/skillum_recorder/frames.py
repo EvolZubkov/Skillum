@@ -68,6 +68,8 @@ class Frame:
         windows: Family windows visible in the frame.
         overflow: A family window extends beyond the frame.
         obscured: Rectangles of foreign windows lying over the frame.
+        title: Title of the target window when the frame was taken; ``None`` when the
+            target is a region or the whole screen, or the platform does not tell it.
     """
 
     t: int
@@ -78,6 +80,7 @@ class Frame:
     windows: List[FamilyWindow] = field(default_factory=list)
     overflow: bool = False
     obscured: List[Rect] = field(default_factory=list)
+    title: Optional[str] = None
 
     def same_image(self, other: Optional["Frame"]) -> bool:
         """Tell whether another frame has exactly the same pixels and size.

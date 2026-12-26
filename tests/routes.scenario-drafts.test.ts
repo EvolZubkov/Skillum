@@ -117,7 +117,10 @@ describe("GET черновика", () => {
   it("черновика нет — опубликованная версия, ревизия 0", async () => {
     const res = await as("get", "/api/questions/q1/scenario-draft");
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ scenario: published, revision: 0, published: true, savedBy: null, savedAt: null, everPublished: true, publishedAt: null, task: question.prompt, publishedScenario: published, autosave: null });
+    expect(res.body).toEqual({
+      scenario: published, revision: 0, published: true, savedBy: null, savedAt: null, everPublished: true,
+      publishedAt: null, task: question.prompt, publishedScenario: published, importMarks: [], autosave: null,
+    });
   });
 
   it("время публикации — из вопроса", async () => {
@@ -130,9 +133,24 @@ describe("GET черновика", () => {
     const res = await as("get", "/api/questions/q1/scenario-draft");
     expect(res.body).toMatchObject({
       revision: 3, published: false, savedBy: { id: "author2", name: "Другой" }, savedAt: T1.toISOString(),
-      autosave: { scenario: { x: 1 }, by: { id: "author1", name: "Автор" }, at: T1.toISOString() },
+      autosave: { scenario: { x: 1 }, by: { id: "author1", name: "Автор" }, at: T1.toISOString(), importMarks: [] },
     });
     expect(res.body.scenario.meta.title).toBe(scenario.meta.title);
+  });
+
+  it("пометки заготовок импорта — при черновике и при автокопии", async () => {
+    const mark = { kind: "zone", device: "d1", scene: "s1", zone: "z1", pin: "{}" };
+    storageMock.getScenarioDraft.mockResolvedValue(draftRow({
+      importMarks: [mark], autosave: { x: 1 }, autosaveAt: T1, autosaveMarks: [{ ...mark, zone: "z2" }],
+    }));
+    const res = await as("get", "/api/questions/q1/scenario-draft");
+    expect(res.body.importMarks).toEqual([mark]);
+    expect(res.body.autosave.importMarks).toEqual([{ ...mark, zone: "z2" }]);
+  });
+
+  it("пометки без сохранённого черновика не отдаются", async () => {
+    storageMock.getScenarioDraft.mockResolvedValue(draftRow({ scenario: null, revision: 0, importMarks: [{ a: 1 }] }));
+    expect((await as("get", "/api/questions/q1/scenario-draft")).body.importMarks).toEqual([]);
   });
 });
 
@@ -144,7 +162,30 @@ describe("PUT черновика", () => {
     expect(res.status).toBe(200);
     expect(res.body.revision).toBe(1);
     expect(res.body.errors.length).toBeGreaterThan(0);
-    expect(storageMock.saveScenarioDraft).toHaveBeenCalledWith("q1", broken, 0, "author1", expect.any(Date));
+    expect(storageMock.saveScenarioDraft)
+      .toHaveBeenCalledWith("q1", broken, 0, "author1", expect.any(Date), undefined);
+  });
+
+  it("пометки едут с сохранением; пустой список — пометок нет", async () => {
+    storageMock.saveScenarioDraft.mockResolvedValue({ ok: true, draft: draftRow({ revision: 1 }) });
+    const marks = [{ kind: "zone", zone: "z1" }];
+    const put = (body: unknown) => as("put", "/api/questions/q1/scenario-draft").send(body as object);
+    const last = () => storageMock.saveScenarioDraft.mock.calls.at(-1);
+    await put({ scenario, revision: 0, marks });
+    expect(last()).toEqual(["q1", scenario, 0, "author1", expect.any(Date), marks]);
+    await put({ scenario, revision: 0, marks: [] });
+    expect(last()).toEqual(["q1", scenario, 0, "author1", expect.any(Date), null]);
+  });
+
+  it("422 — пометки не список объектов или слишком велики", async () => {
+    const put = (marks: unknown) =>
+      as("put", "/api/questions/q1/scenario-draft").send({ scenario, revision: 0, marks });
+    expect((await put({ a: 1 })).status).toBe(422);
+    expect((await put([1])).status).toBe(422);
+    expect((await put([[]])).status).toBe(422);
+    expect((await put(Array.from({ length: 5001 }, () => ({})))).status).toBe(422);
+    expect((await put([{ pin: "x".repeat(1_000_001) }])).status).toBe(422);
+    expect(storageMock.saveScenarioDraft).not.toHaveBeenCalled();
   });
 
   it("409 — чужое сохранение: кто и когда", async () => {
@@ -209,7 +250,19 @@ describe("возврат и автокопия", () => {
     const res = await as("put", "/api/questions/q1/scenario-draft/autosave").send({ scenario });
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ at: T1.toISOString() });
+    expect(storageMock.writeScenarioAutosave.mock.calls.at(-1))
+      .toEqual(["q1", scenario, "author1", expect.any(Date), undefined]);
     expect((await as("put", "/api/questions/q1/scenario-draft/autosave").send({})).status).toBe(422);
+  });
+
+  it("PUT автокопии несёт пометки", async () => {
+    storageMock.writeScenarioAutosave.mockResolvedValue(draftRow({ autosave: scenario, autosaveAt: T1 }));
+    const marks = [{ kind: "pause", scene: "s1" }];
+    const put = (body: object) => as("put", "/api/questions/q1/scenario-draft/autosave").send(body);
+    await put({ scenario, marks });
+    expect(storageMock.writeScenarioAutosave.mock.calls.at(-1))
+      .toEqual(["q1", scenario, "author1", expect.any(Date), marks]);
+    expect((await put({ scenario, marks: 5 })).status).toBe(422);
   });
 
   it("DELETE автокопии — 204", async () => {

@@ -286,7 +286,9 @@ CREATE TABLE "scenario_drafts" (
 	"saved_at" timestamp,
 	"autosave" jsonb,
 	"autosave_by" varchar(36),
-	"autosave_at" timestamp
+	"autosave_at" timestamp,
+	"import_marks" jsonb,
+	"autosave_marks" jsonb
 );
 
 CREATE TABLE "scorm_answers" (

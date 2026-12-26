@@ -15,6 +15,10 @@
  * edit with a `merge` key equal to the key of the edit just before replaces it instead of adding another (plan Э4,
  * task 2). The kind of a field changes through its own action: what the former kind had goes to `kindStash`, which
  * lives as long as the window (decision 95).
+ *
+ * Recording import, stage И2, task Р12: the draft marks of an import (`../recording/marks`) live beside the history,
+ * not in it — a mark pins the object it is about, so undoing an edit wakes it without the history knowing. A change of
+ * the marks («Границы верны» and the like) is an unsaved edit too: the window compares them with the saved ones.
  */
 import type { Scenario } from "@shared/sim/contract";
 import { findTransition } from "@shared/sim/transitions";
@@ -23,6 +27,7 @@ import { allSceneIds, maxSerial } from "./ids";
 import { commandAt, modeTargets, scopeCommands } from "./consoles";
 import { changeFieldKind, type FieldKind, type KindStash } from "./fields";
 import type { ObjectClipboard } from "./objects";
+import type { ImportMark } from "../recording/marks";
 import { sameSelection, type Selection } from "./selection";
 
 /** The window state. */
@@ -45,6 +50,10 @@ export interface EditorState {
   mergeKey: string | null;
   /** What the fields had in the kinds they left during the session (decision 95). */
   kindStash: KindStash;
+  /** The draft marks of imports (plan И2, task Р12). */
+  marks: ImportMark[];
+  /** The marks as last saved or loaded. */
+  marksBaseline: ImportMark[];
 }
 
 /** What the window can do to its state. */
@@ -71,20 +80,26 @@ export type EditorAction =
   | { type: "preview"; run: (s: Scenario) => Scenario | null }
   /** The drag was cancelled (Esc): back to the present document. */
   | { type: "endPreview" }
-  /** The document was saved as the draft: it becomes the baseline. */
-  | { type: "saved"; scenario: Scenario }
+  /** The document was saved as the draft: it becomes the baseline; `marks` — the marks saved with it. */
+  | { type: "saved"; scenario: Scenario; marks?: ImportMark[] }
   /** A document read from the server: the history starts over. */
-  | { type: "load"; scenario: Scenario };
+  | { type: "load"; scenario: Scenario; marks?: ImportMark[] }
+  /**
+   * The draft marks of imports change: an import adds some, a confirmation takes one away (plan И2); `saved` — they are
+   * what the server now holds (the saved version loaded, the published one returned, the draft published).
+   */
+  | { type: "marks"; marks: ImportMark[]; saved?: boolean };
 
 /**
  * The state of a window that has just opened a document.
  *
  * @param scenario - The document.
  * @param opts - `saved: false` — the document was never saved (a new scenario, card 2.1): it opens
- *   with unsaved edits, so the baseline is a copy that the present never is.
+ *   with unsaved edits, so the baseline is a copy that the present never is; `marks` — the draft marks read with it.
  * @returns The state.
  */
-export function initEditorState(scenario: Scenario, opts: { saved?: boolean } = {}): EditorState {
+export function initEditorState(scenario: Scenario, opts: { saved?: boolean; marks?: ImportMark[] } = {}): EditorState {
+  const marks = opts.marks ?? [];
   return {
     history: createHistory(scenario),
     baseline: opts.saved === false ? { ...scenario } : scenario,
@@ -96,6 +111,8 @@ export function initEditorState(scenario: Scenario, opts: { saved?: boolean } = 
     preview: null,
     mergeKey: null,
     kindStash: {},
+    marks,
+    marksBaseline: marks,
   };
 }
 
@@ -103,10 +120,10 @@ export function initEditorState(scenario: Scenario, opts: { saved?: boolean } = 
  * Whether the document has edits not saved as the draft.
  *
  * @param st - The state.
- * @returns `true` while the present document is not the baseline.
+ * @returns `true` while the present document is not the baseline, or the marks are not the saved ones.
  */
 export function isDirty(st: EditorState): boolean {
-  return st.history.present !== st.baseline;
+  return st.history.present !== st.baseline || st.marks !== st.marksBaseline;
 }
 
 /**
@@ -363,10 +380,13 @@ function reduce(st: EditorState, a: EditorAction): EditorState {
     case "endPreview":
       return st.preview ? { ...st, preview: null } : st;
     case "saved":
-      return { ...st, baseline: a.scenario };
+      return { ...st, baseline: a.scenario, marksBaseline: a.marks ?? st.marks };
+    case "marks":
+      if (a.saved) return { ...st, marks: a.marks, marksBaseline: a.marks };
+      return a.marks === st.marks ? st : { ...st, marks: a.marks };
     case "load":
       return {
-        ...initEditorState(a.scenario),
+        ...initEditorState(a.scenario, { marks: a.marks }),
         sceneSerial: Math.max(st.sceneSerial, maxSerial(allSceneIds(a.scenario), "scene-")),
         clipboard: st.clipboard,
         kindStash: st.kindStash,

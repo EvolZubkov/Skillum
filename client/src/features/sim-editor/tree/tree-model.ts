@@ -93,6 +93,8 @@ export interface TreeItem {
   iconColor?: string;
   /** A warning mark with this tip: a screenshot of another size (card 9.6). */
   warn?: string;
+  /** The sign «Заготовка из записи»: an object an import left for the author to check (card 19.49). */
+  draft?: boolean;
   /** The row can be dragged: a scene to another place, a device to another priority (cards 3.5, 9.2). */
   drag?: boolean;
   /** A field place the participant edits: the `user-pen` mark (card 3.15). */
@@ -558,6 +560,23 @@ export function buildTree(s: Scenario): TreeItem {
 
   const root: Selection = { kind: "scenario" };
   return { key: selectionKey(root), sel: root, label: s.meta.title || "Сценарий", icon: "clipboard-list", children: kids };
+}
+
+/**
+ * The tree with the sign «Заготовка из записи» on the rows of the given keys (plan of the recording import, task Р12).
+ *
+ * @param root - The tree.
+ * @param keys - The selection keys of the marked rows (`../recording/marks`, `draftKeys`).
+ * @returns The same tree when nothing is marked, else a copy with `draft` on those rows.
+ */
+export function markDrafts(root: TreeItem, keys: ReadonlySet<string>): TreeItem {
+  if (!keys.size) return root;
+  const walk = (it: TreeItem): TreeItem => {
+    const children = it.children?.map(walk);
+    const draft = !it.placeholder && keys.has(it.key);
+    return draft || children ? { ...it, ...(children ? { children } : {}), ...(draft ? { draft: true } : {}) } : it;
+  };
+  return walk(root);
 }
 
 /**

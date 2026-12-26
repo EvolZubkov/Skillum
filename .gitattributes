@@ -11,3 +11,7 @@ Dockerfile text eol=lf
 # Same reason: these vhost templates are shipped to the Linux host and written
 # into /etc/nginx by deploy.sh, so they must not pick up CRLF on a Windows checkout.
 docker/templates/nginx-site-*.conf text eol=lf
+
+# Recorder release files are served byte for byte and checked against manifest.json digests:
+# a CRLF checkout would change the launcher and the manifest and break their SHA-256.
+server/assets/sim-recorder/** -text
