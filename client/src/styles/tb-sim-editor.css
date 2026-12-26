@@ -102,14 +102,14 @@
 .tb-simed-scroll__tile { display: block; pointer-events: none; }
 /* The panorama beyond the frame of the selected element: pale, with a dashed outline of its full extent (card 18.2). */
 .tb-simed-scroll__ghost { opacity: .3; pointer-events: none; outline: 2px dashed var(--ou-fg-muted); }
-.tb-simed-scroll__bar { position: absolute; z-index: 1; background: #eef0f3; cursor: pointer; }
+.tb-simed-scroll__bar { position: absolute; z-index: 1; background: var(--ou-neutral-100); cursor: pointer; }
 .tb-simed-scroll__bar--y { right: 0; top: 0; height: 100%; }
 .tb-simed-scroll__bar--x { left: 0; bottom: 0; width: 100%; }
 .tb-simed-scroll__bar.is-static { pointer-events: none; }
-.tb-simed-scroll__thumb { position: absolute; border-radius: 999px; background: #a3aab5; }
+.tb-simed-scroll__thumb { position: absolute; border-radius: 999px; background: var(--ou-neutral-300); }
 .tb-simed-scroll__bar--y .tb-simed-scroll__thumb { left: 20%; width: 60%; }
 .tb-simed-scroll__bar--x .tb-simed-scroll__thumb { top: 20%; height: 60%; }
-.tb-simed-scroll__thumb:hover { background: #5b6270; }
+.tb-simed-scroll__thumb:hover { background: var(--ou-neutral-500); }
 .tb-simed-clip { overflow: hidden; pointer-events: none; }
 .tb-simed-clip > * { position: absolute; box-sizing: border-box; }
 .tb-simed-tileseam { border-top: 2px dashed var(--ou-info-default); pointer-events: none; }

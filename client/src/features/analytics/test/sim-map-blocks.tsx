@@ -55,7 +55,7 @@ export function HeatLayer({ grid }: { grid: HeatGridView }) {
     canvas.width = grid.cols * HEAT_PX;
     canvas.height = grid.rows * HEAT_PX;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    const color = getComputedStyle(canvas).getPropertyValue("--ou-accent-default").trim() || "#6b4eff";
+    const color = getComputedStyle(canvas).getPropertyValue("--ou-accent-default").trim() || getComputedStyle(canvas).color;
     // On a strongly reduced picture (the panorama strip) a spot of a few cells would be a pixel: not smaller than
     // HEAT_SPOT_MIN_PX on the screen.
     const shown = canvas.getBoundingClientRect().width;

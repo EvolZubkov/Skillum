@@ -123,6 +123,8 @@ vi.mock("../server/services/template-render", () => ({
   // declaration, so the route reads the manifest's contentTemplates too.
   readManifestContentTemplates: () => contentTemplatesMock(),
   readVariantLayouts: () => ({}),
+  // The question screen also reads the scenario player chrome of the template (step P4v).
+  readSimChrome: () => ({}),
 }));
 vi.mock("../server/services/template-dir", () => ({
   resolveTemplateDir: tplDirMock,
