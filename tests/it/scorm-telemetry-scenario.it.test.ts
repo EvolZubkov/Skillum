@@ -97,6 +97,18 @@ describe("telemetry of a scenario passage on the real schema", () => {
     expect(row.finished_at).not.toBeNull();
   });
 
+  it.each([
+    [69.6, 69.6],
+    [100 / 3, 100 / 3],
+    [100, 100],
+    ["86.4", 86.4],
+    [undefined, 0],
+    ["abc", 0],
+  ])("stores the percent %s of a passage as %s", async (percent, stored) => {
+    expect((await send("finish", { attemptNumber: 1, percent, passed: false })).status).toBe(200);
+    expect(await rows("SELECT result_percent FROM scorm_attempts")).toEqual([{ result_percent: stored }]);
+  });
+
   it("stores a correct answer as correct", async () => {
     expect((await send("answer", answer())).status).toBe(200);
     expect(await rows("SELECT result, is_correct FROM scorm_answers")).toEqual([{ result: "correct", is_correct: true }]);

@@ -147,6 +147,23 @@ describe("loadObservations with an attempt rule", () => {
     expect(await idsOf({ attempts: "best" }, ALL_TESTS)).toEqual([best]);
   });
 
+  it("«best» tells apart telemetry passages that round to one whole percent", async () => {
+    await lms({ origin: "telemetry", participantKey: "p1", resultPercent: 86.6, startedAt: at(1) });
+    const best = await lms({ origin: "telemetry", participantKey: "p1", resultPercent: 87.4, startedAt: at(2) });
+
+    expect(await idsOf({ attempts: "best" }, ALL_TESTS)).toEqual([best]);
+  });
+
+  it("sorts fractional percents of both sources by one scale", async () => {
+    const low = await lms({ origin: "telemetry", resultPercent: 9.6 });
+    const mid = await lms({ origin: "telemetry", resultPercent: 69.6 });
+    const web698 = await web(anna, 1, 69.8);
+    const high = await lms({ origin: "telemetry", resultPercent: 70.2 });
+
+    const page = await loadObservations({ sort: "result", dir: "asc" }, ALL_TESTS);
+    expect(page.rows.map(row => [row.id, row.percent])).toEqual([[low, 9.6], [mid, 69.6], [web698, 69.8], [high, 70.2]]);
+  });
+
   it("«first» does not take a passage the export reported as a repeat", async () => {
     await lms({ participantKey: "p1", attemptNumber: 3 });
     const firstOfP2 = await lms({ participantKey: "p2", attemptNumber: 1 });

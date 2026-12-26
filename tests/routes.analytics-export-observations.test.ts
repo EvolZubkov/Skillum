@@ -177,3 +177,30 @@ describe("POST /api/export/excel — a scenario in words", () => {
     expect(firstRow("Статистика вопросов")).toMatchObject(words);
   });
 });
+
+describe("POST /api/export/excel — a fractional percent from telemetry", () => {
+  it("prints 69.6 on the sheet «Прохождения», not the threshold", async () => {
+    storageMock.getAllAttempts.mockResolvedValue([]);
+    storageMock.getAllScormAttempts.mockResolvedValue([{
+      id: "lms-1", testId: "test1", packageId: null, origin: "telemetry",
+      userId: null, participantKey: null, groupId: null, lmsUserName: "Иванов Пётр",
+      startedAt: new Date("2026-12-26T09:00:00Z"), finishedAt: new Date("2026-12-26T09:01:00Z"),
+      resultPercent: 69.6, resultPassed: false, maxPoints: 10, totalPoints: 6.96,
+    }]);
+
+    const res = await request(makeApp())
+      .post("/api/export/excel").set("x-test-user", "author1").send({ testIds: ["test1"] })
+      .buffer(true)
+      .parse((response, callback) => {
+        const chunks: Buffer[] = [];
+        response.on("data", (chunk: Buffer) => chunks.push(Buffer.from(chunk)));
+        response.on("end", () => callback(null, Buffer.concat(chunks)));
+      });
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(res.body as never);
+    const row = (workbook.getWorksheet("Прохождения")!.getRow(2).values as unknown[]).map(String);
+    expect(row).toContain("69.6");
+    expect(row).toContain("6.96");
+    expect(row).toContain("Не сдан");
+  });
+});

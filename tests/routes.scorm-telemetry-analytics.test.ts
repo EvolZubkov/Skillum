@@ -505,6 +505,19 @@ describe("Analytics — SCORM routes", () => {
     expect(res.body[0].source).toBe("lms");
   });
 
+  it("gives the fractional percent of a passage as stored, in the list and in the details", async () => {
+    const attempt = { ...finishedScormAttempt, resultPercent: 69.6, resultPassed: false, totalPoints: 6.96 };
+    storageMock.getAllScormAttempts.mockResolvedValue([attempt]);
+    storageMock.getScormPackages.mockResolvedValue([dbPkg]);
+    storageMock.getScormAttempt.mockResolvedValue(attempt);
+    storageMock.getScormPackage.mockResolvedValue(dbPkg);
+    storageMock.getScormAnswersByAttempt.mockResolvedValue([]);
+    const list = await asAuthor(request(app).get("/api/analytics/scorm-attempts"));
+    const details = await asAuthor(request(app).get("/api/analytics/scorm-attempts/satmp1"));
+    expect(list.body[0].resultPercent).toBe(69.6);
+    expect(details.body).toMatchObject({ overallPercent: 69.6, earnedPoints: 6.96, passed: false });
+  });
+
   it("GET /scorm-attempts — returns 401 when not authenticated", async () => {
     const res = await request(app).get("/api/analytics/scorm-attempts");
     expect(res.status).toBe(401);

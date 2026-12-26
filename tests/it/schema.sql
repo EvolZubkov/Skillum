@@ -342,7 +342,7 @@ CREATE TABLE "scorm_attempts" (
 	"started_at" timestamp NOT NULL,
 	"finished_at" timestamp,
 	"last_activity_at" timestamp NOT NULL,
-	"result_percent" integer,
+	"result_percent" double precision,
 	"result_passed" boolean,
 	"total_points" double precision,
 	"max_points" double precision,

@@ -462,7 +462,8 @@ router.post("/scorm-telemetry/finish", async (req: Request, res: Response) => {
     await storage.updateScormAttempt(attempt.id, {
       finishedAt: new Date(),
       lastActivityAt: new Date(),
-      resultPercent: Math.round(data?.percent || 0),
+      // As sent, never rounded: the author must see the percent the participant saw. Not a number is a zero.
+      resultPercent: Number.isFinite(Number(data?.percent)) ? Number(data?.percent) : 0,
       resultPassed: !!data?.passed,
       totalPoints: data?.earnedPoints || 0,
       maxPoints: data?.possiblePoints || 0,

@@ -2770,7 +2770,8 @@ export const scormAttempts = pgTable("scorm_attempts", {
   lastActivityAt: timestamp("last_activity_at").notNull(),
   
   // Результаты
-  resultPercent: integer("result_percent"),
+  /** Fractional since migration `0079`: rounded to a whole, 69.6 read as «70%, not passed» at a threshold of 70. */
+  resultPercent: doublePrecision("result_percent"),
   resultPassed: boolean("result_passed"),
   /**
    * Fractional since migration `0078`, like the points of an answer (`0064`): a partial answer or a scenario run with

@@ -554,6 +554,13 @@
       "when": 1798303704249,
       "tag": "0078_scorm_scenario_telemetry",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1798310362778,
+      "tag": "0079_telemetry_fractional_percent",
+      "breakpoints": true
     }
   ]
 }
