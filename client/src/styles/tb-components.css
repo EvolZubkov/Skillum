@@ -3698,3 +3698,8 @@
 .tb-simreplay-step { position: absolute; z-index: 6; transform: translate(-100%, -50%); transform-origin: 100% 50%; }
 
 /* PRD-52 «Согласовано»: правила бейджа на точке карты вопросов лежат в features/tests/review/approval-marks.css (подключены @import в начале файла). */
+
+/* Стопка тостов не закрывает нижнюю панель экрана прохождения: `useToastClearance` (pages/learner)
+   публикует высоту панели в --tb-toast-clearance, и тост встаёт над ней, в том же углу. Вне экрана
+   прохождения переменной нет — стопка на своём обычном месте. */
+.ou-toast-stack { bottom: calc(var(--ou-space-5) + var(--tb-toast-clearance, 0px)); }

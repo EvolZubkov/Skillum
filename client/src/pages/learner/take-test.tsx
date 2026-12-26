@@ -69,6 +69,7 @@ import {
 } from "./use-section-timer";
 import { testClosesOnLeave } from "@shared/flow/section-budget";
 import { t } from "@/lib/i18n";
+import { useToastClearance } from "./use-toast-clearance";
 import { reportClientError } from "@/lib/report-error";
 import { useAuth } from "@/lib/auth";
 import type { Question, QuestionScoring, Attempt, Test } from "@shared/schema";
@@ -524,6 +525,8 @@ export default function TakeTestPage() {
   const [, navigate] = useLocation();
   const { push: toast } = useToast();
   const { user } = useAuth();
+  // Toasts of the attempt screen stand above the scene footer, never on «Принять» / «Далее».
+  useToastClearance();
   // A magic-link session (assignment invitation) has no test list to return to —
   // the guard in ProtectedRoute would just bounce a "/learner" navigation back to
   // /login. Every "back to the list" control in this page is scoped by this flag.
