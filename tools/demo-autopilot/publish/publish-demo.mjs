@@ -19,9 +19,10 @@
  * them as a participant; the application sends its usual assignment e-mail for it.
  *
  * Usage:
- * `node tools/demo-autopilot/publish/publish-demo.mjs --server <origin> [--tag <text>] [--assign-self] [--write]`, the login in `SKILLUM_EMAIL` and the
+ * `node tools/demo-autopilot/publish/publish-demo.mjs --server <origin> [--tag <text>] [--prefix <text>] [--assign-self] [--write]`, the login in `SKILLUM_EMAIL` and the
  * password in `SKILLUM_PASSWORD` (never on the command line, never in a file).
- * `--tag` appends a text to every topic and test name — for a trial run beside the real set.
+ * `--tag` appends a text to every topic and test name — for a trial run beside the real set; `--prefix` replaces
+ * «Demo day» at the head of the names (the illustrations of the author guide use «Учебный пример»).
  *
  * Exit code 1 on any refusal; the step that refused is named.
  */
@@ -45,17 +46,18 @@ const opt = (name) => {
 
 const server = (opt("--server") ?? "").replace(/\/+$/, "");
 const tag = opt("--tag") ? ` ${opt("--tag")}` : "";
+const prefix = opt("--prefix") ?? "Demo day";
 const write = args.includes("--write");
 const assignSelf = args.includes("--assign-self");
 
 /** Names and content of the set; `tag` keeps a trial set apart from the real one. */
-const SIM_TOPIC = `Demo day: симуляторы${tag}`;
-const DOC_TOPIC = `Demo day: делопроизводство${tag}`;
+const SIM_TOPIC = `${prefix}: симуляторы${tag}`;
+const DOC_TOPIC = `${prefix}: делопроизводство${tag}`;
 const SIM_PROMPT = "Зарегистрируйте входящее письмо";
 const SIM_ITEM_TITLE = "Регистрация входящего письма";
-const TEST_SCENARIO = `Demo day: симулятор${tag}`;
-const TEST_MIXED = `Demo day: тест со сценарием${tag}`;
-const TEST_ROUTER = `Demo day: маршрутизатор${tag}`;
+const TEST_SCENARIO = `${prefix}: симулятор${tag}`;
+const TEST_MIXED = `${prefix}: тест со сценарием${tag}`;
+const TEST_ROUTER = `${prefix}: маршрутизатор${tag}`;
 
 /**
  * The five ordinary questions of the «делопроизводство» topic. `data` / `correct` follow the stored
@@ -301,7 +303,7 @@ async function ensureSelfAssignment(testId) {
  * @returns {Promise<void>}
  */
 async function main() {
-  if (!server) fail("Нет --server. Usage: node publish-demo.mjs --server <origin> [--tag <text>] [--assign-self] [--write]");
+  if (!server) fail("Нет --server. Usage: node publish-demo.mjs --server <origin> [--tag <text>] [--prefix <text>] [--assign-self] [--write]");
   if (!fs.existsSync(ARCHIVE)) fail(`Нет архива ${ARCHIVE}`);
   await login();
   console.log(write ? "Режим: ЗАПИСЬ" : "Режим: пробный проход, ничего не пишется");

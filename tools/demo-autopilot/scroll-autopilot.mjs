@@ -18,7 +18,7 @@
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { choose, clickUntil, closeChecks, ctx, menu, page, publishStep, questionSteps, run, speak, step } from "./lib/runner.mjs";
+import { choose, clickUntil, closeChecks, ctx, menu, page, publishStep, guideWide, questionSteps, run, snap, speak, step } from "./lib/runner.mjs";
 import config from "./scroll.config.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -210,6 +210,7 @@ step({
     await p.beat(600);
     await pickFiles({ role: "button", text: "Добавить файлы", within: "[role=dialog]" }, config.frames);
     await p.waitFor((n) => document.querySelectorAll("[aria-label='Скриншоты серии'] [role=listitem]").length === n, [config.frames.length], { what: "кадров серии в списке" });
+    await snap("4-series", { mark: [{ role: "button", text: "Добавить файлы", within: "[role=dialog]" }, { role: "button", text: "Склеить", within: "[role=dialog]" }] });
     await p.beat(1200);
   },
 });
@@ -224,6 +225,7 @@ step({
     await p.find({ text: "Склейка панорамы", within: "[role=dialog]" });
     await p.find({ role: "button", text: "Создать элемент", within: "[role=dialog]", disabled: false }, 30000);
     await p.beat(2500);
+    await snap("4-stitch", { mark: [{ role: "button", text: "Создать элемент", within: "[role=dialog]" }] });
     await p.click({ role: "button", text: "Создать элемент", within: "[role=dialog]", disabled: false });
     await p.waitFor(() => !document.querySelector("[role=dialog]"), [], { timeout: 30000, what: "закрытия окна склейки" });
     await p.find({ sel: "[aria-label='Прокрутка']", within: PANEL }, 15000);
@@ -240,6 +242,7 @@ step({
     const v = await p.eval(() => document.querySelector(".tb-simed-right [aria-label='Прокрутка'] [aria-checked='true'], .tb-simed-right [aria-label='Прокрутка'] [aria-pressed='true']")?.textContent?.trim() ?? "");
     if (v && v !== "По вертикали") throw new Error(`прокрутка элемента — «${v}», а не «По вертикали»`);
     const f = await p.find({ text: "Рамка — окно прокрутки", within: PANEL });
+    await snap("4-element", { mark: [{ sel: "[aria-label='Прокрутка']", within: PANEL }] });
     await p.moveTo(f.cx, f.cy);
     await p.beat(1500);
   },
@@ -266,6 +269,7 @@ step({
     await p.press("Enter");
     await p.beat(400);
     await p.find({ text: "/Лежит в элементе/", within: PANEL });
+    await snap("4-zone", { mark: [{ text: "/Лежит в элементе/", within: PANEL }] });
     await p.beat(600);
   },
 });
@@ -335,6 +339,7 @@ step({
     const row = await p.find({ text: "/^Прокрутка \\(за экран/", within: PANEL });
     await p.moveTo(row.cx, row.cy);
     await p.beat(1500);
+    await snap("4-cost", { mark: [[row.x, row.y, row.w, row.h]] });
   },
 });
 
@@ -347,6 +352,7 @@ step({
     await closeChecks();
     await clickUntil({ role: "button", label: "Тестовый прогон", disabled: false }, { sel: ".tb-simed-run__player" });
     await p.beat(1500);
+    await guideWide(true);
     await speak("«Ищем «Северный ветер» глазами на первом экране — его нет. Кликаем по похожим строкам».");
     for (const f of config.misses) {
       const c = await playerPoint(f[0] + f[2] * 0.25, f[1] + f[3] / 2);
@@ -361,6 +367,7 @@ step({
       return false;
     })();
     if (!hinted) throw new Error(`нет подсказки «${config.hintWords}»`);
+    await snap("4-hint");
     await speak(`«Два промаха подряд — и плеер подсказывает: «${config.hintWords}». Он обводит рамку списка, потому что строка за прокруткой».`);
     await p.beat(1000);
     // The wheel goes a screen past the row: a person overshoots, then comes back by the keys.
@@ -376,6 +383,7 @@ step({
     await clickTargetRow();
     await p.find({ text: "Прогон завершён" }, 10000);
     await p.beat(1500);
+    await snap("4-run");
     await speak("«Карточка открыта, цель достигнута. В протоколе прокрутка — отдельное действие: куда, на сколько экранов, каким способом и по какой цене».");
   },
 });
@@ -384,7 +392,7 @@ step({
   id: "r.2", title: "К редактированию",
   does: "Закрыть прогон: «К редактированию».",
   say: ["«Возвращаемся в редактор: сценарий проверен прогоном, осталось опубликовать»."],
-  run: async () => { await page().click({ role: "button", text: "К редактированию" }); },
+  run: async () => { await page().click({ role: "button", text: "К редактированию" }); await guideWide(false); },
 });
 
 publishStep();

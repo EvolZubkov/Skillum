@@ -11,7 +11,7 @@
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { choose, clickUntil, closeChecks, menu, page, publishStep, questionSteps, run, speak, step } from "./lib/runner.mjs";
+import { choose, clickUntil, closeChecks, menu, page, publishStep, guideWide, GUIDE, questionSteps, run, snap, speak, step } from "./lib/runner.mjs";
 import config from "./demo.config.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -94,12 +94,16 @@ async function addReaction(r) {
     await choose(rxSelect(0), "Завершить прогон");
   }
   await p.beat(600);
+  if (r.shot) await snap(r.shot, { mark: [{ sel: ".tb-simed-rxpop" }] });
   await p.press("Escape");
   await p.beat(300);
 }
 
 /** Words for a reaction, for the console. */
 const rxWords = (r) => (r.kind === "goto" ? `«Перейти на сцену» › ${r.scene}` : r.kind === "operation" ? `«Отметить операцию» › «Новая операция…» › «${r.title}»` : "«Завершить прогон»");
+
+/** Whether the scene marks an operation: its two reactions are an illustration of the order they run in. */
+const r3 = (sc) => sc.reactions.some((r) => r.kind === "operation");
 
 /** Clicks the centre of the zone of a scene in the player. */
 async function clickZoneInPlayer(i) {
@@ -114,6 +118,7 @@ async function clickZoneInPlayer(i) {
 questionSteps({
   topic: config.topic,
   prompt: config.prompt,
+  guide: "1",
   say: ["«Сценарий — обычный вопрос в теме. Тема и есть банк сценариев: можно положить несколько сценариев на одну операцию, и тест выдаст участнику один из них»."],
 });
 
@@ -129,8 +134,25 @@ step({
     await p.beat(800);
     const close = await p.has({ label: "Закрыть отчёт" });
     if (close) await p.click({ label: "Закрыть отчёт" });
+    await snap("1-scenes", { mark: ["[role=tree][aria-label='Структура сценария']"].map((sel) => ({ sel })) });
   },
 });
+
+// The guide teaches to name the scenario first; the live demo leaves the name out for the sake of its time.
+if (GUIDE) {
+  step({
+    id: "2.2", title: "Название сценария",
+    does: "Корень дерева «Сценарий» › «Название».",
+    run: async () => {
+      const p = page();
+      await p.click({ sel: ".ou-tree__row[data-key='kind=scenario'] .ou-tree__label" });
+      await p.find({ sel: "input", label: "Название", within: ".tb-simed-right" });
+      await p.fill({ sel: "input", label: "Название", within: ".tb-simed-right" }, "Регистрация входящего письма");
+      await p.press("Tab");
+      await snap("1-title", { mark: [{ sel: ".ou-tree__row[data-key='kind=scenario']" }, { sel: "input", label: "Название", within: ".tb-simed-right" }] });
+    },
+  });
+}
 
 config.scenes.forEach((sc, i) => {
   step({
@@ -156,6 +178,7 @@ config.scenes.forEach((sc, i) => {
       await p.find({ text: "/› Зона$/" });
       await p.fill({ label: "Название" }, sc.zone.name);
       await p.press("Enter");
+      if (i === 0) await snap("1-zone", { mark: [{ label: "Прямоугольная зона (R)" }, [a.x, a.y, b.x - a.x, b.y - a.y], { label: "Название" }] });
     },
   });
   step({
@@ -171,7 +194,8 @@ config.scenes.forEach((sc, i) => {
       await p.clickAt(c.x, c.y, { button: "right" });
       await p.click({ role: "menuitem", text: "Реакции…", within: "[role=menu]" });
       await p.beat(500);
-      for (const r of sc.reactions) await addReaction(r);
+      for (const r of sc.reactions) await addReaction({ ...r, shot: i === 0 ? "1-reaction" : null });
+      if (r3(sc)) await snap("1-operation", { mark: [{ sel: ".tb-simed-right" }] });
     },
   });
 });
@@ -183,6 +207,7 @@ step({
   run: async () => {
     await selectScene(config.finalScene);
     await page().click({ role: "button", text: "Сделать финальной" });
+    await snap("1-final", { mark: [{ sel: ".tb-simed-right" }] });
   },
 });
 
@@ -199,6 +224,7 @@ step({
       .find((e) => /^Показывать выходы со сцены/.test(e.innerText.trim()))?.getAttribute("aria-checked") === "true");
     if (checked) { await p.press("Escape"); return; }
     await p.click({ role: "menuitem", text: "/^Показывать выходы со сцены/", within: "[role=menu]" });
+    await snap("1-exits");
   },
 });
 
@@ -214,6 +240,7 @@ step({
     await p.click({ sel: ".ou-tree__row[data-key='kind=goal'] .ou-tree__label" });
     await p.beat(400);
     await p.click({ label: "Добавить", within: ".ou-tree__row[data-key='kind=goal']" });
+    await snap("1-goal", { mark: [{ sel: ".ou-tree__row[data-key='kind=goal']" }, { sel: ".tb-simed-right" }] });
   },
 });
 
@@ -233,8 +260,12 @@ step({
     await menu("Сценарий", "Записать маршрут");
     await p.find({ text: "идёт запись" });
     await p.beat(800);
+    await guideWide(true);
     await speak("«Идёт запись. Проходим путь сами: каждый клик становится вехой маршрута».");
-    for (let i = 0; i < config.scenes.length; i += 1) await clickZoneInPlayer(i);
+    for (let i = 0; i < config.scenes.length; i += 1) {
+      if (i === 1) await snap("1-record", { mark: [{ role: "button", text: "Остановить запись" }] });
+      await clickZoneInPlayer(i);
+    }
   },
 });
 
@@ -245,6 +276,8 @@ step({
   run: async () => {
     await page().click({ role: "button", text: "Остановить запись" });
     await page().beat(1200);
+    await guideWide(false);
+    await snap("1-route");
   },
 });
 
@@ -258,6 +291,7 @@ step({
     // recording layer closes can be lost, so the click is repeated until the run opens.
     await clickUntil({ role: "button", label: "Тестовый прогон", disabled: false }, { sel: ".tb-simed-run__player" });
     await p.beat(1000);
+    await guideWide(true);
     for (let i = 0; i < config.scenes.length; i += 1) {
       if (i === config.miss.sceneIndex) {
         await speak("«Нарочно кликаем мимо кнопки — так ошибся бы участник».");
@@ -268,6 +302,7 @@ step({
       await clickZoneInPlayer(i);
     }
     await p.find({ text: "Прогон завершён" }, 10000);
+    await snap("1-run");
     await speak("«Прогон завершён. Справа итог: результат, эффективность и протокол, где промах стоит отдельной строкой».");
   },
 });
@@ -276,10 +311,10 @@ step({
   id: "2.6", title: "К редактированию",
   does: "Закрыть прогон: «К редактированию».",
   say: ["«Возвращаемся в редактор: сценарий проверен прогоном, осталось опубликовать»."],
-  run: async () => { await page().click({ role: "button", text: "К редактированию" }); },
+  run: async () => { await page().click({ role: "button", text: "К редактированию" }); await guideWide(false); },
 });
 
-publishStep();
+publishStep(undefined, "1-publish");
 
 await run({
   title: "Автопилот сборки симулятора",

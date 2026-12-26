@@ -13,7 +13,7 @@
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { choose, clickUntil, closeChecks, menu, page, publishStep, questionSteps, run, speak, step } from "./lib/runner.mjs";
+import { choose, clickUntil, closeChecks, menu, page, publishStep, guideWide, GUIDE, questionSteps, run, snap, speak, step } from "./lib/runner.mjs";
 import config from "./console.config.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -267,6 +267,7 @@ step({
     const caseOn = await p.eval((w) => [...document.querySelectorAll(`${w} label`)]
       .find((l) => /^Регистр имён различается/.test(l.innerText.trim()))?.querySelector("input")?.checked === true, PANEL);
     if (caseOn) await p.click({ sel: "label", text: "/^Регистр имён различается/", within: PANEL });
+    await snap("3-console", { mark: [{ sel: PANEL }] });
   },
 });
 
@@ -283,6 +284,12 @@ step({
     await fill("Y", String(y));
     await fill("Ш", String(w));
     await fill("В", String(h));
+    await snap("3-place");
+    if (GUIDE) {
+      await p.click({ sel: ".ou-tree__row[data-key='kind=scenario'] .ou-tree__label" });
+      await p.find({ sel: "input", label: "Название", within: PANEL });
+      await fill("Название", "Настройка интерфейса маршрутизатора");
+    }
   },
 });
 
@@ -299,6 +306,7 @@ step({
       await fill("Название", a.title);
       await fill("Идентификатор", a.id);
     }
+    await snap("3-attributes", { mark: [{ sel: ".ou-tree__row[data-key*='section=attributes']" }, { sel: PANEL }] });
   },
 });
 
@@ -317,6 +325,7 @@ step({
   say: ["«Аргумент команды сразу пишется в атрибут: что участник ввёл, то и стало настройкой маршрутизатора»."],
   run: async () => {
     for (const c of config.commands.filter((x) => ["interface", "ip"].includes(x.name))) await addCommand(c);
+    await snap("3-command", { mark: [{ sel: PANEL }] });
   },
 });
 
@@ -357,6 +366,7 @@ step({
     await p.beat(500);
     await p.click({ role: "button", label: "Вписать в окно", disabled: false });
     await p.beat(400);
+    await snap("3-modes");
   },
 });
 
@@ -378,6 +388,7 @@ step({
     await addReaction("Сменить режим", { within: POP, nth: 0 });
     await closePopover();
     await addPrint(config.password.wrong, { within: POP, nth: 1 });
+    await snap("3-password", { clip: { sel: ".ou-popover" } });
     await closePopover();
     await p.click({ label: "Убрать реакцию", within: PANEL, nth: 0 });
     await p.beat(400);
@@ -393,6 +404,7 @@ step({
       await link(t.from, t.to, t.command);
       if (t.print) await addPrint(t.print);
     }
+    await snap("3-graph");
   },
 });
 
@@ -409,6 +421,7 @@ step({
     await p.click({ role: "button", text: "да", within: POP });
     await closePopover();
     await addPrint(config.linkUp);
+    await snap("3-onspot", { mark: [{ sel: PANEL }] });
   },
 });
 
@@ -438,6 +451,7 @@ step({
       if (c.value === true) await p.click({ role: "button", text: "да", within: PANEL });
       else await ruleValue(c.value, PANEL);
     }
+    await snap("3-goal");
   },
 });
 
@@ -449,6 +463,7 @@ step({
     const p = page();
     await clickUntil({ role: "button", label: "Тестовый прогон", disabled: false }, { sel: ".tb-simed-run__player" });
     await p.beat(1000);
+    await guideWide(true);
     const f = await consoleField();
     await p.clickAt(f.x, f.y);
     const cues = {
@@ -464,8 +479,10 @@ step({
       await p.beat(300);
       await p.press("Enter");
       await p.beat(900);
+      if (line === "no shutdown") await snap("3-run-middle");
     }
     await p.find({ text: "Прогон завершён" }, 10000);
+    await snap("3-run");
     await speak("«Цель достигнута. В протоколе — каждая команда, опечатка и неверный пароль отдельными строками».");
   },
 });
@@ -474,7 +491,7 @@ step({
   id: "c.15", title: "К редактированию",
   does: "Закрыть прогон: «К редактированию».",
   say: ["«Возвращаемся в редактор: сценарий проверен прогоном, осталось опубликовать»."],
-  run: async () => { await page().click({ role: "button", text: "К редактированию" }); },
+  run: async () => { await page().click({ role: "button", text: "К редактированию" }); await guideWide(false); },
 });
 
 publishStep();

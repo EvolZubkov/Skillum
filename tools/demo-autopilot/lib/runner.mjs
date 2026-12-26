@@ -7,11 +7,13 @@
  *
  * A demo script declares its steps with `step()` and calls `run()`. Options it understands: `--url`, `--pace
  * demo|fast|<number>`, `--auto`, `--from <step>`, `--to <step>`, `--question <id>`, `--monitor <N>`, `--zoom <k>`,
- * `--captions`, `--read <factor>`, `--port <N>`, `--list`.
+ * `--captions`, `--read <factor>`, `--port <N>`, `--list`, and for the illustrations of the author guide
+ * `--guide <folder>` (no visible window, a fixed frame, `snap()` saves screenshots) with `--topic <name>`.
  */
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import readline from "node:readline/promises";
-import { attach, openBrowser, screens } from "./cdp.mjs";
+import { attach, drawMarks, openBrowser, screens } from "./cdp.mjs";
 
 // ---------- options ----------
 
@@ -52,6 +54,12 @@ const SCREEN = opt("monitor", null)
 const CAPTIONS = flag("captions");
 /** The reading pause before each action, as a multiple of the default: `--read 0.5` halves it, `--read 0` drops it. */
 const READ = Number(opt("read", "1"));
+/** The folder for the illustrations of the author guide; without it `snap()` does nothing. */
+export const GUIDE = opt("guide", null);
+/** The frame of an illustration, css px. */
+const GUIDE_SIZE = { width: 1600, height: 900 };
+/** The frame now: {@link guideWide} changes it. */
+let guideSize = { ...GUIDE_SIZE };
 
 // ---------- console ----------
 
@@ -60,7 +68,7 @@ export const C = { dim: "\x1b[2m", bold: "\x1b[1m", purple: "\x1b[35m", green: "
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 let rlClosed = false;
 rl.on("close", () => { rlClosed = true; });
-let auto = flag("auto");
+let auto = flag("auto") || !!GUIDE;
 
 /**
  * Asks the presenter what to do with the next step.
@@ -92,8 +100,78 @@ export const page = () => ctx.editor ?? ctx.main;
  */
 async function done(code = 0) {
   for (const p of [ctx.main, ctx.editor]) if (p) await p.hideCursor();
+  if (GUIDE) await ctx.main?.send("Browser.close").catch(() => {});
   rl.close();
   process.exit(code);
+}
+
+/**
+ * Gives a tab the fixed frame of the illustrations and takes the notifications off it: they stack over the properties.
+ *
+ * @param {import("./cdp.mjs").Page} p - The tab.
+ */
+async function guideFrame(p) {
+  if (!GUIDE) return;
+  await p.send("Emulation.setDeviceMetricsOverride", { ...guideSize, deviceScaleFactor: 1, mobile: false });
+  // The test's own template follows the system theme.
+  await p.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+  const quiet = `(() => {
+    const add = () => { const s = document.createElement("style"); s.textContent = ".ou-toast{display:none!important}"; document.documentElement.append(s); };
+    try { localStorage.setItem("theme", "light"); } catch { /* a blank tab has no storage */ }
+    if (document.documentElement) add(); else addEventListener("DOMContentLoaded", add);
+  })()`;
+  await p.send("Page.addScriptToEvaluateOnNewDocument", { source: quiet });
+  await p.eval(quiet);
+}
+
+/**
+ * Changes the frame of the illustrations: the test run needs a wider window, or the scene does not fit beside the
+ * protocol. Does nothing without `--guide`.
+ *
+ * @param {boolean} wide - Whether to widen the frame; `false` brings the usual one back.
+ */
+export async function guideWide(wide) {
+  if (!GUIDE) return;
+  guideSize = wide ? { width: 1840, height: 1035 } : { ...GUIDE_SIZE };
+  await page().send("Emulation.setDeviceMetricsOverride", { ...guideSize, deviceScaleFactor: 1, mobile: false });
+  await new Promise((r) => setTimeout(r, 600));
+}
+
+/**
+ * Saves an illustration of the author guide; does nothing without `--guide`.
+ *
+ * @param {string} name - The file name without the extension.
+ * @param {{ mark?: (object|number[])[], clip?: object|number[], pad?: number }} [o] - What to frame with a number
+ *   (a spec of `Page.find` or a client frame [x, y, w, h]); the part of the window to keep, the whole window by
+ *   default; the margin around that part, px.
+ */
+export async function snap(name, o = {}) {
+  if (!GUIDE) return;
+  const p = page();
+  const frame = async (m) => {
+    if (Array.isArray(m)) return { x: m[0], y: m[1], w: m[2], h: m[3] };
+    const r = await p.find(m, 5000);
+    return { x: r.x, y: r.y, w: r.w, h: r.h };
+  };
+  await new Promise((r) => setTimeout(r, 450));
+  const marks = [];
+  for (const m of o.mark ?? []) marks.push(await frame(m));
+  marks.forEach((m, i) => { m.n = marks.length > 1 ? String(i + 1) : ""; });
+  const params = { format: "png" };
+  if (o.clip) {
+    const c = await frame(o.clip);
+    const pad = o.pad ?? 16;
+    const x = Math.max(0, c.x - pad);
+    const y = Math.max(0, c.y - pad);
+    params.clip = { x, y: y + (await p.eval("scrollY")), width: Math.min(guideSize.width, c.x + c.w + pad) - x, height: Math.min(guideSize.height, c.y + c.h + pad) - y, scale: 1 };
+  }
+  await p.eval("document.getElementById('__demo_cursor')?.style.setProperty('display', 'none')");
+  await p.eval(drawMarks, marks);
+  const shot = await p.send("Page.captureScreenshot", params);
+  await p.eval(drawMarks, []);
+  await p.eval("document.getElementById('__demo_cursor')?.style.removeProperty('display')");
+  mkdirSync(GUIDE, { recursive: true });
+  writeFileSync(path.join(GUIDE, `${name}.png`), Buffer.from(shot.data, "base64"));
 }
 
 /** The caption shown now, so that a tab opened in the middle of a step gets it too. */
@@ -270,11 +348,12 @@ export async function choose(trigger, option) {
  * The first three steps of every demo: a new question of the type «Сценарий» in a topic, its task, and the editor
  * opened from the drawer in a new tab.
  *
- * @param {{ topic: string, prompt: string, say?: string[], before?: Step[] }} q - The topic and the task of the
- *   question; `before` — steps done in the drawer before the editor opens (their ids start with `q.`, so that
+ * @param {{ topic: string, prompt: string, say?: string[], guide?: string, before?: Step[] }} given - The topic and the task of the
+ *   question; `guide` — the prefix of the illustrations of the question's drawer (none without it); `before` — steps done in the drawer before the editor opens (their ids start with `q.`, so that
  *   `--question` skips them too).
  */
-export function questionSteps(q) {
+export function questionSteps(given) {
+  const q = { ...given, topic: opt("topic", given.topic) };
   step({
     id: "q.1", title: "Вопрос: ящик нового вопроса",
     does: `«Темы и вопросы» › тема «${q.topic}» › меню темы › «Добавить вопрос».`,
@@ -305,19 +384,27 @@ export function questionSteps(q) {
       await choose({ role: "button", text: "/^(Один ответ|Несколько ответов|Сценарий)$/", within: "[role=dialog]" }, "Сценарий");
       await p.click({ sel: "textarea", within: "[role=dialog]" });
       await p.type(q.prompt);
+      if (q.guide) {
+        await snap(`${q.guide}-question`, { clip: { role: "dialog" }, pad: 0, mark: [
+          { role: "button", text: "Сценарий", within: "[role=dialog]" },
+          { sel: "textarea", within: "[role=dialog]" },
+          { role: "button", text: "Открыть в редакторе" },
+        ] });
+      }
     },
   });
   for (const s of q.before ?? []) step(s);
   step({
     id: "q.3", title: "Вопрос: открыть редактор сценария",
-    does: "«Открыть редактор сценария»: ящик сохраняет вопрос, редактор открывается в новой вкладке.",
+    does: "«Открыть в редакторе»: ящик сохраняет вопрос, редактор открывается в новой вкладке.",
     say: ["«Сам сценарий собирается в отдельном редакторе. Вопрос сохраняется, редактор открывается в новой вкладке»."],
     run: async () => {
       const p = ctx.main;
       const before = new Set((await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).map((t) => t.id));
-      await p.click({ role: "button", text: "Открыть редактор сценария" });
+      await p.click({ role: "button", text: "Открыть в редакторе" });
       ctx.editor = await attach(PORT, PACE, (t) => /\/author\/questions\/[^/]+\/scenario/.test(t.url) && !before.has(t.id), 30000);
       await prepareEditor();
+      if (q.guide) await snap(`${q.guide}-start`);
     },
   });
 }
@@ -326,14 +413,16 @@ export function questionSteps(q) {
  * The last step of every demo: save, then publish the draft.
  *
  * @param {string[]} [say] - The presenter's words.
+ * @param {string} [guide] - The name of the illustration with the two buttons; none without it.
  */
-export function publishStep(say) {
+export function publishStep(say, guide) {
   step({
     id: "pub", title: "Публикация",
     does: "«Сохранить», затем «Опубликовать» на панели инструментов. Черновик становится рабочей версией вопроса.",
     say: say ?? ["«Пока не опубликовано, автор может править сколько угодно: участники видят только рабочую версию»."],
     run: async () => {
       const p = page();
+      if (guide) await snap(guide, { mark: [{ role: "button", label: "Сохранить" }, { role: "button", label: "Опубликовать" }] });
       if (await p.has({ role: "button", label: "Сохранить", disabled: false })) {
         await p.click({ role: "button", label: "Сохранить", disabled: false });
         await p.waitFor(() => /Сохранено/.test(document.body.innerText), [], { timeout: 20000, what: "сохранения" });
@@ -352,6 +441,7 @@ async function prepareEditor() {
   const p = ctx.editor;
   await p.waitFor(() => (document.getElementById("root")?.children.length ?? 0) > 0, [], { timeout: 30000, what: "окна редактора" });
   await p.find({ role: "button", text: "Файл" }, 30000);
+  await guideFrame(p);
 }
 
 /**
@@ -361,10 +451,17 @@ async function prepareEditor() {
  */
 async function start(profile) {
   ctx.main = await openBrowser({
-    port: PORT, profile, width: 1600, height: 950, pace: PACE, url: "about:blank",
-    pick: (t) => !/\/scenario/.test(t.url), screen: SCREEN, zoom: Number(opt("zoom", "1")),
+    // Illustration runs go side by side, each on its own port with its own profile.
+    port: PORT, profile: GUIDE ? path.join(profile, `guide-${PORT}`) : profile, width: 1600, height: 950, pace: PACE, url: "about:blank",
+    pick: (t) => !/\/scenario/.test(t.url), screen: SCREEN, zoom: Number(opt("zoom", "1")), headless: !!GUIDE,
   });
+  await guideFrame(ctx.main);
   await ctx.main.goto(`${BASE}/login`);
+  // The editor remembers its view in the browser: an illustration run starts from the view a new author sees.
+  if (GUIDE) {
+    await ctx.main.eval(() => { localStorage.clear(); localStorage.setItem("theme", "light"); });
+    await ctx.main.goto(`${BASE}/login`);
+  }
   const me = () => ctx.main.eval(() => fetch("/api/auth/me", { credentials: "include" }).then((r) => r.ok));
   if (!(await me())) {
     const email = process.env.SKILLUM_EMAIL;
@@ -437,6 +534,7 @@ export async function run(o) {
         // The last words said in the middle of the step stay on the plate a moment after its action.
         if (CAPTIONS && shownCaption !== cap) await new Promise((r) => setTimeout(r, 1200 * READ));
         await captionNewTabs();
+        if (flag("guide-steps")) await snap(`step-${String(i + 1).padStart(2, "0")}`);
         console.log(`  ${C.green}готово${C.off}`);
         break;
       } catch (e) {
@@ -444,6 +542,12 @@ export async function run(o) {
         await page().screenshot(shot).catch(() => {});
         console.log(`  ${C.red}Не получилось: ${e.message}${C.off}\n  ${C.dim}снимок экрана: ${shot}${C.off}`);
         console.log(`  ${C.yellow}Доделайте руками и нажмите «п», или Enter — повторить шаг.${C.off}`);
+        // Nobody watches an illustration run: a failed step ends it.
+        if (GUIDE) {
+          await page().click({ sel: "button", text: "/^\\d+ ошиб/" }, { timeout: 3000 }).catch(() => {});
+          await snap("failed");
+          await done(1);
+        }
         auto = false;
       }
     }

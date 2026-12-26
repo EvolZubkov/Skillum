@@ -425,6 +425,39 @@ export class Page {
 }
 
 /**
+ * Draws numbered frames over the page, for an illustration; called with an empty list, takes them away.
+ * Runs inside the page through `Page.eval`.
+ *
+ * @param {{x:number,y:number,w:number,h:number,n?:string}[]} frames - Client frames with their numbers.
+ */
+export function drawMarks(frames) {
+  document.getElementById("__guide_marks")?.remove();
+  if (!frames.length) return;
+  const host = document.createElement("div");
+  host.id = "__guide_marks";
+  host.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483647";
+  for (const f of frames) {
+    const box = document.createElement("div");
+    const pad = 3;
+    const x = Math.max(2, f.x - pad);
+    const y = Math.max(2, f.y - pad);
+    const w = Math.min(innerWidth - 2, f.x + f.w + pad) - x;
+    const h = Math.min(innerHeight - 2, f.y + f.h + pad) - y;
+    box.style.cssText = `position:absolute;box-sizing:border-box;left:${x}px;top:${y}px;width:${w}px;height:${h}px;border:3px solid #e5322d;border-radius:6px`;
+    host.append(box);
+    if (!f.n) continue;
+    const tag = document.createElement("div");
+    tag.textContent = f.n;
+    // The number sits on the left border, or on the right one when the frame touches the window's left edge.
+    const left = x > 16 ? x - 13 : x + 4;
+    const top = y > 16 ? y - 13 : y + 4;
+    tag.style.cssText = `position:absolute;left:${left}px;top:${top}px;width:26px;height:26px;border-radius:50%;background:#e5322d;color:#fff;font:700 15px/26px Arial,sans-serif;text-align:center`;
+    host.append(tag);
+  }
+  document.documentElement.append(host);
+}
+
+/**
  * The monitors of this computer, Windows only: their bounds in the coordinates the browser window uses.
  *
  * @returns {{ name: string, primary: boolean, x: number, y: number, w: number, h: number }[]}
@@ -478,6 +511,7 @@ export async function openBrowser(o) {
     const child = spawn(exe, [
       `--remote-debugging-port=${o.port}`, `--user-data-dir=${o.profile}`, `--window-size=${o.width},${o.height}`,
       ...(o.screen ? [`--window-position=${o.screen.x + 40},${o.screen.y + 40}`] : []),
+      ...(o.headless ? ["--headless=new", "--hide-scrollbars"] : []),
       ...(o.zoom && o.zoom !== 1 ? [`--force-device-scale-factor=${o.zoom}`] : []),
       "--no-first-run", "--no-default-browser-check", "--disable-features=Translate",
       // A window covered by another one must keep drawing: the canvas drags of the editor wait for frames.
@@ -497,7 +531,7 @@ export async function openBrowser(o) {
   // A browser of an earlier run may hold only tabs the script does not want here (the editor): open a fresh one.
   if (!targets.some(fits)) await fetch(`http://127.0.0.1:${o.port}/json/new?${encodeURIComponent(o.url)}`, { method: "PUT" });
   const page = await attach(o.port, o.pace, fits);
-  if (o.screen) await page.placeOn(o.screen);
+  if (o.screen && !o.headless) await page.placeOn(o.screen);
   return page;
 }
 

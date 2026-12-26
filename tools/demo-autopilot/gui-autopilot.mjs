@@ -14,7 +14,7 @@
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { choose, clickUntil, closeChecks, ctx, menu, page, publishStep, questionSteps, run, speak, step } from "./lib/runner.mjs";
+import { choose, clickUntil, closeChecks, ctx, menu, page, publishStep, guideWide, questionSteps, run, snap, speak, step } from "./lib/runner.mjs";
 import config from "./gui.config.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -108,8 +108,9 @@ async function canvasPoint(x, y) {
 async function drawFrame(f) {
   const p = page();
   const [x, y, w, h] = f;
-  // A pixel inside: a press right on the edge of the canvas misses it.
-  const a = await canvasPoint(x + 1, y + 1);
+  // A pixel inside: a press right on the edge of the canvas misses it. At the edge of the scene a few pixels more: at
+  // a small zoom one screen pixel is more than two of the scene, and the frame would start outside it.
+  const a = await canvasPoint(Math.max(x + 1, 4), Math.max(y + 1, 4));
   await p.moveTo(a.x, a.y);
   await p.beat(150);
   await p.send("Input.dispatchMouseEvent", { type: "mousePressed", x: a.x, y: a.y, button: "left", buttons: 1, clickCount: 1 });
@@ -398,6 +399,7 @@ questionSteps({
       const box = await p.find({ sel: "[data-testid=scenario-uploader]", within: "[role=dialog]" });
       await p.dropFiles(box.cx, box.cy, [config.archive]);
       await p.find({ sel: "[data-testid=scenario-accepted]" }, 60000);
+      await snap("2-archive", { clip: { role: "dialog" }, pad: 0, mark: [{ sel: "[data-testid=scenario-accepted]" }] });
       await p.beat(800);
     },
   }],
@@ -409,6 +411,7 @@ step({
   say: ["«Меню описывается один раз: пункты, клавиши доступа, подменю. Потом его ставят на любые экраны»."],
   run: async () => {
     await describeMenu("Выпадающее", config.menu.drop.title, config.menu.drop.items);
+    await snap("2-menu-drop", { mark: [{ sel: ".ou-tree__row[data-key*='section=menus']" }, { sel: PANEL }] });
   },
 });
 
@@ -429,6 +432,7 @@ step({
     await openScene("list");
     await menu("Вставка", "Меню", config.menu.bar.title);
     await pickFrames([config.menu.bar.frame]);
+    await snap("2-menu-bar", { mark: [{ role: "button", text: "Расставить рамки", within: PANEL }] });
   },
 });
 
@@ -443,6 +447,7 @@ step({
     await fill("X", String(config.menu.drop.frame[0]));
     await fill("Y", String(config.menu.drop.frame[1]));
     await pickFrames(config.menu.drop.items.map((i) => i.frame));
+    await snap("2-menu-level");
   },
 });
 
@@ -483,6 +488,7 @@ step({
     await openFieldDef(config.city.title);
     await choiceDef(config.city);
     await fill("Текст в пустом поле", config.city.placeholder);
+    await snap("2-city-def", { mark: [{ sel: PANEL }] });
     await openPlace(config.city.frame);
     await p.click({ role: "button", text: "Выбрать", within: PANEL });
     await pickImage(config.city.media);
@@ -493,6 +499,7 @@ step({
     await p.beat(300);
     await p.click({ role: "button", text: "Взять вид со скриншота", within: PANEL });
     await p.beat(600);
+    await snap("2-city-place", { mark: [{ role: "button", text: "Взять вид со скриншота", within: PANEL }] });
   },
 });
 
@@ -505,6 +512,7 @@ step({
     await defineField("Выбор", config.transport.title);
     await choiceDef(config.transport);
     await placeField(config.transport.frame, { field: config.transport.title });
+    await snap("2-transport");
     await openFieldDef(config.transport.title);
     await choose({ sel: "[aria-label='Верное значение'] button", within: PANEL }, config.transport.correct);
   },
@@ -521,6 +529,7 @@ step({
     await openPlace(config.hotel.frame);
     await openEvent(`Отметка «${config.hotel.title}»`);
     await addReaction({ kind: "Переключить видимость", target: config.hotel.note });
+    await snap("2-hotel", { mark: [{ sel: PANEL }] });
   },
 });
 
@@ -535,6 +544,7 @@ step({
       await fill("Идентификатор", d.id);
       await fill("Маска ввода", config.mask);
     }
+    await snap("2-mask", { mark: [{ sel: "input", label: "Маска ввода", within: PANEL }] });
   },
 });
 
@@ -588,6 +598,7 @@ step({
     await p.click({ sel: "label", text: "/^[Нн]е$/", within: PANEL });
     await p.beat(300);
     await addReaction({ kind: "Показать", target: config.purpose.error });
+    await snap("2-check", { mark: [{ sel: PANEL }] });
   },
 });
 
@@ -606,6 +617,7 @@ step({
     await addReaction({ kind: "Показать", target: config.save.saving });
     await addReaction({ kind: "Скрыть", target: config.save.saving, delayMs: config.save.delayMs });
     await addReaction({ kind: "Показать", target: config.save.saved, delayMs: config.save.delayMs });
+    await snap("2-hotkey", { mark: [{ sel: PANEL }] });
   },
 });
 
@@ -629,6 +641,7 @@ step({
     }
     await choose({ sel: "[aria-label='Фокус при входе'] button", within: PANEL }, config.city.title);
     await choose({ sel: "[aria-label='Кнопка по умолчанию'] button", within: PANEL }, config.zones.send);
+    await snap("2-focus");
   },
 });
 
@@ -649,6 +662,7 @@ step({
       else if (c.value === true) await p.click({ role: "button", text: "да", within: PANEL });
       else await ruleValue(c.text, PANEL);
     }
+    await snap("2-goal");
   },
 });
 
@@ -661,9 +675,11 @@ step({
     await closeChecks();
     await clickUntil({ role: "button", label: "Тестовый прогон", disabled: false }, { sel: ".tb-simed-run__player" });
     await p.beat(1200);
+    await guideWide(true);
     const m = config.menu;
     await speak("«Новую заявку открываем через меню, как сделал бы сотрудник».");
     await tap(m.bar.frame);
+    await snap("2-run-menu");
     await tap(m.drop.items[0].frame);
     await speak("«Город выбираем из выпадающего списка, даты вводим цифрами — точки ставит маска».");
     await tap(config.city.frame);
@@ -687,6 +703,7 @@ step({
     await speak("«А теперь ошибка нарочно: отправляем без цели поездки».");
     await tap(config.zones.sendFrame);
     await p.beat(800);
+    await snap("2-run-error");
     await speak("«Форма не ушла и показала ошибку. Заполняем цель и отправляем клавишей Enter».");
     await tap(config.purpose.frame);
     await p.type(config.purpose.value);
@@ -694,6 +711,7 @@ step({
     await p.beat(400);
     await p.press("Enter");
     await p.find({ text: "Прогон завершён" }, 10000);
+    await snap("2-run");
     await speak("«Заявка отправлена, проверки цели пройдены. В протоколе — каждое действие, включая нарочную ошибку».");
   },
 });
@@ -702,7 +720,7 @@ step({
   id: "r.2", title: "К редактированию",
   does: "Закрыть прогон: «К редактированию».",
   say: ["«Возвращаемся в редактор: сценарий проверен прогоном, осталось опубликовать»."],
-  run: async () => { await page().click({ role: "button", text: "К редактированию" }); },
+  run: async () => { await page().click({ role: "button", text: "К редактированию" }); await guideWide(false); },
 });
 
 publishStep();
