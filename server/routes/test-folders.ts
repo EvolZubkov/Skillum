@@ -35,6 +35,7 @@ import {
 import { logger } from "../logger";
 import { storage } from "../storage";
 import { requirePermission } from "../middleware/auth";
+import { clearAssetAccessCache } from "../services/media/asset-access";
 import { isAdminOrSuper, listableTestScope, canEditTest } from "../services/test-access";
 import {
   accessPanelPeople,
@@ -240,6 +241,8 @@ router.delete("/:id", requirePermission("folders.manage"), async (req, res) => {
       }
       const success = await storage.deleteTestFolderCascade(req.params.id);
       if (!success) return res.status(404).json({ error: "Folder not found" });
+      // The tests took their media usage rows with them (`purgeTest`): drop the delivery decisions made from them.
+      clearAssetAccessCache();
       return res.status(204).end();
     }
 

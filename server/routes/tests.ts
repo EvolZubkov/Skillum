@@ -52,6 +52,7 @@ import {
 import { RequiredFieldsMissingError } from "../services/required-fields-validator";
 import { FlowPolicyValidationError } from "../services/flow-policy-validator";
 import { buildTestScoringContext } from "../services/effective-scoring";
+import { clearAssetAccessCache } from "../services/media/asset-access";
 import { syncEntityUsages, testFeedbackUsageEntity } from "../services/media/usage-index";
 import { isSimTraceRetentionDays } from "@shared/sim/trace-retention";
 
@@ -487,6 +488,9 @@ router.get("/", requirePermission("tests.read"), async (req, res) => {
     // на карточку превратил бы его в десятки обращений ради одного числа.
     const openComments = await storage.countOpenReviewCommentsByTests(visibleTests.map((t) => t.id));
 
+    // The «Назначений» column, also one query for the whole list.
+    const assignmentCounts = await storage.countAssignmentsByTests(visibleTests.map((t) => t.id));
+
     // Scenario items of the whole list in one query: they are part of the «Тем» and «Вопросов» counts.
     const scenarios = scenariosByTest(
       await storage.getTestScenariosByTests(visibleTests.map((t) => t.id)),
@@ -565,6 +569,7 @@ router.get("/", requirePermission("tests.read"), async (req, res) => {
           publication,
           unmappedPageCount: unmappedPages.get(test.id) ?? 0,
           openReviewComments: openComments[test.id] ?? 0,
+          assignmentCount: assignmentCounts[test.id] ?? 0,
         };
       })
     );
@@ -1729,27 +1734,12 @@ router.delete("/:id", requirePermission("tests.delete"), requireTestScope("delet
     }
 
     // deleteTest is now the single, atomic owner of test deletion (adaptive rows,
-    // sections, assignments, grants, attempts and snapshots all go with it).
+    // sections, assignments, grants, attempts, snapshots and media usage rows all go with it).
     await storage.deleteTest(req.params.id);
 
-    // Медиатека: deleteTest does not cascade `media_usages` (no FK cascade by
-    // design — see shared/schema.ts on `mediaUsages`), so the test's design
-    // usage rows would otherwise dangle, pointing at a testId that no longer
-    // exists. content_pages rows are removed by the DB cascade on delete, but
-    // their `content_page`-scoped usage rows are equally orphaned — the full
-    // re-sync (Задача 11) is what ultimately reconciles those; here we clear
-    // only the entities this route owns directly. Besides `test_design` those are the
-    // three feedback kinds keyed by the TEST id: the test's own feedback block, and the
-    // scale/indicator sets, which are indexed set-wide under the test rather than per row
-    // (spec §6.1) — their rows would outlive the test with no owner left to clear them.
-    try {
-      await syncEntityUsages("test_design", req.params.id, null);
-      await syncEntityUsages("test_feedback", req.params.id, null);
-      await syncEntityUsages("scale_feedback", req.params.id, null);
-      await syncEntityUsages("variable_feedback", req.params.id, null);
-    } catch (error) {
-      logger.error(`Media usage sync failed for test ${req.params.id}: ${(error as Error).message}`, "tests");
-    }
+    // The rows of the media usage index went with the test (`purgeTest`); the delivery decisions
+    // remembered from them must go too.
+    clearAssetAccessCache();
 
     res.status(204).end();
   } catch (error) {

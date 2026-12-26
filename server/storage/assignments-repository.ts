@@ -11,10 +11,10 @@
  * Exposed through the `IStorage` facade, never imported by routes.
  */
 import { randomUUID } from "crypto";
-import { eq, and, or, desc, inArray, isNull, sql } from "drizzle-orm";
+import { eq, and, or, count, desc, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "../db";
 import {
-  testAssignments, assignmentAccessTokens, userGroups, tests,
+  testAssignments, assignmentAccessTokens, userGroups, users, tests,
   type Test,
   type TestAssignment, type InsertTestAssignment,
   type AssignmentAccessToken,
@@ -55,6 +55,28 @@ export class AssignmentsRepository {
    */
   async getAllAssignments(): Promise<TestAssignment[]> {
     return db.select().from(testAssignments);
+  }
+
+  /**
+   * How many assignments each test has, in one query for the whole test list. The number is the
+   * one the assignment window shows: a group is one assignment however many people it holds, and
+   * the assignment of a deleted user is not counted (it is kept as history only).
+   *
+   * @param testIds - The tests of the list.
+   * @returns Counts by test id; a test without assignments has no key.
+   */
+  async countAssignmentsByTests(testIds: string[]): Promise<Record<string, number>> {
+    if (testIds.length === 0) return {};
+    const rows = await db
+      .select({ testId: testAssignments.testId, n: count() })
+      .from(testAssignments)
+      .leftJoin(users, eq(users.id, testAssignments.userId))
+      .where(and(
+        inArray(testAssignments.testId, testIds),
+        or(isNull(users.id), ne(users.status, "deleted")),
+      ))
+      .groupBy(testAssignments.testId);
+    return Object.fromEntries(rows.map((row) => [row.testId, Number(row.n)]));
   }
 
   async isTestAssignedToUser(testId: string, userId: string): Promise<boolean> {

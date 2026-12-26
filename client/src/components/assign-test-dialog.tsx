@@ -326,6 +326,8 @@ export function AssignTestDialog({
         queryClient.invalidateQueries({ queryKey: [candidatesKey] });
       } else {
         queryClient.invalidateQueries({ queryKey: [`/api/tests/${testId}/assignments`] });
+        // The «Назначений» column of the test list behind the window.
+        queryClient.invalidateQueries({ queryKey: ["/api/tests"] });
       }
       setSelectedUserIds([]);
       setSelectedGroupIds([]);
@@ -351,6 +353,7 @@ export function AssignTestDialog({
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [`/api/tests/${testId}/assignments`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/tests"] });
       toast({ tone: "success", title: t.assignments.removed, description: t.assignments.removedDescription });
     },
     onError: () => {

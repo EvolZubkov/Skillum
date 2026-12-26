@@ -226,6 +226,8 @@ export interface IStorage {
   getGroupAssignments(groupId: string): Promise<TestAssignment[]>;
   /** PRD-25 FR-11: every assignment, for the home-page counters. */
   getAllAssignments(): Promise<TestAssignment[]>;
+  /** Assignments per test as the assignment window counts them; no key = none. */
+  countAssignmentsByTests(testIds: string[]): Promise<Record<string, number>>;
   createTestAssignment(assignment: InsertTestAssignment & { assignedBy: string }): Promise<TestAssignment>;
   deleteTestAssignment(id: string): Promise<boolean>;
   getAssignedTestsForUser(userId: string): Promise<Test[]>;
@@ -942,6 +944,10 @@ export class DatabaseStorage implements IStorage {
 
   getAllAssignments(): Promise<TestAssignment[]> {
     return this.assignmentsRepo.getAllAssignments();
+  }
+
+  countAssignmentsByTests(testIds: string[]): Promise<Record<string, number>> {
+    return this.assignmentsRepo.countAssignmentsByTests(testIds);
   }
 
   isTestAssignedToUser(testId: string, userId: string): Promise<boolean> {

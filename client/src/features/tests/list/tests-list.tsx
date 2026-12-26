@@ -134,6 +134,8 @@ type ApiTestRow = Test & {
   /** What the test delivers, scenario items included (`testContentCount` on the server). */
   topicCount?: number;
   questionCount?: number;
+  /** As «Назначено (N)» of the assignment window counts them. Required: a missing field must not read as 0. */
+  assignmentCount: number;
 };
 
 function apiToEntry(row: ApiTestRow): TestListEntry {
@@ -149,7 +151,7 @@ function apiToEntry(row: ApiTestRow): TestListEntry {
     ownerName: row.ownerName ?? null,
     topicCount: row.topicCount ?? 0,
     questionCount: row.questionCount ?? 0,
-    assignmentCount: (row as { assignmentCount?: number }).assignmentCount ?? 0,
+    assignmentCount: row.assignmentCount,
     updatedAt: (row as { updatedAt?: string | Date | null }).updatedAt ?? null,
     createdAt: (row as { createdAt?: string | Date | null }).createdAt ?? null,
     publicationState: (row as { publication?: { state?: TestListEntry["publicationState"] } }).publication?.state,

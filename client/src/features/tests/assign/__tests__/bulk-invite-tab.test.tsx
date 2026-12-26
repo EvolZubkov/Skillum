@@ -75,6 +75,7 @@ function renderTab(props: { purpose?: "assign" | "review" } = {}) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, queryFn: getQueryFn({ on401: "throw" }) } },
   });
+  const invalidate = vi.spyOn(client, "invalidateQueries");
   const onGoToAssignments = vi.fn();
   const utils = render(
     <QueryClientProvider client={client}><ToastProvider>
@@ -86,7 +87,9 @@ function renderTab(props: { purpose?: "assign" | "review" } = {}) {
       />
     </ToastProvider></QueryClientProvider>,
   );
-  return { ...utils, onGoToAssignments };
+  /** Whether the test list was asked to reload (its «Назначений» column). */
+  const listReloaded = () => invalidate.mock.calls.some(([f]) => JSON.stringify(f?.queryKey) === '["/api/tests"]');
+  return { ...utils, onGoToAssignments, listReloaded };
 }
 
 function xlsx(name = "uchastniki.xlsx"): File {
@@ -230,7 +233,7 @@ describe("<BulkInviteTab /> — предпросмотр", () => {
   });
 
   it("шлёт выбранные строки на прогон и показывает отчёт", async () => {
-    const { container } = renderTab();
+    const { container, listReloaded } = renderTab();
     await goToPreview(container);
     fireEvent.click(screen.getByRole("button", { name: "Пригласить (5)" }));
 
@@ -243,6 +246,7 @@ describe("<BulkInviteTab /> — предпросмотр", () => {
     const call = fetchMock.mock.calls.find(([u]) => String(u).endsWith("/participants/invite"));
     expect(JSON.parse((call![1] as RequestInit).body as string).rows).toHaveLength(5);
     expect(await screen.findByText("Создано учётных записей")).toBeInTheDocument();
+    expect(listReloaded()).toBe(true);
   });
 
   it("занятое имя группы показывает ошибку и не уводит с предпросмотра", async () => {

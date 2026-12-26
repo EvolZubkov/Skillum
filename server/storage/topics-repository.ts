@@ -24,11 +24,13 @@ import { renameTopicByNameInFormula } from "@shared/formula";
 
 /** Outcome of {@link TopicsRepository.deleteTopic}: whether the topic itself was
  * found, plus the ids of the questions and content pages the cascade removed
- * with it (so a caller can clean up their media-usage index rows). */
+ * with it and of the tests that lost a section (so a caller can bring the
+ * media-usage index in step: a section's feedback is indexed under its test). */
 export interface TopicDeletionResult {
   deleted: boolean;
   questionIds: string[];
   contentPageIds: string[];
+  testIds: string[];
 }
 
 /** Outcome of {@link TopicsRepository.deleteTopicsBulk}: same shape as
@@ -37,6 +39,7 @@ export interface TopicsBulkDeletionResult {
   count: number;
   questionIds: string[];
   contentPageIds: string[];
+  testIds: string[];
 }
 
 /** Repository for the `topics` table and topic-rooted cascades. */
@@ -164,7 +167,8 @@ export class TopicsRepository {
     return db.transaction(async (tx) => {
       const deletedQuestions = await tx.delete(questions).where(eq(questions.topicId, id))
         .returning({ id: questions.id });
-      await tx.delete(testSections).where(eq(testSections.topicId, id));
+      const deletedSections = await tx.delete(testSections).where(eq(testSections.topicId, id))
+        .returning({ testId: testSections.testId });
       const deletedPages = await tx.delete(contentPages).where(eq(contentPages.topicId, id))
         .returning({ id: contentPages.id });
       const result = await tx.delete(topics).where(eq(topics.id, id)).returning();
@@ -172,18 +176,20 @@ export class TopicsRepository {
         deleted: result.length > 0,
         questionIds: deletedQuestions.map((q) => q.id),
         contentPageIds: deletedPages.map((p) => p.id),
+        testIds: [...new Set(deletedSections.map((s) => s.testId))],
       };
     });
   }
 
   async deleteTopicsBulk(ids: string[]): Promise<TopicsBulkDeletionResult> {
-    if (ids.length === 0) return { count: 0, questionIds: [], contentPageIds: [] };
+    if (ids.length === 0) return { count: 0, questionIds: [], contentPageIds: [], testIds: [] };
     // Same full cascade as deleteTopic (PRD-15 FR-07) — as one unit, and the same
     // RETURNING reasoning: the caller needs the cascaded ids for media cleanup.
     return db.transaction(async (tx) => {
       const deletedQuestions = await tx.delete(questions).where(inArray(questions.topicId, ids))
         .returning({ id: questions.id });
-      await tx.delete(testSections).where(inArray(testSections.topicId, ids));
+      const deletedSections = await tx.delete(testSections).where(inArray(testSections.topicId, ids))
+        .returning({ testId: testSections.testId });
       const deletedPages = await tx.delete(contentPages).where(inArray(contentPages.topicId, ids))
         .returning({ id: contentPages.id });
       const result = await tx.delete(topics).where(inArray(topics.id, ids)).returning();
@@ -191,6 +197,7 @@ export class TopicsRepository {
         count: result.length,
         questionIds: deletedQuestions.map((q) => q.id),
         contentPageIds: deletedPages.map((p) => p.id),
+        testIds: [...new Set(deletedSections.map((s) => s.testId))],
       };
     });
   }

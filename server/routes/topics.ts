@@ -44,7 +44,7 @@ import {
   type FeedbackContent,
   type InterpretationText,
 } from "@shared/schema";
-import { syncEntityUsages, clearCascadedUsages } from "../services/media/usage-index";
+import { syncEntityUsages, clearCascadedUsages, syncTestFeedbackUsages } from "../services/media/usage-index";
 
 const router = Router();
 
@@ -357,6 +357,7 @@ router.delete("/:id", requirePermission("topics.manage"), async (req, res) => {
       ...result.questionIds.map((id) => ({ entityType: "question" as const, entityId: id })),
       ...result.contentPageIds.map((id) => ({ entityType: "content_page" as const, entityId: id })),
     ]);
+    await syncTestFeedbackUsages(result.testIds);
     res.json({ success: true, warnings: assessment.warnings });
   } catch (error) {
     logger.error("Delete topic error: " + (error as Error).message);
@@ -439,6 +440,7 @@ router.post("/bulk-delete", requirePermission("topics.manage"), async (req, res)
       ...result.questionIds.map((id) => ({ entityType: "question" as const, entityId: id })),
       ...result.contentPageIds.map((id) => ({ entityType: "content_page" as const, entityId: id })),
     ]);
+    await syncTestFeedbackUsages(result.testIds);
     res.json({
       success: true,
       deletedCount: result.count,

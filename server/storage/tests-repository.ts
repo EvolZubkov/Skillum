@@ -8,20 +8,21 @@
  * deletion: it removes every row that has no meaning without the test
  * (adaptive config, sections, assignments and their access links, access grants,
  * attempts, snapshots, saved analytics slices, delivery exposure, and the whole
- * LMS trail — telemetry, import batches, packages) in one transaction;
+ * LMS trail — telemetry, import batches, packages — and its rows of the media
+ * usage index) in one transaction;
  * content_pages/scales/result_variables/question_measurements/
  * test_question_scoring go via FK ON DELETE CASCADE. Section WRITES live in
  * `TestSettingsService`, not here. Exposed through the `IStorage` facade, never
  * imported by routes.
  */
 import { randomUUID } from "crypto";
-import { eq, and, sql, desc, inArray } from "drizzle-orm";
+import { eq, and, or, sql, desc, inArray } from "drizzle-orm";
 import { db } from "../db";
 import {
   tests, testSections, testScenarios, testSnapshots, attempts,
   adaptiveTopicSettings, adaptiveLevels, adaptiveLevelLinks,
   testAssignments, testAccessGrants, questions, questionMeasurements, contentPages,
-  assignmentAccessTokens, analyticsSlices, questionExposure, testPublicLinks, testQuestionScoring,
+  assignmentAccessTokens, analyticsSlices, questionExposure, testPublicLinks, testQuestionScoring, mediaUsages,
   type Test, type TestPublicLink, type InsertTest, type TestSection, type TestScenario, type TestSnapshot,
 } from "@shared/schema";
 import { countTestLmsTrail, purgeTestLmsData, type DbTx, type TestLmsTrailCounts } from "./scorm-repository";
@@ -95,6 +96,27 @@ export async function purgeTest(tx: DbTx, id: string): Promise<boolean> {
   await tx.delete(testAccessGrants).where(eq(testAccessGrants.testId, id));
   // Saved analytics slices are bound to exactly one test (PRD-56); filters carry none.
   await tx.delete(analyticsSlices).where(eq(analyticsSlices.testId, id));
+
+  // Media usage index: `media_usages` has no cascade on purpose, and a row left behind holds its
+  // file for ever (`DELETE /api/media/:id` answers 409). BEFORE the snapshots and the content
+  // pages go: their rows are keyed by ids that are read from those tables.
+  await tx.delete(mediaUsages).where(or(
+    and(
+      inArray(mediaUsages.entityType, ["test_design", "test_feedback", "scale_feedback", "variable_feedback"]),
+      eq(mediaUsages.entityId, id),
+    ),
+    and(
+      eq(mediaUsages.entityType, "snapshot"),
+      inArray(mediaUsages.entityId, tx.select({ id: testSnapshots.id }).from(testSnapshots).where(eq(testSnapshots.testId, id))),
+    ),
+    and(
+      eq(mediaUsages.entityType, "content_page"),
+      inArray(
+        mediaUsages.entityId,
+        tx.select({ id: sql<string>`${contentPages.id}::text` }).from(contentPages).where(eq(contentPages.testId, id)),
+      ),
+    ),
+  ));
 
   // Delivery history. A hard delete is not restorable (archive is the
   // retention path), so attempts and snapshots go too. Attempts pin

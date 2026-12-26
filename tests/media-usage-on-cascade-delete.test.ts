@@ -29,11 +29,13 @@ import request from "supertest";
 import express from "express";
 import session from "express-session";
 
-const { clearCascadedUsagesMock } = vi.hoisted(() => ({
+const { clearCascadedUsagesMock, syncTestFeedbackUsagesMock } = vi.hoisted(() => ({
+  syncTestFeedbackUsagesMock: vi.fn().mockResolvedValue(undefined),
   clearCascadedUsagesMock: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("../server/services/media/usage-index", () => ({
   clearCascadedUsages: clearCascadedUsagesMock,
+  syncTestFeedbackUsages: syncTestFeedbackUsagesMock,
   syncEntityUsages: vi.fn().mockResolvedValue(undefined),
   canonicalizeEntityMedia: vi.fn().mockImplementation(async (entity: unknown) => entity),
 }));
@@ -103,6 +105,7 @@ describe("DELETE /api/topics/:id -> cascaded media cleanup", () => {
       deleted: true,
       questionIds: ["q1", "q2"],
       contentPageIds: ["p1"],
+      testIds: ["test1"],
     });
 
     const app = makeApp(topicsRouter, "/api/topics");
@@ -115,11 +118,12 @@ describe("DELETE /api/topics/:id -> cascaded media cleanup", () => {
       { entityType: "question", entityId: "q2" },
       { entityType: "content_page", entityId: "p1" },
     ]);
+    expect(syncTestFeedbackUsagesMock).toHaveBeenCalledWith(["test1"]);
   });
 
   it("a topic with nothing to cascade still clears its own feedback rows", async () => {
     storageMock.getTopic.mockResolvedValue({ id: "t1", name: "T1", ownerId: "admin1" });
-    storageMock.deleteTopic.mockResolvedValue({ deleted: true, questionIds: [], contentPageIds: [] });
+    storageMock.deleteTopic.mockResolvedValue({ deleted: true, questionIds: [], contentPageIds: [], testIds: [] });
 
     const app = makeApp(topicsRouter, "/api/topics");
     const res = await asAdmin(request(app).delete("/api/topics/t1"));
@@ -132,7 +136,7 @@ describe("DELETE /api/topics/:id -> cascaded media cleanup", () => {
 
   it("404 (topic already gone) skips the cleanup entirely", async () => {
     storageMock.getTopic.mockResolvedValue({ id: "t1", name: "T1", ownerId: "admin1" });
-    storageMock.deleteTopic.mockResolvedValue({ deleted: false, questionIds: [], contentPageIds: [] });
+    storageMock.deleteTopic.mockResolvedValue({ deleted: false, questionIds: [], contentPageIds: [], testIds: [] });
 
     const app = makeApp(topicsRouter, "/api/topics");
     const res = await asAdmin(request(app).delete("/api/topics/t1"));
@@ -149,6 +153,7 @@ describe("POST /api/topics/bulk-delete -> cascaded media cleanup", () => {
       count: 2,
       questionIds: ["q1", "q2", "q3"],
       contentPageIds: ["p1"],
+      testIds: ["test1", "test2"],
     });
 
     const app = makeApp(topicsRouter, "/api/topics");
@@ -163,6 +168,7 @@ describe("POST /api/topics/bulk-delete -> cascaded media cleanup", () => {
       { entityType: "question", entityId: "q3" },
       { entityType: "content_page", entityId: "p1" },
     ]);
+    expect(syncTestFeedbackUsagesMock).toHaveBeenCalledWith(["test1", "test2"]);
   });
 });
 
@@ -175,6 +181,7 @@ describe("DELETE /api/folders/:id (folder-and-content) -> cascaded media cleanup
       count: 1,
       questionIds: ["q1"],
       contentPageIds: ["p1", "p2"],
+      testIds: ["test1"],
     });
     storageMock.deleteFoldersBulk.mockResolvedValue(1);
 
@@ -190,6 +197,7 @@ describe("DELETE /api/folders/:id (folder-and-content) -> cascaded media cleanup
       { entityType: "content_page", entityId: "p1" },
       { entityType: "content_page", entityId: "p2" },
     ]);
+    expect(syncTestFeedbackUsagesMock).toHaveBeenCalledWith(["test1"]);
   });
 });
 

@@ -238,6 +238,7 @@ describe("TopicsRepository — deleteTopic (full cascade)", () => {
     // depend on that service (see module JSDoc).
     expect(result.questionIds.sort()).toEqual([...questionIds].sort());
     expect(result.contentPageIds).toEqual([page.id]);
+    expect(result.testIds).toEqual([testId]);
 
     expect(await storage.getTopic(topic.id)).toBeUndefined();
     expect(await storage.getQuestionsByTopic(topic.id)).toEqual([]);
@@ -249,13 +250,13 @@ describe("TopicsRepository — deleteTopic (full cascade)", () => {
 
   it("reports not-deleted with empty cascades for a topic that does not exist", async () => {
     const result = await storage.deleteTopic(randomUUID());
-    expect(result).toEqual({ deleted: false, questionIds: [], contentPageIds: [] });
+    expect(result).toEqual({ deleted: false, questionIds: [], contentPageIds: [], testIds: [] });
   });
 });
 
 describe("TopicsRepository — deleteTopicsBulk", () => {
   it("returns an empty result for an empty id list (guard branch)", async () => {
-    expect(await storage.deleteTopicsBulk([])).toEqual({ count: 0, questionIds: [], contentPageIds: [] });
+    expect(await storage.deleteTopicsBulk([])).toEqual({ count: 0, questionIds: [], contentPageIds: [], testIds: [] });
   });
 
   it("deletes many topics with their questions and reports the cascaded ids", async () => {

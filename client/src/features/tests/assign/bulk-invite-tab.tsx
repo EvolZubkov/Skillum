@@ -384,6 +384,7 @@ export function BulkInviteTab({
         return;
       }
       queryClient.invalidateQueries({ queryKey: [`/api/tests/${testId}/assignments`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/tests"] });
       queryClient.invalidateQueries({ queryKey: ["/api/users"] });
       queryClient.invalidateQueries({ queryKey: ["/api/groups"] });
     },

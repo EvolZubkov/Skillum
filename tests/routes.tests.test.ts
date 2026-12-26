@@ -33,6 +33,7 @@ const { storageMock, serviceMock, dbRows } = vi.hoisted(() => ({
     listReportBlocks: vi.fn().mockResolvedValue([]),
     // PRD-52: счётчик открытых комментариев считается на весь список сразу.
     countOpenReviewCommentsByTests: vi.fn().mockResolvedValue({}),
+    countAssignmentsByTests: vi.fn(async (): Promise<Record<string, number>> => ({})),
     // «Сценарий в ИС»: пунктов-сценариев у этих тестов нет.
     getTestScenarios: vi.fn(async () => []),
     getTestScenariosByTopic: vi.fn(async () => []),
@@ -199,6 +200,15 @@ describe("GET /api/tests — status filter", () => {
       { id: "rt", topicCount: 2, questionCount: 7 },
     ]);
     expect(storageMock.getTestScenariosByTests).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports how many assignments each test has, counted in one query", async () => {
+    storageMock.getTests.mockResolvedValue([dbTest, { ...dbTest, id: "t2" }]);
+    storageMock.countAssignmentsByTests.mockResolvedValueOnce({ t2: 3 });
+    const res = await asAuthor(request(app).get("/api/tests"));
+    expect(res.body.map((t: { assignmentCount: number }) => t.assignmentCount)).toEqual([0, 3]);
+    expect(storageMock.countAssignmentsByTests).toHaveBeenCalledTimes(1);
+    expect(storageMock.countAssignmentsByTests).toHaveBeenCalledWith([dbTest.id, "t2"]);
   });
 
   it("includes both draft and published in default response", async () => {

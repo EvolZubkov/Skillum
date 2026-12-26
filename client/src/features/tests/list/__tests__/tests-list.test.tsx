@@ -77,6 +77,7 @@ function buildApiTestRow(overrides: Record<string, unknown> = {}) {
     designSettingsJson: {},
     topicCount: 1,
     questionCount: 5,
+    assignmentCount: 0,
     sections: [
       { id: "s-1", testId: "t-1", topicId: "t1", drawCount: 5, required: true, topicName: "Topic", maxQuestions: 10 },
     ],
@@ -188,7 +189,7 @@ describe("<TestsListPage /> — default tree", () => {
 describe("<TestsListPage /> — режим «Сценарий»", () => {
   it("назван своим именем, порядка прохождения нет, счёт приходит с сервера", async () => {
     mockMany({
-      "/api/tests": [buildApiTestRow({ mode: "scenario", topicCount: 1, questionCount: 1, sections: [] })],
+      "/api/tests": [buildApiTestRow({ mode: "scenario", topicCount: 1, questionCount: 1, assignmentCount: 3, sections: [] })],
       "/api/test-folders": [],
     });
     renderPage();
@@ -197,7 +198,7 @@ describe("<TestsListPage /> — режим «Сценарий»", () => {
     expect(row.querySelector(".mode-badge")).toHaveTextContent("Сценарий");
     expect(row.querySelector(".flow-chip")).toBeNull();
     expect(within(row).getByTitle("Порядка нет: в тесте одно задание")).toHaveTextContent("—");
-    expect(Array.from(row.querySelectorAll(".tree-num")).map((n) => n.textContent)).toEqual(["1", "1", "0"]);
+    expect(Array.from(row.querySelectorAll(".tree-num")).map((n) => n.textContent)).toEqual(["1", "1", "3"]);
   });
 
   it("отбирается своим пунктом «Режима», а условием о порядке — никогда", () => {

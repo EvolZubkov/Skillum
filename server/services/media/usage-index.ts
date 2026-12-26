@@ -97,6 +97,29 @@ export async function clearCascadedUsages(
 }
 
 /**
+ * Re-indexes the feedback of tests that lost sections with a deleted topic. A section's feedback
+ * lives under its TEST, so clearing by id would take the test's own attachments too: the set is
+ * read again and written over. Best effort, like {@link clearCascadedUsages}.
+ *
+ * @param testIds The tests whose sections went with the topic (`TopicDeletionResult.testIds`).
+ */
+export async function syncTestFeedbackUsages(testIds: readonly string[]): Promise<void> {
+  for (const testId of testIds) {
+    try {
+      const test = await storage.getTest(testId);
+      if (!test) continue;
+      await syncEntityUsages(
+        "test_feedback",
+        testId,
+        testFeedbackUsageEntity(test.feedbackJson, await storage.getTestSections(testId)),
+      );
+    } catch (error) {
+      logger.error(`Media usage sync failed for test feedback ${testId}: ${(error as Error).message}`);
+    }
+  }
+}
+
+/**
  * Re-indexes a test's WHOLE set of scales.
  *
  * The unit of indexing is the SET, not one scale (spec §6.1): the storage contract has no

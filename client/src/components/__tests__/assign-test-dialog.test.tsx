@@ -82,6 +82,7 @@ function renderDialog(props: Partial<React.ComponentProps<typeof AssignTestDialo
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, queryFn: getQueryFn({ on401: "throw" }) } },
   });
+  const invalidate = vi.spyOn(client, "invalidateQueries");
   const onOpenChange = vi.fn();
   const utils = render(
     <QueryClientProvider client={client}><ToastProvider>
@@ -94,7 +95,9 @@ function renderDialog(props: Partial<React.ComponentProps<typeof AssignTestDialo
       />
     </ToastProvider></QueryClientProvider>,
   );
-  return { ...utils, onOpenChange };
+  /** Whether the test list behind the window was asked to reload (its «Назначений» column). */
+  const listReloaded = () => invalidate.mock.calls.some(([f]) => JSON.stringify(f?.queryKey) === '["/api/tests"]');
+  return { ...utils, onOpenChange, listReloaded };
 }
 
 /** The dialog footer (`ou-modal__foot`), where the tab actions live (approved wireframe 2026-10-20). */
@@ -146,7 +149,7 @@ describe("<AssignTestDialog /> — current assignments tab", () => {
 
   it("removes an assignment via DELETE", async () => {
     assignmentsData = [userAssignment];
-    renderDialog();
+    const { listReloaded } = renderDialog();
     await screen.findByText("assigned@example.com");
     fireEvent.click(screen.getByRole("button", { name: "Удалить назначение" }));
     await waitFor(() =>
@@ -155,6 +158,7 @@ describe("<AssignTestDialog /> — current assignments tab", () => {
         expect.objectContaining({ method: "DELETE" }),
       ),
     );
+    await waitFor(() => expect(listReloaded()).toBe(true));
   });
 
   it("resends the email for a user assignment via POST", async () => {
@@ -235,7 +239,7 @@ describe("<AssignTestDialog /> — users tab", () => {
 
 describe("<AssignTestDialog /> — groups tab", () => {
   it("lists available groups and assigns a selected group via bulk POST", async () => {
-    renderDialog();
+    const { listReloaded } = renderDialog();
     await screen.findByText("Управление назначениями");
     fireEvent.click(screen.getByRole("tab", { name: /Группы/ }));
 
@@ -250,6 +254,7 @@ describe("<AssignTestDialog /> — groups tab", () => {
       expect(call).toBeTruthy();
       expect(JSON.parse((call![1] as RequestInit).body as string).groupIds).toContain("g-a");
     });
+    await waitFor(() => expect(listReloaded()).toBe(true));
   });
 
   it("shows the «all assigned» empty state when no groups remain", async () => {

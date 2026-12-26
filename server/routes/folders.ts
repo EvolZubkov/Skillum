@@ -5,7 +5,7 @@ import { requirePermission } from "../middleware/auth";
 import { assessTopicDeletion } from "../services/draw-feasibility";
 import { isDryRun, isForcedByAdmin } from "../services/content-guard";
 import { canDeleteTopic } from "../services/topic-access";
-import { clearCascadedUsages } from "../services/media/usage-index";
+import { clearCascadedUsages, syncTestFeedbackUsages } from "../services/media/usage-index";
 
 const router = Router();
 
@@ -170,6 +170,7 @@ router.delete("/:id", requirePermission("folders.manage"), async (req, res) => {
         ...deletedTopicsResult.questionIds.map((id) => ({ entityType: "question" as const, entityId: id })),
         ...deletedTopicsResult.contentPageIds.map((id) => ({ entityType: "content_page" as const, entityId: id })),
       ]);
+      await syncTestFeedbackUsages(deletedTopicsResult.testIds);
       // Survivors (blocked / forbidden) go to root so no folderId dangles.
       const survivorIds = [...blocked.map((b) => b.topicId), ...forbidden.map((f) => f.topicId)];
       await storage.moveTopicsToFolder(survivorIds, null);

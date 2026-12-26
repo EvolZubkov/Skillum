@@ -561,6 +561,13 @@
       "when": 1798310362778,
       "tag": "0079_telemetry_fractional_percent",
       "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1798317648136,
+      "tag": "0080_purge_orphan_media_usages",
+      "breakpoints": true
     }
   ]
 }

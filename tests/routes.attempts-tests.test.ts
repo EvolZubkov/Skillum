@@ -19,6 +19,7 @@ const { storageMock, serviceMock } = vi.hoisted(() => ({
     // PRD-52 FR-32: список тестов считает открытые комментарии одним запросом на весь
     // список. Здесь не предмет проверки — пустая карта означает «открытых нет».
     countOpenReviewCommentsByTests: vi.fn().mockResolvedValue({}),
+    countAssignmentsByTests: vi.fn(async () => ({})),
     patchTestStatus: vi.fn(),
     getAttempt: vi.fn(), createAttempt: vi.fn(), updateAttempt: vi.fn(),
     getAttemptsByUser: vi.fn(), getAttemptsByUserAndTest: vi.fn(),
