@@ -102,6 +102,13 @@ describe("протокол попытки — ответы словами (D3)",
     expect(rows[1][4]).toBe("1. Собрать заявки, 2. Утвердить");
   });
 
+  it.each(["web", "lms"] as const)("частичный балл — «Частично», как в экспорте аналитики (%s)", (source) => {
+    const answer = (isCorrect: boolean, earnedPoints: number | null) =>
+      ({ questionType: "single", isCorrect, earnedPoints, possiblePoints: earnedPoints === null ? null : 1 });
+    const rows = answerRows([answer(true, 1), answer(false, 0.75), answer(false, 0), answer(false, null)], source);
+    expect(rows.slice(1).map(row => row[5])).toEqual(["Верно", "Частично", "Неверно", "Неверно"]);
+  });
+
   it("измерительный ответ — «Измерение», без эталона, баллов и доли", () => {
     const rows = answerRows([{
       questionPrompt: "Насколько согласны?",

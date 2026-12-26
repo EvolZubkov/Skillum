@@ -84,6 +84,12 @@ function questionDataOf(answer: DetailAnswer, source: ProtocolSource): unknown {
   };
 }
 
+/** Result of a graded answer in words; a partially credited one is «Частично», as in the analytics export. */
+function resultTitle(answer: DetailAnswer): string {
+  if (answer.isCorrect) return "Верно";
+  return (answer.earnedPoints ?? 0) > 0 ? "Частично" : "Неверно";
+}
+
 /**
  * Строки листа «Ответы».
  *
@@ -111,7 +117,7 @@ export function answerRows(answers: readonly DetailAnswer[], source: ProtocolSou
       measurement || correct === null || correct === undefined
         ? ""
         : formatCorrectAnswerText(type, data, correct),
-      measurement ? "Измерение" : answer.isCorrect ? "Верно" : "Неверно",
+      measurement ? "Измерение" : resultTitle(answer),
       // Баллов нет у ответа из импорта выгрузки: отчёт LMS их не несёт, и «0 / 0» читалось бы
       // как ноль за вопрос.
       measurement || (answer.earnedPoints == null && answer.possiblePoints == null)
