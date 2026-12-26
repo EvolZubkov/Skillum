@@ -31,7 +31,7 @@ import type { BreakdownEntry } from "../breakdown/types";
 import type { SimRunCard } from "../sim/run-card";
 import { resolveBlockOrder, DEFAULT_BLOCK_ORDER, type ResultsBlockKey } from "./results-order";
 import { labelsTree } from "./labels";
-import { formatPercent, formatPointsValue, pointsWord } from "../text/points";
+import { formatPercent, formatPointsPair, pointsWord, roundPoints, roundPointsPair } from "../text/points";
 import { buildMeasureView, type CtxMeasureView, type RenderKind } from "./measure-view";
 import { richTextToHtml, type RichTextFormat } from "./rich-text";
 import { barFillCss, type BarFillSetting } from "./bar-fill";
@@ -95,9 +95,9 @@ const BLOCK_FLAG: Record<ResultsBlockKey, keyof CtxResultBlock> = {
 const RING_RADIUS = 63;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
-/** Round to one decimal (points show at most one fractional digit). */
-function round1(n: number): number {
-  return Math.round((Number(n) || 0) * 10) / 10;
+/** A percent as it is shown: one decimal, but 99.96 stays below 100 ({@link roundPoints}). */
+function shownPercent(n: number): number {
+  return roundPoints(n, 100);
 }
 
 /** Per-topic feedback composition — the SAME shape for standard and adaptive. */
@@ -999,6 +999,7 @@ function breakdownRow(
   // и серединой рампы. Сам исход (`passed`) остаётся — его читают не только полосы.
   const verdictClass = barFill ? "" : passed === true ? "is-pass" : passed === false ? "is-fail" : "";
   const fill = barFill?.mode === "share" ? barFillCss(barFill.ramp, Math.round(value)) : "";
+  const [earned, possible] = roundPointsPair(e.earned, e.possible);
   return {
     key: e.key,
     items: e.items,
@@ -1006,11 +1007,11 @@ function breakdownRow(
     // One decimal everywhere a real number reaches the layout, exactly like
     // `pointsLabel` does: these fields are bound DIRECTLY by templates, and a raw
     // ratio prints as «73.33333333333333». The bar keeps its own integer.
-    earned: round1(e.earned),
-    possible: round1(e.possible),
-    percent: round1(value),
-    percentUnits: round1(e.percentUnits),
-    percentPoints: round1(e.percentPoints),
+    earned,
+    possible,
+    percent: shownPercent(value),
+    percentUnits: shownPercent(e.percentUnits),
+    percentPoints: shownPercent(e.percentPoints),
     barPercent: Math.round(value),
     showValue,
     valueLabel: showValue ? formatPercent(value) : "",
@@ -1111,7 +1112,7 @@ function topicView(
     topicName: t.topicName || "",
     correct: t.correct != null ? t.correct : 0,
     total: t.total,
-    percent: round1(t.percent),
+    percent: shownPercent(t.percent),
     passClass: passed === true ? "is-pass" : passed === false ? "is-fail" : "",
     statusLabel: topicVerdictLabel(passed, labels),
     // Courses and events only. The topic's feedback TEXT is deliberately absent: it
@@ -1127,7 +1128,7 @@ function topicView(
   // a correct answer to speak of — a burnout-inventory topic, say. "Баллов 0.0 / 0.0"
   // there is the same nonsense PRD-29 removed from the test-level summary, one level
   // down; the layout drops the sibling «Правильно» row on the same `total` check.
-  if (withPoints && t.total > 0) view.pointsLabel = formatPointsValue(t.earnedPoints) + " / " + formatPointsValue(t.possiblePoints);
+  if (withPoints && t.total > 0) view.pointsLabel = formatPointsPair(t.earnedPoints, t.possiblePoints).join(" / ");
   if (t.requiredLabel) view.requiredLabel = t.requiredLabel;
   // ТОЛКОВАНИЕ темы: печатается ВСЕГДА, когда автор его написал, — вердикт здесь ни при чём.
   // Текст теста заменяет текст темы целиком; правило одно на выдачу и на редактор.
@@ -1256,14 +1257,16 @@ const DEFAULT_POINTS_CAPTION = "баллов";
  *
  * @param labels resolved label texts, absent for a host that sends none
  * @param earned points earned, the number the caption stands under
+ * @param possible points possible
  * @returns the labels, with the default caption replaced by the agreeing word
  */
 function agreePointsLabel(
   labels: Record<string, string> | undefined,
   earned: number,
+  possible: number,
 ): Record<string, string> | undefined {
   if (labels?.["facts.points"] !== DEFAULT_POINTS_CAPTION) return labels;
-  return { ...labels, "facts.points": pointsWord(earned) };
+  return { ...labels, "facts.points": pointsWord(earned, possible) };
 }
 
 /**
@@ -1278,7 +1281,8 @@ export function buildResultContext(
   opts: ResultContextOptions = {},
 ): ResultRenderContext {
   const passed = !!input.passed;
-  const percent = round1(input.percent);
+  const percent = shownPercent(input.percent);
+  const [earnedPoints, possiblePoints] = roundPointsPair(input.earnedPoints, input.possiblePoints);
   // ONE source of truth for «is there a graded score to speak about» — it answers the
   // score summary (`auto`) and the feedback gate below, and it is the strict half of the
   // verdict rule right after it. TWO conditions, not one: a threshold IS declared AND
@@ -1369,8 +1373,8 @@ export function buildResultContext(
     ringDashoffset: Math.round(RING_CIRCUMFERENCE * (1 - percent / 100)),
     totalQuestions: input.totalQuestions,
     correct: input.correct,
-    earnedPoints: round1(input.earnedPoints),
-    possiblePoints: round1(input.possiblePoints),
+    earnedPoints,
+    possiblePoints,
     // PRD-57 FR-41: поле появляется, только когда есть что сказать, — контекст теста без
     // открытых ответов остаётся байт в байт прежним.
     ...(input.gradingComplete === false ? { pendingReview: true } : {}),
@@ -1500,7 +1504,7 @@ export function buildResultContext(
   // outside `measures`.
   const labelsTreeOut = attachBlocksAndLabels(
     result,
-    { ...opts, labels: agreePointsLabel(opts.labels, input.earnedPoints) },
+    { ...opts, labels: agreePointsLabel(opts.labels, input.earnedPoints, input.possiblePoints) },
     !result.hideScoreSummary,
   );
   // Заголовок документа заменяет название теста — и на экране, и в отчёте: обе поверхности
@@ -1564,7 +1568,7 @@ export function buildSectionResultContext(
   /** PRD-49: resolved interface labels as a nested tree (`labels.section.eyebrow`). */
   labels?: Record<string, unknown>;
 } {
-  const percent = round1(input.percent);
+  const percent = shownPercent(input.percent);
   const hasVerdict = input.passed === true || input.passed === false;
   const sectionResult: CtxSectionResult = {
     topicName: input.topicName || "",

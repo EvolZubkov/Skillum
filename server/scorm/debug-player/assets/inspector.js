@@ -34,8 +34,8 @@
   // layer leaves as null. ──
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]; }); }
   function fmtNum(n) { var v = TB.fmtNum(n); return v == null ? "—" : String(v); }
-  /** Балл и процент попытки: одна десятая и запятая. */
-  function attemptText(n) { return TB.fmtNum(n) == null ? "—" : TB.numberText(n); }
+  /** Процент попытки: одна десятая и запятая, неполный не печатается как 100. */
+  function percentText(n) { return TB.fmtNum(n) == null ? "—" : TB.numberText(n, 100); }
   var trunc = TB.trunc, byteLen = TB.byteLen, fmtBytes = TB.fmtBytes;
 
   // Read the live package off the iframe window (same-origin).
@@ -112,13 +112,13 @@
         : r.verdict === "running" ? '<span class="tag part">идёт прогон</span>'
         : r.verdict === "none" ? '<span class="tag">— нет ответа</span>'
         : r.verdict === "correct" ? '<span class="tag ok">верно</span>'
-        : r.verdict === "partial" ? '<span class="tag part">частично ' + attemptText(r.ratioPct) + "%</span>"
+        : r.verdict === "partial" ? '<span class="tag part">частично ' + percentText(r.ratioPct) + "%</span>"
         : '<span class="tag no">неверно</span>';
       // PRD-19 (FR-24): skip/return commit status, distinct from the verdict.
       var slabel = r.status === "skipped" ? '<span class="tag part">пропущен</span>'
         : r.status === "unanswered" ? '<span class="tag">не отвечен</span>'
         : '<span class="tag ok">отвечен</span>';
-      var balStr = " · балл " + attemptText(r.earned) + "/" + attemptText(r.points);
+      var balStr = " · балл " + (TB.fmtNum(r.earned) == null || TB.fmtNum(r.points) == null ? "—" : TB.pairText(r.earned, r.points, "/"));
       var priceTag = r.priceNote
         ? '<span class="tag price">' + esc(r.priceNote) + balStr + "</span>"
         : r.score != null
@@ -161,7 +161,7 @@
     var oLive = document.createElement("option"); oLive.value = "live"; oLive.textContent = "Текущая (live)"; sel.appendChild(oLive);
     atts.forEach(function (a, i) {
       var o = document.createElement("option"); o.value = "att:" + i;
-      o.textContent = "#" + (a.attemptNumber || i + 1) + " — " + attemptText(a.percent) + "%"; sel.appendChild(o);
+      o.textContent = "#" + (a.attemptNumber || i + 1) + " — " + percentText(a.percent) + "%"; sel.appendChild(o);
     });
     for (var j = 0; j < sel.options.length; j++) if (sel.options[j].value === cur) { sel.value = cur; break; }
   }

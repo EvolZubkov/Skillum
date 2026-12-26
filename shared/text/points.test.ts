@@ -5,7 +5,7 @@
  * and the agreeing form of «балл».
  */
 import { describe, it, expect } from "vitest";
-import { formatPointsValue, pointsWord, formatPoints, formatPointsOf, formatPercent, formatPercentDelta } from "./points";
+import { formatPointsValue, pointsWord, formatPoints, formatPointsOf, formatPercent, formatPercentDelta, formatPointsPair, roundPoints } from "./points";
 
 describe("formatPointsValue", () => {
   it("округляет до десятых и ставит запятую", () => {
@@ -69,6 +69,62 @@ describe("formatPercent / formatPercentDelta", () => {
     expect(formatPercentDelta(-3.04)).toBe("-3%");
     expect(formatPercentDelta(-0.4)).toBe("-0,4%");
     expect(formatPercentDelta(0)).toBe("0%");
+    expect(formatPercentDelta(0.04)).toBe("0%");
+  });
+});
+
+describe("a partial score is never printed as the full one", () => {
+  it.each([
+    [0.8636, 1, "0,9", "1"],
+    [0.95, 1, "0,95", "1"],
+    [0.996, 1, "0,99", "1"],
+    [0.99999, 1, "0,99", "1"],
+    [1, 1, "1", "1"],
+    [2.97, 3, "2,97", "3"],
+    [0.04, 1, "0,04", "1"],
+    [0.001, 1, "0,01", "1"],
+    [0, 1, "0", "1"],
+    [2.51, 2.54, "2,51", "2,54"],
+    [2.56, 2.6, "2,56", "2,6"],
+    [0, 0, "0", "0"],
+  ])("%s of %s", (earned, possible, left, right) => {
+    expect(formatPointsPair(earned, possible)).toEqual([left, right]);
+    expect(formatPointsValue(earned, possible)).toBe(left);
+  });
+
+  it("a floating point error does not take the full score away", () => {
+    expect(formatPointsValue(1 / 3 + 1 / 3 + 1 / 3, 1)).toBe("1");
+    expect(formatPointsValue(0.1 + 0.2, 0.3)).toBe("0,3");
+    expect(formatPointsValue(0.7 + 0.1 + 0.2 - 1e-12, 1)).toBe("1");
+    expect(formatPointsValue(0.29 * 100, 29.01)).toBe("29");
+  });
+
+  it("the word agrees with the printed number", () => {
+    expect(pointsWord(0.95, 1)).toBe("балла");
+    expect(pointsWord(1, 1)).toBe("балл");
+    expect(formatPointsOf(0.95, 1)).toBe("0,95 / 1 балл");
+    expect(formatPointsOf(2.51, 2.54)).toBe("2,51 / 2,54 балла");
+  });
+
+  it("the number for Excel and the context stays a number", () => {
+    expect(roundPoints(0.95, 1)).toBe(0.95);
+    expect(roundPoints(0.95)).toBe(1);
+    expect(roundPoints(0.8636, 1)).toBe(0.9);
+    // Rounding twice, in the context and then on printing, gives the same number.
+    for (const n of [0.95, 0.996, 0.04, 0.001, 0.8636]) expect(roundPoints(roundPoints(n, 1), 1)).toBe(roundPoints(n, 1));
+  });
+
+  it("a percent is measured against 100", () => {
+    expect(formatPercent(99.96)).toBe("99,9%");
+    expect(formatPercent(99.999)).toBe("99,9%");
+    expect(formatPercent(0.04)).toBe("0,04%");
+    expect(formatPercent(100)).toBe("100%");
+    expect(formatPercent(112.46)).toBe("112,5%");
+    expect(formatPercent(-3.04)).toBe("-3%");
+  });
+
+  it("a change in percent keeps tenths: it has no full value", () => {
+    expect(formatPercentDelta(99.96)).toBe("+100%");
     expect(formatPercentDelta(0.04)).toBe("0%");
   });
 });

@@ -181,6 +181,24 @@ describe("POST /api/export/excel — итог по темам", () => {
     expect(row["Тема 2: итог"]).toBe("—");
   });
 
+  it("неполный балл темы не округляется до полного, числа остаются числами", async () => {
+    storageMock.getTests.mockResolvedValue([TEST, OTHER]);
+    storageMock.getAllAttempts.mockResolvedValue([{
+      ...WEB,
+      resultJson: {
+        ...WEB.resultJson,
+        overallPercent: 99.96,
+        topicResults: [{ topicId: "tA", topicName: "Тема 1", earnedPoints: 0.9996, possiblePoints: 1, passed: true }],
+      },
+    }]);
+    const topics = (await exportSheet({ testIds: ["test1", "test2"] }, "Темы"))!;
+    expect(topics.find(r => r[1] === "web-1")!.slice(4, 7)).toEqual([0.99, 1, 99.9]);
+    storageMock.getTests.mockResolvedValue([TEST]);
+    const row = rowById((await exportSheet({ testIds: ["test1"] }, "Прохождения"))!, "web-1");
+    expect([row["Тема 1: баллы"], row["Тема 1: %"]]).toEqual([0.99, 99.9]);
+    expect(Object.values(row)).toContain("99.9");
+  });
+
   it("незавершённое прохождение — прочерки во всех колонках тем", async () => {
     storageMock.getAllAttempts.mockResolvedValue([{ ...WEB, finishedAt: null, resultJson: null }]);
     const row = rowById((await exportSheet({ testIds: ["test1"] }, "Прохождения"))!, "web-1");

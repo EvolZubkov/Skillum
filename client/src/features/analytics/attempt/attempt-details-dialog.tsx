@@ -47,7 +47,7 @@ import type { QuestionType } from "@shared/questions/question-type";
 import { LoadingState } from "@/components/loading-state";
 import { QuestionTypeIcon } from "@/features/tests/editor/sections/question-type-icon";
 import { FoldAllButtons, useSectionFold } from "@/features/tests/editor/sections/section-fold";
-import { formatPointsOf, formatPointsValue, formatPercent } from "@shared/text/points";
+import { formatPointsOf, formatPointsPair, formatPercent } from "@shared/text/points";
 import type { RegistryRow } from "../registry/passage-registry";
 import { num } from "../test/psychometrics-format";
 import { clock } from "../test/sim-map-blocks";
@@ -706,7 +706,7 @@ export function AttemptDetailsDialog({
                       ? <Tag size="s">Измерение</Tag>
                       : (
                         <>
-                          <Text variant="body-s" weight="medium">{formatPointsValue(answer.earnedPoints)}/{formatPointsValue(answer.possiblePoints)}</Text>
+                          <Text variant="body-s" weight="medium">{formatPointsPair(answer.earnedPoints, answer.possiblePoints).join("/")}</Text>
                           <AnswerVerdictIcon verdict={verdict} />
                         </>
                       )}

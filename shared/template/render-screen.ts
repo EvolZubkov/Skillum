@@ -18,7 +18,7 @@
  */
 
 import { renderTemplate } from "./dsl";
-import { formatPointsValue } from "../text/points";
+import { displayNumber } from "./display-number";
 import { renderResultField } from "./renderers";
 import { applyProtection } from "./protection/apply";
 import { applyWatermark } from "./protection/watermark";
@@ -122,9 +122,14 @@ function toText(v: unknown): string {
 /** Bind `[data-path]` elements to escaped text from the context (via textContent). */
 function bindDataPaths(root: Element, context: unknown): void {
   root.querySelectorAll("[data-path]").forEach((el) => {
-    const value = resolvePath(context, el.getAttribute("data-path") || "");
-    // A number is read by a person: one decimal at most and a decimal comma, whatever the layout.
-    el.textContent = typeof value === "number" && Number.isFinite(value) ? formatPointsValue(value) : toText(value);
+    const path = el.getAttribute("data-path") || "";
+    const value = resolvePath(context, path);
+    // A number is read by a person: one decimal and a decimal comma, whatever the layout; a partial
+    // score keeps hundredths where a tenth would make it look full.
+    el.textContent =
+      typeof value === "number" && Number.isFinite(value)
+        ? displayNumber(value, path, (other) => resolvePath(context, other))
+        : toText(value);
   });
 }
 

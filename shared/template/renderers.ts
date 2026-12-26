@@ -11,10 +11,12 @@
  * core.segmentedProgress.
  */
 
-import { formatPointsValue } from "../text/points";
+import { formatPercent, formatPointsValue } from "../text/points";
+import { wholeOfPath } from "./display-number";
 
 type RendererOptions = Record<string, any>;
-type RendererFn = (value: unknown, options: RendererOptions) => string;
+/** `whole` is what the value is measured against, when the bound path has such a number. */
+type RendererFn = (value: unknown, options: RendererOptions, whole?: number) => string;
 
 /** Escape & < > " — matches the SCORM renderers twin (note: does not escape '). */
 function esc(s: unknown): string {
@@ -31,7 +33,7 @@ function clamp(v: unknown, min: number, max: number): number {
 
 /** A percent for reading: the author's `decimals` when set, otherwise one decimal only if present. */
 function percentText(pct: number, decimals: number | null): string {
-  return (decimals === null ? formatPointsValue(pct) : pct.toFixed(decimals).replace(".", ",")) + "%";
+  return decimals === null ? formatPercent(pct) : pct.toFixed(decimals).replace(".", ",") + "%";
 }
 
 /** Resolve a dot-notation path against an object. */
@@ -45,7 +47,7 @@ function resolvePath(obj: unknown, path: string): unknown {
   return cur;
 }
 
-function textMetric(value: unknown, rendererOptions: RendererOptions): string {
+function textMetric(value: unknown, rendererOptions: RendererOptions, whole?: number): string {
   const opts = rendererOptions || {};
   const label = opts.label ? esc(String(opts.label)) : "";
   const suffix = opts.suffix ? esc(String(opts.suffix)) : "";
@@ -56,7 +58,7 @@ function textMetric(value: unknown, rendererOptions: RendererOptions): string {
       : decimals !== null
         ? esc(Number(value).toFixed(decimals).replace(".", ","))
         : typeof value === "number"
-          ? esc(formatPointsValue(value))
+          ? esc(formatPointsValue(value, whole))
           : esc(String(value));
   return (
     '<div class="renderer renderer--text-metric">' +
@@ -230,10 +232,11 @@ export function renderResultField(
   }
 
   const value = fieldValue.path ? resolvePath(context, fieldValue.path) : null;
+  const whole = fieldValue.path ? wholeOfPath(fieldValue.path, (path) => resolvePath(context, path)) : undefined;
   const fn = builtins[rId] || builtins["core.textMetric"];
   try {
-    return fn(value, opts);
+    return fn(value, opts, whole);
   } catch {
-    return builtins["core.textMetric"](value, opts);
+    return builtins["core.textMetric"](value, opts, whole);
   }
 }

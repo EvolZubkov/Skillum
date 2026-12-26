@@ -78,6 +78,12 @@ describe("mark of an answer in the attempt details", () => {
     expect(screen.getByText("ответ 2").className).toContain("tone-error");
   });
 
+  it("does not print a partial score as the full one", async () => {
+    await openAnswers([answer("1", { earnedPoints: 0.95, possiblePoints: 1 }), answer("2", { isCorrect: true, earnedPoints: 1, possiblePoints: 1 })]);
+    expect(within(card(1)).getByText("0,95/1")).toBeTruthy();
+    expect(within(card(2)).getByText("1/1")).toBeTruthy();
+  });
+
   it("puts no verdict on a measurement answer", async () => {
     await openAnswers([answer("1", { measurementOnly: true, earnedPoints: 0, possiblePoints: 0 })]);
     expect(within(card(1)).getByText("Измерение")).toBeTruthy();

@@ -22,7 +22,7 @@ import {
   type InspectorSnapshot, type ProtocolRow, type ScoreVM, type AdaptiveBar, type SimActionRow,
 } from "../debug-player/inspector-snapshot";
 import "../debug-player/debug-player.css";
-import { formatPercent, formatPointsOf, formatPointsValue } from "@shared/text/points";
+import { formatPercent, formatPointsOf, formatPointsPair, formatPointsValue } from "@shared/text/points";
 
 function qTypeIcon(type: string) {
   const p = { size: 14, className: "dbg__qico" };
@@ -83,8 +83,8 @@ export function ScorePanel({ snap }: { snap: InspectorSnapshot }) {
   const completed = snap.status.completed;
   const columns: TableColumn<NonNullable<ScoreVM["sections"]>[number]>[] = [
     { key: "topic", header: "Раздел", render: (s) => s.topicName },
-    { key: "pts", header: "Балл", width: "92px", render: (s) => `${formatPointsValue(s.earnedPoints)} / ${formatPointsValue(s.possiblePoints)}` },
-    { key: "pct", header: "%", width: "56px", render: (s) => formatPointsValue(s.percent) },
+    { key: "pts", header: "Балл", width: "92px", render: (s) => formatPointsPair(s.earnedPoints, s.possiblePoints).join(" / ") },
+    { key: "pct", header: "%", width: "56px", render: (s) => formatPointsValue(s.percent, 100) },
     {
       // PRD-24: which threshold gated this topic — and, for a per-variant rule, the
       // variant this run was given (otherwise the verdict cannot be reasoned about).
@@ -107,7 +107,7 @@ export function ScorePanel({ snap }: { snap: InspectorSnapshot }) {
   return (
     <Stack gap={3}>
       <div className="dbg__kpi-grid">
-        <div className="ou-kpi"><div className="ou-kpi__head">Баллы</div><div className="ou-kpi__value">{`${formatPointsValue(sc.earnedPoints ?? 0)} / ${formatPointsValue(sc.possiblePoints ?? 0)}`}</div></div>
+        <div className="ou-kpi"><div className="ou-kpi__head">Баллы</div><div className="ou-kpi__value">{formatPointsPair(sc.earnedPoints ?? 0, sc.possiblePoints ?? 0).join(" / ")}</div></div>
         <div className="ou-kpi"><div className="ou-kpi__head">Процент</div><div className="ou-kpi__value">{formatPercent(sc.percent ?? 0)}</div></div>
         <div className="ou-kpi"><div className="ou-kpi__head">Порог</div><div className="ou-kpi__value">{threshold != null ? formatPercent(threshold) : "—"}</div></div>
         <div className="ou-kpi"><div className="ou-kpi__head">Результат</div><div className="ou-kpi__value">{completed
@@ -231,7 +231,7 @@ export function ProtocolPanel({ snap, onReplay }: { snap: InspectorSnapshot; onR
     },
     { key: "status", header: "Статус", width: "104px", render: statusTag },
     { key: "verdict", header: "Вердикт", width: "118px", render: verdictTag },
-    { key: "score", header: "Балл", width: "78px", render: (r) => (r.verdict === "running" ? "—" : `${formatPointsValue(r.earned)} / ${formatPointsValue(r.points)}`) },
+    { key: "score", header: "Балл", width: "78px", render: (r) => (r.verdict === "running" ? "—" : formatPointsPair(r.earned, r.points).join(" / ")) },
   ];
   const expanded = rows.filter((r) => r.sim?.actions && isOpen(r)).map((r) => String(r.idx));
   return (

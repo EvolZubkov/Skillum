@@ -29,14 +29,14 @@
     return Math.min(Math.max(Number(v) || 0, min), max);
   }
 
-  /** A number for reading: one decimal at most and a decimal comma (twin of shared/text/points). */
-  function numberText(n) {
-    return String(Math.round((Number(n) || 0) * 10) / 10).replace(".", ",");
+  /** A number for reading, see `numberText` of templateCore.js (the package joins it before this file). */
+  function numberText(n, whole) {
+    return root.TestBuilder._internal.numberText(n, whole);
   }
 
   /** A percent for reading: the author's `decimals` when set, otherwise one decimal only if present. */
   function percentText(pct, decimals) {
-    return (decimals === null ? numberText(pct) : pct.toFixed(decimals).replace(".", ",")) + "%";
+    return (decimals === null ? numberText(pct, 100) : pct.toFixed(decimals).replace(".", ",")) + "%";
   }
 
   // ─── core.textMetric ─────────────────────────────────────────────────────
@@ -44,8 +44,9 @@
   /**
    * Renders a numeric (or text) value with an optional label.
    * Options: { label?: string, suffix?: string, decimals?: number }
+   * `whole` is what the value is measured against, when the bound path has such a number.
    */
-  function textMetric(value, rendererOptions) {
+  function textMetric(value, rendererOptions, whole) {
     var opts = rendererOptions || {};
     var label = opts.label ? _esc(String(opts.label)) : "";
     var suffix = opts.suffix ? _esc(String(opts.suffix)) : "";
@@ -57,7 +58,7 @@
         : decimals !== null
         ? _esc(Number(value).toFixed(decimals).replace(".", ","))
         : typeof value === "number"
-        ? _esc(numberText(value))
+        ? _esc(numberText(value, whole))
         : _esc(String(value));
 
     return (
@@ -281,6 +282,7 @@
         : fieldValue.path
         ? undefined
         : null;
+    var whole = tb && fieldValue.path ? tb.wholeOfPath(testData, fieldValue.path) : undefined;
 
     var fn = builtins[rId];
     if (!fn) {
@@ -289,10 +291,11 @@
     }
 
     try {
-      return fn(value, opts);
+      // A registered plugin keeps its two-argument contract; only a value with a whole gets the third.
+      return whole === undefined ? fn(value, opts) : fn(value, opts, whole);
     } catch (e) {
       console.warn("[renderers] renderer " + rId + " threw:", e);
-      return builtins["core.textMetric"](value, opts);
+      return builtins["core.textMetric"](value, opts, whole);
     }
   }
 

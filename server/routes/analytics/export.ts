@@ -48,7 +48,7 @@ import {
   ATTEMPT_PICK_OPTION_LABEL,
   DEFAULT_ATTEMPT_PICK,
 } from "@shared/analytics/attempt-pick";
-import { formatPercent } from "@shared/text/points";
+import { formatPercent, roundPoints, roundPointsPair } from "@shared/text/points";
 import { loadScoringConfig } from "../../services/scoring-config";
 import {
   computeAnswerContributions,
@@ -203,18 +203,21 @@ function topicVerdictTitle(passed: boolean | null): string {
   return NOT_APPLICABLE;
 }
 
-/** Points and percent of a topic: one decimal, a number Excel can sort and filter. */
-function round1(value: number): number {
-  return Math.round(value * 10) / 10;
+/** Percent of one passage: «86.4», as before; 99.96 is «99.9», not «100.0», and 0.04 is «0.04». */
+function passagePercent(percent: number): string {
+  const shown = roundPoints(percent, 100);
+  const short = shown.toFixed(1);
+  return Number(short) === shown ? short : shown.toFixed(2);
 }
 
 /**
  * The three cells of one topic: points, percent, verdict. A topic the run did not have, or had
  * nothing to grade in, gets the «неприменимо» dash — never a zero that would read as a failure.
+ * Points and percent stay numbers, so that Excel can sort and filter them.
  */
 function topicCells(result: AttemptTopicResult | undefined): unknown[] {
   if (!result || result.percent === null) return [NOT_APPLICABLE, NOT_APPLICABLE, NOT_APPLICABLE];
-  return [round1(result.earned), round1(result.percent), topicVerdictTitle(result.passed)];
+  return [roundPoints(result.earned, result.possible), roundPoints(result.percent, 100), topicVerdictTitle(result.passed)];
 }
 
 /** Result of one answer in words; a partially credited answer is not «Неверно». */
@@ -472,7 +475,7 @@ router.post("/export/excel", requirePermission("analytics.export"), async (req: 
           o.startedAt ? new Date(o.startedAt).toLocaleString("ru-RU") : "",
           o.finishedAt ? new Date(o.finishedAt).toLocaleString("ru-RU") : "",
           o.durationMs === null ? "" : Math.round(o.durationMs / 1000),
-          o.percent === null ? NOT_APPLICABLE : o.percent.toFixed(1),
+          o.percent === null ? NOT_APPLICABLE : passagePercent(o.percent),
           o.earnedPoints === null ? NOT_APPLICABLE : o.earnedPoints,
           o.possiblePoints === null ? NOT_APPLICABLE : o.possiblePoints,
           outcomeTitle(o.outcome),
@@ -507,9 +510,8 @@ router.post("/export/excel", requirePermission("analytics.export"), async (req: 
             o.id,
             o.participant,
             data.topicNameById.get(topicId) ?? result.topicName ?? "—",
-            round1(result.earned),
-            round1(result.possible),
-            round1(result.percent),
+            ...roundPointsPair(result.earned, result.possible),
+            roundPoints(result.percent, 100),
             topicVerdictTitle(result.passed),
           ]);
         }

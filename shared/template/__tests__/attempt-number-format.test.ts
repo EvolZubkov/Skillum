@@ -66,6 +66,43 @@ describe("числа попытки на экране итогов", () => {
   });
 });
 
+describe("неполный балл не печатается как полный", () => {
+  const near = {
+    ...topic, correct: 0, total: 1, percent: 95, earnedPoints: 0.95, possiblePoints: 1,
+    breakdown: [{ ...topic.breakdown[0], items: 1, answered: 1, earned: 0.95, possible: 1, percentPoints: 99.96, percentUnits: 95 }],
+  };
+  const ctx = buildResultContext(
+    { ...input, percent: 99.96, totalQuestions: 1, correct: 0, earnedPoints: 0.95, possiblePoints: 1, topicResults: [near] } as never,
+    "Тест",
+    { withTopicPoints: true, labels: { "facts.points": "баллов" }, breakdownDisplay: { visibility: "bar_and_value", basis: "points" } } as never,
+  );
+
+  it("сводка, карточка темы и разрез", () => {
+    expect(textOf('<b data-path="result.earnedPoints"></b><b data-path="result.scorePercent"></b>', ctx)).toBe("0,95|99,9");
+    expect((ctx as never as { labels: { facts: { points: string } } }).labels.facts.points).toBe("балла");
+    const card = ctx.result.topicResults![0] as never as { pointsLabel: string; percent: number; breakdown: Array<{ valueLabel: string; earned: number }> };
+    expect(card.pointsLabel).toBe("0,95 / 1");
+    expect(card.percent).toBe(95);
+    expect(card.breakdown[0]).toMatchObject({ valueLabel: "99,9%", earned: 0.95 });
+  });
+
+  it("цена с сотыми: максимум печатается с той же точностью", () => {
+    const c = buildResultContext({ ...input, earnedPoints: 2.51, possiblePoints: 2.54 } as never, "Тест", {} as never);
+    expect(textOf('<b data-path="result.earnedPoints"></b>', c)).toBe("2,51");
+    expect(c.result.possiblePoints).toBe(2.54);
+  });
+
+  it("итоги раздела и прошлая попытка", () => {
+    const section = buildSectionResultContext({ topicName: "Право", correct: 0, total: 1, percent: 99.96, passed: true });
+    expect(section.sectionResult.summaryLabel).toBe("0 из 1 верно · 99,9%");
+    expect(textOf('<b data-path="sectionResult.scorePercent"></b>', section)).toBe("99,9");
+    const { state } = buildStartState({
+      info: { hasGradedContent: false }, priorResult: { percent: 99.96, passed: true, attemptNumber: 1, maxAttempts: 2 },
+    } as never);
+    expect(textOf('<b data-path="state.priorResult.percent"></b>', { state })).toBe("99,9");
+  });
+});
+
 describe("прочие экраны попытки", () => {
   it("итоги раздела", () => {
     const { sectionResult } = buildSectionResultContext({

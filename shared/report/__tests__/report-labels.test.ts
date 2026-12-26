@@ -218,3 +218,16 @@ describe("подпись под числом баллов приходит из 
     expect(buildReportContext(STANDARD).report.earnedPointsCaption).toBe("балла");
   });
 });
+
+describe("неполный балл в отчёте", () => {
+  it("не печатается как полный ни в сводке, ни в карточке темы", () => {
+    const topic = { ...STANDARD.result.topicResults![0], correct: 0, total: 1, percent: 99.96, earnedPoints: 0.95, possiblePoints: 1 };
+    const ctx = buildReportContext({
+      ...STANDARD,
+      result: { ...STANDARD.result, percent: 99.96, correct: 0, totalQuestions: 1, earnedPoints: 0.95, possiblePoints: 1, topicResults: [topic] },
+    });
+    expect(ctx.report).toMatchObject({ earnedPointsLabel: "0,95", earnedPointsCaption: "балла" });
+    expect(ctx.result.scorePercent).toBe(99.9);
+    expect(ctx.result.topicResults![0]).toMatchObject({ pointsFixedLabel: "0,95 / 1", countsLabel: "0 из 1 (99,9%)" });
+  });
+});

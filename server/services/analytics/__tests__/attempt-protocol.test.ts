@@ -109,6 +109,15 @@ describe("протокол попытки — ответы словами (D3)",
     expect(rows.slice(1).map(row => row[5])).toEqual(["Верно", "Частично", "Неверно", "Неверно"]);
   });
 
+  it("неполный балл не печатается как полный — ни у ответа, ни у попытки", () => {
+    const partial = { questionType: "single", isCorrect: false, ratio: 0.9996, earnedPoints: 0.95, possiblePoints: 1 };
+    const row = answerRows([partial], "web")[1];
+    expect([row[6], row[8]]).toEqual(["0,95 / 1", "99,9%"]);
+    const total = summaryRows(webDetail({ overallPercent: 99.96, earnedPoints: 2.51, possiblePoints: 2.54 }), "web");
+    expect(total).toContainEqual(["Баллы", "2,51 / 2,54"]);
+    expect(total).toContainEqual(["Результат", "99,9%"]);
+  });
+
   it("измерительный ответ — «Измерение», без эталона, баллов и доли", () => {
     const rows = answerRows([{
       questionPrompt: "Насколько согласны?",

@@ -53,7 +53,7 @@ import {
 import type { ResolvedLabels } from "../template/labels";
 import type { ReportInput, AdaptiveReportInput, ReportMeta } from "./report-html";
 import { formatTimestamp, pluralize } from "./report-html";
-import { formatPercent, formatPointsValue, pointsWord } from "../text/points";
+import { formatPercent, formatPointsPair, formatPointsValue, pointsWord } from "../text/points";
 
 /** Блок `report.*` — то, чего на экране результатов нет (§5.3). */
 export interface ReportBlock {
@@ -389,11 +389,11 @@ export function buildReportContext(input: ReportInput, opts: ReportContextOption
   // хоста, который не научился слать флаг.
   if (!hasVerdict) report.attemptsCountLabel = "";
   report.correctLabel = `${input.result.correct}/${input.result.totalQuestions}`;
-  report.earnedPointsLabel = formatPointsValue(input.result.earnedPoints);
+  report.earnedPointsLabel = formatPointsValue(input.result.earnedPoints, input.result.possiblePoints);
   // The labels tree of `base` already carries the screen's wording. A switched-off or absent
   // caption still gets a word: the document prints three numbers in a row, and a bare one
   // could not be read.
-  report.earnedPointsCaption = pointsCaption(base) || pointsWord(input.result.earnedPoints);
+  report.earnedPointsCaption = pointsCaption(base) || pointsWord(input.result.earnedPoints, input.result.possiblePoints);
   report.ringDasharray = circumference;
   report.ringDashoffset = circumference - (circumference * percent) / 100;
   report.courses = rec.courses;
@@ -436,7 +436,7 @@ export function buildReportContext(input: ReportInput, opts: ReportContextOption
               : "";
       target.barPercent = topicPercent;
       target.countsLabel = `${src.correct} из ${src.total} (${formatPercent(Number(src.percent) || 0)})`;
-      target.pointsFixedLabel = `${formatPointsValue(src.earnedPoints)} / ${formatPointsValue(src.possiblePoints)}`;
+      target.pointsFixedLabel = formatPointsPair(src.earnedPoints, src.possiblePoints).join(" / ");
       // Признака `showFeedback` здесь больше нет: текст обратной связи темы печатается
       // ОДИН раз — в консолидированном блоке, который отчёт берёт из общего сборщика
       // (`buildResultContext` выше). Слот в карточке темы после консолидации мог только

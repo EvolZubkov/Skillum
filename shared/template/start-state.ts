@@ -23,6 +23,7 @@ import { formatMinutesHuman } from "./duration";
 import { richTextToHtml, type RichTextFormat } from "./rich-text";
 import { buildCoursePassCondition, buildCoursePassPoints, type PassConditionSection } from "./pass-condition";
 import { hideStartFacts, type StartFact } from "./start-facts";
+import { roundPoints } from "../text/points";
 
 /** Test info shown on the start screen (maps to `course.*`). */
 export interface StartInfo {
@@ -193,7 +194,7 @@ export function buildStartState(input: StartStateInput): StartRenderContext {
   if (input.priorResult) {
     const p = input.priorResult;
     state.priorResult = {
-      percent: Math.round((Number(p.percent) || 0) * 10) / 10,
+      percent: roundPoints(p.percent, 100),
       verdictLabel: p.passed === null ? "" : p.passed ? "пройдено" : "не пройдено",
       verdictClass: p.passed === false ? "prior-fail" : "",
       attemptsLabel:

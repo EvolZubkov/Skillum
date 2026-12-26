@@ -14585,18 +14585,41 @@ a.tb-rec:hover .tb-rec__ico { color: var(--ou-accent-default); }
     });
   }
 
+  /**
+   * A number for reading: one decimal and a decimal comma; with its whole given, a partial score keeps
+   * hundredths where a tenth would show it as full or as zero, and a percent near 100 is rounded down
+   * (twin of shared/text/points).
+   */
+  function numberText(n, whole) {
+    var v = Number(n) || 0;
+    var r = Math.round(v * 10) / 10;
+    if (typeof whole === "number" && isFinite(whole)) {
+      if (r === 0 && v > 1e-9) r = Math.max(Math.round(v * 100) / 100, 0.01);
+      else if (v > 0 && v < whole - 1e-9 && r >= Math.round(whole * 10) / 10) {
+        var parts = whole >= 100 ? 10 : 100;
+        r = Math.floor(v * parts + 1e-9) / parts;
+      }
+    }
+    return String(r).replace(".", ",");
+  }
+
+  /** What a context path is measured against (twin of shared/template/display-number). */
+  function wholeOfPath(data, path) {
+    if (path === "result.scorePercent" || path === "sectionResult.scorePercent" || path === "state.priorResult.percent") return 100;
+    return path === "result.earnedPoints" ? resolvePath(data, "result.possiblePoints") : undefined;
+  }
+
   function renderPathOnlyDsl(root, data) {
     if (!root) return;
     var nodes = root.querySelectorAll("[data-path]");
     nodes.forEach(function (el) {
       var path = el.getAttribute("data-path");
       var value = resolvePath(data || {}, path);
-      // A number is read by a person: one decimal at most and a decimal comma (twin of render-screen).
       el.textContent =
         value === null || value === undefined
           ? ""
           : typeof value === "number" && isFinite(value)
-            ? String(Math.round(value * 10) / 10).replace(".", ",")
+            ? numberText(value, wholeOfPath(data, path))
             : String(value);
     });
   }
@@ -14749,6 +14772,8 @@ a.tb-rec:hover .tb-rec__ico { color: var(--ou-accent-default); }
       renderPlaceholderHtml: renderPlaceholderHtml,
       fillPlaceholders: fillPlaceholders,
       renderPathOnlyDsl: renderPathOnlyDsl,
+      numberText: numberText,
+      wholeOfPath: wholeOfPath,
       fillControlledSlots: fillControlledSlots,
       startAutoAdvance: startAutoAdvance,
       cancelAutoAdvance: cancelAutoAdvance
@@ -14789,14 +14814,14 @@ a.tb-rec:hover .tb-rec__ico { color: var(--ou-accent-default); }
     return Math.min(Math.max(Number(v) || 0, min), max);
   }
 
-  /** A number for reading: one decimal at most and a decimal comma (twin of shared/text/points). */
-  function numberText(n) {
-    return String(Math.round((Number(n) || 0) * 10) / 10).replace(".", ",");
+  /** A number for reading, see `numberText` of templateCore.js (the package joins it before this file). */
+  function numberText(n, whole) {
+    return root.TestBuilder._internal.numberText(n, whole);
   }
 
   /** A percent for reading: the author's `decimals` when set, otherwise one decimal only if present. */
   function percentText(pct, decimals) {
-    return (decimals === null ? numberText(pct) : pct.toFixed(decimals).replace(".", ",")) + "%";
+    return (decimals === null ? numberText(pct, 100) : pct.toFixed(decimals).replace(".", ",")) + "%";
   }
 
   // ─── core.textMetric ─────────────────────────────────────────────────────
@@ -14804,8 +14829,9 @@ a.tb-rec:hover .tb-rec__ico { color: var(--ou-accent-default); }
   /**
    * Renders a numeric (or text) value with an optional label.
    * Options: { label?: string, suffix?: string, decimals?: number }
+   * `whole` is what the value is measured against, when the bound path has such a number.
    */
-  function textMetric(value, rendererOptions) {
+  function textMetric(value, rendererOptions, whole) {
     var opts = rendererOptions || {};
     var label = opts.label ? _esc(String(opts.label)) : "";
     var suffix = opts.suffix ? _esc(String(opts.suffix)) : "";
@@ -14817,7 +14843,7 @@ a.tb-rec:hover .tb-rec__ico { color: var(--ou-accent-default); }
         : decimals !== null
         ? _esc(Number(value).toFixed(decimals).replace(".", ","))
         : typeof value === "number"
-        ? _esc(numberText(value))
+        ? _esc(numberText(value, whole))
         : _esc(String(value));
 
     return (
@@ -15041,6 +15067,7 @@ a.tb-rec:hover .tb-rec__ico { color: var(--ou-accent-default); }
         : fieldValue.path
         ? undefined
         : null;
+    var whole = tb && fieldValue.path ? tb.wholeOfPath(testData, fieldValue.path) : undefined;
 
     var fn = builtins[rId];
     if (!fn) {
@@ -15049,10 +15076,11 @@ a.tb-rec:hover .tb-rec__ico { color: var(--ou-accent-default); }
     }
 
     try {
-      return fn(value, opts);
+      // A registered plugin keeps its two-argument contract; only a value with a whole gets the third.
+      return whole === undefined ? fn(value, opts) : fn(value, opts, whole);
     } catch (e) {
       console.warn("[renderers] renderer " + rId + " threw:", e);
-      return builtins["core.textMetric"](value, opts);
+      return builtins["core.textMetric"](value, opts, whole);
     }
   }
 
@@ -17277,14 +17305,41 @@ ${MASK}b${blocks.length - 1}${MASK}
   }
 
   // shared/text/points.ts
+  var EPSILON = 1e-9;
+  var FULL_PERCENT = 100;
   function round1(n) {
     return Math.round((Number(n) || 0) * 10) / 10;
   }
-  function formatPointsValue(n) {
-    return String(round1(n)).replace(".", ",");
+  function roundPoints(n, whole) {
+    const value = Number(n) || 0;
+    const short = round1(value);
+    if (typeof whole !== "number" || !Number.isFinite(whole)) return short;
+    if (short === 0 && value > EPSILON) return Math.max(Math.round(value * 100) / 100, 0.01);
+    if (value > 0 && value < whole - EPSILON && short >= round1(whole)) {
+      const parts = whole >= FULL_PERCENT ? 10 : 100;
+      return Math.floor(value * parts + EPSILON) / parts;
+    }
+    return short;
   }
-  function pointsWord(n) {
-    const r = round1(n);
+  function withComma(n) {
+    return String(n).replace(".", ",");
+  }
+  function formatPointsValue(n, whole) {
+    return withComma(roundPoints(n, whole));
+  }
+  function roundPointsPair(earned, possible2) {
+    const left = roundPoints(earned, possible2);
+    const whole = Number(possible2) || 0;
+    return [left, left === round1(left) ? round1(whole) : Math.round(whole * 100) / 100];
+  }
+  function formatPointsPair(earned, possible2) {
+    const [left, right] = roundPointsPair(earned, possible2);
+    return [withComma(left), withComma(right)];
+  }
+  function pointsWord(n, whole) {
+    return wordOf(roundPoints(n, whole));
+  }
+  function wordOf(r) {
     if (!Number.isInteger(r)) return "\u0431\u0430\u043B\u043B\u0430";
     const abs = Math.abs(r) % 100;
     const d = abs % 10;
@@ -17294,7 +17349,23 @@ ${MASK}b${blocks.length - 1}${MASK}
     return "\u0431\u0430\u043B\u043B\u043E\u0432";
   }
   function formatPercent(n) {
-    return `${formatPointsValue(n)}%`;
+    return `${formatPointsValue(n, FULL_PERCENT)}%`;
+  }
+
+  // shared/template/display-number.ts
+  var PERCENT_PATHS = [
+    "result.scorePercent",
+    "sectionResult.scorePercent",
+    "state.priorResult.percent"
+  ];
+  function wholeOfPath(path, resolve2) {
+    if (PERCENT_PATHS.includes(path)) return 100;
+    if (path !== "result.earnedPoints") return void 0;
+    const possible2 = resolve2("result.possiblePoints");
+    return typeof possible2 === "number" ? possible2 : void 0;
+  }
+  function displayNumber(value, path, resolve2) {
+    return formatPointsValue(value, wholeOfPath(path, resolve2));
   }
 
   // shared/template/renderers.ts
@@ -17305,7 +17376,7 @@ ${MASK}b${blocks.length - 1}${MASK}
     return Math.min(Math.max(Number(v) || 0, min), max);
   }
   function percentText(pct, decimals) {
-    return (decimals === null ? formatPointsValue(pct) : pct.toFixed(decimals).replace(".", ",")) + "%";
+    return decimals === null ? formatPercent(pct) : pct.toFixed(decimals).replace(".", ",") + "%";
   }
   function resolvePath2(obj, path) {
     if (!path) return void 0;
@@ -17316,12 +17387,12 @@ ${MASK}b${blocks.length - 1}${MASK}
     }
     return cur;
   }
-  function textMetric(value, rendererOptions) {
+  function textMetric(value, rendererOptions, whole) {
     const opts = rendererOptions || {};
     const label = opts.label ? esc(String(opts.label)) : "";
     const suffix = opts.suffix ? esc(String(opts.suffix)) : "";
     const decimals = opts.decimals !== void 0 ? Number(opts.decimals) : null;
-    const display = value === null || value === void 0 ? "\u2014" : decimals !== null ? esc(Number(value).toFixed(decimals).replace(".", ",")) : typeof value === "number" ? esc(formatPointsValue(value)) : esc(String(value));
+    const display = value === null || value === void 0 ? "\u2014" : decimals !== null ? esc(Number(value).toFixed(decimals).replace(".", ",")) : typeof value === "number" ? esc(formatPointsValue(value, whole)) : esc(String(value));
     return '<div class="renderer renderer--text-metric">' + (label ? '<div class="renderer__label">' + label + "</div>" : "") + '<div class="renderer__value">' + display + (suffix ? '<span class="renderer__suffix">&thinsp;' + suffix + "</span>" : "") + "</div></div>";
   }
   function badge(value, rendererOptions) {
@@ -17393,11 +17464,12 @@ ${MASK}b${blocks.length - 1}${MASK}
       return builtins["core.textMetric"](null, opts);
     }
     const value = fieldValue.path ? resolvePath2(context, fieldValue.path) : null;
+    const whole = fieldValue.path ? wholeOfPath(fieldValue.path, (path) => resolvePath2(context, path)) : void 0;
     const fn = builtins[rId] || builtins["core.textMetric"];
     try {
-      return fn(value, opts);
+      return fn(value, opts, whole);
     } catch (e) {
-      return builtins["core.textMetric"](value, opts);
+      return builtins["core.textMetric"](value, opts, whole);
     }
   }
 
@@ -17663,8 +17735,9 @@ ${MASK}b${blocks.length - 1}${MASK}
   }
   function bindDataPaths(root, context) {
     root.querySelectorAll("[data-path]").forEach((el) => {
-      const value = resolvePath3(context, el.getAttribute("data-path") || "");
-      el.textContent = typeof value === "number" && Number.isFinite(value) ? formatPointsValue(value) : toText(value);
+      const path = el.getAttribute("data-path") || "";
+      const value = resolvePath3(context, path);
+      el.textContent = typeof value === "number" && Number.isFinite(value) ? displayNumber(value, path, (other) => resolvePath3(context, other)) : toText(value);
     });
   }
   function fillSlots(root, slots) {
@@ -19587,8 +19660,8 @@ ${MASK}b${blocks.length - 1}${MASK}
   };
   var RING_RADIUS = 63;
   var RING_CIRCUMFERENCE2 = 2 * Math.PI * RING_RADIUS;
-  function round17(n) {
-    return Math.round((Number(n) || 0) * 10) / 10;
+  function shownPercent(n) {
+    return roundPoints(n, 100);
   }
   function buildTopicRecommendationsView(t) {
     var _a, _b;
@@ -19777,6 +19850,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
     const threshold = typeof e.thresholdPercent === "number" ? e.thresholdPercent : null;
     const verdictClass = barFill ? "" : passed === true ? "is-pass" : passed === false ? "is-fail" : "";
     const fill = (barFill == null ? void 0 : barFill.mode) === "share" ? barFillCss(barFill.ramp, Math.round(value)) : "";
+    const [earned, possible2] = roundPointsPair(e.earned, e.possible);
     return {
       key: e.key,
       items: e.items,
@@ -19784,11 +19858,11 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
       // One decimal everywhere a real number reaches the layout, exactly like
       // `pointsLabel` does: these fields are bound DIRECTLY by templates, and a raw
       // ratio prints as «73.33333333333333». The bar keeps its own integer.
-      earned: round17(e.earned),
-      possible: round17(e.possible),
-      percent: round17(value),
-      percentUnits: round17(e.percentUnits),
-      percentPoints: round17(e.percentPoints),
+      earned,
+      possible: possible2,
+      percent: shownPercent(value),
+      percentUnits: shownPercent(e.percentUnits),
+      percentPoints: shownPercent(e.percentPoints),
       barPercent: Math.round(value),
       showValue,
       valueLabel: showValue ? formatPercent(value) : "",
@@ -19834,7 +19908,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
       topicName: t.topicName || "",
       correct: t.correct != null ? t.correct : 0,
       total: t.total,
-      percent: round17(t.percent),
+      percent: shownPercent(t.percent),
       passClass: passed === true ? "is-pass" : passed === false ? "is-fail" : "",
       statusLabel: topicVerdictLabel(passed, labels),
       // Courses and events only. The topic's feedback TEXT is deliberately absent: it
@@ -19845,7 +19919,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
       // `adaptiveLevelFeedback`). The asymmetry is intentional, not an unfinished edit.
       ...buildTopicRecommendationsView(t)
     };
-    if (withPoints && t.total > 0) view2.pointsLabel = formatPointsValue(t.earnedPoints) + " / " + formatPointsValue(t.possiblePoints);
+    if (withPoints && t.total > 0) view2.pointsLabel = formatPointsPair(t.earnedPoints, t.possiblePoints).join(" / ");
     if (t.requiredLabel) view2.requiredLabel = t.requiredLabel;
     const interpretation = resolveTopicInterpretation(t.interpretation, t.sectionInterpretation);
     if (interpretation) {
@@ -19894,14 +19968,15 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
     return opts.labels ? labelsTree(labels) : void 0;
   }
   var DEFAULT_POINTS_CAPTION = "\u0431\u0430\u043B\u043B\u043E\u0432";
-  function agreePointsLabel(labels, earned) {
+  function agreePointsLabel(labels, earned, possible2) {
     if ((labels == null ? void 0 : labels["facts.points"]) !== DEFAULT_POINTS_CAPTION) return labels;
-    return { ...labels, "facts.points": pointsWord(earned) };
+    return { ...labels, "facts.points": pointsWord(earned, possible2) };
   }
   function buildResultContext(input, title, opts = {}) {
     var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l;
     const passed = !!input.passed;
-    const percent4 = round17(input.percent);
+    const percent4 = shownPercent(input.percent);
+    const [earnedPoints, possiblePoints] = roundPointsPair(input.earnedPoints, input.possiblePoints);
     const thresholdDeclared = (_b = opts.hasPassThreshold) != null ? _b : (_a = opts.measures) == null ? void 0 : _a.hasPassThreshold;
     const hasGradedScore2 = hasGradedScore(thresholdDeclared, input.possiblePoints);
     const noVerdict = !hasPronouncedVerdict(thresholdDeclared, input.possiblePoints);
@@ -19931,8 +20006,8 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
       ringDashoffset: Math.round(RING_CIRCUMFERENCE2 * (1 - percent4 / 100)),
       totalQuestions: input.totalQuestions,
       correct: input.correct,
-      earnedPoints: round17(input.earnedPoints),
-      possiblePoints: round17(input.possiblePoints),
+      earnedPoints,
+      possiblePoints,
       // PRD-57 FR-41: поле появляется, только когда есть что сказать, — контекст теста без
       // открытых ответов остаётся байт в байт прежним.
       ...input.gradingComplete === false ? { pendingReview: true } : {},
@@ -19989,7 +20064,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
     if (!scoreDisplay.bar) result.hideScoreBar = true;
     const labelsTreeOut = attachBlocksAndLabels(
       result,
-      { ...opts, labels: agreePointsLabel(opts.labels, input.earnedPoints) },
+      { ...opts, labels: agreePointsLabel(opts.labels, input.earnedPoints, input.possiblePoints) },
       !result.hideScoreSummary
     );
     return {
@@ -19999,7 +20074,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
     };
   }
   function buildSectionResultContext(input, opts = {}) {
-    const percent4 = round17(input.percent);
+    const percent4 = shownPercent(input.percent);
     const hasVerdict = input.passed === true || input.passed === false;
     const sectionResult = {
       topicName: input.topicName || "",
@@ -24780,7 +24855,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
     if (input.priorResult) {
       const p = input.priorResult;
       state.priorResult = {
-        percent: Math.round((Number(p.percent) || 0) * 10) / 10,
+        percent: roundPoints(p.percent, 100),
         verdictLabel: p.passed === null ? "" : p.passed ? "\u043F\u0440\u043E\u0439\u0434\u0435\u043D\u043E" : "\u043D\u0435 \u043F\u0440\u043E\u0439\u0434\u0435\u043D\u043E",
         verdictClass: p.passed === false ? "prior-fail" : "",
         attemptsLabel: p.attemptNumber != null && p.maxAttempts != null ? "\u043F\u043E\u043F\u044B\u0442\u043A\u0430 " + p.attemptNumber + " \u0438\u0437 " + p.maxAttempts : ""
@@ -26966,8 +27041,8 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
     report.outcome = !hasVerdict ? "" : passed ? "passed" : "failed";
     if (!hasVerdict) report.attemptsCountLabel = "";
     report.correctLabel = `${input.result.correct}/${input.result.totalQuestions}`;
-    report.earnedPointsLabel = formatPointsValue(input.result.earnedPoints);
-    report.earnedPointsCaption = pointsCaption(base) || pointsWord(input.result.earnedPoints);
+    report.earnedPointsLabel = formatPointsValue(input.result.earnedPoints, input.result.possiblePoints);
+    report.earnedPointsCaption = pointsCaption(base) || pointsWord(input.result.earnedPoints, input.result.possiblePoints);
     report.ringDasharray = circumference;
     report.ringDashoffset = circumference - circumference * percent4 / 100;
     report.courses = rec.courses;
@@ -26988,7 +27063,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
         target.verdictLabel = authored !== void 0 ? authored : src.passed === true ? "\u041F\u0440\u043E\u0439\u0434\u0435\u043D" : src.passed === false ? "\u041D\u0435 \u043F\u0440\u043E\u0439\u0434\u0435\u043D" : "";
         target.barPercent = topicPercent;
         target.countsLabel = `${src.correct} \u0438\u0437 ${src.total} (${formatPercent(Number(src.percent) || 0)})`;
-        target.pointsFixedLabel = `${formatPointsValue(src.earnedPoints)} / ${formatPointsValue(src.possiblePoints)}`;
+        target.pointsFixedLabel = formatPointsPair(src.earnedPoints, src.possiblePoints).join(" / ");
       });
     }
     return ctx;
@@ -27765,7 +27840,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     const scale = low ? min : high ? max : fit;
     return { deviceId: variant.id, fit, scale, fits: !low && !high, scroll: low };
   }
-  var EPSILON = 1e-9;
+  var EPSILON2 = 1e-9;
   function narrowScreen(scenario, areaWidth) {
     if (!(areaWidth > 0)) return null;
     const devices = scenario.variants.filter((v) => v.type === "desktop");
@@ -27776,7 +27851,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       if (min === null) return null;
       need = Math.min(need, v.screen.w * min);
     }
-    return areaWidth + EPSILON >= need ? null : { need: Math.ceil(need - EPSILON) };
+    return areaWidth + EPSILON2 >= need ? null : { need: Math.ceil(need - EPSILON2) };
   }
   function chooseDevice(scenario, area) {
     const devices = scenario.variants.filter((v) => v.type === "desktop");

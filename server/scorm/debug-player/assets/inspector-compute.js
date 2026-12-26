@@ -8,10 +8,31 @@
 (function () {
   // ── Formatters (data, not markup) ──
   function fmtNum(n) { return (typeof n === "number" && isFinite(n)) ? Math.round(n * 100) / 100 : null; }
-  /** Баллы и проценты попытки для чтения: не больше одной десятой, запятая (двойник shared/text/points). */
-  function numberText(v) {
+  /**
+   * Округление до доли `1/scale`, при котором неполный балл не становится полным, а ненулевой — нулём:
+   * в этих случаях остаются сотые, а у максимума от 100 — десятая с округлением вниз (двойник roundPoints из shared/text/points).
+   */
+  function roundOf(n, whole, scale) {
+    var r = Math.round(n * scale) / scale, max = Number(whole);
+    if (whole === "" || whole === null || whole === undefined || !isFinite(max)) return r;
+    if (r === 0 && n > 1e-9) return Math.max(Math.round(n * 100) / 100, 0.01);
+    if (n > 0 && n < max - 1e-9 && r >= Math.round(max * scale) / scale) {
+      var parts = max >= 100 ? 10 : 100;
+      return Math.floor(n * parts + 1e-9) / parts;
+    }
+    return r;
+  }
+  /** Баллы и проценты попытки для чтения: одна десятая и запятая, неполный балл от `whole` — см. roundOf. */
+  function numberText(v, whole) {
     var n = Number(v);
-    return v === "" || v === null || v === undefined || !isFinite(n) ? String(v) : String(Math.round(n * 10) / 10).replace(".", ",");
+    if (v === "" || v === null || v === undefined || !isFinite(n)) return String(v);
+    return String(roundOf(n, whole, 10)).replace(".", ",");
+  }
+  /** Балл и максимум вместе: если баллу понадобились сотые, максимум показан с той же точностью. */
+  function pairText(earned, possible, separator) {
+    var left = numberText(earned, possible);
+    var fine = left !== numberText(earned) && isFinite(Number(possible));
+    return left + separator + (fine ? String(Math.round(Number(possible) * 100) / 100).replace(".", ",") : numberText(possible));
   }
   function trunc(s, n) { s = String(s == null ? "" : s); return s.length > n ? s.slice(0, n) + "…" : s; }
   function byteLen(s) { try { return new Blob([String(s)]).size; } catch (e) { return String(s).length; } }
@@ -525,11 +546,11 @@
         type: q.type, typeLabel: typeLabel(q.type),
         answerStr: humanAnswer(q, ans), answered: answered, status: status, verdict: verdict,
         measurement: measure,
-        ratio: measure ? 0 : Math.round(ratio * 100) / 100, ratioPct: measure ? 0 : Math.round(ratio * 1000) / 10,
+        ratio: measure ? 0 : round2(ratio, 1), ratioPct: measure ? 0 : roundOf(ratio * 100, 100, 10),
         score: (measure || !pr) ? null : pr.score, sMax: (measure || !pr) ? null : pr.sMax,
         priceNote: measure ? "цена: не начисляется — измерительный вопрос" : sim ? sim.summary : priceNote(pr),
         sim: sim,
-        earned: Math.round(earned * 100) / 100, points: points,
+        earned: round2(earned, points), points: points,
         difficulty: (showDiff && q.difficulty != null) ? q.difficulty : null,
         // Уровень: из самой лестницы, а если её в этом прогоне нет (полная выдача) —
         // вычисленный по диапазонам сложности темы.
@@ -693,8 +714,8 @@
     return { list: order.map(function (x) { return map[x]; }), next: i };
   }
   function describeScore(sc) {
-    var pct = (sc.scaled !== undefined && sc.scaled !== "") ? numberText(Number(sc.scaled) * 100) + "%" : "";
-    return numberText(sc.raw) + " из " + numberText(sc.max) + (pct ? " (" + pct + ")" : "");
+    var pct = (sc.scaled !== undefined && sc.scaled !== "") ? numberText(Number(sc.scaled) * 100, 100) + "%" : "";
+    return pairText(sc.raw, sc.max, " из ") + (pct ? " (" + pct + ")" : "");
   }
   function describeInteraction(it) {
     var id = it["id"] || "", resp = it["learner_response"] || "", desc = it["description"] || "", res = it["result"] || "";
@@ -735,11 +756,11 @@
     var pu = (prev && prev.attemptsUsed) || 0, cu = (cur && cur.attemptsUsed) || 0;
     if (cur && ca > pa) {
       var a = cur.attempts[ca - 1];
-      return { kind: "suspend", text: "💾 Результат попытки #" + a.attemptNumber + " сохранён: " + numberText(a.percent) + "% — " + (a.passed ? "зачёт" : "незачёт"), sub: "suspend_data: " + sizeStr };
+      return { kind: "suspend", text: "💾 Результат попытки #" + a.attemptNumber + " сохранён: " + numberText(a.percent, 100) + "% — " + (a.passed ? "зачёт" : "незачёт"), sub: "suspend_data: " + sizeStr };
     }
     var curLast = lastSummaryOf(cur), prevLast = lastSummaryOf(prev);
     if (curLast && (!prevLast || curLast.at !== prevLast.at)) {
-      return { kind: "suspend", text: "💾 Результат попытки #" + curLast.n + " сохранён: " + numberText(curLast.pc) + "% — " + (curLast.ok ? "зачёт" : "незачёт"), sub: "suspend_data: " + sizeStr + budgetSuffix(value) };
+      return { kind: "suspend", text: "💾 Результат попытки #" + curLast.n + " сохранён: " + numberText(curLast.pc, 100) + "% — " + (curLast.ok ? "зачёт" : "незачёт"), sub: "suspend_data: " + sizeStr + budgetSuffix(value) };
     }
     if (cur && cu > pu) return { kind: "suspend", text: "▶ Старт попытки " + cu + " зарегистрирован", sub: "suspend_data: " + sizeStr + budgetSuffix(value) };
     if (cur && cur.currentSession) {
@@ -782,7 +803,7 @@
           var go = collectByIndex(traffic, i, "cmi.objectives."); i = go.next;
           go.list.forEach(function (o) {
             var oid = (o["id"] || "").replace(/^topic_/, "");
-            add("status", "🎯 Тема " + oid + " → " + (o["success_status"] || "?") + ", балл " + (o["score.raw"] !== undefined ? numberText(o["score.raw"]) : "?"));
+            add("status", "🎯 Тема " + oid + " → " + (o["success_status"] || "?") + ", балл " + (o["score.raw"] !== undefined ? numberText(o["score.raw"], o["score.max"]) : "?"));
           });
           continue;
         }
@@ -921,7 +942,7 @@
     return out;
   }
 
-  function round2(n) { return (typeof n === "number" && isFinite(n)) ? Math.round(n * 100) / 100 : 0; }
+  function round2(n, whole) { return (typeof n === "number" && isFinite(n)) ? roundOf(n, whole, 100) : 0; }
   function tagKeyJs(raw) { return String(raw == null ? "" : raw).replace(/\s+/g, " ").trim().toLowerCase(); }
 
   // ── Composition of a drawn question set, by sub-topic tag and by question type
@@ -995,14 +1016,14 @@
     return {
       available: true, adaptive: false, suppressed: false,
       sectioned: flowMode !== "linear_flat",
-      earnedPoints: round2(r.earnedPoints), possiblePoints: round2(r.possiblePoints),
+      earnedPoints: round2(r.earnedPoints, r.possiblePoints), possiblePoints: round2(r.possiblePoints),
       correct: r.correct, totalQuestions: r.totalQuestions,
-      percent: Math.round((r.percent || 0) * 10) / 10, passed: !!r.passed,
+      percent: roundOf(r.percent || 0, 100, 10), passed: !!r.passed,
       rule: (pkg.TEST_DATA && pkg.TEST_DATA.overallPassRule) || null,
       sections: (r.topicResults || []).map(function (td) {
         return {
-          topicName: td.topicName, earnedPoints: round2(td.earnedPoints), possiblePoints: round2(td.possiblePoints),
-          percent: Math.round((td.percent || 0) * 10) / 10, passed: td.passed, correct: td.correct, total: td.total,
+          topicName: td.topicName, earnedPoints: round2(td.earnedPoints, td.possiblePoints), possiblePoints: round2(td.possiblePoints),
+          percent: roundOf(td.percent || 0, 100, 10), passed: td.passed, correct: td.correct, total: td.total,
           completed: !!topicDone[td.topicId],
           // PRD-24: the rule that ACTUALLY gated the topic. For a `by_variant` topic
           // that is the delivered variant's threshold — without it the methodologist
@@ -1345,7 +1366,7 @@
   }
 
   window.TBInspector = {
-    fmtNum: fmtNum, numberText: numberText, trunc: trunc, byteLen: byteLen, fmtBytes: fmtBytes,
+    fmtNum: fmtNum, numberText: numberText, pairText: pairText, trunc: trunc, byteLen: byteLen, fmtBytes: fmtBytes,
     buildScore: buildScore, buildDraw: buildDraw, questionLevel: questionLevel,
     // PRD-52: какой вопрос сейчас на экране — по нему панель подставляет место
     // комментария. Тот же резолвер, что рисует эталон, поэтому «место» и подсветка

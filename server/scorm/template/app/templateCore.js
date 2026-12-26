@@ -326,18 +326,41 @@
     });
   }
 
+  /**
+   * A number for reading: one decimal and a decimal comma; with its whole given, a partial score keeps
+   * hundredths where a tenth would show it as full or as zero, and a percent near 100 is rounded down
+   * (twin of shared/text/points).
+   */
+  function numberText(n, whole) {
+    var v = Number(n) || 0;
+    var r = Math.round(v * 10) / 10;
+    if (typeof whole === "number" && isFinite(whole)) {
+      if (r === 0 && v > 1e-9) r = Math.max(Math.round(v * 100) / 100, 0.01);
+      else if (v > 0 && v < whole - 1e-9 && r >= Math.round(whole * 10) / 10) {
+        var parts = whole >= 100 ? 10 : 100;
+        r = Math.floor(v * parts + 1e-9) / parts;
+      }
+    }
+    return String(r).replace(".", ",");
+  }
+
+  /** What a context path is measured against (twin of shared/template/display-number). */
+  function wholeOfPath(data, path) {
+    if (path === "result.scorePercent" || path === "sectionResult.scorePercent" || path === "state.priorResult.percent") return 100;
+    return path === "result.earnedPoints" ? resolvePath(data, "result.possiblePoints") : undefined;
+  }
+
   function renderPathOnlyDsl(root, data) {
     if (!root) return;
     var nodes = root.querySelectorAll("[data-path]");
     nodes.forEach(function (el) {
       var path = el.getAttribute("data-path");
       var value = resolvePath(data || {}, path);
-      // A number is read by a person: one decimal at most and a decimal comma (twin of render-screen).
       el.textContent =
         value === null || value === undefined
           ? ""
           : typeof value === "number" && isFinite(value)
-            ? String(Math.round(value * 10) / 10).replace(".", ",")
+            ? numberText(value, wholeOfPath(data, path))
             : String(value);
     });
   }
@@ -490,6 +513,8 @@
       renderPlaceholderHtml: renderPlaceholderHtml,
       fillPlaceholders: fillPlaceholders,
       renderPathOnlyDsl: renderPathOnlyDsl,
+      numberText: numberText,
+      wholeOfPath: wholeOfPath,
       fillControlledSlots: fillControlledSlots,
       startAutoAdvance: startAutoAdvance,
       cancelAutoAdvance: cancelAutoAdvance
