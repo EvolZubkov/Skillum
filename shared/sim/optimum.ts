@@ -131,16 +131,21 @@ export interface Optimum {
   best: { route: string; cost: number; steps: PathStep[]; scenes: string[] } | null;
 }
 
-/** A search state. Mutable while a move is applied to its copy. */
+/**
+ * A search state. Its fields are replaced while a move is applied to its copy, but the maps and sets in them are
+ * never changed in place: a copy shares them with its source, and a write puts a new collection (see {@link withKey}
+ * and its neighbours). So a move copies only what it changes, and a collection is written out for the state key only
+ * once ({@link PartIds}).
+ */
 interface State {
   scene: string;
   /** Element visibility by id; zones and field places by `<scene>/<target>` — as the engine keeps it. */
-  visible: Map<string, boolean>;
-  values: Map<string, FieldValue>;
+  visible: ReadonlyMap<string, boolean>;
+  values: ReadonlyMap<string, FieldValue>;
   /** Keyboard text fields holding a correct value the search «typed». */
-  typed: Set<string>;
+  typed: ReadonlySet<string>;
   /** Operations marked (only those some condition reads). */
-  done: Set<string>;
+  done: ReadonlySet<string>;
   route: RouteState;
   /** The focused object of the scene, `zone:<id>` / `field:<field>`. */
   focus: string | null;
@@ -150,11 +155,11 @@ interface State {
    */
   menu: { place: number; levels: string[]; row?: string } | null;
   /** The mode of every console. */
-  modes: Map<string, string>;
+  modes: ReadonlyMap<string, string>;
   /** The open prompt of a console, by console. */
-  asks: Map<string, AskDef>;
+  asks: ReadonlyMap<string, AskDef>;
   /** Scroll positions of the scrolling elements zones lie in, by element id; absent — the element's `start`. */
-  scroll: Map<string, number>;
+  scroll: ReadonlyMap<string, number>;
 }
 
 /** A stable number of a prompt description for state keys. */
@@ -219,7 +224,59 @@ class Heap<T> {
   }
 }
 
-const byKey = <V>(m: Map<string, V>): [string, V][] => [...m.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+/** The map with a key written; the same map when the value is there already. */
+const withKey = <V>(m: ReadonlyMap<string, V>, key: string, value: V): ReadonlyMap<string, V> =>
+  (m.has(key) && m.get(key) === value ? m : new Map(m).set(key, value));
+
+/** The map without a key; the same map when it has none. */
+const withoutKey = <V>(m: ReadonlyMap<string, V>, key: string): ReadonlyMap<string, V> => {
+  if (!m.has(key)) return m;
+  const out = new Map(m);
+  out.delete(key);
+  return out;
+};
+
+/** The set with an item; the same set when it is there already. */
+const withItem = (set: ReadonlySet<string>, item: string): ReadonlySet<string> => (set.has(item) ? set : new Set(set).add(item));
+
+/** The set without an item; the same set when it has none. */
+const withoutItem = (set: ReadonlySet<string>, item: string): ReadonlySet<string> => {
+  if (!set.has(item)) return set;
+  const out = new Set(set);
+  out.delete(item);
+  return out;
+};
+
+/**
+ * Numbers of the collections of a search for its state keys: equal contents — one number. A collection of a state
+ * never changes, so its content is written out once; the key itself stays short, and comparing keys is cheap.
+ */
+class PartIds {
+  private known = new WeakMap<object, number>();
+  private byText = new Map<string, number>();
+
+  /** The number of a collection; `write` — its content as a text. */
+  of<T extends object>(part: T, write: (part: T) => string): number {
+    let id = this.known.get(part);
+    if (id === undefined) {
+      const text = write(part);
+      id = this.byText.get(text);
+      if (id === undefined) {
+        id = this.byText.size;
+        this.byText.set(text, id);
+      }
+      this.known.set(part, id);
+    }
+    return id;
+  }
+}
+
+const visibleText = (m: ReadonlyMap<string, boolean>) => byKey(m).map(([k, v]) => `${k}=${v ? 1 : 0}`).join(",");
+const valuesText = (m: ReadonlyMap<string, FieldValue>) => byKey(m).map(([k, v]) => `${k}=${encodeURIComponent(JSON.stringify(v))}`).join(",");
+const scrollText = (m: ReadonlyMap<string, number>) => byKey(m).map(([el, pos]) => `${el}=${pos}`).join(",");
+const itemsText = (set: ReadonlySet<string>) => [...set].sort().join(",");
+
+const byKey = <V>(m: ReadonlyMap<string, V>): [string, V][] => [...m.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 
 /**
  * The identity of a state: two states with one key behave alike from here on.
@@ -227,10 +284,11 @@ const byKey = <V>(m: Map<string, V>): [string, V][] => [...m.entries()].sort(([a
  * @param s The state.
  * @param ordering Milestones some arrow leaves from: only when the last passed one is of them does
  *   the order of the past matter (`blockedBy` of `./routes` reads the last milestone for arrows).
+ * @param ids The numbers of the collections of this search.
  */
-function keyOf(s: State, ordering: Set<string>): string {
-  const vis = byKey(s.visible).map(([k, v]) => `${k}=${v ? 1 : 0}`).join(",");
-  const val = byKey(s.values).map(([k, v]) => `${k}=${encodeURIComponent(JSON.stringify(v))}`).join(",");
+function keyOf(s: State, ordering: Set<string>, ids: PartIds): string {
+  const vis = ids.of(s.visible, visibleText);
+  const val = ids.of(s.values, valuesText);
   const r = s.route;
   const last = r.passed[r.passed.length - 1];
   // The visit matters by two facts: did anything pass on it (an `in:` arrow) and is it closed (`out:`).
@@ -245,22 +303,22 @@ function keyOf(s: State, ordering: Set<string>): string {
     const ask = s.asks.get(c);
     return `${c}=${m}${ask ? `?${askId(ask)}` : ""}`;
   }).join(",");
-  const scroll = byKey(s.scroll).map(([el, pos]) => `${el}=${pos}`).join(",");
-  return `${s.scene}|${vis}|${val}|${[...s.typed].sort().join(",")}|${[...s.done].sort().join(",")}|${route}|${s.focus ?? ""}|${menu}|${consoles}|${scroll}`;
+  const scroll = ids.of(s.scroll, scrollText);
+  return `${s.scene}|${vis}|${val}|${ids.of(s.typed, itemsText)}|${ids.of(s.done, itemsText)}|${route}|${s.focus ?? ""}|${menu}|${consoles}|${scroll}`;
 }
 
 const clone = (s: State): State => ({
   scene: s.scene,
-  visible: new Map(s.visible),
-  values: new Map(s.values),
-  typed: new Set(s.typed),
-  done: new Set(s.done),
+  visible: s.visible,
+  values: s.values,
+  typed: s.typed,
+  done: s.done,
   route: s.route,
   focus: s.focus,
   menu: s.menu ? { place: s.menu.place, levels: s.menu.levels.slice(), ...(s.menu.row !== undefined ? { row: s.menu.row } : {}) } : null,
-  modes: new Map(s.modes),
-  asks: new Map(s.asks),
-  scroll: new Map(s.scroll),
+  modes: s.modes,
+  asks: s.asks,
+  scroll: s.scroll,
 });
 
 /** What the device ever reads: only these parts of a run enter the search state. */
@@ -481,7 +539,7 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
   };
   const setVisible = (s: State, target: string, on: boolean) => {
     if (!reads.visibility.has(target)) return;
-    s.visible.set(perScene(target) ? `${s.scene}/${target}` : target, on);
+    s.visible = withKey(s.visible, perScene(target) ? `${s.scene}/${target}` : target, on);
   };
   /** Scrolling elements by scene and id, with their last position; only those some zone lies in. */
   const scrollers = new Map<string, { el: ScrollingElement; max: number }>();
@@ -557,8 +615,8 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
 
   /** A field the search cannot know the value of: written from what the participant typed. */
   const markTyped = (s: State, field: string) => {
-    s.values.delete(field);
-    if (reads.fields.has(field)) s.typed.add(field);
+    s.values = withoutKey(s.values, field);
+    if (reads.fields.has(field)) s.typed = withItem(s.typed, field);
   };
 
   /**
@@ -577,23 +635,23 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
       else if ("set" in e) {
         if (typeof e.value === "string" && e.value.includes("{{")) markTyped(s, e.set);
         else {
-          s.values.set(e.set, e.value);
-          s.typed.delete(e.set);
+          s.values = withKey(s.values, e.set, e.value);
+          s.typed = withoutItem(s.typed, e.set);
         }
       } else if ("ask" in e) {
         const id = e.console ?? con;
-        if (id !== undefined && consoles.has(id)) s.asks.set(id, e.ask);
+        if (id !== undefined && consoles.has(id)) s.asks = withKey(s.asks, id, e.ask);
       } else if ("mode" in e) {
         const def = consoles.get(e.console ?? con ?? "");
-        if (def && modeOf(def, e.mode)) s.modes.set(def.id, e.mode);
+        if (def && modeOf(def, e.mode)) s.modes = withKey(s.modes, def.id, e.mode);
       } else if ("clear" in e && e.clear.startsWith("console:")) {
         // The screen of a console is not part of the state.
       } else if ("clear" in e) {
-        if (defs.get(e.clear)?.kind === "check") s.values.set(e.clear, false);
-        else s.values.delete(e.clear);
-        s.typed.delete(e.clear);
+        if (defs.get(e.clear)?.kind === "check") s.values = withKey(s.values, e.clear, false);
+        else s.values = withoutKey(s.values, e.clear);
+        s.typed = withoutItem(s.typed, e.clear);
       } else if ("operation" in e) {
-        if (reads.operations.has(e.operation)) s.done.add(e.operation);
+        if (reads.operations.has(e.operation)) s.done = withItem(s.done, e.operation);
       } else if ("finish" in e) return finale(s, e.finish.target);
       else if ("fail" in e) return "dead";
     }
@@ -633,19 +691,20 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
     scroll: new Map(),
   };
   for (const f of play.fields) {
-    if (f.initial !== undefined) initial.values.set(f.id, f.initial);
-    else if (f.kind === "check") initial.values.set(f.id, false);
+    if (f.initial !== undefined) initial.values = withKey(initial.values, f.id, f.initial);
+    else if (f.kind === "check") initial.values = withKey(initial.values, f.id, false);
   }
   const startVerdict = enter(initial, play.start);
   if (startVerdict === "target") return { status: "found", cost: 0, steps: [], scenes: [play.start] };
   if (startVerdict === "dead") return { status: "none" };
   if (loose) initial.focus = null;
 
+  const ids = new PartIds();
   const best = new Map<string, number>();
   const parent = new Map<string, { prev: string; steps: PathStep[]; scene: string } | null>();
   const targets = new Set<string>();
   const heap = new Heap<{ key: string; state: State; cost: number }>();
-  const startKey = keyOf(initial, ordering);
+  const startKey = keyOf(initial, ordering, ids);
   best.set(startKey, 0);
   parent.set(startKey, null);
   heap.push(estimate(initial), { key: startKey, state: initial, cost: 0 });
@@ -654,7 +713,7 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
   const relax = (from: string, cost: number, step: PathStep | PathStep[], next: State, verdict: Verdict): void => {
     if (verdict === "dead") return;
     if (loose) next.focus = null;
-    const key = verdict === "target" ? `target|${keyOf(next, ordering)}` : keyOf(next, ordering);
+    const key = verdict === "target" ? `target|${keyOf(next, ordering, ids)}` : keyOf(next, ordering, ids);
     const known = best.get(key);
     if (known !== undefined && known <= cost) return;
     best.set(key, cost);
@@ -721,7 +780,7 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
     }
 
     // Focus: Tab and Shift+Tab; Enter or Space on a focused zone; Enter in a field does the default zone.
-    const usable = (target: string): boolean => {
+    const canTakeFocus = (target: string): boolean => {
       if (target.startsWith("zone:")) {
         const z = (scene.zones ?? []).find((x) => x.id === target.slice(5));
         return !!z && keyboardZone(z) && isLive(state, z);
@@ -729,6 +788,9 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
       const p = (scene.fields ?? []).find((x) => x.field === target.slice(6));
       return !!p && p.editable !== false && isVisible(state, `field:${p.field}`) && (p.element === undefined || isVisible(state, p.element));
     };
+    // Asked on every press of every run of Tab, while the state stands still.
+    const live = new Set(order.filter(canTakeFocus));
+    const usable = (target: string): boolean => live.has(target);
     // Every object focus can reach, with the cheapest run of Tab or Shift+Tab to it (forward wins a tie): its
     // presses, its cost and where it leaves the scrolling.
     const fc = kindCost("focus", costs);
@@ -742,7 +804,7 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
       }
     }
     // A focused zone scrolled out of the frame does not answer Enter until Tab brings it back.
-    if (state.focus !== null && usable(state.focus) && revealOf(state, state.focus, scene, none)?.seen !== false) {
+    if (state.focus !== null && canTakeFocus(state.focus) && revealOf(state, state.focus, scene, none)?.seen !== false) {
       reach.set(state.focus, { keys: [], cost: 0, scroll: none });
     }
     for (const back of loose ? [] : [false, true]) {
@@ -771,7 +833,7 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
     /** Focus stands on the target, and the scrolling where the run of Tab left it. */
     const land = (n: State, target: string): void => {
       n.focus = target;
-      for (const [id, pos] of reach.get(target)?.scroll ?? none) n.scroll.set(id, pos);
+      for (const [id, pos] of reach.get(target)?.scroll ?? none) n.scroll = withKey(n.scroll, id, pos);
     };
     const tabs = (keys: string[], step: PathStep): PathStep[] => [...keys.map((k) => ({ scene: state.scene, action: `focus:${k}` })), step];
     /** The state after the run of Tab alone. */
@@ -848,7 +910,7 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
       for (const pos of positions) {
         if (pos === now) continue;
         quiet(scrollCost(costs, Math.abs(pos - now) / frameLength(sc.el)), { scene: state.scene, action: `${SCROLL_STEP}${id}`, to: pos }, (n) => {
-          n.scroll.set(id, pos);
+          n.scroll = withKey(n.scroll, id, pos);
           return null;
         });
       }
@@ -885,14 +947,14 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
         if (c.via === "key") land(next, `field:${p.field}`);
         let commit: Commit;
         if (c.value === null) {
-          next.values.delete(p.field);
-          next.typed.add(p.field);
+          next.values = withoutKey(next.values, p.field);
+          next.typed = withItem(next.typed, p.field);
           commit = { field: p.field, value: TYPED, correct: def.correct === undefined ? null : true };
         } else {
           const correct = isCorrect(def, c.value);
           if (def.inputFault === true && correct === false) continue;
-          next.values.set(p.field, c.value);
-          next.typed.delete(p.field);
+          next.values = withKey(next.values, p.field, c.value);
+          next.typed = withoutItem(next.typed, p.field);
           commit = { field: p.field, value: c.value, correct };
         }
         if (!observe(next, { field: p.field }, c.via ?? "type", commit)) continue;
@@ -973,7 +1035,7 @@ function search(play: PlayableScenario, route: Route, options: PathOptions, loos
     for (const free of truths(branches.map((b) => b.when as Condition | undefined))) {
       const next = clone(state);
       next.focus = `console:${def.id}`;
-      next.asks.delete(def.id);
+      next.asks = withoutKey(next.asks, def.id);
       if (ask.field !== undefined && !ask.secret) markTyped(next, ask.field);
       const st = cond(next, { field: ask.field ?? "", value: TYPED, correct: null }, free);
       const hit = branches.findIndex((b) => b.when === undefined || holds(b.when as Condition, st));

@@ -88,9 +88,12 @@ describe("проверки консоли: режимы", () => {
     s.variants[0].routes = [{ id: "cli", title: "Консоль", rating: 1, milestones: [{ id: "c1", ...(scene ? { scene } : {}), on, when } as never] }];
   };
 
-  it("условие вехи на команде консоли — как у ветки реакции: «не», группы «и» внутри «или», со сценой и без", () => {
+  it("условие вехи на команде консоли — как у ветки реакции: «не», группы «и» внутри «или»", () => {
     const ok = errorsOf((s) => at(s, { any: [{ all: [{ arg: "name", check: rule("^eth0$") }, { not: { line: "eth1" } }] }, { not: { console: "router", mode: "priv" } }] }));
     expect(ok.filter((e) => /c1|Консоль/.test(e))).toEqual([]);
+  });
+
+  it("условие вехи на команде консоли допустимо и со сценой", () => {
     const onScene = errorsOf((s) => at(s, { not: { line: "eth1" } }, { console: "router", command: "interface" }, s.variants[0].start));
     expect(onScene.filter((e) => /c1|Консоль/.test(e))).toEqual([]);
   });
