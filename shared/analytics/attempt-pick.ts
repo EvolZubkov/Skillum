@@ -11,6 +11,7 @@
  * в окне фильтра, в чипе и в окне выгрузки. Разойдись подписи или разбор адреса — экран и файл
  * назвали бы одну выборку по-разному.
  */
+import { fallsBelow, sameNumber } from "../numeric/tolerance";
 
 /** Правило выбора попытки участника. */
 export type AttemptPick = "all" | "first" | "best" | "last";
@@ -190,7 +191,7 @@ function beats(candidate: AttemptCandidate, seen: AttemptCandidate, pick: Exclud
     case "best": {
       const percent = candidate.percent ?? -Infinity;
       const seenPercent = seen.percent ?? -Infinity;
-      return percent > seenPercent || (percent === seenPercent && candidate.at < seen.at);
+      return fallsBelow(seenPercent, percent) || (sameNumber(percent, seenPercent) && candidate.at < seen.at);
     }
   }
 }

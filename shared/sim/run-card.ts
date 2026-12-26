@@ -17,6 +17,7 @@
  * The details are shown whenever the sub-block is shown (П4в-6): the card IS the details, and whether the
  * participant sees it is the setting of the results screen, not `showCorrectAnswers`.
  */
+import { fallsBelow } from "../numeric/tolerance";
 import type { SimResult } from "./contract";
 import { efficiency, optimumOfView, viewOfOptimum, type OptimumView, type RunAnalysis } from "./analysis";
 import { restoreCompactRun, type SimCompactFacts } from "./compact";
@@ -147,7 +148,7 @@ function storedAnalysis(
     route,
     efficiency: judged,
     lostness: null,
-    belowThreshold: judged !== null && typeof threshold === "number" && judged < threshold,
+    belowThreshold: judged !== null && typeof threshold === "number" && fallsBelow(judged, threshold),
   };
 }
 

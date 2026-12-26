@@ -18,6 +18,7 @@
  * `server/scorm/template/app/dsl/formula.js`.
  */
 
+import { reachesThreshold } from "../numeric/tolerance";
 import type { ScaleResult } from "./types";
 
 /** Порог верхней зоны: абсолютный либо доля от максимума по группе. */
@@ -96,7 +97,7 @@ export function resolveTopGroup(
   // Доля берётся от МОДУЛЯ максимума: у шкалы с отрицательными значениями иначе получился бы
   // отрицательный порог, то есть зона шире всей группы.
   const delta = threshold.kind === "abs" ? threshold.value : (Math.abs(max) * threshold.value) / 100;
-  const top = present.filter((key) => values[key].normalized >= max - delta);
+  const top = present.filter((key) => reachesThreshold(values[key].normalized, max - delta));
 
   return { code: groupCode(top, authorOrder), count: top.length, max };
 }

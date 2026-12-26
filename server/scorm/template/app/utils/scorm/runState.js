@@ -319,7 +319,8 @@ var TBRunState = (function () {
   function pickBest(current, candidate) {
     if (!current) return candidate;
     if (!candidate) return current;
-    if (candidate.pc !== current.pc) return candidate.pc > current.pc ? candidate : current;
+    var order = TBTemplate.compareNumbers(candidate.pc, current.pc);
+    if (order !== 0) return order > 0 ? candidate : current;
     return new Date(candidate.at) >= new Date(current.at) ? candidate : current;
   }
 

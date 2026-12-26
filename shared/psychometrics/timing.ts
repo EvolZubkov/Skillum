@@ -10,6 +10,7 @@
  * Метрика всегда несёт СВОЙ объём выборки, отличный от `n` трудности (FR-37b): у наблюдений,
  * собранных до появления замера, времени нет вовсе, и считать их «нулём секунд» нельзя.
  */
+import { fallsBelow, reachesThreshold } from "../numeric/tolerance";
 
 /** Медиана и межквартильный размах — то, чем описывается тяжелохвостое распределение. */
 export interface TimingSummary {
@@ -118,10 +119,10 @@ export function timingFlags(
     // Трудное задание и должно занимать больше времени — это не дефект формулировки, а
     // предмет. Признак ищет перегруженный ТЕКСТ, поэтому трудность обязана быть обычной.
     && difficulty !== null
-    && difficulty >= 0.2;
+    && reachesThreshold(difficulty, 0.2);
 
   return {
-    rushed: rushed !== null && rushed > RUSHED_SHARE_THRESHOLD,
+    rushed: rushed !== null && fallsBelow(RUSHED_SHARE_THRESHOLD, rushed),
     slow,
   };
 }

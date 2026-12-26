@@ -64,6 +64,8 @@ export { parseScaleInterpretation, parseIndicatorInterpretation } from "../scale
 // SCORM runtime (resultsPage.js) and the web grader (attempts.ts).
 export { aggregateStandardResult, aggregateAdaptiveResult, adaptiveResultAsStandard } from "../scoring/aggregate";
 export { resolveOverallRule, resolveTopicRule, checkPassRule } from "../scoring/pass-rule";
+// The ONE comparison of computed numbers: the package twins of the formula and scale engines call it from here.
+export { compareNumbers, fallsBelow, reachesThreshold, sameNumber, withinRange } from "../numeric/tolerance";
 export { lmsScoreFor, lmsThresholdFor } from "../scoring/lms-score";
 // PRD-57 FR-28s: the open-answer comparison, shipped to the package instead of copied
 // into it. The ES5 scoring twin (app/scoring/engine.js) calls `TBTemplate.checkRuleSet`

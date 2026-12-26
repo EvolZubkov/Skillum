@@ -64,7 +64,7 @@ import { introBlocksToPrint, type IntroBlockLike } from "../report/report-intro"
 // PRD-50 FR-26: the counter rule lives with the verdict it counts, not with the layout —
 // `aggregateStandardResult` stamps the same numbers onto the stored result through it.
 import { groupSections } from "../scoring/section-groups";
-import { findOutcome } from "../scales/interpretation";
+import { findBand, findOutcome } from "../scales/interpretation";
 import type {
   FeedbackBlock,
   IndicatorInterpretation,
@@ -530,7 +530,7 @@ function topicRecommendationSources(topic: TopicFeedbackInput, notPassed: boolea
 function firedFeedback(m: MeasureInput): FeedbackBlock | null {
   const { interpretation } = m;
   if (typeof m.value === "number") {
-    const band = interpretation.bands.find((b) => (m.value as number) >= b.min && (m.value as number) <= b.max);
+    const band = findBand(interpretation.bands, m.value);
     return normalizeFeedback(band?.feedback);
   }
   // Через `findOutcome`, а не собственным сравнением: набор ключей и запасной `count:<N>`

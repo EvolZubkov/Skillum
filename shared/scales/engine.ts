@@ -21,6 +21,7 @@
  * whenever the question is answered.
  */
 
+import { withinRange } from "../numeric/tolerance";
 import type { ScaleResult } from "../formula/types";
 import { distributesBudget, isSingleIndexChoice } from "../questions/question-type";
 import type { AllocationSpec } from "../questions/allocation";
@@ -371,7 +372,7 @@ function rawRange(
 
 function applyBands(raw: number, bands: ScaleBand[] | undefined): { level: string; label: string } {
   if (!bands || bands.length === 0) return { level: "", label: "" };
-  const hit = bands.find((b) => raw >= b.min && raw <= b.max);
+  const hit = bands.find((b) => withinRange(raw, b.min, b.max));
   if (!hit) return { level: "", label: "" };
   return { level: hit.level, label: hit.label ?? hit.level };
 }

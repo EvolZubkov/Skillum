@@ -33,6 +33,7 @@
  *
  * Pure and framework-free.
  */
+import { fallsBelow } from "../numeric/tolerance";
 import type { FieldValue, Reactions, SimEvent, SimResult } from "./contract";
 import { createRun } from "./engine";
 import { optimumOf, type Optimum } from "./optimum";
@@ -203,7 +204,7 @@ export function analyzeRun(
     route,
     efficiency: judged,
     lostness: lostness(result, view.bestScenes),
-    belowThreshold: judged !== null && typeof threshold === "number" && judged < threshold,
+    belowThreshold: judged !== null && typeof threshold === "number" && fallsBelow(judged, threshold),
   };
 }
 

@@ -5,6 +5,7 @@
  * одновременно. Порог проверяется ФАКТИЧЕСКИ, а не оценкой: состав задаёт автор, не разработчик,
  * и §6 спеки прямо требует мерить, а не прикидывать.
  */
+import * as tolerance from "../shared/numeric/tolerance";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it, expect } from "vitest";
@@ -14,7 +15,7 @@ const src = readFileSync(
   "utf8",
 );
 // eslint-disable-next-line @typescript-eslint/no-implied-eval
-const RS = new Function(`${src}\nreturn TBRunState;`)() as any;
+const RS = new Function("TBTemplate", `${src}\nreturn TBRunState;`)(tolerance) as any;
 
 const SECTIONS = 10;
 const PER_SECTION = 6; // 60 выданных вопросов

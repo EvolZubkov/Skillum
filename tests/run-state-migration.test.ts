@@ -4,6 +4,7 @@
  * пакетом ДО неё. Счётчик попыток, лучшая, последняя и обе даты барьеров обязаны пережить
  * приведение — на них стоят лимит попыток, кулдаун PRD-6 и интервал PRD-31.
  */
+import * as tolerance from "../shared/numeric/tolerance";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it, expect } from "vitest";
@@ -13,7 +14,7 @@ const src = readFileSync(
   "utf8",
 );
 // eslint-disable-next-line @typescript-eslint/no-implied-eval
-const RS = new Function(`${src}\nreturn TBRunState;`)() as any;
+const RS = new Function("TBTemplate", `${src}\nreturn TBRunState;`)(tolerance) as any;
 
 const TEST_DATA = {
   sections: [{ topicId: "t1", questions: [{ id: "q1" }, { id: "q2" }] }],

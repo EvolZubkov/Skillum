@@ -25,6 +25,7 @@
  * `server/scorm/template/app/dsl/formula.js`.
  */
 
+import { compareNumbers, sameNumber } from "../numeric/tolerance";
 import type { ScaleResult } from "./types";
 
 /** One place in the ranking — the shape `topScale(...).prop` reads. */
@@ -66,7 +67,7 @@ export function rankScales(
     .filter((key, i, all) => all.indexOf(key) === i);
 
   const sorted = [...present].sort((a, b) => {
-    const byValue = values[b].normalized - values[a].normalized;
+    const byValue = compareNumbers(values[b].normalized, values[a].normalized);
     if (byValue !== 0) return byValue;
     // Equal values: the authored order decides, identically on every host. A key missing
     // from the authored order sorts last among its ties rather than at random.
@@ -80,13 +81,13 @@ export function rankScales(
     // The gap to the next DIFFERENT value, not to the next row: with a tie the neighbour
     // is the tied scale itself, and a margin of 0 would read as «выражены одинаково» for
     // a place that is in fact clearly ahead of the rest.
-    const nextDifferent = sorted.slice(i + 1).find((k) => values[k].normalized !== value);
+    const nextDifferent = sorted.slice(i + 1).find((k) => !sameNumber(values[k].normalized, value));
     return {
       key,
       label: values[key].label ?? "",
       value,
       margin: nextDifferent === undefined ? 0 : value - values[nextDifferent].normalized,
-      tiedCount: sorted.filter((k) => values[k].normalized === value).length,
+      tiedCount: sorted.filter((k) => sameNumber(values[k].normalized, value)).length,
     };
   });
 }

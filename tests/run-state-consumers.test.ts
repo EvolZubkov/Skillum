@@ -6,6 +6,7 @@
  * никто, отчёт в LMS строится по статусам ТОЙ попытки, а не текущей, и повторный вход
  * в назначение опознаётся у пакетов обоих форматов.
  */
+import * as tolerance from "../shared/numeric/tolerance";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it, expect } from "vitest";
@@ -19,7 +20,7 @@ const suspendSrc = read("server/scorm/template/app/utils/scorm/suspendAttempts.j
 const runStateSrc = read("server/scorm/template/app/utils/scorm/runState.js");
 
 // eslint-disable-next-line @typescript-eslint/no-implied-eval
-const RS = new Function(`${runStateSrc}\nreturn TBRunState;`)() as any;
+const RS = new Function("TBTemplate", `${runStateSrc}\nreturn TBRunState;`)(tolerance) as any;
 
 describe("массив попыток не читает никто", () => {
   it("хелпера getAllAttempts больше нет", () => {

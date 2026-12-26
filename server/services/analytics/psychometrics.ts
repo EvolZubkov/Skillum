@@ -12,6 +12,7 @@
  * — на матрице, собранной руками, где каждое число известно заранее.
  */
 
+import { fallsBelow, reachesThreshold } from "@shared/numeric/tolerance";
 import { isSingleIndexChoice } from "@shared/questions/question-type";
 import {
   abilities,
@@ -451,13 +452,13 @@ export function computePsychometrics(
     const coefficientConfidenceLevel = coefficientConfidence(observations);
     const descriptiveEnough = difficultyConfidenceLevel !== "insufficient";
     const coefficientEnough = coefficientConfidenceLevel !== "insufficient";
-    const tooHard = descriptiveEnough && p !== null && p < TOO_HARD;
-    const tooEasy = descriptiveEnough && p !== null && p > TOO_EASY;
+    const tooHard = descriptiveEnough && p !== null && fallsBelow(p, TOO_HARD);
+    const tooEasy = descriptiveEnough && p !== null && fallsBelow(TOO_EASY, p);
     // Достаточно ОДНОГО из двух показателей: они считаются по-разному и ловят разное, а
     // симптом у них один — сильные ошибаются чаще слабых (FR-16).
     // Each is trusted by its own sample: `r` is `null` until its passages suffice.
-    const negativeDiscrimination = (itemRest !== null && itemRest <= NEGATIVE_DISCRIMINATION)
-      || (coefficientEnough && groups !== null && groups.index <= NEGATIVE_DISCRIMINATION);
+    const negativeDiscrimination = (itemRest !== null && reachesThreshold(NEGATIVE_DISCRIMINATION, itemRest))
+      || (coefficientEnough && groups !== null && reachesThreshold(NEGATIVE_DISCRIMINATION, groups.index));
 
     items.push({
       questionId,
@@ -510,8 +511,8 @@ export function computePsychometrics(
           && !tooHard
           && !tooEasy
           && itemRest !== null
-          && itemRest >= 0
-          && itemRest < WEAK_DISCRIMINATION,
+          && reachesThreshold(itemRest, 0)
+          && fallsBelow(itemRest, WEAK_DISCRIMINATION),
       },
       ...(observations === 0 ? { notGraded: true as const } : {}),
     });

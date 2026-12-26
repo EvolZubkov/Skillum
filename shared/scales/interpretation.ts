@@ -14,6 +14,7 @@
  * Pure — no DOM, no Node — bundled verbatim into the SCORM package.
  */
 
+import { withinRange } from "../numeric/tolerance";
 import type { RichTextFormat } from "../template/rich-text";
 
 export type LevelTone = "favorable" | "neutral" | "attention" | "critical";
@@ -191,7 +192,7 @@ export function parseIndicatorInterpretation(configJson: unknown): IndicatorInte
 /** The band a numeric value falls into; both bounds are inclusive. */
 export function findBand(bands: InterpretationBand[], value: number): InterpretationBand | null {
   for (const band of bands) {
-    if (value >= band.min && value <= band.max) return band;
+    if (withinRange(value, band.min, band.max)) return band;
   }
   return null;
 }

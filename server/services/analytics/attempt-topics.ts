@@ -18,7 +18,8 @@
  */
 
 import { thresholdPercentOf } from "@shared/breakdown/gate";
-import { checkPassRule, reachesThreshold, type ResolvedRule } from "@shared/scoring/pass-rule";
+import { reachesThreshold } from "@shared/numeric/tolerance";
+import { checkPassRule, type ResolvedRule } from "@shared/scoring/pass-rule";
 
 import type { AnswerFact } from "./answers";
 

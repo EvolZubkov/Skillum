@@ -17,6 +17,7 @@
  * recomputed from its answers and never taken as zero.
  */
 
+import { fallsBelow, reachesThreshold, sameNumber } from "@shared/numeric/tolerance";
 import {
   findBand,
   parseIndicatorInterpretation,
@@ -148,7 +149,7 @@ export function indicatorRanges(
  */
 function histogramOf(values: readonly number[], lo: number, hi: number): HistogramBin[] {
   const total = values.length;
-  const integer = Number.isInteger(lo) && Number.isInteger(hi) && values.every(Number.isInteger);
+  const integer = [lo, hi, ...values].every(value => sameNumber(value, Math.round(value)));
   const bins: Array<{ from: number; to: number; label: string }> = [];
   if (integer) {
     const span = hi - lo + 1;
@@ -167,7 +168,7 @@ function histogramOf(values: readonly number[], lo: number, hi: number): Histogr
   }
   const counts = bins.map(() => 0);
   for (const value of values) {
-    let index = bins.findIndex((bin, i) => (i === bins.length - 1 ? value <= bin.to : integer ? value <= bin.to : value < bin.to));
+    let index = bins.findIndex((bin, i) => (integer || i === bins.length - 1 ? reachesThreshold(bin.to, value) : fallsBelow(value, bin.to)));
     if (value < lo) index = 0;
     if (index < 0) index = bins.length - 1;
     counts[index] += 1;

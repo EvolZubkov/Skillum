@@ -170,7 +170,7 @@ var ScaleEngine = (function () {
     if (!bands || bands.length === 0) return { level: '', label: '' };
     var hit = null;
     for (var i = 0; i < bands.length; i++) {
-      if (raw >= bands[i].min && raw <= bands[i].max) { hit = bands[i]; break; }
+      if (TBTemplate.withinRange(raw, bands[i].min, bands[i].max)) { hit = bands[i]; break; }
     }
     if (!hit) return { level: '', label: '' };
     return { level: hit.level, label: hit.label != null ? hit.label : hit.level };

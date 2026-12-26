@@ -12,7 +12,8 @@
  * экран итогов, отчёт и SCORM-пакет судят подтему ОДНИМ кодом.
  */
 import type { BreakdownEntry } from "./types";
-import { reachesThreshold, type ResolvedRule } from "../scoring/pass-rule";
+import { reachesThreshold } from "../numeric/tolerance";
+import type { ResolvedRule } from "../scoring/pass-rule";
 
 /**
  * Порог области в процентах, или `null`, когда порога нет.

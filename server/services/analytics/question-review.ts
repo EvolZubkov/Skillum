@@ -11,6 +11,7 @@
  * Каждый признак назван словами и несёт свои числа: вид без объяснения читается как приговор,
  * а автору нужно понять, что именно сошлось, чтобы решить — чинить задание или оставить.
  */
+import { reachesThreshold } from "@shared/numeric/tolerance";
 
 /** Величины задания, по которым ищутся признаки. Все могут быть не измерены. */
 export interface ReviewCandidate {
@@ -97,8 +98,8 @@ export function reviewFlags(
 
   if (
     question.exposurePercent !== null
-    && question.exposurePercent >= FREQUENT_EXPOSURE
-    && question.correctPercent <= HARD_CORRECT
+    && reachesThreshold(question.exposurePercent, FREQUENT_EXPOSURE)
+    && reachesThreshold(HARD_CORRECT, question.correctPercent)
   ) {
     flags.push({
       kind: "hard-and-frequent",
@@ -111,7 +112,7 @@ export function reviewFlags(
     question.latencyMedianMs !== null
     && question.latencySampleSize >= MIN_LATENCY_SAMPLE
     && question.latencyMedianMs <= FAST_MS
-    && question.correctPercent <= HARD_CORRECT
+    && reachesThreshold(HARD_CORRECT, question.correctPercent)
   ) {
     flags.push({
       kind: "fast-and-wrong",

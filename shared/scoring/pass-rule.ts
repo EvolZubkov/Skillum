@@ -19,6 +19,7 @@
  * thresholds themselves: the порог подтемы is derived from the topic's own rule, so
  * nothing about keys is resolved here any more.
  */
+import { reachesThreshold } from "../numeric/tolerance";
 
 
 /** A resolved, runtime-ready pass rule. `null` means "no gate" (topic informational). */
@@ -120,20 +121,6 @@ export function resolveTopicRule(
   if (r.type === "percent") return { type: "percent", value: Number(r.value) || 0 };
   if (typeof r.value === "number") return { type: "count", value: r.value };
   return null;
-}
-
-/** A shortfall below this is a floating point error: 29 of 50 is 57.99999999999999 %, not less than 58. */
-const EPSILON = 1e-9;
-
-/**
- * Is a threshold reached? The ONE comparison of a score with a threshold, shared by the test, its topics
- * and its subtopics on both hosts: a score exactly at the threshold passes whatever the arithmetic lost.
- *
- * @param value the percent or the points scored
- * @param threshold the threshold in the same unit
- */
-export function reachesThreshold(value: number, threshold: number): boolean {
-  return value >= threshold - EPSILON;
 }
 
 /**

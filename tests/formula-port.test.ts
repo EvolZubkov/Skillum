@@ -18,6 +18,7 @@ import {
   computeResultVariables as tsCompute,
   type ResultVariableSpec,
 } from "../shared/formula";
+import * as tolerance from "../shared/numeric/tolerance";
 
 const root = process.cwd();
 
@@ -30,7 +31,7 @@ const corpus: { context: any; cases: Array<{ formula: string; expected: unknown 
 // script body (which defines `var FormulaDSL`) and capture the global.
 const portSrc = readFileSync(resolve(root, "server/scorm/template/app/dsl/formula.js"), "utf8");
 // eslint-disable-next-line @typescript-eslint/no-implied-eval
-const FormulaPort = new Function(`${portSrc}\n;return FormulaDSL;`)() as {
+const FormulaPort = new Function("TBTemplate", `${portSrc}\n;return FormulaDSL;`)(tolerance) as {
   evaluate: (src: string, ctx: unknown) => unknown;
   computeResultVariables: (vars: unknown[], base: unknown) => unknown;
 };

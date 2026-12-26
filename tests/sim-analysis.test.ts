@@ -133,6 +133,17 @@ describe("порог и оптимум от вызывающего (П4)", () =>
     expect(analyzeRun(s, five).belowThreshold).toBe(true);
   });
 
+  it("прогон ровно на пороге засчитан: 0,6 × 10/15 — это 0,4, а не 0,39999999999999997", () => {
+    const s = exampleE1();
+    s.variants[0].routes!.find((r) => r.id === "toolbar")!.rating = 0.6;
+    const five = play(s, toolbar(5));
+    const at = analyzeRun(s, five, { threshold: 0.4 });
+    expect(at.efficiency).toBeLessThan(0.4);
+    expect(at.belowThreshold).toBe(false);
+    expect(axesOf(five, at, AXES).result).toBe(1);
+    expect(analyzeRun(s, play(s, toolbar(6)), { threshold: 0.4 }).belowThreshold).toBe(true);
+  });
+
   it("запечённый оптимум даёт тот же разбор, что поиск", () => {
     const s = exampleE1();
     const result = play(s, toolbar(2));

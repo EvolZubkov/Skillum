@@ -11,6 +11,7 @@
  * наблюдаемая сложность в шкале редактора, выдачи за окно счётчика и переэкспонированность
  * (§3.2). Плюс пул выдачи теста: «не выдавался» (§3.3) судится по нему.
  */
+import { reachesThreshold } from "@shared/numeric/tolerance";
 import { config } from "../../config";
 import { exposureWindowStart } from "../../utils/exposure-window";
 import { storage } from "../../storage";
@@ -116,7 +117,7 @@ function exposureOf(
       const count = delivered.get(question.id) ?? 0;
       const sharePercent = attemptsInWindow > 0 ? (count / attemptsInWindow) * 100 : null;
       const over = expected !== null && sharePercent !== null && attemptsInWindow >= OVEREXPOSURE_MIN_ATTEMPTS
-        && sharePercent >= overexposureRatio() * expected.percent;
+        && reachesThreshold(sharePercent, overexposureRatio() * expected.percent);
       result.set(question.id, {
         drawMode,
         sharePercent,

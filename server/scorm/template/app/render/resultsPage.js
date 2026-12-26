@@ -917,26 +917,6 @@ function checkAnswer(q, answer) {
   return 0;
 }
 
-function checkPassRule(rule, correct, total) {
-  if (!rule) return true;
-  if (rule.type === 'percent') {
-    return (correct / total) * 100 >= rule.value;
-  }
-  return correct >= rule.value;
-}
-
-function checkPassRuleWithPartial(rule, percent, earnedScore) {
-  if (!rule) return true;
-  if (rule.type === 'percent') {
-    return percent >= rule.value;
-  }
-  // PRD-10 FR-10: the count threshold is compared against the section score Σs
-  // (earned points), not the number of fully-correct questions. For exact
-  // scoring with 1 point per question Σs equals the correct count, so legacy
-  // tests are unaffected; with graded/weighted scoring it tracks earned points.
-  return earnedScore >= rule.value;
-}
-
 // Собирает уникальные рекомендованные курсы для проваленных тем
 function collectFailedTopicCourses(results) {
   var courses = [];

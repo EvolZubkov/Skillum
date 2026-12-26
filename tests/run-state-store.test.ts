@@ -5,6 +5,7 @@
  * даты барьеров. Функции поднимаются из ИСХОДНИКА рантайма (port-паттерн), а не пересказываются:
  * пересказ остаётся зелёным при любой поломке пакета и потому ничего не охраняет.
  */
+import * as tolerance from "../shared/numeric/tolerance";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it, expect } from "vitest";
@@ -59,7 +60,7 @@ const codecSrc = readFileSync(
   "utf8",
 );
 // eslint-disable-next-line @typescript-eslint/no-implied-eval
-const RS = new Function(`${codecSrc}\nreturn TBRunState;`)() as any;
+const RS = new Function("TBTemplate", `${codecSrc}\nreturn TBRunState;`)(tolerance) as any;
 
 describe("состояние прогона: счётчик попыток", () => {
   it("пустое состояние читается как ноль попыток", () => {

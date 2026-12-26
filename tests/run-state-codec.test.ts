@@ -5,6 +5,7 @@
  * продолжения прогона ученик увидит чужие ответы. FR-23: испорченный ряд считается
  * отсутствующим и не роняет разбор остального состояния.
  */
+import * as tolerance from "../shared/numeric/tolerance";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it, expect } from "vitest";
@@ -15,7 +16,7 @@ const src = readFileSync(
 );
 
 // eslint-disable-next-line @typescript-eslint/no-implied-eval
-const TBRunState = new Function(`${src}\nreturn TBRunState;`)() as any;
+const TBRunState = new Function("TBTemplate", `${src}\nreturn TBRunState;`)(tolerance) as any;
 
 const Q = (type: string) => ({ type });
 

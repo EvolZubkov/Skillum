@@ -13,6 +13,7 @@
  * level, the item statistics sorted worst first — lives here now, so nothing is lost by the
  * test page exporting through the general book.
  */
+import { compareNumbers } from "@shared/numeric/tolerance";
 import { Router, Request, Response } from "express";
 import { logger } from "../../logger";
 import ExcelJS from "exceljs";
@@ -160,8 +161,9 @@ function bestPerParticipant(
     const a = scoreOf(o);
     const b = scoreOf(prev);
     for (let i = 0; i < a.length; i++) {
-      if (a[i] === b[i]) continue;
-      if (a[i] > b[i]) best.set(key, o);
+      const order = compareNumbers(a[i], b[i]);
+      if (order === 0) continue;
+      if (order > 0) best.set(key, o);
       break;
     }
   }

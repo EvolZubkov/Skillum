@@ -7,6 +7,9 @@
  * tests/fixtures/formula-cases.json keeps the two in parity (PRD-2 §12). No eval /
  * Function: source is tokenized, parsed by recursive descent, then tree-walked.
  *
+ * Numbers are compared by the shared rule (`shared/numeric/tolerance`) of the `TBTemplate` bundle, which
+ * every package joins first: the comparison has no second copy here.
+ *
  * Exposes a global `FormulaDSL`:
  *   FormulaDSL.parse(src)            -> AST
  *   FormulaDSL.evaluate(src, ctx)    -> value (parse + walk)
@@ -227,7 +230,7 @@ var FormulaDSL = (function () {
   }
   function toBool(v) {
     if (typeof v === "boolean") return v;
-    if (typeof v === "number") return v !== 0;
+    if (typeof v === "number") return !TBTemplate.sameNumber(v, 0);
     if (typeof v === "string") return v.length > 0;
     return false;
   }
@@ -236,8 +239,8 @@ var FormulaDSL = (function () {
     // где `toNum(null)` и нечисловая строка оба дают 0, и `topScale(...).key = "cel"`
     // отвечал ИСТИНА на пустом рейтинге (PRD-44 FR-23).
     if (a === null || b === null) return a === b;
-    if (typeof a === typeof b) return a === b;
-    return toNum(a) === toNum(b);
+    if (typeof a === typeof b && typeof a !== "number") return a === b;
+    return TBTemplate.sameNumber(toNum(a), toNum(b));
   }
 
   /**
@@ -258,7 +261,7 @@ var FormulaDSL = (function () {
     }
 
     present.sort(function (a, b) {
-      var byValue = values[b].normalized - values[a].normalized;
+      var byValue = TBTemplate.compareNumbers(values[b].normalized, values[a].normalized);
       if (byValue !== 0) return byValue;
       var ia = order[a] === undefined ? Number.MAX_SAFE_INTEGER : order[a];
       var ib = order[b] === undefined ? Number.MAX_SAFE_INTEGER : order[b];
@@ -272,10 +275,10 @@ var FormulaDSL = (function () {
       // при ничьей сосед — это сама делящая место шкала.
       var nextDifferent = null;
       for (var m = j + 1; m < present.length; m++) {
-        if (values[present[m]].normalized !== value) { nextDifferent = present[m]; break; }
+        if (!TBTemplate.sameNumber(values[present[m]].normalized, value)) { nextDifferent = present[m]; break; }
       }
       var tied = 0;
-      for (var t = 0; t < present.length; t++) if (values[present[t]].normalized === value) tied++;
+      for (var t = 0; t < present.length; t++) if (TBTemplate.sameNumber(values[present[t]].normalized, value)) tied++;
       out.push({
         key: present[j],
         label: values[present[j]].label || "",
@@ -333,7 +336,7 @@ var FormulaDSL = (function () {
 
     var top = [];
     for (i = 0; i < present.length; i++) {
-      if (values[present[i]].normalized >= max - delta) top.push(present[i]);
+      if (TBTemplate.reachesThreshold(values[present[i]].normalized, max - delta)) top.push(present[i]);
     }
     return { code: inAuthorOrder(top, authorOrder).join("+"), count: top.length, max: max };
   }
@@ -403,14 +406,14 @@ var FormulaDSL = (function () {
         switch (op) {
           case "=": return looseEquals(l, r);
           case "!=": return !looseEquals(l, r);
-          case ">": return toNum(l) > toNum(r);
-          case ">=": return toNum(l) >= toNum(r);
-          case "<": return toNum(l) < toNum(r);
-          case "<=": return toNum(l) <= toNum(r);
+          case ">": return TBTemplate.fallsBelow(toNum(r), toNum(l));
+          case ">=": return TBTemplate.reachesThreshold(toNum(l), toNum(r));
+          case "<": return TBTemplate.fallsBelow(toNum(l), toNum(r));
+          case "<=": return TBTemplate.reachesThreshold(toNum(r), toNum(l));
           case "+": return toNum(l) + toNum(r);
           case "-": return toNum(l) - toNum(r);
           case "*": return toNum(l) * toNum(r);
-          case "/": { var d = toNum(r); return d === 0 ? 0 : toNum(l) / d; }
+          case "/": { var d = toNum(r); return TBTemplate.sameNumber(d, 0) ? 0 : toNum(l) / d; }
         }
         return null;
       }

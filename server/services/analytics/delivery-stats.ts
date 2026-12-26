@@ -12,6 +12,7 @@
  * при восьми прохождениях около ±35 п.п.: такое число ничего не утверждает.
  */
 
+import { reachesThreshold } from "@shared/numeric/tolerance";
 import { summariseObservations } from "./test-summary";
 import type { Observation } from "./observations";
 
@@ -96,7 +97,7 @@ export function variantStats(
           passRate: enough ? stats.passRate : null,
           avgPercent: enough ? stats.avgPercent : null,
           deltaPoints: delta === null ? null : Math.round(delta * 10) / 10,
-          deviates: delta !== null && Math.abs(delta) >= VARIANT_DELTA_POINTS,
+          deviates: delta !== null && reachesThreshold(Math.abs(delta), VARIANT_DELTA_POINTS),
           lowSample: !enough && runs.length > 0,
         };
       }),

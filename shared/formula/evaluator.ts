@@ -9,6 +9,7 @@
  * completion (NFR).
  */
 
+import { fallsBelow, reachesThreshold, sameNumber } from "../numeric/tolerance";
 import { parseGroupThreshold, resolveTopGroup } from "./scale-group";
 import { scaleAtRank } from "./scale-rank";
 import {
@@ -45,7 +46,7 @@ function toNum(v: FormulaValue): number {
 
 function toBool(v: FormulaValue): boolean {
   if (typeof v === "boolean") return v;
-  if (typeof v === "number") return v !== 0;
+  if (typeof v === "number") return !sameNumber(v, 0);
   if (typeof v === "string") return v.length > 0;
   return false;
 }
@@ -56,9 +57,9 @@ function looseEquals(a: FormulaValue, b: FormulaValue): boolean {
   // so `topScale(...).key = "cel"` answered TRUE for an empty ranking, i.e. a report
   // named a leading scale that does not exist (PRD-44 FR-23).
   if (a === null || b === null) return a === b;
-  if (typeof a === typeof b) return a === b;
-  // Mixed types compare numerically (e.g. score = 3).
-  return toNum(a) === toNum(b);
+  if (typeof a === typeof b && typeof a !== "number") return a === b;
+  // Numbers, and mixed types compared as numbers (e.g. score = 3).
+  return sameNumber(toNum(a), toNum(b));
 }
 
 /** Evaluate an AST node against a runtime context. */
@@ -174,13 +175,13 @@ export function evaluate(node: Ast, ctx: EvalContext): FormulaValue {
         case "!=":
           return !looseEquals(l, r);
         case ">":
-          return toNum(l) > toNum(r);
+          return fallsBelow(toNum(r), toNum(l));
         case ">=":
-          return toNum(l) >= toNum(r);
+          return reachesThreshold(toNum(l), toNum(r));
         case "<":
-          return toNum(l) < toNum(r);
+          return fallsBelow(toNum(l), toNum(r));
         case "<=":
-          return toNum(l) <= toNum(r);
+          return reachesThreshold(toNum(r), toNum(l));
         case "+":
           return toNum(l) + toNum(r);
         case "-":
@@ -189,7 +190,7 @@ export function evaluate(node: Ast, ctx: EvalContext): FormulaValue {
           return toNum(l) * toNum(r);
         case "/": {
           const d = toNum(r);
-          return d === 0 ? 0 : toNum(l) / d; // division by zero is a safe runtime case
+          return sameNumber(d, 0) ? 0 : toNum(l) / d; // division by zero is a safe runtime case
         }
       }
       return null;

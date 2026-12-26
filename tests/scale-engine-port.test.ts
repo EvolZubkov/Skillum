@@ -16,6 +16,7 @@ import {
   type Answer,
   type QuestionType,
 } from "../shared/scales/engine";
+import * as tolerance from "../shared/numeric/tolerance";
 import type { AllocationSpec } from "../shared/questions/allocation";
 
 const portSrc = readFileSync(
@@ -29,7 +30,7 @@ const qTypeSrc = readFileSync(
   "utf8",
 );
 // eslint-disable-next-line @typescript-eslint/no-implied-eval
-const ScaleEnginePort = new Function(`${qTypeSrc}\n${portSrc}\n;return ScaleEngine;`)() as {
+const ScaleEnginePort = new Function("TBTemplate", `${qTypeSrc}\n${portSrc}\n;return ScaleEngine;`)(tolerance) as {
   computeScales: (s: unknown, m: unknown, a: unknown, q: unknown) => unknown;
 };
 
