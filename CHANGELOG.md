@@ -1,5 +1,53 @@
 # Changelog
 
+## [2.81.0](https://github.com/vvlad1973/Fullstack-MVP-testing/compare/v2.80.0...v2.81.0)
+
+### Features
+
+- **feat**(materials): учебный комплект к урокам по сценариям в «Материалах» (2026-12-26) [`e21566a3471a9952fc448576a587ab2e9fb5c982`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/e21566a3471a9952fc448576a587ab2e9fb5c982)
+
+- **feat**(demo-autopilot): иллюстрации и учебный комплект для руководства по сценариям (2026-12-26) [`51acf8255ae2467d9d36e8d5a5acadf60ae1b708`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/51acf8255ae2467d9d36e8d5a5acadf60ae1b708)
+
+### Fixes
+
+- **fix**(analytics): частичный балл в «Деталях попытки» отмечен минусом в круге вместо крестика (2026-12-26) [`29c1367a6b4e8485fe3532d9739a77656010713f`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/29c1367a6b4e8485fe3532d9739a77656010713f)
+  Не полностью верный ответ с баллом больше нуля получает значок «Частично» и обычный цвет текста -
+  то же правило, что в «Скачать детали». У значков «Верно», «Частично» и «Неверно» появились
+  подсказка и имя для экранного диктора. Согласованные эскизы обновлены.
+
+- **fix**(analytics): частичный балл в «Скачать детали» подписан «Частично», как в экспорте аналитики (2026-12-26) [`40998647ef8654f3fe61e117a73dd68cad286b8d`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/40998647ef8654f3fe61e117a73dd68cad286b8d)
+
+- **fix**(analytics): выгрузка в Excel печатает ответ на сценарий словами (2026-12-26) [`ec5a404a9b064b8339d5cc7b5b1d988f8c817408`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/ec5a404a9b064b8339d5cc7b5b1d988f8c817408)
+  Тип, исход, время, промахи и подсказки вместо «simulation» и «[object Object]»; у эталона и вариантов
+  ответа — прочерк вместо JSON. Касается «Скачать детали» и листов «Ответы» и «Статистика вопросов».
+
+- **fix**(telemetry): прохождения сценария по публичной ссылке и в пакете SCORM сохраняются полностью (2026-12-26) [`e61ce47f484614a2d57c73e92609cfa6e1c727a9`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/e61ce47f484614a2d57c73e92609cfa6e1c727a9)
+  \- ключ пункта-сценария помещается в scorm_answers.topic_id, дробный балл прохождения не роняет finish
+    (миграция 0078)
+  \- исход ответа определяет сервер: раньше все живые ответы записывались как неверные; прошлые верные
+    ответы помечены миграцией, поэтому доля верных по телеметрии вырастет
+  \- пропущенный вопрос больше не даёт ошибку 500
+  \- ответ без оценки не занижает процент темы в карточке прохождения
+
+### Documentation
+
+- **docs**(sim-scenario): ограничение аналитики по публичной ссылке снято, план исправления телеметрии (2026-12-26) [`13c934142366e7459f6b2978a3be4e7734cf3dc7`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/13c934142366e7459f6b2978a3be4e7734cf3dc7)
+
+- **docs**: ошибки продукта, найденные при подготовке учебника, в бэклоге (2026-12-26) [`517564fb774d9f1f49ad18b140ea9482f65ac79a`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/517564fb774d9f1f49ad18b140ea9482f65ac79a)
+
+- **docs**(sim-scenario): руководство переписано как учебник с пятью уроками (2026-12-26) [`0a619aa250b1bd40851f74b422f1b06943922e24`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/0a619aa250b1bd40851f74b422f1b06943922e24)
+
+- **docs**: issue #55 закрыт, убран из открытых в бэклоге (2026-12-26) [`a15951a89d5cbac8893e8dc99ff4730c5720c3dc`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/a15951a89d5cbac8893e8dc99ff4730c5720c3dc)
+
+- **docs**: бэклог открытых задач, отметки о закрытых в ROADMAP (2026-12-26) [`38b6658f0835ecd81da1c341bc98437cc1a0ac9a`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/38b6658f0835ecd81da1c341bc98437cc1a0ac9a)
+
+- **docs**(sim-scenario): отдельное руководство по созданию сценариев (2026-12-26) [`2c840670cbddc7dc641e0320329396701a61b304`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/2c840670cbddc7dc641e0320329396701a61b304)
+  Раздел о сценариях вынесен из руководства автора теста в sim-scenario-guide.md.
+  Руководство добавлено в сборку PDF и в «Материалы», пункт редактора сценария
+  «Справка › Руководство автора» открывает его. PDF руководств пересобраны.
+
+  Отчет об актуальности документации на 2.80.0, новые задачи в ROADMAP.
+
 ## [2.80.0](https://github.com/vvlad1973/Fullstack-MVP-testing/compare/v2.79.0...v2.80.0)
 
 ### Fixes
