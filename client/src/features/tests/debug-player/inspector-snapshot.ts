@@ -10,6 +10,8 @@
  * logic stays single-sourced in `TBInspector`, never reimplemented here).
  */
 
+import { formatPercent } from "@shared/text/points";
+
 /** The RTE mirror the shim publishes on the player window. */
 export interface ScormBridge {
   getCmi(): Record<string, string>;
@@ -457,7 +459,7 @@ export function buildSnapshot(
     const record = a as unknown as { attemptNumber?: number; percent?: number; n?: number; pc?: number };
     const number = record.attemptNumber ?? record.n ?? i + 1;
     const percent = record.percent ?? record.pc ?? 0;
-    attempts.push({ value: "att:" + i, label: "#" + number + " — " + Math.round(percent) + "%" });
+    attempts.push({ value: "att:" + i, label: "#" + number + " — " + formatPercent(percent) });
   });
 
   return {

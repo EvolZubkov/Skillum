@@ -38,7 +38,7 @@ describe("разрез в карточке темы", () => {
       breakdownDisplay: { visibility: "bar_and_value", basis: "points" },
     } as never);
     const rows = (ctx.result.topicResults![0] as never as { breakdown: Array<Record<string, unknown>> }).breakdown;
-    expect(rows[0]).toMatchObject({ barPercent: 50, showValue: true, valueLabel: "50 %" });
+    expect(rows[0]).toMatchObject({ barPercent: 50, showValue: true, valueLabel: "50%" });
   });
 });
 
@@ -62,7 +62,7 @@ describe("полный состав строки (§8.1)", () => {
       percentPoints: 50,
       barPercent: 40,
       showValue: true,
-      valueLabel: "40 %",
+      valueLabel: "40%",
       // PRD-50 §16 (FR-54): исход подтемы снова в составе строки. Запись фикстуры сделана
       // без него, поэтому здесь он пустой: `null` и класс без модификатора. Надписи порога
       // нет — порога не было. `toEqual` стережёт состав: третьего поля молча не добавить.
@@ -122,7 +122,7 @@ describe("исход подтемы в строке (§16)", () => {
     const row = (ctx.result.topicResults![0] as never as { breakdown: Array<Record<string, unknown>> }).breakdown[0];
     expect(row.passed).toBe(false);
     expect(row.passClass).toBe("is-fail");
-    expect(row.requiredLabel).toBe("Нужно 70 %");
+    expect(row.requiredLabel).toBe("Нужно 70%");
   });
 
   it("PRD-50 FR-57: запись без исхода печатается нейтрально", () => {

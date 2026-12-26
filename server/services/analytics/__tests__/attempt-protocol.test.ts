@@ -123,7 +123,7 @@ describe("протокол попытки — ответы словами (D3)",
     expect(rows[0]).toContain("Вклады в шкалы");
     expect(rows[1][9]).toBe("ee +2");
     expect(rows[2][9]).toBe("ee +3 | oc -1");
-    expect(rows[2][8]).toBe("50 %");
+    expect(rows[2][8]).toBe("50%");
   });
 });
 
@@ -132,8 +132,8 @@ describe("протокол попытки — итог и состав книг�
     const rows = Object.fromEntries(summaryRows(webDetail(), "web") as Array<[string, unknown]>);
 
     expect(rows["Участник"]).toBe("Иван Петров");
-    expect(rows["Результат"]).toBe("62 %");
-    expect(rows["Баллы"]).toBe("1.5 / 2");
+    expect(rows["Результат"]).toBe("61,6%");
+    expect(rows["Баллы"]).toBe("1,5 / 2");
     expect(rows["Статус"]).toBe("Не сдан");
     expect(rows["Длительность"]).toBe("12:30");
     expect(rows["Версия публикации"]).toBe(3);

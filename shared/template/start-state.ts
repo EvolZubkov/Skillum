@@ -193,7 +193,7 @@ export function buildStartState(input: StartStateInput): StartRenderContext {
   if (input.priorResult) {
     const p = input.priorResult;
     state.priorResult = {
-      percent: Math.round(p.percent),
+      percent: Math.round((Number(p.percent) || 0) * 10) / 10,
       verdictLabel: p.passed === null ? "" : p.passed ? "пройдено" : "не пройдено",
       verdictClass: p.passed === false ? "prior-fail" : "",
       attemptsLabel:

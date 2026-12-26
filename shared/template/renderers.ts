@@ -11,6 +11,8 @@
  * core.segmentedProgress.
  */
 
+import { formatPointsValue } from "../text/points";
+
 type RendererOptions = Record<string, any>;
 type RendererFn = (value: unknown, options: RendererOptions) => string;
 
@@ -25,6 +27,11 @@ function esc(s: unknown): string {
 
 function clamp(v: unknown, min: number, max: number): number {
   return Math.min(Math.max(Number(v) || 0, min), max);
+}
+
+/** A percent for reading: the author's `decimals` when set, otherwise one decimal only if present. */
+function percentText(pct: number, decimals: number | null): string {
+  return (decimals === null ? formatPointsValue(pct) : pct.toFixed(decimals).replace(".", ",")) + "%";
 }
 
 /** Resolve a dot-notation path against an object. */
@@ -47,8 +54,10 @@ function textMetric(value: unknown, rendererOptions: RendererOptions): string {
     value === null || value === undefined
       ? "—"
       : decimals !== null
-        ? esc(Number(value).toFixed(decimals))
-        : esc(String(value));
+        ? esc(Number(value).toFixed(decimals).replace(".", ","))
+        : typeof value === "number"
+          ? esc(formatPointsValue(value))
+          : esc(String(value));
   return (
     '<div class="renderer renderer--text-metric">' +
     (label ? '<div class="renderer__label">' + label + "</div>" : "") +
@@ -81,8 +90,8 @@ function progressBar(value: unknown, rendererOptions: RendererOptions): string {
   const opts = rendererOptions || {};
   const pct = clamp(value, 0, 100);
   const label = opts.label ? esc(String(opts.label)) : "";
-  const decimals = opts.decimals !== undefined ? Number(opts.decimals) : 0;
-  const display = pct.toFixed(decimals) + "%";
+  const decimals = opts.decimals !== undefined ? Number(opts.decimals) : null;
+  const display = percentText(pct, decimals);
   return (
     '<div class="renderer renderer--progress-bar">' +
     (label ? '<div class="renderer__label">' + label + "</div>" : "") +
@@ -105,8 +114,8 @@ function ringChart(value: unknown, rendererOptions: RendererOptions): string {
   const circumference = 2 * Math.PI * r;
   const filled = (pct / 100) * circumference;
   const label = opts.label ? esc(String(opts.label)) : "";
-  const decimals = opts.decimals !== undefined ? Number(opts.decimals) : 0;
-  const display = pct.toFixed(decimals) + "%";
+  const decimals = opts.decimals !== undefined ? Number(opts.decimals) : null;
+  const display = percentText(pct, decimals);
   const cx = size / 2;
   const cy = size / 2;
   return (
@@ -172,7 +181,7 @@ function segmentedProgress(value: unknown, rendererOptions: RendererOptions): st
     '<div class="renderer__segments">' +
     segs +
     "</div>" +
-    (opts.showValue ? '<div class="renderer__value">' + esc(pct.toFixed(0) + "%") + "</div>" : "") +
+    (opts.showValue ? '<div class="renderer__value">' + esc(percentText(pct, null)) + "</div>" : "") +
     "</div>"
   );
 }

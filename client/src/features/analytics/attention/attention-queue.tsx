@@ -173,8 +173,8 @@ function details(row: AttentionRow): string {
   const parts: string[] = [];
   if (typeof row.percent === "number") {
     parts.push(row.threshold === null || row.threshold === undefined
-      ? `${percent(row.percent)}`
-      : `${percent(row.percent)} при пороге ${percent(row.threshold)}`);
+      ? percent(row.percent, { precise: true })
+      : `${percent(row.percent, { precise: true })} при пороге ${percent(row.threshold, { precise: true })}`);
   }
   if (row.attemptNumber) {
     parts.push(row.attemptLimit

@@ -70,7 +70,7 @@ const MIN_LATENCY_SAMPLE = 10;
 
 /** Процент для подписи: без десятых, которых в таких числах всё равно нет. */
 function percent(value: number): string {
-  return `${Math.round(value)} %`;
+  return `${Math.round(value)}%`;
 }
 
 /** Секунды для подписи времени. */

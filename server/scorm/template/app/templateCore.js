@@ -332,7 +332,13 @@
     nodes.forEach(function (el) {
       var path = el.getAttribute("data-path");
       var value = resolvePath(data || {}, path);
-      el.textContent = value === null || value === undefined ? "" : String(value);
+      // A number is read by a person: one decimal at most and a decimal comma (twin of render-screen).
+      el.textContent =
+        value === null || value === undefined
+          ? ""
+          : typeof value === "number" && isFinite(value)
+            ? String(Math.round(value * 10) / 10).replace(".", ",")
+            : String(value);
     });
   }
 

@@ -195,7 +195,7 @@ export function ConsoleBlock({ console: c, sceneRuns }: { console: ConsoleMapVie
               key: "steps", width: "75%", frozen: true, header: "Порядок команд",
               render: (r: OrderRow) => (r.steps
                 ? <Steps steps={r.steps} />
-                : <Labelled label="Другие порядки" sub={`${r.others!.orders} ${pluralize(r.others!.orders, "порядок", "порядка", "порядков")}, каждый реже ${Math.floor(r.others!.maxShare * 100) + 1} %`} />),
+                : <Labelled label="Другие порядки" sub={`${r.others!.orders} ${pluralize(r.others!.orders, "порядок", "порядка", "порядков")}, каждый реже ${Math.floor(r.others!.maxShare * 100) + 1}%`} />),
             },
             { key: "runs", width: "25%", align: "center" as const, header: "Прогонов", render: (r: OrderRow) => <Scale share={c.orders.runs > 0 ? r.runs / c.orders.runs : 0} /> },
           ]}
@@ -248,7 +248,7 @@ export function NavBlock({ nav }: { nav: NavView }) {
         </Stack>
         <Stack direction="row" gap={2} align="center">
           <Text variant="body-xs" tone="muted">Доля прогонов сцены:</Text>
-          {([[4, "50 % и больше"], [3, "20–50 %"], [2, "меньше 20 %"]] as const).map(([w, label]) => (
+          {([[4, "50% и больше"], [3, "20–50%"], [2, "меньше 20%"]] as const).map(([w, label]) => (
             <Stack key={w} direction="row" gap={1} align="center"><ViaKey via="pointer" width={w} /><Text variant="body-xs">{label}</Text></Stack>
           ))}
         </Stack>

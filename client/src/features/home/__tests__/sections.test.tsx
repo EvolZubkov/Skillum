@@ -156,7 +156,7 @@ describe("RecentResultsSection", () => {
         ]}
       />,
     );
-    expect(screen.getByText("95 %")).toBeInTheDocument();
+    expect(screen.getByText("95%")).toBeInTheDocument();
     expect(screen.getByText("Зачёт")).toBeInTheDocument();
     expect(screen.getByText("02.07.2026")).toBeInTheDocument();
     expect(screen.getByTestId("home-result-open-at-1")).toBeInTheDocument();

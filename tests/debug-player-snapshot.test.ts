@@ -109,7 +109,7 @@ describe("buildSnapshot", () => {
     });
     const s = buildSnapshot(null, bridge({}), { protocolMode: "live", watchSource: "state" });
     expect(s.attempts.map((a) => a.label)).toEqual([
-      "Текущая (live)", "#2 — 87%", "#1 — 40%",
+      "Текущая (live)", "#2 — 87,4%", "#1 — 40%",
     ]);
   });
 

@@ -65,7 +65,7 @@ describe("BankQuestionAnalyticsPage", () => {
 
     expect(await screen.findByText("Сертификация руководителей")).toBeInTheDocument();
     expect(screen.getByText(/Вопрос банка · Право и комплаенс · Антикоррупция · выдавался в 2 тестах/)).toBeInTheDocument();
-    expect(screen.getByText(/^ожидаемая 40\s%$/)).toBeInTheDocument();
+    expect(screen.getByText(/^ожидаемая 40%$/)).toBeInTheDocument();
     expect(screen.getByText("весь банк")).toBeInTheDocument();
     expect(screen.getByText("−0,21 (N = 190)")).toBeInTheDocument();
     expect(screen.getByText("N = 6, нужно 30")).toBeInTheDocument();

@@ -47,10 +47,10 @@ describe("окно результата по осям", () => {
     const v = view("success")!;
     expect(v).toMatchObject({ belowThreshold: false, title: null, text: null });
     expect(v.rows).toEqual([
-      { label: "Результат", value: "100\u00a0%", why: "цель достигнута" },
-      { label: "Эффективность пути", value: "90\u00a0%", why: "10 шагов; по маршруту «Кнопка «Создать»» хватает 9 шагов" },
-      { label: "Точность", value: "100\u00a0%", why: "ошибок и подсказок нет" },
-      { label: "Итог", value: "90\u00a0%", why: "произведение осей, доля цены задания", total: true },
+      { label: "Результат", value: "100%", why: "цель достигнута" },
+      { label: "Эффективность пути", value: "90%", why: "10 шагов; по маршруту «Кнопка «Создать»» хватает 9 шагов" },
+      { label: "Точность", value: "100%", why: "ошибок и подсказок нет" },
+      { label: "Итог", value: "90%", why: "произведение осей, доля цены задания", total: true },
     ]);
   });
 
@@ -58,11 +58,11 @@ describe("окно результата по осям", () => {
     const v = view("keyboard")!;
     expect(v.title).toBe("Задание не засчитано");
     expect(v.text).toBe("Цель достигнута, но путь длиннее допустимого: 13 шагов, засчитывается не дороже 12,8 шага.");
-    expect(v.rows[0]).toEqual({ label: "Результат", value: "0\u00a0%", why: "путь длиннее допустимого" });
+    expect(v.rows[0]).toEqual({ label: "Результат", value: "0%", why: "путь длиннее допустимого" });
     expect(v.rows[1]).toEqual({
-      label: "Эффективность пути", value: "69\u00a0%", why: "13 шагов; по маршруту «Кнопка «Создать»» хватает 9 шагов; порог — 70",
+      label: "Эффективность пути", value: "69,2%", why: "13 шагов; по маршруту «Кнопка «Создать»» хватает 9 шагов; порог — 70",
     });
-    expect(v.rows.at(-1)).toMatchObject({ label: "Итог", value: "0\u00a0%" });
+    expect(v.rows.at(-1)).toMatchObject({ label: "Итог", value: "0%" });
   });
 
   it("3.3: без подробностей — причина без чисел, строк нет", () => {
@@ -76,16 +76,16 @@ describe("окно результата по осям", () => {
     const timed = resolveSimScoring({ model: "axes", axes: { time: true } }, null, S.settings);
     const v = view("partial", timed)!;
     expect(v.rows.map((r) => r.label)).toEqual(["Результат", "Эффективность пути", "Точность", "Время", "Итог"]);
-    expect(v.rows[0]).toMatchObject({ value: "83\u00a0%", why: "цель достигнута частично" });
+    expect(v.rows[0]).toMatchObject({ value: "83,3%", why: "цель достигнута частично" });
     expect(v.rows[1].why).toBe("10 шагов; путь не совпал с маршрутами задания, лучший путь — 8,5 шага");
-    expect(v.rows[2]).toMatchObject({ value: "95\u00a0%", why: "1 неверное значение" });
-    expect(v.rows[3]).toEqual({ label: "Время", value: "100\u00a0%", why: "0:10 при норме 2:30" });
+    expect(v.rows[2]).toMatchObject({ value: "95%", why: "1 неверное значение" });
+    expect(v.rows[3]).toEqual({ label: "Время", value: "100%", why: "0:10 при норме 2:30" });
   });
 
   it("маршрут с оценкой ниже 1 называет её; через меню — ниже порога, предел 10,2", () => {
     const v = view("menu")!;
     expect(v.text).toBe("Цель достигнута, но путь длиннее допустимого: 13 шагов, засчитывается не дороже 10,2 шага.");
-    expect(v.rows[1].why).toBe("13 шагов; по маршруту «Меню «Файл»» хватает 9 шагов, оценка маршрута — 80\u00a0%; порог — 70");
+    expect(v.rows[1].why).toBe("13 шагов; по маршруту «Меню «Файл»» хватает 9 шагов, оценка маршрута — 80%; порог — 70");
   });
 
   it("выключенная ось эффективности — строки нет, порог не действует", () => {
@@ -98,7 +98,7 @@ describe("окно результата по осям", () => {
   it("цель не достигнута — без вердикта порога, строки осей остаются", () => {
     const v = view("fail")!;
     expect(v.title).toBeNull();
-    expect(v.rows[0]).toMatchObject({ value: "0\u00a0%", why: "цель не достигнута" });
+    expect(v.rows[0]).toMatchObject({ value: "0%", why: "цель не достигнута" });
   });
 
   it("D4 (решение 148): прерванный прогон — путь не оценивается, строка остаётся с «—»", () => {
@@ -108,8 +108,8 @@ describe("окно результата по осям", () => {
       expect(efficiency).toEqual({
         label: "Эффективность пути", value: "\u2014", why: "не оценивается: задание не доведено до конца",
       });
-      expect(v.rows[0]).toMatchObject({ label: "Результат", value: "0\u00a0%", why: "цель не достигнута" });
-      expect(v.rows.at(-1)).toMatchObject({ label: "Итог", value: "0\u00a0%" });
+      expect(v.rows[0]).toMatchObject({ label: "Результат", value: "0%", why: "цель не достигнута" });
+      expect(v.rows.at(-1)).toMatchObject({ label: "Итог", value: "0%" });
       expect(v.belowThreshold).toBe(false);
     }
   });

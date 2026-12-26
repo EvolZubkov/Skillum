@@ -61,8 +61,8 @@ describe("карточка прогона по осям", () => {
     expect(c).toMatchObject({ title: S.meta.title, statusLabel: "Цель достигнута", passClass: "is-pass", graded: true, percent: 90 });
     expect(c.rows.map((r) => r.label)).toEqual(["Маршрут", "Результат", "Эффективность пути", "Точность", "Итог"]);
     expect(c.rows[0].value).toBe("Кнопка «Создать»");
-    expect(c.rows[2]).toMatchObject({ value: "90\u00a0%", note: "10 шагов; по маршруту «Кнопка «Создать»» хватает 9 шагов" });
-    expect(c.rows.at(-1)).toMatchObject({ label: "Итог", value: "90\u00a0%", total: true });
+    expect(c.rows[2]).toMatchObject({ value: "90%", note: "10 шагов; по маршруту «Кнопка «Создать»» хватает 9 шагов" });
+    expect(c.rows.at(-1)).toMatchObject({ label: "Итог", value: "90%", total: true });
   });
 
   it("путь длиннее допустимого — «Задание не засчитано», полоса пустая", () => {

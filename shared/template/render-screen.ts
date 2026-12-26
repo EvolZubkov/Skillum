@@ -18,6 +18,7 @@
  */
 
 import { renderTemplate } from "./dsl";
+import { formatPointsValue } from "../text/points";
 import { renderResultField } from "./renderers";
 import { applyProtection } from "./protection/apply";
 import { applyWatermark } from "./protection/watermark";
@@ -121,7 +122,9 @@ function toText(v: unknown): string {
 /** Bind `[data-path]` elements to escaped text from the context (via textContent). */
 function bindDataPaths(root: Element, context: unknown): void {
   root.querySelectorAll("[data-path]").forEach((el) => {
-    el.textContent = toText(resolvePath(context, el.getAttribute("data-path") || ""));
+    const value = resolvePath(context, el.getAttribute("data-path") || "");
+    // A number is read by a person: one decimal at most and a decimal comma, whatever the layout.
+    el.textContent = typeof value === "number" && Number.isFinite(value) ? formatPointsValue(value) : toText(value);
   });
 }
 

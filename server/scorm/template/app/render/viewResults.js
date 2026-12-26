@@ -38,9 +38,9 @@ function vrRequiredLabel(tr) {
   var resolved = tr && tr.resolvedPassRule;
   if (!resolved) {
     var raw = tr && tr.passRule;
-    return (raw && raw.type === 'percent') ? 'Требуется: ' + raw.value + '%' : undefined;
+    return (raw && raw.type === 'percent') ? 'Требуется: ' + String(raw.value).replace('.', ',') + '%' : undefined;
   }
-  return resolved.type === 'percent' ? 'Требуется: ' + resolved.value + '%' : undefined;
+  return resolved.type === 'percent' ? 'Требуется: ' + String(resolved.value).replace('.', ',') + '%' : undefined;
 }
 
 /**

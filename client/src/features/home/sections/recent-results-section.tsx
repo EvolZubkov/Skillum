@@ -21,6 +21,7 @@ import {
   type TableColumn,
 } from "@skillum/ui-kit";
 import type { RecentResultItem } from "@shared/home/contract";
+import { formatPercent } from "@shared/text/points";
 
 /**
  * The «Мои результаты» section.
@@ -44,7 +45,7 @@ export function RecentResultsSection({ items }: { items: RecentResultItem[] }) {
       // Числа и теги — по центру вместе с заголовком (правило 2026-10-03).
       align: "center",
       numeric: true,
-      render: (row) => `${row.percent} %`,
+      render: (row) => formatPercent(row.percent),
     },
     {
       key: "passed",

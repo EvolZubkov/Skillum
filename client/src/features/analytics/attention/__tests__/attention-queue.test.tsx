@@ -81,7 +81,7 @@ describe("AttentionQueue", () => {
 
     // «Не сдал» с 58 при пороге 70 и «не сдал» с 20 — разные дела: первому хватит пересдачи,
     // второго надо учить заново. И «попытка 1 из 3» отличается от «3 из 3».
-    expect(await screen.findByText(/58 % при пороге 70 %/)).toBeTruthy();
+    expect(await screen.findByText(/58% при пороге 70%/)).toBeTruthy();
     expect(screen.getByText(/попытка 1 из 3/)).toBeTruthy();
   });
 

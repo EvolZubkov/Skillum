@@ -42,6 +42,7 @@ import { ReplayView } from "@/features/sim-replay/replay-view";
 import { collectPackageTraces, packageRunReplay, type PackageRunReplay } from "@/features/sim-replay/package-run";
 import { protocolTime } from "@shared/sim/protocol-rows";
 import "./debug-player.css";
+import { formatPercent, formatPointsOf } from "@shared/text/points";
 
 type TabId = "review" | "score" | "protocol" | "draw" | "scales" | "results" | "state" | "lms";
 
@@ -516,9 +517,9 @@ function StatusBar({ snap }: { snap: InspectorSnapshot }) {
           <span className="dbg__stat-val">
             {sc.available && !sc.adaptive ? (
               <>
-                <span className="dbg__stat-num">{`${sc.earnedPoints} из ${sc.possiblePoints}`}</span>
-                <span className="dbg__stat-sub">{`${sc.percent}%`}</span>
-                {threshold != null ? <Tag variant="soft" size="s">{`порог ${threshold}%`}</Tag> : null}
+                <span className="dbg__stat-num">{formatPointsOf(sc.earnedPoints ?? 0, sc.possiblePoints ?? 0)}</span>
+                <span className="dbg__stat-sub">{formatPercent(sc.percent ?? 0)}</span>
+                {threshold != null ? <Tag variant="soft" size="s">{`порог ${formatPercent(threshold)}`}</Tag> : null}
                 {s.completed
                   ? <Tag tone={sc.passed ? "success" : "error"} size="s">{sc.passed ? "Пройден" : "Не пройден"}</Tag>
                   : <Tag tone="accent" variant="outline" size="s">в процессе</Tag>}
@@ -612,7 +613,7 @@ function SectionProgressLane({ sections, completed }: { sections: NonNullable<Sc
             <Tag key={i} size="s" tone="accent" variant="outline">{`${sec.topicName} — в процессе`}</Tag>
           ) : (
             <Tag key={i} size="s" tone={sec.passed ? "success" : "error"}>
-              {`${sec.topicName} — ${sec.percent}% ${sec.passed ? "✓" : "✗"}`}
+              {`${sec.topicName} — ${formatPercent(sec.percent)} ${sec.passed ? "✓" : "✗"}`}
             </Tag>
           );
         })}

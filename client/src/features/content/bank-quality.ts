@@ -67,7 +67,7 @@ const SIGNS: [string, string, string] = ["признак", "признака", "
 
 /** Процент целым с неразрывным пробелом. */
 function percent(value: number): string {
-  return `${Math.round(value)} %`;
+  return `${Math.round(value)}%`;
 }
 
 /**

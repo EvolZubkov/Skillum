@@ -17,6 +17,7 @@ import {
   formatQuestionType,
   formatUserAnswerText,
 } from "../../routes/analytics/helpers";
+import { formatPercent, formatPointsValue } from "@shared/text/points";
 import { addAoaSheet, ExcelJS, workbookToBuffer } from "../../utils/excel";
 
 /** Откуда разбор: у веб-попытки и строки LMS ответ и варианты лежат по-разному. */
@@ -45,11 +46,6 @@ interface DetailAnswer {
   leftItems?: unknown;
   rightItems?: unknown;
   items?: unknown;
-}
-
-/** «62 %» — с неразрывным пробелом, как проценты на экранах аналитики. */
-function percentText(value: number): string {
-  return `${Math.round(value)} %`;
 }
 
 /** Число до сотых без хвостовых нулей. */
@@ -120,9 +116,9 @@ export function answerRows(answers: readonly DetailAnswer[], source: ProtocolSou
       // как ноль за вопрос.
       measurement || (answer.earnedPoints == null && answer.possiblePoints == null)
         ? ""
-        : `${round2(answer.earnedPoints ?? 0)} / ${round2(answer.possiblePoints ?? 0)}`,
+        : `${formatPointsValue(answer.earnedPoints ?? 0)} / ${formatPointsValue(answer.possiblePoints ?? 0)}`,
       answer.difficulty ?? "",
-      measurement || typeof answer.ratio !== "number" ? "" : percentText(answer.ratio * 100),
+      measurement || typeof answer.ratio !== "number" ? "" : formatPercent(answer.ratio * 100),
       (answer.contribs ?? [])
         .map(c => `${c.scaleKey} ${c.delta >= 0 ? "+" : ""}${c.delta}`)
         .join(" | "),
@@ -156,8 +152,8 @@ export function summaryRows(detail: Record<string, any>, source: ProtocolSource)
     return rows;
   }
   if (detail.scored !== false) {
-    rows.push(["Результат", percentText(Number(detail.overallPercent ?? 0))]);
-    rows.push(["Баллы", `${round2(detail.earnedPoints ?? 0)} / ${round2(detail.possiblePoints ?? 0)}`]);
+    rows.push(["Результат", formatPercent(Number(detail.overallPercent ?? 0))]);
+    rows.push(["Баллы", `${formatPointsValue(detail.earnedPoints ?? 0)} / ${formatPointsValue(detail.possiblePoints ?? 0)}`]);
   }
   rows.push([
     "Статус",

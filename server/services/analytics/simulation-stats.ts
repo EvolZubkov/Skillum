@@ -496,9 +496,9 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
     let flag: SceneRow["flag"] = null;
     if (!onPath) flag = { kind: "detour" };
     else if (bottleneck && bottleneck[0] === id && totalMisses > 0 && bottleneck[1] / totalMisses >= 0.25) {
-      flag = { kind: "bottleneck", note: `${Math.round((bottleneck[1] / totalMisses) * 100)} % промахов теста` };
+      flag = { kind: "bottleneck", note: `${Math.round((bottleneck[1] / totalMisses) * 100)}% промахов теста` };
     } else if (abandon && abandon[0] === id && withProtocol > 0 && abandon[1] / withProtocol >= 0.05) {
-      flag = { kind: "abandon", note: `${Math.round((abandon[1] / withProtocol) * 100)} % вышли досрочно здесь` };
+      flag = { kind: "abandon", note: `${Math.round((abandon[1] / withProtocol) * 100)}% вышли досрочно здесь` };
     } else if (hintShare !== null && hintShare > 0.2) flag = { kind: "hints" };
     return {
       id,

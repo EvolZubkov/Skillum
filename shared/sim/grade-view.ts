@@ -15,6 +15,7 @@
  *   The route's name and the step counts give the key away just as correct answers do, so the rows and
  *   the step limit are shown under the test's rule of showing results (`showDetails`).
  */
+import { formatPercent } from "../text/points";
 import type { SimResult } from "./contract";
 import { analyzeRun, axesRatio, type OptimumView, type RunAnalysis } from "./analysis";
 import type { SimScoringInput } from "./grade";
@@ -24,7 +25,7 @@ import type { PlayableScenario } from "./variant";
 /** One row of the table «Оценка задания». */
 export interface GradeRow {
   label: string;
-  /** The percent, e.g. «90 %». */
+  /** The percent, e.g. «90%». */
   value: string;
   why: string;
   /** The last row, «Итог». */
@@ -55,9 +56,9 @@ export function isUnfinishedRun(result: Pick<SimResult, "outcome" | "goal">): bo
 /** The value of an axis the run did not earn a judgement on: not a number, not zero. */
 const NOT_JUDGED = "\u2014";
 
-/** A share as «90 %» (non-breaking space). */
+/** A share 0-1 as a percent of the attempt: «90%», «66,7%». */
 export function percent(share: number): string {
-  return `${Math.round(share * 100)}\u00a0%`;
+  return formatPercent(share * 100);
 }
 
 /** A step count the Russian way: «8,5», «13». */
@@ -166,7 +167,7 @@ export function gradeView(
   rows.push({ label: "Результат", value: percent(axes.result), why: resultWhy });
 
   if (efficiencyOn && isUnfinishedRun(result)) {
-    // Decision 148: a run that stopped short has no path to judge; a «100 %» for «0 шагов» would read as praise.
+    // Decision 148: a run that stopped short has no path to judge; a «100%» for «0 шагов» would read as praise.
     rows.push({ label: "Эффективность пути", value: NOT_JUDGED, why: "не оценивается: задание не доведено до конца" });
   } else if (efficiencyOn && analysis.efficiency !== null) {
     const walked = stepsWithUnit(analysis.cost);

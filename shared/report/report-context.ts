@@ -53,6 +53,7 @@ import {
 import type { ResolvedLabels } from "../template/labels";
 import type { ReportInput, AdaptiveReportInput, ReportMeta } from "./report-html";
 import { formatTimestamp, pluralize } from "./report-html";
+import { formatPercent, formatPointsValue } from "../text/points";
 
 /** Блок `report.*` — то, чего на экране результатов нет (§5.3). */
 export interface ReportBlock {
@@ -117,11 +118,6 @@ export interface ReportBlock {
 
 /** Геометрия дуги отчёта: радиус 44 против 63 у кольца экрана результатов. */
 const REPORT_RING_RADIUS = 44;
-
-/** Число с одним знаком после запятой — так печатает отчёт. */
-function fixed1(value: unknown): string {
-  return (Number(value) || 0).toFixed(1);
-}
 
 /** Полный контекст страницы отчёта. */
 export interface ReportRenderContext extends ResultRenderContext {
@@ -375,7 +371,7 @@ export function buildReportContext(input: ReportInput, opts: ReportContextOption
   // хоста, который не научился слать флаг.
   if (!hasVerdict) report.attemptsCountLabel = "";
   report.correctLabel = `${input.result.correct}/${input.result.totalQuestions}`;
-  report.earnedPointsLabel = fixed1(input.result.earnedPoints);
+  report.earnedPointsLabel = formatPointsValue(input.result.earnedPoints);
   report.ringDasharray = circumference;
   report.ringDashoffset = circumference - (circumference * percent) / 100;
   report.courses = rec.courses;
@@ -386,7 +382,7 @@ export function buildReportContext(input: ReportInput, opts: ReportContextOption
   const ctx: ReportRenderContext = { ...base, design: { ...(opts.design ?? {}) }, report };
 
   // Готовые подписи строки темы: отчёт печатает свои формулировки и свою точность
-  // («Пройден», «3.0/5.0»), экран — свои («Пройдено», «3 / 5»).
+  // («Пройден»), экран — свои («Пройдено»); числа пишутся одинаково.
   const rows = ctx.result.topicResults;
   if (Array.isArray(rows)) {
     rows.forEach((row, i) => {
@@ -417,8 +413,8 @@ export function buildReportContext(input: ReportInput, opts: ReportContextOption
               ? "Не пройден"
               : "";
       target.barPercent = topicPercent;
-      target.countsLabel = `${src.correct} из ${src.total} (${topicPercent}%)`;
-      target.pointsFixedLabel = `${fixed1(src.earnedPoints)}/${fixed1(src.possiblePoints)}`;
+      target.countsLabel = `${src.correct} из ${src.total} (${formatPercent(Number(src.percent) || 0)})`;
+      target.pointsFixedLabel = `${formatPointsValue(src.earnedPoints)} / ${formatPointsValue(src.possiblePoints)}`;
       // Признака `showFeedback` здесь больше нет: текст обратной связи темы печатается
       // ОДИН раз — в консолидированном блоке, который отчёт берёт из общего сборщика
       // (`buildResultContext` выше). Слот в карточке темы после консолидации мог только

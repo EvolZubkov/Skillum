@@ -31,6 +31,7 @@ import type { BreakdownEntry } from "../breakdown/types";
 import type { SimRunCard } from "../sim/run-card";
 import { resolveBlockOrder, DEFAULT_BLOCK_ORDER, type ResultsBlockKey } from "./results-order";
 import { labelsTree } from "./labels";
+import { formatPercent, formatPointsValue, pointsWord } from "../text/points";
 import { buildMeasureView, type CtxMeasureView, type RenderKind } from "./measure-view";
 import { richTextToHtml, type RichTextFormat } from "./rich-text";
 import { barFillCss, type BarFillSetting } from "./bar-fill";
@@ -1012,13 +1013,13 @@ function breakdownRow(
     percentPoints: round1(e.percentPoints),
     barPercent: Math.round(value),
     showValue,
-    valueLabel: showValue ? Math.round(value) + " %" : "",
+    valueLabel: showValue ? formatPercent(value) : "",
     // PRD-50 FR-54: исход ВЗЯТ у записи, а не вычислен здесь. Считать его в контексте значило
     // бы завести вторую правду о пороге и перекрашивать старые попытки при смене настроек.
     passed,
     passClass: verdictClass,
     ...(fill ? { barFill: fill } : {}),
-    ...(showValue && threshold !== null ? { requiredLabel: "Нужно " + Math.round(threshold) + " %" } : {}),
+    ...(showValue && threshold !== null ? { requiredLabel: "Нужно " + formatPercent(threshold) } : {}),
     // ТОЛКОВАНИЕ подтемы печатается только при включённом показе: настройка решает, а не
     // наличие текста. Автор может написать тексты заранее и не показывать их участнику.
     ...(display.showInterpretation === true ? breakdownInterpretationHtml(e.key, interpretations) : {}),
@@ -1110,7 +1111,7 @@ function topicView(
     topicName: t.topicName || "",
     correct: t.correct != null ? t.correct : 0,
     total: t.total,
-    percent: Math.round(t.percent || 0),
+    percent: round1(t.percent),
     passClass: passed === true ? "is-pass" : passed === false ? "is-fail" : "",
     statusLabel: topicVerdictLabel(passed, labels),
     // Courses and events only. The topic's feedback TEXT is deliberately absent: it
@@ -1126,7 +1127,7 @@ function topicView(
   // a correct answer to speak of — a burnout-inventory topic, say. "Баллов 0.0 / 0.0"
   // there is the same nonsense PRD-29 removed from the test-level summary, one level
   // down; the layout drops the sibling «Правильно» row on the same `total` check.
-  if (withPoints && t.total > 0) view.pointsLabel = round1(t.earnedPoints) + " / " + round1(t.possiblePoints);
+  if (withPoints && t.total > 0) view.pointsLabel = formatPointsValue(t.earnedPoints) + " / " + formatPointsValue(t.possiblePoints);
   if (t.requiredLabel) view.requiredLabel = t.requiredLabel;
   // ТОЛКОВАНИЕ темы: печатается ВСЕГДА, когда автор его написал, — вердикт здесь ни при чём.
   // Текст теста заменяет текст темы целиком; правило одно на выдачу и на редактор.
@@ -1246,6 +1247,25 @@ function attachBlocksAndLabels(
   return opts.labels ? labelsTree(labels) : undefined;
 }
 
+/** The template's default caption under the number of points (label key `facts.points`). */
+const DEFAULT_POINTS_CAPTION = "баллов";
+
+/**
+ * Makes the default caption under the number of points agree with it: «0,8 балла», «1 балл».
+ * A caption the author changed is printed as written.
+ *
+ * @param labels resolved label texts, absent for a host that sends none
+ * @param earned points earned, the number the caption stands under
+ * @returns the labels, with the default caption replaced by the agreeing word
+ */
+function agreePointsLabel(
+  labels: Record<string, string> | undefined,
+  earned: number,
+): Record<string, string> | undefined {
+  if (labels?.["facts.points"] !== DEFAULT_POINTS_CAPTION) return labels;
+  return { ...labels, "facts.points": pointsWord(earned) };
+}
+
 /**
  * Build the STANDARD results context. `result.*` carries both raw numbers and
  * Core-prepared presentational fields (the layout/DSL computes no logic). The
@@ -1258,7 +1278,7 @@ export function buildResultContext(
   opts: ResultContextOptions = {},
 ): ResultRenderContext {
   const passed = !!input.passed;
-  const percent = Math.round(input.percent || 0);
+  const percent = round1(input.percent);
   // ONE source of truth for «is there a graded score to speak about» — it answers the
   // score summary (`auto`) and the feedback gate below, and it is the strict half of the
   // verdict rule right after it. TWO conditions, not one: a threshold IS declared AND
@@ -1478,7 +1498,11 @@ export function buildResultContext(
   // screen itself reads, so the list says «visible» exactly where the summary prints —
   // a control test included, which reads the same toggle since the score switches moved
   // outside `measures`.
-  const labelsTreeOut = attachBlocksAndLabels(result, opts, !result.hideScoreSummary);
+  const labelsTreeOut = attachBlocksAndLabels(
+    result,
+    { ...opts, labels: agreePointsLabel(opts.labels, input.earnedPoints) },
+    !result.hideScoreSummary,
+  );
   // Заголовок документа заменяет название теста — и на экране, и в отчёте: обе поверхности
   // печатают одно и то же поле `course.title`, и расхождение здесь было бы расхождением
   // между экраном и скачанным с него документом (PRD-51 §5.2).
@@ -1540,7 +1564,7 @@ export function buildSectionResultContext(
   /** PRD-49: resolved interface labels as a nested tree (`labels.section.eyebrow`). */
   labels?: Record<string, unknown>;
 } {
-  const percent = Math.round(input.percent || 0);
+  const percent = round1(input.percent);
   const hasVerdict = input.passed === true || input.passed === false;
   const sectionResult: CtxSectionResult = {
     topicName: input.topicName || "",
@@ -1551,7 +1575,7 @@ export function buildSectionResultContext(
     hasVerdict,
     correct: input.correct != null ? input.correct : 0,
     total: input.total,
-    summaryLabel: (input.correct != null ? input.correct : 0) + " из " + input.total + " верно · " + percent + "%",
+    summaryLabel: (input.correct != null ? input.correct : 0) + " из " + input.total + " верно · " + formatPercent(percent),
     continueLabel: input.continueLabel || "Продолжить",
   };
   // Header section-position tag + progress, when the host supplies the position.

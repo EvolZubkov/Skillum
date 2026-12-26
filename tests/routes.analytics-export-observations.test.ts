@@ -130,7 +130,7 @@ describe("POST /api/export/excel — сводка книги одного тес
     expect(await summaryValue(res.body, "Завершённых")).toBe(2);
     expect(await summaryValue(res.body, "Участников")).toBe(2);
     // Средний результат по обоим источникам: (80 + 60) / 2.
-    expect(await summaryValue(res.body, "Средний результат")).toBe("70.0%");
-    expect(await summaryValue(res.body, "Процент прохождения")).toBe("50.0%");
+    expect(await summaryValue(res.body, "Средний результат")).toBe("70%");
+    expect(await summaryValue(res.body, "Процент прохождения")).toBe("50%");
   });
 });

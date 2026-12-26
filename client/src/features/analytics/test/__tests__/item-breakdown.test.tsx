@@ -67,7 +67,7 @@ describe("ItemBreakdownPanel", () => {
     for (const term of [
       "Трудность", "С поправкой на угадывание", "Дискриминативность (r)", "Индекс дискриминации (D)",
       "Сложность: задана → по ответам", "Время, медиана",
-      "Выбрали", "Слабые 27 %", "Сильные 27 %", "Корреляция с баллом теста", "Качество варианта",
+      "Выбрали", "Слабые 27%", "Сильные 27%", "Корреляция с баллом теста", "Качество варианта",
     ]) {
       const label = screen.getByText(termOrText(term));
       const tip = label.closest("[aria-describedby]");
@@ -100,12 +100,12 @@ describe("ItemBreakdownPanel", () => {
   });
 
   it("называет крайние группы их размером, а не «четвертями»", () => {
-    // 27 % — не четверть, и подменять число словом нельзя (FR-26).
+    // 27% — не четверть, и подменять число словом нельзя (FR-26).
     render(<ItemBreakdownPanel view={view()} onBack={() => {}} />);
 
-    // Пробел перед знаком неразрывный (единый формат процентов, Э1).
-    expect(screen.getByText(termOrText(/Слабые 27\s%/))).toBeTruthy();
-    expect(screen.getByText(termOrText(/Сильные 27\s%/))).toBeTruthy();
+    // Знак процента без пробела (единый формат процентов).
+    expect(screen.getByText(termOrText(/Слабые 27%/))).toBeTruthy();
+    expect(screen.getByText(termOrText(/Сильные 27%/))).toBeTruthy();
   });
 
   it("сравнивает замысел автора с наблюдением в ОДНОЙ шкале и делает вывод (FR-18a)", () => {
@@ -118,7 +118,7 @@ describe("ItemBreakdownPanel", () => {
   });
 
   it("задание оказалось легче заданного — так и сказано", () => {
-    // «Как расшифровывается ЭДО?»: задумано лёгким (20), решают 97 %.
+    // «Как расшифровывается ЭДО?»: задумано лёгким (20), решают 97%.
     render(<ItemBreakdownPanel view={view({ item: { ...view().item, declaredDifficulty: 60, difficulty: 0.9 } })} onBack={() => {}} />);
     expect(screen.getByText(termOrText("60 → 10"))).toBeTruthy();
     expect(screen.getByText(termOrText("легче заданной на 50"))).toBeTruthy();
@@ -196,8 +196,8 @@ describe("ItemBreakdownPanel", () => {
 
   it("варианты: число с долей от ответов, в подписи — ответы и предъявления", () => {
     render(<ItemBreakdownPanel view={view()} />);
-    expect(screen.getByText("110 (42 %)")).toBeTruthy();
-    expect(screen.getByText("2 (< 1 %)")).toBeTruthy();
+    expect(screen.getByText("110 (42%)")).toBeTruthy();
+    expect(screen.getByText("2 (< 1%)")).toBeTruthy();
     expect(screen.getByText("Сколько раз выбрали каждый вариант и как выбор связан с баллом · 262 ответа из 268 предъявлений")).toBeTruthy();
   });
 

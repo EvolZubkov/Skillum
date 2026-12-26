@@ -77,9 +77,9 @@ export function HowToReadBoxPlot({ open, onClose }: HowToReadBoxPlotProps) {
             {LABELS.map(([at, text, y]) => (
               <text key={`${text}-${at}`} className="ou-boxplot__tick" x={`${at}%`} y={y} textAnchor="middle">{text}</text>
             ))}
-            <text className="ou-boxplot__tick" x="0" y="112">0 %</text>
-            <text className="ou-boxplot__tick" x="50%" y="112" textAnchor="middle">50 %</text>
-            <text className="ou-boxplot__tick" x="100%" y="112" textAnchor="end">100 %</text>
+            <text className="ou-boxplot__tick" x="0" y="112">0%</text>
+            <text className="ou-boxplot__tick" x="50%" y="112" textAnchor="middle">50%</text>
+            <text className="ou-boxplot__tick" x="100%" y="112" textAnchor="end">100%</text>
           </svg>
         </div>
         <dl className="tb-howplot__parts">

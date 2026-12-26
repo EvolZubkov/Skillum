@@ -6,7 +6,7 @@ import { describe, it, expect } from "vitest";
 import { buildSectionResultContext } from "./result-context";
 
 describe("buildSectionResultContext", () => {
-  it("passed section: pass verdict + rounded percent + ring offset + summary", () => {
+  it("passed section: pass verdict + one-decimal percent + ring offset + summary", () => {
     const { course, sectionResult } = buildSectionResultContext({
       topicName: "Сеть",
       correct: 6,
@@ -16,14 +16,14 @@ describe("buildSectionResultContext", () => {
     });
     expect(course.title).toBe("Сеть");
     expect(sectionResult.topicName).toBe("Сеть");
-    expect(sectionResult.scorePercent).toBe(75); // rounded
+    expect(sectionResult.scorePercent).toBe(74.6);
     expect(sectionResult.passClass).toBe("is-pass");
     expect(sectionResult.statusLabel).toBe("Раздел пройден");
     expect(sectionResult.hasVerdict).toBe(true);
-    expect(sectionResult.summaryLabel).toBe("6 из 8 верно · 75%");
+    expect(sectionResult.summaryLabel).toBe("6 из 8 верно · 74,6%");
     expect(sectionResult.continueLabel).toBe("Продолжить");
-    // 2π·63 ≈ 395.84; offset = round(C·(1 - 75/100)) = round(98.96) = 99.
-    expect(sectionResult.ringDashoffset).toBe(99);
+    // 2π·63 ≈ 395.84; offset = round(C·(1 - 74.6/100)) = round(100.54) = 101.
+    expect(sectionResult.ringDashoffset).toBe(101);
   });
 
   it("failed section: fail verdict", () => {

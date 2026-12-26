@@ -77,8 +77,8 @@ describe("вкладка «Маршруты» (П6, задача 3)", () => {
     renderView(routesView());
     expect(screen.getByText("Карточка документа ×3")).toBeTruthy();
     expect(screen.getByText("Вышли досрочно")).toBeTruthy();
-    expect(screen.getByText("31 путь, каждый реже 2 %")).toBeTruthy();
-    expect(screen.getAllByText("Тем же путём до этой сцены — 120 прогонов (65 %)").length).toBeGreaterThan(0);
+    expect(screen.getByText("31 путь, каждый реже 2%")).toBeTruthy();
+    expect(screen.getAllByText("Тем же путём до этой сцены — 120 прогонов (65%)").length).toBeGreaterThan(0);
   });
 
   it("выбор этапа укорачивает цепочки до сцен этапа", () => {

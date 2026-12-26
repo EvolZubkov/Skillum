@@ -34,7 +34,7 @@ import {
   type BoxPlotSpread,
 } from "@skillum/ui-kit";
 
-import { percent, NBSP } from "../format";
+import { percent } from "../format";
 import { emptySelectionText, type SelectionSize } from "./empty-selection";
 import { HowToReadBoxPlot } from "./how-to-read-box-plot";
 import { TermHint } from "./term-hint";
@@ -125,7 +125,7 @@ function rangeText(range: ValueRangeView | null, unit: Unit): string {
   const low = NUMBER.format(range.min);
   const high = NUMBER.format(range.max);
   const value = low === high ? low : `${low}–${high}`;
-  return unit === "percent" ? `${value}${NBSP}%` : value;
+  return unit === "percent" ? `${value}%` : value;
 }
 
 /** Mean result of a row in the chosen units. */

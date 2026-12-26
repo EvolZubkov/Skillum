@@ -135,7 +135,7 @@ export function sectionPassConditionText(
   if (!rule) return "";
   const known = typeof possiblePoints === "number" && Number.isFinite(possiblePoints);
   if (known && Math.round((possiblePoints as number) * 10) / 10 <= 0) return "";
-  if (rule.type === "percent") return "Для прохождения: " + formatPoints(rule.value) + " %";
+  if (rule.type === "percent") return "Для прохождения: " + formatPoints(rule.value) + "%";
   const head = "Для прохождения: " + formatPoints(rule.value) + " " + pluralPoints(rule.value);
   return known ? head + " из " + formatPoints(possiblePoints as number) : head;
 }

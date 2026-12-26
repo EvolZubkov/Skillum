@@ -186,7 +186,7 @@ type FlowGridRow = { key: string; path: FlowPath } | { key: "others"; others: No
 /** «31 путь, каждый реже 2 %». */
 function othersNote(others: NonNullable<FlowsView["others"]>): string {
   const paths = `${others.paths} ${pluralize(others.paths, "путь", "пути", "путей")}`;
-  return others.paths > 1 ? `${paths}, каждый реже ${Math.floor(others.maxShare * 100) + 1} %` : paths;
+  return others.paths > 1 ? `${paths}, каждый реже ${Math.floor(others.maxShare * 100) + 1}%` : paths;
 }
 
 /** Цепочка сцен пути; наведение на сцену — сколько прогонов шли тем же путём до неё. */
