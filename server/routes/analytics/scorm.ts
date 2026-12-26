@@ -195,7 +195,8 @@ export async function loadScormAttemptDetail(req: Request, attemptId: string): P
           total: 0,
         };
         existing.total++;
-        existing.possiblePoints += a.maxPoints || 1;
+        // A neutral answer had nothing to grade: it is in neither side of the topic's percent.
+        if (a.result !== "neutral") existing.possiblePoints += a.maxPoints || 1;
         // PRD-18: accrue the BAKED partial points unconditionally — a tiered/weighted
         // row can be isCorrect=false with points>0 (points = scoreRatio*q.points,
         // baked at delivery). Gating earnedPoints behind isCorrect dropped that partial

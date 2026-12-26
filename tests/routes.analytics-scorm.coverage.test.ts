@@ -202,6 +202,43 @@ describe("GET /scorm-attempts/:attemptId", () => {
     expect(res.body.duration).toBeGreaterThan(0);
   });
 
+  /** One answer row of a live passage. */
+  const liveRow = (extra: Record<string, unknown>) => ({
+    questionId: "q1", questionPrompt: "A?", questionType: "single", topicId: "t1", topicName: "JS",
+    difficulty: 50, userAnswerJson: 0, correctAnswerJson: 0, result: "correct", isCorrect: true, points: 1, maxPoints: 1,
+    optionsJson: null, leftItemsJson: null, rightItemsJson: null, itemsJson: null,
+    levelIndex: null, levelName: null, answeredAt: new Date(), ...extra,
+  });
+
+  it("a neutral answer adds nothing to the topic, neither earned nor possible", async () => {
+    storageMock.getScormAttempt.mockResolvedValue(baseAttempt);
+    storageMock.getScormPackage.mockResolvedValue(pkgOwned);
+    storageMock.getScormAnswersByAttempt.mockResolvedValue([
+      liveRow({}),
+      liveRow({ questionId: "q2", questionType: "scale", result: "neutral", isCorrect: null, points: null, maxPoints: null }),
+    ]);
+    const res = await asAuthor(request(app).get("/api/analytics/scorm-attempts/sa1"));
+    expect(res.status).toBe(200);
+    expect(res.body.topicResults).toEqual([
+      expect.objectContaining({ topicId: "t1", earnedPoints: 1, possiblePoints: 1, percent: 100 }),
+    ]);
+  });
+
+  it("keeps two scenarios of one bank topic as two rows named by the package", async () => {
+    const [a, b] = ["scenario:11111111-1111-4111-8111-111111111111", "scenario:22222222-2222-4222-8222-222222222222"];
+    storageMock.getScormAttempt.mockResolvedValue(baseAttempt);
+    storageMock.getScormPackage.mockResolvedValue(pkgOwned);
+    storageMock.getScormAnswersByAttempt.mockResolvedValue([
+      liveRow({ topicId: a, topicName: "Заявка", result: "incorrect", isCorrect: false, points: 0.75 }),
+      liveRow({ questionId: "q2", topicId: b, topicName: "Отчёт" }),
+    ]);
+    const res = await asAuthor(request(app).get("/api/analytics/scorm-attempts/sa1"));
+    expect(res.body.topicResults).toEqual([
+      expect.objectContaining({ topicId: a, topicName: "Заявка", percent: 75 }),
+      expect.objectContaining({ topicId: b, topicName: "Отчёт", percent: 100 }),
+    ]);
+  });
+
   it("parses achievedLevelsJson when it is a valid JSON string", async () => {
     storageMock.getScormAttempt.mockResolvedValue({
       ...baseAttempt, achievedLevelsJson: '[{"topicId":"t1","levelIndex":2}]',

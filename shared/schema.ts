@@ -2772,8 +2772,12 @@ export const scormAttempts = pgTable("scorm_attempts", {
   // Результаты
   resultPercent: integer("result_percent"),
   resultPassed: boolean("result_passed"),
-  totalPoints: integer("total_points"),
-  maxPoints: integer("max_points"),
+  /**
+   * Fractional since migration `0078`, like the points of an answer (`0064`): a partial answer or a scenario run with
+   * a slip earns a SHARE of the price. In an integer column `finish` failed and the passage stayed unfinished.
+   */
+  totalPoints: doublePrecision("total_points"),
+  maxPoints: doublePrecision("max_points"),
   totalQuestions: integer("total_questions"),
   correctAnswers: integer("correct_answers"),
   
@@ -2806,7 +2810,11 @@ export const scormAnswers = pgTable("scorm_answers", {
   questionId: varchar("question_id", { length: 36 }).notNull(),
   questionPrompt: text("question_prompt").notNull(),
   questionType: text("question_type", { enum: ["single", "multiple", "matching", "ranking", "scale", "allocation", "short", "blanks", "long", "simulation"] }).notNull(),
-  topicId: varchar("topic_id", { length: 36 }),
+  /**
+   * The section the question was delivered in: a topic id, or the key of a scenario item (`scenario:<uuid>`, 45
+   * characters, `shared/test-items`) — hence wider than an id. An import writes the question's own topic here.
+   */
+  topicId: varchar("topic_id", { length: 64 }),
   topicName: text("topic_name"),
   difficulty: integer("difficulty"),
   

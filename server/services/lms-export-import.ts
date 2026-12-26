@@ -11,7 +11,6 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { participantKey } from "../utils/crypto";
-import { sql } from "drizzle-orm";
 import { decodeLearnerResponse, decodeResultShare } from "@shared/lms-export/response-codec";
 import { hasBlanks, isMeasurementOnly, isSimulation } from "@shared/questions/question-type";
 import { scenarioOf } from "@shared/sim/upgrade";
@@ -19,6 +18,7 @@ import { isJudgedResult, scenarioHasGoal } from "@shared/sim/goal";
 import { judgesRun } from "@shared/sim/grade";
 import type { InsertScormAnswer } from "@shared/schema";
 import { importedSimAnswer } from "./sim/imported-run";
+import { answerColumn } from "./telemetry-answer";
 import { optimumForQuestion } from "./sim/optimum-cache";
 import { loadTestScoringContext, type TestScoringContext } from "./effective-scoring";
 import { TOPIC_LEVEL_NOT_ACHIEVED, type LmsExportBook, type LmsExportRow } from "@shared/lms-export/parse";
@@ -559,21 +559,6 @@ export interface ImportResult {
    */
   rowsUnmatched: number;
   warnings: string[];
-}
-
-/**
- * Ответ, которого у прохождения нет: задание выдано, а участник его пропустил.
- *
- * Пакет пишет такому заданию исход «неверно» и пустой «Полученный ответ», разбор отдаёт `null`.
- * Колонка `user_answer_json` обязательна, а `null` драйвер пишет как SQL NULL — вся загрузка
- * падала на первом же пропуске. JSON `null` — значение, а не отсутствие значения: колонка его
- * принимает, и читатели получают прежний `null`.
- */
-const NO_ANSWER = sql`'null'::jsonb`;
-
-/** Ответ для записи в `scorm_answers`: разобранный либо JSON `null`, если разбирать нечего. */
-function answerColumn(answer: unknown): InsertScormAnswer["userAnswerJson"] {
-  return (answer ?? NO_ANSWER) as InsertScormAnswer["userAnswerJson"];
 }
 
 /**

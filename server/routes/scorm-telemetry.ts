@@ -6,6 +6,7 @@ import { logger } from "../logger";
 import { parseTestVersion } from "@shared/lms-export/meta";
 import { participantKey } from "../utils/crypto";
 import { isSimTraceRejection, readSimTraceChunk, storeSimTraceChunk } from "../services/sim-trace-intake";
+import { answerColumn, gradeOfTelemetryAnswer } from "../services/telemetry-answer";
 
 const router = Router();
 
@@ -347,11 +348,10 @@ router.post("/scorm-telemetry/answer", async (req: Request, res: Response) => {
       topicId: data.topicId || null,
       topicName: data.topicName || null,
       difficulty: data.difficulty ?? null,
-      userAnswerJson: data.userAnswer,
+      userAnswerJson: answerColumn(data.userAnswer),
       correctAnswerJson: data.correctAnswer,
-      isCorrect: !!data.isCorrect,
-      points: data.points || 0,
-      maxPoints: data.maxPoints || 1,
+      // Outcome in three states: without it the column default stored every answer as «incorrect».
+      ...gradeOfTelemetryAnswer(data),
       optionsJson: data.options || null,
       leftItemsJson: data.leftItems || null,
       rightItemsJson: data.rightItems || null,
