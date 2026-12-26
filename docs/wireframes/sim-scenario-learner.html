@@ -108,6 +108,8 @@
 .wf-nav button.active .wf-nav-ok { color: inherit; }
 .wf-nav__pre { display: flex; align-items: flex-start; gap: var(--ou-space-4); padding: var(--ou-space-2) var(--ou-space-4); border-top: var(--wf-border-w) solid var(--ou-border-soft); background: var(--ou-bg-subtle); }
 .wf-nav__pre .wf-pre { flex: 1; min-width: 0; }
+/* The player windows of the template stand above the page (z-index 2147482000, theme.css); the review panel and its «Утверждено» switch stay above them. */
+.wf-nav { z-index: 2147483000 !important; }
 .wf-nav__pre:not(:has(.wf-pre:not([hidden]))) { display: none; }
 .wf-pre__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ou-space-1) var(--ou-space-4); font: var(--ou-text-body-s); color: var(--ou-fg-muted); }
 .wf-pre__head b { color: var(--ou-fg-default); font-weight: 600; }
@@ -150,14 +152,14 @@
 <button type="button" data-sec="0" data-acc="1" data-name="1.4 завершён, менять ответ можно хаб роутера hub-retake" hidden onclick="showState(this,'hub-retake')"><span class="wf-nav-found">Хаб роутера · </span><span class="wf-nav-num">1.4</span>Завершён, менять ответ можно<span class="wf-nav-ok" title="Принято 2026-10-08"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button>
 <span class="wf-nav-grp" data-sec="1" hidden>Приняты</span>
 <button type="button" data-sec="1" data-acc="1" data-name="2.1 старт тест «сценарий» start" hidden onclick="showState(this,'start')"><span class="wf-nav-found">Тест «Сценарий» · </span><span class="wf-nav-num">2.1</span>Старт<span class="wf-nav-ok" title="Принято 2026-10-06"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button>
-<span class="wf-nav-grp" data-sec="2" hidden>На рецензии</span><button type="button" data-sec="2" data-name="3.7 правила: оценка по осям сценарий в разделе section-rules-axes" hidden onclick="showState(this,'section-rules-axes')"><span class="wf-nav-found">Сценарий в разделе · </span><span class="wf-nav-num">3.7</span>Правила: оценка по осям</button><button type="button" data-sec="2" data-name="3.8 правила: задание без оценки сценарий в разделе section-rules-research" hidden onclick="showState(this,'section-rules-research')"><span class="wf-nav-found">Сценарий в разделе · </span><span class="wf-nav-num">3.8</span>Правила: задание без оценки</button>
+<span class="wf-nav-grp" data-sec="2" hidden>На рецензии</span><button type="button" data-sec="2" data-name="3.7 правила: оценка по осям сценарий в разделе section-rules-axes" hidden onclick="showState(this,'section-rules-axes')"><span class="wf-nav-found">Сценарий в разделе · </span><span class="wf-nav-num">3.7</span>Правила: оценка по осям</button><button type="button" data-sec="2" data-name="3.8 правила: задание без оценки сценарий в разделе section-rules-research" hidden onclick="showState(this,'section-rules-research')"><span class="wf-nav-found">Сценарий в разделе · </span><span class="wf-nav-num">3.8</span>Правила: задание без оценки</button><button type="button" data-sec="2" data-name="3.10 правила: слова автора сценарий в разделе section-rules-labels" hidden onclick="showState(this,'section-rules-labels')"><span class="wf-nav-found">Сценарий в разделе · </span><span class="wf-nav-num">3.10</span>Правила: слова автора</button>
 <span class="wf-nav-grp" data-sec="2" hidden>Приняты</span>
 <button type="button" data-sec="2" data-acc="1" data-name="3.1 сценарий не начат сценарий в разделе section-fresh" hidden onclick="showState(this,'section-fresh')"><span class="wf-nav-found">Сценарий в разделе · </span><span class="wf-nav-num">3.1</span>Сценарий не начат<span class="wf-nav-ok" title="Принято 2026-10-08"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button>
 <button type="button" data-sec="2" data-acc="1" data-name="3.2 правила сценарий в разделе section-rules" hidden onclick="showState(this,'section-rules')"><span class="wf-nav-found">Сценарий в разделе · </span><span class="wf-nav-num">3.2</span>Правила<span class="wf-nav-ok" title="Принято 2026-10-08"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button>
 <button type="button" data-sec="2" data-acc="1" data-name="3.3 выполнено сценарий в разделе section-done" hidden onclick="showState(this,'section-done')"><span class="wf-nav-found">Сценарий в разделе · </span><span class="wf-nav-num">3.3</span>Выполнено<span class="wf-nav-ok" title="Принято 2026-10-08"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button>
 <button type="button" data-sec="2" data-acc="1" data-name="3.4 выполнено, менять ответ можно сценарий в разделе section-retake" hidden onclick="showState(this,'section-retake')"><span class="wf-nav-found">Сценарий в разделе · </span><span class="wf-nav-num">3.4</span>Выполнено, менять ответ можно<span class="wf-nav-ok" title="Принято 2026-10-08"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button>
 <button type="button" data-sec="2" data-acc="1" data-name="3.5 вышел досрочно сценарий в разделе section-exited" hidden onclick="showState(this,'section-exited')"><span class="wf-nav-found">Сценарий в разделе · </span><span class="wf-nav-num">3.5</span>Вышел досрочно<span class="wf-nav-ok" title="Принято 2026-10-08"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button>
-<button type="button" data-sec="2" data-acc="1" data-name="3.6 время вышло сценарий в разделе section-timeout" hidden onclick="showState(this,'section-timeout')"><span class="wf-nav-found">Сценарий в разделе · </span><span class="wf-nav-num">3.6</span>Время вышло<span class="wf-nav-ok" title="Принято 2026-10-08"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button><button type="button" data-sec="2" data-acc="1" data-name="3.9 правила: запись действий сценарий в разделе section-rules-recorded" hidden onclick="showState(this,'section-rules-recorded')"><span class="wf-nav-found">Сценарий в разделе · </span><span class="wf-nav-num">3.9</span>Правила: запись действий<span class="wf-nav-ok" title="Принято 2026-12-25"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button><button type="button" data-sec="3" data-name="4.1 экран вопроса после прогона итог прогона result-cover" hidden onclick="showState(this,'result-cover')"><span class="wf-nav-found">Итог прогона · </span><span class="wf-nav-num">4.1</span>Экран вопроса после прогона</button><button type="button" data-sec="3" data-name="4.2 баннер вердикта итог прогона result-verdict" hidden onclick="showState(this,'result-verdict')"><span class="wf-nav-found">Итог прогона · </span><span class="wf-nav-num">4.2</span>Баннер вердикта</button><button type="button" data-sec="3" data-name="4.3 прогон без оценки итог прогона result-ungraded" hidden onclick="showState(this,'result-ungraded')"><span class="wf-nav-found">Итог прогона · </span><span class="wf-nav-num">4.3</span>Прогон без оценки</button><button type="button" data-sec="3" data-name="4.4 экран итогов итог прогона result-screen" hidden onclick="showState(this,'result-screen')"><span class="wf-nav-found">Итог прогона · </span><span class="wf-nav-num">4.4</span>Экран итогов</button><span class="wf-nav-empty" hidden>Нет состояний: в этом разделе или в поиске таких нет</span></div>
+<button type="button" data-sec="2" data-acc="1" data-name="3.6 время вышло сценарий в разделе section-timeout" hidden onclick="showState(this,'section-timeout')"><span class="wf-nav-found">Сценарий в разделе · </span><span class="wf-nav-num">3.6</span>Время вышло<span class="wf-nav-ok" title="Принято 2026-10-08"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button><button type="button" data-sec="2" data-acc="1" data-name="3.9 правила: запись действий сценарий в разделе section-rules-recorded" hidden onclick="showState(this,'section-rules-recorded')"><span class="wf-nav-found">Сценарий в разделе · </span><span class="wf-nav-num">3.9</span>Правила: запись действий<span class="wf-nav-ok" title="Принято 2026-12-25"><svg width="14" height="14" aria-hidden="true"><use href="#i-circle-check"/></svg></span></button><button type="button" data-sec="3" data-name="4.1 экран вопроса после прогона итог прогона result-cover" hidden onclick="showState(this,'result-cover')"><span class="wf-nav-found">Итог прогона · </span><span class="wf-nav-num">4.1</span>Экран вопроса после прогона</button><button type="button" data-sec="3" data-name="4.2 баннер вердикта итог прогона result-verdict" hidden onclick="showState(this,'result-verdict')"><span class="wf-nav-found">Итог прогона · </span><span class="wf-nav-num">4.2</span>Баннер вердикта</button><button type="button" data-sec="3" data-name="4.3 прогон без оценки итог прогона result-ungraded" hidden onclick="showState(this,'result-ungraded')"><span class="wf-nav-found">Итог прогона · </span><span class="wf-nav-num">4.3</span>Прогон без оценки</button><button type="button" data-sec="3" data-name="4.4 экран итогов итог прогона result-screen" hidden onclick="showState(this,'result-screen')"><span class="wf-nav-found">Итог прогона · </span><span class="wf-nav-num">4.4</span>Экран итогов</button><button type="button" data-sec="3" data-name="4.5 экран итогов: задание прервано итог прогона result-screen-exit" hidden onclick="showState(this,'result-screen-exit')"><span class="wf-nav-found">Итог прогона · </span><span class="wf-nav-num">4.5</span>Экран итогов: задание прервано</button><span class="wf-nav-empty" hidden>Нет состояний: в этом разделе или в поиске таких нет</span></div>
 <div class="wf-nav__pre"><div class="wf-pre" data-for="hub-fresh"><div class="wf-pre__head"><b>1.1 Сценарий не начат</b><span>Шаг пути 2 из 6: Выбрать пункт-сценарий</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Увидеть пункт-сценарий среди тем и начать его.</dd><dt>Откуда</dt><dd>Список тестов → тест-роутер → хаб.</dd><dt>Что делает здесь</dt><dd>Читает метку «Сценарий» и лимит; кликает карточку «начать».</dd><dt>Куда дальше</dt><dd>Плеер на весь экран (sim-scenario-task.html); после прогона — <a href="?state=hub-done" onclick="showState(null,'hub-done');return false">1.3 Сценарий завершён</a>.</dd><dt>Основание</dt><dd>Э0, экран 4; карточка — buildRouterHubHtml</dd></dl></div>
 <div class="wf-pre" data-for="hub-locked" hidden><div class="wf-pre__head"><b>1.2 Сценарий закрыт правилом</b><span>Шаг пути 2 из 6: Выбрать пункт-сценарий</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Понять, что пункт пока недоступен.</dd><dt>Откуда</dt><dd>Как <a href="?state=hub-fresh" onclick="showState(null,'hub-fresh');return false">1.1 Сценарий не начат</a>, у пункта правило «после тем 1 и 2».</dd><dt>Что делает здесь</dt><dd>Читает статус «Недоступен»; проходит нужные темы.</dd><dt>Куда дальше</dt><dd><a href="?state=hub-fresh" onclick="showState(null,'hub-fresh');return false">1.1 Сценарий не начат</a> — когда правило выполнено.</dd><dt>Основание</dt><dd>Э0, экран 4; правила открытия — те же, что у тем (isSectionUnlocked)</dd></dl></div>
 <div class="wf-pre" data-for="hub-done" hidden><div class="wf-pre__head"><b>1.3 Сценарий завершён</b><span>Шаг пути 5 из 6: Вернуться к тесту</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Увидеть, что пункт закрыт, и завершить тест.</dd><dt>Откуда</dt><dd>Прогон пункта завершён любым исходом.</dd><dt>Что делает здесь</dt><dd>Видит «Завершён» с галочкой — без цвета исхода; «Завершить», когда закрыты все обязательные пункты.</dd><dt>Куда дальше</dt><dd>Итоги теста — «Завершить».</dd><dt>Основание</dt><dd>Э0, экран 4</dd></dl></div>
@@ -170,10 +172,10 @@
 <div class="wf-pre" data-for="section-exited" hidden><div class="wf-pre__head"><b>3.5 Вышел досрочно</b><span>Шаг пути 5 из 6: Вернуться к тесту</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Понять, что задание не засчитано.</dd><dt>Откуда</dt><dd>В плеере «Выйти досрочно» → «Выйти».</dd><dt>Что делает здесь</dt><dd>Читает итог; «Далее» активна.</dd><dt>Куда дальше</dt><dd>Следующий вопрос; «Пройти заново» — если тест разрешает менять ответ.</dd><dt>Основание</dt><dd>Техдолг №5 плана</dd></dl></div>
 <div class="wf-pre" data-for="section-timeout" hidden><div class="wf-pre__head"><b>3.6 Время вышло</b><span>Шаг пути 5 из 6: Вернуться к тесту</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Понять, что время задания кончилось.</dd><dt>Откуда</dt><dd>В плеере истёк лимит задания.</dd><dt>Что делает здесь</dt><dd>Читает итог; «Далее» активна.</dd><dt>Куда дальше</dt><dd>Следующий вопрос; «Пройти заново» — если тест разрешает менять ответ.</dd><dt>Основание</dt><dd>Техдолг №5 плана</dd></dl></div>
 <div class="wf-pre" data-for="section-rules-axes" hidden><div class="wf-pre__head"><b>3.7 Правила: оценка по осям</b><span>Шаг пути 3 из 6: Прочитать правила и начать</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Узнать до начала, из чего складывается балл, когда тест оценивает сценарий по осям.</dd><dt>Откуда</dt><dd><a href="?state=section-fresh" onclick="showState(null,'section-fresh');return false">3.1 Сценарий не начат</a> → «Пройти»; тест оценивает сценарий по осям, порог эффективности задан.</dd><dt>Что делает здесь</dt><dd>Читает правила; «Старт» открывает задание на весь экран, «Отмена» возвращает к обложке.</dd><dt>Куда дальше</dt><dd>Плеер на весь экран; после прогона — окно результата (sim-scenario-task.html, раздел «Оценка по осям»), затем <a href="?state=section-done" onclick="showState(null,'section-done');return false">3.3 Выполнено</a>.</dd><dt>Основание</dt><dd>v2-design.md, 4.2; правила — simRules (shared/sim/cover.ts); план П4-13</dd><dt>Шаг П4в</dt><dd>Окно — макет шаблона layouts/sim/dialog.html, kind=rules (П4в-9): одна разметка на сайте и в пакете; заголовок и «Старт» — надписи «Практическое задание», пункты правил собирает ядро (<a href="/docs/wireframes/sim-scenario-task.html?state=tpl-dialog">эскиз плеера, раздел 4</a>).</dd></dl></div>
-<div class="wf-pre" data-for="section-rules-research" hidden><div class="wf-pre__head"><b>3.8 Правила: задание без оценки</b><span>Шаг пути 3 из 6: Прочитать правила и начать</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Узнать до начала, как устроено задание, которое тест не оценивает: у сценария нет цели или тест использует его как симуляцию. О балле, его снижении и засчитывании правила не говорят; говорят, как закончить.</dd><dt>Откуда</dt><dd><a href="?state=section-fresh" onclick="showState(null,'section-fresh');return false">3.1 Сценарий не начат</a> → «Пройти»; вопрос не входит в балл и вердикт теста.</dd><dt>Что делает здесь</dt><dd>Читает правила, в том числе «Когда закончите, нажмите «Я закончил» на панели.»; «Старт» открывает задание на весь экран, «Отмена» возвращает к обложке.</dd><dt>Куда дальше</dt><dd>Плеер на весь экран с кнопкой «Я закончил» на панели (sim-scenario-task.html, 3.7); задание кончается финалом, «Я закончил», выходом или по времени, что участник видит после прогона, решает шаг П4в — <a href="?state=result-cover" onclick="showState(null,'result-cover');return false">4.1 Итог прогона: экран вопроса</a>.</dd><dt>Основание</dt><dd>v2-design.md, раздел 6, строка 4а; план PLAN_sim_test_decides.md, П4б-6, П4б-7, П4б-14; правила — simRules (shared/sim/cover.ts)</dd><dt>Шаг П4в</dt><dd>Окно — макет шаблона layouts/sim/dialog.html, kind=rules (П4в-9): одна разметка на сайте и в пакете; заголовок и «Старт» — надписи «Практическое задание», пункты правил собирает ядро (<a href="/docs/wireframes/sim-scenario-task.html?state=tpl-dialog">эскиз плеера, раздел 4</a>).</dd></dl></div><div class="wf-pre" data-for="section-rules-recorded" hidden><div class="wf-pre__head"><b>3.9 Правила: запись действий</b><span>Шаг пути 3 из 6: Прочитать правила и начать</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Узнать до начала, что действия в задании записываются для анализа: тест идёт на сайте или пакетом с телеметрией, и плеер пишет полный след ввода. Отдельного согласия не спрашивают.</dd><dt>Откуда</dt><dd><a href="?state=section-fresh" onclick="showState(null,'section-fresh');return false">3.1 Сценарий не начат</a> → «Пройти»; тест на сайте или в пакете с включённой телеметрией (полный профиль).</dd><dt>Что делает здесь</dt><dd>Читает правила, последняя строка — «Ваши действия в задании записываются для анализа.»; «Старт» открывает задание на весь экран, «Отмена» возвращает к обложке.</dd><dt>Куда дальше</dt><dd>Плеер на весь экран, след уходит кусками по ходу прогона; после прогона — <a href="?state=section-done" onclick="showState(null,'section-done');return false">3.3 Выполнено</a>, <a href="?state=section-exited" onclick="showState(null,'section-exited');return false">3.5 Вышел досрочно</a> или <a href="?state=section-timeout" onclick="showState(null,'section-timeout');return false">3.6 Время вышло</a>.</dd><dt>Основание</dt><dd>v2-design.md, 3.4 (профили по каналу); план PLAN_sim_trace.md, П2-9 и П2-10; правила — simRules (shared/sim/cover.ts)</dd><dt>Шаг П4в</dt><dd>Окно — макет шаблона layouts/sim/dialog.html, kind=rules (П4в-9): одна разметка на сайте и в пакете; заголовок и «Старт» — надписи «Практическое задание», пункты правил собирает ядро (<a href="/docs/wireframes/sim-scenario-task.html?state=tpl-dialog">эскиз плеера, раздел 4</a>).</dd></dl></div><div class="wf-pre" data-for="result-cover" hidden><div class="wf-pre__head"><b>4.1 Экран вопроса после прогона</b><span>Шаг пути 5 из 6: Вернуться к тесту</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Вернуть участника к вопросу после прогона и дать зафиксировать результат обычным шагом теста.</dd><dt>Откуда</dt><dd>Плеер закрылся сам по концу прогона (цель, финал, «Я закончил», выход, время): своего окна итога у плеера в тесте нет (П4в-1).</dd><dt>Что делает здесь</dt><dd>Видит обложку «Задание выполнено»; в тесте включено «Показывать правильные ответы», поэтому подвал — «Принять», как у любого вопроса.</dd><dt>Куда дальше</dt><dd>«Принять» — 4.2 (баннер вердикта) или 4.3 (прогон без оценки).</dd><dt>Основание</dt><dd>План PLAN_sim_run_result.md, П4в-1 и П4в-2; подвал — buildQuestionNav (shared/template/question-nav.ts), showAccept</dd></dl></div>
+<div class="wf-pre" data-for="section-rules-research" hidden><div class="wf-pre__head"><b>3.8 Правила: задание без оценки</b><span>Шаг пути 3 из 6: Прочитать правила и начать</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Узнать до начала, как устроено задание, которое тест не оценивает: у сценария нет цели или тест использует его как симуляцию. О балле, его снижении и засчитывании правила не говорят; говорят, как закончить.</dd><dt>Откуда</dt><dd><a href="?state=section-fresh" onclick="showState(null,'section-fresh');return false">3.1 Сценарий не начат</a> → «Пройти»; вопрос не входит в балл и вердикт теста.</dd><dt>Что делает здесь</dt><dd>Читает правила, в том числе «Когда закончите, нажмите «Я закончил» на панели.»; «Старт» открывает задание на весь экран, «Отмена» возвращает к обложке.</dd><dt>Куда дальше</dt><dd>Плеер на весь экран с кнопкой «Я закончил» на панели (sim-scenario-task.html, 3.7); задание кончается финалом, «Я закончил», выходом или по времени, что участник видит после прогона, решает шаг П4в — <a href="?state=result-cover" onclick="showState(null,'result-cover');return false">4.1 Итог прогона: экран вопроса</a>.</dd><dt>Основание</dt><dd>v2-design.md, раздел 6, строка 4а; план PLAN_sim_test_decides.md, П4б-6, П4б-7, П4б-14; правила — simRules (shared/sim/cover.ts)</dd><dt>Шаг П4в</dt><dd>Окно — макет шаблона layouts/sim/dialog.html, kind=rules (П4в-9): одна разметка на сайте и в пакете; заголовок и «Старт» — надписи «Практическое задание», пункты правил собирает ядро (<a href="/docs/wireframes/sim-scenario-task.html?state=tpl-dialog">эскиз плеера, раздел 4</a>).</dd><dt>Слова автора</dt><dd>Кнопку в строке «Когда закончите…» правила называют так, как она подписана на панели: автор теста может переименовать её — <a href="?state=section-rules-labels" onclick="showState(null,'section-rules-labels');return false">3.10 Правила: слова автора</a>.</dd></dl></div><div class="wf-pre" data-for="section-rules-labels" hidden><div class="wf-pre__head"><b>3.10 Правила: слова автора</b><span>Шаг пути 3 из 6: Прочитать правила и начать</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Узнать до начала, как закончить задание без оценки, когда автор теста назвал кнопки панели своими словами: правила называют кнопку так, как она подписана на панели, а не словами шаблона.</dd><dt>Откуда</dt><dd><a href="?state=section-fresh" onclick="showState(null,'section-fresh');return false">3.1 Сценарий не начат</a> → «Пройти»; прогон не оценивается, «Я закончил» в сценарии включён, в тесте надпись «Кнопка «Я закончил»» заменена на «Готово», «Кнопка «Выйти досрочно»» — на «Прервать» (<a href="/docs/wireframes/sim-scenario-test-editor.html?state=sim-labels-during">эскиз ящика теста, 7.4</a>).</dd><dt>Что делает здесь</dt><dd>Читает «Когда закончите, нажмите «Готово» на панели.»; строка о выходе кнопку не называет и остаётся прежней. «Старт» открывает задание на весь экран, «Отмена» возвращает к обложке.</dd><dt>Куда дальше</dt><dd>Плеер на весь экран с «Готово» и «Прервать» на панели (<a href="/docs/wireframes/sim-scenario-task.html?state=tpl-custom-panel">эскиз плеера, 4.3</a>); «Готово» — окно «Сдать задание?» (4.4 там же).</dd><dt>Основание</dt><dd>Сверка П4в на стенде 2026-12-26, отклонение D2: окно правил называло кнопку «Я закончил», которой на панели нет. План PLAN_sim_p4v_stand_fixes.md, И-2; надпись sim.panel.declare, правила — simRules (shared/sim/cover.ts)</dd></dl></div><div class="wf-pre" data-for="section-rules-recorded" hidden><div class="wf-pre__head"><b>3.9 Правила: запись действий</b><span>Шаг пути 3 из 6: Прочитать правила и начать</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Узнать до начала, что действия в задании записываются для анализа: тест идёт на сайте или пакетом с телеметрией, и плеер пишет полный след ввода. Отдельного согласия не спрашивают.</dd><dt>Откуда</dt><dd><a href="?state=section-fresh" onclick="showState(null,'section-fresh');return false">3.1 Сценарий не начат</a> → «Пройти»; тест на сайте или в пакете с включённой телеметрией (полный профиль).</dd><dt>Что делает здесь</dt><dd>Читает правила, последняя строка — «Ваши действия в задании записываются для анализа.»; «Старт» открывает задание на весь экран, «Отмена» возвращает к обложке.</dd><dt>Куда дальше</dt><dd>Плеер на весь экран, след уходит кусками по ходу прогона; после прогона — <a href="?state=section-done" onclick="showState(null,'section-done');return false">3.3 Выполнено</a>, <a href="?state=section-exited" onclick="showState(null,'section-exited');return false">3.5 Вышел досрочно</a> или <a href="?state=section-timeout" onclick="showState(null,'section-timeout');return false">3.6 Время вышло</a>.</dd><dt>Основание</dt><dd>v2-design.md, 3.4 (профили по каналу); план PLAN_sim_trace.md, П2-9 и П2-10; правила — simRules (shared/sim/cover.ts)</dd><dt>Шаг П4в</dt><dd>Окно — макет шаблона layouts/sim/dialog.html, kind=rules (П4в-9): одна разметка на сайте и в пакете; заголовок и «Старт» — надписи «Практическое задание», пункты правил собирает ядро (<a href="/docs/wireframes/sim-scenario-task.html?state=tpl-dialog">эскиз плеера, раздел 4</a>).</dd></dl></div><div class="wf-pre" data-for="result-cover" hidden><div class="wf-pre__head"><b>4.1 Экран вопроса после прогона</b><span>Шаг пути 5 из 6: Вернуться к тесту</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Вернуть участника к вопросу после прогона и дать зафиксировать результат обычным шагом теста.</dd><dt>Откуда</dt><dd>Плеер закрылся сам по концу прогона (цель, финал, «Я закончил», выход, время): своего окна итога у плеера в тесте нет (П4в-1).</dd><dt>Что делает здесь</dt><dd>Видит обложку «Задание выполнено»; в тесте включено «Показывать правильные ответы», поэтому подвал — «Принять», как у любого вопроса.</dd><dt>Куда дальше</dt><dd>«Принять» — 4.2 (баннер вердикта) или 4.3 (прогон без оценки).</dd><dt>Основание</dt><dd>План PLAN_sim_run_result.md, П4в-1 и П4в-2; подвал — buildQuestionNav (shared/template/question-nav.ts), showAccept</dd></dl></div>
 <div class="wf-pre" data-for="result-verdict" hidden><div class="wf-pre__head"><b>4.2 Баннер вердикта</b><span>Шаг пути 5 из 6: Вернуться к тесту</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Сказать, как засчитан прогон, тем же баннером, что у любого вопроса.</dd><dt>Откуда</dt><dd>4.1, клик «Принять».</dd><dt>Что делает здесь</dt><dd>Видит общий баннер «Частично правильно» в слоте question-feedback: вердикт — по доле цены задания, текст — обратная связь вопроса. Своих слов сценарий не добавляет; оси и маршрут — на экране итогов (4.4).</dd><dt>Куда дальше</dt><dd>«Далее» — следующий вопрос; после теста — экран итогов 4.4.</dd><dt>Основание</dt><dd>П4в-2; feedbackBanner (shared/template/feedback-banner.ts), слот question-feedback макета question.html</dd></dl></div>
 <div class="wf-pre" data-for="result-ungraded" hidden><div class="wf-pre__head"><b>4.3 Прогон без оценки</b><span>Шаг пути 5 из 6: Вернуться к тесту</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Зафиксировать прогон, который не оценивается, без вердикта.</dd><dt>Откуда</dt><dd>4.1 у сценария без цели или с «Использовать как симуляцию», клик «Принять».</dd><dt>Что делает здесь</dt><dd>Баннера нет: прогон без оценки — isMeasurementOnly, как вопрос без правильного ответа. Обложка «Задание выполнено», подвал «Далее».</dd><dt>Куда дальше</dt><dd>«Далее» — следующий вопрос; финал прогона — в подблоке экрана итогов 4.4.</dd><dt>Основание</dt><dd>П4в-2; П4б (прогон без оценки — graded выключен или нет цели)</dd></dl></div>
-<div class="wf-pre" data-for="result-screen" hidden><div class="wf-pre__head"><b>4.4 Экран итогов</b><span>Шаг пути 6 из 6: Увидеть итог теста</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Показать итог каждого практического задания там, где участник читает итог теста.</dd><dt>Откуда</dt><dd>Последний вопрос теста, «Завершить тест»; в тесте «Сценарий» — сразу по концу прогона.</dd><dt>Что делает здесь</dt><dd>Видит подблок «Практические задания»: карточка на задание — название, исход тегом, полоса итога и строки «Маршрут», оси с пояснением, «Итог»; у задания без оценки — тег «Без оценки», финал, время, ошибки и подсказки. Разметку дают results.html и theme.css шаблона, карточка — та же, что у темы.</dd><dt>Куда дальше</dt><dd>«Скачать отчёт» — тот же блок в документе отчёта (7.2 эскиза ящика теста); «Завершить» — выход из теста.</dd><dt>Основание</dt><dd>П4в-4, П4в-6; подблоки — results-order.ts, показ — настройка экрана simulations (auto / show / hide)</dd></dl></div><button type="button" class="wf-pre__toggle" onclick="togglePre(this)">Свернуть контекст</button></div>
+<div class="wf-pre" data-for="result-screen" hidden><div class="wf-pre__head"><b>4.4 Экран итогов</b><span>Шаг пути 6 из 6: Увидеть итог теста</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Показать итог каждого практического задания там, где участник читает итог теста.</dd><dt>Откуда</dt><dd>Последний вопрос теста, «Завершить тест»; в тесте «Сценарий» — сразу по концу прогона.</dd><dt>Что делает здесь</dt><dd>Видит подблок «Практические задания»: карточка на задание — название, исход тегом, полоса итога и строки «Маршрут», оси с пояснением, «Итог»; у задания без оценки — тег «Без оценки», финал, время, ошибки и подсказки. Разметку дают results.html и theme.css шаблона, карточка — та же, что у темы.</dd><dt>Куда дальше</dt><dd>«Скачать отчёт» — тот же блок в документе отчёта (7.2 эскиза ящика теста); «Завершить» — выход из теста.</dd><dt>Основание</dt><dd>П4в-4, П4в-6; подблоки — results-order.ts, показ — настройка экрана simulations (auto / show / hide)</dd></dl></div><div class="wf-pre" data-for="result-screen-exit" hidden><div class="wf-pre__head"><b>4.5 Экран итогов: задание прервано</b><span>Шаг пути 6 из 6: Увидеть итог теста</span></div><dl class="wf-pre__body"><dt>Задача экрана</dt><dd>Показать итог практического задания, которое участник прервал, не дойдя до конца: за что ноль и почему путь не оценивался.</dd><dt>Откуда</dt><dd>Участник вышел из задания досрочно (<a href="?state=section-exited" onclick="showState(null,'section-exited');return false">3.5 Выход досрочно</a>), затем «Завершить тест»; в тесте «Сценарий» — сразу по выходу. Время вышло или задание прервалось ошибкой — тот же вид.</dd><dt>Что делает здесь</dt><dd>Видит карточку задания: тег «Задание прервано», полоса 0%, «Результат» 0% — цель не достигнута, «Эффективность пути» — «—», «не оценивается: задание не доведено до конца», «Точность», «Итог» 0%. Строка эффективности остаётся: её отсутствие читалось бы как «тест эту ось не учитывает».</dd><dt>Куда дальше</dt><dd>«Скачать отчёт» — та же карточка в отчёте; «Завершить» — выход из теста.</dd><dt>Основание</dt><dd>Сверка П4в на стенде 2026-12-26, отклонение D4; план PLAN_sim_p4v_stand_fixes.md, И-4; правило решения 146 v2-design (эффективность — только у прогона, дошедшего до финала); строки — gradeView (shared/sim/grade-view.ts)</dd><dt>До исправления</dt><dd>«Эффективность пути» 100% — «0 шагов; путь не совпал с маршрутами задания, лучший путь — 9»: нулевой путь читался как идеальный.</dd></dl></div><button type="button" class="wf-pre__toggle" onclick="togglePre(this)">Свернуть контекст</button></div>
 </nav>
     <!-- 1.1 Сценарий не начат -->
 <div id="wf-hub-fresh" class="wf-state active"><div class="tb-player" data-template="default"><div class="tb-scene">
@@ -1661,6 +1663,138 @@
   </div></div></div>
     <!-- 3.3 Выполнено -->
     <!-- 4.1 Итог прогона: экран вопроса -->
+<div id="wf-section-rules-labels" class="wf-state"><div class="tb-player" data-template="default"><div class="tb-scene">
+  <header class="tb-scene__header">
+    <div class="tb-scene__brandrow">
+      
+      <div class="tb-scene__titles">
+        <h1 class="tb-scene__title" data-path="course.title">Делопроизводство: итоговая аттестация</h1>
+        <span class="tb-scene__subtitle" data-path="course.subtitle">Обязательное обучение</span>
+      </div>
+      <div class="tb-scene__timers">
+        <div class="ou-timer ou-timer--digital ou-timer--s q-timer--hidden" id="timer-display">
+          <span class="ou-timer__lbl">тест</span><span class="ou-timer__num"></span>
+        </div>
+        <div class="ou-timer ou-timer--digital ou-timer--s q-timer--hidden" id="section-timer-display">
+          <span class="ou-timer__lbl">раздел</span><span class="ou-timer__num"></span>
+        </div>
+      </div>
+    </div>
+    
+    <div class="ou-quiz ou-quiz--circle ou-quiz--m tb-scene__map" role="group" aria-label="Карта вопросов">
+      <div class="ou-quiz__dots">
+        
+        <button type="button" class="ou-quiz__dot is-answered" data-action="goto:0" aria-label="Вопрос 1, отвечен">1</button>
+        
+        <button type="button" class="ou-quiz__dot is-answered" data-action="goto:1" aria-label="Вопрос 2, отвечен">2</button>
+        
+        <button type="button" class="ou-quiz__dot is-answered" data-action="goto:2" aria-label="Вопрос 3, отвечен">3</button>
+        
+        <button type="button" class="ou-quiz__dot is-current" data-action="goto:3" aria-label="Вопрос 4, текущий">4</button>
+        
+        <button type="button" class="ou-quiz__dot " disabled="" data-action="goto:4" aria-label="Вопрос 5, не выдан">5</button>
+        
+        <button type="button" class="ou-quiz__dot " disabled="" data-action="goto:5" aria-label="Вопрос 6, не выдан">6</button>
+        
+        <button type="button" class="ou-quiz__dot " disabled="" data-action="goto:6" aria-label="Вопрос 7, не выдан">7</button>
+        
+        <button type="button" class="ou-quiz__dot " disabled="" data-action="goto:7" aria-label="Вопрос 8, не выдан">8</button>
+        
+        <button type="button" class="ou-quiz__dot " disabled="" data-action="goto:8" aria-label="Вопрос 9, не выдан">9</button>
+        
+        <button type="button" class="ou-quiz__dot " disabled="" data-action="goto:9" aria-label="Вопрос 10, не выдан">10</button>
+        
+        <button type="button" class="ou-quiz__dot " disabled="" data-action="goto:10" aria-label="Вопрос 11, не выдан">11</button>
+        
+        <button type="button" class="ou-quiz__dot " disabled="" data-action="goto:11" aria-label="Вопрос 12, не выдан">12</button>
+        
+      </div>
+      <div class="ou-quiz__legend">
+        <span class="ou-quiz__legend-item"><span class="ou-quiz__legend-dot is-flagged"></span>пропущен</span>
+        <span class="ou-quiz__legend-item"><span class="ou-quiz__legend-dot is-current"></span>текущий</span>
+        <span class="ou-quiz__legend-item"><span class="ou-quiz__legend-dot"></span>не отвечен</span>
+        <span class="ou-quiz__legend-item"><span class="ou-quiz__legend-dot is-answered"></span>отвечен</span>
+      </div>
+      <div class="tb-scene__mapcounts">
+        <span class="tb-scene__mapcount tb-scene__mapcount--answered">отвечено <strong>3</strong> из 12</span>
+        <span class="tb-scene__mapcount tb-scene__mapcount--skipped">пропущено 0</span>
+      </div>
+    </div>
+    
+    <div class="tb-scene__progress"><div class="tb-scene__progress-fill" id="q-progress-fill"></div></div>
+  </header>
+
+  <main class="tb-scene__body">
+    <div class="tb-scene__col" style="--tb-question-fs: ; --tb-answer-fs: ">
+      <div class="tb-scene__meta">
+        <span data-path="state.questionCounterLabel">Вопрос 4 из 12</span>
+        <span class="ou-tag ou-tag--neutral" data-path="state.sectionName">Работа с документами в СЭД</span>
+      </div>
+      <div class="tb-scene__q">
+        <div data-slot="question-media"></div>
+        <div class="tb-scene__qtitle" role="heading" aria-level="2" data-slot="question-text">Зарегистрируйте входящее письмо от ООО «Ромашка» с номером ВХ-1183 и темой «Запрос коммерческого предложения», исполнитель — Петрова.</div>
+        <!-- PRD-34 (FR-16): строка подсказки — она же место водяного знака. Якорь пустой:
+             разметку, кегль и контраст знака даёт ЯДРО, шаблон отвечает только за место. -->
+        <div class="tb-scene__qmeta">
+          
+          <div data-slot="protection-mark"></div>
+        </div>
+      </div>
+      <div class="tb-qbody">
+        <div class="tb-qbody__answers">
+          <div data-slot="question-feedback"></div>
+          <div data-slot="question-interaction"><div class="tb-sim-cover"><img class="tb-sim-cover__shot" src="/docs/specs/sim-scenario/example/media/home.png" alt=""><div class="tb-sim-cover__veil"><button type="button" class="ou-btn ou-btn--primary ou-btn--l" data-action="sim-open"><span class="ou-btn__ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg></span><span>Пройти</span></button>
+          <span class="tb-sim-cover__note">Задание выполняется на весь экран</span></div></div></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Navigation row. Composition is the TEMPLATE's decision; the host only supplies
+       `state.nav` (see shared/template/question-nav). Both hosts render this markup,
+       so the footer cannot differ between the web run and the package. -->
+  <footer class="tb-scene__foot">
+    <button type="button" class="ou-btn ou-btn--ghost ou-btn--m" data-action="answer-back">← Назад</button>
+    <button type="button" class="ou-btn ou-btn--ghost ou-btn--m" data-action="answer-skip">Пропустить</button>
+    
+    <div class="tb-scene__foot-spacer"></div>
+    <button type="button" class="ou-btn ou-btn--primary ou-btn--l" data-action="answer-next" disabled="" data-path="state.nav.primaryLabel">Далее</button>
+  </footer>
+</div>
+<style data-tb-protection="">
+@media print { [data-tb-protected] { display: none !important; } }
+/* The DS toast stack already positions itself; the only deviation is that our notice has no
+   close button and fades on its own, so it must not intercept clicks. */
+.ou-toast-stack { pointer-events: none; }
+/* FR-16: fixed minimal type — NOT the fitted --tb-question-fs/--tb-answer-fs tokens, so the
+   mark never competes with the content for space and never changes size between screens. No
+   margin and no padding: it shares the hint row the layout already has, so it costs the fixed
+   stage no height of its own. Pushed to the right edge in both a flex row and a flex column. */
+.tb-protection-mark { flex: 0 0 auto; margin: 0; margin-inline-start: auto;
+  align-self: flex-end; padding: 0; white-space: nowrap;
+  font-size: 10px; line-height: 1.2; letter-spacing: .02em;
+  color: var(--ou-fg-muted); opacity: .35;
+  pointer-events: none; user-select: none; -webkit-user-select: none; }
+.tb-protection-veil { position: absolute; inset: 0; z-index: 35;
+  /* Раскладку содержимого задаёт сам компонент ДС; вуаль только центрирует его,
+     гасит фон и приглушает цвет, чтобы штатная разметка не спорила яркостью с тем,
+     что она закрывает. */
+  display: grid; place-items: center; padding: var(--ou-space-4);
+  color: var(--ou-fg-muted); backdrop-filter: blur(8px);
+  background: color-mix(in srgb, var(--ou-bg-surface-2) 80%, transparent); }
+/* The glyph aligns with the text on the middle line and shrinks to line size: the stock 56 px
+   art is meant for an empty PAGE area and next to a single heading line reads as a separate
+   element rather than its icon. */
+.tb-protection-veil .ou-empty { align-items: center; --_art-size: 22px; }
+.tb-protection-veil .ou-empty__art { align-self: center; }
+</style><div class="ou-modal-root tb-sim-modal" role="dialog" aria-modal="true" aria-labelledby="rules-l">
+    <div class="ou-modal__backdrop"></div>
+    <div class="ou-modal ou-modal--m">
+      <div class="ou-modal__head"><div class="ou-modal__head-text"><p class="ou-modal__title" id="rules-l">Практическое задание</p><p class="ou-modal__desc">Работа в СЭД</p></div></div>
+      <div class="ou-modal__body"><ul class="ou-list--bulleted tb-sim-rules"><li>Задание откроется на весь экран. Выполните действия в окне системы так, как делаете это в работе.</li><li>На задание отводится 5 минут. Таймер — на панели над окном системы; когда время выйдет, задание завершится.</li><li>После 3 лишних шагов подряд появится подсказка.</li><li>Когда закончите, нажмите «Готово» на панели.</li><li>Выйти досрочно можно кнопкой на панели.</li></ul></div>
+      <div class="ou-modal__foot"><button type="button" class="ou-btn ou-btn--secondary ou-btn--m">Отмена</button><button type="button" class="ou-btn ou-btn--primary ou-btn--m"><span class="ou-btn__ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/></svg></span><span>Старт</span></button></div>
+    </div>
+  </div></div></div>
 <div id="wf-result-cover" class="wf-state"><div class="tb-player" data-template="default"><div class="tb-scene">
   <header class="tb-scene__header">
     <div class="tb-scene__brandrow">
@@ -2073,6 +2207,76 @@
                 <span class="ou-tag ou-tag--s is-pass">Цель достигнута</span>
                 <div class="ou-progress ou-progress--s tb-topic-card__bar "><div class="ou-progress__track"><div class="ou-progress__fill" style="width: 72%"></div></div></div>
                 <div class="tb-stat-rows"><div class="ou-stat-row ou-stat-row--compact"><div class="ou-stat-row__body"><div class="ou-stat-row__title">Маршрут</div></div><span class="tb-stat-val">Через карточку</span></div><div class="ou-stat-row ou-stat-row--compact"><div class="ou-stat-row__body"><div class="ou-stat-row__title">Результат</div><div class="ou-stat-row__sub">цель достигнута</div></div><span class="tb-stat-val">100%</span></div><div class="ou-stat-row ou-stat-row--compact"><div class="ou-stat-row__body"><div class="ou-stat-row__title">Эффективность пути</div><div class="ou-stat-row__sub">12 шагов; по маршруту «Через карточку» хватает 9 шагов</div></div><span class="tb-stat-val">80%</span></div><div class="ou-stat-row ou-stat-row--compact"><div class="ou-stat-row__body"><div class="ou-stat-row__title">Точность</div><div class="ou-stat-row__sub">1 неверное значение</div></div><span class="tb-stat-val">90%</span></div><div class="ou-stat-row ou-stat-row--compact"><div class="ou-stat-row__body"><div class="ou-stat-row__title">Время</div><div class="ou-stat-row__sub">4:12 при норме 6:00</div></div><span class="tb-stat-val">100%</span></div><div class="ou-stat-row ou-stat-row--compact"><div class="ou-stat-row__body"><div class="ou-stat-row__title">Итог</div><div class="ou-stat-row__sub">произведение осей, доля цены задания</div></div><span class="tb-stat-val">72%</span></div></div>
+              </div>
+            </div>
+          </div>
+          <div class="ou-card tb-topic-card">
+            <div class="ou-card__body">
+              <div class="tb-topic-card__main">
+                <span class="tb-topic-card__name">Знакомство с карточкой документа</span>
+                <span class="ou-tag ou-tag--s tb-tone--neutral">Без оценки</span>
+                
+                <div class="tb-stat-rows"><div class="ou-stat-row ou-stat-row--compact"><div class="ou-stat-row__body"><div class="ou-stat-row__title">Финал</div></div><span class="tb-stat-val">Документ отправлен на согласование</span></div><div class="ou-stat-row ou-stat-row--compact"><div class="ou-stat-row__body"><div class="ou-stat-row__title">Время</div></div><span class="tb-stat-val">6:40</span></div><div class="ou-stat-row ou-stat-row--compact"><div class="ou-stat-row__body"><div class="ou-stat-row__title">Ошибки и подсказки</div></div><span class="tb-stat-val">1 подсказка</span></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+    </div>
+  </main>
+
+  <footer class="tb-scene__foot">
+    <button type="button" class="ou-btn ou-btn--secondary ou-btn--m" data-action="download-report">Скачать отчёт</button>
+    <div class="tb-scene__foot-spacer"></div>
+    <button type="button" class="ou-btn ou-btn--primary ou-btn--l" data-action="finish">Завершить</button>
+  </footer>
+</div></div></div>
+<div id="wf-result-screen-exit" class="wf-state"><div class="tb-player" data-template="default"><div class="tb-scene">
+  <header class="tb-scene__header">
+    <div class="tb-scene__brandrow">
+      <div class="tb-scene__titles">
+        <h1 class="tb-scene__title" data-path="course.title">Делопроизводство: итоговая аттестация</h1>
+        <span class="tb-scene__subtitle" data-path="course.subtitle">Обязательное обучение</span>
+      </div>
+      <div class="tb-scene__headtag"><span class="ou-tag is-fail" data-path="result.statusLabel">Не пройден</span></div>
+    </div>
+    <div class="tb-scene__progress"><div class="tb-scene__progress-fill" style="width: 62%"></div></div>
+  </header>
+
+  <main class="tb-scene__body">
+    <div class="tb-scene__col tb-scene__col--wide">
+      <div data-slot="protection-mark"></div>
+      <h2 class="tb-scene__hero tb-scene__hero--s">Ваш результат</h2>
+      <div class="tb-scene__q"><h3 class="tb-scene__subhead">Общий балл</h3></div>
+      <div class="tb-score-strip">
+        <div class="ou-ring tb-ring">
+          <svg class="ou-ring__svg" width="140" height="140" viewBox="0 0 140 140">
+            <circle class="ou-ring__track" cx="70" cy="70" r="63" stroke-width="12"></circle>
+            <circle class="ou-ring__fill is-fail" cx="70" cy="70" r="63" stroke-width="12" stroke-linecap="round" stroke-dasharray="395.84" stroke-dashoffset="150.42"></circle>
+          </svg>
+          <div class="ou-ring__center">
+            <div class="ou-ring__value"><span data-path="result.scorePercent">62</span>%</div>
+            <div class="ou-ring__label">баллы</div>
+          </div>
+        </div>
+        <div class="tb-facts">
+          <div class="tb-facts__item"><div class="tb-facts__num">12</div><div class="tb-facts__lbl">Вопросов</div></div>
+          <div class="tb-facts__item"><div class="tb-facts__num">8/12</div><div class="tb-facts__lbl">Правильно</div></div>
+          <div class="tb-facts__item"><div class="tb-facts__num">7,4</div><div class="tb-facts__lbl">Баллов</div></div>
+        </div>
+      </div>
+      <hr class="ou-separator ou-separator--horizontal">
+      <!-- П4в-4: подблок «Практические задания». Ключ `simulations` в перечне подблоков; состав и порядок —
+           `result.blocks`, строки карточки — `result.simulations[]`, собранные ядром из gradeView. -->
+      <div class="tb-scene__q"><h3 class="tb-scene__subhead">Практические задания</h3></div>
+        <div class="tb-topics-grid">
+          <div class="ou-card tb-topic-card">
+            <div class="ou-card__body">
+              <div class="tb-topic-card__main">
+                <span class="tb-topic-card__name">Регистрация входящего письма</span>
+                <span class="ou-tag ou-tag--s is-fail">Задание прервано</span>
+                <div class="ou-progress ou-progress--s tb-topic-card__bar "><div class="ou-progress__track"><div class="ou-progress__fill" style="width: 0%"></div></div></div>
+                <!-- D4 (И-4): прогон не дошёл до финала — эффективность не оценивается, строка остаётся с «—». -->
+                <div class="tb-stat-rows"><div class="ou-stat-row ou-stat-row--compact"><div class="ou-stat-row__body"><div class="ou-stat-row__title">Результат</div><div class="ou-stat-row__sub">цель не достигнута</div></div><span class="tb-stat-val">0%</span></div><div class="ou-stat-row ou-stat-row--compact"><div class="ou-stat-row__body"><div class="ou-stat-row__title">Эффективность пути</div><div class="ou-stat-row__sub">не оценивается: задание не доведено до конца</div></div><span class="tb-stat-val">—</span></div><div class="ou-stat-row ou-stat-row--compact"><div class="ou-stat-row__body"><div class="ou-stat-row__title">Точность</div><div class="ou-stat-row__sub">ошибок и подсказок нет</div></div><span class="tb-stat-val">100%</span></div><div class="ou-stat-row ou-stat-row--compact"><div class="ou-stat-row__body"><div class="ou-stat-row__title">Время</div><div class="ou-stat-row__sub">0:48 при норме 6:00</div></div><span class="tb-stat-val">100%</span></div><div class="ou-stat-row ou-stat-row--compact"><div class="ou-stat-row__body"><div class="ou-stat-row__title">Итог</div><div class="ou-stat-row__sub">произведение осей, доля цены задания</div></div><span class="tb-stat-val">0%</span></div></div>
               </div>
             </div>
           </div>

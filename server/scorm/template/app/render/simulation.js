@@ -243,7 +243,7 @@ var TBSimRun = (function () {
     // Голый `.ou` заново объявил бы СВЕТЛЫЕ токены и цвет текста — в тёмной палитре окно
     // получало тёмный фон с тёмным текстом.
     var host = document.createElement('div');
-    var rules = TBTemplate.simRules(scenario, penaltiesOf(q), simScoringOf(q), { recorded: traceRecorded() });
+    var rules = TBTemplate.simRules(scenario, penaltiesOf(q), simScoringOf(q), { recorded: traceRecorded(), labels: simLabels() });
     // Шаг П4в (П4в-9): окно правил — макет `sim.dialog` шаблона; без макета — встроенное окно ядра.
     var dialogLayout = simLayout(TBTemplate.SIM_DIALOG_LAYOUT);
     if (dialogLayout) {

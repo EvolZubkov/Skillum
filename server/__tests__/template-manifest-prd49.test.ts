@@ -167,7 +167,7 @@ describe("манифест «Стандартного»: объявление н
     // блоком `{{#if isBreakdown}}`, что и на обычных, поэтому ключ объявлен и здесь;
     // вложенных полос там по-прежнему нет — только сводные.
     expect(manifest.resultsBlockOrder).toEqual({
-      default: ["summary", "scales", "indicators", "topics", "breakdown", "simulations"],
+      default: ["summary", "scales", "indicators", "topics", "simulations", "breakdown"],
       "results.adaptive": ["topics", "scales", "indicators", "breakdown"],
     });
   });

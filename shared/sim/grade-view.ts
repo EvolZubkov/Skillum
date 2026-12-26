@@ -43,6 +43,18 @@ export interface GradeView {
   rows: GradeRow[];
 }
 
+/**
+ * Did the run stop before the end of the task: the participant left early, the time ran out, or the engine aborted it?
+ * Such a run has no way to judge — decision 148, the rule of decision 146 for the grade card. Read from the outcome
+ * first, because a result read back from the package's cell carries no `goal`.
+ */
+export function isUnfinishedRun(result: Pick<SimResult, "outcome" | "goal">): boolean {
+  return result.outcome === "exited" || result.outcome === "timeout" || result.goal?.end === "abort";
+}
+
+/** The value of an axis the run did not earn a judgement on: not a number, not zero. */
+const NOT_JUDGED = "\u2014";
+
 /** A share as «90 %» (non-breaking space). */
 export function percent(share: number): string {
   return `${Math.round(share * 100)}\u00a0%`;
@@ -51,6 +63,14 @@ export function percent(share: number): string {
 /** A step count the Russian way: «8,5», «13». */
 export function steps(n: number): string {
   return String(Math.round(n * 10) / 10).replace(".", ",");
+}
+
+/**
+ * A step count with its unit: «9 шагов», «8,5 шага». The unit agrees with the number as it is SHOWN (rounded to 0.1),
+ * so a cost that rounds to a whole number takes the whole-number form.
+ */
+export function stepsWithUnit(n: number): string {
+  return `${steps(n)} ${stepWord(Math.round(n * 10) / 10)}`;
 }
 
 /** «шаг / шага / шагов» after a count; a fractional count takes «шага». */
@@ -130,7 +150,7 @@ export function gradeView(
   const lead = result.outcome === "partial" ? "Цель достигнута частично" : "Цель достигнута";
   const text = belowThreshold
     ? showDetails && limit !== null
-      ? `${lead}, но путь длиннее допустимого: ${steps(analysis.cost)} ${stepWord(analysis.cost)}, засчитывается не дороже ${steps(limit)}.`
+      ? `${lead}, но путь длиннее допустимого: ${stepsWithUnit(analysis.cost)}, засчитывается не дороже ${stepsWithUnit(limit)}.`
       : `${lead}, но путь длиннее допустимого.`
     : null;
   if (!showDetails) return { belowThreshold, title: belowThreshold ? "Задание не засчитано" : null, text, rows: [] };
@@ -145,14 +165,17 @@ export function gradeView(
         : "цель не достигнута";
   rows.push({ label: "Результат", value: percent(axes.result), why: resultWhy });
 
-  if (efficiencyOn && analysis.efficiency !== null) {
-    const walked = `${steps(analysis.cost)} ${stepWord(analysis.cost)}`;
+  if (efficiencyOn && isUnfinishedRun(result)) {
+    // Decision 148: a run that stopped short has no path to judge; a «100 %» for «0 шагов» would read as praise.
+    rows.push({ label: "Эффективность пути", value: NOT_JUDGED, why: "не оценивается: задание не доведено до конца" });
+  } else if (efficiencyOn && analysis.efficiency !== null) {
+    const walked = stepsWithUnit(analysis.cost);
     let why: string;
     if (analysis.route && analysis.route.cost !== null) {
-      why = `${walked}; по маршруту «${analysis.route.title}» хватает ${steps(analysis.route.cost)}`;
+      why = `${walked}; по маршруту «${analysis.route.title}» хватает ${stepsWithUnit(analysis.route.cost)}`;
       if (analysis.route.rating < 1) why += `, оценка маршрута — ${percent(analysis.route.rating)}`;
     } else {
-      why = `${walked}; путь не совпал с маршрутами задания, лучший путь — ${steps(analysis.optimum ?? 0)}`;
+      why = `${walked}; путь не совпал с маршрутами задания, лучший путь — ${stepsWithUnit(analysis.optimum ?? 0)}`;
       if (play.settings.otherRouteRating !== undefined) why += `, оценка пути вне маршрутов — ${percent(play.settings.otherRouteRating)}`;
     }
     if (belowThreshold && threshold !== null) why += `; порог — ${Math.round(threshold * 100)}`;

@@ -151,6 +151,18 @@ describe("окно правил задания без оценки (шаг П4б
     expect(simRules(withGoal, penalties, simulation({ model: "axes" })).items).toEqual(expected);
   });
 
+  it("D2 (карточка 3.10): строка называет кнопку словами автора, как панель; пустая надпись — слова шаблона", () => {
+    const line = (labels?: Record<string, string> | null) =>
+      simRules(withGoal, penalties, simulation(), { labels }).items.filter((l) => l.startsWith("Когда закончите"));
+    expect(line({ "sim.panel.declare": "Готово" })).toEqual(["Когда закончите, нажмите «Готово» на панели."]);
+    expect(line({ "sim.panel.declare": "  " })).toEqual(["Когда закончите, нажмите «Я закончил» на панели."]);
+    expect(line({})).toEqual(["Когда закончите, нажмите «Я закончил» на панели."]);
+    expect(line(null)).toEqual(["Когда закончите, нажмите «Я закончил» на панели."]);
+    // The line about the early exit names the action, not the button: the author's word does not touch it.
+    const items = simRules(withGoal, penalties, simulation(), { labels: { "sim.panel.declare": "Готово", "sim.panel.exit": "Прервать" } }).items;
+    expect(items.at(-1)).toBe("Выйти досрочно можно кнопкой на панели.");
+  });
+
   it("«Я закончил» выключен автором — строки о нём нет", () => {
     const off = { ...withGoal, settings: { ...settings, finishButton: false } } as Scenario;
     expect(simRules(off, penalties, simulation()).items).toEqual(expected.filter((line) => !line.includes("Я закончил")));

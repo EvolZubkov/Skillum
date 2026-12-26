@@ -466,14 +466,15 @@ describe("certification manifest (PRD-49 task 15, results-heading parity)", () =
     // byte-parity guard could not see, because the order lives in the manifest.
     // PRD-50 FR-28: `breakdown` замыкает список — сводный разрез читается после разделов,
     // из которых он сведён, и ровно туда же его дописывает `resolveBlockOrder` тесту,
-    // сохранившему порядок до Э4. Шаг П4в: практические задания идут последними.
+    // сохранившему порядок до Э4. Шаг П4в: практические задания идут за темами, а сверка на стенде
+    // 2026-12-26 (D1, решение 150) поставила их ПЕРЕД разрезом, как в эскизе 7.1 ящика теста.
     expect(MANIFEST.resultsBlockOrder.default).toEqual([
       "summary",
       "scales",
       "indicators",
       "topics",
-      "breakdown",
       "simulations",
+      "breakdown",
     ]);
     expect(MANIFEST.resultsBlockOrder["results.adaptive"]).toEqual([
       "topics",

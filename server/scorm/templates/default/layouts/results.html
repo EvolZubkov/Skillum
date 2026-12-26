@@ -355,25 +355,6 @@
       {{/unless}}
       {{/if}}
 
-      <!-- PRD-50 (FR-28/FR-33): СВОДНЫЙ РАЗРЕЗ по всему тесту. Список ключей, и никогда не
-           разложение теста на части: ключи не обязаны разбивать выборку. Ключ, выданный в
-           нескольких разделах, стоит здесь ОДНОЙ строкой — ядро свело его отдельным
-           проходом по выданным элементам (FR-04), поэтому группировать строки по разделам
-           тут нельзя: это вернуло бы ровно ту дробность, ради снятия которой блок заведён.
-           Строка та же, что в карточке темы: разрез везде читается одинаково. -->
-      {{#if isBreakdown}}
-      <div class="tb-breakdown">
-        {{#each @root.result.breakdown}}
-        <div class="tb-breakdown__row {{ passClass }}" data-item="{{ key }}">
-          <div class="tb-breakdown__name">{{ key }}</div>
-          <div class="tb-breakdown__bar"><span style="width: {{ barPercent }}%;{{#if barFill}} background: {{ barFill }};{{/if}}"></span></div>
-          {{#if showValue}}<div class="tb-breakdown__val">{{ valueLabel }}</div>{{/if}}
-          {{#if requiredLabel}}<div class="tb-breakdown__req">{{ requiredLabel }}</div>{{/if}}
-        </div>
-        {{/each}}
-      </div>
-      {{/if}}
-
       <!-- Шаг П4в (П4в-4): ПРАКТИЧЕСКИЕ ЗАДАНИЯ — карточка на выданный сценарий, та же, что у
            темы. Строки собирает ядро (`shared/sim/run-card`): у оценённого прогона — маршрут, оси
            с пояснением и итог, у прогона без оценки — финал, время, ошибки и подсказки. Полоса —
@@ -394,6 +375,25 @@
               {{/if}}
             </div>
           </div>
+        </div>
+        {{/each}}
+      </div>
+      {{/if}}
+
+      <!-- PRD-50 (FR-28/FR-33): СВОДНЫЙ РАЗРЕЗ по всему тесту. Список ключей, и никогда не
+           разложение теста на части: ключи не обязаны разбивать выборку. Ключ, выданный в
+           нескольких разделах, стоит здесь ОДНОЙ строкой — ядро свело его отдельным
+           проходом по выданным элементам (FR-04), поэтому группировать строки по разделам
+           тут нельзя: это вернуло бы ровно ту дробность, ради снятия которой блок заведён.
+           Строка та же, что в карточке темы: разрез везде читается одинаково. -->
+      {{#if isBreakdown}}
+      <div class="tb-breakdown">
+        {{#each @root.result.breakdown}}
+        <div class="tb-breakdown__row {{ passClass }}" data-item="{{ key }}">
+          <div class="tb-breakdown__name">{{ key }}</div>
+          <div class="tb-breakdown__bar"><span style="width: {{ barPercent }}%;{{#if barFill}} background: {{ barFill }};{{/if}}"></span></div>
+          {{#if showValue}}<div class="tb-breakdown__val">{{ valueLabel }}</div>{{/if}}
+          {{#if requiredLabel}}<div class="tb-breakdown__req">{{ requiredLabel }}</div>{{/if}}
         </div>
         {{/each}}
       </div>

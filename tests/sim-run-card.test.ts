@@ -61,13 +61,25 @@ describe("карточка прогона по осям", () => {
     expect(c).toMatchObject({ title: S.meta.title, statusLabel: "Цель достигнута", passClass: "is-pass", graded: true, percent: 90 });
     expect(c.rows.map((r) => r.label)).toEqual(["Маршрут", "Результат", "Эффективность пути", "Точность", "Итог"]);
     expect(c.rows[0].value).toBe("Кнопка «Создать»");
-    expect(c.rows[2]).toMatchObject({ value: "90\u00a0%", note: "10 шагов; по маршруту «Кнопка «Создать»» хватает 9" });
+    expect(c.rows[2]).toMatchObject({ value: "90\u00a0%", note: "10 шагов; по маршруту «Кнопка «Создать»» хватает 9 шагов" });
     expect(c.rows.at(-1)).toMatchObject({ label: "Итог", value: "90\u00a0%", total: true });
   });
 
   it("путь длиннее допустимого — «Задание не засчитано», полоса пустая", () => {
     const c = card(graded("keyboard"));
     expect(c).toMatchObject({ statusLabel: "Задание не засчитано", passClass: "is-fail", percent: 0 });
+  });
+
+  it("D4: прерванное задание — тег «Задание прервано», путь не оценивается, на сайте и из ячейки пакета одинаково", () => {
+    for (const kind of ["exited", "timeout"] as const) {
+      const run = graded(kind);
+      const c = card(run);
+      expect(c).toMatchObject({ statusLabel: kind === "exited" ? "Задание прервано" : "Время вышло", passClass: "is-fail", percent: 0 });
+      expect(c.rows.find((r) => r.label === "Эффективность пути")).toMatchObject({
+        value: "\u2014", note: "не оценивается: задание не доведено до конца",
+      });
+      expect(card(throughCell(run))).toEqual(c);
+    }
   });
 
   it("частично — тон предупреждения", () => {

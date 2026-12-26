@@ -22,7 +22,7 @@ const GRADED: SimRunCard = {
   percent: 95,
   rows: [
     { label: "Маршрут", value: "Кнопка «Создать»" },
-    { label: "Эффективность пути", value: "95 %", note: "10 шагов; хватает 9,5" },
+    { label: "Эффективность пути", value: "95 %", note: "10 шагов; хватает 9,5 шага" },
     { label: "Итог", value: "95 %", note: "произведение осей, доля цены задания", total: true },
   ],
 };
@@ -67,7 +67,7 @@ describe.each(TEMPLATE_IDS)("report block «Практические задан�
     expect(cards[0].querySelector<HTMLElement>(".tb-report__topic-bar-fill")?.style.width).toBe("95%");
     expect(cards[0].querySelectorAll(".tb-report__sim-row")).toHaveLength(3);
     expect(cards[0].querySelector(".tb-report__sim-row--total")?.textContent).toContain("95 %");
-    expect(cards[0].querySelector(".tb-report__sim-note")?.textContent).toBe("10 шагов; хватает 9,5");
+    expect(cards[0].querySelector(".tb-report__sim-note")?.textContent).toBe("10 шагов; хватает 9,5 шага");
     expect(cards[1].classList.contains("tb-tone--neutral")).toBe(true);
     expect(cards[1].querySelector(".tb-report__topic-bar")).toBeNull();
     expect(cards[1].textContent).toContain("Задание завершено");

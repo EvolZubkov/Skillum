@@ -164,8 +164,17 @@ function duration(seconds: number): string {
   return `${minutes} мин ${rest} с`;
 }
 
-/** The line of the rules of a run that is not graded, with «Я закончил» on (П4б-7; sim-scenario-learner.html, 3.8). */
-export const SIM_DECLARE_LINE = "Когда закончите, нажмите «Я закончил» на панели.";
+/**
+ * The line of the rules of a run that is not graded, with «Я закончил» on (П4б-7; sim-scenario-learner.html, 3.8).
+ * It names the button by the word the participant sees on the panel — the test's label `sim.panel.declare`, else the
+ * template's or the core's («Я закончил») — so the rules never point at a button that is not there (card 3.10,
+ * plan PLAN_sim_p4v_stand_fixes.md, И-2).
+ *
+ * @param labels the resolved labels of the test; absent — the defaults
+ */
+export function simDeclareLine(labels?: Readonly<Record<string, string>> | null): string {
+  return `Когда закончите, нажмите «${simLabel(labels, "sim.panel.declare")}» на панели.`;
+}
 
 /** The last line of the rules in the full profile (sim-scenario-learner.html, 3.9). */
 export const SIM_RECORDED_LINE = "Ваши действия в задании записываются для анализа.";
@@ -194,7 +203,8 @@ export const SIM_RECORDED_LINE = "Ваши действия в задании з
  *   line about the score is left out rather than guessed
  * @param scoring the resolved scoring of the question in this test; absent or penalties — the rules
  *   of the penalties model
- * @param profile `recorded` — the run's actions are written (the full profile)
+ * @param profile `recorded` — the run's actions are written (the full profile); `labels` — the resolved labels of the
+ *   test, so the line about the end of the task names the button as the panel does (card 3.10)
  * @returns The rules; for a scenario that cannot be read — its reason as the only line, so the
  *   host shows it instead of failing (the player then says the same).
  */
@@ -202,7 +212,7 @@ export function simRules(
   scenario: ScenarioInput | PlayableScenario,
   penalties: SimPenalties | null,
   scoring?: SimScoringInput | null,
-  profile?: { recorded?: boolean } | null,
+  profile?: { recorded?: boolean; labels?: Readonly<Record<string, string>> | null } | null,
 ): SimRules {
   let play: PlayableScenario;
   try {
@@ -238,7 +248,7 @@ export function simRules(
     items.push(`После ${after} ${plural(after, "лишнего шага", "лишних шагов", "лишних шагов")} подряд появится подсказка.${hintCosts ? " Подсказка тоже снижает балл." : ""}`);
   }
   // П4б-6, П4б-7: «Я закончил» is open only in a run that is not graded.
-  if (!graded && settings.finishButton !== false) items.push(SIM_DECLARE_LINE);
+  if (!graded && settings.finishButton !== false) items.push(simDeclareLine(profile?.labels));
   items.push(graded
     ? "Выйти досрочно можно кнопкой на панели. Задание тогда будет засчитано как невыполненное."
     : "Выйти досрочно можно кнопкой на панели.");

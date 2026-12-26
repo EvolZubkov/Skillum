@@ -63,8 +63,8 @@ export function SimRulesDialog({ open, scenario, penalties, scoring, skin, onCan
     const root = document.createElement("div");
     shadow.appendChild(root);
     // Шаги П2 и П5: прогон участника на вебе всегда пишет полный след, и окно говорит об этом (эскиз 3.9).
-    const rules = simRules(scenario, penalties, scoring, { recorded: true });
     const labels = skin?.sim?.labels ?? null;
+    const rules = simRules(scenario, penalties, scoring, { recorded: true, labels });
     if (skin?.sim?.dialog) {
       renderScreenInto(root, { layout: skin.sim.dialog, context: { sim: { dialog: simRulesDialogView(rules, labels) } } });
     } else {

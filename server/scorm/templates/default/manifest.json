@@ -1,7 +1,7 @@
 {
   "id": "default",
   "name": "Стандартный",
-  "version": "1.30.0",
+  "version": "1.30.1",
   "templateApiVersion": "1.0",
   "description": "Базовый одноколоночный плеер. Используется по умолчанию для обратной совместимости.",
   "themes": [
@@ -301,7 +301,7 @@
     { "key": "sim.rules.start", "group": "Практическое задание", "label": "Кнопка «Старт» в окне правил", "default": "Старт", "required": true }
   ],
   "resultsBlockOrder": {
-    "default": ["summary", "scales", "indicators", "topics", "breakdown", "simulations"],
+    "default": ["summary", "scales", "indicators", "topics", "simulations", "breakdown"],
     "results.adaptive": ["topics", "scales", "indicators", "breakdown"]
   },
   "contentTemplates": [
