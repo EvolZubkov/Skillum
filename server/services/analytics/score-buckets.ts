@@ -10,6 +10,7 @@
  * сдаваемости, — он не делится, в нём есть и сдавшие, и нет. Порог рисуется вертикалью внутри
  * неё, и это работа экрана: расчёт лишь говорит, какая корзина его держит.
  */
+import { reachesThreshold } from "@shared/scoring/pass-rule";
 
 /** Ширина корзины в процентных пунктах. Число одно на всю гистограмму — в этом и смысл. */
 const WIDTH = 10;
@@ -34,11 +35,17 @@ export interface ScoreBucket {
   holdsThreshold: boolean;
 }
 
-/** Номер корзины, которой принадлежит результат. Сто идёт в последнюю. */
+/**
+ * The bucket of a result; a hundred goes to the last one.
+ *
+ * A boundary is reached by the rule of the verdict: a sum of shares gives 69.99999999999999 for 70, and a passed
+ * passage would stand in the column below the threshold.
+ */
 function bucketIndexOf(percent: number): number {
   if (percent >= 100) return COUNT - 1;
   if (percent < 0) return 0;
-  return Math.floor(percent / WIDTH);
+  const index = Math.floor(percent / WIDTH);
+  return index < COUNT - 1 && reachesThreshold(percent, (index + 1) * WIDTH) ? index + 1 : index;
 }
 
 /**

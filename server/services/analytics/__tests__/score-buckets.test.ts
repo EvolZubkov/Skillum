@@ -36,6 +36,23 @@ describe("scoreBuckets", () => {
     expect(buckets[7].count).toBe(0);
   });
 
+  it("a result at the boundary stays there whatever the arithmetic lost", () => {
+    // 7 points of 10 summed from shares: 69.99999999999999 %. The verdict takes it for 70, and so must the column.
+    const points = [1, 0.8, 0.75, 0.9, 1, 0.75, 0.1, 0.8, 0.3, 0.6].reduce((sum, p) => sum + p, 0);
+    const percent = (points / 10) * 100;
+    expect(percent).toBeLessThan(70);
+
+    const buckets = scoreBuckets([percent], 70);
+    expect(buckets[6].count).toBe(0);
+    expect(buckets[7]).toMatchObject({ count: 1, tone: "success" });
+  });
+
+  it("a real shortfall is not lifted over the boundary, and the ends stay in range", () => {
+    const buckets = scoreBuckets([69.99, 99.99999999999999, 100, 0, -1], 70);
+
+    expect(buckets.map(b => b.count)).toEqual([2, 0, 0, 0, 0, 0, 1, 0, 0, 2]);
+  });
+
   it("не считает результат дважды на границе корзины", () => {
     // 70 — это начало корзины «70–79», а не конец «60–69»: иначе одно прохождение
     // учитывается в двух столбиках и сумма долей уезжает за сто процентов.
