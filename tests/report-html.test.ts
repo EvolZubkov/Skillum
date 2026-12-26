@@ -31,6 +31,10 @@ describe("sanitizeFileName", () => {
     expect(sanitizeFileName('Тест: "А/Б"')).toBe("Тест_АБ");
   });
 
+  it("сохраняет «ё» и «Ё»: они лежат вне диапазона а-я", () => {
+    expect(reportFileName("Приёмка Ёлки", new Date(2026, 11, 26))).toBe("Результаты_Приёмка_Ёлки_26_12_2026.pdf");
+  });
+
   it("режет длину до 50 символов", () => {
     expect(sanitizeFileName("x".repeat(80))).toHaveLength(50);
   });

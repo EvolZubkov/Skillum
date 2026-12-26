@@ -179,7 +179,7 @@ export function formatTimestamp(iso?: string | null): string {
 export function sanitizeFileName(name?: string | null): string {
   if (!name) return "test";
   return String(name)
-    .replace(/[^a-zA-Zа-яА-Я0-9_\-\s]/g, "")
+    .replace(/[^a-zA-Zа-яА-ЯёЁ0-9_\-\s]/g, "")
     .replace(/\s+/g, "_")
     .substring(0, 50);
 }

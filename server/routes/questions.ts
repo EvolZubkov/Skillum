@@ -897,7 +897,7 @@ router.get(
       if (testId) {
         const test = await storage.getTest(testId);
         if (test) {
-          const safeName = test.title.replace(/[^a-zA-Zа-яА-Я0-9]/g, "_").slice(0, 30);
+          const safeName = test.title.replace(/[^a-zA-Zа-яА-ЯёЁ0-9]/g, "_").slice(0, 30);
           filename = `questions_${safeName}_${timestamp}.xlsx`;
         }
       }
