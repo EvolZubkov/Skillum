@@ -211,6 +211,18 @@ function passagePercent(percent: number): string {
 }
 
 /**
+ * Earned and possible points of one passage, rounded by the common rule: a sum of shares carries a
+ * floating point tail (6.959999999999999). They stay numbers, so that Excel can sort and filter them.
+ */
+function passagePoints({ earnedPoints, possiblePoints }: Observation): [number | string, number | string] {
+  if (earnedPoints !== null && possiblePoints !== null) return roundPointsPair(earnedPoints, possiblePoints);
+  return [
+    earnedPoints === null ? NOT_APPLICABLE : roundPoints(earnedPoints),
+    possiblePoints === null ? NOT_APPLICABLE : roundPoints(possiblePoints),
+  ];
+}
+
+/**
  * The three cells of one topic: points, percent, verdict. A topic the run did not have, or had
  * nothing to grade in, gets the «неприменимо» dash — never a zero that would read as a failure.
  * Points and percent stay numbers, so that Excel can sort and filter them.
@@ -476,8 +488,7 @@ router.post("/export/excel", requirePermission("analytics.export"), async (req: 
           o.finishedAt ? new Date(o.finishedAt).toLocaleString("ru-RU") : "",
           o.durationMs === null ? "" : Math.round(o.durationMs / 1000),
           o.percent === null ? NOT_APPLICABLE : passagePercent(o.percent),
-          o.earnedPoints === null ? NOT_APPLICABLE : o.earnedPoints,
-          o.possiblePoints === null ? NOT_APPLICABLE : o.possiblePoints,
+          ...passagePoints(o),
           outcomeTitle(o.outcome),
           SOURCE_TITLE[o.source],
           ...extra,
@@ -575,7 +586,7 @@ router.post("/export/excel", requirePermission("analytics.export"), async (req: 
             q ? formatCorrectAnswerText(q.type, dataJson, correctJson) : "",
             q ? formatUserAnswerText(q.type, dataJson, fact.answer) : String(fact.answer ?? ""),
             answerResultTitle(fact),
-            fact.result === "neutral" ? NOT_APPLICABLE : fact.earnedPoints ?? 0,
+            fact.result === "neutral" ? NOT_APPLICABLE : roundPoints(fact.earnedPoints ?? 0, fact.possiblePoints),
             fact.latencyMs === null ? "" : Math.round(fact.latencyMs / 1000),
           ];
           if (levelColumn) {

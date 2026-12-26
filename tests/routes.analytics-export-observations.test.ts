@@ -179,13 +179,21 @@ describe("POST /api/export/excel — a scenario in words", () => {
 });
 
 describe("POST /api/export/excel — a fractional percent from telemetry", () => {
-  it("prints 69.6 on the sheet «Прохождения», not the threshold", async () => {
+  it("prints 69.6 and points without a floating point tail on «Прохождения» and «Ответы»", async () => {
     storageMock.getAllAttempts.mockResolvedValue([]);
     storageMock.getAllScormAttempts.mockResolvedValue([{
       id: "lms-1", testId: "test1", packageId: null, origin: "telemetry",
       userId: null, participantKey: null, groupId: null, lmsUserName: "Иванов Пётр",
       startedAt: new Date("2026-12-26T09:00:00Z"), finishedAt: new Date("2026-12-26T09:01:00Z"),
-      resultPercent: 69.6, resultPassed: false, maxPoints: 10, totalPoints: 6.96,
+      resultPercent: 69.6, resultPassed: false, maxPoints: 10, totalPoints: 6.96 - 1e-15,
+    }]);
+    storageMock.getQuestionsByIds.mockResolvedValue([{
+      id: "q1", topicId: "t1", type: "single", prompt: "Вопрос", difficulty: null, tags: null,
+      dataJson: { options: ["А", "Б"] }, correctJson: { correctIndex: 0 },
+    }]);
+    storageMock.selectAnswersForTest.mockResolvedValue([{
+      questionId: "q1", attemptId: "lms-1", result: "incorrect", latencyMs: null, points: 0.1 + 0.2, maxPoints: 1,
+      userAnswer: 1, origin: "telemetry",
     }]);
 
     const res = await request(makeApp())
@@ -198,7 +206,9 @@ describe("POST /api/export/excel — a fractional percent from telemetry", () =>
       });
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(res.body as never);
-    const row = (workbook.getWorksheet("Прохождения")!.getRow(2).values as unknown[]).map(String);
+    const rowOf = (sheet: string) => (workbook.getWorksheet(sheet)!.getRow(2).values as unknown[]).map(String);
+    expect(rowOf("Ответы")).toContain("0.3");
+    const row = rowOf("Прохождения");
     expect(row).toContain("69.6");
     expect(row).toContain("6.96");
     expect(row).toContain("Не сдан");
