@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.80.0](https://github.com/vvlad1973/Fullstack-MVP-testing/compare/v2.79.0...v2.80.0)
+
+### Fixes
+
+- **fix**(results): одна попытка печатает баллы и проценты одинаково (2026-12-26) [`2cd7955d690394823e32b0519fa46c878330d4be`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/2cd7955d690394823e32b0519fa46c878330d4be)
+  Десятые и запятая, слово «балл» согласуется с числом, знак % без пробела: экран итогов на сайте
+  и в пакете, отчёт, аналитика, главная, карточка задания, инспекторы. Сводные проценты аналитики
+  остаются целыми.
+
+- **fix**(report): слово под числом баллов в отчёте приходит из данных (2026-12-26) [`faebd0975d2f271e634b7e47c682a5a11b5962fd`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/faebd0975d2f271e634b7e47c682a5a11b5962fd)
+  «1 балл», «0,8 балла» вместо всегдашнего «баллов»; процент помещается внутри кольца. Контракт
+  шаблонов 3.25.0 (`report.earnedPointsCaption`), шаблон default 1.31.0; certification 1.37.0 и
+  standard-rt 1.25.0 — своими выпусками.
+
+### Tests
+
+- **test**(results): ожидания tests/ под единый формат баллов и процентов (2026-12-26) [`6cc638b0dfd15fb8e959edee9d6127f3176bb61e`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/6cc638b0dfd15fb8e959edee9d6127f3176bb61e)
+
+- **test**(analytics): ожидания клиентских тестов под проценты без пробела (2026-12-26) [`706be3bde32982dfb953be5e44dbc61993b6a1ab`](https://github.com/vvlad1973/Fullstack-MVP-testing/commit/706be3bde32982dfb953be5e44dbc61993b6a1ab)
+
 ## [2.79.0](https://github.com/vvlad1973/Fullstack-MVP-testing/compare/v2.78.1...v2.79.0)
 
 ### Features
