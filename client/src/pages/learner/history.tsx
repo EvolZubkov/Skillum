@@ -1,3 +1,10 @@
+/**
+ * @module client/pages/learner/history
+ * @description The learner's attempt history: finished attempts grouped by test, newest
+ * first, each with its score, the change against the previous attempt and a link to its
+ * results. Points and percent are printed the way the results screen prints them — one
+ * decimal, a decimal comma and the agreeing «балл» ({@link module:shared/text/points}).
+ */
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
@@ -17,6 +24,7 @@ import { CheckCircle, XCircle, AlertTriangle, Eye, History, TrendingUp } from "l
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
 import { t, formatAttempts } from "@/lib/i18n";
+import { formatPointsOf, formatPercent, formatPercentDelta } from "@shared/text/points";
 
 interface AttemptData {
   id: string;
@@ -78,7 +86,7 @@ export default function HistoryPage() {
                 trail={
                   group.overallImprovement !== null && group.overallImprovement > 0 ? (
                     <Tag tone="success" data-testid={`badge-improvement-${group.testId}`}>
-                      <TrendingUp />+{group.overallImprovement.toFixed(1)}%
+                      <TrendingUp />{formatPercentDelta(group.overallImprovement)}
                     </Tag>
                   ) : undefined
                 }
@@ -102,9 +110,9 @@ export default function HistoryPage() {
                                 <Text weight="medium">{attempt.achievedCount ?? 0}/{attempt.totalTopics ?? 0} тем</Text>
                               ) : (
                                 <>
-                                  <Text weight="medium">{attempt.overallPercent.toFixed(1)}%</Text>
+                                  <Text weight="medium">{formatPercent(attempt.overallPercent)}</Text>
                                   <Text variant="body-s" tone="muted">
-                                    ({attempt.totalEarnedPoints}/{attempt.totalPossiblePoints} {t.common.points})
+                                    ({formatPointsOf(attempt.totalEarnedPoints, attempt.totalPossiblePoints)})
                                   </Text>
                                 </>
                               )}
@@ -115,7 +123,7 @@ export default function HistoryPage() {
                                   size="s"
                                   data-testid={`badge-delta-${attempt.id}`}
                                 >
-                                  {attempt.delta >= 0 ? "+" : ""}{attempt.delta.toFixed(1)}%
+                                  {formatPercentDelta(attempt.delta)}
                                 </Tag>
                               )}
                             </Cluster>

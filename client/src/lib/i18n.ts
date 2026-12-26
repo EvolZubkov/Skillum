@@ -1,3 +1,10 @@
+/**
+ * @module client/lib/i18n
+ * @description Russian UI strings of the client (`t`) and the count formatters that agree a
+ * number with its noun («3 попытки», «2,5 балла»).
+ */
+import { formatPoints as formatPointsWithWord } from "@shared/text/points";
+
 export const t = {
   common: {
     loading: "Загрузка...",
@@ -896,8 +903,16 @@ export function pluralize(count: number, one: string, few: string, many: string)
   }
 }
 
+/**
+ * A number of points with its word, the way the results screen prints it: «2,5 балла».
+ * Delegates to {@link module:shared/text/points} so fractional points round and agree the same
+ * everywhere; the integer-only `pluralize` gave «2.50971 балл».
+ *
+ * @param count points
+ * @returns the formatted value and word
+ */
 export function formatPoints(count: number): string {
-  return `${count} ${pluralize(count, "балл", "балла", "баллов")}`;
+  return formatPointsWithWord(count);
 }
 
 export function formatQuestions(count: number): string {

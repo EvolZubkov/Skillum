@@ -22,6 +22,8 @@
 
 import { resolveOverallRule, resolveTopicRule, type ResolvedRule } from "../scoring/pass-rule";
 import { formatMinutesHuman } from "./duration";
+// The results-screen format of points (one decimal, comma) and the agreeing «балл».
+import { formatPointsValue as formatPoints, pointsWord as pluralPoints } from "../text/points";
 
 /** A section as the cover needs it: whether the verdict may depend on it, and its rule. */
 export interface PassConditionSection {
@@ -97,24 +99,6 @@ export function buildCoursePassCondition(
     countLabel: count + " из " + count,
     label: requiredOnly ? "обязательных тем для прохождения" : "тем для прохождения",
   };
-}
-
-/** A number of points the way the results screen prints it: at most one decimal, comma. */
-function formatPoints(n: number): string {
-  const r = Math.round(n * 10) / 10;
-  return String(r).replace(".", ",");
-}
-
-/** «балл» / «балла» / «баллов» for a number of points (a fraction takes «балла»). */
-function pluralPoints(n: number): string {
-  const r = Math.round(n * 10) / 10;
-  if (!Number.isInteger(r)) return "балла";
-  const abs = Math.abs(r) % 100;
-  const d = abs % 10;
-  if (abs > 10 && abs < 20) return "баллов";
-  if (d === 1) return "балл";
-  if (d > 1 && d < 5) return "балла";
-  return "баллов";
 }
 
 /**
