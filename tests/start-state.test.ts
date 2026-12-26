@@ -375,7 +375,7 @@ describe("buildStartState", () => {
       expect(state.canDownloadReport).toBeUndefined();
     });
 
-    it("prior result (failed): verdict label/class + attempts label, percent rounded", () => {
+    it("prior result (failed): verdict label/class + attempts label, percent to one decimal", () => {
       const { state } = buildStartState({
         info,
         maxAttempts: 3,
@@ -389,7 +389,7 @@ describe("buildStartState", () => {
       // eligible retake: start enabled AND prior summary shown (FR-19 "повтор: можно")
       expect(state.canStart).toBe(true);
       expect(state.priorResult).toEqual({
-        percent: 65,
+        percent: 64.7,
         verdictLabel: "не пройдено",
         verdictClass: "prior-fail",
         attemptsLabel: "попытка 2 из 3",

@@ -181,7 +181,7 @@ describe("buildResultContext + breakdownDisplayJson (PRD-50 FR-13)", () => {
     const rows = (ctx.result.topicResults![0] as never as { breakdown: Array<Record<string, unknown>> })
       .breakdown;
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ key: "ПДн", barPercent: 50, showValue: true, valueLabel: "50 %" });
+    expect(rows[0]).toMatchObject({ key: "ПДн", barPercent: 50, showValue: true, valueLabel: "50%" });
   });
 
   it("отсутствие breakdownDisplayJson оставляет полосы скрытыми (умолчание не меняет поведение)", () => {

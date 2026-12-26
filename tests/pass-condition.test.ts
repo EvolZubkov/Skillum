@@ -89,7 +89,7 @@ describe("cover — the topic part of the pass condition", () => {
 
 describe("section intro — the threshold line", () => {
   it("a percent rule", () => {
-    expect(sectionPassConditionText({ type: "percent", value: 70 }, 10)).toBe("Для прохождения: 70 %");
+    expect(sectionPassConditionText({ type: "percent", value: 70 }, 10)).toBe("Для прохождения: 70%");
   });
 
   it("a points rule, out of the delivered points", () => {

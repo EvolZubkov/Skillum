@@ -212,7 +212,7 @@ describe("контекст обычного отчёта", () => {
         }),
       );
       const rows = (ctx.result.topicResults as Array<{ breakdown?: Array<Record<string, unknown>> }>)[0].breakdown;
-      expect(rows).toMatchObject([{ key: "ПДн", barPercent: 50, showValue: true, valueLabel: "50 %" }]);
+      expect(rows).toMatchObject([{ key: "ПДн", barPercent: 50, showValue: true, valueLabel: "50%" }]);
     });
 
     it("при выключенной настройке (или её отсутствии) полос в виде темы нет", () => {
