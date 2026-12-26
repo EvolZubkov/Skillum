@@ -8,6 +8,7 @@
  * authoring guide and is refused the template specification. Everything else
  * (unknown id, missing artifact) must fail loudly rather than serve a wrong file.
  */
+import path from "node:path";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import request from "supertest";
 import express from "express";
@@ -135,9 +136,32 @@ describe("the document registry", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it("points every entry at a PDF built by `npm run docs:pdf`", () => {
-    expect(DOC_DOWNLOADS.every((doc) => doc.file.endsWith(".pdf"))).toBe(true);
-    expect(DOC_DOWNLOADS.every((doc) => doc.filename.endsWith(".pdf"))).toBe(true);
+  it("offers PDFs built by `npm run docs:pdf`, and one practice kit", () => {
+    const kits = DOC_DOWNLOADS.filter((doc) => !doc.file.endsWith(".pdf"));
+
+    expect(kits.map((doc) => doc.file)).toEqual(["sim-scenario-kit.zip"]);
+    // The saved file keeps the extension of the stored one, or the OS cannot open it.
+    for (const doc of DOC_DOWNLOADS) expect(path.extname(doc.filename)).toBe(path.extname(doc.file));
+  });
+
+  it.each([
+    ["sim-scenario", "application/pdf"],
+    ["sim-scenario-kit", "application/zip"],
+  ])("sends «%s» as %s", async (id, type) => {
+    const actual = await vi.importActual<typeof import("../server/services/doc-downloads")>(
+      "../server/services/doc-downloads",
+    );
+    const doc = actual.findDoc(id)!;
+    const app = express();
+    app.get("/", (_req, res, next) => {
+      actual.sendDocDownload(res, doc, actual.resolveDocPath(doc.file)!).catch(next);
+    });
+
+    const res = await request(app).get("/");
+
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toBe(type);
+    expect(res.headers["content-disposition"]).toContain(encodeURIComponent(doc.filename));
   });
 
   // The path lookup is exercised against the real filesystem: it is the one

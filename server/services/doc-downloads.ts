@@ -1,12 +1,15 @@
 /**
  * @module server/services/doc-downloads
  *
- * The single registry of the documentation PDFs the service hands out, plus the
- * plumbing that sends one.
+ * The single registry of the documents the service hands out — the documentation
+ * PDFs and the practice kit that goes with one of them — plus the plumbing that
+ * sends one.
  *
  * The artifacts are pre-built by `npm run docs:pdf` into `docs/dist` and are
  * committed, so a production container ships them without needing Chrome at
- * runtime (see `docker/Dockerfile`, which copies that directory).
+ * runtime (see `docker/Dockerfile`, which copies that directory). The practice kit
+ * (`sim-scenario-kit.zip`) lives there too; `tools/demo-autopilot/guide-kit.mjs`
+ * builds it.
  *
  * Every document declares the capability required to download it, so the
  * «Материалы» block on the home page and the download routes agree on who may
@@ -55,6 +58,13 @@ export const DOC_DOWNLOADS: readonly DocDownload[] = [
     capability: "tests.read",
   },
   {
+    id: "sim-scenario-kit",
+    file: "sim-scenario-kit.zip",
+    filename: "Учебный комплект к урокам по сценариям.zip",
+    label: "Учебный комплект к урокам по сценариям",
+    capability: "tests.read",
+  },
+  {
     id: "sim-recorder",
     file: "sim-recorder-guide.pdf",
     filename: "Как записать проход задания для сценария.pdf",
@@ -90,7 +100,7 @@ export function findDoc(id: string): DocDownload | undefined {
 }
 
 /**
- * Absolute path to a generated doc PDF. Tried at the process CWD first (dev and
+ * Absolute path to a document's file. Tried at the process CWD first (dev and
  * repo-rooted deploys), then relative to this module — the `__dirname` fallback
  * covers a launch from another working directory.
  *
@@ -113,8 +123,14 @@ export function resolveDocPath(file: string): string | null {
  */
 export const DOC_NOT_BUILT_ERROR = "Документ не собран. Выполните `npm run docs:pdf`.";
 
+/** The MIME type of a registry file, by its extension. */
+const CONTENT_TYPES: Readonly<Record<string, string>> = {
+  ".pdf": "application/pdf",
+  ".zip": "application/zip",
+};
+
 /**
- * Stream a registry document as a PDF attachment.
+ * Stream a registry document as an attachment.
  *
  * Resolving the path is the CALLER's job (see {@link resolveDocPath}): the HTTP
  * outcome of a missing artifact belongs to the route, and keeping the lookup out
@@ -123,12 +139,12 @@ export const DOC_NOT_BUILT_ERROR = "Документ не собран. Выпо
  *
  * @param res - the Express response to write to.
  * @param doc - the registry entry being sent (supplies the download name).
- * @param absPath - absolute path to the built PDF.
+ * @param absPath - absolute path to the document's file.
  */
 export async function sendDocDownload(res: Response, doc: DocDownload, absPath: string): Promise<void> {
-  const pdf = await fsp.readFile(absPath);
-  res.setHeader("Content-Type", "application/pdf");
+  const body = await fsp.readFile(absPath);
+  res.setHeader("Content-Type", CONTENT_TYPES[path.extname(doc.file)] ?? "application/octet-stream");
   res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(doc.filename)}`);
   res.setHeader("Cache-Control", "no-cache");
-  res.send(pdf);
+  res.send(body);
 }
