@@ -100,6 +100,7 @@
       .wf-ans-prompt { font: var(--ou-text-body-s); font-weight: 500; }
       .wf-ans-score { display: flex; align-items: center; gap: var(--ou-space-2); flex-wrap: nowrap; }
       .wf-ok { color: var(--ou-success-default); }
+      .wf-part { color: var(--ou-warning-600); }
       .wf-bad { color: var(--ou-error-default); }
 
       /* Блок «Ответ / Эталон / Вклад» под текстом вопроса. */
@@ -127,6 +128,9 @@
       </symbol>
       <symbol id="i-x-circle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <circle cx="12" cy="12" r="10" /><line x1="15" y1="9" x2="9" y2="15" /><line x1="9" y1="9" x2="15" y2="15" />
+      </symbol>
+      <symbol id="i-circle-minus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="12" cy="12" r="10" /><path d="M8 12h8" />
       </symbol>
       <symbol id="i-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <polygon points="12 2 2 7 12 12 22 7 12 2" /><polyline points="2 17 12 22 22 17" /><polyline points="2 12 12 17 22 12" />
@@ -429,19 +433,19 @@
                       </div>
                     </div>
 
-                    <!-- частично верный (PRD-10 градуировка): дробный балл, крестик не ставится -->
+                    <!-- частично верный (PRD-10 градуировка): дробный балл и минус в круге вместо крестика (изменено 2026-12-26) -->
                     <div class="ou-box ou-box--pad-3 ou-box--radius-l ou-box--border ou-box--surface-subtle">
                       <div class="wf-ans-head">
                         <div>
                           <div class="wf-ans-meta">
                             <span class="wf-ans-idx">#3</span>
                             <span class="ou-tag ou-tag--neutral ou-tag--outline ou-tag--s">Охрана труда</span>
-                            <span class="ou-tag ou-tag--warning ou-tag--s">Частично</span>
                           </div>
                           <div class="wf-ans-prompt">Отметьте все обязательные средства защиты</div>
                         </div>
                         <div class="wf-ans-score">
                           <span>1.5/3</span>
+                          <span class="wf-part" role="img" aria-label="Частично" title="Частично"><svg width="20" height="20" aria-hidden="true"><use href="#i-circle-minus" /></svg></span>
                         </div>
                       </div>
                       <div class="wf-ans-rows">
@@ -623,8 +627,8 @@
               </tr>
               <tr>
                 <td>Частично верный ответ</td>
-                <td><code>0 &lt; ratio &lt; 1</code></td>
-                <td>PRD-10: дробный балл и тег «Частично» вместо крестика. Сейчас окно ставит крестик всему, что не равно 1, и рядом печатает «1.5/3» — два несогласных утверждения в одной строке</td>
+                <td>ответ не полностью верный, балл больше нуля</td>
+                <td>PRD-10: дробный балл и минус в круге вместо крестика, подсказка «Частично»; текст ответа обычного цвета. Изменено 2026-12-26: раньше здесь был тег «Частично» — справа у такого ответа оставалось пусто, а у сценария слово повторяло «Исход». Подробно — attempt-partial-answer.html</td>
               </tr>
               <tr>
                 <td>Смешанный тест</td>
@@ -654,7 +658,7 @@
               <tr><td>Уровень шкалы</td><td><code>Tag</code> (<code>size="s"</code>)</td><td><code>--ou-warning-*</code>, <code>--ou-success-*</code></td><td>Тон — по рампе уровня (<code>level-ramp</code>), как на итогах ученика</td></tr>
               <tr><td>Строка ответа</td><td><code>Box</code> (<code>border radius="l"</code>) + <code>Stack</code>/<code>Cluster</code> + <code>Text</code></td><td><code>--ou-*</code></td><td>Существующая карточка ответа; добавляются строки «Ответ» / «Эталон» / «Вклад»</td></tr>
               <tr><td>Вклад в шкалы</td><td><code>Tag</code> (<code>size="s"</code>, accent)</td><td><code>--ou-accent-soft</code></td><td>По тегу на шкалу — читается и при трёх-четырёх шкалах сразу</td></tr>
-              <tr><td>Тег «Частично»</td><td><code>Tag</code> (<code>tone="warning" size="s"</code>)</td><td><code>--ou-warning-*</code></td><td>Вместо крестика при <code>0 &lt; ratio &lt; 1</code></td></tr>
+              <tr><td>Минус в круге</td><td><code>CircleMinus</code> (lucide-react), 20px</td><td><code>--ou-warning-600</code></td><td>Вместо крестика у частично верного ответа</td></tr>
               <tr><td>Прокрутка списка ответов</td><td><code>ScrollArea</code> (<code>maxH="md"</code>)</td><td>—</td><td>Как сейчас; механика прокрутки окна не меняется</td></tr>
             </tbody>
           </table>

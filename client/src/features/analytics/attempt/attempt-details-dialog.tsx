@@ -33,6 +33,7 @@ import {
   CheckCircle,
   ChevronDown,
   ChevronRight,
+  CircleMinus,
   Globe,
   Server,
   Clock,
@@ -118,6 +119,43 @@ interface DetailedAnswer {
   levelIndex?: number;
   /** Шаг П6 (П6-15): прогон ответа на вопрос-сценарий; `null` — ответ не прогон. */
   run?: RunSummaryView | null;
+}
+
+/** Verdict on a graded answer. */
+type AnswerVerdict = "correct" | "partial" | "incorrect";
+
+/**
+ * Verdict on a graded answer: anything short of fully correct that still earned points is partial.
+ * The same rule names the answer in the workbook of «Скачать детали» (`attempt-protocol.ts`).
+ *
+ * @param answer - graded answer
+ * @returns verdict
+ */
+export function answerVerdict(answer: Pick<DetailedAnswer, "isCorrect" | "earnedPoints">): AnswerVerdict {
+  if (answer.isCorrect) return "correct";
+  return (answer.earnedPoints ?? 0) > 0 ? "partial" : "incorrect";
+}
+
+/** Icon, name and colours of each verdict; a partial answer is not an error, so its text keeps the default colour. */
+const VERDICT_VIEW = {
+  correct: { Icon: CheckCircle, title: "Верно", color: "var(--ou-success-600)", textTone: "success" },
+  partial: { Icon: CircleMinus, title: "Частично", color: "var(--ou-warning-600)", textTone: "default" },
+  incorrect: { Icon: XCircle, title: "Неверно", color: "var(--ou-error-600)", textTone: "error" },
+} as const;
+
+/**
+ * Verdict icon to the right of the points, with a tooltip and an accessible name.
+ *
+ * @param props - verdict to show
+ * @returns icon
+ */
+function AnswerVerdictIcon({ verdict }: { verdict: AnswerVerdict }) {
+  const { Icon, title, color } = VERDICT_VIEW[verdict];
+  return (
+    <span role="img" aria-label={title} title={title} style={{ display: "inline-flex" }}>
+      <Icon size={20} color={color} aria-hidden="true" />
+    </span>
+  );
 }
 
 /** Пояснение к исходу «Частично» — что именно частично. */
@@ -623,6 +661,7 @@ export function AttemptDetailsDialog({
             растёт вдвое. У измерительного вопроса эталона нет по природе (PRD-26/PRD-44).
           */
           const showCorrect = !answer.measurementOnly && !answer.isCorrect;
+          const verdict = answerVerdict(answer);
           return (
           <Card key={answer.questionId} variant="outlined">
             <CardBody>
@@ -668,9 +707,7 @@ export function AttemptDetailsDialog({
                       : (
                         <>
                           <Text variant="body-s" weight="medium">{formatPointsValue(answer.earnedPoints)}/{formatPointsValue(answer.possiblePoints)}</Text>
-                          {answer.isCorrect
-                            ? <CheckCircle size={20} color="var(--ou-success-600)" />
-                            : <XCircle size={20} color="var(--ou-error-600)" />}
+                          <AnswerVerdictIcon verdict={verdict} />
                         </>
                       )}
                   </Cluster>
@@ -689,7 +726,7 @@ export function AttemptDetailsDialog({
                       <Stack gap={1}>
                         <Text variant="body-xs" tone="muted">Ответ пользователя:</Text>
                         <Box pad={4} radius="l" surface="muted">
-                          <Text variant="body-s" tone={answer.measurementOnly ? "default" : (answer.isCorrect ? "success" : "error")}>{formatUserAnswer(answer)}</Text>
+                          <Text variant="body-s" tone={answer.measurementOnly ? "default" : VERDICT_VIEW[verdict].textTone}>{formatUserAnswer(answer)}</Text>
                         </Box>
                       </Stack>
                       {showCorrect && (

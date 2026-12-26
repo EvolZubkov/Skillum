@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      Wireframe: «Детали попытки», вкладка «Ответы» — отметка частичного балла.
+      СОГЛАСОВАН 2026-12-26. Окно продукта:
+      client/src/features/analytics/attempt/attempt-details-dialog.tsx (ModalDialog size xl).
+      Состояния: icon — минус в круге; notes — пояснения. Адрес: ?state=icon|notes.
+    -->
+    <title>Детали попытки — частичный балл</title>
+    <link rel="stylesheet" href="/client/src/styles/tb-components.css" />
+    <link rel="stylesheet" href="/vendor/ui-kit/css/skillum-ds.css" />
+    <style>
+      /* Каркас ТОЛЬКО эскиза: переключатель, преамбула и пояснения. */
+      body { margin: 0; background: var(--ou-bg-canvas); }
+      .wf-sprite { display: none; }
+      .wf-nav { position: sticky; top: 0; z-index: 300; display: flex; flex-wrap: wrap; align-items: center; gap: var(--ou-space-1); padding: var(--ou-space-2) var(--ou-space-4); background: var(--ou-bg-elevated); color: var(--ou-fg-default); border-bottom: 1px solid var(--ou-border-soft); font: var(--ou-text-body-s); }
+      .wf-nav button { font: inherit; padding: var(--ou-space-1) var(--ou-space-3); cursor: pointer; }
+      .wf-nav button.active { font-weight: 600; }
+      .wf-state { display: none; }
+      .wf-state.active { display: block; }
+      .wf-pre { display: grid; grid-template-columns: 140px 1fr; gap: var(--ou-space-1) var(--ou-space-3); margin: 0 auto; padding: var(--ou-space-4); max-width: 1100px; font: var(--ou-text-body-s); color: var(--ou-fg-default); }
+      .wf-pre dt { color: var(--ou-fg-muted); }
+      .wf-pre dd { margin: 0; }
+      .wf-state .ou-modal-root { position: relative; inset: auto; padding: var(--ou-space-6) 0; }
+      .wf-state .ou-modal__backdrop { position: absolute; }
+      .wf-state .ou-modal { max-height: none; }
+      .wf-verdict { display: inline-flex; }
+      .wf-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ou-space-1); }
+      .wf-notes { max-width: 1100px; margin: var(--ou-space-6) auto; padding: 0 var(--ou-space-4); font: var(--ou-text-body-m); color: var(--ou-fg-default); }
+      .wf-notes .wf-pre { padding: var(--ou-space-2) 0 var(--ou-space-6); }
+      .wf-notes table { border-collapse: collapse; width: 100%; margin-bottom: var(--ou-space-6); }
+      .wf-notes td, .wf-notes th { padding: var(--ou-space-2) var(--ou-space-3); border-bottom: 1px solid var(--ou-border-soft); text-align: left; vertical-align: top; }
+    </style>
+  </head>
+  <body class="ou ou--light ou--normal">
+    <svg class="wf-sprite" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+      <symbol id="i-ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.801 10A10 10 0 1 1 17 3.335"/><path d="m9 11 3 3L22 4"/></symbol>
+      <symbol id="i-part" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 12h8"/></symbol>
+      <symbol id="i-bad" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="i-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></symbol>
+      <symbol id="i-single" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="12" r="10"/></symbol>
+      <symbol id="i-multiple" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10.656V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12.344"/><path d="m9 11 3 3L22 4"/></symbol>
+      <symbol id="i-sim" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15.033 9.44a.647.647 0 0 1 0 1.12l-4.065 2.352a.645.645 0 0 1-.968-.56V7.648a.645.645 0 0 1 .967-.56z"/><path d="M12 17v4"/><path d="M8 21h8"/><rect x="2" y="3" width="20" height="14" rx="2"/></symbol>
+      <symbol id="i-scale" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v2"/><path d="M12 8a4 4 0 0 0-1.645 7.647"/><path d="M2 12h2"/><path d="M20 14.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0z"/><path d="m4.93 4.93 1.41 1.41"/><path d="m6.34 17.66-1.41 1.41"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></symbol>
+    </svg>
+    <nav class="wf-nav" aria-label="Состояния эскиза">
+      <span>Частичный балл:</span>
+      <button type="button" data-state="icon">1. Минус в круге</button>
+      <button type="button" data-state="notes">Пояснения</button>
+      <button type="button" id="theme">Тёмная тема</button>
+    </nav>
+    <div class="wf-state" data-state="icon">
+        <dl class="wf-pre">
+          <dt>Задача экрана</dt><dd>Автор или методист разбирает прохождение одного участника и быстро находит ответы, где балл снят полностью или частично. Частичный балл отмечен минусом в круге на месте крестика.</dd>
+          <dt>Откуда пришёл</dt><dd>Аналитика теста, список прохождений, «Детали попытки», вкладка «Ответы».</dd>
+          <dt>Что делает здесь</dt><dd>Просматривает шапки карточек сверху вниз, разворачивает неполные ответы, сравнивает ответ с правильным или читает исход прогона сценария.</dd>
+          <dt>Куда дальше</dt><dd>«Воспроизвести прогон» у сценария, «Скачать детали» для файла, вкладка «Темы» или закрывает окно и возвращается к списку.</dd>
+          <dt>Основание</dt><dd>Согласовано 2026-12-26; PRD-10 (градуированный балл).</dd>
+        </dl>
+        <div class="ou-modal-root" role="dialog" aria-modal="true" aria-labelledby="t-icon"><div class="ou-modal__backdrop"></div>
+        <div class="ou-modal ou-modal--xl">
+          <header class="ou-modal__head"><div class="ou-modal__head-text"><h1 class="ou-modal__title" id="t-icon">Детали попытки</h1><span class="ou-tag ou-tag--neutral ou-tag--outline ou-tag--s">Web</span></div><button type="button" class="ou-modal__close" aria-label="Закрыть"><svg width="16" height="16" aria-hidden="true"><use href="#i-x" /></svg></button></header>
+          <div class="ou-modal__body ou-stack ou-stack--gap-4">
+            <div class="ou-tabs ou-tabs--segment ou-tabs--m"><div class="ou-tabs__list" role="tablist" aria-label="Разбор попытки"><button type="button" class="ou-tabs__tab" role="tab" aria-selected="false"><span class="ou-tabs__label">Обзор</span></button><button type="button" class="ou-tabs__tab is-active" role="tab" aria-selected="true"><span class="ou-tabs__label">Ответы (5)</span></button><button type="button" class="ou-tabs__tab" role="tab" aria-selected="false"><span class="ou-tabs__label">Темы</span></button></div></div>
+            <section class="ou-card ou-card--outlined"><div class="ou-card__body ou-stack ou-stack--gap-4">
+              <div class="ou-stack ou-stack--row ou-stack--jc-between ou-stack--ai-start ou-stack--gap-4">
+                <button type="button" class="tb-fold-trigger tb-ansfold__head" aria-expanded="false"><svg width="16" height="16" class="tb-fold-chev" aria-hidden="true"><use href="#i-right" /></svg>
+                  <span class="tb-ansfold__title"><span class="tb-ansfold__meta"><span class="ou-text ou-text--body-xs ou-text--w-medium ou-text--tone-muted">#1</span><span class="ou-tag ou-tag--neutral ou-tag--s">Работа с документами в СЭД</span></span>
+                  <span class="ou-text ou-text--body-m ou-text--w-medium"><svg width="16" height="16" aria-hidden="true"><use href="#i-single" /></svg> Какой реквизит присваивается входящему документу при регистрации?</span></span>
+                </button>
+                <div class="ou-stack ou-stack--row ou-stack--gap-1 ou-stack--ai-center"><span class="ou-text ou-text--body-s ou-text--w-medium">1/1</span><span class="wf-verdict" role="img" aria-label="Верно" title="Верно" style="color: var(--ou-success-600)"><svg width="20" height="20" aria-hidden="true"><use href="#i-ok" /></svg></span></div>
+              </div>
+            </div></section>
+            <section class="ou-card ou-card--outlined"><div class="ou-card__body ou-stack ou-stack--gap-4">
+              <div class="ou-stack ou-stack--row ou-stack--jc-between ou-stack--ai-start ou-stack--gap-4">
+                <button type="button" class="tb-fold-trigger tb-ansfold__head" aria-expanded="true"><svg width="16" height="16" class="tb-fold-chev" aria-hidden="true"><use href="#i-down" /></svg>
+                  <span class="tb-ansfold__title"><span class="tb-ansfold__meta"><span class="ou-text ou-text--body-xs ou-text--w-medium ou-text--tone-muted">#2</span><span class="ou-tag ou-tag--neutral ou-tag--s">Работа с документами в СЭД</span></span>
+                  <span class="ou-text ou-text--body-m ou-text--w-medium"><svg width="16" height="16" aria-hidden="true"><use href="#i-multiple" /></svg> Какие документы регистрируются в журнале входящих?</span></span>
+                </button>
+                <div class="ou-stack ou-stack--row ou-stack--gap-1 ou-stack--ai-center"><span class="ou-text ou-text--body-s ou-text--w-medium">1,5/3</span><span class="wf-verdict" role="img" aria-label="Частично" title="Частично" style="color: var(--ou-warning-600)"><svg width="20" height="20" aria-hidden="true"><use href="#i-part" /></svg></span></div>
+              </div>
+              <hr class="ou-separator" />
+              <div class="wf-two"><div class="ou-stack ou-stack--gap-1"><span class="ou-text ou-text--body-xs ou-text--tone-muted">Ответ пользователя:</span><div class="ou-box ou-box--pad-4 ou-box--radius-l ou-box--surface-muted"><span class="ou-text ou-text--body-s">Письмо организации, Жалоба</span></div></div><div class="ou-stack ou-stack--gap-1"><span class="ou-text ou-text--body-xs ou-text--tone-muted">Правильный ответ:</span><div class="ou-box ou-box--pad-4 ou-box--radius-l ou-box--surface-muted"><span class="ou-text ou-text--body-s">Письмо организации, Жалоба, Судебный запрос</span></div></div></div>
+            </div></section>
+            <section class="ou-card ou-card--outlined"><div class="ou-card__body ou-stack ou-stack--gap-4">
+              <div class="ou-stack ou-stack--row ou-stack--jc-between ou-stack--ai-start ou-stack--gap-4">
+                <button type="button" class="tb-fold-trigger tb-ansfold__head" aria-expanded="true"><svg width="16" height="16" class="tb-fold-chev" aria-hidden="true"><use href="#i-down" /></svg>
+                  <span class="tb-ansfold__title"><span class="tb-ansfold__meta"><span class="ou-text ou-text--body-xs ou-text--w-medium ou-text--tone-muted">#3</span><span class="ou-tag ou-tag--neutral ou-tag--s">Работа с документами в СЭД</span></span>
+                  <span class="ou-text ou-text--body-m ou-text--w-medium"><svg width="16" height="16" aria-hidden="true"><use href="#i-sim" /></svg> Регистрация входящего письма</span></span>
+                </button>
+                <div class="ou-stack ou-stack--row ou-stack--gap-1 ou-stack--ai-center"><span class="ou-text ou-text--body-s ou-text--w-medium">0,75/1</span><span class="wf-verdict" role="img" aria-label="Частично" title="Частично" style="color: var(--ou-warning-600)"><svg width="20" height="20" aria-hidden="true"><use href="#i-part" /></svg></span></div>
+              </div>
+              <hr class="ou-separator" />
+              <div class="tb-sim-runrows"><div class="tb-sim-runrow"><span class="tb-sim-runrow__lbl">Исход</span><div class="tb-sim-runrow__val"><div class="ou-stack ou-stack--row ou-stack--gap-2 ou-stack--ai-center"><span class="ou-tag ou-tag--warning ou-tag--s">Частично</span><span class="ou-text ou-text--body-s ou-text--tone-muted">критичные проверки прошли, остальные — не все</span></div></div></div><div class="tb-sim-runrow"><span class="tb-sim-runrow__lbl">Маршрут</span><div class="tb-sim-runrow__val">Кнопка «Создать» · эффективность 0,86 · потерянность 0,12</div></div><div class="tb-sim-runrow"><span class="tb-sim-runrow__lbl">Прогон</span><div class="tb-sim-runrow__val">2:41 · промахов 1 · подсказок 0 · отвлечений нет</div></div><div class="tb-sim-runrow"><span class="tb-sim-runrow__lbl">След</span><div class="tb-sim-runrow__val"><div class="ou-stack ou-stack--row ou-stack--gap-2 ou-stack--ai-center"><span class="ou-tag ou-tag--success ou-tag--outline ou-tag--s">Записан</span><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><span class="ou-btn__ico"><svg width="14" height="14" aria-hidden="true"><use href="#i-play" /></svg></span><span>Воспроизвести прогон</span></button></div></div></div></div>
+            </div></section>
+            <section class="ou-card ou-card--outlined"><div class="ou-card__body ou-stack ou-stack--gap-4">
+              <div class="ou-stack ou-stack--row ou-stack--jc-between ou-stack--ai-start ou-stack--gap-4">
+                <button type="button" class="tb-fold-trigger tb-ansfold__head" aria-expanded="true"><svg width="16" height="16" class="tb-fold-chev" aria-hidden="true"><use href="#i-down" /></svg>
+                  <span class="tb-ansfold__title"><span class="tb-ansfold__meta"><span class="ou-text ou-text--body-xs ou-text--w-medium ou-text--tone-muted">#4</span><span class="ou-tag ou-tag--neutral ou-tag--s">Работа с документами в СЭД</span></span>
+                  <span class="ou-text ou-text--body-m ou-text--w-medium"><svg width="16" height="16" aria-hidden="true"><use href="#i-single" /></svg> Кто подписывает исходящее письмо?</span></span>
+                </button>
+                <div class="ou-stack ou-stack--row ou-stack--gap-1 ou-stack--ai-center"><span class="ou-text ou-text--body-s ou-text--w-medium">0/1</span><span class="wf-verdict" role="img" aria-label="Неверно" title="Неверно" style="color: var(--ou-error-600)"><svg width="20" height="20" aria-hidden="true"><use href="#i-bad" /></svg></span></div>
+              </div>
+              <hr class="ou-separator" />
+              <div class="wf-two"><div class="ou-stack ou-stack--gap-1"><span class="ou-text ou-text--body-xs ou-text--tone-muted">Ответ пользователя:</span><div class="ou-box ou-box--pad-4 ou-box--radius-l ou-box--surface-muted"><span class="ou-text ou-text--body-s ou-text--tone-error">Делопроизводитель</span></div></div><div class="ou-stack ou-stack--gap-1"><span class="ou-text ou-text--body-xs ou-text--tone-muted">Правильный ответ:</span><div class="ou-box ou-box--pad-4 ou-box--radius-l ou-box--surface-muted"><span class="ou-text ou-text--body-s">Руководитель подразделения</span></div></div></div>
+            </div></section>
+            <section class="ou-card ou-card--outlined"><div class="ou-card__body ou-stack ou-stack--gap-4">
+              <div class="ou-stack ou-stack--row ou-stack--jc-between ou-stack--ai-start ou-stack--gap-4">
+                <button type="button" class="tb-fold-trigger tb-ansfold__head" aria-expanded="false"><svg width="16" height="16" class="tb-fold-chev" aria-hidden="true"><use href="#i-right" /></svg>
+                  <span class="tb-ansfold__title"><span class="tb-ansfold__meta"><span class="ou-text ou-text--body-xs ou-text--w-medium ou-text--tone-muted">#5</span><span class="ou-tag ou-tag--neutral ou-tag--s">Работа с документами в СЭД</span></span>
+                  <span class="ou-text ou-text--body-m ou-text--w-medium"><svg width="16" height="16" aria-hidden="true"><use href="#i-scale" /></svg> Насколько вам удобно работать в СЭД?</span></span>
+                </button>
+                <div class="ou-stack ou-stack--row ou-stack--gap-1 ou-stack--ai-center"><span class="ou-tag ou-tag--neutral ou-tag--s">Измерение</span></div>
+              </div>
+            </div></section>
+          </div>
+          <footer class="ou-modal__foot"><button type="button" class="ou-btn ou-btn--secondary ou-btn--s"><span class="ou-btn__ico"><svg width="14" height="14" aria-hidden="true"><use href="#i-file" /></svg></span><span>Скачать детали</span></button></footer>
+        </div></div>
+    </div>
+    <div class="wf-state" data-state="notes"><div class="wf-notes">
+        <h2>1. Минус в круге</h2>
+        <dl class="wf-pre">
+          <dt>Задача экрана</dt><dd>Автор или методист разбирает прохождение одного участника и быстро находит ответы, где балл снят полностью или частично. Частичный балл отмечен минусом в круге на месте крестика.</dd>
+          <dt>Откуда пришёл</dt><dd>Аналитика теста, список прохождений, «Детали попытки», вкладка «Ответы».</dd>
+          <dt>Что делает здесь</dt><dd>Просматривает шапки карточек сверху вниз, разворачивает неполные ответы, сравнивает ответ с правильным или читает исход прогона сценария.</dd>
+          <dt>Куда дальше</dt><dd>«Воспроизвести прогон» у сценария, «Скачать детали» для файла, вкладка «Темы» или закрывает окно и возвращается к списку.</dd>
+          <dt>Основание</dt><dd>Согласовано 2026-12-26; PRD-10 (градуированный балл).</dd>
+        </dl>
+        <p>Заменяет тег «Частично» из эскиза analytics-attempt-details.html: справа у такого ответа оставалось пусто, а у сценария слово повторяло «Исход».</p>
+        <h2>Правила</h2>
+        <table>
+          <thead><tr><th>Элемент</th><th>Условие</th><th>Что видно</th></tr></thead>
+          <tbody>
+            <tr><td>Частичный ответ</td><td>ответ не полностью верный, балл больше нуля</td><td>минус в круге вместо крестика, подсказка «Частично»; то же правило, что в «Скачать детали»</td></tr>
+            <tr><td>Текст частичного ответа</td><td>то же</td><td>обычный цвет вместо красного: ответ не является ошибкой целиком</td></tr>
+            <tr><td>Правильный ответ</td><td>ответ верен не полностью</td><td>печатается, как сейчас</td></tr>
+            <tr><td>Значки «Верно» и «Неверно»</td><td>всегда</td><td>получают подсказку и имя для экранного диктора</td></tr>
+            <tr><td>Измерение</td><td>вопрос не оценивается</td><td>без изменений</td></tr>
+            <tr><td>Вкладка «Темы» и уровни</td><td>всегда</td><td>без изменений: там отметка означает «пройдено» или «не пройдено»</td></tr>
+          </tbody>
+        </table>
+        <h2>Соответствие дизайн-системе</h2>
+        <table>
+          <thead><tr><th>Элемент</th><th>Компонент</th><th>Токены</th></tr></thead>
+          <tbody>
+            <tr><td>Карточка ответа</td><td><code>Card</code>, <code>Cluster</code>, <code>Text</code>, <code>Box</code></td><td>без изменений</td></tr>
+            <tr><td>Минус в круге</td><td><code>CircleMinus</code> (lucide-react), 20px</td><td><code>--ou-warning-600</code></td></tr>
+          </tbody>
+        </table>
+    </div></div>
+    <script>
+      function showState(s) {
+        document.querySelectorAll('.wf-nav button[data-state], .wf-state').forEach(function (el) { el.classList.toggle('active', el.getAttribute('data-state') === s); });
+      }
+      document.querySelectorAll('.wf-nav button[data-state]').forEach(function (b) {
+        b.addEventListener('click', function () { var s = b.getAttribute('data-state'); history.replaceState(null, '', '?state=' + s); showState(s); });
+      });
+      function toggleTheme() { document.body.classList.toggle('ou--dark'); document.body.classList.toggle('ou--light'); }
+      document.getElementById('theme').addEventListener('click', toggleTheme);
+      var params = new URLSearchParams(location.search);
+      var initial = params.get('state');
+      showState(['icon', 'notes'].indexOf(initial) >= 0 ? initial : 'icon');
+      if (params.get('theme') === 'dark') toggleTheme();
+    </script>
+  </body>
+</html>
