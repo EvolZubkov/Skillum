@@ -21,7 +21,8 @@ describe("percent", () => {
   it("десятую печатает только в точном формате и только когда она есть", () => {
     expect(percent(65.84, { precise: true })).toBe(`65,8%`);
     expect(percent(70, { precise: true })).toBe(`70%`);
-    expect(percent(69.96, { precise: true })).toBe(`70%`);
+    expect(percent(69.96, { precise: true })).toBe(`69,9%`);
+    expect(percent(69.96)).toBe(`70%`);
   });
 });
 

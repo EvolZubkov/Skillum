@@ -34,8 +34,8 @@
   // layer leaves as null. ──
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]; }); }
   function fmtNum(n) { var v = TB.fmtNum(n); return v == null ? "—" : String(v); }
-  /** Процент попытки: одна десятая и запятая, неполный не печатается как 100. */
-  function percentText(n) { return TB.fmtNum(n) == null ? "—" : TB.numberText(n, 100); }
+  /** Процент попытки: одна десятая и запятая, вверх до целого не округляется. */
+  function percentText(n) { return TB.fmtNum(n) == null ? "—" : TB.percentText(n); }
   var trunc = TB.trunc, byteLen = TB.byteLen, fmtBytes = TB.fmtBytes;
 
   // Read the live package off the iframe window (same-origin).

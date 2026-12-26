@@ -30,13 +30,13 @@
   }
 
   /** A number for reading, see `numberText` of templateCore.js (the package joins it before this file). */
-  function numberText(n, whole) {
-    return root.TestBuilder._internal.numberText(n, whole);
+  function numberText(n) {
+    return root.TestBuilder._internal.numberText(n);
   }
 
   /** A percent for reading: the author's `decimals` when set, otherwise one decimal only if present. */
   function percentText(pct, decimals) {
-    return (decimals === null ? numberText(pct, 100) : pct.toFixed(decimals).replace(".", ",")) + "%";
+    return (decimals === null ? root.TestBuilder._internal.percentNumberText(pct) : pct.toFixed(decimals).replace(".", ",")) + "%";
   }
 
   // ─── core.textMetric ─────────────────────────────────────────────────────
@@ -44,9 +44,9 @@
   /**
    * Renders a numeric (or text) value with an optional label.
    * Options: { label?: string, suffix?: string, decimals?: number }
-   * `whole` is what the value is measured against, when the bound path has such a number.
+   * `shown` is the number at the bound path as the reader sees it.
    */
-  function textMetric(value, rendererOptions, whole) {
+  function textMetric(value, rendererOptions, shown) {
     var opts = rendererOptions || {};
     var label = opts.label ? _esc(String(opts.label)) : "";
     var suffix = opts.suffix ? _esc(String(opts.suffix)) : "";
@@ -58,7 +58,7 @@
         : decimals !== null
         ? _esc(Number(value).toFixed(decimals).replace(".", ","))
         : typeof value === "number"
-        ? _esc(numberText(value, whole))
+        ? _esc(shown === undefined ? numberText(value) : shown)
         : _esc(String(value));
 
     return (
@@ -282,7 +282,7 @@
         : fieldValue.path
         ? undefined
         : null;
-    var whole = tb && fieldValue.path ? tb.wholeOfPath(testData, fieldValue.path) : undefined;
+    var shown = tb && fieldValue.path && typeof value === "number" ? tb.displayNumber(value, fieldValue.path, testData) : undefined;
 
     var fn = builtins[rId];
     if (!fn) {
@@ -291,11 +291,11 @@
     }
 
     try {
-      // A registered plugin keeps its two-argument contract; only a value with a whole gets the third.
-      return whole === undefined ? fn(value, opts) : fn(value, opts, whole);
+      // A registered plugin keeps its two-argument contract; only the text metric prints the ready number.
+      return fn === textMetric ? fn(value, opts, shown) : fn(value, opts);
     } catch (e) {
       console.warn("[renderers] renderer " + rId + " threw:", e);
-      return builtins["core.textMetric"](value, opts, whole);
+      return builtins["core.textMetric"](value, opts, shown);
     }
   }
 

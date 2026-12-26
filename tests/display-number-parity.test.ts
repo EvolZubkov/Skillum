@@ -61,6 +61,9 @@ describe("a number of an attempt bound by a path", () => {
     ["result.scorePercent", { result: { scorePercent: 100 } }, "100"],
     ["sectionResult.scorePercent", { sectionResult: { scorePercent: 99.96 } }, "99,9"],
     ["state.priorResult.percent", { state: { priorResult: { percent: 99.96 } } }, "99,9"],
+    ["result.scorePercent", { result: { scorePercent: 69.96 } }, "69,9"],
+    ["result.earnedPoints", { result: { earnedPoints: 6.96, possiblePoints: 10 } }, "6,96"],
+    ["result.earnedPoints", { result: { earnedPoints: 99.96, possiblePoints: 100 } }, "99,96"],
     ["a.v", { a: { v: 99.96 } }, "100"],
   ])("%s of %j reads «%s»", (bound, context, text) => {
     expect(printed(context, bound)).toEqual([text, text, text, text]);

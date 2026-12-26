@@ -8,21 +8,28 @@
 (function () {
   // ── Formatters (data, not markup) ──
   function fmtNum(n) { return (typeof n === "number" && isFinite(n)) ? Math.round(n * 100) / 100 : null; }
+  /** Подняло ли округление число до целого, которого оно не набрало. */
+  function lifted(r, n) { return r === Math.floor(r) && n < r - 1e-9; }
   /**
-   * Округление до доли `1/scale`, при котором неполный балл не становится полным, а ненулевой — нулём:
-   * в этих случаях остаются сотые, а у максимума от 100 — десятая с округлением вниз (двойник roundPoints из shared/text/points).
+   * Балл от максимума `whole`, округлённый до доли `1/scale`: неполный не становится полным или следующим
+   * целым, а ненулевой — нулём, в этих случаях остаются сотые (двойник roundPoints из shared/text/points).
    */
   function roundOf(n, whole, scale) {
     var r = Math.round(n * scale) / scale, max = Number(whole);
-    if (whole === "" || whole === null || whole === undefined || !isFinite(max)) return r;
-    if (r === 0 && n > 1e-9) return Math.max(Math.round(n * 100) / 100, 0.01);
-    if (n > 0 && n < max - 1e-9 && r >= Math.round(max * scale) / scale) {
-      var parts = max >= 100 ? 10 : 100;
-      return Math.floor(n * parts + 1e-9) / parts;
-    }
-    return r;
+    if (whole === "" || whole === null || whole === undefined || !isFinite(max) || n <= 1e-9) return r;
+    if (r === 0) return Math.max(Math.round(n * 100) / 100, 0.01);
+    var full = n < max - 1e-9 && r >= Math.round(max * scale) / scale;
+    return full || lifted(r, n) ? Math.floor(n * 100 + 1e-9) / 100 : r;
   }
-  /** Баллы и проценты попытки для чтения: одна десятая и запятая, неполный балл от `whole` — см. roundOf. */
+  /** Процент до десятой: 69,96 — это 69,9, а не порог 70 (двойник roundPercent из shared/text/points). */
+  function roundPercent(v) {
+    var n = Number(v) || 0, r = Math.round(n * 10) / 10;
+    if (n <= 1e-9) return r;
+    if (r === 0) return Math.max(Math.round(n * 100) / 100, 0.01);
+    return lifted(r, n) ? Math.floor(n * 10 + 1e-9) / 10 : r;
+  }
+  function percentText(v) { return String(roundPercent(v)).replace(".", ","); }
+  /** Баллы попытки для чтения: одна десятая и запятая, неполный балл от `whole` — см. roundOf. */
   function numberText(v, whole) {
     var n = Number(v);
     if (v === "" || v === null || v === undefined || !isFinite(n)) return String(v);
@@ -546,7 +553,7 @@
         type: q.type, typeLabel: typeLabel(q.type),
         answerStr: humanAnswer(q, ans), answered: answered, status: status, verdict: verdict,
         measurement: measure,
-        ratio: measure ? 0 : round2(ratio, 1), ratioPct: measure ? 0 : roundOf(ratio * 100, 100, 10),
+        ratio: measure ? 0 : round2(ratio, 1), ratioPct: measure ? 0 : roundPercent(ratio * 100),
         score: (measure || !pr) ? null : pr.score, sMax: (measure || !pr) ? null : pr.sMax,
         priceNote: measure ? "цена: не начисляется — измерительный вопрос" : sim ? sim.summary : priceNote(pr),
         sim: sim,
@@ -714,7 +721,7 @@
     return { list: order.map(function (x) { return map[x]; }), next: i };
   }
   function describeScore(sc) {
-    var pct = (sc.scaled !== undefined && sc.scaled !== "") ? numberText(Number(sc.scaled) * 100, 100) + "%" : "";
+    var pct = (sc.scaled !== undefined && sc.scaled !== "") ? percentText(Number(sc.scaled) * 100) + "%" : "";
     return pairText(sc.raw, sc.max, " из ") + (pct ? " (" + pct + ")" : "");
   }
   function describeInteraction(it) {
@@ -756,11 +763,11 @@
     var pu = (prev && prev.attemptsUsed) || 0, cu = (cur && cur.attemptsUsed) || 0;
     if (cur && ca > pa) {
       var a = cur.attempts[ca - 1];
-      return { kind: "suspend", text: "💾 Результат попытки #" + a.attemptNumber + " сохранён: " + numberText(a.percent, 100) + "% — " + (a.passed ? "зачёт" : "незачёт"), sub: "suspend_data: " + sizeStr };
+      return { kind: "suspend", text: "💾 Результат попытки #" + a.attemptNumber + " сохранён: " + percentText(a.percent) + "% — " + (a.passed ? "зачёт" : "незачёт"), sub: "suspend_data: " + sizeStr };
     }
     var curLast = lastSummaryOf(cur), prevLast = lastSummaryOf(prev);
     if (curLast && (!prevLast || curLast.at !== prevLast.at)) {
-      return { kind: "suspend", text: "💾 Результат попытки #" + curLast.n + " сохранён: " + numberText(curLast.pc, 100) + "% — " + (curLast.ok ? "зачёт" : "незачёт"), sub: "suspend_data: " + sizeStr + budgetSuffix(value) };
+      return { kind: "suspend", text: "💾 Результат попытки #" + curLast.n + " сохранён: " + percentText(curLast.pc) + "% — " + (curLast.ok ? "зачёт" : "незачёт"), sub: "suspend_data: " + sizeStr + budgetSuffix(value) };
     }
     if (cur && cu > pu) return { kind: "suspend", text: "▶ Старт попытки " + cu + " зарегистрирован", sub: "suspend_data: " + sizeStr + budgetSuffix(value) };
     if (cur && cur.currentSession) {
@@ -1018,12 +1025,12 @@
       sectioned: flowMode !== "linear_flat",
       earnedPoints: round2(r.earnedPoints, r.possiblePoints), possiblePoints: round2(r.possiblePoints),
       correct: r.correct, totalQuestions: r.totalQuestions,
-      percent: roundOf(r.percent || 0, 100, 10), passed: !!r.passed,
+      percent: roundPercent(r.percent), passed: !!r.passed,
       rule: (pkg.TEST_DATA && pkg.TEST_DATA.overallPassRule) || null,
       sections: (r.topicResults || []).map(function (td) {
         return {
           topicName: td.topicName, earnedPoints: round2(td.earnedPoints, td.possiblePoints), possiblePoints: round2(td.possiblePoints),
-          percent: roundOf(td.percent || 0, 100, 10), passed: td.passed, correct: td.correct, total: td.total,
+          percent: roundPercent(td.percent), passed: td.passed, correct: td.correct, total: td.total,
           completed: !!topicDone[td.topicId],
           // PRD-24: the rule that ACTUALLY gated the topic. For a `by_variant` topic
           // that is the delivered variant's threshold — without it the methodologist
@@ -1366,7 +1373,7 @@
   }
 
   window.TBInspector = {
-    fmtNum: fmtNum, numberText: numberText, pairText: pairText, trunc: trunc, byteLen: byteLen, fmtBytes: fmtBytes,
+    fmtNum: fmtNum, numberText: numberText, percentText: percentText, pairText: pairText, trunc: trunc, byteLen: byteLen, fmtBytes: fmtBytes,
     buildScore: buildScore, buildDraw: buildDraw, questionLevel: questionLevel,
     // PRD-52: какой вопрос сейчас на экране — по нему панель подставляет место
     // комментария. Тот же резолвер, что рисует эталон, поэтому «место» и подсветка

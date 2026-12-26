@@ -18,7 +18,7 @@
  */
 
 import { thresholdPercentOf } from "@shared/breakdown/gate";
-import { checkPassRule, type ResolvedRule } from "@shared/scoring/pass-rule";
+import { checkPassRule, reachesThreshold, type ResolvedRule } from "@shared/scoring/pass-rule";
 
 import type { AnswerFact } from "./answers";
 
@@ -254,7 +254,7 @@ export function subtopicResults(
       earned,
       possible,
       percent,
-      passed: percent === null || threshold === null ? null : percent >= threshold,
+      passed: percent === null || threshold === null ? null : reachesThreshold(percent, threshold),
     });
   }
   return out;

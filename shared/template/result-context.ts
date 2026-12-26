@@ -31,7 +31,7 @@ import type { BreakdownEntry } from "../breakdown/types";
 import type { SimRunCard } from "../sim/run-card";
 import { resolveBlockOrder, DEFAULT_BLOCK_ORDER, type ResultsBlockKey } from "./results-order";
 import { labelsTree } from "./labels";
-import { formatPercent, formatPointsPair, pointsWord, roundPoints, roundPointsPair } from "../text/points";
+import { formatPercent, formatPointsPair, pointsWord, roundPercent, roundPointsPair } from "../text/points";
 import { buildMeasureView, type CtxMeasureView, type RenderKind } from "./measure-view";
 import { richTextToHtml, type RichTextFormat } from "./rich-text";
 import { barFillCss, type BarFillSetting } from "./bar-fill";
@@ -94,11 +94,6 @@ const BLOCK_FLAG: Record<ResultsBlockKey, keyof CtxResultBlock> = {
 /** Ring geometry from `layouts/results.html` (`<circle r="63">`). */
 const RING_RADIUS = 63;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
-
-/** A percent as it is shown: one decimal, but 99.96 stays below 100 ({@link roundPoints}). */
-function shownPercent(n: number): number {
-  return roundPoints(n, 100);
-}
 
 /** Per-topic feedback composition — the SAME shape for standard and adaptive. */
 export interface TopicFeedbackInput {
@@ -1009,9 +1004,9 @@ function breakdownRow(
     // ratio prints as «73.33333333333333». The bar keeps its own integer.
     earned,
     possible,
-    percent: shownPercent(value),
-    percentUnits: shownPercent(e.percentUnits),
-    percentPoints: shownPercent(e.percentPoints),
+    percent: roundPercent(value),
+    percentUnits: roundPercent(e.percentUnits),
+    percentPoints: roundPercent(e.percentPoints),
     barPercent: Math.round(value),
     showValue,
     valueLabel: showValue ? formatPercent(value) : "",
@@ -1112,7 +1107,7 @@ function topicView(
     topicName: t.topicName || "",
     correct: t.correct != null ? t.correct : 0,
     total: t.total,
-    percent: shownPercent(t.percent),
+    percent: roundPercent(t.percent),
     passClass: passed === true ? "is-pass" : passed === false ? "is-fail" : "",
     statusLabel: topicVerdictLabel(passed, labels),
     // Courses and events only. The topic's feedback TEXT is deliberately absent: it
@@ -1281,7 +1276,7 @@ export function buildResultContext(
   opts: ResultContextOptions = {},
 ): ResultRenderContext {
   const passed = !!input.passed;
-  const percent = shownPercent(input.percent);
+  const percent = roundPercent(input.percent);
   const [earnedPoints, possiblePoints] = roundPointsPair(input.earnedPoints, input.possiblePoints);
   // ONE source of truth for «is there a graded score to speak about» — it answers the
   // score summary (`auto`) and the feedback gate below, and it is the strict half of the
@@ -1568,7 +1563,7 @@ export function buildSectionResultContext(
   /** PRD-49: resolved interface labels as a nested tree (`labels.section.eyebrow`). */
   labels?: Record<string, unknown>;
 } {
-  const percent = shownPercent(input.percent);
+  const percent = roundPercent(input.percent);
   const hasVerdict = input.passed === true || input.passed === false;
   const sectionResult: CtxSectionResult = {
     topicName: input.topicName || "",

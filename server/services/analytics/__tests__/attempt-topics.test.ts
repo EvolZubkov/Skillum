@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { AnswerFact } from "../answers";
-import { lmsAttemptTopics, webAttemptTopics, type LmsTopicInput } from "../attempt-topics";
+import { lmsAttemptTopics, subtopicResults, webAttemptTopics, type LmsTopicInput } from "../attempt-topics";
 
 /** Ответ LMS с исходом и, при необходимости, баллами пакета. */
 function fact(questionId: string, result: AnswerFact["result"], points?: [number, number]): AnswerFact {
@@ -106,6 +106,14 @@ describe("lmsAttemptTopics", () => {
   it("повторный ответ на задание заменяет прежний, а не удваивает цену", () => {
     const out = lmsAttemptTopics(input({ facts: [fact("q1", "incorrect"), fact("q1", "correct")] }));
     expect(out.get("A")).toEqual({ earned: 2, possible: 2, percent: 100, passed: true });
+  });
+
+  it("ровно набранный порог взят и темой, и подтемой: 29 из 50 — это 58 %", () => {
+    const rule = { type: "percent", value: 58 } as const;
+    const out = lmsAttemptTopics(input({ facts: [fact("q1", "incorrect", [29, 50])], ruleOf: () => rule }));
+    expect(out.get("A")?.passed).toBe(true);
+    const lines = [{ questionId: "q1", earned: 29, possible: 50 }] as unknown as Parameters<typeof subtopicResults>[0];
+    expect(subtopicResults(lines, () => ["Право"], rule, 50).get("Право")?.passed).toBe(true);
   });
 
   it("задание без темы пропускается", () => {

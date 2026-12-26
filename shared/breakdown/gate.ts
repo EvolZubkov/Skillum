@@ -12,7 +12,7 @@
  * экран итогов, отчёт и SCORM-пакет судят подтему ОДНИМ кодом.
  */
 import type { BreakdownEntry } from "./types";
-import type { ResolvedRule } from "../scoring/pass-rule";
+import { reachesThreshold, type ResolvedRule } from "../scoring/pass-rule";
 
 /**
  * Порог области в процентах, или `null`, когда порога нет.
@@ -61,7 +61,7 @@ export function applyBreakdownGate(
       entry.thresholdPercent = null;
       continue;
     }
-    const passed = entry.percentPoints >= threshold;
+    const passed = reachesThreshold(entry.percentPoints, threshold);
     entry.passed = passed;
     entry.thresholdPercent = threshold;
     if (!passed) anyFailed = true;

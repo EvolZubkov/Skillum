@@ -327,27 +327,38 @@
   }
 
   /**
-   * A number for reading: one decimal and a decimal comma; with its whole given, a partial score keeps
-   * hundredths where a tenth would show it as full or as zero, and a percent near 100 is rounded down
-   * (twin of shared/text/points).
+   * A number for reading: points with one decimal and a decimal comma. With its maximum given, a score keeps
+   * hundredths where a tenth would show it as full, as the next whole number or as zero (twin of
+   * roundPoints in shared/text/points).
    */
   function numberText(n, whole) {
     var v = Number(n) || 0;
     var r = Math.round(v * 10) / 10;
-    if (typeof whole === "number" && isFinite(whole)) {
-      if (r === 0 && v > 1e-9) r = Math.max(Math.round(v * 100) / 100, 0.01);
-      else if (v > 0 && v < whole - 1e-9 && r >= Math.round(whole * 10) / 10) {
-        var parts = whole >= 100 ? 10 : 100;
-        r = Math.floor(v * parts + 1e-9) / parts;
-      }
+    if (typeof whole === "number" && isFinite(whole) && v > 1e-9) {
+      if (r === 0) r = Math.max(Math.round(v * 100) / 100, 0.01);
+      else if ((v < whole - 1e-9 && r >= Math.round(whole * 10) / 10) || liftedToInteger(r, v)) r = Math.floor(v * 100 + 1e-9) / 100;
     }
     return String(r).replace(".", ",");
   }
 
-  /** What a context path is measured against (twin of shared/template/display-number). */
-  function wholeOfPath(data, path) {
-    if (path === "result.scorePercent" || path === "sectionResult.scorePercent" || path === "state.priorResult.percent") return 100;
-    return path === "result.earnedPoints" ? resolvePath(data, "result.possiblePoints") : undefined;
+  /** A percent for reading, without the sign: 69.96 is «69,9», not «70» (twin of roundPercent). */
+  function percentNumberText(n) {
+    var v = Number(n) || 0;
+    var r = Math.round(v * 10) / 10;
+    if (r === 0 && v > 1e-9) r = Math.max(Math.round(v * 100) / 100, 0.01);
+    else if (v > 0 && liftedToInteger(r, v)) r = Math.floor(v * 10 + 1e-9) / 10;
+    return String(r).replace(".", ",");
+  }
+
+  /** Did rounding lift the number to a whole one it has not reached? */
+  function liftedToInteger(r, v) {
+    return r === Math.floor(r) && v < r - 1e-9;
+  }
+
+  /** The number at a context path as the reader sees it (twin of shared/template/display-number). */
+  function displayNumber(value, path, data) {
+    if (path === "result.scorePercent" || path === "sectionResult.scorePercent" || path === "state.priorResult.percent") return percentNumberText(value);
+    return numberText(value, path === "result.earnedPoints" ? resolvePath(data, "result.possiblePoints") : undefined);
   }
 
   function renderPathOnlyDsl(root, data) {
@@ -360,7 +371,7 @@
         value === null || value === undefined
           ? ""
           : typeof value === "number" && isFinite(value)
-            ? numberText(value, wholeOfPath(data, path))
+            ? displayNumber(value, path, data)
             : String(value);
     });
   }
@@ -514,7 +525,8 @@
       fillPlaceholders: fillPlaceholders,
       renderPathOnlyDsl: renderPathOnlyDsl,
       numberText: numberText,
-      wholeOfPath: wholeOfPath,
+      percentNumberText: percentNumberText,
+      displayNumber: displayNumber,
       fillControlledSlots: fillControlledSlots,
       startAutoAdvance: startAutoAdvance,
       cancelAutoAdvance: cancelAutoAdvance

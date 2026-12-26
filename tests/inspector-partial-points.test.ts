@@ -7,10 +7,11 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { formatPointsPair, formatPointsValue } from "@shared/text/points";
+import { formatPercentValue, formatPointsPair, formatPointsValue } from "@shared/text/points";
 
 interface Inspector {
   numberText(value: unknown, whole?: unknown): string;
+  percentText(value: unknown): string;
   pairText(earned: unknown, possible: unknown, separator: string): string;
   humanizeTraffic(traffic: { fn: string; key: string; value: string }[]): { text: string }[];
 }
@@ -24,10 +25,14 @@ const set = (key: string, value: string) => ({ fn: "SetValue", key, value });
 describe("a partial score in the debug player", () => {
   it.each([
     [0.95, 1], [0.8636, 1], [0.996, 1], [0.04, 1], [0.001, 1], [1, 1], [0, 1], [2.51, 2.54], [1.5, 2.54],
-    [1 - 1e-12, 1], [0, 0], [99.96, 100],
+    [1 - 1e-12, 1], [0, 0], [99.96, 100], [6.96, 10], [7.04, 10],
   ])("%s of %s reads as the shared formatter writes it", (earned, possible) => {
     expect(TB.numberText(earned, possible)).toBe(formatPointsValue(earned, possible));
     expect(TB.pairText(earned, possible, " / ")).toBe(formatPointsPair(earned, possible).join(" / "));
+  });
+
+  it.each([69.96, 70.04, 66.67, 99.96, 100, 0.04, 0, (29 / 50) * 100])("%s percent reads as the shared formatter writes it", (n) => {
+    expect(TB.percentText(n)).toBe(formatPercentValue(n));
   });
 
   it("a value without a whole keeps plain tenths, an absent one stays as it was", () => {

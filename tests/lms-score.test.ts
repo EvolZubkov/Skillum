@@ -12,6 +12,7 @@
  * These tests hold the root score to the same rule.
  */
 import { describe, it, expect } from "vitest";
+import { checkPassRule } from "@shared/scoring/pass-rule";
 import { lmsScoreFor, lmsThresholdFor } from "@shared/scoring/lms-score";
 
 describe("lmsScoreFor", () => {
@@ -67,6 +68,18 @@ describe("lmsScoreFor — the verdict carried through the points", () => {
   it("failed at or above the threshold: one point under it", () => {
     expect(lmsScoreFor({ ...graded, percent: 90, passed: false, lmsThreshold: 80 })).toEqual({ raw: 79, max: 100 });
     expect(lmsScoreFor({ ...graded, percent: 80, passed: false, lmsThreshold: 80 })).toEqual({ raw: 79, max: 100 });
+  });
+
+  it("a score exactly at the threshold passes and is reported as it is, whatever the arithmetic lost", () => {
+    for (const [earned, possible, threshold] of [[29, 50, 58], [29, 100, 29], [57, 100, 57], [58, 100, 58]]) {
+      const percent = (earned / possible) * 100;
+      const passed = checkPassRule({ type: "percent", value: threshold }, percent, earned);
+      expect(passed).toBe(true);
+      expect(lmsScoreFor({ possiblePoints: possible, percent, passed, lmsThreshold: threshold })).toEqual({ raw: threshold, max: 100 });
+    }
+    expect(checkPassRule({ type: "percent", value: 70 }, 69.96, 0)).toBe(false);
+    expect(checkPassRule({ type: "count", value: 0.3 }, 0, 0.7 - 0.4)).toBe(true);
+    expect(checkPassRule({ type: "count", value: 7 }, 0, 6.96)).toBe(false);
   });
 
   it("passed below the threshold: exactly the threshold", () => {

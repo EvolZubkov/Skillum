@@ -122,14 +122,28 @@ export function resolveTopicRule(
   return null;
 }
 
+/** A shortfall below this is a floating point error: 29 of 50 is 57.99999999999999 %, not less than 58. */
+const EPSILON = 1e-9;
+
+/**
+ * Is a threshold reached? The ONE comparison of a score with a threshold, shared by the test, its topics
+ * and its subtopics on both hosts: a score exactly at the threshold passes whatever the arithmetic lost.
+ *
+ * @param value the percent or the points scored
+ * @param threshold the threshold in the same unit
+ */
+export function reachesThreshold(value: number, threshold: number): boolean {
+  return value >= threshold - EPSILON;
+}
+
 /**
  * Evaluate a resolved rule. A `null` rule passes (no gate). `percent` → the
  * points-based percent ≥ value; `count` → Σ earned points ≥ value (PRD-10 FR-10).
  */
 export function checkPassRule(rule: ResolvedRule | null, percent: number, earnedScore: number): boolean {
   if (!rule) return true;
-  if (rule.type === "percent") return percent >= rule.value;
-  return earnedScore >= rule.value;
+  if (rule.type === "percent") return reachesThreshold(percent, rule.value);
+  return reachesThreshold(earnedScore, rule.value);
 }
 
 /** Round to one decimal — points show at most one fractional digit. */

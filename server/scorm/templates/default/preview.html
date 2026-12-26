@@ -14586,27 +14586,38 @@ a.tb-rec:hover .tb-rec__ico { color: var(--ou-accent-default); }
   }
 
   /**
-   * A number for reading: one decimal and a decimal comma; with its whole given, a partial score keeps
-   * hundredths where a tenth would show it as full or as zero, and a percent near 100 is rounded down
-   * (twin of shared/text/points).
+   * A number for reading: points with one decimal and a decimal comma. With its maximum given, a score keeps
+   * hundredths where a tenth would show it as full, as the next whole number or as zero (twin of
+   * roundPoints in shared/text/points).
    */
   function numberText(n, whole) {
     var v = Number(n) || 0;
     var r = Math.round(v * 10) / 10;
-    if (typeof whole === "number" && isFinite(whole)) {
-      if (r === 0 && v > 1e-9) r = Math.max(Math.round(v * 100) / 100, 0.01);
-      else if (v > 0 && v < whole - 1e-9 && r >= Math.round(whole * 10) / 10) {
-        var parts = whole >= 100 ? 10 : 100;
-        r = Math.floor(v * parts + 1e-9) / parts;
-      }
+    if (typeof whole === "number" && isFinite(whole) && v > 1e-9) {
+      if (r === 0) r = Math.max(Math.round(v * 100) / 100, 0.01);
+      else if ((v < whole - 1e-9 && r >= Math.round(whole * 10) / 10) || liftedToInteger(r, v)) r = Math.floor(v * 100 + 1e-9) / 100;
     }
     return String(r).replace(".", ",");
   }
 
-  /** What a context path is measured against (twin of shared/template/display-number). */
-  function wholeOfPath(data, path) {
-    if (path === "result.scorePercent" || path === "sectionResult.scorePercent" || path === "state.priorResult.percent") return 100;
-    return path === "result.earnedPoints" ? resolvePath(data, "result.possiblePoints") : undefined;
+  /** A percent for reading, without the sign: 69.96 is «69,9», not «70» (twin of roundPercent). */
+  function percentNumberText(n) {
+    var v = Number(n) || 0;
+    var r = Math.round(v * 10) / 10;
+    if (r === 0 && v > 1e-9) r = Math.max(Math.round(v * 100) / 100, 0.01);
+    else if (v > 0 && liftedToInteger(r, v)) r = Math.floor(v * 10 + 1e-9) / 10;
+    return String(r).replace(".", ",");
+  }
+
+  /** Did rounding lift the number to a whole one it has not reached? */
+  function liftedToInteger(r, v) {
+    return r === Math.floor(r) && v < r - 1e-9;
+  }
+
+  /** The number at a context path as the reader sees it (twin of shared/template/display-number). */
+  function displayNumber(value, path, data) {
+    if (path === "result.scorePercent" || path === "sectionResult.scorePercent" || path === "state.priorResult.percent") return percentNumberText(value);
+    return numberText(value, path === "result.earnedPoints" ? resolvePath(data, "result.possiblePoints") : undefined);
   }
 
   function renderPathOnlyDsl(root, data) {
@@ -14619,7 +14630,7 @@ a.tb-rec:hover .tb-rec__ico { color: var(--ou-accent-default); }
         value === null || value === undefined
           ? ""
           : typeof value === "number" && isFinite(value)
-            ? numberText(value, wholeOfPath(data, path))
+            ? displayNumber(value, path, data)
             : String(value);
     });
   }
@@ -14773,7 +14784,8 @@ a.tb-rec:hover .tb-rec__ico { color: var(--ou-accent-default); }
       fillPlaceholders: fillPlaceholders,
       renderPathOnlyDsl: renderPathOnlyDsl,
       numberText: numberText,
-      wholeOfPath: wholeOfPath,
+      percentNumberText: percentNumberText,
+      displayNumber: displayNumber,
       fillControlledSlots: fillControlledSlots,
       startAutoAdvance: startAutoAdvance,
       cancelAutoAdvance: cancelAutoAdvance
@@ -14815,13 +14827,13 @@ a.tb-rec:hover .tb-rec__ico { color: var(--ou-accent-default); }
   }
 
   /** A number for reading, see `numberText` of templateCore.js (the package joins it before this file). */
-  function numberText(n, whole) {
-    return root.TestBuilder._internal.numberText(n, whole);
+  function numberText(n) {
+    return root.TestBuilder._internal.numberText(n);
   }
 
   /** A percent for reading: the author's `decimals` when set, otherwise one decimal only if present. */
   function percentText(pct, decimals) {
-    return (decimals === null ? numberText(pct, 100) : pct.toFixed(decimals).replace(".", ",")) + "%";
+    return (decimals === null ? root.TestBuilder._internal.percentNumberText(pct) : pct.toFixed(decimals).replace(".", ",")) + "%";
   }
 
   // ─── core.textMetric ─────────────────────────────────────────────────────
@@ -14829,9 +14841,9 @@ a.tb-rec:hover .tb-rec__ico { color: var(--ou-accent-default); }
   /**
    * Renders a numeric (or text) value with an optional label.
    * Options: { label?: string, suffix?: string, decimals?: number }
-   * `whole` is what the value is measured against, when the bound path has such a number.
+   * `shown` is the number at the bound path as the reader sees it.
    */
-  function textMetric(value, rendererOptions, whole) {
+  function textMetric(value, rendererOptions, shown) {
     var opts = rendererOptions || {};
     var label = opts.label ? _esc(String(opts.label)) : "";
     var suffix = opts.suffix ? _esc(String(opts.suffix)) : "";
@@ -14843,7 +14855,7 @@ a.tb-rec:hover .tb-rec__ico { color: var(--ou-accent-default); }
         : decimals !== null
         ? _esc(Number(value).toFixed(decimals).replace(".", ","))
         : typeof value === "number"
-        ? _esc(numberText(value, whole))
+        ? _esc(shown === undefined ? numberText(value) : shown)
         : _esc(String(value));
 
     return (
@@ -15067,7 +15079,7 @@ a.tb-rec:hover .tb-rec__ico { color: var(--ou-accent-default); }
         : fieldValue.path
         ? undefined
         : null;
-    var whole = tb && fieldValue.path ? tb.wholeOfPath(testData, fieldValue.path) : undefined;
+    var shown = tb && fieldValue.path && typeof value === "number" ? tb.displayNumber(value, fieldValue.path, testData) : undefined;
 
     var fn = builtins[rId];
     if (!fn) {
@@ -15076,11 +15088,11 @@ a.tb-rec:hover .tb-rec__ico { color: var(--ou-accent-default); }
     }
 
     try {
-      // A registered plugin keeps its two-argument contract; only a value with a whole gets the third.
-      return whole === undefined ? fn(value, opts) : fn(value, opts, whole);
+      // A registered plugin keeps its two-argument contract; only the text metric prints the ready number.
+      return fn === textMetric ? fn(value, opts, shown) : fn(value, opts);
     } catch (e) {
       console.warn("[renderers] renderer " + rId + " threw:", e);
-      return builtins["core.textMetric"](value, opts, whole);
+      return builtins["core.textMetric"](value, opts, shown);
     }
   }
 
@@ -17306,20 +17318,26 @@ ${MASK}b${blocks.length - 1}${MASK}
 
   // shared/text/points.ts
   var EPSILON = 1e-9;
-  var FULL_PERCENT = 100;
+  function liftedToInteger(short, value) {
+    return Number.isInteger(short) && value < short - EPSILON;
+  }
   function round1(n) {
     return Math.round((Number(n) || 0) * 10) / 10;
   }
   function roundPoints(n, whole) {
     const value = Number(n) || 0;
     const short = round1(value);
-    if (typeof whole !== "number" || !Number.isFinite(whole)) return short;
-    if (short === 0 && value > EPSILON) return Math.max(Math.round(value * 100) / 100, 0.01);
-    if (value > 0 && value < whole - EPSILON && short >= round1(whole)) {
-      const parts = whole >= FULL_PERCENT ? 10 : 100;
-      return Math.floor(value * parts + EPSILON) / parts;
-    }
-    return short;
+    if (typeof whole !== "number" || !Number.isFinite(whole) || value <= EPSILON) return short;
+    if (short === 0) return Math.max(Math.round(value * 100) / 100, 0.01);
+    const lookedFull = value < whole - EPSILON && short >= round1(whole);
+    return lookedFull || liftedToInteger(short, value) ? Math.floor(value * 100 + EPSILON) / 100 : short;
+  }
+  function roundPercent(n) {
+    const value = Number(n) || 0;
+    const short = round1(value);
+    if (value <= EPSILON) return short;
+    if (short === 0) return Math.max(Math.round(value * 100) / 100, 0.01);
+    return liftedToInteger(short, value) ? Math.floor(value * 10 + EPSILON) / 10 : short;
   }
   function withComma(n) {
     return String(n).replace(".", ",");
@@ -17348,8 +17366,11 @@ ${MASK}b${blocks.length - 1}${MASK}
     if (d > 1 && d < 5) return "\u0431\u0430\u043B\u043B\u0430";
     return "\u0431\u0430\u043B\u043B\u043E\u0432";
   }
+  function formatPercentValue(n) {
+    return withComma(roundPercent(n));
+  }
   function formatPercent(n) {
-    return `${formatPointsValue(n, FULL_PERCENT)}%`;
+    return `${formatPercentValue(n)}%`;
   }
 
   // shared/template/display-number.ts
@@ -17358,14 +17379,10 @@ ${MASK}b${blocks.length - 1}${MASK}
     "sectionResult.scorePercent",
     "state.priorResult.percent"
   ];
-  function wholeOfPath(path, resolve2) {
-    if (PERCENT_PATHS.includes(path)) return 100;
-    if (path !== "result.earnedPoints") return void 0;
-    const possible2 = resolve2("result.possiblePoints");
-    return typeof possible2 === "number" ? possible2 : void 0;
-  }
   function displayNumber(value, path, resolve2) {
-    return formatPointsValue(value, wholeOfPath(path, resolve2));
+    if (PERCENT_PATHS.includes(path)) return formatPercentValue(value);
+    const possible2 = path === "result.earnedPoints" ? resolve2("result.possiblePoints") : void 0;
+    return formatPointsValue(value, typeof possible2 === "number" ? possible2 : void 0);
   }
 
   // shared/template/renderers.ts
@@ -17387,12 +17404,12 @@ ${MASK}b${blocks.length - 1}${MASK}
     }
     return cur;
   }
-  function textMetric(value, rendererOptions, whole) {
+  function textMetric(value, rendererOptions, shown) {
     const opts = rendererOptions || {};
     const label = opts.label ? esc(String(opts.label)) : "";
     const suffix = opts.suffix ? esc(String(opts.suffix)) : "";
     const decimals = opts.decimals !== void 0 ? Number(opts.decimals) : null;
-    const display = value === null || value === void 0 ? "\u2014" : decimals !== null ? esc(Number(value).toFixed(decimals).replace(".", ",")) : typeof value === "number" ? esc(formatPointsValue(value, whole)) : esc(String(value));
+    const display = value === null || value === void 0 ? "\u2014" : decimals !== null ? esc(Number(value).toFixed(decimals).replace(".", ",")) : typeof value === "number" ? esc(shown != null ? shown : formatPointsValue(value)) : esc(String(value));
     return '<div class="renderer renderer--text-metric">' + (label ? '<div class="renderer__label">' + label + "</div>" : "") + '<div class="renderer__value">' + display + (suffix ? '<span class="renderer__suffix">&thinsp;' + suffix + "</span>" : "") + "</div></div>";
   }
   function badge(value, rendererOptions) {
@@ -17464,12 +17481,12 @@ ${MASK}b${blocks.length - 1}${MASK}
       return builtins["core.textMetric"](null, opts);
     }
     const value = fieldValue.path ? resolvePath2(context, fieldValue.path) : null;
-    const whole = fieldValue.path ? wholeOfPath(fieldValue.path, (path) => resolvePath2(context, path)) : void 0;
+    const shown = fieldValue.path && typeof value === "number" ? displayNumber(value, fieldValue.path, (path) => resolvePath2(context, path)) : void 0;
     const fn = builtins[rId] || builtins["core.textMetric"];
     try {
-      return fn(value, opts, whole);
+      return fn(value, opts, shown);
     } catch (e) {
-      return builtins["core.textMetric"](value, opts, whole);
+      return builtins["core.textMetric"](value, opts, shown);
     }
   }
 
@@ -19499,10 +19516,14 @@ ${MASK}b${blocks.length - 1}${MASK}
     if (typeof r.value === "number") return { type: "count", value: r.value };
     return null;
   }
+  var EPSILON2 = 1e-9;
+  function reachesThreshold(value, threshold) {
+    return value >= threshold - EPSILON2;
+  }
   function checkPassRule(rule, percent4, earnedScore) {
     if (!rule) return true;
-    if (rule.type === "percent") return percent4 >= rule.value;
-    return earnedScore >= rule.value;
+    if (rule.type === "percent") return reachesThreshold(percent4, rule.value);
+    return reachesThreshold(earnedScore, rule.value);
   }
   function round16(n) {
     return Math.round((Number(n) || 0) * 10) / 10;
@@ -19660,9 +19681,6 @@ ${MASK}b${blocks.length - 1}${MASK}
   };
   var RING_RADIUS = 63;
   var RING_CIRCUMFERENCE2 = 2 * Math.PI * RING_RADIUS;
-  function shownPercent(n) {
-    return roundPoints(n, 100);
-  }
   function buildTopicRecommendationsView(t) {
     var _a, _b;
     const courses = ((_a = t.recommendedCourses) != null ? _a : []).map((l) => ({ title: l.title, ...l.url ? { url: l.url } : {} }));
@@ -19860,9 +19878,9 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
       // ratio prints as «73.33333333333333». The bar keeps its own integer.
       earned,
       possible: possible2,
-      percent: shownPercent(value),
-      percentUnits: shownPercent(e.percentUnits),
-      percentPoints: shownPercent(e.percentPoints),
+      percent: roundPercent(value),
+      percentUnits: roundPercent(e.percentUnits),
+      percentPoints: roundPercent(e.percentPoints),
       barPercent: Math.round(value),
       showValue,
       valueLabel: showValue ? formatPercent(value) : "",
@@ -19908,7 +19926,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
       topicName: t.topicName || "",
       correct: t.correct != null ? t.correct : 0,
       total: t.total,
-      percent: shownPercent(t.percent),
+      percent: roundPercent(t.percent),
       passClass: passed === true ? "is-pass" : passed === false ? "is-fail" : "",
       statusLabel: topicVerdictLabel(passed, labels),
       // Courses and events only. The topic's feedback TEXT is deliberately absent: it
@@ -19975,7 +19993,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
   function buildResultContext(input, title, opts = {}) {
     var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l;
     const passed = !!input.passed;
-    const percent4 = shownPercent(input.percent);
+    const percent4 = roundPercent(input.percent);
     const [earnedPoints, possiblePoints] = roundPointsPair(input.earnedPoints, input.possiblePoints);
     const thresholdDeclared = (_b = opts.hasPassThreshold) != null ? _b : (_a = opts.measures) == null ? void 0 : _a.hasPassThreshold;
     const hasGradedScore2 = hasGradedScore(thresholdDeclared, input.possiblePoints);
@@ -20074,7 +20092,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
     };
   }
   function buildSectionResultContext(input, opts = {}) {
-    const percent4 = shownPercent(input.percent);
+    const percent4 = roundPercent(input.percent);
     const hasVerdict = input.passed === true || input.passed === false;
     const sectionResult = {
       topicName: input.topicName || "",
@@ -24467,7 +24485,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
         entry.thresholdPercent = null;
         continue;
       }
-      const passed = entry.percentPoints >= threshold;
+      const passed = reachesThreshold(entry.percentPoints, threshold);
       entry.passed = passed;
       entry.thresholdPercent = threshold;
       if (!passed) anyFailed = true;
@@ -24855,7 +24873,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
     if (input.priorResult) {
       const p = input.priorResult;
       state.priorResult = {
-        percent: roundPoints(p.percent, 100),
+        percent: roundPercent(p.percent),
         verdictLabel: p.passed === null ? "" : p.passed ? "\u043F\u0440\u043E\u0439\u0434\u0435\u043D\u043E" : "\u043D\u0435 \u043F\u0440\u043E\u0439\u0434\u0435\u043D\u043E",
         verdictClass: p.passed === false ? "prior-fail" : "",
         attemptsLabel: p.attemptNumber != null && p.maxAttempts != null ? "\u043F\u043E\u043F\u044B\u0442\u043A\u0430 " + p.attemptNumber + " \u0438\u0437 " + p.maxAttempts : ""
@@ -27840,7 +27858,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     const scale = low ? min : high ? max : fit;
     return { deviceId: variant.id, fit, scale, fits: !low && !high, scroll: low };
   }
-  var EPSILON2 = 1e-9;
+  var EPSILON3 = 1e-9;
   function narrowScreen(scenario, areaWidth) {
     if (!(areaWidth > 0)) return null;
     const devices = scenario.variants.filter((v) => v.type === "desktop");
@@ -27851,7 +27869,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       if (min === null) return null;
       need = Math.min(need, v.screen.w * min);
     }
-    return areaWidth + EPSILON2 >= need ? null : { need: Math.ceil(need - EPSILON2) };
+    return areaWidth + EPSILON3 >= need ? null : { need: Math.ceil(need - EPSILON3) };
   }
   function chooseDevice(scenario, area) {
     const devices = scenario.variants.filter((v) => v.type === "desktop");

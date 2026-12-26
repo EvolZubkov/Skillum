@@ -8,6 +8,7 @@
  * строки. Теперь процент пишется везде одинаково: целое число, неразрывный пробел, знак.
  * Десятая — только там, где она несёт смысл (порог и интервал ошибки), и с запятой.
  */
+import { formatPercentValue } from "@shared/text/points";
 
 /** Неразрывный пробел: «62» и «%» не должны расходиться по строкам. */
 export const NBSP = " ";
@@ -16,7 +17,8 @@ export const NBSP = " ";
 export interface PercentOptions {
   /**
    * Десятая доля, когда она есть: «70 %», «65,8 %». Для величин, где разница в десятых что-то
-   * значит, — порог прохождения и его интервал. Умолчание — целые.
+   * значит, — порог прохождения и его интервал. До целого десятая не поднимается: 69,96 — «69,9 %»,
+   * иначе недобравший стоял бы рядом с порогом 70 как набравший. Умолчание — целые.
    */
   precise?: boolean;
 }
@@ -32,8 +34,7 @@ export interface PercentOptions {
  */
 export function percentNumber(value: number, options: PercentOptions = {}): string {
   if (!options.precise) return String(Math.round(value));
-  const rounded = Math.round(value * 10) / 10;
-  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1).replace(".", ",");
+  return formatPercentValue(value);
 }
 
 /**

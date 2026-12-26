@@ -48,7 +48,7 @@ import {
   ATTEMPT_PICK_OPTION_LABEL,
   DEFAULT_ATTEMPT_PICK,
 } from "@shared/analytics/attempt-pick";
-import { formatPercent, roundPoints, roundPointsPair } from "@shared/text/points";
+import { formatPercent, roundPercent, roundPoints, roundPointsPair } from "@shared/text/points";
 import { loadScoringConfig } from "../../services/scoring-config";
 import {
   computeAnswerContributions,
@@ -203,9 +203,9 @@ function topicVerdictTitle(passed: boolean | null): string {
   return NOT_APPLICABLE;
 }
 
-/** Percent of one passage: «86.4», as before; 99.96 is «99.9», not «100.0», and 0.04 is «0.04». */
+/** Percent of one passage: «86.4», as before; 69.96 is «69.9», not «70.0», and 0.04 is «0.04». */
 function passagePercent(percent: number): string {
-  const shown = roundPoints(percent, 100);
+  const shown = roundPercent(percent);
   const short = shown.toFixed(1);
   return Number(short) === shown ? short : shown.toFixed(2);
 }
@@ -217,7 +217,7 @@ function passagePercent(percent: number): string {
  */
 function topicCells(result: AttemptTopicResult | undefined): unknown[] {
   if (!result || result.percent === null) return [NOT_APPLICABLE, NOT_APPLICABLE, NOT_APPLICABLE];
-  return [roundPoints(result.earned, result.possible), roundPoints(result.percent, 100), topicVerdictTitle(result.passed)];
+  return [roundPoints(result.earned, result.possible), roundPercent(result.percent), topicVerdictTitle(result.passed)];
 }
 
 /** Result of one answer in words; a partially credited answer is not «Неверно». */
@@ -511,7 +511,7 @@ router.post("/export/excel", requirePermission("analytics.export"), async (req: 
             o.participant,
             data.topicNameById.get(topicId) ?? result.topicName ?? "—",
             ...roundPointsPair(result.earned, result.possible),
-            roundPoints(result.percent, 100),
+            roundPercent(result.percent),
             topicVerdictTitle(result.passed),
           ]);
         }

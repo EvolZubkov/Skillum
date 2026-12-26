@@ -5,7 +5,7 @@
  * and the agreeing form of «балл».
  */
 import { describe, it, expect } from "vitest";
-import { formatPointsValue, pointsWord, formatPoints, formatPointsOf, formatPercent, formatPercentDelta, formatPointsPair, roundPoints } from "./points";
+import { formatPointsValue, pointsWord, formatPoints, formatPointsOf, formatPercent, formatPercentDelta, formatPointsPair, roundPoints, roundPercent } from "./points";
 
 describe("formatPointsValue", () => {
   it("округляет до десятых и ставит запятую", () => {
@@ -58,7 +58,8 @@ describe("formatPoints / formatPointsOf", () => {
 describe("formatPercent / formatPercentDelta", () => {
   it("десятая — только когда она есть, запятая, знак без пробела", () => {
     expect(formatPercent(83.65666)).toBe("83,7%");
-    expect(formatPercent(83.96)).toBe("84%");
+    expect(formatPercent(83.94)).toBe("83,9%");
+    expect(formatPercent(84.04)).toBe("84%");
     expect(formatPercent(70)).toBe("70%");
     expect(formatPercent(0)).toBe("0%");
   });
@@ -112,6 +113,21 @@ describe("a partial score is never printed as the full one", () => {
     expect(roundPoints(0.8636, 1)).toBe(0.9);
     // Rounding twice, in the context and then on printing, gives the same number.
     for (const n of [0.95, 0.996, 0.04, 0.001, 0.8636]) expect(roundPoints(roundPoints(n, 1), 1)).toBe(roundPoints(n, 1));
+  });
+
+  it.each([
+    [69.96, "69,9%"], [69.94, "69,9%"], [70.04, "70%"], [66.67, "66,7%"], [45.97, "45,9%"],
+    [(29 / 50) * 100, "58%"], [0.97, "0,9%"], [57.999, "57,9%"],
+  ])("a percent of %s is not lifted to a whole number: «%s»", (n, text) => {
+    expect(formatPercent(n)).toBe(text);
+    expect(roundPercent(roundPercent(n))).toBe(roundPercent(n));
+  });
+
+  it("points are not lifted to a whole number, a price or a threshold is not a score", () => {
+    expect(formatPointsPair(6.96, 10)).toEqual(["6,96", "10"]);
+    expect(formatPointsPair(7.04, 10)).toEqual(["7", "10"]);
+    expect(formatPointsPair(0.1 * 7, 1)).toEqual(["0,7", "1"]);
+    expect(formatPointsValue(6.96)).toBe("7");
   });
 
   it("a percent is measured against 100", () => {

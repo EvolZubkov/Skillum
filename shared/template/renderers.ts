@@ -12,11 +12,11 @@
  */
 
 import { formatPercent, formatPointsValue } from "../text/points";
-import { wholeOfPath } from "./display-number";
+import { displayNumber } from "./display-number";
 
 type RendererOptions = Record<string, any>;
-/** `whole` is what the value is measured against, when the bound path has such a number. */
-type RendererFn = (value: unknown, options: RendererOptions, whole?: number) => string;
+/** `shown` is the number at the bound path as the reader sees it; only the text metric prints it. */
+type RendererFn = (value: unknown, options: RendererOptions, shown?: string) => string;
 
 /** Escape & < > " — matches the SCORM renderers twin (note: does not escape '). */
 function esc(s: unknown): string {
@@ -47,7 +47,7 @@ function resolvePath(obj: unknown, path: string): unknown {
   return cur;
 }
 
-function textMetric(value: unknown, rendererOptions: RendererOptions, whole?: number): string {
+function textMetric(value: unknown, rendererOptions: RendererOptions, shown?: string): string {
   const opts = rendererOptions || {};
   const label = opts.label ? esc(String(opts.label)) : "";
   const suffix = opts.suffix ? esc(String(opts.suffix)) : "";
@@ -58,7 +58,7 @@ function textMetric(value: unknown, rendererOptions: RendererOptions, whole?: nu
       : decimals !== null
         ? esc(Number(value).toFixed(decimals).replace(".", ","))
         : typeof value === "number"
-          ? esc(formatPointsValue(value, whole))
+          ? esc(shown ?? formatPointsValue(value))
           : esc(String(value));
   return (
     '<div class="renderer renderer--text-metric">' +
@@ -232,11 +232,14 @@ export function renderResultField(
   }
 
   const value = fieldValue.path ? resolvePath(context, fieldValue.path) : null;
-  const whole = fieldValue.path ? wholeOfPath(fieldValue.path, (path) => resolvePath(context, path)) : undefined;
+  const shown =
+    fieldValue.path && typeof value === "number"
+      ? displayNumber(value, fieldValue.path, (path) => resolvePath(context, path))
+      : undefined;
   const fn = builtins[rId] || builtins["core.textMetric"];
   try {
-    return fn(value, opts, whole);
+    return fn(value, opts, shown);
   } catch {
-    return builtins["core.textMetric"](value, opts, whole);
+    return builtins["core.textMetric"](value, opts, shown);
   }
 }

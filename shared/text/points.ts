@@ -5,10 +5,11 @@
  * screen rounds it (`round1` of {@link module:shared/template/result-context}), with a decimal
  * comma, and followed by the word «балл» in the form that agrees with the number.
  *
- * One decimal alone lied near the ends: 0.95 of 1 read «1 / 1» beside the «Частично» mark. So a
- * number that is less than its WHOLE is never printed as the whole, and a non-zero one is never
- * printed as zero — in these cases only, hundredths are shown ({@link roundPoints}). A percent near
- * 100 stays with tenths: 99.96 reads «99,9%», which also fits the ring of a report.
+ * One decimal alone lied in three places: 0.95 of 1 read «1 / 1» beside the «Частично» mark, 0.04
+ * read «0», and 69.96 % read «70%» beside a missed threshold of 70. So a number is never rounded UP
+ * to a whole one, nor up to its maximum, nor down to zero: points keep hundredths in these cases
+ * ({@link roundPoints}), a percent is rounded down to a tenth ({@link roundPercent}). A threshold is
+ * authored as a whole number, so the rule does not need to know it.
  *
  * Percent has its own formatter here ({@link formatPercent}) for the same reason.
  *
@@ -24,8 +25,10 @@
 /** A difference below this is a floating point error, not a missing part of the score. */
 const EPSILON = 1e-9;
 
-/** The whole a percent is measured against; from this size of a whole a tenth is precise enough. */
-const FULL_PERCENT = 100;
+/** Did rounding lift the number to a whole one it has not reached? */
+function liftedToInteger(short: number, value: number): boolean {
+  return Number.isInteger(short) && value < short - EPSILON;
+}
 
 /**
  * Round to one decimal, the precision every learner-facing score uses.
@@ -38,24 +41,39 @@ function round1(n: number): number {
 }
 
 /**
- * Round points for reading: one decimal, unless it would turn a partial score into the full one
- * or a non-zero score into zero. Near the whole it is then rounded DOWN — to hundredths, or to a
- * tenth when the whole is 100 and more. Near zero hundredths are kept, not less than 0.01. Rounding the result again gives the same number.
+ * Round points for reading: one decimal, unless it would turn a partial score into the full one or
+ * into the next whole number, or a non-zero score into zero. Then hundredths are kept: rounded DOWN
+ * in the first two cases, not less than 0.01 in the last. Rounding the result again gives the same
+ * number.
  *
  * @param n points; a non-number reads as zero
- * @param whole the maximum the points are out of; without it the number has nothing to be confused with
+ * @param whole the maximum the points are out of; without it the number is a price or a threshold,
+ *   not a score, and takes plain tenths
  * @returns the number to show
  */
 export function roundPoints(n: number, whole?: number | null): number {
   const value = Number(n) || 0;
   const short = round1(value);
-  if (typeof whole !== "number" || !Number.isFinite(whole)) return short;
-  if (short === 0 && value > EPSILON) return Math.max(Math.round(value * 100) / 100, 0.01);
-  if (value > 0 && value < whole - EPSILON && short >= round1(whole)) {
-    const parts = whole >= FULL_PERCENT ? 10 : 100;
-    return Math.floor(value * parts + EPSILON) / parts;
-  }
-  return short;
+  if (typeof whole !== "number" || !Number.isFinite(whole) || value <= EPSILON) return short;
+  if (short === 0) return Math.max(Math.round(value * 100) / 100, 0.01);
+  const lookedFull = value < whole - EPSILON && short >= round1(whole);
+  return lookedFull || liftedToInteger(short, value) ? Math.floor(value * 100 + EPSILON) / 100 : short;
+}
+
+/**
+ * Round a percent for reading: one decimal, never lifted to a whole number it has not reached —
+ * 69.96 is 69.9, not the threshold of 70, and 99.96 is 99.9, not 100. A tenth rather than
+ * hundredths, so that the number fits the ring of a report. A non-zero percent is not zero.
+ *
+ * @param n percent, 0-100; a non-number reads as zero
+ * @returns the number to show
+ */
+export function roundPercent(n: number): number {
+  const value = Number(n) || 0;
+  const short = round1(value);
+  if (value <= EPSILON) return short;
+  if (short === 0) return Math.max(Math.round(value * 100) / 100, 0.01);
+  return liftedToInteger(short, value) ? Math.floor(value * 10 + EPSILON) / 10 : short;
 }
 
 /** A number the Russian way: a decimal comma. */
@@ -147,14 +165,24 @@ export function formatPointsOf(earned: number, possible: number): string {
 }
 
 /**
+ * A percent without the sign, for a layout that prints the sign itself: «84», «69,9».
+ *
+ * @param n percent, 0-100
+ * @returns the value with a decimal comma, see {@link roundPercent}
+ */
+export function formatPercentValue(n: number): string {
+  return withComma(roundPercent(n));
+}
+
+/**
  * A percent the way the results screen prints it: one decimal at most, a decimal comma, the sign
- * glued to the number, no «,0» on a whole value — «84%», «83,7%». 99.96 reads «99,9%», not «100%».
+ * glued to the number, no «,0» on a whole value — «84%», «83,7%». 69.96 reads «69,9%», not «70%».
  *
  * @param n percent, 0-100
  * @returns the formatted percent
  */
 export function formatPercent(n: number): string {
-  return `${formatPointsValue(n, FULL_PERCENT)}%`;
+  return `${formatPercentValue(n)}%`;
 }
 
 /**

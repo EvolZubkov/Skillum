@@ -39,6 +39,12 @@ describe("applyBreakdownGate", () => {
     expect(rows[1].thresholdPercent).toBe(70);
   });
 
+  it("ровно порог с потерей точности — взята, недобор — нет", () => {
+    const rows = [entry("Право", (29 / 50) * 100), entry("Охрана труда", 57.96)];
+    applyBreakdownGate(rows, 58);
+    expect(rows.map((r) => r.passed)).toEqual([true, false]);
+  });
+
   it("ровно порог — взята", () => {
     const rows = [entry("Право", 70)];
     expect(applyBreakdownGate(rows, 70)).toBe(false);
