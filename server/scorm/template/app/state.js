@@ -50,6 +50,9 @@ var state = {
 
   // Adaptive mode state
   adaptiveState: null, // Will be initialized for adaptive tests
+  // Topics already closed in the sectional flows, one entry per finished single-topic session:
+  // { topic, stepLog, questionsAnswered }. `AdaptiveSession.finishRun` puts them back together.
+  adaptiveDone: [],
 
   // PRD-4 v1.1 §4.4: per-section results, frozen when the learner enters the
   // first `after_topic` content page for that section. Map of topicId -> the

@@ -250,7 +250,7 @@ describe("adaptive test: «Начать заново» and the results screen", 
       "state", "hasAttemptsLeft", "showToast", "Telemetry", "registerAttemptStart",
       "resetSectionRunState", "stopTestTimer", "armTestTimer", "initAdaptiveTest", "render",
       "buildAdaptiveResult", "renderAdaptiveResultsFallback", "renderAdaptiveResultsTemplated",
-      "getAdaptiveResultForScorm", "document", "window",
+      "getAdaptiveResultForScorm", "document", "window", "TEST_DATA",
       `${lift(name)}\nreturn ${name};`,
     );
     factory(
@@ -261,7 +261,7 @@ describe("adaptive test: «Начать заново» and the results screen", 
       () => { calls.push("armTestTimer"); state.testTimerArmed = true; },
       stub("initAdaptiveTest"), stub("render"),
       () => ({}), stub("renderAdaptiveResultsFallback"), stub("renderAdaptiveResultsTemplated"),
-      () => ({}), { getElementById: () => null }, {},
+      () => ({}), { getElementById: () => null }, {}, { mode: "adaptive" },
     )();
     return calls;
   }

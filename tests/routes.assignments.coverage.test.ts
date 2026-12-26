@@ -239,6 +239,31 @@ describe("GET /api/tests/:id/assignments (errors)", () => {
   });
 });
 
+// ─── GET /tests/:id/assignments — the group row ───────────────────────────────
+describe("GET /api/tests/:id/assignments (group row)", () => {
+  it("sends the size of the group and how many of its members hold a working link", async () => {
+    const later = new Date(Date.now() + 86400_000);
+    storageMock.getTestAssignments.mockResolvedValue([groupAssignment]);
+    storageMock.getGroup.mockResolvedValue({ id: "grp1", name: "G", description: null });
+    storageMock.getGroupUsers.mockResolvedValue(["m1", "m2", "m3", "m4"].map((id) => ({ id, email: `${id}@test.com` })));
+    storageMock.getAssignmentAccessTokensByAssignment.mockResolvedValue([
+      // Two working links of ONE member are one member with a link.
+      makeToken({ id: "t1", userId: "m1", revokedAt: null, expiresAt: later }),
+      makeToken({ id: "t2", userId: "m1", revokedAt: null, expiresAt: later }),
+      makeToken({ id: "t3", userId: "m2", revokedAt: null, expiresAt: later }),
+      makeToken({ id: "t4", userId: "m3", revokedAt: new Date(), expiresAt: later }),
+      makeToken({ id: "t5", userId: "m4", revokedAt: null, expiresAt: new Date(Date.now() - 1000) }),
+      // The person has left the group: the window does not list them, so their link is not counted.
+      makeToken({ id: "t6", userId: "left", revokedAt: null, expiresAt: later }),
+    ]);
+
+    const res = await asAuthor(request(makeApp()).get("/api/tests/test1/assignments"));
+
+    expect(res.status).toBe(200);
+    expect(res.body[0].group).toMatchObject({ id: "grp1", userCount: 4, activeLinkCount: 2 });
+  });
+});
+
 // ─── POST /tests/:id/assignments — 500 + notifyUser branches ──────────────────
 describe("POST /api/tests/:id/assignments (errors + notify)", () => {
   it("returns 500 when createTestAssignment throws", async () => {

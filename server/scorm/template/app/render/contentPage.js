@@ -372,7 +372,7 @@ function buildPageRenderContext(page) {
   var TB = (typeof window !== "undefined") ? window.TBTemplate : null;
   var canGoBack =
     (typeof canNavigateBack === "function" && canNavigateBack()) ||
-    (typeof state !== "undefined" && state && (state.currentPageIndex || 0) > 0) ||
+    (typeof hasPrevPage === "function" && hasPrevPage()) ||
     (typeof RouterFlow !== "undefined" && RouterFlow.isRouterMode && RouterFlow.isRouterMode());
   // The hub itself has nowhere to go back to: «Назад» there is not in the approved hub
   // (sim-scenario-learner.html, screen 4 — the footer holds «Завершить» only) and the web

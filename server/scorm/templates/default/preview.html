@@ -15494,7 +15494,7 @@ function buildPageRenderContext(page) {
   var TB = (typeof window !== "undefined") ? window.TBTemplate : null;
   var canGoBack =
     (typeof canNavigateBack === "function" && canNavigateBack()) ||
-    (typeof state !== "undefined" && state && (state.currentPageIndex || 0) > 0) ||
+    (typeof hasPrevPage === "function" && hasPrevPage()) ||
     (typeof RouterFlow !== "undefined" && RouterFlow.isRouterMode && RouterFlow.isRouterMode());
   // The hub itself has nowhere to go back to: «Назад» there is not in the approved hub
   // (sim-scenario-learner.html, screen 4 — the footer holds «Завершить» only) and the web
@@ -16035,6 +16035,10 @@ function renderContentPage(page, contentTemplates) {
     // of whether it fired naturally or the learner finished the section
     // ahead of time. Safe to call when no timer is active.
     if (typeof stopSectionTimer === "function") stopSectionTimer();
+    // The section time ran out inside an adaptive topic: it is closed with what it confirmed.
+    if (typeof AdaptiveSession !== "undefined" && AdaptiveSession.interrupt) AdaptiveSession.interrupt();
+    // The recorded hub snapshot predates this topic: going back to it would reopen the topic.
+    if (TEST_DATA.mode === "adaptive") state.navStack = [];
     var topicId = state.currentRouterTopic;
     if (topicId) {
       state.routerTopicStates[topicId] = "completed";
@@ -16528,6 +16532,7 @@ var TBTemplate = (() => {
     checkRuleSet: () => checkRuleSet,
     collectSequenceIds: () => collectSequenceIds,
     colorParamKeys: () => colorParamKeys,
+    compareNumbers: () => compareNumbers,
     compileTemplate: () => compileTemplate,
     computeBreakdowns: () => computeBreakdowns,
     contentPagesFor: () => contentPagesFor,
@@ -16540,6 +16545,7 @@ var TBTemplate = (() => {
     encodeSimProtocol: () => encodeProtocol,
     escapeHtml: () => escapeHtml2,
     exportReportPdf: () => exportReportPdf,
+    fallsBelow: () => fallsBelow,
     feedbackBanner: () => feedbackBanner,
     feedbackDesc: () => feedbackDesc,
     feedbackTextFor: () => feedbackTextFor,
@@ -16593,6 +16599,7 @@ var TBTemplate = (() => {
     questionHint: () => questionHint,
     questionIndicesByTopic: () => questionIndicesByTopic,
     rampFromParams: () => rampFromParams,
+    reachesThreshold: () => reachesThreshold,
     readTestTheme: () => readTestTheme,
     referenceAnswer: () => referenceAnswer,
     renderAllocation: () => renderAllocation,
@@ -16625,6 +16632,7 @@ var TBTemplate = (() => {
     resolveTopicRule: () => resolveTopicRule,
     returnToPool: () => returnToPool,
     reviewHiddenByAuthor: () => reviewHiddenByAuthor,
+    sameNumber: () => sameNumber,
     sceneThemeAttribute: () => sceneThemeAttribute,
     sectionBudget: () => section_budget_exports,
     sectionIsRequiredForVerdict: () => sectionIsRequiredForVerdict,
@@ -16656,7 +16664,8 @@ var TBTemplate = (() => {
     variantDeclaresStartImage: () => variantDeclaresStartImage,
     withParamDefaults: () => withParamDefaults,
     withTemplateAssetBase: () => withTemplateAssetBase,
-    withTemplateAssetBaseInValues: () => withTemplateAssetBaseInValues
+    withTemplateAssetBaseInValues: () => withTemplateAssetBaseInValues,
+    withinRange: () => withinRange
   });
 
   // shared/template/dsl.ts
@@ -18414,6 +18423,24 @@ ${MASK}b${blocks.length - 1}${MASK}
     return root;
   }
 
+  // shared/numeric/tolerance.ts
+  var TOLERANCE = 1e-9;
+  function reachesThreshold(value, threshold) {
+    return value >= threshold - TOLERANCE;
+  }
+  function fallsBelow(value, threshold) {
+    return value < threshold - TOLERANCE;
+  }
+  function sameNumber(a, b) {
+    return a === b || Math.abs(a - b) <= TOLERANCE;
+  }
+  function withinRange(value, min, max) {
+    return reachesThreshold(value, min) && reachesThreshold(max, value);
+  }
+  function compareNumbers(a, b) {
+    return sameNumber(a, b) ? 0 : a - b;
+  }
+
   // shared/scales/interpretation.ts
   var VALENCES = ["higher_is_better", "lower_is_better", "none"];
   function asNumber(value) {
@@ -18490,7 +18517,7 @@ ${MASK}b${blocks.length - 1}${MASK}
   }
   function findBand(bands, value) {
     for (const band of bands) {
-      if (value >= band.min && value <= band.max) return band;
+      if (withinRange(value, band.min, band.max)) return band;
     }
     return null;
   }
@@ -19516,10 +19543,6 @@ ${MASK}b${blocks.length - 1}${MASK}
     if (typeof r.value === "number") return { type: "count", value: r.value };
     return null;
   }
-  var EPSILON2 = 1e-9;
-  function reachesThreshold(value, threshold) {
-    return value >= threshold - EPSILON2;
-  }
   function checkPassRule(rule, percent4, earnedScore) {
     if (!rule) return true;
     if (rule.type === "percent") return reachesThreshold(percent4, rule.value);
@@ -19732,7 +19755,7 @@ ${MASK}b${blocks.length - 1}${MASK}
     var _a, _b;
     const { interpretation } = m;
     if (typeof m.value === "number") {
-      const band = interpretation.bands.find((b) => m.value >= b.min && m.value <= b.max);
+      const band = findBand(interpretation.bands, m.value);
       return normalizeFeedback(band == null ? void 0 : band.feedback);
     }
     const outcomes = (_a = interpretation.outcomes) != null ? _a : [];
@@ -23169,11 +23192,49 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
       return x.cost < y.cost || x.cost === y.cost && x.seq < y.seq;
     }
   };
+  var withKey = (m, key, value) => m.has(key) && m.get(key) === value ? m : new Map(m).set(key, value);
+  var withoutKey = (m, key) => {
+    if (!m.has(key)) return m;
+    const out = new Map(m);
+    out.delete(key);
+    return out;
+  };
+  var withItem = (set, item) => set.has(item) ? set : new Set(set).add(item);
+  var withoutItem = (set, item) => {
+    if (!set.has(item)) return set;
+    const out = new Set(set);
+    out.delete(item);
+    return out;
+  };
+  var PartIds = class {
+    constructor() {
+      this.known = /* @__PURE__ */ new WeakMap();
+      this.byText = /* @__PURE__ */ new Map();
+    }
+    /** The number of a collection; `write` — its content as a text. */
+    of(part, write) {
+      let id = this.known.get(part);
+      if (id === void 0) {
+        const text = write(part);
+        id = this.byText.get(text);
+        if (id === void 0) {
+          id = this.byText.size;
+          this.byText.set(text, id);
+        }
+        this.known.set(part, id);
+      }
+      return id;
+    }
+  };
+  var visibleText = (m) => byKey(m).map(([k, v]) => `${k}=${v ? 1 : 0}`).join(",");
+  var valuesText = (m) => byKey(m).map(([k, v]) => `${k}=${encodeURIComponent(JSON.stringify(v))}`).join(",");
+  var scrollText = (m) => byKey(m).map(([el, pos]) => `${el}=${pos}`).join(",");
+  var itemsText = (set) => [...set].sort().join(",");
   var byKey = (m) => [...m.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
-  function keyOf(s, ordering) {
+  function keyOf(s, ordering, ids) {
     var _a;
-    const vis = byKey(s.visible).map(([k, v]) => `${k}=${v ? 1 : 0}`).join(",");
-    const val = byKey(s.values).map(([k, v]) => `${k}=${encodeURIComponent(JSON.stringify(v))}`).join(",");
+    const vis = ids.of(s.visible, visibleText);
+    const val = ids.of(s.values, valuesText);
     const r = s.route;
     const last = r.passed[r.passed.length - 1];
     const route = [
@@ -23187,21 +23248,21 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
       const ask = s.asks.get(c);
       return `${c}=${m}${ask ? `?${askId(ask)}` : ""}`;
     }).join(",");
-    const scroll = byKey(s.scroll).map(([el, pos]) => `${el}=${pos}`).join(",");
-    return `${s.scene}|${vis}|${val}|${[...s.typed].sort().join(",")}|${[...s.done].sort().join(",")}|${route}|${(_a = s.focus) != null ? _a : ""}|${menu}|${consoles}|${scroll}`;
+    const scroll = ids.of(s.scroll, scrollText);
+    return `${s.scene}|${vis}|${val}|${ids.of(s.typed, itemsText)}|${ids.of(s.done, itemsText)}|${route}|${(_a = s.focus) != null ? _a : ""}|${menu}|${consoles}|${scroll}`;
   }
   var clone = (s) => ({
     scene: s.scene,
-    visible: new Map(s.visible),
-    values: new Map(s.values),
-    typed: new Set(s.typed),
-    done: new Set(s.done),
+    visible: s.visible,
+    values: s.values,
+    typed: s.typed,
+    done: s.done,
     route: s.route,
     focus: s.focus,
     menu: s.menu ? { place: s.menu.place, levels: s.menu.levels.slice(), ...s.menu.row !== void 0 ? { row: s.menu.row } : {} } : null,
-    modes: new Map(s.modes),
-    asks: new Map(s.asks),
-    scroll: new Map(s.scroll)
+    modes: s.modes,
+    asks: s.asks,
+    scroll: s.scroll
   });
   function readsOf(play, skipConsole) {
     var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l;
@@ -23387,7 +23448,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
     };
     const setVisible = (s, target, on) => {
       if (!reads.visibility.has(target)) return;
-      s.visible.set(perScene(target) ? `${s.scene}/${target}` : target, on);
+      s.visible = withKey(s.visible, perScene(target) ? `${s.scene}/${target}` : target, on);
     };
     const scrollers = /* @__PURE__ */ new Map();
     const holders = new Set(play.scenes.flatMap((sc) => {
@@ -23454,8 +23515,8 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
       return ((_b2 = (_a2 = play.goal) == null ? void 0 : _a2.checks) != null ? _b2 : []).every((c) => holds(c.when, st)) ? "target" : "dead";
     };
     const markTyped = (s, field) => {
-      s.values.delete(field);
-      if (reads.fields.has(field)) s.typed.add(field);
+      s.values = withoutKey(s.values, field);
+      if (reads.fields.has(field)) s.typed = withItem(s.typed, field);
     };
     const apply = (effects, s, con) => {
       var _a2, _b2, _c2, _d2;
@@ -23469,22 +23530,22 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
         else if ("set" in e) {
           if (typeof e.value === "string" && e.value.includes("{{")) markTyped(s, e.set);
           else {
-            s.values.set(e.set, e.value);
-            s.typed.delete(e.set);
+            s.values = withKey(s.values, e.set, e.value);
+            s.typed = withoutItem(s.typed, e.set);
           }
         } else if ("ask" in e) {
           const id = (_a2 = e.console) != null ? _a2 : con;
-          if (id !== void 0 && consoles.has(id)) s.asks.set(id, e.ask);
+          if (id !== void 0 && consoles.has(id)) s.asks = withKey(s.asks, id, e.ask);
         } else if ("mode" in e) {
           const def = consoles.get((_c2 = (_b2 = e.console) != null ? _b2 : con) != null ? _c2 : "");
-          if (def && modeOf(def, e.mode)) s.modes.set(def.id, e.mode);
+          if (def && modeOf(def, e.mode)) s.modes = withKey(s.modes, def.id, e.mode);
         } else if ("clear" in e && e.clear.startsWith("console:")) {
         } else if ("clear" in e) {
-          if (((_d2 = defs.get(e.clear)) == null ? void 0 : _d2.kind) === "check") s.values.set(e.clear, false);
-          else s.values.delete(e.clear);
-          s.typed.delete(e.clear);
+          if (((_d2 = defs.get(e.clear)) == null ? void 0 : _d2.kind) === "check") s.values = withKey(s.values, e.clear, false);
+          else s.values = withoutKey(s.values, e.clear);
+          s.typed = withoutItem(s.typed, e.clear);
         } else if ("operation" in e) {
-          if (reads.operations.has(e.operation)) s.done.add(e.operation);
+          if (reads.operations.has(e.operation)) s.done = withItem(s.done, e.operation);
         } else if ("finish" in e) return finale(s, e.finish.target);
         else if ("fail" in e) return "dead";
       }
@@ -23523,18 +23584,19 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
       scroll: /* @__PURE__ */ new Map()
     };
     for (const f of play.fields) {
-      if (f.initial !== void 0) initial.values.set(f.id, f.initial);
-      else if (f.kind === "check") initial.values.set(f.id, false);
+      if (f.initial !== void 0) initial.values = withKey(initial.values, f.id, f.initial);
+      else if (f.kind === "check") initial.values = withKey(initial.values, f.id, false);
     }
     const startVerdict = enter(initial, play.start);
     if (startVerdict === "target") return { status: "found", cost: 0, steps: [], scenes: [play.start] };
     if (startVerdict === "dead") return { status: "none" };
     if (loose) initial.focus = null;
+    const ids = new PartIds();
     const best = /* @__PURE__ */ new Map();
     const parent = /* @__PURE__ */ new Map();
     const targets = /* @__PURE__ */ new Set();
     const heap = new Heap();
-    const startKey = keyOf(initial, ordering);
+    const startKey = keyOf(initial, ordering, ids);
     best.set(startKey, 0);
     parent.set(startKey, null);
     heap.push(estimate(initial), { key: startKey, state: initial, cost: 0 });
@@ -23542,7 +23604,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
     const relax = (from, cost, step, next, verdict) => {
       if (verdict === "dead") return;
       if (loose) next.focus = null;
-      const key = verdict === "target" ? `target|${keyOf(next, ordering)}` : keyOf(next, ordering);
+      const key = verdict === "target" ? `target|${keyOf(next, ordering, ids)}` : keyOf(next, ordering, ids);
       const known = best.get(key);
       if (known !== void 0 && known <= cost) return;
       best.set(key, cost);
@@ -23595,7 +23657,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
           } : void 0
         );
       }
-      const usable2 = (target) => {
+      const canTakeFocus = (target) => {
         var _a2, _b2;
         if (target.startsWith("zone:")) {
           const z = ((_a2 = scene.zones) != null ? _a2 : []).find((x) => x.id === target.slice(5));
@@ -23604,6 +23666,8 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
         const p = ((_b2 = scene.fields) != null ? _b2 : []).find((x) => x.field === target.slice(6));
         return !!p && p.editable !== false && isVisible(state, `field:${p.field}`) && (p.element === void 0 || isVisible(state, p.element));
       };
+      const live = new Set(order.filter(canTakeFocus));
+      const usable2 = (target) => live.has(target);
       const fc = kindCost("focus", costs);
       const none = /* @__PURE__ */ new Map();
       const reach = /* @__PURE__ */ new Map();
@@ -23614,7 +23678,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
           reach.set(t, { keys: [], cost: 0, scroll: r ? /* @__PURE__ */ new Map([[r.el.id, r.to]]) : none });
         }
       }
-      if (state.focus !== null && usable2(state.focus) && ((_f = revealOf(state, state.focus, scene, none)) == null ? void 0 : _f.seen) !== false) {
+      if (state.focus !== null && canTakeFocus(state.focus) && ((_f = revealOf(state, state.focus, scene, none)) == null ? void 0 : _f.seen) !== false) {
         reach.set(state.focus, { keys: [], cost: 0, scroll: none });
       }
       for (const back of loose ? [] : [false, true]) {
@@ -23643,7 +23707,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
       const land = (n, target) => {
         var _a2, _b2;
         n.focus = target;
-        for (const [id, pos] of (_b2 = (_a2 = reach.get(target)) == null ? void 0 : _a2.scroll) != null ? _b2 : none) n.scroll.set(id, pos);
+        for (const [id, pos] of (_b2 = (_a2 = reach.get(target)) == null ? void 0 : _a2.scroll) != null ? _b2 : none) n.scroll = withKey(n.scroll, id, pos);
       };
       const tabs = (keys, step) => [...keys.map((k) => ({ scene: state.scene, action: `focus:${k}` })), step];
       const landed = (target) => {
@@ -23734,7 +23798,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
         for (const pos of positions) {
           if (pos === now) continue;
           quiet(scrollCost(costs, Math.abs(pos - now) / frameLength(sc.el)), { scene: state.scene, action: `${SCROLL_STEP}${id}`, to: pos }, (n) => {
-            n.scroll.set(id, pos);
+            n.scroll = withKey(n.scroll, id, pos);
             return null;
           });
         }
@@ -23772,14 +23836,14 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
           if (c.via === "key") land(next, `field:${p.field}`);
           let commit;
           if (c.value === null) {
-            next.values.delete(p.field);
-            next.typed.add(p.field);
+            next.values = withoutKey(next.values, p.field);
+            next.typed = withItem(next.typed, p.field);
             commit = { field: p.field, value: TYPED, correct: def.correct === void 0 ? null : true };
           } else {
             const correct = isCorrect(def, c.value);
             if (def.inputFault === true && correct === false) continue;
-            next.values.set(p.field, c.value);
-            next.typed.delete(p.field);
+            next.values = withKey(next.values, p.field, c.value);
+            next.typed = withoutItem(next.typed, p.field);
             commit = { field: p.field, value: c.value, correct };
           }
           if (!observe(next, { field: p.field }, (_p = c.via) != null ? _p : "type", commit)) continue;
@@ -23848,7 +23912,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
       for (const free of truths(branches.map((b) => b.when))) {
         const next = clone(state);
         next.focus = `console:${def.id}`;
-        next.asks.delete(def.id);
+        next.asks = withoutKey(next.asks, def.id);
         if (ask.field !== void 0 && !ask.secret) markTyped(next, ask.field);
         const st = cond(next, { field: (_b2 = ask.field) != null ? _b2 : "", value: TYPED, correct: null }, free);
         const hit = branches.findIndex((b) => b.when === void 0 || holds(b.when, st));
@@ -24212,7 +24276,7 @@ ${(_a = s.description) != null ? _a : ""}`.trimEnd();
       route,
       efficiency: judged,
       lostness: lostness(result, view2.bestScenes),
-      belowThreshold: judged !== null && typeof threshold === "number" && judged < threshold
+      belowThreshold: judged !== null && typeof threshold === "number" && fallsBelow(judged, threshold)
     };
   }
   function axesOf(result, analysis, settings, normSeconds) {
@@ -27906,7 +27970,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
     const scale = low ? min : high ? max : fit;
     return { deviceId: variant.id, fit, scale, fits: !low && !high, scroll: low };
   }
-  var EPSILON3 = 1e-9;
+  var EPSILON2 = 1e-9;
   function narrowScreen(scenario, areaWidth) {
     if (!(areaWidth > 0)) return null;
     const devices = scenario.variants.filter((v) => v.type === "desktop");
@@ -27917,7 +27981,7 @@ ${String(value)}` : `${String(values[key])}${String(value)}`;
       if (min === null) return null;
       need = Math.min(need, v.screen.w * min);
     }
-    return areaWidth + EPSILON3 >= need ? null : { need: Math.ceil(need - EPSILON3) };
+    return areaWidth + EPSILON2 >= need ? null : { need: Math.ceil(need - EPSILON2) };
   }
   function chooseDevice(scenario, area) {
     const devices = scenario.variants.filter((v) => v.type === "desktop");
@@ -30837,7 +30901,7 @@ ${traceStateKey(((_a2 = scene.elements) != null ? _a2 : []).map((el) => el.id), 
       route,
       efficiency: judged,
       lostness: null,
-      belowThreshold: judged !== null && typeof threshold === "number" && judged < threshold
+      belowThreshold: judged !== null && typeof threshold === "number" && fallsBelow(judged, threshold)
     };
   }
   function readPlay(scenario, device) {

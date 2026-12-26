@@ -348,16 +348,34 @@
     return "цена: " + method + " · " + (pr.ratio >= 1 ? "верно → 1" : "неверно → 0");
   }
 
+  // Adaptive state of the WHOLE run. Topics taken one by one leave `adaptiveState` as they are
+  // finished and wait in `adaptiveDone` until the test ends (package `adaptiveSession.js`);
+  // read alone, `adaptiveState` shows the running topic only, or nothing between topics.
+  function adaptiveRunOf(st) {
+    var live = st && st.adaptiveState, done = (st && st.adaptiveDone) || [];
+    if (!done.length || (live && live.isFinished)) return live || null;
+    var topics = done.map(function (d) { return d.topic; });
+    var stepLog = done.reduce(function (all, d) { return all.concat(d.stepLog || []); }, []);
+    return {
+      topics: topics.concat(live ? live.topics : []),
+      stepLog: stepLog.concat((live && live.stepLog) || []),
+      currentTopicIndex: topics.length + (live ? live.currentTopicIndex : 0),
+      currentQuestionId: live ? live.currentQuestionId : null,
+      isFinished: false,
+    };
+  }
+
   // Drawn questions for the live attempt — flat order (standard) or adaptive
   // walk (topics → levels → answeredQuestionIds), carrying the level label.
   function buildLiveRows(pkg) {
     var rows = [], st = pkg.state;
     if (!st) return rows;
-    var isAdaptive = pkg.mode === "adaptive" && st.adaptiveState;
+    var run = pkg.mode === "adaptive" ? adaptiveRunOf(st) : null;
+    var isAdaptive = !!run;
     if (isAdaptive) {
       var TA = (pkg.TEST_DATA && pkg.TEST_DATA.adaptiveTopics) || [];
       var byId = {};
-      (st.adaptiveState.topics || []).forEach(function (topic) {
+      (run.topics || []).forEach(function (topic) {
         var td = TA.filter(function (t) { return t.topicId === topic.topicId; })[0];
         if (!td) return;
         (topic.levelsState || []).forEach(function (level) {
@@ -861,7 +879,7 @@
   // ── Адаптив: current topic/level + confirmed (passed) level pairs. ──
   function buildAdaptiveBar(pkg) {
     var st = pkg && pkg.state;
-    var as = st && st.adaptiveState;
+    var as = adaptiveRunOf(st);
     if (!pkg || pkg.mode !== "adaptive" || !as) return { visible: false };
     var topics = as.topics || [];
     var finished = !!as.isFinished, now = null;
@@ -917,7 +935,7 @@
   // engine's stepLog, with the current on-screen question appended as an «идёт»
   // tail row. Topics not yet reached are skipped. ──
   function buildAdaptivePath(pkg) {
-    var st = pkg && pkg.state, as = st && st.adaptiveState;
+    var st = pkg && pkg.state, as = adaptiveRunOf(st);
     if (!pkg || pkg.mode !== "adaptive" || !as) return [];
     var log = as.stepLog || [], topics = as.topics || [], finished = !!as.isFinished;
     var byTopic = {};

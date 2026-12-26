@@ -353,6 +353,8 @@ function renderAdaptiveTransitionFallback(app, result) {
  */
 function continueAfterTransition() {
   state.pendingTransition = null;
+  // The section closed while the level change was on screen — its own screen is gone.
+  if (!state.adaptiveState) return;
 
   if (state.adaptiveState.isFinished) {
     renderAdaptiveResults();
@@ -383,6 +385,13 @@ function renderAdaptiveResults() {
   // The attempt reaches the LMS on entry to the results, not on «Завершить» (resultsPage.js).
   if (typeof reportAttempt === 'function') reportAttempt();
 
+  // The author hid the results screen: reported, not shown — same rule as `renderResults`.
+  if (typeof screenHidden === 'function' && screenHidden('results')) {
+    if (typeof enterPostResults === 'function' && (state.postResultsPages || []).length > 0) enterPostResults();
+    else if (typeof finishAndClose === 'function') finishAndClose();
+    return;
+  }
+
   var layouts = (typeof state !== 'undefined' && state) ? state.templateLayouts : null;
   var layout = layouts && layouts['results.adaptive'];
   var TB = (typeof window !== 'undefined') ? window.TBTemplate : null;
@@ -404,6 +413,8 @@ function renderAdaptiveResultsTemplated(app, result) {
   // too, so the adaptive results screen cannot offer a run the start would refuse.
   var intervalOpen = (typeof attemptIntervalState !== 'function') || attemptIntervalState().allowed;
   var canRetry = hasAttemptsLeft() && intervalOpen;
+  // «После теста» pages behind the results: the finish button leads to them (below).
+  var hasPostPages = !!(state.postResultsPages && state.postResultsPages.length > 0);
   var input = {
     passed: !!result.overallPassed,
     topicResults: (result.topicResults || []).map(function (tr) {
@@ -475,7 +486,7 @@ function renderAdaptiveResultsTemplated(app, result) {
     // with PRD-31 it became WRONG: an unlimited test would keep offering the retry
     // straight through a closed interval. The flag now says what it means.
     canRetry: canRetry,
-    showFinish: !canRetry,
+    showFinish: !canRetry || hasPostPages,
     // PRD-50 FR-50: общее правило прохождения. У адаптивного теста порога в процентах
     // обычно нет — тогда условия нет вовсе, и тексты подтем печатаются везде, где автор
     // их написал (то же, что делает общий построитель на веб-хосте).
@@ -528,7 +539,12 @@ function renderAdaptiveResultsTemplated(app, result) {
   var retry = app.querySelector('[data-action="restart-adaptive"]');
   if (retry) retry.onclick = restartAdaptive;
   var finish = app.querySelector('[data-action="finish"]');
-  if (finish) finish.onclick = finishAndClose;
+  if (finish && hasPostPages) {
+    finish.textContent = 'Далее';
+    finish.onclick = function () { enterPostResults(); };
+  } else if (finish) {
+    finish.onclick = finishAndClose;
+  }
 }
 
 function renderAdaptiveResultsFallback(app, result) {
@@ -545,6 +561,14 @@ function renderAdaptiveResultsFallback(app, result) {
 function restartAdaptive() {
   if (!hasAttemptsLeft()) {
     showToast('Попытки закончились', 'warn');
+    return;
+  }
+
+  // Topics taken one by one (in sequence or from the menu) start over the way the standard
+  // test does: the pages and the menu come first, the engine is launched per topic.
+  var flow = (TEST_DATA.flowPolicy && TEST_DATA.flowPolicy.mode) || 'linear_flat';
+  if (flow !== 'linear_flat') {
+    restart();
     return;
   }
 

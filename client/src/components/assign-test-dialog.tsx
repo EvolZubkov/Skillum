@@ -32,7 +32,7 @@ import {
   type TransferItem,
   useToast,
 } from "@skillum/ui-kit";
-import { t } from "@/lib/i18n";
+import { pluralize, t } from "@/lib/i18n";
 import { BulkInviteTab } from "@/features/tests/assign/bulk-invite-tab";
 
 interface User {
@@ -50,6 +50,12 @@ interface Group {
   userCount: number;
 }
 
+/** The group of an assignment, as `GET /api/tests/:id/assignments` sends it. */
+interface AssignedGroup extends Group {
+  /** Members whose access link works now — the «Активна» rows of the expanded group. */
+  activeLinkCount: number;
+}
+
 interface Assignment {
   id: string;
   testId: string;
@@ -59,7 +65,7 @@ interface Assignment {
   linkExpiresAt: string | null;
   assignedAt: string;
   user?: User | null;
-  group?: Group | null;
+  group?: AssignedGroup | null;
   groupMemberIds?: string[];
   tokenStatus?: "active" | "expired" | "revoked" | "none";
   tokenId?: string | null;
@@ -76,6 +82,9 @@ interface GroupUser {
 
 type AssignTab = "current" | "users" | "groups" | "bulk";
 
+/** «1 ссылка», «2 ссылки», «5 ссылок». */
+const linksLabel = (count: number): string => `${count} ${pluralize(count, "ссылка", "ссылки", "ссылок")}`;
+
 /** Status badge for an access-link token (DS Tag tones). */
 function tokenStatusTag(status?: string) {
   switch (status) {
@@ -91,9 +100,14 @@ function tokenStatusTag(status?: string) {
 }
 
 /** One member row inside an expanded group assignment (resend / revoke link). */
-function GroupUserRow({ user, assignmentId }: { user: GroupUser; assignmentId: string }) {
+function GroupUserRow({ user, assignmentId, testId }: { user: GroupUser; assignmentId: string; testId: string }) {
   const queryClient = useQueryClient();
   const { push: toast } = useToast();
+  /** The member's own badge and the number of working links in the group row above it. */
+  const reloadLinks = () => {
+    queryClient.invalidateQueries({ queryKey: [`/api/assignments/${assignmentId}/group-users`] });
+    queryClient.invalidateQueries({ queryKey: [`/api/tests/${testId}/assignments`] });
+  };
 
   const resendUser = useMutation({
     mutationFn: async () => {
@@ -102,7 +116,7 @@ function GroupUserRow({ user, assignmentId }: { user: GroupUser; assignmentId: s
       return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [`/api/assignments/${assignmentId}/group-users`] });
+      reloadLinks();
       toast({ tone: "success", title: "Ссылка обновлена", description: `Письмо отправлено ${user.email}` });
     },
     onError: () => toast({ tone: "error", title: "Ошибка", description: "Не удалось обновить ссылку" }),
@@ -115,7 +129,7 @@ function GroupUserRow({ user, assignmentId }: { user: GroupUser; assignmentId: s
       return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [`/api/assignments/${assignmentId}/group-users`] });
+      reloadLinks();
       toast({ tone: "success", title: "Ссылка отозвана" });
     },
     onError: () => toast({ tone: "error", title: "Ошибка", description: "Не удалось отозвать ссылку" }),
@@ -161,7 +175,7 @@ function GroupUserRow({ user, assignmentId }: { user: GroupUser; assignmentId: s
 }
 
 /** Expanded panel under a group assignment row: its members with link controls. */
-function GroupUsersPanel({ assignmentId }: { assignmentId: string }) {
+function GroupUsersPanel({ assignmentId, testId }: { assignmentId: string; testId: string }) {
   const { data: groupUsers = [], isLoading } = useQuery<GroupUser[]>({
     queryKey: [`/api/assignments/${assignmentId}/group-users`],
   });
@@ -179,7 +193,7 @@ function GroupUsersPanel({ assignmentId }: { assignmentId: string }) {
   return (
     <Stack gap={1} padX={7} padY={2} surface="subtle">
       {groupUsers.map((u) => (
-        <GroupUserRow key={u.id} user={u} assignmentId={assignmentId} />
+        <GroupUserRow key={u.id} user={u} assignmentId={assignmentId} testId={testId} />
       ))}
     </Stack>
   );
@@ -390,8 +404,10 @@ export function AssignTestDialog({
       if (!res.ok) throw new Error("Failed to resend group");
       return res.json();
     },
-    onSuccess: (data) => {
+    onSuccess: (data, assignmentId) => {
       queryClient.invalidateQueries({ queryKey: [`/api/tests/${testId}/assignments`] });
+      // The open members panel shows the same links one by one.
+      queryClient.invalidateQueries({ queryKey: [`/api/assignments/${assignmentId}/group-users`] });
       toast({ tone: "success", title: "Ссылки обновлены", description: `Отправлено ${data.sent} писем.` });
     },
     onError: () => {
@@ -563,7 +579,7 @@ export function AssignTestDialog({
       header: "Статус ссылки",
       render: (a) =>
         a.groupId ? (
-          <Tag variant="outline" icon={<UsersRound size={12} />}>{a.group?.userCount ?? 0} ссылок</Tag>
+          <Tag variant="outline" icon={<UsersRound size={12} />}>{linksLabel(a.group?.activeLinkCount ?? 0)}</Tag>
         ) : (
           tokenStatusTag(a.tokenStatus)
         ),
@@ -596,7 +612,9 @@ export function AssignTestDialog({
               disabled={resendGroupMutation.isPending}
             />
           )}
-          {a.tokenId && a.tokenStatus === "active" && (
+          {/* A group row carries the link of ONE member picked by the server; revoking it here would
+              hit a person the author did not choose. Members have their own button in the panel. */}
+          {a.userId && a.tokenId && a.tokenStatus === "active" && (
             <IconButton
               variant="ghost"
               size="s"
@@ -655,7 +673,7 @@ export function AssignTestDialog({
       rowKey={(a) => a.id}
       onRowClick={(a) => { if (a.groupId) toggleExpand(a.id); }}
       expandedKeys={Array.from(expandedGroupIds)}
-      renderExpanded={(a) => (a.groupId ? <GroupUsersPanel assignmentId={a.id} /> : null)}
+      renderExpanded={(a) => (a.groupId ? <GroupUsersPanel assignmentId={a.id} testId={testId} /> : null)}
     />
   );
 

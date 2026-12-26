@@ -96,16 +96,26 @@ router.get("/tests/:id/assignments", requirePermission("assignments.manage"), re
           }
         }
 
-        let groupMemberIds: string[] = [];
-        if (assignment.groupId) {
-          group = await storage.getGroup(assignment.groupId);
-          const members = await storage.getGroupUsers(assignment.groupId);
-          groupMemberIds = members.map(m => m.id);
-        }
-
         // Статус токена (берём последний активный)
         const tokens = await storage.getAssignmentAccessTokensByAssignment(assignment.id);
-        const activeToken = tokens.find(t => !t.revokedAt && t.expiresAt > new Date());
+        const activeTokens = tokens.filter(t => !t.revokedAt && t.expiresAt > new Date());
+        const activeToken = activeTokens[0];
+
+        let groupMemberIds: string[] = [];
+        if (assignment.groupId) {
+          const row = await storage.getGroup(assignment.groupId);
+          const members = await storage.getGroupUsers(assignment.groupId);
+          groupMemberIds = members.map(m => m.id);
+          // Строка группы: сколько в ней людей и у скольких из них ссылка работает — по тому же
+          // правилу, что «Активна» в раскрытой строке. Вышедший из группы там не показан и здесь не считается.
+          const linked = new Set(activeTokens.map(t => t.userId));
+          group = row && {
+            ...row,
+            userCount: members.length,
+            activeLinkCount: members.filter(m => linked.has(m.id)).length,
+          };
+        }
+
         const tokenStatus = activeToken ? "active"
           : tokens.some(t => !t.revokedAt && t.expiresAt <= new Date()) ? "expired"
           : tokens.some(t => t.revokedAt) ? "revoked"

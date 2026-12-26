@@ -198,4 +198,30 @@ describe("пакет с роутером: перезагрузка в хабе",
 
     expect(errors).toEqual([]);
   }, 120000);
+
+  it("«Пройти заново»: меню второй попытки не помнит пройденных тем первой", async () => {
+    const zip = await JSZip.loadAsync(await generateScormPackage(fixture() as never));
+    const errors: string[] = [];
+    const w = await openSco(zip, sharedRuntimeBundle(), {}, errors);
+    await click(w, "[data-action=start-test]");
+    for (const topic of [TOPIC_A, TOPIC_B]) {
+      await click(w, `[data-action="router-select:${topic}"]`);
+      for (let k = 0; k < 8 && !w.document.querySelector(".router-hub"); k++) {
+        if (String(w.state.phase) === "question") {
+          await click(w, "[data-action='select:1']");
+          await click(w, "[data-action=answer-submit]");
+          await click(w, "[data-action=answer-next]");
+        } else if (!(await click(w, "[data-action=section-continue]"))) {
+          break;
+        }
+      }
+    }
+    await click(w, "[data-nav=next]");
+    expect(await click(w, "[data-action=restart]")).toBe(true);
+    await click(w, "[data-action=start-test]");
+    expect(w.document.querySelector(".router-hub")).not.toBeNull();
+    expect(w.document.querySelectorAll("[data-action^='router-select:']").length).toBe(2);
+    w.close();
+    expect(errors).toEqual([]);
+  }, 120000);
 });

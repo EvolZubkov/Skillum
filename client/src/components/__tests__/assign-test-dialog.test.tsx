@@ -10,7 +10,7 @@
  */
 import type * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { getQueryFn } from "@/lib/queryClient";
 import { AssignTestDialog } from "../assign-test-dialog";
@@ -33,7 +33,7 @@ const userAssignment = {
 const groupAssignment = {
   id: "a-group", testId: "test1", userId: null, groupId: "g-b",
   dueDate: null, linkExpiresAt: null, assignedAt: "2026-07-01",
-  user: null, group: { id: "g-b", name: "Группа Б", userCount: 2 },
+  user: null, group: { id: "g-b", name: "Группа Б", userCount: 7, activeLinkCount: 2 },
   groupMemberIds: ["m1", "m2"], tokenStatus: "none", tokenId: null,
 };
 
@@ -181,6 +181,53 @@ describe("<AssignTestDialog /> — current assignments tab", () => {
     await screen.findByText("Группа Б");
     fireEvent.click(screen.getByText("Группа Б"));
     expect(await screen.findByText("member@example.com")).toBeInTheDocument();
+  });
+
+  it("shows the size of the group and the number of working links, not one for both", async () => {
+    assignmentsData = [groupAssignment];
+    renderDialog();
+    expect(await screen.findByText("7 чел.")).toBeInTheDocument();
+    expect(screen.getByText("2 ссылки")).toBeInTheDocument();
+  });
+
+  it.each([["Обновить ссылку", "resend-user"], ["Отозвать ссылку", "revoke-user"]])(
+    "«%s» у участника перечитывает и строку группы", async (name, path) => {
+      assignmentsData = [groupAssignment];
+      groupUsersData = [{ id: "m1", email: "member@example.com", name: "Член", status: "active", tokenStatus: "active" }];
+      renderDialog();
+      fireEvent.click(await screen.findByText("Группа Б"));
+      await screen.findByText("member@example.com");
+      const reads = () => fetchMock.mock.calls.filter(([url]) => url === "/api/tests/test1/assignments").length;
+      const before = reads();
+      fireEvent.click(screen.getByRole("button", { name }));
+      await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes(path))).toBe(true));
+      await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    });
+
+  it("«Отозвать ссылку» есть у пользователя и нет в строке группы", async () => {
+    const link = { tokenId: "tok", tokenStatus: "active" };
+    assignmentsData = [{ ...userAssignment, ...link }];
+    renderDialog();
+    await screen.findByText("assigned@example.com");
+    expect(screen.getByRole("button", { name: "Отозвать ссылку" })).toBeInTheDocument();
+    cleanup();
+
+    assignmentsData = [{ ...groupAssignment, ...link }];
+    renderDialog();
+    await screen.findByText("Группа Б");
+    expect(screen.queryByRole("button", { name: "Отозвать ссылку" })).toBeNull();
+  });
+
+  it("«Обновить ссылки для всей группы» перечитывает и раскрытую панель участников", async () => {
+    assignmentsData = [groupAssignment];
+    groupUsersData = [{ id: "m1", email: "member@example.com", name: "Член", status: "active", tokenStatus: "none" }];
+    renderDialog();
+    fireEvent.click(await screen.findByText("Группа Б"));
+    await screen.findByText("member@example.com");
+    const reads = () => fetchMock.mock.calls.filter(([url]) => String(url).includes("group-users")).length;
+    const before = reads();
+    fireEvent.click(screen.getByRole("button", { name: "Обновить ссылки для всей группы" }));
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
   });
 
   // PRD-54 BR-54-42: участнику без почты ссылку отправить некуда — пункт гаснет, сервер отказ даёт сам.

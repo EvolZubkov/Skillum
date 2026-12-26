@@ -115,6 +115,8 @@ function saveCurrentSession() {
     crt: state.currentRouterTopic || null,
     cpi: state.currentPageIndex || 0,
     sc: JSON.parse(JSON.stringify(state.sectionCommitted || {})),
+    // Adaptive router: the ladders of the topics already taken (`undefined` — not stored).
+    ad: (typeof AdaptiveSession !== 'undefined' && AdaptiveSession.encodeDone) ? AdaptiveSession.encodeDone() : undefined,
   };
   writeSuspendObj(s);
   console.log('💾 Session saved at question', state.currentIndex);
@@ -420,6 +422,7 @@ function restoreRouterSession(session) {
   state.sectionResults = JSON.parse(JSON.stringify(session.sr || {}));
   state.sectionPassed = decodeSectionPassed(session.sp);
   state.routerFinished = session.rf === true;
+  if (typeof AdaptiveSession !== 'undefined' && AdaptiveSession.restoreDone) AdaptiveSession.restoreDone(session.ad);
   // PRD-36 FR-19: the router run keeps its delivered variants too — a topic re-entered
   // after the reload must be gated by the SAME variant threshold it was gated by before.
   state.deliveredForms = session.f || {};

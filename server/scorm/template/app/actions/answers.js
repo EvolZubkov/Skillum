@@ -606,6 +606,10 @@ function submit(force) {
 
   stopTestTimer();
 
+  // An adaptive test ends with its own results: the ladders of all topics go back into one
+  // finished state, whichever way the test ended (last topic, the menu, the time limit).
+  if (typeof AdaptiveSession !== 'undefined' && AdaptiveSession.finishRun) AdaptiveSession.finishRun();
+
   state.currentIndex = state.flatQuestions.length;
   state.currentPageIndex = state.pageSequence ? state.pageSequence.length : state.currentPageIndex;
   // PRD-19 D5: clear any review/sectionResults phase so render() falls through to

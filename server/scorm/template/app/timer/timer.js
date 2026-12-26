@@ -500,12 +500,35 @@ function clearSectionBinding() {
 }
 
 /**
+ * In-memory half of the same reset: the topics taken, their frozen results and the route
+ * walked belong to the previous attempt. Left in place, the menu of the second attempt showed
+ * every topic «Пройдена» and the section results repeated the first attempt's.
+ */
+function resetSectionProgress() {
+  if (typeof state === 'undefined' || !state) return;
+  state.adaptiveState = null;
+  state.adaptiveDone = [];
+  state.sectionResults = {};
+  state.sectionPassed = {};
+  state.sectionCommitted = {};
+  state.routerTopicStates = {};
+  state.currentRouterTopic = null;
+  state.routerFinished = false;
+  state._routerFinalUnlockedFired = false;
+  state.activeSectionTopic = null;
+  state.navStack = [];
+  state.pageSequence = [];
+  state.currentPageIndex = 0;
+}
+
+/**
  * A new attempt starts with clean section state. The budgets used to survive into the
  * next attempt of the same registration, so a section spent in attempt 1 was spent from
  * the first second of attempt 2; the PRD-67 closed list would do the same, only harder.
  * Called by every path that registers a new attempt.
  */
 function resetSectionRunState() {
+  resetSectionProgress();
   try {
     var s = readSuspendObj();
     if (!s.sectionBudgets && !s.sectionGate) return;

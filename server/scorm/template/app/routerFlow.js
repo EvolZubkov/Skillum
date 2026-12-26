@@ -384,6 +384,10 @@
     // of whether it fired naturally or the learner finished the section
     // ahead of time. Safe to call when no timer is active.
     if (typeof stopSectionTimer === "function") stopSectionTimer();
+    // The section time ran out inside an adaptive topic: it is closed with what it confirmed.
+    if (typeof AdaptiveSession !== "undefined" && AdaptiveSession.interrupt) AdaptiveSession.interrupt();
+    // The recorded hub snapshot predates this topic: going back to it would reopen the topic.
+    if (TEST_DATA.mode === "adaptive") state.navStack = [];
     var topicId = state.currentRouterTopic;
     if (topicId) {
       state.routerTopicStates[topicId] = "completed";

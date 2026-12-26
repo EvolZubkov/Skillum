@@ -154,6 +154,9 @@
    */
   function skipSectionFromCurrent(topicId) {
     if (!state.pageSequence) return;
+    // An adaptive topic cut short by its time limit keeps what it confirmed; left running, its
+    // session would hold the screen and the next topic would never start.
+    if (typeof AdaptiveSession !== "undefined" && AdaptiveSession.interrupt) AdaptiveSession.interrupt();
     state.fromReview = false; // left the section — clear the «К обзору» review flag.
     var i = state.currentPageIndex || 0;
     while (
@@ -329,6 +332,13 @@
     return true;
   }
 
+  /** Whether the previous item of the sequence is a page to step back to (an adaptive topic is not). */
+  function hasPrevPage() {
+    var index = state.currentPageIndex || 0;
+    var prev = index > 0 ? (state.pageSequence || [])[index - 1] : null;
+    return !!prev && prev.kind !== "adaptive-session";
+  }
+
   // Shared «Назад» affordance for page-level screens (section-intro, gallery):
   // prefer the recorded nav route; else step to the previous page in THIS
   // sequence; else (at a router chunk's first page, e.g. a resumed SCO with no
@@ -336,7 +346,7 @@
   // clamps to itself (the chunk starts at 0) — hence the hub fallback.
   function navigateBackOrPrevPage() {
     if (navigateBack()) return;
-    if ((state.currentPageIndex || 0) > 0) {
+    if (hasPrevPage()) {
       goToPageSequenceIndex(state.currentPageIndex - 1);
       if (typeof render === "function") render();
       return;
@@ -354,8 +364,11 @@
     if (!state.pageSequence || state.pageSequence.length === 0) rebuildPageSequence();
 
     // Record the current screen on the nav route before leaving it, so a «Назад»
-    // affordance downstream returns here (see navigateBack).
-    pushNavHistory();
+    // affordance downstream returns here (see navigateBack). A finished adaptive topic is
+    // not a screen to return to: the route starts anew after it.
+    var leaving = state.pageSequence[state.currentPageIndex || 0];
+    if (leaving && leaving.kind === "adaptive-session") state.navStack = [];
+    else pushNavHistory();
 
     // PRD-19 D5 (FR-05): in flexible sectional flows, intercept the section
     // boundary with the section обзор (section-finish) instead of crossing into
@@ -583,6 +596,7 @@
   root.pushNavHistory = pushNavHistory;
   root.navigateBack = navigateBack;
   root.canNavigateBack = canNavigateBack;
+  root.hasPrevPage = hasPrevPage;
   root.navigateBackOrPrevPage = navigateBackOrPrevPage;
   // PRD-19 D5: section-finish «Продолжить» advances past the committed section
   // (submits the attempt on the last section) — reused as the resume step.

@@ -235,6 +235,9 @@ function hasUnansweredInScope(topicId) {
 // (return to a skipped question, or revise an answer). Otherwise the flow goes
 // straight to the section results.
 function reviewIsWorthShowing(topicId) {
+    // An adaptive run has no skipped questions and no answers to revise, and the draw this gate
+    // counts is not the one the learner was shown.
+    if (TEST_DATA.mode === 'adaptive') return false;
     var TB = typeof TBTemplate !== 'undefined' ? TBTemplate : null;
     var hasUnanswered = hasUnansweredInScope(topicId);
     // Автор мог скрыть экран обзора целиком (решение владельца 2026-09-20) — тогда
@@ -840,6 +843,12 @@ function renderAdaptive() {
 
   if (state.phase === 'viewResults') {
     renderViewResults();
+    return;
+  }
+
+  // «После теста» pages behind the results, as in the standard mode.
+  if (state.phase === 'postResults') {
+    renderPostResults();
     return;
   }
 
