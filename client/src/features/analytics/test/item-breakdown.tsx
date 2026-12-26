@@ -183,7 +183,7 @@ function intentVerdict(declared: number, observed: number): string {
 }
 
 /** «Нужно ещё 4 наблюдения · собрано 6» — подпись плитки «мало данных» (Э4а). */
-function missingCaption(need: number, have: number): string {
+export function missingCaption(need: number, have: number): string {
   const missing = Math.max(0, need - have);
   return `нужно ещё ${missing} ${pluralize(missing, "наблюдение", "наблюдения", "наблюдений")} · собрано ${have}`;
 }

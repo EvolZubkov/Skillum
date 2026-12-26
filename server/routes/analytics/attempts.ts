@@ -24,6 +24,7 @@ import { isJudgedResult } from "@shared/sim/goal";
 import { isGradedRun } from "@shared/sim/scoring";
 import { plainPromptOf } from "@shared/questions/prompt-format";
 import { sendAttemptProtocol } from "../../services/analytics/attempt-protocol";
+import { attemptAnswerRun } from "../../services/analytics/simulation-runs";
 
 /**
  * The measurements of ONE run, as they were STORED at finish.
@@ -238,6 +239,10 @@ export async function loadWebAttemptDetail(req: Request, attemptId: string): Pro
         levelName,
         levelIndex,
         questionData: dataJson,
+        // Шаг П6 (П6-15): прогон ответа на сценарий — маршрут, метрики, след и вход в воспроизведение.
+        ...(question.type === "simulation"
+          ? { run: await attemptAnswerRun(question, userAnswer, { attemptId: attempt.id }, test.simTraceRetentionDays ?? 365) }
+          : {}),
       });
     }
 

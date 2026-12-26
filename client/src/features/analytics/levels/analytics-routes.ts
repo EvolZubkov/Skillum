@@ -8,6 +8,7 @@
  * /author/analytics/tests/:testId                     тест
  * /author/analytics/tests/:testId/questions/:qId      вопрос в тесте
  * /author/analytics/questions/:qId                    вопрос банка (PRD-70)
+ * /author/analytics/tests/:testId/questions/:qId/runs/:runKey   воспроизведение прогона (шаг П6)
  * ```
  *
  * Модуль чистый: сборка адресов, разбор старого адреса и правила переноса фильтра проверяются
@@ -23,6 +24,11 @@ export const ANALYTICS_TEST_ROUTE = "/author/analytics/tests/:testId";
 export const ANALYTICS_QUESTION_ROUTE = "/author/analytics/tests/:testId/questions/:questionId";
 /** PRD-70 FR-40: уровень «вопрос банка» — вопрос по всем тестам читателя. */
 export const ANALYTICS_BANK_QUESTION_ROUTE = "/author/analytics/questions/:questionId";
+/**
+ * Шаг П6 (П6-9): воспроизведение одного прогона вопроса-сценария — страница своей вкладки браузера, без оболочки
+ * автора. Ключ прогона — `simTraceRunKey` сервера.
+ */
+export const ANALYTICS_RUN_ROUTE = "/author/analytics/tests/:testId/questions/:questionId/runs/:runKey";
 /** Прежний адрес уровня теста — перенаправляется на новый, на него ведут закладки. */
 export const LEGACY_TEST_ANALYTICS_ROUTE = "/author/tests/:testId/analytics";
 
@@ -35,6 +41,17 @@ function withTab(search: string, tab?: string | null): string {
   const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
   params.set(TAB_PARAM, tab);
   return `?${params.toString()}`;
+}
+
+/**
+ * Адрес воспроизведения прогона (шаг П6, П6-9).
+ *
+ * @param testId тест
+ * @param questionId вопрос-сценарий
+ * @param runKey ключ прогона
+ */
+export function runReplayHref(testId: string, questionId: string, runKey: string): string {
+  return `${ANALYTICS_ROUTE}/tests/${encodeURIComponent(testId)}/questions/${encodeURIComponent(questionId)}/runs/${encodeURIComponent(runKey)}`;
 }
 
 /**

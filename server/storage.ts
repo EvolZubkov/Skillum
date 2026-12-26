@@ -23,7 +23,14 @@ import {
 } from "./storage/scorm-repository";
 import { AdaptiveRepository } from "./storage/adaptive-repository";
 import { ExposureRepository } from "./storage/exposure-repository";
-import { SimTracesRepository, type SimTraceChunkInput, type SimTraceStoreResult } from "./storage/sim-traces-repository";
+import {
+  SimTracesRepository,
+  type SimTraceChunkInput,
+  type SimTraceRunKey,
+  type SimTraceRunPresence,
+  type SimTraceStoreResult,
+  type StoredSimTraceChunk,
+} from "./storage/sim-traces-repository";
 import {
   AnalyticsRepository,
   type ObservationQuery,
@@ -415,6 +422,10 @@ export interface IStorage {
   getSimTraceRunBytes(owner: { attemptId: string } | { scormAttemptId: string }, questionId: string, runStartedAt: string): Promise<number>;
   /** Steps П2 and П5 (П2-8): delete trace chunks older than their test's retention period; returns the count. */
   sweepExpiredSimTraces(now: Date): Promise<number>;
+  /** Step П6 (task 1): the stored chunks of a set of runs of a question, bodies still encoded, ordered by `seq`. */
+  getSimTraceChunks(questionId: string, runs: readonly SimTraceRunKey[]): Promise<StoredSimTraceChunk[]>;
+  /** Step П6 (П6-7): what is stored of each run's trace, without the bodies; runs without a trace are absent. */
+  getSimTracePresence(questionId: string, runs: readonly SimTraceRunKey[]): Promise<SimTraceRunPresence[]>;
   /**
    * PRD-55 (FR-08): пересчитать вклад импортированных выгрузок в счётчик теста — после загрузки
    * и после отката партии. Пересчёт, а не инкремент: повторная загрузка идемпотентна.
@@ -1434,6 +1445,14 @@ export class DatabaseStorage implements IStorage {
 
   sweepExpiredSimTraces(now: Date): Promise<number> {
     return this.simTracesRepo.sweepExpired(now);
+  }
+
+  getSimTraceChunks(questionId: string, runs: readonly SimTraceRunKey[]): Promise<StoredSimTraceChunk[]> {
+    return this.simTracesRepo.chunksOfRuns(questionId, runs);
+  }
+
+  getSimTracePresence(questionId: string, runs: readonly SimTraceRunKey[]): Promise<SimTraceRunPresence[]> {
+    return this.simTracesRepo.presenceOfRuns(questionId, runs);
   }
 
   recordDeliveries(questionIds: string[], testId: string, at: Date): Promise<void> {

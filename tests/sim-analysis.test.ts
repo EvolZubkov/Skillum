@@ -7,10 +7,10 @@
  * `C(«Ctrl+N») = 9,5` = `C*`; the example's threshold is 0,7.
  */
 import { describe, it, expect } from "vitest";
-import { actionLabel, analyzeRun, axesOf, axesRatio, efficiency, lostness, mainPathScenes, optimumOfView, timeAxis, viewOfOptimum } from "@shared/sim/analysis";
+import { actionLabel, analyzeRun, axesOf, axesRatio, efficiency, firstActionDelays, lostness, mainPathScenes, optimumOfView, timeAxis, viewOfOptimum } from "@shared/sim/analysis";
 import { playable } from "@shared/sim/variant";
 import { DEFAULT_SIM_PENALTIES } from "@shared/sim/scoring";
-import type { Scenario, SimResult } from "@shared/sim/contract";
+import type { Scenario, SimEvent, SimResult } from "@shared/sim/contract";
 import type { SimRun } from "@shared/sim/engine";
 import { exampleE1 } from "./helpers/sim-example";
 import { clickZone, fillCard, saveAndConfirm, startRun, toCardByButton } from "./helpers/sim-drive";
@@ -213,3 +213,26 @@ describe("чтения сценария для аналитики вопроса
     expect(actionLabel(play, "form", "nope")).toBeNull();
   });
 });
+
+describe("до первого действия (шаг П6, П6-18)", () => {
+  it("от первого входа до первого действия; подсказка действием не считается; повторный вход не перезаписывает", () => {
+    const events: SimEvent[] = [
+      { t: 0, type: "enter", scene: "home" },
+      { t: 400, type: "hint", scene: "home", target: "x" },
+      { t: 900, type: "action", scene: "home", id: "go" },
+      { t: 900, type: "enter", scene: "card" },
+      { t: 5_900, type: "value", scene: "card", field: "num", value: "1", correct: false },
+      { t: 6_000, type: "action", scene: "card", id: "back" },
+      { t: 6_000, type: "enter", scene: "home" },
+      { t: 6_100, type: "miss", scene: "home", x: 1, y: 1 },
+      { t: 7_000, type: "enter", scene: "empty" },
+      { t: 9_000, type: "exit" },
+    ];
+    expect(Object.fromEntries(firstActionDelays(events, "home"))).toEqual({ home: 900, card: 5_000 });
+  });
+
+  it("протокол без входов начинается со стартовой сцены в 0", () => {
+    expect(Object.fromEntries(firstActionDelays([{ t: 300, type: "miss", scene: "home", x: 1, y: 1 }], "home"))).toEqual({ home: 300 });
+  });
+});
+

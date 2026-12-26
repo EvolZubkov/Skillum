@@ -35,7 +35,7 @@
  *
  * Pure and framework-free.
  */
-import { createRun, type SimCheckOverrides } from "./engine";
+import { createRun, type SimCheckOverrides, type SimRun } from "./engine";
 import { isJudgedResult } from "./goal";
 import type { FieldValue, SimEvent, SimResult } from "./contract";
 import type { RouteProgress } from "./routes";
@@ -85,6 +85,81 @@ export interface ReplayObserver {
   judged?: boolean;
   /** Step П4б (П4б-8): the test's overrides of the goal checks the live run was judged with. */
   checks?: SimCheckOverrides | null;
+}
+
+/**
+ * Feed one event of a protocol to a run, as the live player fed the input it records (step П6: the replay view drives
+ * the player's run with it too, so the view and grading cannot read a protocol differently). The run's clock is the
+ * caller's: set it to the event's `t` first. What the engine derives itself (entering a scene, hints, goals, operations,
+ * copies) is taken as given.
+ *
+ * @param run The run being replayed.
+ * @param event The event.
+ * @param valueOf A committed value as the protocol wrote it, back in the field's own type.
+ * @returns Whether the run took the event as the protocol says.
+ */
+export function applyProtocolInput(run: SimRun, event: SimEvent, valueOf: (field: string, text: string) => FieldValue): boolean {
+  switch (event.type) {
+    case "action":
+    case "blocked": {
+      const via = event.via === "keyboard" ? "keyboard" : "pointer";
+      const reaction = event.menu !== undefined ? run.chooseItem(event.menu, event.id, via) : run.trigger(event.id, via);
+      const expected = event.type === "blocked" ? "blocked" : null;
+      return !!reaction && (expected === "blocked") === (reaction.kind === "blocked");
+    }
+    case "miss":
+      run.missAt(event.x, event.y);
+      break;
+    case "value": {
+      const via = event.via === "paste" || event.via === "key" ? event.via : "type";
+      const reaction = run.commitField(event.field, valueOf(event.field, String(event.value)), via);
+      return reaction.kind !== "none";
+    }
+    case "focus":
+      return !!run.focusStep(event.key, event.target ?? null);
+    case "menu": {
+      const via = event.via === "keyboard" ? "keyboard" : "pointer";
+      const reaction = event.open ? run.openMenu(event.menu, event.item, via, event.on) : run.closeMenu(event.menu, via);
+      return !!reaction;
+    }
+    case "hintclose":
+      return run.closeHint().kind === "hintclose";
+    case "command":
+      // A line sent while a prompt was open would be its answer, not a command.
+      return run.consoleView(event.console)?.asking === false && !!run.sendLine(event.console, event.line);
+    case "answer": {
+      const view = run.consoleView(event.console);
+      if (!view?.asking) return false;
+      const reaction = event.cancelled ? run.consoleKey(event.console, "Ctrl+C")
+        : event.line === undefined ? run.answerBranch(event.console, typeof event.branch === "number" ? event.branch : -1)
+          : view.secret ? null : run.sendLine(event.console, event.line);
+      return !!reaction;
+    }
+    case "consolekey":
+      // Ctrl+C at an open prompt is written as a cancelled answer.
+      return !(event.key === "Ctrl+C" && run.consoleView(event.console)?.asking !== false) && !!run.consoleKey(event.console, event.key);
+    case "scroll":
+      return !!run.scrollSeries(event.element, event.to, event.length, event.via);
+    case "declare":
+      run.declare();
+      break;
+    case "exit":
+      run.exit();
+      break;
+    case "timeout":
+      run.timeout();
+      break;
+    // Derived by the engine itself, or with no bearing on the grade.
+    case "enter":
+    case "hint":
+    case "goal":
+    case "op":
+    case "copy":
+      break;
+    default:
+      return false;
+  }
+  return true;
 }
 
 /**
@@ -138,86 +213,18 @@ export function replayRun(scenario: ScenarioInput | PlayableScenario, posted: un
       break;
     }
     clock = Math.max(clock, event.t);
-    switch (event.type) {
-      case "action":
-      case "blocked": {
-        const via = event.via === "keyboard" ? "keyboard" : "pointer";
-        const reaction = event.menu !== undefined ? run.chooseItem(event.menu, event.id, via) : run.trigger(event.id, via);
-        const expected = event.type === "blocked" ? "blocked" : null;
-        if (!reaction || (expected === "blocked") !== (reaction.kind === "blocked")) consistent = false;
-        break;
-      }
-      case "miss":
-        if (observe?.onMiss) {
-          const scene = run.scene();
-          const scrolled = (scene.elements ?? []).filter((el) => el.scroll !== undefined && run.isVisible(el.id));
-          observe.onMiss({
-            scene: scene.id,
-            x: event.x,
-            y: event.y,
-            visible: (scene.elements ?? []).filter((el) => run.isVisible(el.id)).map((el) => el.id),
-            ...(scrolled.length ? { scroll: Object.fromEntries(scrolled.map((el) => [el.id, run.scrollPos(el.id)])) } : {}),
-          });
-        }
-        run.missAt(event.x, event.y);
-        break;
-      case "value": {
-        const via = event.via === "paste" || event.via === "key" ? event.via : "type";
-        const reaction = run.commitField(event.field, valueOf(event.field, String(event.value)), via);
-        if (reaction.kind === "none") consistent = false;
-        break;
-      }
-      case "focus":
-        if (!run.focusStep(event.key, event.target ?? null)) consistent = false;
-        break;
-      case "menu": {
-        const via = event.via === "keyboard" ? "keyboard" : "pointer";
-        const reaction = event.open ? run.openMenu(event.menu, event.item, via, event.on) : run.closeMenu(event.menu, via);
-        if (!reaction) consistent = false;
-        break;
-      }
-      case "hintclose":
-        if (run.closeHint().kind !== "hintclose") consistent = false;
-        break;
-      case "command":
-        // A line sent while a prompt was open would be its answer, not a command.
-        if (run.consoleView(event.console)?.asking !== false || !run.sendLine(event.console, event.line)) consistent = false;
-        break;
-      case "answer": {
-        const view = run.consoleView(event.console);
-        if (!view?.asking) { consistent = false; break; }
-        const reaction = event.cancelled ? run.consoleKey(event.console, "Ctrl+C")
-          : event.line === undefined ? run.answerBranch(event.console, typeof event.branch === "number" ? event.branch : -1)
-            : view.secret ? null : run.sendLine(event.console, event.line);
-        if (!reaction) consistent = false;
-        break;
-      }
-      case "consolekey":
-        // Ctrl+C at an open prompt is written as a cancelled answer.
-        if ((event.key === "Ctrl+C" && run.consoleView(event.console)?.asking !== false) || !run.consoleKey(event.console, event.key)) consistent = false;
-        break;
-      case "scroll":
-        if (!run.scrollSeries(event.element, event.to, event.length, event.via)) consistent = false;
-        break;
-      case "declare":
-        run.declare();
-        break;
-      case "exit":
-        run.exit();
-        break;
-      case "timeout":
-        run.timeout();
-        break;
-      // Derived by the engine itself, or with no bearing on the grade.
-      case "enter":
-      case "hint":
-      case "goal":
-      case "op":
-      case "copy":
-        break;
-      default:
-        consistent = false;
+    if (event.type === "miss" && observe?.onMiss) {
+      const scene = run.scene();
+      const scrolled = (scene.elements ?? []).filter((el) => el.scroll !== undefined && run.isVisible(el.id));
+      observe.onMiss({
+        scene: scene.id,
+        x: event.x,
+        y: event.y,
+        visible: (scene.elements ?? []).filter((el) => run.isVisible(el.id)).map((el) => el.id),
+        ...(scrolled.length ? { scroll: Object.fromEntries(scrolled.map((el) => [el.id, run.scrollPos(el.id)])) } : {}),
+      });
     }
+    if (!applyProtocolInput(run, event, valueOf)) consistent = false;
     if (!consistent) break;
   }
 

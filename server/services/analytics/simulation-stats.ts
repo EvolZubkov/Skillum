@@ -18,16 +18,23 @@
  * строки, как их набрали, с числом участников. Ответы на скрытые запросы не показываются: в протоколе их нет, а
  * ответы на запросы вообще не ошибки строки.
  *
+ * Шаг П6 (PLAN_sim_trace_analytics.md, задача 2): разрез по устройству (П6-4) — прогоны другого устройства в расчёт не
+ * входят, сцены и карта — того устройства; медианы эффективности и потерянности (П6-3) — `analyzeRun` по прогонам с
+ * протоколом с оптимумом, запечённым сервером, и порогом, разрешённым тестом; «До первого действия» по сценам
+ * (П6-18); «Отвлечения и вставки» (П6-17) — по признакам следа, которые маршрут кладёт в факт.
+ *
  * Модуль чистый: на входе сценарий и факты, на выходе вид для страницы.
  */
-import type { Outcome, Scene, SimEvent } from "@shared/sim/contract";
+import type { FieldDef, Outcome, Scene, SimEvent, SimResult } from "@shared/sim/contract";
 import type { ScenarioInput } from "@shared/sim/upgrade";
 import { playable, type PlayableScenario } from "@shared/sim/variant";
 import { replayRun } from "@shared/sim/replay";
-import { screensWords } from "@shared/sim/protocol-rows";
-import { clampScroll, frameLength, isScrolling, maxScroll, panoramaOf, seenTiles } from "@shared/sim/scroll";
-import { actionLabel, mainPathScenes } from "@shared/sim/analysis";
+import { fieldValueWords, screensWords } from "@shared/sim/protocol-rows";
+import { clampScroll, elementTitle, frameLength, isScrolling, maxScroll, panoramaOf, seenTiles } from "@shared/sim/scroll";
+import { actionLabel, analyzeRun, firstActionDelays, mainPathScenes, optimumOfView } from "@shared/sim/analysis";
+import type { BakedOptimum } from "@shared/sim/grade";
 import { normalizeUnparsed } from "@shared/sim/console/parse";
+import type { RunSignals } from "./simulation-signals";
 
 /** Прогон в том виде, в каком его читает аналитика. */
 export interface SimRunView {
@@ -37,6 +44,8 @@ export interface SimRunView {
   durationMs: number | null;
   /** Протокол; нет — прогон из выгрузки LMS или компактный. */
   events: SimEvent[] | null;
+  /** Сыгранное устройство (`variants[].id`); нет — прогон без него (выгрузка LMS, компактный, версия 1). */
+  device: string | null;
 }
 
 const OUTCOMES: readonly Outcome[] = ["success", "partial", "fail", "exited", "timeout"];
@@ -87,6 +96,7 @@ export function readSimRun(answer: unknown): SimRunView | null {
     },
     durationMs: typeof raw.durationMs === "number" && raw.durationMs > 0 ? raw.durationMs : null,
     events: Array.isArray(raw.events) ? (raw.events as SimEvent[]) : null,
+    device: typeof (raw as { device?: unknown }).device === "string" ? (raw as { device: string }).device : null,
   };
 }
 
@@ -102,7 +112,7 @@ function readPerformance(text: string): SimRunView | null {
   const counts = { misses: 0, blocked: 0, wrongValues: 0, detours: 0, traps: 0, hints: 0 };
   for (const [step, key] of Object.entries(STEP_TO_COUNT)) counts[key] = n(Number(steps.get(step)));
   const goal = Number(steps.get("goal"));
-  return { outcome, goalShare: Number.isFinite(goal) ? goal / 100 : null, counts, durationMs: null, events: null };
+  return { outcome, goalShare: Number.isFinite(goal) ? goal / 100 : null, counts, durationMs: null, events: null, device: null };
 }
 
 /** Факт ответа в той части, что нужна аналитике сценария. */
@@ -116,16 +126,34 @@ export interface SimFact {
    * отдельным участником.
    */
   participant?: string | null;
+  /**
+   * Шаг П6 (П6-17): признаки следа прогона. `null` или нет — следа нет, и об отвлечениях прогона ничего не известно.
+   */
+  signals?: RunSignals | null;
+}
+
+/** Что решает вызывающий за пределами фактов (шаг П6). */
+export interface SimulationStatsOptions {
+  /** Устройство разреза (П6-4); нет — все устройства. */
+  device?: string | null;
+  /** Оптимум, запечённый сервером по содержанию вопроса (`optimum-cache`); нет — ищется здесь. */
+  optimum?: BakedOptimum | null;
+  /** Порог эффективности, разрешённый тестом; `null` — порога нет; нет — порог сценария. */
+  threshold?: number | null;
 }
 
 export interface SceneRow {
   id: string;
   title: string;
+  /** П6-4: устройство сцены — только в разрезе «все устройства» при нескольких устройствах. */
+  device: string | null;
   onPath: boolean;
   /** Сколько прогонов с протоколом побывали на сцене. */
   reached: number;
   /** Медиана суммарного времени на сцене за прогон, мс. */
   medianMs: number | null;
+  /** П6-18: медиана от первого входа на сцену до первого действия на ней, мс; прогоны без действия не входят. */
+  firstActionMs: number | null;
   missesPerRun: number | null;
   /** Доля прогонов (из побывавших), где на сцене показана подсказка. */
   hintShare: number | null;
@@ -166,6 +194,8 @@ export interface MissMapScene {
   title: string;
   /** Чем состояние отличается от входа в сцену: «+ «Ошибка сохранения»»; нет — вид при входе. */
   stateLabel: string | null;
+  /** П6-4: устройство состояния, когда в разрезе их несколько; `null` — одно. */
+  device: string | null;
   stage: { w: number; h: number };
   /**
    * Видимые слои — изображения в координатах сцены, в порядке наложения. У плитки прокручиваемого элемента
@@ -190,7 +220,39 @@ export interface SimulationStatsView {
   missMap: MissMapScene[];
   /** Сколько прогонов с протоколом промахнулись хотя бы раз. */
   missRuns: number;
+  /** П6-4: устройства сценария для выбора; выбор показывается, когда их больше одного. */
+  devices: Array<{ id: string; title: string }>;
+  /** Устройство разреза; `null` — все. */
+  device: string | null;
+  /**
+   * П6-3: эффективность — по прогонам с протоколом, дошедшим до финала, у которых она оценивается. `median` нет —
+   * ни один прогон не оценён; `noOptimum` — у сценария нет ни маршрута, ни целевого финала (2.5).
+   */
+  efficiency: { median: number | null; runs: number; threshold: number | null; belowShare: number | null; noOptimum: boolean };
+  /** П6-3: потерянность — по прогонам с протоколом, где она считается; `overShare` — доля больше 0,4. */
+  lostness: { median: number | null; runs: number; overShare: number | null };
+  /** Сколько прогонов выборки со следом. */
+  traced: number;
+  /** П6-17: отвлечения и вставки по прогонам со следом; `null` — следа нет ни у одного. */
+  distractions: DistractionsView | null;
 }
+
+/** «Отвлечения и вставки» (П6-17): доли — от прогонов со следом. */
+export interface DistractionsView {
+  /** Уходили со вкладки: медиана времени вне вкладки у ушедших, доля прогонов дольше минуты. */
+  away: { runs: number; medianMs: number | null; overMinute: number };
+  /** Выходили из полного экрана: медиана времени вне его, сколько прогонов не вернулись. */
+  fullscreen: { runs: number; medianMs: number | null; notReturned: number };
+  /** Вставляли текст не из сценария; поля — с числом прогонов, частые сначала. */
+  foreignPaste: { runs: number; fields: Array<{ title: string; runs: number }> };
+  /** Копировали текст задания; поля, куда его вставляли. */
+  taskCopy: { runs: number; fields: Array<{ title: string; runs: number }> };
+}
+
+/** Потерянность выше этого — «блуждали» (Smith; эскиз 1.2). */
+const LOST_ABOVE = 0.4;
+/** Вне вкладки дольше этого — отдельная доля в «Подробно». */
+const AWAY_LONG_MS = 60_000;
 
 function quantile(sorted: number[], q: number): number {
   const pos = (sorted.length - 1) * q;
@@ -202,6 +264,17 @@ function quantile(sorted: number[], q: number): number {
 function median(values: number[]): number | null {
   if (values.length === 0) return null;
   return quantile([...values].sort((a, b) => a - b), 0.5);
+}
+
+/**
+ * Неверное значение поля словами: выбор — подписью варианта, флажок — «отмечен» / «снят», текст — как набран.
+ *
+ * @param def поле, если известно
+ * @param value значение, как его хранит протокол
+ * @returns слова для «Типичных ошибок» и слоя «Ввод»
+ */
+export function valueText(def: FieldDef | undefined, value: string): string {
+  return def === undefined || def.kind === "text" ? value.trim() : fieldValueWords(def, value);
 }
 
 /** Нормализованное значение поля — чтобы «1183» и « 1183 » были одной ошибкой. */
@@ -219,17 +292,47 @@ const LINES_MAX = 10;
  *
  * @param input хранимый сценарий вопроса любой версии
  * @param facts факты ответов на него в выборке страницы
+ * @param options устройство разреза, запечённый оптимум и порог теста (шаг П6)
  */
-export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFact[]): SimulationStatsView {
-  const scenario = playable(input);
-  const scenes = new Map(scenario.scenes.map((s) => [s.id, s]));
-  const titleOf = (id: string) => scenes.get(id)?.title ?? id;
+export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFact[], options: SimulationStatsOptions = {}): SimulationStatsView {
+  const known = input.variants.map((v) => v.id);
+  const device = options.device && known.includes(options.device) ? options.device : null;
+  const scenario = playable(input, device ?? undefined);
   const fieldTitle = new Map((scenario.fields ?? []).map((f) => [f.id, f.title ?? f.id]));
+  const fieldDefs = new Map((scenario.fields ?? []).map((f) => [f.id, f]));
   const consoleDefs = new Map(scenario.consoles.map((c) => [c.id, c]));
   /** Неверная команда → исходная строка → участники. */
   const commandLines = new Map<string, Map<string, Set<string>>>();
 
-  const runs = facts.map((fact) => ({ fact, run: readSimRun(fact.answer) })).filter((x): x is { fact: SimFact; run: SimRunView } => x.run !== null);
+  /** The view of the device a run was played on; an unknown device — the view of the page. */
+  const playOf = (id: string | null): PlayableScenario => {
+    if (id === null) return scenario;
+    try {
+      return playable(input, id);
+    } catch {
+      return scenario;
+    }
+  };
+  // П6-4: «все устройства» — сцены каждого устройства свои (идентификаторы уникальны по вариантам), и подписи,
+  // и основной путь берутся у всех; разрез одного устройства — только у него.
+  const deviceViews = (device === null ? known : [device]).map((id) => playOf(id));
+  const severalDevices = deviceViews.length > 1;
+  const scenes = new Map(deviceViews.flatMap((view) => view.scenes.map((sc) => [sc.id, sc] as const)));
+  const sceneDevice = new Map(deviceViews.flatMap((view) => view.scenes.map((sc) => [sc.id, view.deviceId] as const)));
+  const titleOf = (id: string) => scenes.get(id)?.title ?? id;
+  const deviceTitleOf = (id: string): string | null => {
+    if (!severalDevices) return null;
+    const deviceId = sceneDevice.get(id);
+    return deviceId === undefined ? null : input.variants.find((v) => v.id === deviceId)?.title ?? deviceId;
+  };
+  /** «Где» of a typical error: the scene, with its device when the cut has several. */
+  const whereOf = (id: string) => [titleOf(id), deviceTitleOf(id)].filter(Boolean).join(" · ");
+
+  const runs = facts
+    .map((fact) => ({ fact, run: readSimRun(fact.answer) }))
+    .filter((x): x is { fact: SimFact; run: SimRunView } => x.run !== null)
+    // П6-4: прогон другого устройства — не в разрезе; прогон без устройства в разрез устройства не попадает.
+    .filter((x) => device === null || x.run.device === device);
 
   const outcomeCount = new Map<Outcome, number>();
   const shares: number[] = [];
@@ -243,10 +346,18 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
   const sceneMisses = new Map<string, number>();
   const sceneHintRuns = new Map<string, number>();
   const exitScenes = new Map<string, number>();
-  const missStates = new Map<string, { scene: string; visible: string[]; scroll: Record<string, number>; points: Array<[number, number]>; runs: number }>();
+  const missStates = new Map<string, { device: string; scene: string; visible: string[]; scroll: Record<string, number>; points: Array<[number, number]>; runs: number }>();
   const errorRuns = new Map<string, ErrorRow>();
   let withProtocol = 0;
   let runsWithMisses = 0;
+  // П6-3: the threshold the test resolved, else the scenario's.
+  const efficiencyThreshold = options.threshold !== undefined
+    ? options.threshold
+    : typeof scenario.settings.minEfficiency === "number" ? scenario.settings.minEfficiency : null;
+  // П6-3, П6-18.
+  const efficiencies: number[] = [];
+  const lostnesses: number[] = [];
+  const firstActions = new Map<string, number[]>();
 
   for (const [runIndex, { fact, run }] of runs.entries()) {
     outcomeCount.set(run.outcome, (outcomeCount.get(run.outcome) ?? 0) + 1);
@@ -258,6 +369,25 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
 
     if (!run.events) continue;
     withProtocol += 1;
+    // П6-3: эффективность и потерянность — у дошедших до финала. Индекс Смита мерит блуждание на пути к цели, а у
+    // брошенного прогона пути к цели нет: досрочный выход давал 2,00 и смещал медиану.
+    try {
+      const result = { ...(fact.answer as SimResult), events: run.events };
+      const analysis = analyzeRun(input, result, {
+        ...(options.threshold !== undefined ? { threshold: options.threshold } : {}),
+        ...(options.optimum && run.device && options.optimum[run.device] ? { optimum: options.optimum[run.device] } : {}),
+      });
+      const reachedFinale = result.goal?.end === "final" || result.outcome === "finale";
+      if (reachedFinale && analysis.efficiency !== null) efficiencies.push(analysis.efficiency);
+      if (reachedFinale && analysis.lostness !== null) lostnesses.push(analysis.lostness);
+    } catch {
+      // A run of a device the scenario no longer has: its metrics are not known.
+    }
+    for (const [scene, ms] of firstActionDelays(run.events, playOf(run.device).start)) {
+      const list = firstActions.get(scene) ?? [];
+      list.push(ms);
+      firstActions.set(scene, list);
+    }
     const seen = new Set<string>();
     const time = new Map<string, number>();
     const hinted = new Set<string>();
@@ -271,7 +401,8 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
       since = t;
       seen.add(scene);
     };
-    if (!run.events.some((e) => e.type === "enter")) enter(scenario.start, 0);
+    const played = playOf(run.device);
+    if (!run.events.some((e) => e.type === "enter")) enter(played.start, 0);
     const noteError = (key: string, row: Omit<ErrorRow, "runs">) => {
       if (errorsHere.has(key)) return;
       errorsHere.add(key);
@@ -287,25 +418,25 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
       }
       if (event.type === "hint") { hinted.add(event.scene); continue; }
       if (event.type === "action" && (event.role === "trap" || event.role === "detour")) {
-        const action = actionLabel(scenario, event.scene, event.id);
+        const action = actionLabel(played, event.scene, event.id);
         if (event.role === "trap") {
-          noteError(`trap:${event.id}`, { kind: "trap", text: event.error ?? action?.title ?? event.id, where: titleOf(event.scene) });
+          noteError(`trap:${event.id}`, { kind: "trap", text: event.error ?? action?.title ?? event.id, where: whereOf(event.scene) });
         } else {
           const target = action?.goto;
-          noteError(`detour:${event.id}`, { kind: "detour", text: action?.title ?? (target ? `Ушли в «${titleOf(target)}»` : event.id), where: titleOf(event.scene) });
+          noteError(`detour:${event.id}`, { kind: "detour", text: action?.title ?? (target ? `Ушли в «${titleOf(target)}»` : event.id), where: whereOf(event.scene) });
         }
         continue;
       }
       if (event.type === "blocked") {
-        const action = actionLabel(scenario, event.scene, event.id);
-        noteError(`blocked:${event.id}`, { kind: "blocked", text: action?.title ?? event.id, where: titleOf(event.scene) });
+        const action = actionLabel(played, event.scene, event.id);
+        noteError(`blocked:${event.id}`, { kind: "blocked", text: action?.title ?? event.id, where: whereOf(event.scene) });
         continue;
       }
       if (event.type === "command" && event.error !== undefined) {
         const def = consoleDefs.get(event.console);
         const normalized = def ? normalizeUnparsed(def, event.line) : event.line.trim().split(/\s+/u).join(" ");
         const key = `command:${event.console}:${normalized}`;
-        noteError(key, { kind: "command", text: normalized, where: `консоль «${def?.title ?? event.console}» · ${titleOf(event.scene)}` });
+        noteError(key, { kind: "command", text: normalized, where: `консоль «${def?.title ?? event.console}» · ${whereOf(event.scene)}` });
         const lines = commandLines.get(key) ?? new Map<string, Set<string>>();
         const who = lines.get(event.line) ?? new Set<string>();
         who.add(fact.participant ?? `run:${runIndex}`);
@@ -317,19 +448,21 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
         const value = normalizeValue(event.value);
         noteError(`wrong:${event.field}:${value}`, {
           kind: "wrong",
-          text: `«${event.value.trim()}»`,
-          where: `поле «${fieldTitle.get(event.field) ?? event.field}» · ${titleOf(event.scene)}`,
+          text: `«${valueText(fieldDefs.get(event.field), event.value)}»`,
+          where: `поле «${fieldTitle.get(event.field) ?? event.field}» · ${whereOf(event.scene)}`,
         });
       }
     }
     // Карта промахов: что было на экране в момент промаха, знает только движок — протокол
     // хранит щелчок, а не экран. Прогон переигрывается тем же движком, что у плеера.
     const statesHere = new Set<string>();
-    replayRun(scenario, { outcome: run.outcome, counts: run.counts, events: run.events }, {
+    // The run is replayed on the device it was played on (П6-4).
+    replayRun(input, { outcome: run.outcome, counts: run.counts, events: run.events, ...(run.device ? { device: run.device } : {}) }, {
       onMiss: (miss) => {
         const scroll = miss.scroll ?? {};
-        const key = stateKeyOf(miss.scene, miss.visible, scroll);
-        const state = missStates.get(key) ?? { scene: miss.scene, visible: miss.visible, scroll, points: [], runs: 0 };
+        // П6-4: the state of the device played — the scenes of two devices are different pictures.
+        const key = `${played.deviceId}#${stateKeyOf(miss.scene, miss.visible, scroll)}`;
+        const state = missStates.get(key) ?? { device: played.deviceId, scene: miss.scene, visible: miss.visible, scroll, points: [], runs: 0 };
         if (state.points.length < MISS_POINTS_MAX) state.points.push([miss.x, miss.y]);
         missStates.set(key, state);
         statesHere.add(key);
@@ -350,7 +483,7 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
   }
 
   // Порядок сцен: основной путь, затем побывавшие вне его.
-  const path = mainPathScenes(scenario).filter((id) => reached.has(id));
+  const path = deviceViews.flatMap((view) => mainPathScenes(view)).filter((id) => reached.has(id));
   const off = [...reached.keys()].filter((id) => !path.includes(id));
   const totalMisses = [...sceneMisses.values()].reduce((a, b) => a + b, 0);
   const bottleneck = [...sceneMisses.entries()].sort((a, b) => b[1] - a[1])[0];
@@ -370,83 +503,91 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
     return {
       id,
       title: titleOf(id),
+      device: deviceTitleOf(id),
       onPath,
       reached: r,
       medianMs: median(sceneTimes.get(id) ?? []),
+      firstActionMs: median(firstActions.get(id) ?? []),
       missesPerRun: r > 0 ? misses / r : null,
       hintShare,
       flag,
     };
   };
 
-  const stage = scenario.stage;
-  const mediaById = new Map(scenario.media.map((m) => [m.id, m]));
-  /** Положения прокручиваемых элементов сцены при первом входе: `start` в пределах панорамы. */
-  const initialScroll = (scene: Scene | undefined): Record<string, number> => Object.fromEntries((scene?.elements ?? []).flatMap((el) => {
-    if (!isScrolling(el)) return [];
-    const pano = panoramaOf(el, mediaById);
-    return pano ? [[el.id, clampScroll(el.start ?? 0, maxScroll(el, pano))]] : [];
-  }));
   // Подложка — у КАЖДОЙ сцены разбора, в его порядке: вид при входе есть всегда (рейл
   // переключает и на сцену без промахов — она показывается чистой), за ним — состояния с другими
   // открытыми слоями, где промахивались. Открывать первым — состояние с наибольшим числом
-  // промахов (клиент).
+  // промахов (клиент). П6-4: устройство «все» при двух устройствах — у каждого свои сцены, своей группой рейла.
   const sceneOrder = [...path, ...off];
-  const layerName = (scene: Scene | undefined, id: string) => {
-    const el = (scene?.elements ?? []).find((e) => e.id === id);
-    return (el?.media !== undefined && mediaById.get(el.media)?.title) || id;
-  };
-  const stateOf = (id: string, visible: string[], scroll: Record<string, number>, points: Array<[number, number]>, runsCount: number): MissMapScene => {
-    const scene = scenes.get(id);
-    const initial = (scene?.elements ?? []).filter((el) => !el.hidden).map((el) => el.id);
-    const opened = visible.filter((v) => !initial.includes(v));
-    const closed = initial.filter((v) => !visible.includes(v));
-    const startAt = initialScroll(scene);
-    // A scrolled list: the participant saw other rows than at entry.
-    const scrolled = Object.entries(scroll).filter(([el, pos]) => pos !== (startAt[el] ?? 0)).map(([el, pos]) => {
-      const def = (scene?.elements ?? []).find((e) => e.id === el);
-      const len = def && isScrolling(def) ? frameLength(def) : 0;
-      return len > 0 ? `«${el}» прокручен на ${screensWords(pos / len)}` : `«${el}» прокручен`;
-    });
-    const parts = [
-      ...opened.map((v) => `+ «${layerName(scene, v)}»`),
-      ...closed.map((v) => `без «${layerName(scene, v)}»`),
-      ...scrolled,
-    ];
-    return {
-      sceneId: id,
-      stateKey: stateKeyOf(id, visible, scroll),
-      title: titleOf(id),
-      stateLabel: parts.length > 0 ? parts.join(" ") : null,
-      stage,
-      layers: (scene?.elements ?? [])
-        .filter((el) => visible.includes(el.id))
-        .flatMap((el) => {
-          if (isScrolling(el)) {
-            const pano = panoramaOf(el, mediaById);
-            if (!pano) return [];
-            const pos = clampScroll(scroll[el.id] ?? startAt[el.id] ?? 0, maxScroll(el, pano));
-            return seenTiles(el, pano, pos).map((t) => ({ file: t.media.file, x: t.x, y: t.y, w: t.w, h: t.h, crop: t.crop }));
-          }
-          const media = el.media !== undefined ? mediaById.get(el.media) : undefined;
-          return media ? [{ file: media.file, x: el.x, y: el.y, w: el.w ?? media.w, h: el.h ?? media.h }] : [];
-        }),
-      points,
-      runs: runsCount,
+  const missMap: MissMapScene[] = deviceViews.flatMap((view) => {
+    const viewScenes = new Map(view.scenes.map((sc) => [sc.id, sc]));
+    const mediaById = new Map(view.media.map((m) => [m.id, m]));
+    const deviceTitle = severalDevices ? input.variants.find((v) => v.id === view.deviceId)?.title ?? view.deviceId : null;
+    const prefix = severalDevices ? `${view.deviceId}#` : "";
+    /** Положения прокручиваемых элементов сцены при первом входе: `start` в пределах панорамы. */
+    const initialScroll = (scene: Scene | undefined): Record<string, number> => Object.fromEntries((scene?.elements ?? []).flatMap((el) => {
+      if (!isScrolling(el)) return [];
+      const pano = panoramaOf(el, mediaById);
+      return pano ? [[el.id, clampScroll(el.start ?? 0, maxScroll(el, pano))]] : [];
+    }));
+    const layerName = (scene: Scene | undefined, id: string) => {
+      const el = (scene?.elements ?? []).find((e) => e.id === id);
+      return el ? elementTitle(el, mediaById) : id;
     };
-  };
-  const missMap: MissMapScene[] = sceneOrder.flatMap((id) => {
-    const scene = scenes.get(id);
-    const initial = (scene?.elements ?? []).filter((el) => !el.hidden).map((el) => el.id);
-    const startAt = Object.fromEntries(Object.entries(initialScroll(scene)).filter(([el]) => initial.includes(el)));
-    const initialKey = stateKeyOf(id, initial, startAt);
-    const own = [...missStates.entries()].filter(([, s]) => s.scene === id);
-    const atEntry = missStates.get(initialKey);
-    const others = own.filter(([key]) => key !== initialKey).sort((a, b) => b[1].points.length - a[1].points.length);
-    return [
-      stateOf(id, initial, startAt, atEntry?.points ?? [], atEntry?.runs ?? 0),
-      ...others.map(([, s]) => stateOf(id, s.visible, s.scroll, s.points, s.runs)),
-    ];
+    const stateOf = (id: string, visible: string[], scroll: Record<string, number>, points: Array<[number, number]>, runsCount: number): MissMapScene => {
+      const scene = viewScenes.get(id);
+      const initial = (scene?.elements ?? []).filter((el) => !el.hidden).map((el) => el.id);
+      const opened = visible.filter((v) => !initial.includes(v));
+      const closed = initial.filter((v) => !visible.includes(v));
+      const startAt = initialScroll(scene);
+      // A scrolled list: the participant saw other rows than at entry.
+      const scrolled = Object.entries(scroll).filter(([el, pos]) => pos !== (startAt[el] ?? 0)).map(([el, pos]) => {
+        const def = (scene?.elements ?? []).find((e) => e.id === el);
+        const len = def && isScrolling(def) ? frameLength(def) : 0;
+        const name = def ? elementTitle(def, mediaById) : el;
+        return len > 0 ? `«${name}» прокручен на ${screensWords(pos / len)}` : `«${name}» прокручен`;
+      });
+      const parts = [
+        ...opened.map((v) => `+ «${layerName(scene, v)}»`),
+        ...closed.map((v) => `без «${layerName(scene, v)}»`),
+        ...scrolled,
+      ];
+      return {
+        sceneId: id,
+        stateKey: `${prefix}${stateKeyOf(id, visible, scroll)}`,
+        title: scene?.title ?? id,
+        stateLabel: parts.length > 0 ? parts.join(" ") : null,
+        device: deviceTitle,
+        stage: view.stage,
+        layers: (scene?.elements ?? [])
+          .filter((el) => visible.includes(el.id))
+          .flatMap((el) => {
+            if (isScrolling(el)) {
+              const pano = panoramaOf(el, mediaById);
+              if (!pano) return [];
+              const pos = clampScroll(scroll[el.id] ?? startAt[el.id] ?? 0, maxScroll(el, pano));
+              return seenTiles(el, pano, pos).map((t) => ({ file: t.media.file, x: t.x, y: t.y, w: t.w, h: t.h, crop: t.crop }));
+            }
+            const media = el.media !== undefined ? mediaById.get(el.media) : undefined;
+            return media ? [{ file: media.file, x: el.x, y: el.y, w: el.w ?? media.w, h: el.h ?? media.h }] : [];
+          }),
+        points,
+        runs: runsCount,
+      };
+    };
+    return sceneOrder.filter((id) => viewScenes.has(id)).flatMap((id) => {
+      const scene = viewScenes.get(id);
+      const initial = (scene?.elements ?? []).filter((el) => !el.hidden).map((el) => el.id);
+      const startAt = Object.fromEntries(Object.entries(initialScroll(scene)).filter(([el]) => initial.includes(el)));
+      const initialKey = `${view.deviceId}#${stateKeyOf(id, initial, startAt)}`;
+      const own = [...missStates.entries()].filter(([, st]) => st.device === view.deviceId && st.scene === id);
+      const atEntry = missStates.get(initialKey);
+      const others = own.filter(([key]) => key !== initialKey).sort((a, b) => b[1].points.length - a[1].points.length);
+      return [
+        stateOf(id, initial, startAt, atEntry?.points ?? [], atEntry?.runs ?? 0),
+        ...others.map(([, st]) => stateOf(id, st.visible, st.scroll, st.points, st.runs)),
+      ];
+    });
   });
 
   const sortedDurations = [...durations].sort((a, b) => a - b);
@@ -484,6 +625,58 @@ export function buildSimulationStats(input: ScenarioInput, facts: readonly SimFa
     }),
     missMap,
     missRuns: runsWithMisses,
+    devices: input.variants.map((v) => ({ id: v.id, title: v.title })),
+    device,
+    efficiency: {
+      median: median(efficiencies),
+      runs: efficiencies.length,
+      threshold: efficiencyThreshold,
+      belowShare: efficiencyThreshold !== null && efficiencies.length > 0
+        ? efficiencies.filter((e) => e < efficiencyThreshold).length / efficiencies.length
+        : null,
+      noOptimum: (device === null ? known : [device]).every((id) => {
+        const baked = options.optimum?.[id];
+        if (baked) return baked.best === null;
+        try {
+          return optimumOfView(playable(input, id)).best === null;
+        } catch {
+          return true;
+        }
+      }),
+    },
+    lostness: {
+      median: median(lostnesses),
+      runs: lostnesses.length,
+      overShare: lostnesses.length > 0 ? lostnesses.filter((l) => l > LOST_ABOVE).length / lostnesses.length : null,
+    },
+    traced: runs.filter(({ fact }) => fact.signals).length,
+    distractions: distractionsOf(runs.flatMap(({ fact }) => (fact.signals ? [fact.signals] : [])), (id) => fieldTitle.get(id) ?? id),
+  };
+}
+
+/**
+ * «Отвлечения и вставки» по признакам прогонов со следом (П6-17).
+ *
+ * @param signals признаки прогонов со следом
+ * @param titleOf подпись поля
+ * @returns вид блока; `null` — следа нет ни у одного прогона
+ */
+function distractionsOf(signals: readonly RunSignals[], titleOf: (field: string) => string): DistractionsView | null {
+  if (signals.length === 0) return null;
+  const fields = (lists: string[][]) => {
+    const count = new Map<string, number>();
+    for (const list of lists) for (const field of list) if (field !== "") count.set(field, (count.get(field) ?? 0) + 1);
+    return [...count.entries()].sort((a, b) => b[1] - a[1]).map(([field, runs]) => ({ title: titleOf(field), runs }));
+  };
+  const away = signals.filter((s) => s.awayMs > 0);
+  const out = signals.filter((s) => s.fullscreenExits > 0);
+  const foreign = signals.filter((s) => s.foreignPasteFields.length > 0);
+  const copied = signals.filter((s) => s.taskCopy);
+  return {
+    away: { runs: away.length, medianMs: median(away.map((s) => s.awayMs)), overMinute: away.filter((s) => s.awayMs > AWAY_LONG_MS).length },
+    fullscreen: { runs: out.length, medianMs: median(out.map((s) => s.fullscreenOutMs)), notReturned: out.filter((s) => s.fullscreenNotReturned).length },
+    foreignPaste: { runs: foreign.length, fields: fields(foreign.map((s) => s.foreignPasteFields)) },
+    taskCopy: { runs: copied.length, fields: fields(copied.map((s) => s.taskPasteFields)) },
   };
 }
 

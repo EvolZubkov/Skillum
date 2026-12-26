@@ -22,6 +22,7 @@ import AnalyticsPage from "@/pages/author/analytics";
 import TestAnalyticsPage from "@/pages/author/test-analytics";
 import BankQuestionAnalyticsPage from "@/pages/author/bank-question-analytics";
 import DebugPlayerPage from "@/features/tests/debug-player/debug-player-page";
+import SimReplayPage from "@/features/sim-replay/replay-page";
 import SimEditorPage from "@/features/sim-editor/window/editor-window";
 import ReviewPlayerPage from "@/pages/review/review-player-page";
 import UsersPage from "@/pages/author/users";
@@ -38,6 +39,7 @@ import {
   ANALYTICS_BANK_QUESTION_ROUTE,
   ANALYTICS_QUESTION_ROUTE,
   ANALYTICS_ROUTE,
+  ANALYTICS_RUN_ROUTE,
   ANALYTICS_TEST_ROUTE,
   LEGACY_TEST_ANALYTICS_ROUTE,
 } from "@/features/analytics/levels/analytics-routes";
@@ -156,6 +158,13 @@ function Router() {
       {/* Э2: три уровня аналитики — общая, тест, вопрос в тесте. Вопрос — та же страница теста:
           разбор вопроса пока живёт в ней (отдельную страницу уровня делает Э3). */}
       {/* PRD-70 FR-40: вопрос банка — по всем тестам читателя. */}
+      {/* Шаг П6 (П6-9): воспроизведение прогона — полноэкранная страница своей вкладки, без авторской оболочки. */}
+      <Route path={ANALYTICS_RUN_ROUTE}>
+        <ProtectedRoute requiredPermission="analytics.read">
+          <SimReplayPage />
+        </ProtectedRoute>
+      </Route>
+
       <Route path={ANALYTICS_BANK_QUESTION_ROUTE}>
         <ProtectedRoute requiredPermission="analytics.read">
           <AuthorLayout>

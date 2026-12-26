@@ -21,6 +21,12 @@
  * protocol goes to the window on stop, where its actions become the milestones of the route. Over the protocol stands
  * the card of the recording — the route, «вех N» so far and the rules of the recording — and the rows carry «веха N» or
  * «шаг» (finding 8 of the Э8 acceptance).
+ *
+ * Step П6 (PLAN_sim_trace_analytics.md, П6-10; card 11.8 `run-replay`): the run is recorded as a participant's run is
+ * (`shared/sim/trace`), but the chunks stay in the window's memory (`features/sim-replay/memory-trace`) and are never
+ * sent; «Воспроизвести» in the result puts the replay view of the analytics over the layer, «Закрыть воспроизведение»
+ * and Esc return to the result. «Начать заново», another start and closing the layer forget the trace. A recording
+ * of a route records no trace.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FileSpreadsheet } from "lucide-react";
@@ -35,6 +41,9 @@ import { RunResult, type ShowOptimum } from "./run-result";
 import { useRunFacts } from "./use-run-facts";
 import { withContextRows, type RunRow } from "./context-rows";
 import { recordTags } from "./record";
+import { ReplayView } from "../../sim-replay/replay-view";
+import { memoryTrace, readMemoryTrace } from "../../sim-replay/memory-trace";
+import type { ReadTrace } from "@shared/sim/trace-read";
 
 /** Where the run starts: the scenario's start, or the scene selected in the window before the run. */
 export type RunStart = "start" | "scene";
@@ -85,13 +94,18 @@ export function RunLayer(p: RunLayerProps) {
   const [result, setResult] = useState<SimResult | null>(null);
   const [startedAt, setStartedAt] = useState(() => Date.now());
   const [now, setNow] = useState(() => Date.now());
+  // Step П6 (П6-10): the trace of the run lives in the window's memory while the result is open; a new run forgets it.
+  const trace = useRef(memoryTrace());
+  const [replay, setReplay] = useState<{ trace: ReadTrace | null } | null>(null);
 
   useEffect(() => {
     const root = host.current;
     if (!root) return undefined;
     setEvents([]);
     setResult(null);
+    setReplay(null);
     setStartedAt(Date.now());
+    trace.current.clear();
     const mounted = mountPlayer(root, {
       scenario: p.scenario,
       device: p.device,
@@ -102,6 +116,7 @@ export function RunLayer(p: RunLayerProps) {
       caption: "Задание",
       onProtocol: (e) => setEvents(e.slice()),
       onFinish: (r) => setResult(r),
+      ...(p.record ? {} : { trace: trace.current.options }),
     });
     player.current = mounted;
     // The player owns the keyboard (card 11.2): the focus goes into it, not to the button just pressed.
@@ -110,6 +125,7 @@ export function RunLayer(p: RunLayerProps) {
     return () => {
       mounted.destroy();
       player.current = null;
+      trace.current.clear();
     };
     // The document and the device do not change while the layer is open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -209,7 +225,18 @@ export function RunLayer(p: RunLayerProps) {
           <div className="tb-simed-run__player" ref={host} />
         </section>
         <aside className="tb-simed-run__right" aria-label="Протокол прогона">
-          {result && <RunResult result={result} scenario={view} facts={facts} optimum={p.optimum} />}
+          {result && (
+            <RunResult
+              result={result}
+              scenario={view}
+              facts={facts}
+              optimum={p.optimum}
+              onReplay={p.record ? undefined : () => {
+                const run = result;
+                void readMemoryTrace(run.startedAt, trace.current.chunks()).then((read) => setReplay({ trace: read }));
+              }}
+            />
+          )}
           {p.record && !result && (
             <Card variant="outlined" size="sm" className="tb-simed-run__result">
               <div className="ou-card__header">
@@ -269,6 +296,28 @@ export function RunLayer(p: RunLayerProps) {
           </div>
         </aside>
       </div>
+      {replay && result ? (
+        <ReplayView
+          scenario={p.scenario}
+          answer={result}
+          trace={replay.trace}
+          traceState={replay.trace?.truncated ? "truncated" : replay.trace ? "recorded" : "none"}
+          startScene={start === "scene" ? p.scene : undefined}
+          mediaUrl={p.mediaUrl}
+          onClose={() => setReplay(null)}
+          header={(
+            <>
+              <Button variant="ghost" size="s" leadingIcon={<Icon name="x" size={14} />} onClick={() => setReplay(null)}>Закрыть воспроизведение</Button>
+              <div className="tb-simed-run__title">
+                <h1 className="ou-text ou-text--heading-s">Воспроизведение прогона</h1>
+                <Text variant="body-s" tone="muted">
+                  {`Тестовый прогон ${protocolTime(result.durationMs)} · ${p.scenario.meta.title}${variant ? ` · ${variant.title} ${variant.screen.w} × ${variant.screen.h}` : ""}`}
+                </Text>
+              </div>
+            </>
+          )}
+        />
+      ) : null}
     </div>
   );
 }

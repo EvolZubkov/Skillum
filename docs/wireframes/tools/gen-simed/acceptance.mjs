@@ -116,8 +116,6 @@ export const ACCEPTED = Object.freeze({
   'scene-ms-trap': '2026-12-12', // 10.30
   'run-device': '2026-12-12', // 11.1
   'run': '2026-12-12', // 11.2
-  'run-done': '2026-12-12', // 11.3
-  'run-axes': '2026-12-12', // 11.4
   'route-record': '2026-12-12', // 11.6
   'run-context': '2026-12-12', // 11.7
   'images-open': '2026-12-12', // 12.1
@@ -208,7 +206,6 @@ export const ACCEPTED = Object.freeze({
   'toolbar-narrow-map': '2026-12-25', // 3.26
   'toolbar-narrow-1280': '2026-12-25', // 3.27
   'toolbar-more': '2026-12-25', // 3.28
-  'run-research': '2026-12-25', // 11.5
   'end-finish': '2026-12-25', // 6.10
   'scene-exit-drag': '2026-12-25', // 6.18
   'focus-order-clicks': '2026-12-25', // 7.11

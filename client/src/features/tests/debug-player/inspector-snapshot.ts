@@ -34,6 +34,10 @@ export interface SimActionRow {
  * then says so.
  */
 export interface SimRowInfo {
+  /** Step П6 (П6-10): the question of the run. */
+  questionId?: string;
+  /** Step П6: the run is finished in this session and its protocol is held — «Воспроизвести». */
+  replayable?: boolean;
   running: boolean;
   summary: string;
   actions: SimActionRow[] | null;

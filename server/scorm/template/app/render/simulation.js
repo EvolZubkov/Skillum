@@ -32,7 +32,8 @@
  *
  * Отладчик теста (PRD-18) читает действия прогона через `protocolFor`: идущий прогон — прямо из
  * плеера, завершённый — из полного результата этой сессии. В попытку и в отчёт LMS отсюда ничего
- * нового не идёт: после перезагрузки окна действий нет, остаются исход и счётчики.
+ * нового не идёт: после перезагрузки окна действий нет, остаются исход и счётчики. Шаг П6: по
+ * `collectTrace` отладчика след прогона пишется в память окна, `traceChunksFor` отдаёт его куски.
  */
 /**
  * Перерисовать экран пакета — ГЛОБАЛЬНЫЙ `render()` из `mainRender.js`. Вынесено из `TBSimRun`:
@@ -324,11 +325,29 @@ var TBSimRun = (function () {
     return typeof Telemetry !== 'undefined' && !!Telemetry.isEnabled && Telemetry.isEnabled() && !!Telemetry.simTrace;
   }
 
-  /** Опция `trace` плеера: куски следа уходят телеметрией, своим буфером (telemetry.js, П2-13). */
+  /**
+   * Шаг П6 (PLAN_sim_trace_analytics.md, П6-10): отладчик теста (PRD-18) просит писать след в память окна —
+   * `collectTrace()`. Куски прогона лежат здесь по вопросу, пока жива сессия SCO, и никуда не уходят: автор не
+   * участник. Новый прогон вопроса начинает их заново. Без вызова `collectTrace` поведение пакета прежнее.
+   */
+  var memoryTrace = false;
+  var traceChunks = {};
+
+  /**
+   * Опция `trace` плеера: куски следа уходят телеметрией, своим буфером (telemetry.js, П2-13); без телеметрии, если
+   * отладчик попросил, — в память окна.
+   */
   function traceFor(q, inSection) {
-    if (!traceRecorded()) return null;
+    if (traceRecorded()) {
+      return {
+        send: function (chunk) { Telemetry.simTrace(q.id, chunk); },
+        rulesShown: !!inSection
+      };
+    }
+    if (!memoryTrace) return null;
+    var kept = traceChunks[q.id] = [];
     return {
-      send: function (chunk) { Telemetry.simTrace(q.id, chunk); },
+      send: function (chunk) { kept.push(chunk); },
       rulesShown: !!inSection
     };
   }
@@ -416,6 +435,8 @@ var TBSimRun = (function () {
     openRules: openRules,
     fullResultFor: function (questionId) { return fullRuns[questionId] || null; },
     protocolFor: protocolFor,
+    collectTrace: function () { memoryTrace = true; },
+    traceChunksFor: function (questionId) { return traceChunks[questionId] || null; },
   };
 }());
 

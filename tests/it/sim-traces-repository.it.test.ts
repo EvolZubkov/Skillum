@@ -4,6 +4,9 @@
  * database. Idempotent writing rests on unique indexes, the «one owner» rule on a CHECK, deletion with the attempt,
  * the passage and the test on FK cascades, the retention sweep on a join with `tests` — objects that live only in the
  * database, so a mock would prove nothing.
+ *
+ * Step П6 (PLAN_sim_trace_analytics.md, task 1): reading — the chunks of a set of runs in `seq` order with the exact
+ * (owner, run) pairs, and the presence of a trace per run without the bodies.
  */
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vitest";
 import { createHarness, type Harness } from "./db-harness";
@@ -108,5 +111,49 @@ describe("хранение следа", () => {
     await h.current!.client.exec("UPDATE tests SET sim_trace_retention_days = 1 WHERE id = 't1'");
     expect(await repo.sweepExpired(now)).toBe(1);
     expect(await count()).toBe(1);
+  });
+});
+
+describe("чтение следа (П6, задача 1)", () => {
+  const R1 = "2026-12-25T10:00:00.000Z";
+  const R2 = "2026-12-25T11:00:00.000Z";
+
+  beforeEach(async () => {
+    await h.current!.client.exec("INSERT INTO attempts (id, user_id, test_id, variant_json, started_at) VALUES ('a2', 'u1', 't1', '{}', now())");
+    await repo.storeChunk(chunk({ seq: 2, final: true, truncated: true, body: Buffer.from([9]) }));
+    await repo.storeChunk(chunk({ seq: 0, body: Buffer.from([7, 7]) }));
+    await repo.storeChunk(chunk({ attemptId: "a2", runStartedAt: R2, encoding: "json", body: Buffer.from("{}") }));
+    await repo.storeChunk(chunk({ attemptId: undefined, scormAttemptId: "s1", runStartedAt: R2 }));
+    await repo.storeChunk(chunk({ questionId: "q2" }));
+  });
+
+  it("куски набора прогонов — по номеру, тела как есть, только точные пары «владелец — прогон»", async () => {
+    const rows = await repo.chunksOfRuns("q1", [
+      { attemptId: "a1", runStartedAt: R1 },
+      { scormAttemptId: "s1", runStartedAt: R2 },
+    ]);
+    expect(rows.map((r) => [r.owner, r.runStartedAt, r.seq, r.final, r.truncated])).toEqual([
+      [{ attemptId: "a1" }, R1, 0, false, false],
+      [{ attemptId: "a1" }, R1, 2, true, true],
+      [{ scormAttemptId: "s1" }, R2, 0, false, false],
+    ]);
+    expect([...rows[0].body]).toEqual([7, 7]);
+    expect(await repo.chunksOfRuns("q1", [])).toEqual([]);
+    const cross = await repo.chunksOfRuns("q1", [{ attemptId: "a1", runStartedAt: R2 }, { attemptId: "a2", runStartedAt: R1 }]);
+    expect(cross).toEqual([]);
+  });
+
+  it("наличие следа по прогонам без тел: число кусков, старший номер, последний, обрезка, объём", async () => {
+    const presence = await repo.presenceOfRuns("q1", [
+      { attemptId: "a1", runStartedAt: R1 },
+      { attemptId: "a2", runStartedAt: R2 },
+      { attemptId: "a2", runStartedAt: R1 },
+    ]);
+    const sorted = presence.sort((p, q) => JSON.stringify(p.owner).localeCompare(JSON.stringify(q.owner)));
+    expect(sorted).toEqual([
+      { owner: { attemptId: "a1" }, runStartedAt: R1, chunks: 2, maxSeq: 2, final: true, truncated: true, bytes: 3 },
+      { owner: { attemptId: "a2" }, runStartedAt: R2, chunks: 1, maxSeq: 0, final: false, truncated: false, bytes: 2 },
+    ]);
+    expect(await repo.presenceOfRuns("q1", [])).toEqual([]);
   });
 });

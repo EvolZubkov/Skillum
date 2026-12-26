@@ -12,6 +12,7 @@ import type { AttemptDetailOutcome } from "./attempts";
 import { sendAttemptProtocol } from "../../services/analytics/attempt-protocol";
 import { indicatorValuesOf } from "../../services/analytics/indicator-values";
 import { lmsDurationOf } from "../../services/analytics/observations";
+import { attemptAnswerRun } from "../../services/analytics/simulation-runs";
 
 const router = Router();
 
@@ -242,6 +243,14 @@ export async function loadScormAttemptDetail(req: Request, attemptId: string): P
         answeredAt: a.answeredAt,
       };
     });
+
+    // Шаг П6 (П6-15): прогон ответа на сценарий. У импортированного прохождения следа нет — владельца нет.
+    const runOwner = attempt.origin === "import" ? null : { scormAttemptId: attempt.id };
+    for (const answer of detailedAnswers as Array<Record<string, unknown>>) {
+      const question = questionById.get(answer.questionId as string);
+      if (!question || question.type !== "simulation") continue;
+      answer.run = await attemptAnswerRun(question, answer.userAnswer, runOwner, test?.simTraceRetentionDays ?? 365);
+    }
 
     const topicResults = Array.from(topicResultsMap.values()).map(tr => ({
       topicId: tr.topicId,

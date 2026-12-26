@@ -7,10 +7,10 @@
  * `docs/specs/sim-scenario/editor-screens.md` — so the server changes both and rebuilds the sketch. When the rebuild
  * fails both files are put back as they were and the error goes to the page. Node only, no dependencies.
  *
- * The hand-written sketches of the track (`HAND_PAGES`: the task, the test editor, the learner) take the same switch;
- * their request names the page (`{ id, on, page }`). Their acceptance is the `data-acc` mark of the state's button in
- * the navigation of the page and the « — Принято» mark of its card in the page's own cards file: the server changes
- * both, there is nothing to rebuild — the page arranges its groups and counters by the marks when it loads.
+ * The hand-written sketches of the track (`HAND_PAGES`: the task, the test editor, the learner, the analytics) take the
+ * same switch; their request names the page (`{ id, on, page }`). Their acceptance is the `data-acc` mark of the state's
+ * button in the navigation of the page and the « — Принято» mark of its card in the page's own cards file: the server
+ * changes both, there is nothing to rebuild — the page arranges its groups and counters by the marks when it loads.
  *
  * Usage, from this folder: `node serve.mjs <worktree root> [port]` (port 8097 by default), then open
  * `http://127.0.0.1:<port>/docs/wireframes/sim-scenario-editor.html?state=<id>`.
@@ -28,11 +28,12 @@ const ACCEPTANCE = path.join(HERE, 'acceptance.mjs');
 const CARDS = path.join(ROOT, 'docs/specs/sim-scenario/editor-screens.md');
 const MARK = ' — Принято';
 
-/** Hand-written sketches that take the switch, with the cards file of each (plan P4b, 2026-12-25). */
+/** Hand-written sketches that take the switch, with the cards file of each (plans P4b and P6, 2026-12-25). */
 const HAND_PAGES = {
   'sim-scenario-task.html': 'player-screens.md',
   'sim-scenario-test-editor.html': 'test-editor-screens.md',
   'sim-scenario-learner.html': 'learner-screens.md',
+  'sim-scenario-analytics.html': 'analytics-screens.md',
 };
 
 /** Content types of the files the sketch loads. */

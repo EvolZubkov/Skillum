@@ -3,7 +3,8 @@
  * @description Steps П2 and П5 (PLAN_sim_trace.md, task 6), the package host: `simulation.js` mounts the player
  * with `trace` and prints the recording line in the rules window only when the package has telemetry (the full
  * profile). Without telemetry — the compact profile and the debug run, whose package is built with telemetry
- * off — there is no `trace` and no line. The SOURCE `simulation.js` runs, the player is a recording double.
+ * off — there is no `trace` and no line. The SOURCE `simulation.js` runs, the player is a recording double. Step П6:
+ * once the debug player calls `collectTrace`, a package without telemetry keeps the chunks in the window's memory.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -60,5 +61,20 @@ describe("след прогона в пакете", () => {
     expect(document.body.textContent).not.toContain(SIM_RECORDED_LINE);
     document.querySelector<HTMLElement>("[data-action=sim-start]")!.click();
     expect(env.trace()).toBeNull();
+  });
+
+  it("отладчик попросил след (шаг П6, П6-10): без телеметрии куски — в память окна, строки о записи нет", () => {
+    const env = load(false);
+    env.run.collectTrace();
+    env.run.openRules(fq);
+    expect(document.body.textContent).not.toContain(SIM_RECORDED_LINE);
+    document.querySelector<HTMLElement>("[data-action=sim-start]")!.click();
+    const trace = env.trace();
+    expect(trace).not.toBeNull();
+    trace!.send({ seq: 0 });
+    trace!.send({ seq: 1 });
+    expect(env.telemetry.simTrace).not.toHaveBeenCalled();
+    expect(env.run.traceChunksFor("q2")).toEqual([{ seq: 0 }, { seq: 1 }]);
+    expect(env.run.traceChunksFor("q9")).toBeNull();
   });
 });

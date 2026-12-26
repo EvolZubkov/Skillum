@@ -27,13 +27,16 @@
  *
  * Also the two reads of the scenario the question analytics needs (plan Э1-8):
  * {@link mainPathScenes} — the order of the scenes, and {@link actionLabel} — what an action is
- * called and where it leads.
+ * called and where it leads; and one read of a run (step П6, П6-18): {@link firstActionDelays} — how
+ * long the participant looked at a scene before doing anything on it; and {@link offRoute} (П6-19) — where a run left the
+ * route it was going by, for the replay.
  *
  * Pure and framework-free.
  */
-import type { Reactions, SimResult } from "./contract";
+import type { FieldValue, Reactions, SimEvent, SimResult } from "./contract";
+import { createRun } from "./engine";
 import { optimumOf, type Optimum } from "./optimum";
-import { replayRun } from "./replay";
+import { applyProtocolInput, replayRun } from "./replay";
 import { walkedRoutes } from "./routes";
 import { goalShare, penaltyShare, type SimPenalties } from "./scoring";
 import type { ScenarioInput } from "./upgrade";
@@ -288,4 +291,130 @@ export function actionLabel(play: PlayableScenario, sceneId: string, actionId: s
   const action = [...(scene?.zones ?? []), ...(scene?.keys ?? [])].find((a) => a.id === actionId);
   if (!action) return null;
   return { title: action.title ?? null, goto: gotosOf(action)[0] ?? null };
+}
+
+// ── Reads of a run for the question analytics (step П6) ─────────────────────────
+
+/**
+ * Protocol entries that are the participant's own act on a scene: an action, a refused action, a miss, a
+ * value, a keyboard focus step, a menu, an operation, a console line or key, a scroll. A hint, its closing
+ * and the ends of the run (goal, «Я закончил», exit, time) are not: the participant still did nothing on
+ * the scene itself.
+ */
+const ACT_TYPES: ReadonlySet<SimEvent["type"]> = new Set<SimEvent["type"]>([
+  "action", "blocked", "miss", "value", "focus", "menu", "op", "copy", "command", "answer", "consolekey", "scroll",
+]);
+
+/**
+ * How long the participant looked at each scene before the first act on it (П6-18): from entering the scene
+ * for the first time to the first act of that visit. A first visit without an act gives the scene nothing,
+ * so the run does not count for it. A protocol without `enter` entries starts on `start` at 0.
+ *
+ * @param events The protocol of the run.
+ * @param start The start scene of the device played.
+ * @returns Delay in ms by scene id.
+ */
+export function firstActionDelays(events: readonly SimEvent[], start: string): Map<string, number> {
+  const out = new Map<string, number>();
+  const visited = new Set<string>();
+  let current: string | null = null;
+  let since = 0;
+  /** The scene of the current visit is waiting for its first act. */
+  let waiting = false;
+  const enter = (scene: string, t: number) => {
+    current = scene;
+    since = t;
+    waiting = !visited.has(scene);
+    visited.add(scene);
+  };
+  if (!events.some((e) => e.type === "enter")) enter(start, 0);
+  for (const event of events) {
+    if (event.type === "enter") {
+      enter(event.scene, event.t);
+      continue;
+    }
+    if (!waiting || current === null || !ACT_TYPES.has(event.type)) continue;
+    out.set(current, Math.max(0, event.t - since));
+    waiting = false;
+  }
+  return out;
+}
+
+
+/** Where a run left its route (П6-19). */
+export interface OffRoute {
+  /** The protocol event that left it. */
+  index: number;
+  t: number;
+  /** The route the run was going by: the one with the most milestones passed. */
+  route: { id: string; title: string };
+}
+
+/**
+ * Step П6 (П6-19): the first action after which the run went by none of the scenario's routes, for the replay's mark
+ * «сошёл с маршрута». The route the run was going by is the one it matched longest — the most milestones passed, the
+ * first declared of equals. The run left it at the event that dropped it (an arrow or a trap), or, if it was never
+ * dropped, at the first action after the last milestone of its unbroken run from the first one — for a run that
+ * reached the finale another way: a milestone skipped and the later ones passed still put the departure at the skip.
+ * A run that walked a route to the finale, a run that stopped short of the finale without being dropped (it still
+ * matched the route when it stopped) and a scenario without routes have no such point.
+ *
+ * @param scenario The scenario of the question.
+ * @param result The run, with its protocol.
+ * @returns The point; `null` — none.
+ */
+export function offRoute(scenario: ScenarioInput | PlayableScenario, result: SimResult): OffRoute | null {
+  let play: PlayableScenario;
+  try {
+    play = playable(scenario, result.device);
+  } catch {
+    return null;
+  }
+  const events = Array.isArray(result.events) ? result.events : [];
+  if (play.routes.length === 0 || events.length === 0) return null;
+  const reached = result.goal?.end === "final" || result.outcome === "finale";
+  if (reached && walkedRoutes(replayRun(play, result).routes).length > 0) return null;
+
+  let clock = 0;
+  const run = createRun(play, { now: () => clock, judged: false });
+  const kind = new Map(play.fields.map((f) => [f.id, f.kind]));
+  const valueOf = (field: string, text: string): FieldValue => (kind.get(field) === "check" ? text === "true" : text);
+  /**
+   * Per route: milestones passed; the unbroken run of them from the first in the route's order and the event that
+   * extended it last; the event that dropped it.
+   */
+  const state = new Map(play.routes.map((r) => [r.id, { passed: 0, prefix: 0, last: -1, out: -1 }]));
+  for (const [index, event] of events.entries()) {
+    if (run.done()) break;
+    clock = Math.max(clock, event.t);
+    if (!applyProtocolInput(run, event, valueOf)) break;
+    for (const p of run.routes()) {
+      const st = state.get(p.route.id);
+      if (!st) continue;
+      st.passed = Math.max(st.passed, p.passed.length);
+      const done = new Set(p.passed);
+      let prefix = 0;
+      while (prefix < p.route.milestones.length && done.has(p.route.milestones[prefix].id)) prefix += 1;
+      if (prefix > st.prefix) {
+        st.prefix = prefix;
+        st.last = index;
+      }
+      if (p.out && st.out < 0) st.out = index;
+    }
+  }
+  let best: { id: string; title: string; st: { passed: number; prefix: number; last: number; out: number } } | null = null;
+  for (const r of play.routes) {
+    const st = state.get(r.id)!;
+    if (!best || st.passed > best.st.passed) best = { id: r.id, title: r.title, st };
+  }
+  if (!best) return null;
+  let index = best.st.out;
+  if (index < 0) {
+    // Never dropped: a run that stopped short of the finale (exit, time) still matched the route when it stopped — the
+    // steps between milestones are not milestones, but they do not contradict the route either.
+    if (!reached) return null;
+    index = events.findIndex((e, i) => i > best!.st.last && (e.type === "action" || e.type === "command"));
+  }
+  if (index < 0) return null;
+  return { index, t: events[index].t, route: { id: best.id, title: best.title } };
 }

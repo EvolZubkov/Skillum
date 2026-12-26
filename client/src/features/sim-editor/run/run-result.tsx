@@ -6,8 +6,10 @@
  * accuracy and time, the route recognised, the cost of the run, of the route and the optimum; an unjudged run reads its
  * finale, efficiency, lostness and the scenes walked. «Показать оптимум на карте» leads to the map with the optimum
  * highlighted (stage Э8, card 10.10). An axis that is off reads «выключена», not a number. The facts
- * come from the Web Worker of the run: while it computes, «Считается…».
+ * come from the Web Worker of the run: while it computes, «Считается…». Step П6 (card 11.8): «Воспроизвести» in the
+ * header opens the replay of the run just played.
  */
+import { Play } from "lucide-react";
 import { Button, Card, DataGrid, Tag, Text, type DataGridColumn } from "@skillum/ui-kit";
 import type { CheckResult, SimResult } from "@shared/sim/contract";
 import { axesOf } from "@shared/sim/analysis";
@@ -184,7 +186,14 @@ export function checkValue(c: CheckResult, r: SimResult, s: PlayableScenario): s
  * @param p - The result, the played scenario and the facts of the run.
  * @returns The card.
  */
-export function RunResult(p: { result: SimResult; scenario: PlayableScenario; facts?: RunFactsState | null; optimum?: ShowOptimum }) {
+export function RunResult(p: {
+  result: SimResult;
+  scenario: PlayableScenario;
+  facts?: RunFactsState | null;
+  optimum?: ShowOptimum;
+  /** Step П6 (П6-10, card 11.8): «Воспроизвести» — the replay of the run just played, from the window's memory. */
+  onReplay?: () => void;
+}) {
   const tag = outcomeTag(p.result);
   const checks = p.result.goal?.checks ?? [];
   const columns: DataGridColumn<CheckResult & { i: number }>[] = [
@@ -213,6 +222,7 @@ export function RunResult(p: { result: SimResult; scenario: PlayableScenario; fa
           <h2 className="ou-text ou-text--heading-s">Прогон завершён</h2>
           <span className="tb-simed-run__grow" />
           <Tag tone={tag.tone}>{tag.text}</Tag>
+          {p.onReplay ? <Button variant="secondary" size="s" leadingIcon={<Play size={14} />} onClick={p.onReplay}>Воспроизвести</Button> : null}
         </div>
       </div>
       <div className="ou-card__body">

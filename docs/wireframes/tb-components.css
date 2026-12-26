@@ -3699,3 +3699,54 @@
 .tb-simed-cdict .ou-grid__table thead tr > :last-child { z-index: 3; background: var(--ou-bg-surface-2); }
 .tb-simed-cdict .ou-grid__table tbody tr:hover > :last-child { background: var(--ou-bg-hover); }
 .tb-simed-cdict .ou-grid__table tbody tr.is-selected > :last-child { background: var(--ou-accent-soft); }
+
+/* ── «Сценарий в ИС», шаг П6: воспроизведение прогона ─────────────────────────────────────────────────
+   Один вид на три места (план PLAN_sim_trace_analytics.md, решение П6-9): страница аналитики, слой «Тестового
+   прогона» редактора, отладочный плеер. Кандидаты в код: полоса времени с отметками событий и слой кадра поверх
+   сцены — курсор, хвост траектории, круг клика, значения полей, полоска клавиш, подсветка действия. */
+.tb-simreplay-tl { position: relative; height: var(--ou-space-6); }
+.tb-simreplay-tl__track { position: absolute; left: 0; right: 0; top: 50%; height: var(--ou-space-1); transform: translateY(-50%);
+  border-radius: var(--ou-radius-pill); background: var(--ou-bg-muted); overflow: hidden; }
+.tb-simreplay-tl__fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ou-accent-default); }
+.tb-simreplay-tl__cut { position: absolute; top: 0; bottom: 0; right: 0;
+  background: repeating-linear-gradient(45deg, var(--ou-warning-default) 0 2px, transparent 2px 6px); }
+.tb-simreplay-tl__mark, .tb-simreplay-tl__key { width: var(--ou-space-1); height: var(--ou-space-3); border-radius: var(--ou-radius-pill); }
+.tb-simreplay-tl__mark { position: absolute; top: 0; transform: translateX(-50%); box-shadow: 0 0 0 2px var(--ou-bg-surface-1); }
+.tb-simreplay-tl__key { display: inline-block; }
+.tb-simreplay-tl__key--cut { width: var(--ou-space-3); background: repeating-linear-gradient(45deg, var(--ou-warning-default) 0 2px, transparent 2px 6px); }
+.tb-simreplay-tl__mark--act { background: var(--ou-fg-muted); }
+.tb-simreplay-tl__mark--miss { background: var(--ou-error-default); }
+.tb-simreplay-tl__mark--hint { background: var(--ou-warning-default); }
+.tb-simreplay-tl__mark--away { background: var(--ou-info-default); }
+.tb-simreplay-tl__thumb { position: absolute; top: 50%; width: var(--ou-space-4); height: var(--ou-space-4); transform: translate(-50%, -50%);
+  border-radius: 50%; background: var(--ou-bg-surface-1); border: 2px solid var(--ou-accent-default); }
+/* Overlays lie on the screenshot of the system, light in both themes: fixed primitives, not theme colours. */
+.tb-simreplay-cursor { position: absolute; color: var(--ou-neutral-900); z-index: 6; }
+.tb-simreplay-cursor svg { position: absolute; left: -2px; top: -2px; fill: var(--ou-neutral-0); }
+.tb-simreplay-trail { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
+.tb-simreplay-trail polyline { fill: none; stroke: var(--ou-accent-default); stroke-width: 2pt; stroke-linecap: round; stroke-linejoin: round;
+  opacity: 0.6; vector-effect: non-scaling-stroke; }
+.tb-simreplay-ripple { position: absolute; z-index: 5; }
+.tb-simreplay-ripple::after { content: ""; position: absolute; left: calc(var(--ou-space-5) / -2); top: calc(var(--ou-space-5) / -2);
+  width: var(--ou-space-5); height: var(--ou-space-5); border-radius: 50%; border: 2px solid var(--ou-accent-default); }
+.tb-simreplay-val { position: absolute; display: flex; align-items: center; font: var(--ou-text-body-m); color: var(--ou-neutral-900); }
+.tb-simreplay-keys { position: absolute; left: var(--ou-space-3); bottom: var(--ou-space-3); z-index: 6; display: inline-flex; gap: var(--ou-space-1);
+  padding: var(--ou-space-1); border-radius: var(--ou-radius-s); background: var(--ou-bg-elevated); box-shadow: var(--ou-shadow-xs); }
+.tb-simreplay-action { position: absolute; z-index: 5; border: 2px solid var(--ou-accent-default); border-radius: var(--ou-radius-s);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ou-accent-default) 20%, transparent); }
+.tb-simreplay-tl__mark--off { width: calc(var(--ou-space-1) * 2); background: var(--ou-fg-default); }
+/* П6-13: путь фокуса — переходы между полями копятся по ходу воспроизведения; номер — порядок посещения. */
+.tb-simreplay-path { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
+.tb-simreplay-path path { fill: none; stroke: var(--ou-accent-default); stroke-width: 2pt; vector-effect: non-scaling-stroke; stroke-linecap: butt; }
+.tb-simreplay-path .is-tab { stroke-dasharray: 6 4; }
+.tb-simreplay-path .is-arrows { stroke-dasharray: 0.1 6; stroke-linecap: round; }
+/* One colour per kind of activity, the same as on the map: pointer — accent, Tab — orange, keyboard arrows — green. */
+.tb-simreplay-path { --tb-act-pointer: var(--ou-accent-default); --tb-act-tab: var(--ou-orange-500); --tb-act-arrows: var(--ou-success-600); }
+.tb-simreplay-path .is-pointer { stroke: var(--tb-act-pointer); }
+.tb-simreplay-path .is-tab { stroke: var(--tb-act-tab); }
+.tb-simreplay-path .is-arrows { stroke: var(--tb-act-arrows); }
+.tb-simreplay-path marker path { stroke: none; }
+.tb-simreplay-path marker.is-pointer path { fill: var(--tb-act-pointer); }
+.tb-simreplay-path marker.is-tab path { fill: var(--tb-act-tab); }
+.tb-simreplay-path marker.is-arrows path { fill: var(--tb-act-arrows); }
+.tb-simreplay-step { position: absolute; z-index: 6; transform: translate(-100%, -50%); }

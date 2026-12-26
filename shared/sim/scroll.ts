@@ -69,6 +69,20 @@ export function elementUses(el: SceneElement, media: string): boolean {
 }
 
 /**
+ * The name of an element for the analyst, as the editor shows it: the title of its image; a scrolling element — the
+ * title of its first tile without the tile number (` · 2`), the name the panorama was stitched under.
+ *
+ * @param el - A scene element.
+ * @param media - The library by id.
+ * @returns The name; the element id when the image is not in the library.
+ */
+export function elementTitle(el: SceneElement, media: ReadonlyMap<string, Pick<MediaItem, "title">>): string {
+  if (el.media !== undefined) return media.get(el.media)?.title || el.id;
+  const first = el.tiles?.[0] !== undefined ? media.get(el.tiles[0])?.title : undefined;
+  return first ? first.replace(/\s·\s\d+$/u, "") : el.id;
+}
+
+/**
  * The panorama of a scrolling element: the tiles end to end along the axis. The cross size is the
  * first tile's; a tile of another cross size is the model check's business, not this one's.
  *

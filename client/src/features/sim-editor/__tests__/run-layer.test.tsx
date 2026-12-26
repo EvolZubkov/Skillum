@@ -6,6 +6,8 @@
  * actions, misses and hints, outlines the zones on demand, starts over, and goes back by «К редактированию» only;
  * the result card names the outcome, the checks with their values and the share by weights. A recording (card 11.6,
  * finding 8 of the Э8 acceptance) stands its card over the protocol and marks the row of a milestone «веха N».
+ * Step П6 (card 11.8): the trace of the run stays in the window's memory, nothing goes to the network; «Воспроизвести»
+ * puts the replay view over the layer, «Закрыть воспроизведение» and Esc take it down, «Начать заново» forgets the run.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
@@ -160,6 +162,54 @@ describe("слой прогона (11.2)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Выгрузить протокол в Excel" }));
     expect(onExport).toHaveBeenCalledTimes(1);
     expect(onExport.mock.calls[0][0].map((e: { type: string }) => e.type)).toEqual(["enter", "action", "goal"]);
+  });
+});
+
+describe("воспроизведение тестового прогона (шаг П6, 11.8)", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("след живёт в памяти окна и в сеть не уходит; «Воспроизвести» открывает вид, «Закрыть воспроизведение» и «Начать заново» его снимают", async () => {
+    const fetchSpy = vi.fn(() => Promise.reject(new Error("no network")));
+    vi.stubGlobal("fetch", fetchSpy);
+    const sendBeacon = vi.fn(() => true);
+    vi.stubGlobal("navigator", { ...navigator, sendBeacon });
+    const sc = scenario();
+    const { container } = render(
+      <RunLayer
+        scenario={sc}
+        device={D}
+        scene={sc.variants[0].scenes.find((x) => x.title === "Карточка")!.id}
+        start="scene"
+        mediaUrl={(f) => f}
+        onBack={vi.fn()}
+        onExport={vi.fn()}
+      />,
+    );
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    const canvas = container.querySelector<HTMLElement>(".tbsim__canvas")!;
+    const scale = Number(/scale\(([^)]+)\)/.exec(canvas.style.transform)?.[1] ?? "1");
+    act(() => { canvas.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 50 * scale, clientY: 50 * scale })); });
+    expect(screen.getByRole("heading", { name: "Прогон завершён" })).toBeTruthy();
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+
+    fireEvent.click(screen.getByRole("button", { name: "Воспроизвести" }));
+    const region = await screen.findByRole("region", { name: "Воспроизведение прогона" });
+    expect(within(region).getByRole("heading", { name: "Воспроизведение прогона" })).toBeTruthy();
+    expect(within(region).queryByText("Следа у прогона нет — воспроизведение по протоколу")).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(sendBeacon).not.toHaveBeenCalled();
+
+    fireEvent.click(within(region).getByRole("button", { name: "Закрыть воспроизведение" }));
+    expect(screen.queryByRole("region", { name: "Воспроизведение прогона" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Прогон завершён" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Воспроизвести" }));
+    await screen.findByRole("region", { name: "Воспроизведение прогона" });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByRole("region", { name: "Воспроизведение прогона" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Начать заново" }));
+    expect(screen.queryByRole("button", { name: "Воспроизвести" })).toBeNull();
   });
 });
 

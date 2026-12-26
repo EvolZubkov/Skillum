@@ -15,7 +15,7 @@ import { useState } from "react";
 import { Box, Button, IconButton, ProgressBar, Stack, Table, Tag, Text, type TableColumn, type Tone } from "@skillum/ui-kit";
 import {
   CircleDot, CheckSquare, Unplug, ListOrdered, ThermometerSun, SlidersHorizontal, Download,
-  MonitorPlay, ChevronRight, ChevronDown,
+  MonitorPlay, ChevronRight, ChevronDown, Play,
 } from "lucide-react";
 import {
   protocolToCsv,
@@ -162,8 +162,11 @@ const SIM_ACTION_COLUMNS: TableColumn<SimActionRow & { i: number }>[] = [
   { key: "cost", header: "Цена", width: "56px", render: (a) => a.cost },
 ];
 
-/** The actions of a scenario run under its protocol row. */
-function SimActions({ row }: { row: ProtocolRow }) {
+/**
+ * The actions of a scenario run under its protocol row; a finished run of this session — «Воспроизвести» (step П6,
+ * П6-10), when the host offers the replay.
+ */
+function SimActions({ row, onReplay }: { row: ProtocolRow; onReplay?: (row: ProtocolRow) => void }) {
   const sim = row.sim;
   if (!sim?.actions) return null;
   const actions = sim.actions.map((a, i) => ({ ...a, i }));
@@ -171,11 +174,21 @@ function SimActions({ row }: { row: ProtocolRow }) {
     <Stack gap={1} className="dbg__sim-actions" data-testid="sim-actions">
       <Table density="compact" columns={SIM_ACTION_COLUMNS} rows={actions} rowKey={(a) => String(a.i)} />
       {sim.running ? <span className="dbg__contrib">Строки дописываются по ходу прогона</span> : null}
+      {onReplay && sim.replayable ? (
+        <div>
+          <Button variant="secondary" size="xs" leadingIcon={<Play size={13} />} onClick={() => onReplay(row)}>Воспроизвести</Button>
+        </div>
+      ) : null}
     </Stack>
   );
 }
 
-export function ProtocolPanel({ snap }: { snap: InspectorSnapshot }) {
+/**
+ * The «Протокол» panel.
+ *
+ * @param p - The snapshot; `onReplay` — the host replays a finished scenario run (the debug player, step П6).
+ */
+export function ProtocolPanel({ snap, onReplay }: { snap: InspectorSnapshot; onReplay?: (row: ProtocolRow) => void }) {
   const rows = snap.protocol.rows;
   // A running scenario is open until the author closes it; a finished one is closed until opened.
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
@@ -232,7 +245,7 @@ export function ProtocolPanel({ snap }: { snap: InspectorSnapshot }) {
         columns={columns}
         rows={rows}
         rowKey={(r) => String(r.idx)}
-        renderExpanded={(r) => <SimActions row={r} />}
+        renderExpanded={(r) => <SimActions row={r} onReplay={onReplay} />}
         expandedKeys={expanded}
       />
       <div className="dbg__sum">

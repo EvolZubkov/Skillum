@@ -6,6 +6,11 @@
  * Э3.1: вынесено со страницы общего уровня, чтобы открываться с обоих уровней — из реестра
  * общего уровня и из вкладки «Прохождения» теста. Окно одно: два разбора одного прохождения
  * однажды разошлись бы в подписях и правилах прочерков.
+ *
+ * Шаг П6 (PLAN_sim_trace_analytics.md, задача 5, П6-15; эскиз 2.12 `sim-attempt`): раскрытый ответ на вопрос-сценарий
+ * показывает прогон — исход, маршрут с эффективностью и потерянностью, время, промахи, подсказки, отвлечения, признак
+ * «След» и «Воспроизвести прогон» (новая вкладка браузера). Прохождение из выгрузки LMS без протокола — только исход и
+ * «След — Не пишется», без кнопки. Остальное окно не меняется.
  */
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -35,6 +40,7 @@ import {
   HelpCircle,
   Layers,
   FileDown,
+  Play,
 } from "lucide-react";
 import type { QuestionType } from "@shared/questions/question-type";
 import { LoadingState } from "@/components/loading-state";
@@ -42,6 +48,17 @@ import { QuestionTypeIcon } from "@/features/tests/editor/sections/question-type
 import { FoldAllButtons, useSectionFold } from "@/features/tests/editor/sections/section-fold";
 import { percent } from "../format";
 import type { RegistryRow } from "../registry/passage-registry";
+import { num } from "../test/psychometrics-format";
+import { clock } from "../test/sim-map-blocks";
+import {
+  distractionsText,
+  openReplay,
+  replayLabel,
+  routeText,
+  RunOutcomeTag,
+  RunTraceTag,
+  type RunSummaryView,
+} from "../test/sim-runs";
 
 // ============================================
 // Интерфейсы
@@ -99,6 +116,74 @@ interface DetailedAnswer {
   possiblePoints: number;
   levelName?: string;
   levelIndex?: number;
+  /** Шаг П6 (П6-15): прогон ответа на вопрос-сценарий; `null` — ответ не прогон. */
+  run?: RunSummaryView | null;
+}
+
+/** Пояснение к исходу «Частично» — что именно частично. */
+const PARTIAL_NOTE = "критичные проверки прошли, остальные — не все";
+
+/**
+ * Прогон ответа на вопрос-сценарий (эскиз 2.12): исход, маршрут, сводка прогона, след и вход в воспроизведение.
+ *
+ * @param props - прогон, тест и вопрос
+ * @returns строки прогона
+ */
+export function SimRunRows({ run, testId, questionId }: { run: RunSummaryView; testId: string | null; questionId: string }) {
+  const withRun = run.replay !== null;
+  const routeLine = [
+    routeText(run.route) ?? "до финала не дошли",
+    run.efficiency === null ? null : `эффективность ${num(run.efficiency, 2)}`,
+    run.lostness === null ? null : `потерянность ${num(run.lostness, 2)}`,
+  ].filter(Boolean).join(" · ");
+  const distractions = distractionsText(run.distractions);
+  const runLine = [
+    run.durationMs === null ? null : clock(run.durationMs),
+    `промахов ${run.misses}`,
+    `подсказок ${run.hints}`,
+    distractions === null ? null : distractions === "нет" ? "отвлечений нет" : distractions,
+  ].filter(Boolean).join(" · ");
+  return (
+    <div className="tb-sim-runrows" data-testid={`sim-run-${questionId}`}>
+      <div className="tb-sim-runrow">
+        <span className="tb-sim-runrow__lbl">Исход</span>
+        <div className="tb-sim-runrow__val">
+          <Cluster gap={2}>
+            <RunOutcomeTag run={run} />
+            {run.outcome === "partial" ? <Text variant="body-s" tone="muted">{PARTIAL_NOTE}</Text> : null}
+          </Cluster>
+        </div>
+      </div>
+      {withRun ? (
+        <>
+          <div className="tb-sim-runrow">
+            <span className="tb-sim-runrow__lbl">Маршрут</span>
+            <div className="tb-sim-runrow__val">{routeLine}</div>
+          </div>
+          <div className="tb-sim-runrow">
+            <span className="tb-sim-runrow__lbl">Прогон</span>
+            <div className="tb-sim-runrow__val">{runLine}</div>
+          </div>
+        </>
+      ) : null}
+      <div className="tb-sim-runrow">
+        <span className="tb-sim-runrow__lbl">След</span>
+        <div className="tb-sim-runrow__val">
+          <Cluster gap={2}>
+            <RunTraceTag trace={run.trace} />
+            {withRun && run.key && testId ? (
+              <>
+                <Button variant="secondary" size="s" leadingIcon={<Play size={14} />} onClick={() => openReplay(testId, questionId, run.key!)}>
+                  {replayLabel(run.replay)}
+                </Button>
+                <Text variant="body-xs" tone="muted">откроется в новой вкладке</Text>
+              </>
+            ) : null}
+          </Cluster>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 interface TopicResult {
@@ -591,7 +676,12 @@ export function AttemptDetailsDialog({
                   </Cluster>
                 </Cluster>
 
-                {open && (
+                {open && answer.run ? (
+                  <>
+                    <Separator />
+                    <SimRunRows run={answer.run} testId={details.testId} questionId={answer.questionId} />
+                  </>
+                ) : open && (
                   <>
                     <Separator />
 

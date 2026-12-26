@@ -176,6 +176,9 @@ function protocol(n) {
  * @param {number} [o.actions] number of actions in the protocol heading
  * @param {string} [o.misses] the misses tile
  * @param {object} [o.canvasOpts] more options of the player's canvas: the elements and their overlay (a scrolling element)
+ * @param {string} [o.bar] the player's bar instead of the task, the clock and «Выйти досрочно» (the replay, step П6)
+ * @param {string} [o.below] markup under the player's scene (the replay timeline, step П6)
+ * @param {number} [o.current] index of the protocol row the replay stands on
  * @returns {string}
  */
 function runState(o) {
@@ -188,9 +191,10 @@ function runState(o) {
   ${sw('Показать зоны', false)}
   ${btn('Начать заново', { icon: 'rotate-ccw' })}`}
 </header>`;
-  const bar = `<div class="wf-runplayer__bar">${txt(o.task ?? TASK, 'body-s')}${grow}${row(`${ic('clock', 16)}${txt(o.clock ?? '0:52', 'body-s w-semibold')}`)}${o.research ? btn('Я закончил', { s: 's', icon: 'flag' }) : ''}${btn('Выйти досрочно', { v: 'ghost', s: 's', icon: 'log-out' })}</div>`;
-  const player = `<div class="wf-runplayer">${bar}<div class="wf-runplayer__stage wf-simed__view">${canvas(o.scene, { zones: false, ...(o.canvasOpts ?? {}), extra: values(o.scene, vals) + (o.canvasOpts?.extra ?? '') + (o.extra ?? '') })}</div></div>`;
-  const prot = grid(['Время', 'Действие', 'Способ', 'Цена'], (o.protocolRows ?? protocol(o.rows)).map(([a, b, c, d, e]) => [a, row(b + c, 'ou-stack--wrap'), d, e]), { center: [0, 3] });
+  const bar = o.bar ?? `<div class="wf-runplayer__bar">${txt(o.task ?? TASK, 'body-s')}${grow}${row(`${ic('clock', 16)}${txt(o.clock ?? '0:52', 'body-s w-semibold')}`)}${o.research ? btn('Я закончил', { s: 's', icon: 'flag' }) : ''}${btn('Выйти досрочно', { v: 'ghost', s: 's', icon: 'log-out' })}</div>`;
+  const player = `<div class="wf-runplayer">${bar}<div class="wf-runplayer__stage wf-simed__view">${canvas(o.scene, { zones: false, ...(o.canvasOpts ?? {}), extra: values(o.scene, vals) + (o.canvasOpts?.extra ?? '') + (o.extra ?? '') })}</div>${o.below ?? ''}</div>`;
+  let prot = grid(['Время', 'Действие', 'Способ', 'Цена'], (o.protocolRows ?? protocol(o.rows)).map(([a, b, c, d, e]) => [a, row(b + c, 'ou-stack--wrap'), d, e]), { center: [0, 3] });
+  if (o.current !== undefined) { let k = -1; prot = prot.replace(/<tr>/g, (m) => (++k === o.current + 1 ? '<tr class="is-selected">' : m)); }
   const right = `${o.result ?? ''}${row(`<h2 class="ou-text ou-text--heading-s">Протокол</h2>${grow}${txt(`действий ${o.actions ?? Math.max(0, o.rows - 2)}`, 'body-s tone-muted')}${ibtn('file-spreadsheet', 'Выгрузить протокол в Excel', { s: 'm' })}`)}${prot}<div class="ou-lgrid ou-lgrid--cols-3 ou-lgrid--gap-1">${kpi('время', o.clock ?? '0:52')}${kpi('промахов', o.misses ?? '1')}${kpi('подсказок', o.hints ?? '0')}</div>`;
   return `<div id="wf-${o.id}" class="wf-state"><div class="wf-simed">${head}<div class="wf-simed__body wf-simed__body--run"><section class="wf-simed__center">${player}</section><aside class="wf-simed__right">${right}</aside></div></div></div>`;
 }
@@ -998,7 +1002,7 @@ add('checks-clean', 'Р1', 'проверки: проблем нет', state({
 add('run', 'Р1', 'тестовый прогон', runState({ id: 'run', scene: 'form', rows: 9 }));
 add('run-done', 'Р1', 'тестовый прогон: итог', runState({
   id: 'run-done', scene: 'done', rows: 13, clock: '1:12',
-  result: `<div class="ou-card ou-card--outlined ou-card--sm"><div class="ou-card__header">${row(`<h2 class="ou-text ou-text--heading-s">Прогон завершён</h2>${grow}${tag('цель достигнута частично', 'warning')}`)}</div><div class="ou-card__body">${col(`${grid(['Проверка', 'Значение', ''], [
+  result: `<div class="ou-card ou-card--outlined ou-card--sm"><div class="ou-card__header">${row(`<h2 class="ou-text ou-text--heading-s">Прогон завершён</h2>${grow}${tag('цель достигнута частично', 'warning')}${btn('Воспроизвести', { v: 'secondary', s: 's', icon: 'play', go: 'run-replay' })}`)}</div><div class="ou-card__body">${col(`${grid(['Проверка', 'Значение', ''], [
     ['корреспондент', 'ООО «Ромашка»', ic('circle-check', 16)], ['рег. номер', 'ВХ-1183', ic('circle-check', 16)],
     ['тема', 'Запрос коммерческого…', ic('circle-check', 16)], ['исполнитель', '—', ic('circle-x', 16)],
   ], { center: [2] })}
@@ -1233,7 +1237,7 @@ add('menu-context-object', 'Р2', 'меню: добавить объект ко�
 }));
 add('run-axes', 'Р2', 'прогон: оси и оптимум', runState({
   id: 'run-axes', scene: 'done', rows: 13, clock: '1:12',
-  result: `<div class="ou-card ou-card--outlined ou-card--sm"><div class="ou-card__header">${row(`<h2 class="ou-text ou-text--heading-s">Прогон завершён</h2>${grow}${tag('цель достигнута', 'success')}`)}</div><div class="ou-card__body">${col(`<div class="ou-lgrid ou-lgrid--cols-2 ou-lgrid--gap-1">${kpi('Результат', '1,00')}${kpi('Эффективность', '0,71')}${kpi('Точность', '0,95')}${kpi('Время', 'выкл.')}</div>
+  result: `<div class="ou-card ou-card--outlined ou-card--sm"><div class="ou-card__header">${row(`<h2 class="ou-text ou-text--heading-s">Прогон завершён</h2>${grow}${tag('цель достигнута', 'success')}${btn('Воспроизвести', { v: 'secondary', s: 's', icon: 'play', go: 'run-replay' })}`)}</div><div class="ou-card__body">${col(`<div class="ou-lgrid ou-lgrid--cols-2 ou-lgrid--gap-1">${kpi('Результат', '1,00')}${kpi('Эффективность', '0,71')}${kpi('Точность', '0,95')}${kpi('Время', 'выкл.')}</div>
 ${kv([['Маршрут', 'Меню «Файл» · оценка 0,8'], ['Стоимость прогона', '13'], ['Стоимость маршрута', '11,5'], ['Оптимум', '10,5']])}
 ${btn('Показать оптимум на карте', { v: 'ghost', s: 's', icon: 'waypoints', go: 'map-opt' })}`, 4)}</div></div>`,
 }));
@@ -1265,8 +1269,27 @@ add('run-context', 'Р2', 'прогон: контекстное меню', runSt
 }));
 add('run-research', 'Р2', 'прогон: сценарий без цели', runState({
   id: 'run-research', scene: 'done', rows: 13, clock: '1:20', research: true,
-  result: `<div class="ou-card ou-card--outlined ou-card--sm"><div class="ou-card__header">${row(`<h2 class="ou-text ou-text--heading-s">Прогон завершён</h2>${grow}${tag('финал: Зарегистрировал документ', 'success')}`)}</div><div class="ou-card__body">${col(`<div class="ou-lgrid ou-lgrid--cols-3 ou-lgrid--gap-1">${kpi('Эффективность', '0,79')}${kpi('Потерянность', '0,19')}${kpi('Входов в сцены', '12<span class="ou-kpi__value-unit"> · лучший путь 10</span>')}</div>
+  result: `<div class="ou-card ou-card--outlined ou-card--sm"><div class="ou-card__header">${row(`<h2 class="ou-text ou-text--heading-s">Прогон завершён</h2>${grow}${tag('финал: Зарегистрировал документ', 'success')}${btn('Воспроизвести', { v: 'secondary', s: 's', icon: 'play', go: 'run-replay' })}`)}</div><div class="ou-card__body">${col(`<div class="ou-lgrid ou-lgrid--cols-3 ou-lgrid--gap-1">${kpi('Эффективность', '0,79')}${kpi('Потерянность', '0,19')}${kpi('Входов в сцены', '12<span class="ou-kpi__value-unit"> · лучший путь 10</span>')}</div>
 ${kv([['Финал', 'Зарегистрировал документ · целевой'], ['Маршрут', 'Кнопка «+ Создать» · оценка 1'], ['C(прогон)', '14'], ['C* оптимум', '10,5']])}`, 4)}</div></div>`,
+}));
+
+// Step П6 (plan PLAN_sim_trace_analytics.md, decisions П6-9 and П6-10): the author replays the run just played. The trace
+// is recorded in memory and never sent; the replay is the same view as on the analytics page — the scene with the
+// pointer, its tail, the click and the keys over it, the timeline with event marks and the speeds under it, the protocol
+// at the right with the current row. «Закрыть воспроизведение» returns to the result.
+const TL_MARKS = [[0, 'act'], [3, 'act'], [6, 'miss'], [8, 'act'], [10, 'act'], [15, 'act'], [19, 'act'], [31, 'act'], [40, 'away'], [52, 'act'], [61, 'act'], [64, 'act'], [69, 'act'], [72, 'act']];
+const tlPct = (t) => `${(t / 72 * 100).toFixed(2)}%`;
+const replayTimeline = (pos) => `<div class="tb-simreplay-tl" role="slider" aria-label="Время прогона" aria-valuemin="0" aria-valuemax="72" aria-valuenow="${pos}"><span class="tb-simreplay-tl__track"><span class="tb-simreplay-tl__fill" style="width:${tlPct(pos)}"></span></span>${TL_MARKS.map(([t, k]) => `<span class="tb-simreplay-tl__mark tb-simreplay-tl__mark--${k}" style="left:${tlPct(t)}"></span>`).join('')}<span class="tb-simreplay-tl__thumb" style="left:${tlPct(pos)}"></span></div>`;
+const replayLegend = row([['act', 'действие'], ['miss', 'промах или ошибка'], ['hint', 'подсказка'], ['away', 'ушёл со вкладки']].map(([k, t]) => row(`<span class="tb-simreplay-tl__key tb-simreplay-tl__mark--${k}"></span>${txt(t, 'caption tone-muted')}`, 'ou-stack--gap-1')).join(''), 'ou-stack--wrap ou-stack--gap-4');
+const SPEED = seg(['1×', '2×', '4×', '8×'], 1, { s: 's', label: 'Скорость' });
+const replayControls = (clock) => row(`${ibtn('skip-back', 'Предыдущее событие')}${ibtn('pause', 'Пауза', { v: 'primary', s: 'm' })}${ibtn('skip-forward', 'Следующее событие')}${txt(`${clock} / 1:12`, 'body-s w-semibold')}${grow}${SPEED}${sw('Пропускать паузы', true)}${sw('Траектория', true)}`, 'ou-stack--gap-3');
+add('run-replay', 'П6', 'прогон: воспроизведение', runState({
+  id: 'run-replay', scene: 'form', rows: 13, clock: '1:12', current: 7, vals: { corr: 'ООО «Ромашка»', num: 'ВХ-1183', topic: '' },
+  title: 'Воспроизведение прогона', sub: 'Тестовый прогон 1:12 · Регистрация входящего письма · Монитор WUXGA 1920 × 1200',
+  controls: btn('Закрыть воспроизведение', { v: 'ghost', icon: 'x', go: 'run-done' }),
+  bar: `<div class="wf-runplayer__bar">${txt(TASK, 'body-s')}${grow}${tag('воспроизведение', 'info')}</div>`,
+  extra: `<svg class="tb-simreplay-trail" viewBox="0 0 1920 1200" preserveAspectRatio="none" aria-hidden="true"><polyline points="1434,276 1180,330 900,372 700,390 640,384" /></svg><span class="tb-simreplay-ripple" style="left:${(640 / 1920 * 100).toFixed(2)}%;top:${(384 / 1200 * 100).toFixed(2)}%"></span><span class="tb-simreplay-cursor" style="left:${(640 / 1920 * 100).toFixed(2)}%;top:${(384 / 1200 * 100).toFixed(2)}%">${ic('mouse-pointer-2', 28)}</span><span class="tb-simreplay-keys">${tag('Ctrl')}${tag('V')}</span>`,
+  below: `<div class="ou-stack ou-stack--gap-2" style="padding:var(--ou-space-3) var(--ou-space-6);border-top:var(--wf-border-w) solid var(--ou-border-soft)">${replayTimeline(31)}${replayLegend}${replayControls('0:31')}</div>`,
 }));
 
 /* Р3 */
@@ -3217,7 +3240,7 @@ const SECTIONS = [
   ['Сценарий и цель', ['scenario', 'scenario-settings', 'scenario-settings-research', 'goal-check', 'research', 'stage', 'look', 'look-pick', 'look-fonts', 'look-font-pick', 'look-font-custom', 'field-inherit', 'operation-def', 'goal-check-multi', 'goal', 'operation-delete', 'goal-empty', 'look-font-edit', 'stage-delete', 'research-finale-new', 'look-placeholder']],
   ['Устройства', ['device', 'devices', 'device-start', 'devices-two', 'device-copy', 'device-copied', 'scene-mirror', 'paste-recalc', 'paste-clear', 'device-preset', 'device-custom']],
   ['Маршруты и карта', ['routes', 'routes-empty', 'route-new', 'route-first-link', 'route-first-path', 'route-edit', 'map', 'map-select', 'map-link-sel', 'map-link', 'map-link-menu', 'map-opt', 'map-zoom', 'map-routes-off', 'scene-ms', 'scene-ms-place', 'scene-ms-trap', 'scene-ms-draw', 'scene-ms-enter', 'scene-ms-link', 'scene-ms-fail', 'scene-ms-menu', 'scene-ms-menu-folded', 'map-link-action', 'scene-ms-all', 'scene-ms-final', 'scene-ms-key', 'scene-ms-final-event', 'map-transitions', 'map-transitions-scene', 'map-transitions-sel', 'scene-ms-transitions', 'map-transitions-filter', 'map-transitions-filtered', 'map-transitions-check', 'map-mini-narrow']],
-  ['Прогон', ['run-device', 'run', 'run-done', 'run-axes', 'run-research', 'route-record', 'run-context']],
+  ['Прогон', ['run-device', 'run', 'run-done', 'run-axes', 'run-research', 'run-replay', 'route-record', 'run-context']],
   ['Изображения', ['images-open', 'images-drag', 'library', 'upload-drop', 'upload', 'library-view', 'library-small', 'library-menu', 'library-preview', 'library-folder', 'replace-menu', 'replace-size', 'fragment', 'fragment-menu', 'fragment-mark', 'library-move', 'replace-done', 'replace-gallery', 'library-folder-off', 'library-folder-synced', 'library-rename', 'images-folder-new', 'images-folder-menu', 'library-replaced', 'images-folder-delete', 'library-folder-paused', 'fragment-polygon', 'fragment-mark-size']],
   ['Консоли', ['consoles', 'console-commands', 'console-command', 'console-subcommand', 'console-pattern', 'console-graph', 'console-dict', 'console-dict-scope', 'console-graph-edge', 'console-graph-here', 'console-attr', 'console-print', 'console-ask', 'console-graph-route', 'console-graph-route-ms', 'console-place', 'console-checks', 'run-console-graph', 'run-console', 'run-console-usage', 'run-console-ask', 'run-console-tab', 'run-console-busy']],
   ['Прокрутка', ['scroll-paste-long', 'scroll-element', 'scroll-element-short', 'scroll-zone', 'scroll-panorama', 'scroll-stitch-pick', 'scroll-stitch', 'scroll-stitch-problem', 'scroll-stitch-order', 'scroll-tiles', 'scroll-context', 'scroll-checks', 'run-scroll', 'run-scroll-hint', 'scene-ms-scroll']],
@@ -3375,7 +3398,7 @@ const html = `<!doctype html>
   <link rel="stylesheet" href="/docs/wireframes/prd7-shared.css?v=4" />
   <script defer src="/docs/wireframes/prd7-shared.js?v=2"></script>
   <link rel="stylesheet" href="/docs/wireframes/ds/wf-utils.css?v=4" />
-  <link rel="stylesheet" href="/docs/wireframes/tb-components.css?v=119" />
+  <link rel="stylesheet" href="/docs/wireframes/tb-components.css?v=120" />
   <style>
     /* ─── Эскизный фрейм ─── */
     body { --wf-nav-offset: var(--wf-size-52); }

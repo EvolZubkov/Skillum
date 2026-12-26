@@ -183,6 +183,9 @@
         : "Действия прошлой попытки не сохраняются: протокол живёт одну сессию";
     }
     return {
+      // Step П6 (П6-10): the question and whether its finished run of this session can be replayed.
+      questionId: q.id,
+      replayable: !running && !!(full && Array.isArray(full.events) && full.events.length && simScenarioOf(q)),
       running: running,
       summary: parts.join(" · "),
       actions: view ? view.rows.map(function (r) {

@@ -22,7 +22,8 @@ import { filterToSearch, parseFilter, type RegistryFilter } from "./filter-state
  * Параметры адреса, которые хук фильтра не трогает: вкладка уровня, набор колонок таблицы
  * вопросов и вид вкладки «Срезы» — это вид, а не выборка.
  */
-const FOREIGN_PARAMS = ["tab", "cols", "view"];
+// Step П6: the tab of a scenario page (`simTab`) and its device (`device`) live in the address too.
+const FOREIGN_PARAMS = ["tab", "cols", "view", "simTab", "device", "mapLayer", "mapState", "runOutcome", "runAway", "runTrace", "runSort"];
 
 /**
  * Строка запроса: новые условия плюс чужие параметры прежнего адреса.

@@ -102,6 +102,8 @@ describe("сценарий в «Протоколе» отладчика", () => 
     expect(row.priceNote).toMatch(/^идёт прогон · промахов 1 · подсказок 0 · 0:05 · 1 действий$/);
     expect(row.sim?.actions?.map((a) => a.action)).toEqual(["Вход: Рабочий стол", "«Входящие»", "Вход: Входящие", "Мимо зон"]);
     expect(row.sim?.actions?.[3].tag).toEqual({ text: "промах", tone: "error" });
+    // Step П6: a running run is not replayed yet.
+    expect(row.sim?.replayable).toBe(false);
   });
 
   it("завершённый прогон этой сессии — исход, доля цены и действия", () => {
@@ -120,6 +122,9 @@ describe("сценарий в «Протоколе» отладчика", () => 
     expect(row.sim?.actions?.at(-1)?.action).toBe("Выход досрочно");
     expect(row.sim?.note).toBe("");
     expect(row.answerStr).toBe("выход досрочно · промахов 1 · подсказок 0 · 0:05");
+    // Step П6 (П6-10): the finished run of this session names its question and can be replayed.
+    expect(row.sim?.questionId).toBe("q-sim");
+    expect(row.sim?.replayable).toBe(true);
   });
 
   it("прогон, восстановленный после перезагрузки, — без действий и с пометкой", () => {
@@ -132,6 +137,7 @@ describe("сценарий в «Протоколе» отладчика", () => 
     );
     const row = rows.find((r) => r.type === "simulation")!;
     expect(row.sim?.actions).toBeNull();
+    expect(row.sim?.replayable).toBe(false);
     expect(row.sim?.note).toBe("Действия этого прогона не сохранились: окно перезагружено, протокол живёт одну сессию");
     expect(row.answerStr).not.toContain("[object Object]");
   });

@@ -60,6 +60,12 @@
  * first real measure, with neither stub nor run, so no task time is spent unseen (section 7, Н-16 — Н-18). A window
  * narrowed during a run keeps the run (Э6-11).
  *
+ * Replay view (step П6, PLAN_sim_trace_analytics.md, П6-9): with `view` the player draws a run the host drives — the
+ * replay of a participant's run in the analytics. No bar, no input (the stage is inert), no timers of its own: the run's
+ * clock and the zoom («вписать» or the frame at its own size) are the host's; the host feeds the run the inputs of the
+ * protocol (`shared/sim/replay.applyProtocolInput`) and calls `redraw`, and draws its own marks in `overlay`, a layer
+ * in scene pixels over the scene. Without `view` nothing of this is set up.
+ *
  * Fullscreen is the host's business: the host requests it on the element it mounts the player
  * into (it needs the participant's click), the player only fills its container.
  *
@@ -196,6 +202,17 @@ export interface PlayerOptions {
    * trace never touches grading.
    */
   trace?: PlayerTraceOptions;
+  /**
+   * Step П6 (П6-9): the replay view — see the module description. `now` — the run's clock, ms; `zoom` — `fit` scales the
+   * scene to the whole area, `actual` shows it at its own size and lets the area scroll.
+   */
+  view?: PlayerViewOptions;
+}
+
+/** Step П6 (П6-9): what the host of a replay view decides. */
+export interface PlayerViewOptions {
+  now: () => number;
+  zoom: () => "fit" | "actual";
 }
 
 /** A mounted player. */
@@ -205,6 +222,14 @@ export interface MountedPlayer {
   /** Turn the outlines of zones and field places on or off without restarting the run. */
   setShowZones(on: boolean): void;
   destroy(): void;
+  /** Step П6, a replay view: draw the run as it stands now and fit the scene again. */
+  redraw?(): void;
+  /** Step П6, a replay view: the host's layer over the scene, in scene pixels, scaled with it. */
+  overlay?: HTMLElement;
+  /** Step П6, a replay view: the area the scene is shown in (it scrolls at `actual`). */
+  viewport?: HTMLElement;
+  /** Step П6, a replay view: scene pixels to screen pixels now. */
+  scale?(): number;
 }
 
 /** Default delay of a hover zone, ms. */
@@ -633,7 +658,8 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
   const media = new Map<string, MediaItem>(scenario.media.map((m) => [m.id, m]));
   const fieldDefs = new Map<string, FieldDef>(scenario.fields.map((f) => [f.id, f]));
   const look: Look = scenario.look;
-  const clock = () => Date.now();
+  const viewOpts = options.view ?? null;
+  const clock = viewOpts ? viewOpts.now : () => Date.now();
   const startedAt = clock();
   // П4б-2, П4б-5: the test decides whether the run is judged; the scenario — what it is judged by.
   const judged = (options.judged ?? judgesRun(scenario, options.scoring)) && scenario.hasGoal;
@@ -678,7 +704,14 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
   const canvas = h(doc, "div", "tbsim__canvas");
   frame.append(canvas);
   wrap.append(frame);
-  shell.append(bar, wrap);
+  // П6-9: a replay view has the host's own header and task line, and takes no input.
+  if (viewOpts) {
+    shell.append(wrap);
+    shell.classList.add("tbsim--view");
+    shell.setAttribute("inert", "");
+  } else {
+    shell.append(bar, wrap);
+  }
   root.append(shell);
 
   // «Показать зоны»: the outlines lie over the screen but under what pops up over it — an open list (z-index 4) and
@@ -688,6 +721,12 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
   const overlay = h(doc, "div");
   overlay.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:5";
   canvas.append(zoneLayer, overlay);
+  // П6-9: the replay host's marks — the pointer, the trail, the keys — over everything of the scene.
+  const hostLayer = viewOpts ? h(doc, "div") : null;
+  if (hostLayer) {
+    hostLayer.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:7";
+    canvas.append(hostLayer);
+  }
 
   // ── Trace (steps П2 and П5) ──
   const traceOpts = options.trace;
@@ -717,10 +756,17 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
     const stage = run.stage();
     const r = wrap.getBoundingClientRect();
     const area = { w: Math.max(1, r.width - WRAP_PADDING), h: Math.max(1, r.height - WRAP_PADDING) };
-    // The limits are of the device screen; the screenshot is that screen times its DPR.
-    const shown = deviceFit({ id: scenario.deviceId, screen: scenario.screen, scale: scenario.scale }, area);
-    scale = shown.scale / scenario.dpr;
-    wrap.classList.toggle("is-scroll", shown.scroll);
+    if (viewOpts) {
+      // П6-9: the whole scene in the area, or the scene at its own size in a scrolling area.
+      const actual = viewOpts.zoom() === "actual";
+      scale = actual ? 1 : Math.min(area.w / stage.w, area.h / stage.h);
+      wrap.classList.toggle("is-scroll", actual);
+    } else {
+      // The limits are of the device screen; the screenshot is that screen times its DPR.
+      const shown = deviceFit({ id: scenario.deviceId, screen: scenario.screen, scale: scenario.scale }, area);
+      scale = shown.scale / scenario.dpr;
+      wrap.classList.toggle("is-scroll", shown.scroll);
+    }
     frame.style.width = `${stage.w * scale}px`;
     frame.style.height = `${stage.h * scale}px`;
     canvas.style.width = `${stage.w}px`;
@@ -754,6 +800,8 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
   function armDue(): void {
     cancel(dueTimer);
     dueTimer = null;
+    // A replay view: the host's clock fires what is due.
+    if (viewOpts) return;
     const due = run.nextDue();
     if (due === null) return;
     dueTimer = later(() => {
@@ -1938,8 +1986,11 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
     const reaction = run.key("Alt");
     if (reaction.kind !== "none") react(reaction);
   };
-  doc.addEventListener("keydown", onKey);
-  doc.addEventListener("keyup", onKeyUp);
+  // A replay view takes no keys: they are the host's (play, pause, steps).
+  if (!viewOpts) {
+    doc.addEventListener("keydown", onKey);
+    doc.addEventListener("keyup", onKeyUp);
+  }
   const detachTrace = recorder
     ? attachTraceInput({
         doc,
@@ -1953,7 +2004,7 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
 
   // ── Timer ──
   const tick = setInterval(() => {
-    if (!limitMs || run.done()) return;
+    if (!limitMs || run.done() || viewOpts) return;
     const left = limitMs - (clock() - startedAt);
     timerText = mmss(left);
     timerWarning = left <= 60_000;
@@ -1972,6 +2023,17 @@ function startPlayer(root: HTMLElement, options: PlayerOptions): MountedPlayer {
       zonesShown = on;
       drawOverlay();
     },
+    ...(viewOpts && hostLayer
+      ? {
+          redraw() {
+            render();
+            fit();
+          },
+          overlay: hostLayer,
+          viewport: wrap,
+          scale: () => scale,
+        }
+      : {}),
     destroy() {
       // The host closes the player before the run ended (a closed tab, a left page): what is written goes out.
       if (recorder && !recorder.isClosed) {
